@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-19T03:51:41.775027+00:00`
-- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
+- Generated at: `2026-05-19T04:00:16.042555+00:00`
+- Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `932`
 - Text files embedded: `895`
 - Binary files summarized: `37`
-- Total bytes scanned: `18767998`
+- Total bytes scanned: `18772280`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -559,7 +559,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Install Playwright browsers
-        run: npx playwright install chromium
+        run: npx playwright install --with-deps chromium
       - name: Run smoke tests (baseline)
         # Baseline run: only the unauthenticated "app loads" test passes
         # without the backend stack. Full suite requires local-dev harness.
@@ -1430,9 +1430,12 @@ def parse_datetime(value: str | None) -> datetime | None:
         return None
     normalized = value.replace("Z", "+00:00")
     try:
-        return datetime.fromisoformat(normalized)
+        parsed = datetime.fromisoformat(normalized)
     except ValueError:
         return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 def is_grant_active(grant: dict[str, Any]) -> bool:
@@ -2906,7 +2909,7 @@ SPEAKER NAME
   - crouched -> crouching
 
 ```text
-///FRAME_CONTRACT: beat_id=scene_NN | local_frame=1
+///FRAME_CONTRACT: beat_id=<exact ///BEAT id> | local_frame=1
 | action_summary: concise visible action for video generation
 | video_optimized_prompt_block: dense visual summary preserving action, blocking, environment, and mood
 | suggested_duration: 2-10 integer seconds for this clip; dialogue frames must be long enough for the spoken line, capped at 10
@@ -9031,12 +9034,21 @@ def _ingress_rate_check(bucket: str, ip: str) -> bool:
         max_per_window = int(os.getenv("CONTACT_RATE_LIMIT_MAX") or "10")
         window_s = int(os.getenv("CONTACT_RATE_LIMIT_WINDOW_SECONDS") or "3600")
     now = time.time()
-    history = _RATE_LIMIT_BUCKETS[bucket].setdefault(ip, [])
+    bucket_map = _RATE_LIMIT_BUCKETS.setdefault(bucket, {})
     cutoff = now - window_s
-    history[:] = [timestamp for timestamp in history if timestamp >= cutoff]
+    for tracked_ip, tracked_history in list(bucket_map.items()):
+        pruned_history = [timestamp for timestamp in tracked_history if timestamp >= cutoff]
+        if pruned_history:
+            bucket_map[tracked_ip] = pruned_history
+        else:
+            bucket_map.pop(tracked_ip, None)
+
+    history = bucket_map.get(ip, [])
     if len(history) >= max_per_window:
+        bucket_map[ip] = history
         return False
     history.append(now)
+    bucket_map[ip] = history
     return True
 
 
@@ -9074,13 +9086,18 @@ async def submit_beta_access_request(
             body=body,
             prefer="return=minimal",
         )
-    except HTTPException:
+    except Exception as exc:
         deps.gateway_log(
             logging.WARNING,
             "beta_signup_persist_failed",
             email_masked=f"{email[:2]}***@{email.partition('@')[2]}",
             ip=ip,
+            error=str(exc)[:300],
         )
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to submit request right now. Please try again.",
+        ) from exc
     return {"ok": True}
 
 
@@ -9119,13 +9136,18 @@ async def submit_contact_request(
             body=body,
             prefer="return=minimal",
         )
-    except HTTPException:
+    except Exception as exc:
         deps.gateway_log(
             logging.WARNING,
             "contact_request_persist_failed",
             email_masked=f"{email[:2]}***@{email.partition('@')[2]}",
             ip=ip,
+            error=str(exc)[:300],
         )
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to submit request right now. Please try again.",
+        ) from exc
     return {"ok": True}
 
 
@@ -9231,8 +9253,11 @@ async def list_alpha_feedback(
     email = deps.normalize_email(str(user.get("email") or ""))
     if email not in deps.super_admin_emails:
         grants = await deps.fetch_access_grants(email)
-        role = (grants[0].get("role") if grants else "locked") or "locked"
-        if role not in {"super_admin", "admin"}:
+        roles = {
+            str((grant or {}).get("role") or "").strip().lower()
+            for grant in (grants or [])
+        }
+        if not roles.intersection({"super_admin", "admin"}):
             raise HTTPException(status_code=403, detail="staff_only")
     params: dict[str, str] = {
         "select": "id,user_email,user_id,project_id,surface,severity,note,resolved_at,resolved_by,resolved_note,metadata,created_at,updated_at",
@@ -10139,7 +10164,12 @@ Place in `public/` directory:
     "updateSourceMethod": "patch",
     "version": "1.60.0",
     "workers": 1,
-    "webServer": null
+    "webServer": {
+      "command": "npm run dev:web",
+      "url": "http://localhost:5173",
+      "reuseExistingServer": true,
+      "timeout": 120000
+    }
   },
   "suites": [
     {
@@ -10173,12 +10203,12 @@ Place in `public/` directory:
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 892,
+                      "duration": 1018,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-05-14T01:01:15.611Z",
+                      "startTime": "2026-05-19T04:00:08.673Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -10198,8 +10228,8 @@ Place in `public/` directory:
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-05-14T01:01:15.334Z",
-    "duration": 1262.6440000000002,
+    "startTime": "2026-05-19T04:00:08.376Z",
+    "duration": 1405.943,
     "expected": 1,
     "skipped": 0,
     "unexpected": 0,
@@ -19570,7 +19600,7 @@ Error generating stack: `+l.message+`
     <div id='root'></div>
   </body>
 </html>
-<template id="playwrightReportBase64">data:application/zip;base64,UEsDBBQAAAgIACiQrVzAbHhXDwMAAGANAAAZAAAANDIxOTkyMmZlYTJlMmJkM2M2OTEuanNvbs2X226bQBCGX2U1N7Yl4gDmYKhS9aBWrRT1qupFY1fawNimxrtod6gTuX73ajdIjokTk4PacoVh5mPm/2F2vYFZUeLnHFIIfC9JfH+G3Ef/Mh9lUeKBY+9/4SuEFPRKLnGoK8yGpMEBQk0a0ouNPbsXcuJfzrxk7HF3PM5dH8eBG2cmvaDSYHlVsVLyXDMucsazDLVmlVTES6ZQ5KjMwyolf2JGTSnZQslVUa/AgVJmnAopIN3YYg8UWhYCIQ0iBzJZ1isB6WjrQF6rJnGc+A5wISTZC6anqQPE5+YM3lgcTB2QNWXSPh+vKswIc1MYp8UujJ3LeSHYx1KuTYZCXZeNSK3naeKKvhYW57t+dOKGJ17w1fVS10u9cBh53ncwBFLXkLomAatG7ka5dziTCtknKZemzaNEf2SIuzri+BD1Y3FFtUI2gUsl1xrVBLrAR+4+PDhY8jmvRbZgDbkT19vnjpIdd+oAJ+LZYoWCmguZrAVB6jmgl0VVYQ7pjJcat48Kdg7pkUlBeEXd9IhbdQeH5HivkBOyBtwJ67fk+GdqVHyOHaUI92v2wwe0MNhO0KgFDf6GEk+V7Qv/VcxNeyTZBE476Ra7La/9KHy4x+6zMN7NQi/a3t+DA1qY3wQpMMaCiP1mjJl53+91GNw9h3F9LTLW31hj2XbAzl6zzUQYWGxhjPE1L8jeH84lyX7vtDd4ZUMYa0JuHT9uksd7yTcDuW8ZVgWp+j3zTZ19EISKXctaMVzxouwNBkOS7/BboYvLEvuDV3DbqA8WxCZwK2YC7Bizg51JeyKM/COjrLud452dYfwIO4878II63+to56OxPjleUiGqmi7ousKzCdh6JjB9pvX3MI9aHw1H7S/ZOzKsujuf3HI+fITzL2zrC3ry3Nfk5iUJXQvYtjx+OzPtdNsxRcOR115kwujhLVPHRdGg4320+8Tl65k7lQOV+MHBJt+XUnffqkTD0G2JF8b/3Qo9dQCVkqqJ08Sp1pBCxbW2u/s7/wrusNdSLVF9FjleQeoaolxCSqrG7XT7B1BLAwQUAAAICAAokK1cqVGoBY4BAAAHAwAACwAAAHJlcG9ydC5qc29urVHNitswEH4VM2clSIpjOzr1VFgoPS0UWnKYlScb17JkpDG7xfjdixxvk0N7q06jYeb7mxkGYmyREcwMaHlC9y3EnmICoxYBiTHyczcQGFXXTa1lWR8Ph1JAO0XkLngwSld6X5Wl/HhawKVzlMD8mNfqqQUDpVank9YXQk36pT3Y6qTgNvkVMwGkIfS0TyPZPScQwJT4BpKrf4Ls9MtFnRqFsmlaqakpZW3zescuw+I4Fi5gmwr0bYHWUkrFGCKjKyL5NpsVMMbwkyxvUuw1hqGbBhDggt2M3sz8RajrPIEpKwE2uGnwYA7LY0LNSQtA7wOvjezpLIDxNVfwaYWDs4AwsQ0rP72PZJnaLAz5eh8rvoTXzhefXXhbN3owHCcSEClNbosLmdFeB/K8UT2cEbTU1U4ed6p8lspIZdRxXyn1HQS8rad/8i29g5HLebmtZpQZODA6MErcxeXP5O9fKeDisP+1VqnvxnHrfshcMuJD0qv/P1n/dzYBFGOIWwhh3MKfFwED2mvnVwHn5TdQSwECPwMUAAAICAAokK1cwGx4Vw8DAABgDQAAGQAAAAAAAAAAAAAAtIEAAAAANDIxOTkyMmZlYTJlMmJkM2M2OTEuanNvblBLAQI/AxQAAAgIACiQrVypUagFjgEAAAcDAAALAAAAAAAAAAAAAAC0gUYDAAByZXBvcnQuanNvblBLBQYAAAAAAgACAIAAAAD9BAAAAAA=</template>
+<template id="playwrightReportBase64">data:application/zip;base64,UEsDBBQAAAgIAASoslwDb5OIBgMAAGINAAAZAAAANDIxOTkyMmZlYTJlMmJkM2M2OTEuanNvbs2X3U7bQBCFX2U1N0kkE2zHiX8QVUsFaiXEFepFSSot9iS4cXat3XEhSvPu1S6WCCYQA6laXzn27OeZc+zZyQqmeYFfM0gg8L049v0pch/962yQjmIPHHv/gi8QEtALOce+LjHtkwYHCDVpSK5W9uxZyIF/PfXiyONuFGWuj1HghqlZnlNhsLwsWSF5phkXGeNpilqzUiriBVMoMlTmYaWSPzGlOpX0RslFXi3AgUKmnHIpIFnZZLckWuQCIQlGDqSyqBYCksHagaxS9ULP9SIHuBCS7BVT1MQB4jNzBh8tDyYOyIpSaRPAuxJTwsxkxunmIYydy1ku2Fkhb80KhboqapWaD9TEFV3mlue7/ujAHR548aUbJK6buFF/FA6+g0GQWkLimgVY1oLX2p3gVCpkX6Scm0J3EiNLfEgk8rZRz/I7qhSyMVwreatRjaEVPH4MD/xt8HNeifSG1eQ23NhrcDekmDjAiXh6s0BB9YVUVoIgMaXN87LEDJIpLzSuXxXsbNMjlYLwjlrpEQ78x3mPtsnxWSEnZDW4FbbhYfDP1Cj5DFtKET3O2X9JC4N9L/TvKfFW2S74r3xmyiPJxnDYTrfRsFGi779cY/tuGD50Q2+0fr4GB7QwvwkSYIwFI/abMWY6frfTonV3HMb1UqSsu7LGsnWPHX9gq7EwsNDCGOO3PCd7vz+TJLudw07vyIYwVodsHD/uF0ePFt935K5lWBWk6nbMN3V8KggVW8pKMVzwvOj0en2SJ/gt1/l1gd3eEWwadWpBbAwbMWNgu5gt7Ixjt/HphtG+7Iwe7ByGr7BztwN71PlZR1sftfXx7pRyUVZ0RcsSj8dg8xnD5J3WP8PcaX3cD8LGJuYP9uV8vOH88BXO79nWPXry3tfk/iUZuhawbnj8aWrKaTcxxf0gDpqbzNap5tWbokE3mvtbx5p3TipbMvGH2/fnQur2o0rcD90XJsL/ZIeeOIBKSVXHaeJUaUig5Frb8f7J34In7Fup5qi+igzvIHENUc4hIVXherL+A1BLAwQUAAAICAAEqLJcMxHzx4wBAAD+AgAACwAAAHJlcG9ydC5qc29urVHBitwwDP2VoLNnsJNsJvGpp8JC6Wmh0DIHra3ZSePYwVbYLSH/XpxJO1tob709CenpvacFRmK0yAh6ATQ8o/sS4kAxgVargMQY+akfCbQ6nTrVVKVsq1MjwM4RuQ8etKrlw7GrKwGX3lEC/W3Z0KMFDXWpuq4sL4Qllc+2Mk2n4Db5GTMtpDEMdEwTmSMnEMCU+EaS0T9JDuXzRXWtQtm2VpbU1vJk8nrPLtPiNBUuoE0FelugMZRSMYXI6IpI3maLAqYYvpPhXYq5xjD28wgCXDC7vZuZvwh1vSfQdSPABDePHnS1/pGLVK0A9D7w1smmzgIYXzKCDxsfnAWEmU3YBNDbRIbJZmXI1/tY8Sm89L746MLrtjGA5jiTgEhpdnteyIzmOpLn/dS770Epy+YgHw6qe5K1llLL9ticqq8g4HX7+KO39AZaruf1tppZFuDA6EArcReXi9nfSyng4nD4saE09NO0d3/JXDPju6g3/7/D/u/XBFCMIe4hhGkPf1kFjGiuvd8EnNefUEsBAj8DFAAACAgABKiyXANvk4gGAwAAYg0AABkAAAAAAAAAAAAAALSBAAAAADQyMTk5MjJmZWEyZTJiZDNjNjkxLmpzb25QSwECPwMUAAAICAAEqLJcMxHzx4wBAAD+AgAACwAAAAAAAAAAAAAAtIE9AwAAcmVwb3J0Lmpzb25QSwUGAAAAAAIAAgCAAAAA8gQAAAAA</template>
 ```
 
 ## `apps/morpheus-studio/playwright.config.ts`
@@ -19578,12 +19608,14 @@ Error generating stack: `+l.message+`
 ```typescript
 import { defineConfig, devices } from '@playwright/test';
 
+const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:5173';
+const shouldStartWebServer = !process.env.PLAYWRIGHT_BASE_URL;
+
 /**
  * Playwright configuration for Morpheus Studio smoke tests.
  *
- * Targets the Vite dev server (port 5173) which proxies API calls
- * to the gateway (port 3000). Requires the local-dev stack to be
- * running before test execution.
+ * Targets the Vite dev server (port 5173). Playwright starts Vite
+ * automatically unless PLAYWRIGHT_BASE_URL points to an existing app.
  *
  * Usage:
  *   npx playwright test          # run all tests
@@ -19604,13 +19636,24 @@ export default defineConfig({
   ],
 
   use: {
-    baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:5173',
+    baseURL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
     actionTimeout: 15_000,
     navigationTimeout: 30_000,
   },
+
+  ...(shouldStartWebServer
+    ? {
+        webServer: {
+          command: 'npm run dev:web',
+          url: baseURL,
+          reuseExistingServer: !process.env.CI,
+          timeout: 120_000,
+        },
+      }
+    : {}),
 
   projects: [
     {
@@ -56278,6 +56321,7 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
   const [addPermissions, setAddPermissions] = useState<string[]>([]);
   const [addNote, setAddNote] = useState('');
   const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -56314,6 +56358,7 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
       );
     if (!proceed) return;
     setAdding(true);
+    setAddError(null);
     try {
       await addMember(
         teamId,
@@ -56331,8 +56376,8 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
       setAddNote('');
       setShowAddForm(false);
       await load();
-    } catch {
-      // ignore — error is visible via network tab
+    } catch (err) {
+      setAddError((err as Error)?.message || 'Unable to add staff member.');
     } finally {
       setAdding(false);
     }
@@ -56374,6 +56419,11 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 480 }}>
+            {addError && (
+              <div style={{ color: '#b91c1c', fontSize: 13, lineHeight: 1.4 }}>
+                {addError}
+              </div>
+            )}
             <input
               type="email"
               placeholder="user@example.com"
@@ -77558,7 +77608,7 @@ REPO_ROOT="$(cd "$BIN_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
 if [[ -z "${SCREENWIRE_PROJECTS_ROOT:-}" ]]; then
-    if [[ -d /data ]]; then
+    if [[ -d /data && -w /data ]]; then
         PROJECTS_ROOT="/data/projects"
     else
         PROJECTS_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/morpheus-wire/projects"
@@ -78195,6 +78245,14 @@ esac
 set -euo pipefail
 
 ROLE="${SCREENWIRE_SERVICE_ROLE:-web}"
+case "${ROLE}" in
+  web|worker) ;;
+  *)
+    printf 'Invalid SCREENWIRE_SERVICE_ROLE: %s (expected "web" or "worker")\n' "${ROLE}" >&2
+    exit 64
+    ;;
+esac
+
 export PYTHONUNBUFFERED=1
 export PYTHONDONTWRITEBYTECODE=1
 # Production is a two-role deployment: the web service enqueues work and the
@@ -81854,7 +81912,7 @@ Before changing code, read:
 3. `docs/AGENT_READ_HERE_FIRST/CANONICAL_REBUILD_ARCHITECTURE.md`
 4. `docs/AGENT_READ_HERE_FIRST/REP_COORDINATION_PROTOCOL.md`
 
-For rebuild-specific architectural questions, use `/home/nikoles16/Dropbox/House Epoch/Morpheus-Wire/morpheus_redesign.md` as the detailed source.
+For rebuild-specific architectural questions, use the configured external rebuild design reference at `$MORPHEUS_DOCS_ROOT/morpheus_redesign.md` alongside the repo-tracked architecture docs.
 
 ## No Legacy Fallbacks
 
@@ -82044,8 +82102,8 @@ It replaces the prior accumulated notes with the current rebuild contract.
 
 ## Source Of Truth
 
-- Rebuild design: `/home/nikoles16/Dropbox/House Epoch/Morpheus-Wire/morpheus_redesign.md`
-- REP definition: `/home/nikoles16/Downloads/REP.pdf`
+- Rebuild design: `$MORPHEUS_DOCS_ROOT/morpheus_redesign.md`
+- REP definition: `$MORPHEUS_DOCS_ROOT/REP.pdf`
 - Stable repo snapshot: `docs/Architectural_Report.md`
 
 ## Required Architecture Refresh
@@ -82068,7 +82126,7 @@ Phase 3 graph data must be extracted directly from the authored delimiter contra
 ```md
 # Ripple Effect Protocol
 
-This project uses the REP definition from `/home/nikoles16/Downloads/REP.pdf`.
+This project uses the REP definition from `$MORPHEUS_DOCS_ROOT/REP.pdf`.
 
 ## Definition
 
@@ -109088,7 +109146,7 @@ RE_LOCATION_DIR  = re.compile(r'^///LOCATION_DIR:\s*(.*)$', re.MULTILINE)
 RE_PROP_TAG      = re.compile(r'^///PROP:\s*(.*)$', re.MULTILINE)
 RE_SETTING_TAG   = re.compile(r'^///SETTING:\s*(.*)$', re.MULTILINE)
 RE_SCENE_TAG     = re.compile(r'^///(?:SCENE|BEAT):\s*(.*)$', re.MULTILINE)
-RE_DIALOGUE_TAG  = re.compile(r'^///DLG:\s*(.*)$', re.MULTILINE)
+RE_DIALOGUE_TAG  = re.compile(r'^///(?:DLG|DIALOGUE):\s*(.*)$', re.MULTILINE)
 
 # Frame marker — lines starting with /// but NOT entity/meta tag keywords
 RE_FRAME_MARKER  = re.compile(
@@ -113872,7 +113930,7 @@ def extract_dialogue(
             src_lines   = fields.get('src_lines', '').strip()
             src_start   = fields.get('src_start', '').strip().strip('"').strip("'")
             src_end     = fields.get('src_end',   '').strip().strip('"').strip("'")
-            perf        = fields.get('perf', '').strip()
+            perf        = (fields.get('perf') or fields.get('performance_note') or '').strip()
             env_raw     = fields.get('env', '').strip()
 
             cast_id = cast_id_raw or _resolve_cast_id(speaker, name_map, warnings)
@@ -113903,6 +113961,9 @@ def extract_dialogue(
                         )
                 except (ValueError, IndexError) as exc:
                     warnings.append(f"WARN: cannot parse src_lines '{src_lines}' for '{speaker}': {exc}")
+
+            if not raw_line.strip():
+                raw_line = fields.get("line", "").strip()
 
             if not raw_line.strip():
                 warnings.append(
@@ -167436,6 +167497,10 @@ def iso_now() -> str:
     return utc_now().isoformat()
 
 
+def repo_root_label() -> str:
+    return os.getenv("ARCHITECTURE_REPO_ROOT_LABEL") or "REPO_ROOT"
+
+
 def timestamp_slug() -> str:
     return utc_now().strftime("%Y%m%dT%H%M%SZ")
 
@@ -167747,7 +167812,7 @@ def _repo_snapshot_header(
         "# Repo Snapshot",
         "",
         f"- Generated at: `{iso_now()}`",
-        f"- Repo root: `{root}`",
+        f"- Repo root: `{repo_root_label()}`",
         f"- Part: `{part_number}` of `{total_parts}`",
         f"- Max part size: `{max_part_bytes}` bytes",
         f"- Included files: `{len(files)}`",
@@ -167897,7 +167962,7 @@ def render_repo_snapshot_index(
         "# Repo Snapshot Index",
         "",
         f"- Generated at: `{iso_now()}`",
-        f"- Repo root: `{root}`",
+        f"- Repo root: `{repo_root_label()}`",
         f"- Included files: `{len(files)}`",
         f"- Text files embedded across parts: `{text_files}`",
         f"- Binary files summarized across parts: `{binary_files}`",
@@ -167952,7 +168017,7 @@ def render_dependency_report(root: Path, analysis: DependencyAnalysis) -> str:
         "# Python Dependency Report",
         "",
         f"- Generated at: `{iso_now()}`",
-        f"- Repo root: `{root}`",
+        f"- Repo root: `{repo_root_label()}`",
         f"- Python modules indexed: `{len(analysis.modules)}`",
         f"- Internal dependency edges: `{len(analysis.internal_edges)}`",
         f"- Standard-library modules referenced: `{len(analysis.stdlib_imports)}`",
@@ -168065,7 +168130,7 @@ def render_architecture_summary(
     lines.extend(
         [
             f"- Generated at: `{iso_now()}`",
-            f"- Repo root: `{root}`",
+            f"- Repo root: `{repo_root_label()}`",
             f"- Output directory: `{output_dir.relative_to(root).as_posix()}`",
             f"- Generated artifacts: `{', '.join(generated_file_names)}`",
             f"- Files scanned: `{len(files)}`",
@@ -168125,7 +168190,7 @@ def render_compat_architectural_report(
         "# Architectural Report",
         "",
         f"- Generated at: `{iso_now()}`",
-        f"- Repo root: `{root}`",
+        f"- Repo root: `{repo_root_label()}`",
         f"- Canonical artifact directory: `{output_rel}`",
         f"- Files scanned: `{len(files)}`",
         f"- Text files embedded in snapshot: `{text_files}`",
@@ -178972,7 +179037,7 @@ if str(REPO_ROOT) not in sys.path:
 ```python
 from __future__ import annotations
 
-from access.tiers import build_locked_viewer, is_grant_active, resolve_viewer_capabilities
+from access.tiers import build_locked_viewer, is_grant_active, parse_datetime, resolve_viewer_capabilities
 
 
 def test_resolve_viewer_capabilities_preserves_gateway_payload_keys() -> None:
@@ -179015,8 +179080,17 @@ def test_build_locked_viewer_preserves_gateway_shape() -> None:
 def test_is_grant_active_matches_gateway_rules() -> None:
     assert is_grant_active({"expires_at": None})
     assert is_grant_active({"expires_at": "2999-01-01T00:00:00Z"})
+    assert is_grant_active({"expires_at": "2999-01-01T00:00:00"})
     assert not is_grant_active({"revoked_at": "2026-01-01T00:00:00Z"})
     assert not is_grant_active({"expires_at": "2000-01-01T00:00:00Z"})
+
+
+def test_parse_datetime_normalizes_naive_values_to_utc() -> None:
+    parsed = parse_datetime("2999-01-01T00:00:00")
+
+    assert parsed is not None
+    assert parsed.tzinfo is not None
+    assert parsed.isoformat() == "2999-01-01T00:00:00+00:00"
 ```
 
 ## `tests/test_alpha_gating_access_routes.py`
@@ -179029,7 +179103,12 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from alpha_gating.routes.access import AlphaAccessRouteDependencies, register_alpha_access_routes
+from alpha_gating.routes.access import (
+    AlphaAccessRouteDependencies,
+    _RATE_LIMIT_BUCKETS,
+    _ingress_rate_check,
+    register_alpha_access_routes,
+)
 
 
 def _client_for(calls: list[tuple[str, str, dict[str, Any]]], logs: list[tuple[Any, ...]]) -> TestClient:
@@ -179100,7 +179179,7 @@ def test_contact_request_requires_message() -> None:
     assert calls == []
 
 
-def test_contact_request_persistence_failure_still_returns_ok() -> None:
+def test_contact_request_persistence_failure_returns_unavailable() -> None:
     app = FastAPI()
     logs: list[tuple[Any, ...]] = []
 
@@ -179118,9 +179197,21 @@ def test_contact_request_persistence_failure_still_returns_ok() -> None:
         json={"email": "user@example.com", "message": "hello"},
     )
 
-    assert response.status_code == 200
-    assert response.json() == {"ok": True}
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Unable to submit request right now. Please try again."
     assert logs[0][1] == "contact_request_persist_failed"
+
+
+def test_rate_limit_bucket_prunes_expired_ip_entries(monkeypatch) -> None:
+    _RATE_LIMIT_BUCKETS["beta"] = {"old-ip": [100.0], "current-ip": [195.0]}
+    monkeypatch.setenv("BETA_SIGNUP_RATE_LIMIT_WINDOW_SECONDS", "10")
+    monkeypatch.setenv("BETA_SIGNUP_RATE_LIMIT_MAX", "20")
+    monkeypatch.setattr("alpha_gating.routes.access.time.time", lambda: 200.0)
+
+    assert _ingress_rate_check("beta", "old-ip")
+
+    assert _RATE_LIMIT_BUCKETS["beta"]["old-ip"] == [200.0]
+    assert _RATE_LIMIT_BUCKETS["beta"]["current-ip"] == [195.0]
 ```
 
 ## `tests/test_alpha_gating_feedback_routes.py`
@@ -179235,6 +179326,20 @@ def test_list_alpha_feedback_accepts_admin_grant() -> None:
     assert selects[0][1]["project_id"] == "eq.project-a"
     assert selects[0][1]["limit"] == "200"
     assert selects[0][1]["resolved_at"] == "is.null"
+
+
+def test_list_alpha_feedback_accepts_admin_role_in_later_grant() -> None:
+    selects: list[tuple[str, dict[str, str]]] = []
+    client = _client_for(
+        user={"id": "user-a", "email": "user@example.com"},
+        grants=[{"role": "locked"}, {"role": "admin"}],
+        selects=selects,
+    )
+
+    response = client.get("/api/feedback/alpha")
+
+    assert response.status_code == 200
+    assert selects[0][0] == "alpha_feedback"
 ```
 
 ## `tests/test_cast_identity_quality.py`
@@ -186174,7 +186279,8 @@ from pathlib import Path
 import pytest
 
 from pipeline.graph.parser import parse_cc_output
-from pipeline.graph.schema import ProjectNode
+from pipeline.graph.parser.core import extract_dialogue
+from pipeline.graph.schema import FrameNode, ProjectNode
 
 
 def _parse_skeleton(tmp_path: Path, text: str):
@@ -186314,6 +186420,30 @@ def test_parse_dialogue_tag_basic(tmp_path: Path):
     assert "scene_1" in graph.beats
     assert graph.dialogue == {}
     assert graph.dialogue_order == []
+
+
+def test_extract_dialogue_accepts_canonical_dialogue_tag() -> None:
+    frame = FrameNode(
+        frame_id="f_001",
+        scene_id="scene_1",
+        sequence_index=0,
+        is_dialogue=True,
+    )
+    warnings: list[str] = []
+
+    records = extract_dialogue(
+        "///DIALOGUE: speaker=Zane | cast_id=cast_zane | line=We need to move. | performance_note=urgent",
+        "",
+        [frame],
+        {"zane": "cast_zane"},
+        warnings,
+    )
+
+    assert records[0]["raw_line"] == "We need to move."
+    assert records[0]["speaker"] == "Zane"
+    assert records[0]["cast_id"] == "cast_zane"
+    assert records[0]["performance_direction"] == "urgent"
+    assert frame.dialogue[0].text == "We need to move."
 
 
 # ─── ///FRAME_CONTRACT ──────────────────────────────────────────────────────

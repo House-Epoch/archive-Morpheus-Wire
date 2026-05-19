@@ -9,7 +9,7 @@ Before changing code, read:
 3. `docs/AGENT_READ_HERE_FIRST/CANONICAL_REBUILD_ARCHITECTURE.md`
 4. `docs/AGENT_READ_HERE_FIRST/REP_COORDINATION_PROTOCOL.md`
 
-For rebuild-specific architectural questions, use `/home/nikoles16/Dropbox/House Epoch/Morpheus-Wire/morpheus_redesign.md` as the detailed source.
+For rebuild-specific architectural questions, use the configured external rebuild design reference at `$MORPHEUS_DOCS_ROOT/morpheus_redesign.md` alongside the repo-tracked architecture docs.
 
 ## No Legacy Fallbacks
 
@@ -46,4 +46,3 @@ A count of six is not acceptable unless the source project actually has six fram
 ## Documentation Maintenance
 
 Keep this folder small and operational. Do not restore the old documentation dump. API references, model cards, generated diagrams, screenshots, audits, and stale scratch notes belong outside `AGENT_READ_HERE_FIRST` unless they are required for first-pass agent onboarding.
-

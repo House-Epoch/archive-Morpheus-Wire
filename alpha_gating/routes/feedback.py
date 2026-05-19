@@ -78,8 +78,11 @@ async def list_alpha_feedback(
     email = deps.normalize_email(str(user.get("email") or ""))
     if email not in deps.super_admin_emails:
         grants = await deps.fetch_access_grants(email)
-        role = (grants[0].get("role") if grants else "locked") or "locked"
-        if role not in {"super_admin", "admin"}:
+        roles = {
+            str((grant or {}).get("role") or "").strip().lower()
+            for grant in (grants or [])
+        }
+        if not roles.intersection({"super_admin", "admin"}):
             raise HTTPException(status_code=403, detail="staff_only")
     params: dict[str, str] = {
         "select": "id,user_email,user_id,project_id,surface,severity,note,resolved_at,resolved_by,resolved_note,metadata,created_at,updated_at",

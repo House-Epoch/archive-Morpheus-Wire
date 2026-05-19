@@ -1,6 +1,6 @@
 # Ripple Effect Protocol
 
-This project uses the REP definition from `/home/nikoles16/Downloads/REP.pdf`.
+This project uses the REP definition from `$MORPHEUS_DOCS_ROOT/REP.pdf`.
 
 ## Definition
 
@@ -59,4 +59,3 @@ The rebuild architecture uses REP to prevent architectural drift:
 - UI/manifest work reports surfaces that might disagree with graph truth.
 
 When outputs disagree, the canonical graph node wins unless the redesign document explicitly says another node owns that behavior.
-

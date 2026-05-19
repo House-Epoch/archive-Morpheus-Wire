@@ -67,12 +67,21 @@ def _ingress_rate_check(bucket: str, ip: str) -> bool:
         max_per_window = int(os.getenv("CONTACT_RATE_LIMIT_MAX") or "10")
         window_s = int(os.getenv("CONTACT_RATE_LIMIT_WINDOW_SECONDS") or "3600")
     now = time.time()
-    history = _RATE_LIMIT_BUCKETS[bucket].setdefault(ip, [])
+    bucket_map = _RATE_LIMIT_BUCKETS.setdefault(bucket, {})
     cutoff = now - window_s
-    history[:] = [timestamp for timestamp in history if timestamp >= cutoff]
+    for tracked_ip, tracked_history in list(bucket_map.items()):
+        pruned_history = [timestamp for timestamp in tracked_history if timestamp >= cutoff]
+        if pruned_history:
+            bucket_map[tracked_ip] = pruned_history
+        else:
+            bucket_map.pop(tracked_ip, None)
+
+    history = bucket_map.get(ip, [])
     if len(history) >= max_per_window:
+        bucket_map[ip] = history
         return False
     history.append(now)
+    bucket_map[ip] = history
     return True
 
 
@@ -110,13 +119,18 @@ async def submit_beta_access_request(
             body=body,
             prefer="return=minimal",
         )
-    except HTTPException:
+    except Exception as exc:
         deps.gateway_log(
             logging.WARNING,
             "beta_signup_persist_failed",
             email_masked=f"{email[:2]}***@{email.partition('@')[2]}",
             ip=ip,
+            error=str(exc)[:300],
         )
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to submit request right now. Please try again.",
+        ) from exc
     return {"ok": True}
 
 
@@ -155,13 +169,18 @@ async def submit_contact_request(
             body=body,
             prefer="return=minimal",
         )
-    except HTTPException:
+    except Exception as exc:
         deps.gateway_log(
             logging.WARNING,
             "contact_request_persist_failed",
             email_masked=f"{email[:2]}***@{email.partition('@')[2]}",
             ip=ip,
+            error=str(exc)[:300],
         )
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to submit request right now. Please try again.",
+        ) from exc
     return {"ok": True}
 
 

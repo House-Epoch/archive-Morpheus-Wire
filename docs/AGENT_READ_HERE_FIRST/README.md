@@ -11,8 +11,8 @@ It replaces the prior accumulated notes with the current rebuild contract.
 
 ## Source Of Truth
 
-- Rebuild design: `/home/nikoles16/Dropbox/House Epoch/Morpheus-Wire/morpheus_redesign.md`
-- REP definition: `/home/nikoles16/Downloads/REP.pdf`
+- Rebuild design: `$MORPHEUS_DOCS_ROOT/morpheus_redesign.md`
+- REP definition: `$MORPHEUS_DOCS_ROOT/REP.pdf`
 - Stable repo snapshot: `docs/Architectural_Report.md`
 
 ## Required Architecture Refresh
@@ -28,4 +28,3 @@ The generated entrypoint is `docs/Architectural_Report.md`. The snapshot must in
 ## Active Rebuild Principle
 
 Phase 3 graph data must be extracted directly from the authored delimiter contract, stored directly in canonical nodes, and used directly for prompts. Do not add intermediate adapter objects, renamed field layers, legacy prompt packets, or fallback construction paths.
-

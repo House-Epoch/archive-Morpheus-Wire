@@ -107,3 +107,17 @@ def test_list_alpha_feedback_accepts_admin_grant() -> None:
     assert selects[0][1]["project_id"] == "eq.project-a"
     assert selects[0][1]["limit"] == "200"
     assert selects[0][1]["resolved_at"] == "is.null"
+
+
+def test_list_alpha_feedback_accepts_admin_role_in_later_grant() -> None:
+    selects: list[tuple[str, dict[str, str]]] = []
+    client = _client_for(
+        user={"id": "user-a", "email": "user@example.com"},
+        grants=[{"role": "locked"}, {"role": "admin"}],
+        selects=selects,
+    )
+
+    response = client.get("/api/feedback/alpha")
+
+    assert response.status_code == 200
+    assert selects[0][0] == "alpha_feedback"

@@ -5,7 +5,12 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from alpha_gating.routes.access import AlphaAccessRouteDependencies, register_alpha_access_routes
+from alpha_gating.routes.access import (
+    AlphaAccessRouteDependencies,
+    _RATE_LIMIT_BUCKETS,
+    _ingress_rate_check,
+    register_alpha_access_routes,
+)
 
 
 def _client_for(calls: list[tuple[str, str, dict[str, Any]]], logs: list[tuple[Any, ...]]) -> TestClient:
@@ -76,7 +81,7 @@ def test_contact_request_requires_message() -> None:
     assert calls == []
 
 
-def test_contact_request_persistence_failure_still_returns_ok() -> None:
+def test_contact_request_persistence_failure_returns_unavailable() -> None:
     app = FastAPI()
     logs: list[tuple[Any, ...]] = []
 
@@ -94,6 +99,18 @@ def test_contact_request_persistence_failure_still_returns_ok() -> None:
         json={"email": "user@example.com", "message": "hello"},
     )
 
-    assert response.status_code == 200
-    assert response.json() == {"ok": True}
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Unable to submit request right now. Please try again."
     assert logs[0][1] == "contact_request_persist_failed"
+
+
+def test_rate_limit_bucket_prunes_expired_ip_entries(monkeypatch) -> None:
+    _RATE_LIMIT_BUCKETS["beta"] = {"old-ip": [100.0], "current-ip": [195.0]}
+    monkeypatch.setenv("BETA_SIGNUP_RATE_LIMIT_WINDOW_SECONDS", "10")
+    monkeypatch.setenv("BETA_SIGNUP_RATE_LIMIT_MAX", "20")
+    monkeypatch.setattr("alpha_gating.routes.access.time.time", lambda: 200.0)
+
+    assert _ingress_rate_check("beta", "old-ip")
+
+    assert _RATE_LIMIT_BUCKETS["beta"]["old-ip"] == [200.0]
+    assert _RATE_LIMIT_BUCKETS["beta"]["current-ip"] == [195.0]

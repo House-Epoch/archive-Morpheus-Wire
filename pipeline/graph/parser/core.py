@@ -85,7 +85,7 @@ RE_LOCATION_DIR  = re.compile(r'^///LOCATION_DIR:\s*(.*)$', re.MULTILINE)
 RE_PROP_TAG      = re.compile(r'^///PROP:\s*(.*)$', re.MULTILINE)
 RE_SETTING_TAG   = re.compile(r'^///SETTING:\s*(.*)$', re.MULTILINE)
 RE_SCENE_TAG     = re.compile(r'^///(?:SCENE|BEAT):\s*(.*)$', re.MULTILINE)
-RE_DIALOGUE_TAG  = re.compile(r'^///DLG:\s*(.*)$', re.MULTILINE)
+RE_DIALOGUE_TAG  = re.compile(r'^///(?:DLG|DIALOGUE):\s*(.*)$', re.MULTILINE)
 
 # Frame marker — lines starting with /// but NOT entity/meta tag keywords
 RE_FRAME_MARKER  = re.compile(
@@ -4869,7 +4869,7 @@ def extract_dialogue(
             src_lines   = fields.get('src_lines', '').strip()
             src_start   = fields.get('src_start', '').strip().strip('"').strip("'")
             src_end     = fields.get('src_end',   '').strip().strip('"').strip("'")
-            perf        = fields.get('perf', '').strip()
+            perf        = (fields.get('perf') or fields.get('performance_note') or '').strip()
             env_raw     = fields.get('env', '').strip()
 
             cast_id = cast_id_raw or _resolve_cast_id(speaker, name_map, warnings)
@@ -4900,6 +4900,9 @@ def extract_dialogue(
                         )
                 except (ValueError, IndexError) as exc:
                     warnings.append(f"WARN: cannot parse src_lines '{src_lines}' for '{speaker}': {exc}")
+
+            if not raw_line.strip():
+                raw_line = fields.get("line", "").strip()
 
             if not raw_line.strip():
                 warnings.append(

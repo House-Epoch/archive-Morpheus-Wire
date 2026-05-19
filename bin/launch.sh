@@ -11,7 +11,7 @@ REPO_ROOT="$(cd "$BIN_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
 if [[ -z "${SCREENWIRE_PROJECTS_ROOT:-}" ]]; then
-    if [[ -d /data ]]; then
+    if [[ -d /data && -w /data ]]; then
         PROJECTS_ROOT="/data/projects"
     else
         PROJECTS_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/morpheus-wire/projects"

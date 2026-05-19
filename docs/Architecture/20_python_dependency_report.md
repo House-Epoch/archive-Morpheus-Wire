@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-19T03:51:41.819225+00:00`
-- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
+- Generated at: `2026-05-19T04:00:16.086200+00:00`
+- Repo root: `REPO_ROOT`
 - Python modules indexed: `525`
-- Internal dependency edges: `1064`
+- Internal dependency edges: `1065`
 - Standard-library modules referenced: `54`
 - Third-party packages referenced: `24`
 
@@ -25,13 +25,13 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence.runtime` -> `12` internal imports
 - `persistence` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
-- `pipeline.handlers.base` -> `10` internal imports
 - `tests.test_entity_media_canonicalization` -> `10` internal imports
+- `pipeline.handlers.base` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
 - `pipeline.quality_gates` -> `8` internal imports
-- `pipeline.handlers` -> `7` internal imports
-- `pipeline.graph.validators.continuity` -> `7` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `7` internal imports
+- `pipeline.graph.validators.continuity` -> `7` internal imports
+- `pipeline.handlers` -> `7` internal imports
 - `pipeline.project_cover` -> `6` internal imports
 
 ## Highest Fan-In Modules
@@ -49,13 +49,13 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.api` <- `14` internal dependents
 - `core.project_paths` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
-- `web.workspace_utils` <- `11` internal dependents
-- `web.gateway_app` <- `11` internal dependents
 - `core.logging` <- `11` internal dependents
-- `pipeline.graph.parser` <- `10` internal dependents
-- `persistence.runtime` <- `10` internal dependents
+- `web.gateway_app` <- `11` internal dependents
+- `web.workspace_utils` <- `11` internal dependents
 - `core.screenwire_contracts` <- `10` internal dependents
-- `web.workspace_assets` <- `9` internal dependents
+- `persistence.runtime` <- `10` internal dependents
+- `pipeline.graph.parser` <- `10` internal dependents
+- `pipeline.graph.frame_dialogue` <- `9` internal dependents
 
 ## Standard Library Modules
 
@@ -1133,6 +1133,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_morpheus_agent_tools` -> `web.workspace_graph`
 - `tests.test_outline_sections` -> `web.workspace_api`
 - `tests.test_parser_tags` -> `pipeline.graph.parser`
+- `tests.test_parser_tags` -> `pipeline.graph.parser.core`
 - `tests.test_parser_tags` -> `pipeline.graph.schema`
 - `tests.test_persistence_alpha` -> `persistence`
 - `tests.test_persistence_alpha` -> `persistence.alpha`

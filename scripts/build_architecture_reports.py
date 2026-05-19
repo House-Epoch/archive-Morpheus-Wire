@@ -202,6 +202,10 @@ def iso_now() -> str:
     return utc_now().isoformat()
 
 
+def repo_root_label() -> str:
+    return os.getenv("ARCHITECTURE_REPO_ROOT_LABEL") or "REPO_ROOT"
+
+
 def timestamp_slug() -> str:
     return utc_now().strftime("%Y%m%dT%H%M%SZ")
 
@@ -513,7 +517,7 @@ def _repo_snapshot_header(
         "# Repo Snapshot",
         "",
         f"- Generated at: `{iso_now()}`",
-        f"- Repo root: `{root}`",
+        f"- Repo root: `{repo_root_label()}`",
         f"- Part: `{part_number}` of `{total_parts}`",
         f"- Max part size: `{max_part_bytes}` bytes",
         f"- Included files: `{len(files)}`",
@@ -663,7 +667,7 @@ def render_repo_snapshot_index(
         "# Repo Snapshot Index",
         "",
         f"- Generated at: `{iso_now()}`",
-        f"- Repo root: `{root}`",
+        f"- Repo root: `{repo_root_label()}`",
         f"- Included files: `{len(files)}`",
         f"- Text files embedded across parts: `{text_files}`",
         f"- Binary files summarized across parts: `{binary_files}`",
@@ -718,7 +722,7 @@ def render_dependency_report(root: Path, analysis: DependencyAnalysis) -> str:
         "# Python Dependency Report",
         "",
         f"- Generated at: `{iso_now()}`",
-        f"- Repo root: `{root}`",
+        f"- Repo root: `{repo_root_label()}`",
         f"- Python modules indexed: `{len(analysis.modules)}`",
         f"- Internal dependency edges: `{len(analysis.internal_edges)}`",
         f"- Standard-library modules referenced: `{len(analysis.stdlib_imports)}`",
@@ -831,7 +835,7 @@ def render_architecture_summary(
     lines.extend(
         [
             f"- Generated at: `{iso_now()}`",
-            f"- Repo root: `{root}`",
+            f"- Repo root: `{repo_root_label()}`",
             f"- Output directory: `{output_dir.relative_to(root).as_posix()}`",
             f"- Generated artifacts: `{', '.join(generated_file_names)}`",
             f"- Files scanned: `{len(files)}`",
@@ -891,7 +895,7 @@ def render_compat_architectural_report(
         "# Architectural Report",
         "",
         f"- Generated at: `{iso_now()}`",
-        f"- Repo root: `{root}`",
+        f"- Repo root: `{repo_root_label()}`",
         f"- Canonical artifact directory: `{output_rel}`",
         f"- Files scanned: `{len(files)}`",
         f"- Text files embedded in snapshot: `{text_files}`",

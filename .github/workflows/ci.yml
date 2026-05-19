@@ -77,7 +77,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Install Playwright browsers
-        run: npx playwright install chromium
+        run: npx playwright install --with-deps chromium
       - name: Run smoke tests (baseline)
         # Baseline run: only the unauthenticated "app loads" test passes
         # without the backend stack. Full suite requires local-dev harness.

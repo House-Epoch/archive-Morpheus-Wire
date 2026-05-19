@@ -1,11 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:5173';
+const shouldStartWebServer = !process.env.PLAYWRIGHT_BASE_URL;
+
 /**
  * Playwright configuration for Morpheus Studio smoke tests.
  *
- * Targets the Vite dev server (port 5173) which proxies API calls
- * to the gateway (port 3000). Requires the local-dev stack to be
- * running before test execution.
+ * Targets the Vite dev server (port 5173). Playwright starts Vite
+ * automatically unless PLAYWRIGHT_BASE_URL points to an existing app.
  *
  * Usage:
  *   npx playwright test          # run all tests
@@ -26,13 +28,24 @@ export default defineConfig({
   ],
 
   use: {
-    baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:5173',
+    baseURL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
     actionTimeout: 15_000,
     navigationTimeout: 30_000,
   },
+
+  ...(shouldStartWebServer
+    ? {
+        webServer: {
+          command: 'npm run dev:web',
+          url: baseURL,
+          reuseExistingServer: !process.env.CI,
+          timeout: 120_000,
+        },
+      }
+    : {}),
 
   projects: [
     {

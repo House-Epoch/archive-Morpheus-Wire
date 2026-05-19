@@ -81,7 +81,7 @@ SPEAKER NAME
   - crouched -> crouching
 
 ```text
-///FRAME_CONTRACT: beat_id=scene_NN | local_frame=1
+///FRAME_CONTRACT: beat_id=<exact ///BEAT id> | local_frame=1
 | action_summary: concise visible action for video generation
 | video_optimized_prompt_block: dense visual summary preserving action, blocking, environment, and mood
 | suggested_duration: 2-10 integer seconds for this clip; dialogue frames must be long enough for the spoken line, capped at 10

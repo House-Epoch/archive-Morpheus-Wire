@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from access.tiers import build_locked_viewer, is_grant_active, resolve_viewer_capabilities
+from access.tiers import build_locked_viewer, is_grant_active, parse_datetime, resolve_viewer_capabilities
 
 
 def test_resolve_viewer_capabilities_preserves_gateway_payload_keys() -> None:
@@ -43,5 +43,14 @@ def test_build_locked_viewer_preserves_gateway_shape() -> None:
 def test_is_grant_active_matches_gateway_rules() -> None:
     assert is_grant_active({"expires_at": None})
     assert is_grant_active({"expires_at": "2999-01-01T00:00:00Z"})
+    assert is_grant_active({"expires_at": "2999-01-01T00:00:00"})
     assert not is_grant_active({"revoked_at": "2026-01-01T00:00:00Z"})
     assert not is_grant_active({"expires_at": "2000-01-01T00:00:00Z"})
+
+
+def test_parse_datetime_normalizes_naive_values_to_utc() -> None:
+    parsed = parse_datetime("2999-01-01T00:00:00")
+
+    assert parsed is not None
+    assert parsed.tzinfo is not None
+    assert parsed.isoformat() == "2999-01-01T00:00:00+00:00"

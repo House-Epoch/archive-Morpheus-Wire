@@ -2,6 +2,14 @@
 set -euo pipefail
 
 ROLE="${SCREENWIRE_SERVICE_ROLE:-web}"
+case "${ROLE}" in
+  web|worker) ;;
+  *)
+    printf 'Invalid SCREENWIRE_SERVICE_ROLE: %s (expected "web" or "worker")\n' "${ROLE}" >&2
+    exit 64
+    ;;
+esac
+
 export PYTHONUNBUFFERED=1
 export PYTHONDONTWRITEBYTECODE=1
 # Production is a two-role deployment: the web service enqueues work and the

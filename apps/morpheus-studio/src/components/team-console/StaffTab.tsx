@@ -34,6 +34,7 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
   const [addPermissions, setAddPermissions] = useState<string[]>([]);
   const [addNote, setAddNote] = useState('');
   const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -70,6 +71,7 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
       );
     if (!proceed) return;
     setAdding(true);
+    setAddError(null);
     try {
       await addMember(
         teamId,
@@ -87,8 +89,8 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
       setAddNote('');
       setShowAddForm(false);
       await load();
-    } catch {
-      // ignore — error is visible via network tab
+    } catch (err) {
+      setAddError((err as Error)?.message || 'Unable to add staff member.');
     } finally {
       setAdding(false);
     }
@@ -130,6 +132,11 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 480 }}>
+            {addError && (
+              <div style={{ color: '#b91c1c', fontSize: 13, lineHeight: 1.4 }}>
+                {addError}
+              </div>
+            )}
             <input
               type="email"
               placeholder="user@example.com"

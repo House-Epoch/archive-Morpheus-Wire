@@ -12,7 +12,8 @@ from pathlib import Path
 import pytest
 
 from pipeline.graph.parser import parse_cc_output
-from pipeline.graph.schema import ProjectNode
+from pipeline.graph.parser.core import extract_dialogue
+from pipeline.graph.schema import FrameNode, ProjectNode
 
 
 def _parse_skeleton(tmp_path: Path, text: str):
@@ -152,6 +153,30 @@ def test_parse_dialogue_tag_basic(tmp_path: Path):
     assert "scene_1" in graph.beats
     assert graph.dialogue == {}
     assert graph.dialogue_order == []
+
+
+def test_extract_dialogue_accepts_canonical_dialogue_tag() -> None:
+    frame = FrameNode(
+        frame_id="f_001",
+        scene_id="scene_1",
+        sequence_index=0,
+        is_dialogue=True,
+    )
+    warnings: list[str] = []
+
+    records = extract_dialogue(
+        "///DIALOGUE: speaker=Zane | cast_id=cast_zane | line=We need to move. | performance_note=urgent",
+        "",
+        [frame],
+        {"zane": "cast_zane"},
+        warnings,
+    )
+
+    assert records[0]["raw_line"] == "We need to move."
+    assert records[0]["speaker"] == "Zane"
+    assert records[0]["cast_id"] == "cast_zane"
+    assert records[0]["performance_direction"] == "urgent"
+    assert frame.dialogue[0].text == "We need to move."
 
 
 # ─── ///FRAME_CONTRACT ──────────────────────────────────────────────────────
