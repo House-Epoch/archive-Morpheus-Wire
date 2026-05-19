@@ -35,7 +35,7 @@ const creativityLevels: {
     description: 'Follow the plan exactly. Maximum fidelity to your creative vision.',
     icon: Lock,
     freedoms: [
-      'Exact shot composition matching storyboard',
+      'Exact shot composition matching the frame plan',
       'Precise color grading per scene',
       'Character continuity enforced',
     ],

@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+import subprocess
+
+from pipeline.phase6_video_media import (
+    VideoMediaContext,
+    extract_video_audio,
+    extract_video_tail,
+    file_to_data_uri,
+    video_duration_seconds,
+)
+
+
+def test_video_duration_seconds_parses_ffprobe_stdout(tmp_path) -> None:
+    calls: list[dict] = []
+
+    def run_ffprobe(args, *, step_label, timeout):
+        calls.append({"args": args, "step_label": step_label, "timeout": timeout})
+        return subprocess.CompletedProcess(args, 0, stdout="12.345\n", stderr="")
+
+    context = VideoMediaContext(
+        run_ffmpeg=lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
+        run_ffprobe=run_ffprobe,
+    )
+
+    assert video_duration_seconds(tmp_path / "clip.mp4", context=context) == 12.345
+    assert calls[0]["args"][-1] == str(tmp_path / "clip.mp4")
+    assert calls[0]["step_label"] == "video duration"
+
+
+def test_extract_video_tail_uses_tail_start_and_creates_parent(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    tail = tmp_path / "out" / "tail.mp4"
+    calls: list[dict] = []
+
+    def run_ffprobe(args, *, step_label, timeout):
+        return subprocess.CompletedProcess(args, 0, stdout="20.0", stderr="")
+
+    def run_ffmpeg(args, *, step_label, timeout, dry_run):
+        calls.append({"args": args, "step_label": step_label, "timeout": timeout, "dry_run": dry_run})
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    context = VideoMediaContext(run_ffmpeg=run_ffmpeg, run_ffprobe=run_ffprobe)
+
+    extract_video_tail(source, tail, context=context, tail_seconds=7.0, dry_run=True)
+
+    assert tail.parent.exists()
+    assert calls == [
+        {
+            "args": [
+                "-y",
+                "-ss",
+                "13.000",
+                "-i",
+                str(source),
+                "-t",
+                "7.000",
+                "-c",
+                "copy",
+                "-avoid_negative_ts",
+                "make_zero",
+                str(tail),
+            ],
+            "step_label": "extract video tail for extension",
+            "timeout": 120,
+            "dry_run": True,
+        }
+    ]
+
+
+def test_extract_video_audio_builds_wav_command(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    audio = tmp_path / "audio" / "source.wav"
+    calls: list[dict] = []
+
+    def run_ffmpeg(args, *, step_label, timeout, dry_run):
+        calls.append({"args": args, "step_label": step_label, "timeout": timeout, "dry_run": dry_run})
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    context = VideoMediaContext(
+        run_ffmpeg=run_ffmpeg,
+        run_ffprobe=lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
+    )
+
+    extract_video_audio(source, audio, context=context)
+
+    assert audio.parent.exists()
+    assert calls[0]["args"] == [
+        "-y",
+        "-i",
+        str(source),
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-f",
+        "wav",
+        str(audio),
+    ]
+    assert calls[0]["step_label"] == "extract video audio for transcription"
+
+
+def test_file_to_data_uri_uses_detected_mime_type(tmp_path) -> None:
+    text_file = tmp_path / "sample.txt"
+    text_file.write_text("hi", encoding="utf-8")
+
+    assert file_to_data_uri(text_file) == "data:text/plain;base64,aGk="

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from image_tagger import _is_never_tag_path
+from media.image_tagger import _is_never_tag_path
 
 
 def test_group_reference_sheets_are_not_tagged(tmp_path: Path) -> None:

@@ -157,8 +157,8 @@ Each family has a granularity suffix:
 - `det` = "detail" modifier (close-up scale)
 - `wide` = "wide" modifier (establishing scale)
 
-Audit finding: distribution should follow the scene's `mood`/`pacing`
-declaration on `///SCENE`. An "epic, climactic" scene with mostly
+Audit finding: distribution should follow the beat's `mood`/`pacing`
+declaration on `///BEAT`. An "epic, climactic" scene with mostly
 `D01.det` (drama-detail) tags is a craft failure. Bias toward
 `A01.*` for action scenes, `R01.*` for reveal beats, `E01.*` for
 establishing.

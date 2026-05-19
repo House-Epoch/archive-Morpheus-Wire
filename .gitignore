@@ -37,6 +37,9 @@ docs/*
 !docs/pipeline_redesign.md
 !docs/Architectural_Report.md
 !docs/Pipeline_Quality_Finding.md
+!docs/ripple_protocol.md
+!docs/AGENT_READ_HERE_FIRST/
+!docs/AGENT_READ_HERE_FIRST/*.md
 !docs/Architecture/
 docs/Architecture/*
 !docs/Architecture/00_architecture_summary.md
@@ -55,5 +58,12 @@ docs/Architecture/*
 tests/projects/
 .test-artifacts/
 .test_artifacts/
+
+# Experimenting harness (REP-overlay prototyping with real API calls)
+experimenting/
 .claude/scheduled_tasks.lock
 .claude/settings.local.json
+# Windows shell-expansion accident
+%SystemDrive%/
+# Media cache
+media/__pycache__/

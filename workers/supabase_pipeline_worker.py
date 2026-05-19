@@ -13,14 +13,14 @@ import time
 from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable, TypeVar
 
 import httpx
 from dotenv import load_dotenv
 
 # Add the repo root to sys.path BEFORE importing repo-root modules. Without
 # this, running `python3 workers/supabase_pipeline_worker.py` from /app puts
-# only /app/workers on sys.path, and `from runtime_logging` raises
+# only /app/workers on sys.path, and `from core.logging` raises
 # ModuleNotFoundError. Previously this script was launched indirectly so the
 # bug stayed hidden; bin/start-service.sh now invokes it directly in worker
 # containers.
@@ -28,27 +28,29 @@ APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
-from runtime_logging import (  # noqa: E402
+from core.logging import (  # noqa: E402
     configure_logging,
     log_event as _raw_log_event,
     log_exception as _raw_log_exception,
 )
-from graph.api import (  # noqa: E402
+from core.project_paths import default_projects_root, project_template_root  # noqa: E402
+from pipeline.graph.api import (  # noqa: E402
     bind_correlation_id,
     current_correlation_id,
     install_correlation_log_filter,
     reset_correlation_id,
     trace_fields as _trace_fields,
 )
-from workspace_api import clear_pipeline_invalidations  # noqa: E402
-from circuit_breaker import get_breaker  # noqa: E402
-from rep_health_coordinator import (  # noqa: E402
+from web.workspace_api import clear_pipeline_invalidations  # noqa: E402
+from core.circuit_breaker import get_breaker  # noqa: E402
+from pipeline.rep_health_coordinator import (  # noqa: E402
     WORKER_HEALTH_TABLE,
     aggregate_health_signals,
     modulate_local_breaker,
     publish_health_signal,
 )
-from screenwire_contracts import normalize_frame_budget  # noqa: E402
+from pipeline.orchestrator import ORCHESTRATOR_PATH  # noqa: E402
+from core.screenwire_contracts import normalize_frame_budget  # noqa: E402
 
 
 # Pillar 1.3 — Cross-service tracing. Wrap the imported log_event /
@@ -83,7 +85,7 @@ def log_exception(logger, event, exc, /, *, level=logging.ERROR, **fields):  # t
         **_inject_worker_trace_fields(dict(fields)),
     )
 
-PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects")).resolve()
+PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
 POLL_INTERVAL_SECONDS = float(os.getenv("SCREENWIRE_WORKER_POLL_SECONDS", "2"))
 # Back off after a job raises so the same broken job can't hot-loop the
 # worker. Before this, a persistently-failing job (e.g. a tree-sync race
@@ -99,6 +101,18 @@ WORKER_FAILURE_BACKOFF_SECONDS = float(
 # exact retry loop we're guarding against.
 WORKER_ERROR_MARK_RETRIES = int(
     os.getenv("SCREENWIRE_WORKER_ERROR_MARK_RETRIES") or "3"
+)
+WORKER_SUPABASE_TRANSIENT_RETRIES = max(
+    1,
+    int(os.getenv("SCREENWIRE_WORKER_SUPABASE_TRANSIENT_RETRIES") or "3"),
+)
+WORKER_SUPABASE_TRANSIENT_BASE_DELAY_SECONDS = max(
+    0.0,
+    float(os.getenv("SCREENWIRE_WORKER_SUPABASE_TRANSIENT_BASE_DELAY_SECONDS") or "1"),
+)
+WORKER_SUPABASE_TRANSIENT_MAX_DELAY_SECONDS = max(
+    0.0,
+    float(os.getenv("SCREENWIRE_WORKER_SUPABASE_TRANSIENT_MAX_DELAY_SECONDS") or "15"),
 )
 # Push partial work to Supabase Storage on this cadence so a worker crash never
 # loses more than ~30s of generated assets. The previous behaviour (sync only
@@ -216,19 +230,24 @@ WORKER_BUILD_REVISION = (
     or "dev"
 )
 LOGGER = configure_logging("screenwire-worker")
+_T = TypeVar("_T")
+_TRANSIENT_SUPABASE_STATUS_CODES = {500, 502, 503, 504, 520, 521, 522, 523, 524}
+_TRANSIENT_SUPABASE_STATUS_RE = re.compile(
+    r"(?:status(?:\scode)?\s*[=:]\s*|->\s*|http\s+|cloudflare\s+)?"
+    r"(500|502|503|504|520|521|522|523|524)\b",
+    re.IGNORECASE,
+)
 
 # Pillar 1.3 — Cross-service tracing. Prefix every stdout line emitted from
 # this worker with [cid=<uuid>] while a job is active, so an operator who
 # found a truncated pipeline_events row in the UI can `grep <id>` the Railway
 # worker stdout log and reconstruct the full trace. No-op while idle (empty
-# ContextVar passes through unchanged). See AGENT_READ_HERE_FIRST/OBSERVABILITY.md §1.3.
+# ContextVar passes through unchanged). See docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md §1.3.
 install_correlation_log_filter(logging.getLogger())
 
-from supabase_persistence import (
-    SCREENWIRE_PIPELINE_JOBS_TABLE,
-    get_supabase_persistence,
-    install_pipeline_event_sink,
-)
+from persistence import get_persistence_client
+from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
+from persistence.runtime import install_pipeline_event_sink
 
 
 def _require_env(name: str) -> None:
@@ -559,12 +578,12 @@ async def repair_stale_running_jobs(persistence) -> int:
     return repaired
 
 
-from usage_tracking import (
+from core.usage_tracking import (
     activate_usage_context,
     get_usage_tracker,
     install_usage_tracker,
 )
-from workspace_api import pipeline_runtime_progress
+from web.workspace_api import pipeline_runtime_progress
 
 
 async def sync_graph_snapshot_to_local(
@@ -694,7 +713,7 @@ def _worker_health_payload() -> dict[str, Any]:
         "projectsRoot": str(PROJECTS_DIR),
         "pollIntervalSeconds": POLL_INTERVAL_SECONDS,
         "maxConcurrentJobs": MAX_CONCURRENT_JOBS,
-        "supabaseConfigured": get_supabase_persistence() is not None,
+        "supabaseConfigured": get_persistence_client() is not None,
         "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
         "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
     }
@@ -809,7 +828,7 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
 
 
 def _build_pipeline_command(project_id: str, target_phase: int, *, skeleton_only: bool = False) -> list[str]:
-    cmd = [sys.executable, str(APP_DIR / "run_pipeline.py"), "--project", project_id]
+    cmd = [sys.executable, str(ORCHESTRATOR_PATH), "--project", project_id]
     if skeleton_only:
         cmd.extend(["--phase", "1", "--skeleton-only"])
     elif target_phase == 3:
@@ -955,6 +974,194 @@ def _safe_marker_int(value: str | None, default: int = 0) -> int:
 
 def _utc_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _exception_chain(exc: BaseException) -> list[BaseException]:
+    chain: list[BaseException] = []
+    current: BaseException | None = exc
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        chain.append(current)
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return chain
+
+
+def _has_transient_supabase_5xx_text(*parts: object) -> bool:
+    text = "\n".join(str(part or "") for part in parts if part is not None)
+    if not text:
+        return False
+    lower = text.lower()
+    has_supabase_marker = any(
+        marker in lower
+        for marker in (
+            "supabase",
+            "postgrest",
+            "cloudflare",
+            "/rest/v1/",
+            "/rpc/",
+            "screenwire_pipeline_jobs",
+            "screenwire_project",
+        )
+    )
+    if not has_supabase_marker:
+        return False
+    if _TRANSIENT_SUPABASE_STATUS_RE.search(text):
+        return True
+    return "transport failed" in lower or "server disconnected" in lower
+
+
+def _is_transient_supabase_error(exc: BaseException) -> bool:
+    for item in _exception_chain(exc):
+        if isinstance(item, httpx.HTTPStatusError):
+            response = getattr(item, "response", None)
+            response_text = ""
+            with suppress(Exception):
+                response_text = response.text[:1000] if response is not None else ""
+            if (
+                response is not None
+                and response.status_code in _TRANSIENT_SUPABASE_STATUS_CODES
+                and _has_transient_supabase_5xx_text(item, getattr(response, "url", ""), response_text)
+            ):
+                return True
+        if isinstance(item, httpx.TransportError) and _has_transient_supabase_5xx_text(item):
+            return True
+    return _has_transient_supabase_5xx_text(
+        *(f"{type(item).__name__}: {item}" for item in _exception_chain(exc))
+    )
+
+
+def _transient_supabase_summary(*parts: object) -> str:
+    text = "\n".join(str(part or "") for part in parts if part is not None)
+    for line in reversed([line.strip() for line in text.splitlines() if line.strip()]):
+        if _has_transient_supabase_5xx_text(line):
+            return line[:500]
+    return text.strip()[:500]
+
+
+async def _with_transient_supabase_retry(
+    operation: Callable[[], Awaitable[_T]],
+    *,
+    operation_name: str,
+    project_id: str | None = None,
+    job_key: str | None = None,
+) -> _T:
+    for attempt in range(1, WORKER_SUPABASE_TRANSIENT_RETRIES + 1):
+        try:
+            return await operation()
+        except Exception as exc:
+            if attempt >= WORKER_SUPABASE_TRANSIENT_RETRIES or not _is_transient_supabase_error(exc):
+                raise
+            delay = min(
+                WORKER_SUPABASE_TRANSIENT_MAX_DELAY_SECONDS,
+                WORKER_SUPABASE_TRANSIENT_BASE_DELAY_SECONDS * (2 ** (attempt - 1)),
+            )
+            log_exception(
+                LOGGER,
+                "worker_supabase_transient_retry",
+                exc,
+                level=logging.WARNING,
+                operation=operation_name,
+                attempt=attempt,
+                next_attempt=attempt + 1,
+                delay_seconds=round(delay, 2),
+                project_id=project_id,
+                job_key=job_key,
+            )
+            if delay > 0:
+                await asyncio.sleep(delay)
+    raise RuntimeError(f"{operation_name} failed without returning")
+
+
+async def _requeue_transient_supabase_job(
+    persistence,
+    job: dict[str, Any],
+    *,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+    active_phase: int | None = None,
+    progress: int = 0,
+    payload: dict[str, Any] | None = None,
+    reason: str,
+    error_summary: str,
+) -> bool:
+    requeue_payload = _clear_dispatch_revision_metadata(dict(payload or {}))
+    requeue_payload.update(
+        {
+            "interrupted_at": _utc_iso(),
+            "interrupted_by": WORKER_NAME,
+            "interrupt_reason": reason,
+            "transient_supabase_retry": True,
+            "transient_supabase_error": error_summary[:500],
+        }
+    )
+    next_eligible = datetime.now(timezone.utc) + timedelta(seconds=30)
+    try:
+        await _with_transient_supabase_retry(
+            lambda: persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="queued",
+                progress=max(0, min(int(progress or 0), 99)),
+                message=(
+                    "Transient Supabase 5xx interrupted the video job; "
+                    "requeued for retry."
+                ),
+                active_phase=int(active_phase or target_phase or 0) or None,
+                target_phase=int(target_phase or 0) or None,
+                cancel_requested=False,
+                payload=requeue_payload,
+                worker_name=None,
+                owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
+                owner_email=str(job.get("owner_email") or "").strip() or None,
+                next_eligible_at=next_eligible.isoformat(),
+            ),
+            operation_name="requeue_transient_supabase_job",
+            project_id=project_id,
+            job_key=job_key,
+        )
+    except Exception as exc:
+        log_exception(
+            LOGGER,
+            "worker_transient_supabase_requeue_failed",
+            exc,
+            project_id=project_id,
+            job_key=job_key,
+            target_phase=target_phase,
+            reason=reason,
+        )
+        return False
+
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "worker_transient_supabase_requeued",
+        project_id=project_id,
+        job_key=job_key,
+        target_phase=target_phase,
+        reason=reason,
+        error_summary=error_summary[:500],
+    )
+    with suppress(Exception):
+        await persistence.append_pipeline_event(
+            project_id=project_id,
+            event="worker_transient_supabase_requeued",
+            level="warning",
+            job_key=job_key,
+            message=(
+                "Transient Supabase 5xx interrupted the video job; "
+                "queued for retry."
+            ),
+            details={
+                "target_phase": target_phase,
+                "active_phase": active_phase,
+                "reason": reason,
+                "error_summary": error_summary[:500],
+                "worker_name": WORKER_NAME,
+            },
+        )
+    return True
 
 
 class JobProgressState:
@@ -2377,7 +2584,7 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
 
 
 async def run_claimed_job(job: dict) -> None:
-    persistence = get_supabase_persistence()
+    persistence = get_persistence_client()
     if persistence is None:
         raise RuntimeError("Supabase persistence is required for the queue worker.")
 
@@ -2430,7 +2637,7 @@ async def _run_claimed_job_with_usage(
     target_phase: int,
 ) -> None:
     # Activate the usage context for this async task before any tracker
-    # calls fire. _track_xai_usage in llm/xai_client.py reads project /
+    # calls fire. _track_xai_usage in pipeline/llm/xai_client.py reads project /
     # user / team from this ContextVar; without it, screenwire_token_usage
     # rows land with NULL attribution (what Dana's audit flagged as the
     # biggest data-quality bug). The with-block scopes the context to
@@ -2620,6 +2827,26 @@ async def _run_claimed_job_body(
             + ". Ensure the web runtime syncs the project tree before queueing the job."
         )
     log_event(LOGGER, logging.INFO, "worker_project_hydrated", project_id=project_id, job_key=job_key, project_dir=str(project_dir))
+    payload = dict(job.get("payload") if isinstance(job.get("payload"), dict) else {})
+    try:
+        current_for_payload = await _current_job_row(persistence, project_id, job_key)
+        current_payload = (
+            current_for_payload.get("payload")
+            if isinstance(current_for_payload, dict)
+            and isinstance(current_for_payload.get("payload"), dict)
+            else None
+        )
+        if isinstance(current_payload, dict):
+            payload.update(current_payload)
+    except Exception as exc:  # noqa: BLE001 - payload refresh is a dispatch hint, not a hard gate
+        log_exception(
+            LOGGER,
+            "worker_payload_refresh_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
     env = dict(os.environ)
     env["SCREENWIRE_APP_ROOT"] = str(APP_DIR)
     env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)
@@ -2642,6 +2869,11 @@ async def _run_claimed_job_body(
     env["SCREENWIRE_CURRENT_PROJECT_ID"] = project_id
     env["SCREENWIRE_CURRENT_RUN_ID"] = job_key
     env["SCREENWIRE_CURRENT_PHASE"] = f"phase_{target_phase}"
+    if target_phase == 6 and (
+        payload.get("forcePhase6Regeneration")
+        or payload.get("force_phase6_regeneration")
+    ):
+        env["MORPHEUSWIRE_FORCE_PHASE6_REGEN"] = "1"
     # Pillar 1.3 — propagate the correlation_id into the pipeline subprocess
     # environment so run_pipeline.py's stdout carries the same [cid=...]
     # prefix (via `install_correlation_log_filter` reading this env var on
@@ -2672,11 +2904,11 @@ async def _run_claimed_job_body(
     # for `<PROJECTS_ROOT>/_template` (run_pipeline's project report, the
     # create_project script, etc.) crash with "template missing" unless we
     # point them at the image copy explicitly.
-    template_root = APP_DIR / "projects" / "_template"
+    template_root = project_template_root(APP_DIR)
     if template_root.exists():
         env.setdefault("SCREENWIRE_TEMPLATE_ROOT", str(template_root))
     # The pipeline subprocess (run_pipeline.py) and the skills it spawns
-    # (skills/graph_generate_assets, sw_generate_frame, sw_generate_video, ...)
+    # (pipeline/agent/skills/graph_generate_assets, sw_generate_frame, sw_generate_video, ...)
     # POST to SW_SERVER_URL/internal/generate-*. In the worker container that
     # URL must point at the server.py sidecar that bin/start-service.sh launched
     # on SW_PORT, otherwise every Replicate call fails with connection refused
@@ -2715,7 +2947,7 @@ async def _run_claimed_job_body(
             job_key=job_key,
             sidecar_url=sidecar_url,
         )
-        persistence_client = get_supabase_persistence()
+        persistence_client = get_persistence_client()
         if persistence_client is not None:
             interrupt_payload: dict[str, Any] = dict(job.get("payload") or {})
             interrupt_payload["interrupted_at"] = _utc_iso()
@@ -2751,7 +2983,6 @@ async def _run_claimed_job_body(
             "row requeued for next worker tick."
         )
 
-    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     command = _build_pipeline_command(
         project_id,
         target_phase,
@@ -3432,6 +3663,41 @@ async def _run_claimed_job_body(
                         "Usage tracker complete_job (interrupt) failed: %s", _exc, exc_info=True
                     )
         else:
+            failure_tail_text = "\n".join(stderr_tail[-40:] + stdout_tail[-40:])
+            if target_phase >= 6 and _has_transient_supabase_5xx_text(failure_tail_text):
+                transient_summary = _transient_supabase_summary(failure_tail_text)
+                requeued = await _requeue_transient_supabase_job(
+                    persistence,
+                    job,
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    active_phase=target_phase,
+                    progress=0,
+                    payload=progress_state.snapshot_payload(target_phase=target_phase),
+                    reason="phase_6_subprocess_transient_supabase_5xx",
+                    error_summary=transient_summary,
+                )
+                if requeued:
+                    if usage_handle is not None and tracker is not None:
+                        try:
+                            await tracker.complete_job(
+                                usage_handle,
+                                status="interrupted",
+                                metadata={
+                                    "reason": "transient_supabase_5xx",
+                                    "target_phase": target_phase,
+                                    "error_summary": transient_summary,
+                                },
+                            )
+                        except Exception as _exc:
+                            LOGGER.debug(
+                                "Usage tracker complete_job (transient requeue) failed: %s",
+                                _exc,
+                                exc_info=True,
+                            )
+                    return
+
             # Don't unlink on failure — operator may need the partial output
             # for diagnosis.
             async def _failure_sync_heartbeat(snapshot: dict[str, int]) -> None:
@@ -3665,7 +3931,7 @@ async def main() -> None:
         os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
     _require_env("SUPABASE_URL")
     _require_env("SUPABASE_SERVICE_ROLE_KEY")
-    persistence = get_supabase_persistence()
+    persistence = get_persistence_client()
     if persistence is None:
         log_event(
             LOGGER,
@@ -3696,7 +3962,7 @@ async def main() -> None:
         # misconfiguration from the Railway dashboard. But refuse to claim jobs.
 
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
-    # Route runtime_logging.log_event / log_exception at WARNING+ through
+    # Route core.logging.log_event / log_exception at WARNING+ through
     # the structured Supabase events table so the UI's Recent Failures
     # panel stays in sync with Railway stdout without needing to grep.
     install_pipeline_event_sink()
@@ -3829,6 +4095,23 @@ async def main() -> None:
         except Exception as exc:
             project_id = str(job.get("project_id") or "")
             job_key = str(job.get("job_key") or job.get("id") or "")
+            target_phase = int(job.get("target_phase") or 0)
+            if project_id and job_key and target_phase >= 6 and _is_transient_supabase_error(exc):
+                payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+                requeued = await _requeue_transient_supabase_job(
+                    persistence,
+                    job,
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    active_phase=int(job.get("active_phase") or target_phase or 0) or None,
+                    progress=int(job.get("progress") or 0),
+                    payload=payload,
+                    reason="phase_6_worker_transient_supabase_5xx",
+                    error_summary=_transient_supabase_summary(exc),
+                )
+                if requeued:
+                    return
             # Phase-3 loop fix D (2026-04-24): classify pre-subprocess
             # hydrate failures with a dedicated failure_cause so the UI
             # and SQL audit trails can distinguish them from generic
@@ -3869,8 +4152,8 @@ async def main() -> None:
                             status="error",
                             progress=100,
                             message=f"Worker error: {exc}",
-                            active_phase=int(job.get("target_phase") or 0),
-                            target_phase=int(job.get("target_phase") or 0),
+                            active_phase=target_phase,
+                            target_phase=target_phase,
                             payload=supervisor_payload,
                             worker_name=WORKER_NAME,
                         )
@@ -3917,7 +4200,7 @@ async def main() -> None:
                         details={
                             "failure_cause": supervisor_failure_cause,
                             "exception_type": type(exc).__name__,
-                            "target_phase": int(job.get("target_phase") or 0),
+                            "target_phase": target_phase,
                             "worker_name": WORKER_NAME,
                         },
                     )
@@ -3960,13 +4243,25 @@ async def main() -> None:
                 # versa). The follow-up deploy-origin alias migration lets
                 # deploy-hermetic-v2 reclaim historical deploy/untagged rows
                 # without opening the local-dev lane.
-                job = await persistence.claim_pipeline_job(
-                    WORKER_NAME,
-                    worker_origin=WORKER_ORIGIN,
-                    worker_revision=WORKER_BUILD_REVISION,
+                job = await _with_transient_supabase_retry(
+                    lambda: persistence.claim_pipeline_job(
+                        WORKER_NAME,
+                        worker_origin=WORKER_ORIGIN,
+                        worker_revision=WORKER_BUILD_REVISION,
+                    ),
+                    operation_name="claim_pipeline_job",
                 )
-            except Exception:
+            except Exception as exc:
                 slot_sem.release()
+                if _is_transient_supabase_error(exc):
+                    log_exception(
+                        LOGGER,
+                        "worker_claim_transient_supabase_failed",
+                        exc,
+                        level=logging.WARNING,
+                    )
+                    await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
+                    continue
                 raise
             if not job:
                 slot_sem.release()
@@ -4039,7 +4334,7 @@ if __name__ == "__main__":
         # RuntimeError("cannot schedule new futures after shutdown")
         # on the way out (logged as `checkpoint_sync_failed`).
         try:
-            from supabase_persistence import shutdown_persistence
+            from persistence.runtime import shutdown_persistence
 
             shutdown_persistence()
         except Exception:

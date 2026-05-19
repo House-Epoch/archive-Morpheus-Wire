@@ -46,7 +46,7 @@ import httpx
 # Supabase tracker (which would try to spin up its async writer).
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from usage_tracking import estimate_per_call_cost  # noqa: E402
+from core.usage_tracking import estimate_per_call_cost  # noqa: E402
 
 LOGGER = logging.getLogger("backfill_replicate_history")
 

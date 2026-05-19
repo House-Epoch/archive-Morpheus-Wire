@@ -1,0 +1,1022 @@
+"""Internal generation bridge helpers for the sidecar app."""
+from __future__ import annotations
+
+import json
+import shutil
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import httpx
+from fastapi import HTTPException
+
+from core.telemetry import activate_run_context
+from media.paths import (
+    cast_id_from_composite_path,
+    entity_descriptor_from_relative_path,
+    frame_id_from_frame_image_path,
+    frame_id_from_frame_video_path,
+)
+from pipeline.handlers import (
+    CastImageInput,
+    FrameInput,
+    LocationGridInput,
+    VideoClipInput,
+    XAIImageInput,
+    get_handler,
+)
+
+
+@dataclass(frozen=True)
+class InternalGenerationUtilityDependencies:
+    project_dir: Callable[[], Path]
+    upload_to_replicate: Callable[[Path], Awaitable[str]]
+    refine_video_prompt: Callable[[dict[str, Any], Path], Awaitable[dict[str, Any]]] | None = None
+    refine_all_video_prompts: Callable[..., Awaitable[Any]] | None = None
+
+
+@dataclass(frozen=True)
+class InternalGenerationHandlerDependencies:
+    project_dir: Callable[[], Path]
+    current_project_dir: Callable[[], Path]
+    get_http_client: Callable[[], Any]
+    replicate_api_token: Callable[[], str]
+    xai_api_key: Callable[[], str]
+    resolve_output: Callable[[str], Path]
+    infer_xai_image_aspect_ratio: Callable[..., str]
+    upload_to_replicate: Callable[[Path], Awaitable[str]]
+    generate_with_fallback: Callable[..., Awaitable[dict[str, Any]]]
+    replicate_predict: Callable[[str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]]]
+    poll_replicate_prediction: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
+    download_file: Callable[[str, Path], Awaitable[None]]
+    entity_type_for_asset_kind: Callable[[str], str]
+    entity_reference_is_locked: Callable[[Path, str, str, Path], bool]
+    temp_handler_output_dir: Callable[[Path, str, str], Path]
+    publish_handler_output: Callable[..., Path]
+    publish_batch_handler_output: Callable[..., bool]
+    batch_response: Callable[[list[dict[str, Any]]], dict[str, Any]]
+    normalize_video_request_duration: Callable[[float | int | None], int]
+    emit_event: Callable[..., Any]
+    log: Callable[..., None]
+    monotonic: Callable[[], float] = time.monotonic
+    handler_factory: Callable[..., Any] = get_handler
+
+
+ASPECT_RATIO_BY_SIZE = {
+    "landscape_16_9": "16:9",
+    "landscape_4_3": "4:3",
+    "landscape_3_2": "3:2",
+    "portrait_9_16": "9:16",
+    "portrait_3_4": "3:4",
+    "portrait_2_3": "2:3",
+    "square": "1:1",
+    "square_hd": "1:1",
+}
+
+VIDEO_EXTENSION_MODEL = "xai/grok-imagine-video-extension"
+
+
+def _aspect_ratio_for_size(size: str) -> str:
+    return ASPECT_RATIO_BY_SIZE.get(size, "16:9")
+
+
+async def upload_to_replicate(req: Any, *, deps: InternalGenerationUtilityDependencies) -> dict[str, str]:
+    file_path = Path(req.file_path)
+    if not file_path.is_absolute():
+        file_path = deps.project_dir() / file_path
+    url = await deps.upload_to_replicate(file_path)
+    return {"url": url}
+
+
+async def refine_video_prompts(req: Any, *, deps: InternalGenerationUtilityDependencies) -> dict[str, int] | Any:
+    project_dir = deps.project_dir()
+    frame_ids = list(req.frame_ids or [])
+    if not frame_ids:
+        refine_all_video_prompts_fn = deps.refine_all_video_prompts
+        if refine_all_video_prompts_fn is None:
+            from pipeline.graph.prompt_assembler.refiner import refine_all_video_prompts
+
+            refine_all_video_prompts_fn = refine_all_video_prompts
+        return await refine_all_video_prompts_fn(
+            project_dir,
+            concurrency=req.concurrency,
+        )
+
+    refine_video_prompt_fn = deps.refine_video_prompt
+    if refine_video_prompt_fn is None:
+        from pipeline.graph.prompt_assembler.refiner import refine_video_prompt
+
+        refine_video_prompt_fn = refine_video_prompt
+
+    prompt_dir = project_dir / "video" / "prompts"
+    results = {"refined": 0, "skipped": 0, "failed": 0}
+    for frame_id in frame_ids:
+        prompt_path = prompt_dir / f"{frame_id}_video.json"
+        if not prompt_path.exists():
+            results["skipped"] += 1
+            continue
+
+        data = json.loads(prompt_path.read_text(encoding="utf-8"))
+        if data.get("refined_by") == "grok-vision":
+            results["skipped"] += 1
+            continue
+
+        refined = await refine_video_prompt_fn(data, project_dir)
+        prompt_path.write_text(
+            json.dumps(refined, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        refined_by = str(refined.get("refined_by") or "")
+        if refined_by == "grok-vision":
+            results["refined"] += 1
+        elif "failed" in refined_by:
+            results["failed"] += 1
+        else:
+            results["skipped"] += 1
+    return results
+
+
+async def generate_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    cast_id = req.cast_id or cast_id_from_composite_path(output)
+    descriptor = None
+    try:
+        descriptor = entity_descriptor_from_relative_path(output.relative_to(project_dir))
+    except ValueError:
+        descriptor = entity_descriptor_from_relative_path(output)
+    asset_kind = str((descriptor or ("cast_asset", cast_id))[0])
+    entity_id = str((descriptor or ("cast_asset", cast_id))[1] or cast_id)
+    entity_type = deps.entity_type_for_asset_kind(asset_kind)
+    if entity_type in {"cast", "prop"} and deps.entity_reference_is_locked(project_dir, entity_type, entity_id, output):
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "upscaled": False,
+            "locked_reference": True,
+        }
+
+    handler = deps.handler_factory(
+        "cast_image",
+        replicate_token=deps.replicate_api_token(),
+        xai_key=deps.xai_api_key(),
+        http_client=deps.get_http_client(),
+    )
+    temp_output_dir = deps.temp_handler_output_dir(project_dir, entity_type, entity_id)
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(CastImageInput(
+                cast_id=cast_id,
+                prompt=req.prompt,
+                media_style=req.media_style or "",
+                output_dir=temp_output_dir,
+                seed=req.seed,
+                run_id=req.run_id,
+                phase=req.phase,
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
+        deps.emit_event(
+            project_dir,
+            event="asset_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            asset_id=cast_id,
+            handler="cast_image",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    if entity_type in {"cast", "prop"} and deps.entity_reference_is_locked(project_dir, entity_type, entity_id, output):
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "upscaled": False,
+            "locked_reference": True,
+        }
+
+    deps.publish_handler_output(result.image_path, output, handler="cast_image", asset_id=cast_id)
+    shutil.rmtree(temp_output_dir, ignore_errors=True)
+
+    deps.emit_event(
+        project_dir,
+        event="asset_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        asset_id=cast_id,
+        handler="cast_image",
+        details={"path": str(output), "model": result.model_used, "upscaled": result.upscaled},
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "seed": req.seed,
+        "prediction_id": "",
+        "model": result.model_used,
+        "upscaled": result.upscaled,
+    }
+
+
+async def generate_frame(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    frame_id = req.frame_id or frame_id_from_frame_image_path(output)
+
+    def resolve_ref_path(ref: str) -> Path | None:
+        path = Path(ref)
+        if not path.is_absolute():
+            path = project_dir / path
+        return path if path.exists() else None
+
+    ref_paths: list[Path] = []
+    for ref in req.reference_images:
+        path = resolve_ref_path(ref)
+        if path:
+            ref_paths.append(path)
+        else:
+            deps.log("FrameGen", f"WARNING: Reference image not found: {ref}")
+
+    handler = deps.handler_factory(
+        "frame",
+        replicate_token=deps.replicate_api_token(),
+        xai_key=deps.xai_api_key(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(FrameInput(
+                frame_id=frame_id,
+                prompt=req.prompt,
+                prompt_sheet_nodes_text=req.prompt_sheet_nodes_text,
+                reference_images=ref_paths,
+                output_dir=deps.current_project_dir(),
+                seed=req.seed,
+                output_format=req.output_format if req.output_format in ("jpg", "png") else "png",
+                run_id=req.run_id,
+                phase=req.phase,
+                sensitive_context=req.sensitive_context,
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        deps.emit_event(
+            project_dir,
+            event="frame_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            frame_id=frame_id,
+            handler="frame",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    deps.publish_handler_output(result.image_path, output, handler="frame", asset_id=frame_id)
+
+    deps.emit_event(
+        project_dir,
+        event="frame_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=frame_id,
+        handler="frame",
+        details={
+            "path": str(output),
+            "model": result.model_used,
+            "downshifted": result.downshifted,
+            "reference_count": len(ref_paths),
+        },
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "seed": req.seed,
+        "prediction_id": "",
+        "model": result.model_used,
+        "downshifted": result.downshifted,
+    }
+
+
+async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    t0 = deps.monotonic()
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+
+    input_path = Path(req.input_path)
+    if not input_path.is_absolute():
+        input_path = project_dir / input_path
+    if not input_path.exists():
+        raise HTTPException(status_code=400, detail=f"Source image not found: {input_path}")
+
+    source_uri = await deps.upload_to_replicate(input_path)
+    aspect_ratio = _aspect_ratio_for_size(req.size)
+    pred_input: dict[str, Any] = {
+        "prompt": req.prompt,
+        "image_input": [source_uri],
+        "aspect_ratio": aspect_ratio,
+        "resolution": "1K",
+        "output_format": req.output_format if req.output_format in ("jpg", "png") else "png",
+    }
+    if req.seed is not None:
+        pred_input["seed"] = req.seed
+    if req.image_search:
+        pred_input["image_search"] = True
+    if req.google_search:
+        pred_input["google_search"] = True
+
+    headers = {
+        "Authorization": f"Bearer {deps.replicate_api_token()}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        result = await deps.generate_with_fallback(
+            pred_input,
+            headers,
+            output,
+            req.prompt,
+            [],
+            aspect_ratio,
+            t0,
+        )
+
+    grounding = []
+    if req.image_search:
+        grounding.append("image_search")
+    if req.google_search:
+        grounding.append("google_search")
+
+    deps.log(
+        "EditImage",
+        f"Edited {input_path.name} \u2192 {output.name}"
+        + (f" (grounding: {','.join(grounding)})" if grounding else ""),
+    )
+    result["source"] = str(input_path)
+    result["grounding"] = grounding
+    return result
+
+
+async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    t0 = deps.monotonic()
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    reference_images = list(req.reference_images or [])
+    aspect_ratio = _aspect_ratio_for_size(req.size)
+
+    pred_input: dict[str, Any] = {
+        "prompt": req.prompt,
+        "aspect_ratio": aspect_ratio,
+        "resolution": "1K",
+        "output_format": req.output_format if req.output_format in ("jpg", "png") else "png",
+    }
+    if req.seed is not None:
+        pred_input["seed"] = req.seed
+    if req.image_search:
+        pred_input["image_search"] = True
+    if req.google_search:
+        pred_input["google_search"] = True
+
+    if reference_images:
+        image_input = []
+        for ref in reference_images:
+            ref_path = Path(ref)
+            if not ref_path.is_absolute():
+                ref_path = project_dir / ref_path
+            if ref_path.exists():
+                data_uri = await deps.upload_to_replicate(ref_path)
+                image_input.append(data_uri)
+                deps.log("FreshGen", f"Attached reference: {ref_path.name}")
+            else:
+                deps.log("FreshGen", f"WARNING: Reference image not found: {ref}")
+        if image_input:
+            pred_input["image_input"] = image_input
+
+    headers = {
+        "Authorization": f"Bearer {deps.replicate_api_token()}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        result = await deps.generate_with_fallback(
+            pred_input,
+            headers,
+            output,
+            req.prompt,
+            reference_images,
+            aspect_ratio,
+            t0,
+        )
+
+    grounding = []
+    if req.image_search:
+        grounding.append("image_search")
+    if req.google_search:
+        grounding.append("google_search")
+
+    deps.log(
+        "FreshGen",
+        f"Generated \u2192 {output.name}" + (f" (grounding: {','.join(grounding)})" if grounding else ""),
+    )
+    result["reference_count"] = len(reference_images)
+    result["grounding"] = grounding
+    return result
+
+
+async def generate_image_xai(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    aspect_ratio = deps.infer_xai_image_aspect_ratio(
+        output,
+        size=req.size,
+        frame_id=req.frame_id or "",
+        asset_id=req.asset_id or "",
+    )
+
+    ref_paths: list[Path] = []
+    for ref in req.reference_images:
+        path = Path(ref)
+        if not path.is_absolute():
+            path = project_dir / path
+        if path.exists():
+            ref_paths.append(path)
+        else:
+            deps.log("XAIImage", f"WARNING: Reference image not found: {ref}")
+
+    handler = deps.handler_factory(
+        "xai_image",
+        replicate_token=deps.replicate_api_token(),
+        xai_key=deps.xai_api_key(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(XAIImageInput(
+                prompt=req.prompt,
+                output_path=output,
+                reference_images=ref_paths,
+                aspect_ratio=aspect_ratio,
+                resolution=req.resolution,
+                output_format=req.output_format if req.output_format in ("jpg", "png") else "png",
+                model=req.model,
+                frame_id=req.frame_id or "",
+                asset_id=req.asset_id or "",
+                run_id=req.run_id,
+                phase=req.phase,
+                sensitive_context=req.sensitive_context,
+                rescue_reason=req.rescue_reason or "",
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        deps.emit_event(
+            project_dir,
+            event="xai_image_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            frame_id=req.frame_id or "",
+            handler="xai_image",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "XAI_IMAGE_ERROR"}
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    deps.emit_event(
+        project_dir,
+        event="xai_image_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=req.frame_id or "",
+        handler="xai_image",
+        details={
+            "path": str(output),
+            "model": result.model_used,
+            "endpoint": result.endpoint,
+            "reference_count": result.reference_count,
+            "aspect_ratio": aspect_ratio,
+        },
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "model": result.model_used,
+        "response_id": result.response_id or "",
+        "endpoint": result.endpoint,
+        "reference_count": result.reference_count,
+        "aspect_ratio": aspect_ratio,
+    }
+
+
+async def generate_video(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    frame_id = req.frame_id or frame_id_from_frame_video_path(output)
+
+    frame_image: Path | None = None
+    if req.image_path:
+        frame_image = Path(req.image_path)
+        if not frame_image.is_absolute():
+            frame_image = project_dir / frame_image
+
+    if not frame_image or not frame_image.exists():
+        raise HTTPException(
+            status_code=400,
+            detail="image_path is required and must exist for video generation",
+        )
+
+    ref_paths: list[Path] = []
+    for ref in req.reference_images:
+        path = Path(ref)
+        if not path.is_absolute():
+            path = project_dir / path
+        if path.exists():
+            ref_paths.append(path)
+
+    duration = max(2, min(10, deps.normalize_video_request_duration(req.duration)))
+
+    handler = deps.handler_factory(
+        "video_clip",
+        replicate_token=deps.replicate_api_token(),
+        xai_key=deps.xai_api_key(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(VideoClipInput(
+                frame_id=frame_id,
+                dialogue_text=req.dialogue_text or "",
+                motion_prompt=req.prompt,
+                frame_image_path=frame_image,
+                reference_images=ref_paths,
+                prompt_sheet_video_text=req.prompt_sheet_video_text,
+                suggested_duration=duration,
+                output_dir=deps.current_project_dir(),
+                run_id=req.run_id,
+                phase=req.phase,
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        deps.emit_event(
+            project_dir,
+            event="video_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            frame_id=frame_id,
+            handler="video_clip",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
+        if isinstance(error_detail, dict):
+            error_detail = dict(error_detail)
+            if result.error:
+                error_detail.setdefault("error", result.error)
+            if result.model_used:
+                error_detail.setdefault("model", result.model_used)
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    deps.publish_handler_output(result.video_path, output, handler="video_clip", asset_id=frame_id)
+
+    deps.emit_event(
+        project_dir,
+        event="video_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=frame_id,
+        handler="video_clip",
+        details={"path": str(output), "model": result.model_used, "duration": result.duration},
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "prediction_id": "",
+        "model": result.model_used,
+        "duration": result.duration or duration,
+    }
+
+
+async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    input_video = Path(req.video_path)
+    if not input_video.is_absolute():
+        input_video = project_dir / input_video
+    if not input_video.exists():
+        raise HTTPException(
+            status_code=400,
+            detail="video_path is required and must exist for video extension",
+        )
+
+    duration = deps.normalize_video_request_duration(req.duration)
+
+    try:
+        video_uri = await deps.upload_to_replicate(input_video)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to upload video for extension: {exc}") from exc
+
+    pred_input: dict[str, Any] = {
+        "video": video_uri,
+        "duration": duration,
+    }
+    if req.prompt.strip():
+        pred_input["prompt"] = req.prompt.strip()
+    if isinstance(req.extra_params, dict):
+        pred_input.update(req.extra_params)
+
+    headers = {
+        "Authorization": f"Bearer {deps.replicate_api_token()}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        try:
+            pred_data = await deps.replicate_predict(
+                VIDEO_EXTENSION_MODEL,
+                pred_input,
+                headers,
+            )
+            prediction_id = pred_data.get("id")
+            if pred_data.get("status") not in ("succeeded", "failed", "canceled"):
+                pred_data = await deps.poll_replicate_prediction(prediction_id, headers)
+        except httpx.HTTPError as exc:
+            detail = exc.response.text if getattr(exc, "response", None) is not None else str(exc)
+            raise HTTPException(status_code=502, detail=detail) from exc
+
+    if pred_data.get("status") != "succeeded":
+        detail = pred_data.get("error") or pred_data
+        raise HTTPException(status_code=502, detail=detail)
+
+    out = pred_data.get("output")
+    if isinstance(out, list):
+        output_url = next((item for item in out if isinstance(item, str)), "")
+    else:
+        output_url = out if isinstance(out, str) else ""
+    if not output_url:
+        raise HTTPException(status_code=502, detail="Video extension returned no output URL")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    await deps.download_file(output_url, output)
+
+    deps.emit_event(
+        project_dir,
+        event="video_extended",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        handler="video_extension",
+        details={
+            "path": str(output),
+            "model": VIDEO_EXTENSION_MODEL,
+            "duration": duration,
+            "source": str(input_video),
+        },
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "prediction_id": pred_data.get("id", ""),
+        "model": VIDEO_EXTENSION_MODEL,
+        "duration": duration,
+    }
+
+
+async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    if deps.entity_reference_is_locked(project_dir, "location", req.location_id, output):
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "resolution": "",
+            "locked_reference": True,
+        }
+
+    handler = deps.handler_factory(
+        "location_grid",
+        replicate_token=deps.replicate_api_token(),
+        xai_key=deps.xai_api_key(),
+        http_client=deps.get_http_client(),
+    )
+    temp_output_dir = deps.temp_handler_output_dir(project_dir, "location", req.location_id)
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(LocationGridInput(
+                location_id=req.location_id,
+                prompt=req.prompt,
+                template_type=req.template_type,
+                media_style=req.media_style,
+                output_dir=temp_output_dir,
+                seed=req.seed,
+                output_format=req.output_format,
+                run_id=req.run_id,
+                phase=req.phase,
+                sensitive_context=req.sensitive_context,
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
+        deps.emit_event(
+            project_dir,
+            event="location_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            asset_id=req.location_id,
+            handler="location_grid",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    if deps.entity_reference_is_locked(project_dir, "location", req.location_id, output):
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "resolution": "",
+            "locked_reference": True,
+        }
+
+    deps.publish_handler_output(
+        result.image_path,
+        output,
+        handler="location_grid",
+        asset_id=req.location_id,
+    )
+    shutil.rmtree(temp_output_dir, ignore_errors=True)
+
+    deps.emit_event(
+        project_dir,
+        event="location_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        asset_id=req.location_id,
+        handler="location_grid",
+        details={"path": str(output), "model": result.model_used, "resolution": result.resolution},
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "seed": req.seed,
+        "prediction_id": "",
+        "model": result.model_used,
+        "resolution": result.resolution,
+    }
+
+
+async def batch_generate_location_grid(
+    req: Any,
+    *,
+    deps: InternalGenerationHandlerDependencies,
+) -> dict[str, Any]:
+    handler = deps.handler_factory(
+        "location_grid",
+        replicate_token=deps.replicate_api_token(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        inputs = []
+        for item in req.items:
+            inputs.append(LocationGridInput(
+                location_id=item.location_id,
+                prompt=item.prompt,
+                template_type=item.template_type,
+                media_style=item.media_style,
+                output_dir=deps.current_project_dir(),
+                seed=item.seed,
+                output_format=item.output_format,
+                run_id=item.run_id,
+                phase=item.phase,
+            ))
+        batch = await handler.generate_batch(inputs, req.max_concurrent)
+    finally:
+        await handler.close()
+
+    results: list[dict[str, Any]] = []
+    for item, result in zip(req.items, batch.results):
+        output = deps.resolve_output(item.output_path)
+        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
+        if result.success:
+            if deps.publish_batch_handler_output(
+                entry,
+                result.image_path,
+                output,
+                handler="location_grid",
+                asset_id=item.location_id,
+            ):
+                entry["model"] = result.model_used
+                entry["resolution"] = getattr(result, "resolution", "")
+        else:
+            entry["error"] = result.error
+            entry["error_detail"] = result.error_detail
+        results.append(entry)
+
+    return deps.batch_response(results)
+
+
+async def batch_generate_image(
+    req: Any,
+    *,
+    deps: InternalGenerationHandlerDependencies,
+) -> dict[str, Any]:
+    handler = deps.handler_factory(
+        "cast_image",
+        replicate_token=deps.replicate_api_token(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        inputs = []
+        for item in req.items:
+            output = deps.resolve_output(item.output_path)
+            cast_id = item.cast_id or cast_id_from_composite_path(output)
+            inputs.append(CastImageInput(
+                cast_id=cast_id,
+                prompt=item.prompt,
+                media_style=item.media_style or "",
+                output_dir=deps.current_project_dir(),
+                seed=item.seed,
+            ))
+        batch = await handler.generate_batch(inputs, req.max_concurrent)
+    finally:
+        await handler.close()
+
+    results: list[dict[str, Any]] = []
+    for item, result in zip(req.items, batch.results):
+        output = deps.resolve_output(item.output_path)
+        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
+        if result.success:
+            if deps.publish_batch_handler_output(
+                entry,
+                result.image_path,
+                output,
+                handler="cast_image",
+                asset_id=item.cast_id or cast_id_from_composite_path(output),
+            ):
+                entry["model"] = result.model_used
+                entry["upscaled"] = getattr(result, "upscaled", False)
+        else:
+            entry["error"] = result.error
+            entry["error_detail"] = result.error_detail
+        results.append(entry)
+
+    return deps.batch_response(results)
+
+
+async def batch_generate_frame(
+    req: Any,
+    *,
+    deps: InternalGenerationHandlerDependencies,
+) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    handler = deps.handler_factory(
+        "frame",
+        replicate_token=deps.replicate_api_token(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        def resolve_batch_ref(ref: str) -> Path | None:
+            path = Path(ref)
+            if not path.is_absolute():
+                path = project_dir / path
+            return path if path.exists() else None
+
+        inputs = []
+        for item in req.items:
+            output = deps.resolve_output(item.output_path)
+            frame_id = item.frame_id or frame_id_from_frame_image_path(output)
+            ref_paths: list[Path] = [
+                path
+                for ref in item.reference_images
+                if (path := resolve_batch_ref(ref))
+            ]
+            inputs.append(FrameInput(
+                frame_id=frame_id,
+                prompt=item.prompt,
+                prompt_sheet_nodes_text=item.prompt_sheet_nodes_text,
+                reference_images=ref_paths,
+                output_dir=deps.current_project_dir(),
+                seed=item.seed,
+                output_format=item.output_format if item.output_format in ("jpg", "png") else "png",
+                run_id=item.run_id,
+                phase=item.phase,
+            ))
+        batch = await handler.generate_batch(inputs, req.max_concurrent)
+    finally:
+        await handler.close()
+
+    results: list[dict[str, Any]] = []
+    for item, result in zip(req.items, batch.results):
+        output = deps.resolve_output(item.output_path)
+        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
+        if result.success:
+            if deps.publish_batch_handler_output(
+                entry,
+                result.image_path,
+                output,
+                handler="frame",
+                asset_id=item.frame_id or frame_id_from_frame_image_path(output),
+            ):
+                entry["model"] = result.model_used
+                entry["downshifted"] = getattr(result, "downshifted", False)
+        else:
+            entry["error"] = result.error
+            entry["error_detail"] = result.error_detail
+        results.append(entry)
+
+    return deps.batch_response(results)
+
+
+async def batch_generate_video(
+    req: Any,
+    *,
+    deps: InternalGenerationHandlerDependencies,
+) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    handler = deps.handler_factory(
+        "video_clip",
+        replicate_token=deps.replicate_api_token(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        inputs = []
+        for item in req.items:
+            output = deps.resolve_output(item.output_path)
+            frame_id = item.frame_id or frame_id_from_frame_video_path(output)
+            frame_image: Path | None = None
+            if item.image_path:
+                frame_image = Path(item.image_path)
+                if not frame_image.is_absolute():
+                    frame_image = project_dir / frame_image
+            ref_paths: list[Path] = []
+            for ref in item.reference_images:
+                path = Path(ref)
+                if not path.is_absolute():
+                    path = project_dir / path
+                if path.exists():
+                    ref_paths.append(path)
+            duration = deps.normalize_video_request_duration(item.duration)
+            inputs.append(VideoClipInput(
+                frame_id=frame_id,
+                dialogue_text=item.dialogue_text or "",
+                motion_prompt=item.prompt,
+                frame_image_path=frame_image,
+                reference_images=ref_paths,
+                prompt_sheet_video_text=item.prompt_sheet_video_text,
+                suggested_duration=duration,
+                output_dir=deps.current_project_dir(),
+                run_id=item.run_id,
+                phase=item.phase,
+            ))
+        batch = await handler.generate_batch(inputs, req.max_concurrent)
+    finally:
+        await handler.close()
+
+    results: list[dict[str, Any]] = []
+    for item, result in zip(req.items, batch.results):
+        output = deps.resolve_output(item.output_path)
+        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
+        if result.success:
+            if deps.publish_batch_handler_output(
+                entry,
+                result.video_path,
+                output,
+                handler="video_clip",
+                asset_id=item.frame_id or frame_id_from_frame_video_path(output),
+            ):
+                entry["model"] = result.model_used
+                entry["duration"] = getattr(result, "duration", 0)
+        else:
+            entry["error"] = result.error
+            entry["error_detail"] = result.error_detail
+        results.append(entry)
+
+    return deps.batch_response(results)

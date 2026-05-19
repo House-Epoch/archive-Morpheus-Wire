@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.gateway_health import (
+    GatewayHealthDependencies,
+    probe_supabase_readiness,
+    register_gateway_health_routes,
+)
+
+
+def _client_for(deps: GatewayHealthDependencies) -> TestClient:
+    app = FastAPI()
+    register_gateway_health_routes(app, lambda: deps)
+    return TestClient(app)
+
+
+def test_gateway_health_and_version_routes() -> None:
+    deps = GatewayHealthDependencies(
+        version_commit="abc123",
+        version_built_at="deploy-1",
+        api_version="1",
+        supabase_url="",
+        supabase_service_role_key="",
+        get_http_client=lambda: None,  # type: ignore[return-value]
+        gateway_log=lambda *_args, **_kwargs: None,
+        runtime_running_count=lambda: 2,
+        runtime_current_project_id=lambda: "project-a",
+        logger=logging.getLogger("test"),
+    )
+    client = _client_for(deps)
+
+    version = client.get("/version").json()
+    health = client.get("/health").json()
+    ready = client.get("/ready")
+
+    assert version == {
+        "commit": "abc123",
+        "builtAt": "deploy-1",
+        "service": "screenwire-gateway",
+        "apiVersion": "1",
+    }
+    assert health["ok"] is True
+    assert health["mode"] == "screenwire-web-gateway"
+    assert health["running"] is True
+    assert health["runningProjectCount"] == 2
+    assert health["activeProjectId"] == "project-a"
+    assert ready.status_code == 503
+    assert ready.json()["supabaseStatus"] == "initializing"
+
+
+def test_supabase_readiness_reports_auth_errors_as_unready() -> None:
+    class Response:
+        status_code = 401
+
+    class Client:
+        async def get(self, *_args, **_kwargs):
+            return Response()
+
+    deps = GatewayHealthDependencies(
+        version_commit="abc123",
+        version_built_at="deploy-1",
+        api_version="1",
+        supabase_url="https://example.supabase.co",
+        supabase_service_role_key="bad-key",
+        get_http_client=lambda: Client(),  # type: ignore[return-value]
+        gateway_log=lambda *_args, **_kwargs: None,
+        runtime_running_count=lambda: 0,
+        runtime_current_project_id=lambda: None,
+        logger=logging.getLogger("test"),
+    )
+
+    assert asyncio.run(probe_supabase_readiness(deps)) == "error:401"
+
+
+def test_client_error_ingest_uses_injected_writer() -> None:
+    written: list[dict[str, object]] = []
+
+    async def _write(entry: dict[str, object]) -> None:
+        written.append(entry)
+
+    deps = GatewayHealthDependencies(
+        version_commit="abc123",
+        version_built_at="deploy-1",
+        api_version="1",
+        supabase_url="",
+        supabase_service_role_key="",
+        get_http_client=lambda: None,  # type: ignore[return-value]
+        gateway_log=lambda *_args, **_kwargs: None,
+        runtime_running_count=lambda: 0,
+        runtime_current_project_id=lambda: None,
+        logger=logging.getLogger("test"),
+        client_error_writer=_write,
+    )
+    client = _client_for(deps)
+
+    response = client.post(
+        "/api/client-errors",
+        json={
+            "error_message": "client exploded",
+            "url": "https://example.test/app",
+            "metadata": {"component": "timeline"},
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json() == {"ok": True}
+    assert len(written) == 1
+    assert written[0]["error_message"] == "client exploded"
+    assert written[0]["metadata"] == {"component": "timeline"}

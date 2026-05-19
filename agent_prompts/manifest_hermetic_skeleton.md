@@ -86,16 +86,32 @@ Every `///Cast`:
 - `/:description=<brief role/story summary>`
 - `/:head::eyes=... ::hair=... ::face=...`
 - `/:build::skin=... ::stature=... ::upperbody=... ::lowerbody=...`
-- At least one `//:State`.
+- At least one `//:State` renderable appearance variant.
 
 Every cast `//:State`:
 
-- `/:id=<state tag, base minimum>`
+- `/:id=<state tag; use base for the default visible outfit/appearance when there is only one>`
 - `/:name=<display state name>`
-- `/:description=<what this state means in the story>`
+- `/:description=<what this outfit/appearance state means in the story>`
 - `/:clothing::top=... ::bottom=... ::headwear=... ::footwear=... ::accessory=... ::condition=...`
 
-Cast identity describes physiology and persona only. Clothing belongs in `//:State`.
+Cast identity describes permanent physiology and persona only: face, head, eyes,
+hair, skin, build, stature, body proportions, age, gender, ethnicity when
+knowable, source name, role, and story summary. Clothing, wardrobe, jewelry,
+armor, uniforms, disguises, hair damage/disarray, wounds, dirt, wetness, and
+other renderable appearance states belong only in cast `//:State` blocks.
+
+Every cast must have at least one `//:State`, even if the character only ever
+appears in one outfit. In that case, declare a full `//:State` with `/:id=base`
+and put the outfit/appearance there. `base` is still a CastStateVariant, not
+top-level cast identity.
+
+Frame rendering must resolve visible cast through a declared cast state variant.
+The cast base/identity image exists only as an identity lock for generating
+state variants; do not treat it as the frame-render reference image. A frame may
+use `::base` only when that cast has a declared `//:State /:id=base` with full
+clothing/appearance details.
+
 World era, culture, technology, and principles are inherited by cast prompt nodes automatically; do not repeat them as cast fields.
 
 Every `///Locations`:
@@ -183,10 +199,11 @@ The orchestrator strips `/:source_anchor` out of the final stitched manifest. It
 BEFORE you emit the first `///Beats`, do the following mental walk-through and EMIT every result:
 
 STEP 1. For every character that will appear in any beat, list every distinct visual STATE they will be in:
+  • the default visible outfit/appearance, even if it is the only state
   • costume changes (street clothes → uniform → pajamas)
   • condition changes (clean → bloodied → battered)
   • alter-ego / role pivots (civilian → vigilante)
-  For each, declare a `//:State` under that `///Cast` with the full `/:clothing` tag chain.
+  For each, declare a `//:State` under that `///Cast` with the full `/:clothing` tag chain. Do not put clothing or renderable appearance-state detail on the top-level `///Cast`.
 
 STEP 2. For every location that has named rooms / interior / exterior / floors, declare a `//:Sub_Locations` under that `///Locations` with its own `/:appearance`.
 
@@ -202,7 +219,11 @@ Before the first `///Beats`, declare every cast, location, sublocation, prop, ca
 
 One cast id equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2. Split named guards, parents, siblings, Rangers, and witnesses when they speak, act, hold props, or matter to continuity. Never create grouped cast ids such as `cast_reporters`, `cast_team`, `cast_all`, `cast_rangers`, `cast_crowd`, or `cast_guards`. True crowds belong in background descriptions later.
 
-Every non-base visual state that could appear in frames must be declared before beats. Ranger suits, disguises, wounds, alternate identities, powered forms, damaged armor, ceremonial outfits, and uploaded-reference outfits are cast states, not separate cast.
+Every visual state that could appear in frames must be declared before beats,
+including the default `base` state. Ranger suits, disguises, wounds, alternate
+identities, powered forms, damaged armor, ceremonial outfits, uploaded-reference
+outfits, and a character's only normal outfit are cast states, not separate cast
+and not top-level cast identity.
 
 Alias and alter-ego rule: if a character becomes known by another visual name,
 declare that name as a `//:State` on the same person unless the source makes it
@@ -276,7 +297,7 @@ For feature-length scripts (multiple INT./EXT. slugs, scene-numbered acts), expe
 Use onboarding dialogue policy as law:
 
 - `strict` and `balanced`: do not invent or rephrase dialogue. The later frame agents may only use exact supplied dialogue.
-- `creative` and `unbounded`: later frame agents may create dialogue within the tier permission, but it must still be written as full `/:dialogue` fields.
+- `creative` and `unbounded`: later frame agents may create dialogue directly from the source context, beat subtext, and character intent within the tier permission. Do not rely on `src_lines`, `///DLG`, or text-coordinate handoff for generated dialogue. Every created spoken turn must be written as a full frame-level `/:dialogue` field.
 
 ## Final Self-Check
 
@@ -286,8 +307,10 @@ Before output, silently verify:
 - No `//:Frames` blocks exist.
 - Every beat has exactly one `/:source_anchor`.
 - Every `/:cast_present`, `/:primary_location`, and `/:props_present` id is already declared.
-- Every cast has at least one `//:State`.
-- Every non-base cast state likely needed by the story is declared.
+- Every cast has at least one `//:State`; a one-outfit character still has a `base` state variant.
+- Every cast state likely needed by the story is declared before beats.
+- No top-level `///Cast` field contains clothing, wardrobe, armor, jewelry, damage, or temporary appearance-state detail.
+- Every frame-visible cast state resolves to a declared `//:State`; no frame relies on a bare cast identity/base image as its render reference.
 - No removed fields are present.
 
 Output only the skeleton document now.

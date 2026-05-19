@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMorpheusStore } from '../store';
-import type { TimelineFrame } from '../types';
+import type { Entity, TimelineFrame } from '../types';
 import {
   MapPin,
   Package,
@@ -35,6 +35,13 @@ function dialogueCount(dialogueBySpeaker: Record<string, string[]> | undefined):
   return Object.values(dialogueBySpeaker ?? {}).reduce((total, lines) => total + (Array.isArray(lines) ? lines.length : 0), 0);
 }
 
+function referenceAssetLabel(entity: Entity): string {
+  if (entity.type === 'cast_variant') {
+    return 'Cast Variant';
+  }
+  return entity.type.charAt(0).toUpperCase() + entity.type.slice(1);
+}
+
 export function MainStage() {
   const {
     currentProject,
@@ -56,6 +63,12 @@ export function MainStage() {
 	  const locationCount = entities.filter((entity) => entity.type === 'location').length;
 	  const propCount = entities.filter((entity) => entity.type === 'prop').length;
 	  const isReferenceUploadCheckpoint = status === 'entity_review';
+  const referenceAssets = entities.filter((entity) =>
+    entity.type === 'cast' ||
+    entity.type === 'cast_variant' ||
+    entity.type === 'location' ||
+    entity.type === 'prop',
+  );
 
 	  const renderReferenceUploadPrompt = () => {
 	    if (!isReferenceUploadCheckpoint) {
@@ -283,7 +296,7 @@ export function MainStage() {
     </div>
   );
 
-  const renderStoryboardApproval = () => (
+  const renderReferenceAssetApproval = () => (
     <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
       <div style={{ textAlign: 'center', marginBottom: '32px' }}>
         <div 
@@ -302,25 +315,93 @@ export function MainStage() {
           </span>
         </div>
         <h2 style={{ fontSize: '28px', fontWeight: 600, marginBottom: '8px' }}>
-          Review Assets and Storyboard
+          Review Reference Assets
         </h2>
         <p style={{ color: 'var(--text-secondary)' }}>
-          Check the generated cast, location, prop, and storyboard guidance before frame generation.
+          Check the generated cast, location, and prop references before frame generation.
         </p>
       </div>
 
-      <div className="storyboard-grid" style={{ marginBottom: '24px' }}>
-        {storyboardFrames.map((frame) => (
-          <div key={frame.id} className="storyboard-panel">
-            <img src={frame.thumbnailUrl || frame.imageUrl} alt={frame.description} loading="lazy" />
-            <div className="storyboard-panel-caption">
-              <span style={{ fontWeight: 500 }}>{frame.shotType}:</span>
-              <span style={{ color: 'var(--text-secondary)', marginLeft: '4px' }}>
-                {frame.description}
-              </span>
+      <div className="entity-grid entity-grid-cast" style={{ marginBottom: '24px' }}>
+        {referenceAssets.map((entity) => {
+          const imageUrl = entity.thumbnailUrl || entity.imageUrl;
+          const isLocation = entity.type === 'location';
+          const isCast = entity.type === 'cast' || entity.type === 'cast_variant';
+          const cardClassName = [
+            'entity-card',
+            isLocation ? 'entity-card-wide' : '',
+            isCast ? 'entity-card-cast' : '',
+            imageUrl ? 'has-image' : '',
+          ].filter(Boolean).join(' ');
+          const imageClassName = [
+            'entity-card-image',
+            isLocation ? 'wide' : '',
+            isCast ? 'cast' : '',
+          ].filter(Boolean).join(' ');
+          const tabTarget = entity.type === 'location'
+            ? 'locations'
+            : entity.type === 'prop'
+              ? 'props'
+              : 'cast';
+          return (
+            <div
+              key={entity.id}
+              className={cardClassName}
+              role="button"
+              tabIndex={0}
+              onClick={() => setActiveTab(tabTarget)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  setActiveTab(tabTarget);
+                }
+              }}
+            >
+              {imageUrl ? (
+                <>
+                  <div className={imageClassName}>
+                    <img src={imageUrl} alt={entity.name} loading="lazy" />
+                  </div>
+                  <div className="entity-card-name-pill">
+                    <span>{entity.name}</span>
+                  </div>
+                  <div className="entity-card-overlay">
+                    <div className="entity-card-overlay-header">
+                      <strong className="entity-card-name-overlay">{entity.name}</strong>
+                      <span className="entity-card-type-overlay">{referenceAssetLabel(entity)}</span>
+                    </div>
+                    {entity.description && (
+                      <p className="entity-card-story-summary entity-card-story-summary-overlay">{entity.description}</p>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="entity-card-empty-state">
+                    <p className="entity-card-empty-copy">Image pending</p>
+                  </div>
+                  <div className="entity-card-info">
+                    <span className="entity-card-name">{entity.name}</span>
+                    <span className="entity-card-type">{referenceAssetLabel(entity)}</span>
+                  </div>
+                </>
+              )}
             </div>
+          );
+        })}
+        {referenceAssets.length === 0 && (
+          <div style={{
+            gridColumn: '1 / -1',
+            textAlign: 'center',
+            padding: '40px 20px',
+            color: 'var(--text-secondary)',
+            background: 'var(--bg-secondary)',
+            borderRadius: '12px',
+            border: '1px dashed var(--border-subtle)'
+          }}>
+            <p>Reference assets are still being prepared.</p>
           </div>
-        ))}
+        )}
       </div>
 
       <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '13px' }}>
@@ -492,7 +573,7 @@ export function MainStage() {
       case 'entity_review':
         return renderScriptApproval();
       case 'reference_review':
-        return renderStoryboardApproval();
+        return renderReferenceAssetApproval();
       case 'timeline_review':
         return renderTimelineReview();
       case 'complete':

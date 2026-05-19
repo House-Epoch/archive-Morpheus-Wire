@@ -1,0 +1,229 @@
+from __future__ import annotations
+
+import json
+import logging
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from persistence.client import SupabaseClient
+from core.logging import configure_logging, log_event
+
+LOGGER = configure_logging("screenwire-runtime")
+
+SCREENWIRE_PROJECTS_TABLE = "screenwire_projects"
+USER_PROJECTS_TABLE = "user_projects"
+
+USER_PROJECT_APPROVAL_COLUMNS = {
+    "skeletonApprovedAt": "skeleton_approved_at",
+    "preAssetsApprovedAt": "pre_assets_approved_at",
+    "referencesApprovedAt": "references_approved_at",
+    "timelineApprovedAt": "timeline_approved_at",
+    "videoApprovedAt": "video_approved_at",
+}
+
+
+def _read_json(path: Path, fallback: Any) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: bare-except-ok
+        return fallback
+
+
+def _project_phase_status(manifest: dict[str, Any]) -> str:
+    phases = manifest.get("phases") or {}
+    if not isinstance(phases, dict):
+        return "draft"
+    for phase_number in range(0, 7):
+        phase = phases.get(f"phase_{phase_number}") or {}
+        status = str(phase.get("status") or "").strip().lower()
+        if status != "complete":
+            return status or "draft"
+    return "complete"
+
+
+def project_metadata_from_dir(project_dir: Path) -> dict[str, Any]:
+    manifest = _read_json(project_dir / "project_manifest.json", {})
+    onboarding = _read_json(project_dir / "source_files" / "onboarding_config.json", {})
+    name = str(manifest.get("projectName") or onboarding.get("projectName") or project_dir.name)
+    slug = str(manifest.get("slug") or project_dir.name)
+    return {
+        "id": project_dir.name,
+        "slug": slug,
+        "name": name,
+        "manifest_project_id": str(manifest.get("projectId") or ""),
+        "status": _project_phase_status(manifest),
+        "storage_prefix": project_dir.name,
+        "metadata": {
+            "frameBudget": onboarding.get("frameBudget"),
+            "mediaStyle": onboarding.get("mediaStyle"),
+            "creativeFreedom": onboarding.get("creativeFreedom"),
+            "aspectRatio": onboarding.get("aspectRatio"),
+            "pipeline": onboarding.get("pipeline"),
+            "sourceFiles": onboarding.get("sourceFiles") or [],
+        },
+    }
+
+
+def stable_project_slug(base_slug: str, project_id: str) -> str:
+    def _slugify(value: str) -> str:
+        normalized = re.sub(r"[^a-z0-9]+", "-", str(value or "").strip().lower())
+        normalized = re.sub(r"-+", "-", normalized).strip("-")
+        return normalized or "project"
+
+    base = _slugify(base_slug)
+    scoped = _slugify(project_id)
+    if base == scoped or base.endswith(f"-{scoped}"):
+        return base
+    if scoped.startswith(f"{base}-"):
+        return scoped
+    return f"{base}-{scoped}"
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def is_screenwire_project_slug_conflict(exc: BaseException) -> bool:
+    text = str(exc)
+    return "screenwire_projects_slug_key" in text or (
+        'Key (slug)=' in text and "screenwire_projects" in text
+    )
+
+
+class Projects(SupabaseClient):
+    async def ensure_project(
+        self,
+        project_dir: Path,
+        *,
+        include_graph_snapshot: bool = False,
+    ) -> dict[str, Any]:
+        payload = project_metadata_from_dir(project_dir)
+        existing = await self.fetch_project(payload["id"])
+        existing_slug = str((existing or {}).get("slug") or "").strip()
+        if existing_slug:
+            payload["slug"] = existing_slug
+        try:
+            rows = await self.upsert_rows(SCREENWIRE_PROJECTS_TABLE, payload, on_conflict="id")
+        except RuntimeError as exc:
+            if not is_screenwire_project_slug_conflict(exc):
+                raise
+            fallback_slug = stable_project_slug(
+                str(payload.get("slug") or project_dir.name),
+                project_dir.name,
+            )
+            if fallback_slug == str(payload.get("slug") or ""):
+                raise
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "ensure_project_slug_conflict_retry",
+                project_id=project_dir.name,
+                original_slug=payload.get("slug"),
+                fallback_slug=fallback_slug,
+            )
+            payload["slug"] = fallback_slug
+            rows = await self.upsert_rows(SCREENWIRE_PROJECTS_TABLE, payload, on_conflict="id")
+        if include_graph_snapshot and (project_dir / "graph" / "narrative_graph.json").exists():
+            await self.upsert_graph_snapshot(project_dir, reason="project_ensure")
+        manifest = _read_json(project_dir / "project_manifest.json", {})
+        export_rel = str(manifest.get("exportPath") or "").strip()
+        if export_rel:
+            export_path = project_dir / export_rel
+            if export_path.exists():
+                await self.ensure_asset_synced(project_dir, export_rel, local_path=export_path)
+        return rows[0] if rows else payload
+
+    async def fetch_project(self, project_id: str) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            SCREENWIRE_PROJECTS_TABLE,
+            filters={"id": f"eq.{project_id}", "limit": "1"},
+        )
+        return rows[0] if rows else None
+
+    async def fetch_user_project_approvals(self, project_id: str) -> dict[str, str] | None:
+        project_id_clean = str(project_id or "").strip()
+        if not project_id_clean:
+            return None
+        columns = ",".join(USER_PROJECT_APPROVAL_COLUMNS.values())
+        rows = await self.select_rows(
+            USER_PROJECTS_TABLE,
+            filters={"id": f"eq.{project_id_clean}", "limit": "1"},
+            columns=columns,
+        )
+        if not rows:
+            return None
+        row = rows[0]
+        approvals: dict[str, str] = {}
+        for key, column in USER_PROJECT_APPROVAL_COLUMNS.items():
+            value = row.get(column)
+            if value:
+                approvals[key] = str(value)
+        return approvals
+
+    async def update_user_project_checkpoint_state(
+        self,
+        project_id: str,
+        approvals: dict[str, Any] | None,
+        *,
+        current_gate: str | None,
+    ) -> None:
+        project_id_clean = str(project_id or "").strip()
+        if not project_id_clean:
+            return
+        approvals = approvals if isinstance(approvals, dict) else {}
+        row: dict[str, Any] = {
+            column: approvals.get(key) or None
+            for key, column in USER_PROJECT_APPROVAL_COLUMNS.items()
+        }
+        row["current_gate"] = (str(current_gate).strip() or None) if current_gate is not None else None
+        await self._request(
+            "PATCH",
+            f"/rest/v1/{USER_PROJECTS_TABLE}",
+            params={"id": f"eq.{project_id_clean}"},
+            headers=self._headers({"Prefer": "return=minimal"}),
+            json=row,
+        )
+
+    async def update_project_listing_fields(
+        self,
+        project_id: str,
+        fields: dict[str, Any],
+    ) -> None:
+        project_id_clean = str(project_id or "").strip()
+        if not project_id_clean:
+            raise ValueError("project_id is required")
+        patch = dict(fields or {})
+        if not patch:
+            return
+        patch["updated_at"] = _utc_now()
+        await self._request(
+            "PATCH",
+            f"/rest/v1/{SCREENWIRE_PROJECTS_TABLE}",
+            params={"id": f"eq.{project_id_clean}"},
+            headers=self._headers(
+                {"Prefer": "return=representation", "Content-Type": "application/json"}
+            ),
+            json=patch,
+        )
+        await self._request(
+            "PATCH",
+            f"/rest/v1/{USER_PROJECTS_TABLE}",
+            params={"id": f"eq.{project_id_clean}"},
+            headers=self._headers(
+                {"Prefer": "return=minimal", "Content-Type": "application/json"}
+            ),
+            json=patch,
+        )
+
+
+__all__ = [
+    "Projects",
+    "SCREENWIRE_PROJECTS_TABLE",
+    "USER_PROJECTS_TABLE",
+    "USER_PROJECT_APPROVAL_COLUMNS",
+    "project_metadata_from_dir",
+    "stable_project_slug",
+    "is_screenwire_project_slug_conflict",
+]

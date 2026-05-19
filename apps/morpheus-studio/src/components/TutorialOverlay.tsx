@@ -27,7 +27,7 @@ const PROJECT_STEPS: Step[] = [
   {
     target: '[data-tour="left-panel"]',
     content:
-      'The build flow lives on the left. Pick a tab to see the cast, locations, props, storyboard, or final video.',
+      'The build flow lives on the left. Pick a tab to see the cast, locations, props, frames, or final video.',
     skipBeacon: true,
   },
   {

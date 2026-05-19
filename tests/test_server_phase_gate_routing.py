@@ -3,8 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 
-import server
-import supabase_persistence
+import persistence.runtime as persistence_runtime
+import web.sidecar_app as server
 
 
 def _manifest(phase_4_status: str = "ready") -> dict:
@@ -81,6 +81,7 @@ def test_reference_build_command_runs_phase_4_directly(monkeypatch) -> None:
 
     command = server._build_pipeline_job_command(4)
 
+    assert command[1] == str(server.ORCHESTRATOR_PATH)
     assert "--phase" in command
     assert command[command.index("--phase") + 1] == "4"
     assert "--resume" not in command
@@ -91,6 +92,7 @@ def test_preproduction_build_command_runs_phase_3_directly(monkeypatch) -> None:
 
     command = server._build_pipeline_job_command(3)
 
+    assert command[1] == str(server.ORCHESTRATOR_PATH)
     assert "--phase" in command
     assert command[command.index("--phase") + 1] == "3"
     assert "--resume" not in command
@@ -101,6 +103,7 @@ def test_skeleton_build_command_runs_phase_1_directly(monkeypatch) -> None:
 
     command = server._build_pipeline_job_command(1, skeleton_only=True)
 
+    assert command[1] == str(server.ORCHESTRATOR_PATH)
     assert "--phase" in command
     assert command[command.index("--phase") + 1] == "1"
     assert "--skeleton-only" in command
@@ -122,7 +125,7 @@ def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) ->
         "is_phase_artifact_complete",
         lambda _project_dir, _manifest, phase_number: phase_number == 4,
     )
-    monkeypatch.setattr(supabase_persistence, "schedule_manifest_sync", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(persistence_runtime, "schedule_manifest_sync", lambda *_args, **_kwargs: None)
 
     healed = server._heal_manifest_phase_complete_from_artifacts(
         "project-test",

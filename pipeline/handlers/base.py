@@ -1,0 +1,1051 @@
+"""
+Abstract base handler and shared utilities for media generation.
+
+Centralises Replicate API integration (predict, poll, upload, download),
+retry logic (tenacity), error classification, model parameter adaptation,
+and fallback-chain execution so individual handlers stay lean.
+
+@AI_STATUS:COMPLETE
+@AI_REASONING: Single base class keeps API ceremony (auth, headers, retry,
+    polling, data-URI encoding) in one place. Handlers only override
+    generate() and build their model-specific input dicts.
+    generate_batch() added for semaphore-capped (10) concurrent execution.
+    _make_error_output() is the fallback — overridden by each handler for
+    typed error outputs with preserved IDs.
+@AI_DEPENDS: handlers/models.py:MODEL_ROUTES,RESOLUTION_SPECS
+@AI_WARN: _gateway_retry wraps individual predict calls (3 attempts).
+    The fallback chain in _run_model_chain is a SEPARATE layer on top.
+    Don't confuse the two retry scopes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import logging
+import mimetypes
+import os
+import time
+from abc import ABC, abstractmethod
+from pathlib import Path
+from typing import Any
+
+import httpx
+from tenacity import (
+    RetryError,
+    retry,
+    retry_if_exception,
+    stop_after_attempt,
+    wait_exponential,
+)
+
+from core.logging import log_event, log_exception
+from core.telemetry import build_request_headers
+
+from .models import MODEL_ROUTES, ModelRoute
+
+# CONCURRENCY_ROADMAP D3 — circuit breaker around Replicate.
+# When Replicate is having a sustained bad day, tenacity's retry path
+# alone amplifies the outage (every worker loops 3x with exp backoff,
+# all in lockstep). The breaker fails the call fast for `open_seconds`
+# after `failure_threshold` failures inside `window_seconds`, then
+# probes once via half_open. The retry decorator still wraps the
+# breaker call so transient blips inside a closed window heal.
+try:
+    from core.circuit_breaker import (
+        CircuitBreakerOpenError,
+        get_breaker,
+    )
+    from persistence import get_persistence_client
+    from pipeline.rep_health_coordinator import aggregate_health_signals, modulate_local_breaker
+    _REPLICATE_BREAKER = get_breaker(
+        "replicate.predictions",
+        failure_threshold=10,
+        window_seconds=60.0,
+        open_seconds=30.0,
+    )
+except Exception:  # noqa: bare-except-ok  # pragma: no cover - defensive in case circuit_breaker import fails
+    _REPLICATE_BREAKER = None
+    CircuitBreakerOpenError = RuntimeError  # type: ignore[assignment]
+    aggregate_health_signals = None  # type: ignore[assignment]
+    modulate_local_breaker = None  # type: ignore[assignment]
+    get_persistence_client = None  # type: ignore[assignment]
+
+# Team Console cost tracking. Optional — None in local dev without Supabase.
+try:  # pragma: no cover - exercised via integration
+    from core.usage_tracking import (
+        estimate_per_call_cost,
+        get_current_context,
+        get_usage_tracker,
+    )
+except Exception:  # noqa: BLE001 bare-except-ok
+    estimate_per_call_cost = None  # type: ignore[assignment]
+    get_current_context = None  # type: ignore[assignment]
+    get_usage_tracker = None  # type: ignore[assignment]
+
+logger = logging.getLogger("handlers")
+_LAST_REP_HEALTH_MODULATION_TS = 0.0
+
+# ── Constants ──────────────────────────────────────────────────────
+
+REPLICATE_API_BASE = "https://api.replicate.com/v1"
+POLL_INITIAL_INTERVAL_S = 2
+POLL_MAX_INTERVAL_S = 15
+POLL_BACKOFF_FACTOR = 1.5
+POLL_MAX_ATTEMPTS = 120  # 10 minutes max
+
+# Legacy alias kept for any external references
+POLL_INTERVAL_S = POLL_INITIAL_INTERVAL_S
+
+
+def _tail_text(value: Any, *, limit: int = 1200) -> str:
+    text = str(value or "").strip()
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}...<truncated {len(text) - limit} chars>"
+
+
+def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[float, str]:
+    """Return (per_call_multiplier, request_kind) for cost tracking.
+
+    Maps the handler's adapted input onto the pricing table's per-unit
+    rate. The migration seeds the *base* rate (1K/2K for nano-banana-pro,
+    1-4MP for p-image-upscale, 1-second for grok-imagine-video); this
+    helper scales it to the actual billable quantity.
+
+    Reference: docs/AGENT_READ_HERE_FIRST/replicate_*.md for the exact
+    resolution/price tiers.
+    """
+    lowered = (model or "").lower()
+
+    if "video" in lowered:
+        # Grok Imagine Video is $0.05/sec. Duration comes in as seconds
+        # (R2V range 1–10 per the model card). Default to 5s when the caller
+        # didn't specify.
+        duration_raw = adapted_input.get("duration")
+        try:
+            duration = float(duration_raw) if duration_raw is not None else 5.0
+        except (TypeError, ValueError):
+            duration = 5.0
+        return max(1.0, duration), "video"
+
+    if "nano-banana-pro" in lowered:
+        # Nano Banana Pro: 1K/2K is $0.15, 4K is $0.30 per
+        # docs/AGENT_READ_HERE_FIRST/replicate_nano-banana-pro.md.
+        # Base rate is 1K/2K; 4K doubles the multiplier.
+        resolution = str(adapted_input.get("resolution") or "2K").upper()
+        if resolution == "4K":
+            return 2.0, "image"
+        return 1.0, "image"
+
+    if "nano-banana-2" in lowered:
+        # Nano Banana 2 (Flash): Replicate doesn't publish a tiered
+        # rate sheet (per replicate_nano-banana-2.md), but resolution
+        # is still recorded so analytics can split spend if a tier
+        # ever lands. Multiplier stays 1.0 across resolutions until
+        # we have authoritative per-tier numbers.
+        return 1.0, "image"
+
+    if "upscale" in lowered:
+        # PrunaAI p-image-upscale: $0.005 for 1-4MP, $0.01 for 5-8MP.
+        # Base rate is the lower tier; if the caller asked for >4MP the
+        # multiplier doubles.
+        target_mp = adapted_input.get("target_megapixels")
+        try:
+            if target_mp is not None and float(target_mp) > 4.0:
+                return 2.0, "image"
+        except (TypeError, ValueError):
+            pass
+        factor = adapted_input.get("factor")
+        try:
+            if factor is not None and float(factor) > 2.0:
+                return 2.0, "image"
+        except (TypeError, ValueError):
+            pass
+        return 1.0, "image"
+
+    return 1.0, "image"
+
+
+async def _maybe_modulate_replicate_breaker() -> None:
+    """Best-effort REP health modulation, throttled to avoid per-call DB load."""
+    global _LAST_REP_HEALTH_MODULATION_TS
+    if (
+        _REPLICATE_BREAKER is None
+        or aggregate_health_signals is None
+        or modulate_local_breaker is None
+        or get_persistence_client is None
+        or os.getenv("MORPHEUSWIRE_REP_HEALTH_ENABLE", "1").strip().lower()
+        in {"0", "false", "no", "off"}
+    ):
+        return
+    interval = float(os.getenv("MORPHEUSWIRE_REP_HEALTH_PUBLISH_INTERVAL_S", "5"))
+    now = time.monotonic()
+    if now - _LAST_REP_HEALTH_MODULATION_TS < interval:
+        return
+    _LAST_REP_HEALTH_MODULATION_TS = now
+    persistence = get_persistence_client()
+    if persistence is None:
+        return
+    try:
+        score = await aggregate_health_signals(persistence, "replicate")
+        modulate_local_breaker(_REPLICATE_BREAKER, score)
+    except Exception:
+        logger.debug("REP health modulation failed", exc_info=True)
+
+
+def _trace_fields(extra_headers: dict[str, str] | None = None, **fields: Any) -> dict[str, Any]:
+    payload = dict(fields)
+    headers = extra_headers or {}
+    run_id = str(headers.get("X-ScreenWire-Run-Id") or "").strip()
+    phase = str(headers.get("X-ScreenWire-Phase") or "").strip()
+    frame_id = str(headers.get("X-ScreenWire-Frame-Id") or "").strip()
+    asset_id = str(headers.get("X-ScreenWire-Asset-Id") or "").strip()
+    if run_id:
+        payload["run_id"] = run_id
+    if phase:
+        payload["phase"] = phase
+    if frame_id:
+        payload["frame_id"] = frame_id
+    if asset_id:
+        payload["asset_id"] = asset_id
+    return payload
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Retry predicate (matches server.py's _gateway_retry)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+def _is_retryable_http_error(exc: BaseException) -> bool:
+    """Retry on 429/500/502/503 upstream HTTP failures."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in (429, 500, 502, 503)
+    return False
+
+
+_gateway_retry = retry(
+    retry=retry_if_exception(_is_retryable_http_error),
+    wait=wait_exponential(min=2, max=30),
+    stop=stop_after_attempt(3),
+    reraise=True,
+)
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Error classification (mirrors server.py's _classify_replicate_error)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+SAFETY_TRIGGER_HINTS: list[str] = [
+    "Avoid: blood, wound, gunshot, gore, corpse, dead body, kill",
+    "Avoid: weapon aimed at camera, violence in progress",
+    "Rephrase: 'injured soldier' -> 'battle-worn soldier with torn uniform'",
+    "Rephrase: 'gunshot wound' -> 'damaged combat gear'",
+    "Rephrase: 'blood' -> 'dirt and grime'",
+    "Tip: Focus on emotion and atmosphere rather than explicit injury",
+    "Tip: Use 'war photography' or 'documentary style' framing",
+]
+
+
+def classify_replicate_error(error_msg: str, logs: str = "") -> dict[str, Any]:
+    """Parse a Replicate error to determine failure type and recoverability."""
+    combined = f"{error_msg} {logs}".lower()
+
+    if any(kw in combined for kw in ("nsfw", "safety", "blocked", "e005")):
+        return {
+            "failure_type": "SAFETY_FILTER",
+            "is_retryable": True,
+            "rephrase_hints": SAFETY_TRIGGER_HINTS,
+        }
+    if any(kw in combined for kw in ("timeout", "e004", "timed out")):
+        return {
+            "failure_type": "TIMEOUT",
+            "is_retryable": False,
+            "rephrase_hints": [],
+        }
+    if any(
+        kw in combined
+        for kw in (
+            "capacity",
+            "unavailable",
+            "overloaded",
+            "503",
+            "502",
+            "bad gateway",
+            "please retry",
+            "interrupted",
+            "retries exhausted",
+            "code: pa",
+            "e003",
+        )
+    ):
+        return {
+            "failure_type": "UPSTREAM_TRANSIENT",
+            "is_retryable": True,
+            "rephrase_hints": [],
+        }
+    return {
+        "failure_type": "MODEL_ERROR",
+        "is_retryable": False,
+        "rephrase_hints": [],
+    }
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Model-specific input adaptation (mirrors server.py's _adapt_input)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+def adapt_input_for_model(model: str, base_input: dict) -> dict:
+    """
+    Strip or inject parameters to match each model's accepted schema.
+
+    Each Replicate model has a different input contract:
+    - nano-banana-2: no safety_filter_level, no allow_fallback_model
+    - nano-banana-pro: no google_search/image_search; adds safety + fallback
+    - nano-banana (base): only prompt/image_input/aspect_ratio/output_format
+    - p-image: prompt/aspect_ratio/seed/disable_safety_checker (no output_format)
+    - grok-imagine-video: prompt/image/duration/resolution/aspect_ratio/mode
+    - grok-imagine-r2v: prompt/reference_images/duration/resolution/aspect_ratio
+    """
+    inp = dict(base_input)
+
+    if model == "google/nano-banana-2":
+        inp.pop("safety_filter_level", None)
+        inp.pop("allow_fallback_model", None)
+
+    elif model == "google/nano-banana-pro":
+        inp.pop("google_search", None)
+        inp.pop("image_search", None)
+        inp.setdefault("safety_filter_level", "block_only_high")
+
+    elif model == "google/nano-banana":
+        allowed = {"prompt", "image_input", "aspect_ratio", "output_format"}
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "prunaai/p-image":
+        # p-image only accepts: prompt, aspect_ratio, seed, width, height,
+        # disable_safety_checker. It ALWAYS outputs JPG.
+        allowed = {
+            "prompt",
+            "aspect_ratio",
+            "seed",
+            "width",
+            "height",
+            "disable_safety_checker",
+        }
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "prunaai/p-image-upscale":
+        allowed = {
+            "image",
+            "mode",
+            "target_megapixels",
+            "factor",
+            "enhance_realism",
+            "enhance_details",
+            "output_format",
+            "quality",
+        }
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "xai/grok-imagine-video":
+        allowed = {
+            "prompt",
+            "image",
+            "video",
+            "mode",
+            "duration",
+            "resolution",
+            "aspect_ratio",
+        }
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "xai/grok-imagine-r2v":
+        allowed = {
+            "prompt",
+            "reference_images",
+            "duration",
+            "resolution",
+            "aspect_ratio",
+        }
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    return inp
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Base Handler
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class BaseHandler(ABC):
+    """
+    Abstract base for all media generation handlers.
+
+    Provides:
+    - Replicate API predict / poll / upload / download
+    - Model fallback-chain execution
+    - Error classification
+    - Async HTTP client lifecycle (shared or owned)
+
+    Subclasses override ``generate()`` and set ``handler_name``.
+    """
+
+    handler_name: str = ""  # Override in each subclass
+
+    def __init__(
+        self,
+        replicate_token: str,
+        xai_key: str = "",
+        http_client: httpx.AsyncClient | None = None,
+    ):
+        self.replicate_token = replicate_token
+        self.xai_key = xai_key or os.getenv("XAI_API_KEY", "")
+        self._client = http_client
+        self._owns_client = http_client is None
+
+    # ── Lifecycle ──────────────────────────────────────────────
+
+    @property
+    def client(self) -> httpx.AsyncClient:
+        """Lazy-create or return shared HTTP client."""
+        if self._client is None:
+            self._client = httpx.AsyncClient(
+                timeout=httpx.Timeout(300.0, connect=30.0)
+            )
+            self._owns_client = True
+        return self._client
+
+    async def close(self) -> None:
+        """Close the HTTP client if we own it."""
+        if self._owns_client and self._client is not None:
+            await self._client.aclose()
+            self._client = None
+
+    async def __aenter__(self) -> "BaseHandler":
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        await self.close()
+
+    # ── Abstract Interface ─────────────────────────────────────
+
+    @abstractmethod
+    async def generate(self, inp: Any) -> Any:
+        """Generate media from a typed input. Override in each handler."""
+        ...
+
+    # ── Team Console cost tracking ─────────────────────────────
+
+    def _track_replicate_cost(
+        self,
+        *,
+        model: str,
+        prediction: dict,
+        extra_headers: dict[str, str] | None = None,
+        per_call_multiplier: float = 1.0,
+        request_kind: str = "image",
+        billing_input: dict[str, Any] | None = None,
+    ) -> None:
+        """Fire-and-forget cost row for a successful Replicate prediction.
+
+        Reads project / team / user from the active UsageContext (set by
+        the web gateway request handler or the pipeline worker) so the
+        handler signatures don't have to change. Guarded against missing
+        Supabase credentials in local dev.
+        """
+        if get_usage_tracker is None:
+            return
+        tracker = get_usage_tracker()
+        if tracker is None:
+            return
+        context = get_current_context() if get_current_context is not None else None
+        project_id = getattr(context, "project_id", None) if context else None
+        team_id = getattr(context, "team_id", None) if context else None
+        user_id = getattr(context, "user_id", None) if context else None
+        # Subprocess fallback: when the worker spawns run_pipeline.py and
+        # that subprocess calls Replicate, ContextVars don't survive the
+        # fork. The worker plants SCREENWIRE_CURRENT_* env vars on the
+        # subprocess env precisely so per-project / per-user attribution
+        # can be reconstructed here. Without this fallback every Replicate
+        # row landed with project_id=team_id=user_id=NULL and the Team
+        # Console couldn't roll Phase-4 image-gen spend up to anyone.
+        # Mirrors the same pattern already in pipeline.llm.xai_client._track_xai_usage.
+        if not project_id:
+            project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
+        if not user_id:
+            user_id = (
+                os.getenv("SCREENWIRE_CURRENT_USER_ID")
+                or os.getenv("SCREENWIRE_OWNER_USER_ID")
+                or None
+            )
+        if not team_id:
+            team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
+        trace = _trace_fields(extra_headers)
+        metadata: dict[str, Any] = {
+            "prediction_id": str(prediction.get("id") or "") or None,
+            "status": str(prediction.get("status") or ""),
+            "handler": self.handler_name,
+        }
+        if trace.get("run_id"):
+            metadata["run_id"] = trace["run_id"]
+        if trace.get("phase"):
+            metadata["phase"] = trace["phase"]
+        if trace.get("frame_id"):
+            metadata["frame_id"] = trace["frame_id"]
+        if trace.get("asset_id"):
+            metadata["asset_id"] = trace["asset_id"]
+        # Stamp the billing-relevant request shape so downstream
+        # analytics (Team Console UsageHub, monthly expense reports)
+        # can split per-model spend by resolution / megapixels /
+        # duration without re-deriving from the prediction blob.
+        # User direction (post-facto from 2026-05-02): track 1K vs 2K
+        # vs 4K nano-banana cost separately so the per-resolution
+        # tier mix shows up in reports.
+        if billing_input:
+            resolution = billing_input.get("resolution")
+            if resolution:
+                metadata["resolution"] = str(resolution).upper()
+            aspect_ratio = billing_input.get("aspect_ratio")
+            if aspect_ratio:
+                metadata["aspect_ratio"] = str(aspect_ratio)
+            megapixels = billing_input.get("target_megapixels")
+            if megapixels is not None:
+                try:
+                    metadata["target_megapixels"] = float(megapixels)
+                except (TypeError, ValueError):
+                    pass
+            duration = billing_input.get("duration")
+            if duration is not None:
+                try:
+                    metadata["duration_seconds"] = float(duration)
+                except (TypeError, ValueError):
+                    pass
+            metadata["per_call_multiplier"] = per_call_multiplier
+        try:
+            coro = tracker.record_flat_rate_call(
+                provider="replicate",
+                model=model,
+                project_id=project_id,
+                team_id=team_id,
+                user_id=user_id,
+                request_kind=request_kind,
+                per_call_multiplier=per_call_multiplier,
+                metadata=metadata,
+            )
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(coro)
+            except RuntimeError:
+                from core.usage_tracking import _submit_coroutine  # noqa: WPS433
+                _submit_coroutine(coro)
+        except Exception:  # noqa: bare-except-ok
+            # Cost tracking is advisory; never let it break a generation.
+            pass
+
+    # ── Replicate API ──────────────────────────────────────────
+
+    def _replicate_headers(
+        self,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict[str, str]:
+        headers = {
+            "Authorization": f"Bearer {self.replicate_token}",
+            "Content-Type": "application/json",
+            "Prefer": "wait",  # Synchronous mode
+        }
+        if extra_headers:
+            headers.update(extra_headers)
+        return headers
+
+    def _xai_headers(
+        self,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict[str, str]:
+        headers = {
+            "Authorization": f"Bearer {self.xai_key}",
+            "Content-Type": "application/json",
+        }
+        if extra_headers:
+            headers.update(extra_headers)
+        return headers
+
+    @staticmethod
+    def _build_request_headers(
+        *,
+        run_id: str = "",
+        phase: str = "",
+        frame_id: str = "",
+        asset_id: str = "",
+    ) -> dict[str, str]:
+        return build_request_headers(
+            run_id=run_id,
+            phase=phase,
+            frame_id=frame_id,
+            asset_id=asset_id,
+        )
+
+    @_gateway_retry
+    async def _replicate_predict(
+        self,
+        model: str,
+        pred_input: dict,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict:
+        """
+        Create a Replicate prediction.
+
+        Uses ``Prefer: wait`` for synchronous responses. Retries on
+        429 / 500 / 503 up to 3 times with exponential back-off.
+
+        Wrapped in the `replicate.predictions` circuit breaker
+        (CONCURRENCY_ROADMAP D3): 10 failures in 60s opens the circuit
+        for 30s, after which one probe is allowed. CircuitBreakerOpenError
+        propagates to the caller so the worker can mark the job with
+        `error_reason=upstream_circuit_open` and back off instead of
+        amplifying the outage.
+        """
+        headers = self._replicate_headers(extra_headers)
+        log_event(
+            logger,
+            logging.DEBUG,
+            "handler_replicate_prediction_create",
+            model=model,
+            input_keys=sorted(str(key) for key in pred_input.keys()),
+            **_trace_fields(extra_headers),
+        )
+
+        async def _do_call() -> dict:
+            resp = await self.client.post(
+                f"{REPLICATE_API_BASE}/models/{model}/predictions",
+                json={"input": pred_input},
+                headers=headers,
+            )
+            resp.raise_for_status()
+            return resp.json()
+
+        from pipeline.llm import _prompt_trace
+
+        try:
+            payload = (
+                await _REPLICATE_BREAKER.guard(_do_call)
+                if _REPLICATE_BREAKER is not None
+                else await _do_call()
+            )
+            await _maybe_modulate_replicate_breaker()
+            log_event(
+                logger,
+                logging.INFO,
+                "handler_replicate_prediction_created",
+                model=model,
+                prediction_id=str(payload.get("id") or ""),
+                status=str(payload.get("status") or ""),
+                **_trace_fields(extra_headers),
+            )
+            _prompt_trace.record_replicate_call(
+                model=model,
+                pred_input=pred_input,
+                response=payload,
+                extra_headers=extra_headers,
+            )
+            return payload
+        except Exception as exc:
+            await _maybe_modulate_replicate_breaker()
+            response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+            log_exception(
+                logger,
+                "handler_replicate_prediction_create_failed",
+                exc,
+                model=model,
+                input_keys=sorted(str(key) for key in pred_input.keys()),
+                status_code=response.status_code if response is not None else None,
+                response_preview=_tail_text(response.text if response is not None else ""),
+                **_trace_fields(extra_headers),
+            )
+            _prompt_trace.record_replicate_call(
+                model=model,
+                pred_input=pred_input,
+                response=None,
+                extra_headers=extra_headers,
+                error=f"{type(exc).__name__}: {exc}",
+            )
+            raise
+
+    async def _poll_prediction(
+        self,
+        prediction_id: str,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict:
+        """Poll a Replicate prediction until it reaches a terminal state."""
+        url = f"{REPLICATE_API_BASE}/predictions/{prediction_id}"
+        headers = self._replicate_headers(extra_headers)
+        interval = POLL_INITIAL_INTERVAL_S
+        for attempt in range(1, POLL_MAX_ATTEMPTS + 1):
+            await asyncio.sleep(interval)
+            interval = min(interval * POLL_BACKOFF_FACTOR, POLL_MAX_INTERVAL_S)
+            try:
+                resp = await self.client.get(url, headers=headers)
+                resp.raise_for_status()
+                data = resp.json()
+            except Exception as exc:
+                response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+                log_exception(
+                    logger,
+                    "handler_replicate_prediction_poll_failed",
+                    exc,
+                    prediction_id=prediction_id,
+                    attempt=attempt,
+                    status_code=response.status_code if response is not None else None,
+                    response_preview=_tail_text(response.text if response is not None else ""),
+                    **_trace_fields(extra_headers),
+                )
+                raise
+            log_event(
+                logger,
+                logging.INFO,
+                "handler_replicate_prediction_status",
+                prediction_id=prediction_id,
+                status=str(data.get("status") or ""),
+                attempt=attempt,
+                **_trace_fields(extra_headers),
+            )
+            if data.get("status") in ("succeeded", "failed", "canceled"):
+                return data
+        return {"status": "timeout", "error": "Polling timed out after 10 minutes"}
+
+    async def _resolve_prediction(
+        self,
+        prediction: dict,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict:
+        """Ensure a prediction reaches terminal state (poll if processing)."""
+        status = prediction.get("status", "")
+        if status in ("succeeded", "failed", "canceled", "timeout"):
+            return prediction
+        pred_id = prediction.get("id")
+        if pred_id:
+            return await self._poll_prediction(pred_id, extra_headers=extra_headers)
+        return prediction
+
+    # ── File Utilities ─────────────────────────────────────────
+
+    async def upload_to_replicate(self, file_path: Path) -> str:
+        """Convert a local file to a base64 data URI for Replicate inputs."""
+        mime = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
+        b64 = base64.b64encode(file_path.read_bytes()).decode()
+        return f"data:{mime};base64,{b64}"
+
+    async def upload_many(self, paths: list[Path]) -> list[str]:
+        """Upload multiple local files to data URIs concurrently."""
+        existing = [p for p in paths if p.exists()]
+        if not existing:
+            return []
+        return list(await asyncio.gather(*(self.upload_to_replicate(p) for p in existing)))
+
+    async def download_output(self, url: str, output_path: Path) -> Path:
+        """Download a Replicate output URL to a local file."""
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        resp = await self.client.get(url, follow_redirects=True)
+        resp.raise_for_status()
+        tmp_path = output_path.with_name(f".{output_path.name}.{os.getpid()}.tmp")
+        try:
+            tmp_path.write_bytes(resp.content)
+            os.replace(tmp_path, output_path)
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        return output_path
+
+    # ── Fallback Chain Execution ───────────────────────────────
+
+    async def _run_model_chain(
+        self,
+        handler_name: str,
+        base_input: dict,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> tuple[dict, str]:
+        """
+        Execute a model chain: try primary, then each fallback.
+
+        Returns ``(prediction_data, model_used)``.
+
+        The tenacity retry on ``_replicate_predict`` handles transient HTTP
+        errors (429/500/503) at the individual-call level. This method adds
+        a higher-level fallback across *different models* when a model is
+        persistently unavailable or returns a failed prediction.
+        """
+        route: ModelRoute = MODEL_ROUTES[handler_name]
+        chain = [route.primary] + route.fallback
+
+        last_error: dict | None = None
+        last_model = chain[0]
+
+        for model in chain:
+            last_model = model
+            adapted = adapt_input_for_model(model, base_input.copy())
+
+            try:
+                prediction = await self._replicate_predict(
+                    model,
+                    adapted,
+                    extra_headers=extra_headers,
+                )
+                prediction = await self._resolve_prediction(
+                    prediction,
+                    extra_headers=extra_headers,
+                )
+
+                status = prediction.get("status", "")
+                if status == "succeeded":
+                    multiplier, kind = _replicate_cost_shape(model, adapted)
+                    self._track_replicate_cost(
+                        model=model,
+                        prediction=prediction,
+                        extra_headers=extra_headers,
+                        per_call_multiplier=multiplier,
+                        request_kind=kind,
+                        billing_input=adapted,
+                    )
+                    return prediction, model
+
+                # Failed — classify and decide whether to continue the chain
+                error_msg = prediction.get("error", "") or ""
+                logs = prediction.get("logs", "") or ""
+                detail = classify_replicate_error(error_msg, logs)
+
+                if detail["failure_type"] == "UPSTREAM_TRANSIENT":
+                    logger.warning(
+                        "Model %s transient failure, trying next in chain",
+                        model,
+                    )
+                    last_error = prediction
+                    continue
+
+                # Keep walking the configured Banana-family chain on any
+                # terminal model failure. xAI rescue should only happen after
+                # nano-banana-2 and nano-banana-pro have both had a chance.
+                logger.warning(
+                    "Model %s failed with %s, trying next in chain",
+                    model,
+                    detail["failure_type"],
+                )
+                last_error = prediction
+                continue
+
+            except RetryError:
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "handler_model_retries_exhausted",
+                    message=f"Model {model} exhausted all retries, trying next in chain",
+                    model=model,
+                    **_trace_fields(extra_headers),
+                )
+                last_error = {
+                    "status": "failed",
+                    "error": f"Retries exhausted for {model}",
+                }
+                continue
+
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in (429, 500, 502, 503):
+                    log_exception(
+                        logger,
+                        "handler_model_http_retry_exhausted",
+                        exc,
+                        level=logging.WARNING,
+                        message=f"Model {model} HTTP {exc.response.status_code} after retries, trying next",
+                        model=model,
+                        status_code=exc.response.status_code,
+                        response_preview=_tail_text(exc.response.text),
+                        **_trace_fields(extra_headers),
+                    )
+                    last_error = {"status": "failed", "error": str(exc)}
+                    continue
+                raise
+
+        return last_error or {"status": "failed", "error": "Chain exhausted"}, last_model
+
+    # ── 4K Capacity Rescue ─────────────────────────────────────
+
+    async def _try_capacity_rescue(
+        self,
+        pred_input: dict,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> tuple[dict, str] | None:
+        """
+        Downshift 4K -> 2K + ``allow_fallback_model`` on nano-banana-pro.
+
+        Used by the Frame handler when the full chain fails at 4K due to
+        a transient capacity issue. Returns ``(prediction, model)`` on
+        success or ``None`` if rescue also fails.
+        """
+        if pred_input.get("resolution") != "4K":
+            return None
+
+        rescue_input = dict(pred_input)
+        rescue_input["resolution"] = "2K"
+        rescue_input["allow_fallback_model"] = True
+        rescue_input.setdefault("safety_filter_level", "block_only_high")
+
+        model = "google/nano-banana-pro"
+        adapted = adapt_input_for_model(model, rescue_input)
+
+        try:
+            prediction = await self._replicate_predict(
+                model,
+                adapted,
+                extra_headers=extra_headers,
+            )
+            prediction = await self._resolve_prediction(
+                prediction,
+                extra_headers=extra_headers,
+            )
+            if prediction.get("status") == "succeeded":
+                multiplier, kind = _replicate_cost_shape(model, adapted)
+                self._track_replicate_cost(
+                    model=model,
+                    prediction=prediction,
+                    extra_headers=extra_headers,
+                    per_call_multiplier=multiplier,
+                    request_kind=kind,
+                    billing_input=adapted,
+                )
+                return prediction, model
+        except Exception:
+            logger.exception("4K capacity rescue also failed for nano-banana-pro")
+
+        return None
+
+    async def _try_xai_image_rescue(
+        self,
+        pred_input: dict,
+        *,
+        reference_paths: list[Path],
+        output_path: Path,
+        error_detail: dict[str, Any],
+        sensitive_context: bool = False,
+        extra_headers: dict[str, str] | None = None,
+    ) -> tuple[dict, str] | None:
+        """Last-resort direct xAI image rescue after Banana-family failures."""
+        if error_detail.get("failure_type") not in {
+            "UPSTREAM_TRANSIENT",
+            "SAFETY_FILTER",
+            "MODEL_ERROR",
+            "TIMEOUT",
+        } and not sensitive_context:
+            return None
+
+        try:
+            from .models import XAIImageInput
+            from .xai_image import XAIImageHandler
+
+            handler = XAIImageHandler(
+                replicate_token=self.replicate_token,
+                xai_key=self.xai_key,
+                http_client=self.client,
+            )
+            trace = _trace_fields(extra_headers)
+            result = await handler.generate(
+                XAIImageInput(
+                    prompt=str(pred_input.get("prompt") or ""),
+                    output_path=output_path,
+                    reference_images=[path for path in reference_paths if path.exists()],
+                    aspect_ratio=str(pred_input.get("aspect_ratio") or "16:9"),
+                    resolution=str(pred_input.get("resolution") or "1K"),
+                    run_id=str(trace.get("run_id") or ""),
+                    phase=str(trace.get("phase") or ""),
+                    frame_id=str(trace.get("frame_id") or ""),
+                    asset_id=str(trace.get("asset_id") or ""),
+                    sensitive_context=sensitive_context,
+                    rescue_reason=str(error_detail.get("failure_type") or "banana_chain_exhausted"),
+                )
+            )
+            if result.success and result.image_path:
+                return (
+                    {
+                        "status": "succeeded",
+                        "local_output_path": str(result.image_path),
+                        "id": result.response_id or "",
+                    },
+                    result.model_used,
+                )
+        except Exception:
+            logger.warning("Grok Imagine image rescue failed", exc_info=True)
+
+        return None
+
+    # ── Output Extraction ──────────────────────────────────────
+
+    @staticmethod
+    def extract_output_url(prediction: dict) -> str | None:
+        """
+        Extract the usable output URL from a Replicate prediction.
+
+        Replicate returns output as either a bare string URL or a list
+        of URLs (common for image models). This normalises both.
+        """
+        output = prediction.get("output")
+        if isinstance(output, str):
+            return output
+        if isinstance(output, list) and output:
+            first = output[0]
+            return first if isinstance(first, str) else None
+        return None
+
+    # ── Batch Execution ───────────────────────────────────────
+
+    async def generate_batch(
+        self,
+        inputs: list,
+        max_concurrent: int = 10,
+    ) -> "BatchResult":
+        """
+        Run up to *max_concurrent* ``generate()`` calls concurrently.
+
+        Individual failures are captured as error outputs — one failure
+        does **not** cancel the batch.  Results are returned in the same
+        positional order as *inputs*.
+
+        Returns a :class:`BatchResult` with per-item results and summary
+        counters.
+        """
+        from .models import BatchResult
+
+        semaphore = asyncio.Semaphore(max_concurrent)
+
+        async def _guarded(inp: Any) -> Any:
+            async with semaphore:
+                try:
+                    return await self.generate(inp)
+                except Exception as exc:  # noqa: bare-except-ok
+                    return self._make_error_output(inp, exc)
+
+        results = list(await asyncio.gather(*[_guarded(i) for i in inputs]))
+        succeeded = sum(1 for r in results if getattr(r, "success", False))
+        return BatchResult(
+            results=results,
+            total=len(results),
+            succeeded=succeeded,
+            failed=len(results) - succeeded,
+        )
+
+    def _make_error_output(self, inp: Any, exc: Exception) -> Any:
+        """
+        Create a minimal failed output when ``generate()`` raises unexpectedly.
+
+        Handlers **should** override this to return their typed output with
+        the relevant ID field populated.
+        """
+        from .models import HandlerOutput
+
+        return HandlerOutput(
+            success=False,
+            error=f"{type(exc).__name__}: {exc}",
+        )

@@ -1,6 +1,6 @@
 import json
 
-import run_pipeline
+from pipeline import phase1_blueprints
 
 
 def test_phase1_frame_blueprint_normalization_fixes_legacy_values(tmp_path):
@@ -27,10 +27,10 @@ def test_phase1_frame_blueprint_normalization_fixes_legacy_values(tmp_path):
     )
     (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
 
-    result = run_pipeline._phase1_normalize_frame_blueprints(tmp_path)
+    result = phase1_blueprints._phase1_normalize_frame_blueprints(tmp_path)
 
     assert result["applied"] is True
-    assert run_pipeline._phase_1_skeleton_issues(tmp_path) == []
+    assert phase1_blueprints._phase_1_skeleton_issues(tmp_path) == []
 
     text = (tmp_path / "creative_output" / "outline_skeleton.md").read_text(encoding="utf-8")
     assert "screen_position=cast_mei=frame_right_third,cast_lin=frame_left_third" in text
@@ -65,7 +65,7 @@ def test_phase1_frame_blueprint_normalization_drops_unknown_cast_map_keys(tmp_pa
     )
     (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
 
-    result = run_pipeline._phase1_normalize_frame_blueprints(tmp_path)
+    result = phase1_blueprints._phase1_normalize_frame_blueprints(tmp_path)
 
     assert result["applied"] is True
     text = (tmp_path / "creative_output" / "outline_skeleton.md").read_text(encoding="utf-8")
@@ -73,7 +73,7 @@ def test_phase1_frame_blueprint_normalization_drops_unknown_cast_map_keys(tmp_pa
     assert "cast_rita=" not in text
     assert "action=cast_gregory=returns coins,cast_rita_repulsa=reacts within the frame" in text
     assert "acting_cue=cast_gregory=redemption,cast_rita_repulsa=listen and react" in text
-    assert run_pipeline._phase_1_skeleton_issues(tmp_path) == []
+    assert phase1_blueprints._phase_1_skeleton_issues(tmp_path) == []
 
 
 def test_phase1_skeleton_quality_ignores_free_text_cast_tokens(tmp_path):
@@ -100,7 +100,7 @@ def test_phase1_skeleton_quality_ignores_free_text_cast_tokens(tmp_path):
     )
     (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
 
-    assert run_pipeline._phase_1_skeleton_issues(tmp_path) == []
+    assert phase1_blueprints._phase_1_skeleton_issues(tmp_path) == []
 
 
 def test_phase1_skeleton_quality_still_flags_missing_structured_cast(tmp_path):
@@ -126,7 +126,7 @@ def test_phase1_skeleton_quality_still_flags_missing_structured_cast(tmp_path):
     )
     (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
 
-    issues = run_pipeline._phase_1_skeleton_issues(tmp_path)
+    issues = phase1_blueprints._phase_1_skeleton_issues(tmp_path)
 
     assert any("cast_missing" in issue for issue in issues)
 
@@ -154,7 +154,7 @@ def test_phase1_skeleton_quality_requires_frame_budget_exact_count(tmp_path):
     )
     (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
 
-    issues = run_pipeline._phase_1_skeleton_issues(tmp_path)
+    issues = phase1_blueprints._phase_1_skeleton_issues(tmp_path)
 
     assert any("has 1 ///FRAME tags; expected exactly 3" in issue for issue in issues)
 
@@ -208,15 +208,18 @@ def test_phase1_scene_map_repair_allocates_exact_frame_budget(tmp_path):
     )
     (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
 
-    result = run_pipeline._phase_1_repair_skeleton_from_scene_map(tmp_path)
-    normalize = run_pipeline._phase1_normalize_frame_blueprints(tmp_path)
+    result = phase1_blueprints._phase_1_repair_skeleton_from_scene_map(tmp_path)
+    normalize = phase1_blueprints._phase1_normalize_frame_blueprints(tmp_path)
 
     text = (tmp_path / "creative_output" / "outline_skeleton.md").read_text(encoding="utf-8")
     assert result["applied"] is True
     assert result["frame_count"] == 5
     assert normalize["frame_count"] == 5
+    assert text.count("///BEAT:") == 2
+    assert text.count("///BEAT_STAGING:") == 2
+    assert "///SCENE:" not in text
     assert text.count("///FRAME:") == 5
-    assert run_pipeline._phase_1_skeleton_issues(tmp_path) == []
+    assert phase1_blueprints._phase_1_skeleton_issues(tmp_path) == []
 
 
 def test_phase1_graph_healer_payload_only_updates_flagged_fields(tmp_path):
@@ -241,7 +244,7 @@ def test_phase1_graph_healer_payload_only_updates_flagged_fields(tmp_path):
     )
     (tmp_path / "creative_output" / "outline_skeleton.md").write_text(line + "\n", encoding="utf-8")
 
-    result = run_pipeline._phase1_apply_healer_payload(
+    result = phase1_blueprints._phase1_apply_healer_payload(
         tmp_path,
         {
             "patches": [

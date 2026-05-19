@@ -6,25 +6,25 @@ from pathlib import Path
 
 from PIL import Image
 
-from graph.store import GraphStore
-from llm.morpheus_agent import (
+from pipeline.graph.store import GraphStore
+from pipeline.llm.morpheus_agent import (
     DEFAULT_MORPHEUS_AGENT_MODEL,
     MorpheusAgent,
     MorpheusResult,
     extract_approval_plan,
     extract_visual_references,
 )
-from llm.project_tools import build_project_tools, make_project_tool_executor
+from pipeline.llm.project_tools import build_project_tools, make_project_tool_executor
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
 def _disable_remote_persistence(monkeypatch) -> None:
-    import supabase_persistence
-    import workspace_api
+    import persistence.runtime as persistence_runtime
+    import web.workspace_graph as workspace_graph
 
-    monkeypatch.setattr(supabase_persistence, "schedule_graph_snapshot_sync", lambda *args, **kwargs: None)
-    monkeypatch.setattr(workspace_api, "schedule_graph_persistence", lambda *args, **kwargs: None)
-    monkeypatch.setattr(workspace_api, "sync_graph_snapshot_to_local", lambda *args, **kwargs: None)
+    monkeypatch.setattr(persistence_runtime, "schedule_graph_snapshot_sync", lambda *args, **kwargs: None)
+    monkeypatch.setattr(workspace_graph, "schedule_graph_persistence", lambda *args, **kwargs: None)
+    monkeypatch.setattr(workspace_graph, "sync_graph_snapshot_to_local", lambda *args, **kwargs: None)
 
 
 def _seed_graph(project_dir: Path) -> None:
@@ -89,7 +89,7 @@ def test_morpheus_requests_permission_before_mutation(tmp_path: Path) -> None:
     agent = MorpheusAgent(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
         client=object(),  # type: ignore[arg-type]
     )
 
@@ -110,7 +110,7 @@ def test_morpheus_approval_resolves_previous_permission_request(tmp_path: Path) 
     agent = MorpheusAgent(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
         client=object(),  # type: ignore[arg-type]
     )
     history = [
@@ -145,7 +145,7 @@ def test_morpheus_approval_plan_researches_before_permission(tmp_path: Path) -> 
     agent = MorpheusAgent(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
         client=client,  # type: ignore[arg-type]
     )
 
@@ -172,7 +172,7 @@ def test_morpheus_approval_plan_does_not_store_tool_name_as_task(tmp_path: Path)
     agent = MorpheusAgent(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
         client=object(),  # type: ignore[arg-type]
     )
 
@@ -221,7 +221,7 @@ def test_update_manifest_frame_blocks_patches_source_manifest(tmp_path: Path, mo
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
     )
 
     result = json.loads(
@@ -260,7 +260,7 @@ def test_update_graph_node_refreshes_manifest_projection(tmp_path: Path, monkeyp
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
     )
 
     result = json.loads(
@@ -291,7 +291,7 @@ def test_update_graph_nodes_batches_range_edits(tmp_path: Path, monkeypatch) -> 
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
     )
 
     result = json.loads(
@@ -331,7 +331,7 @@ def test_storyboard_continuity_audit_reports_targeted_issues(tmp_path: Path, mon
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
     )
 
     report = json.loads(
@@ -406,11 +406,11 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
             }
 
     monkeypatch.setenv("XAI_API_KEY", "test-key")
-    monkeypatch.setattr("llm.project_tools.SyncXAIClient", lambda *args, **kwargs: FakeXAIClient())
+    monkeypatch.setattr("pipeline.llm.project_tools.SyncXAIClient", lambda *args, **kwargs: FakeXAIClient())
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
     )
 
     report = json.loads(

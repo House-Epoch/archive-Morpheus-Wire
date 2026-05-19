@@ -210,7 +210,7 @@ function TabContent({
     case 'staff':
       return <StaffTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
     case 'members':
-      return <MembersTab teamId={teamId} accessToken={accessToken} />;
+      return <MembersTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
     case 'costs':
       return <CostsTab teamId={teamId} accessToken={accessToken} />;
     case 'news_posts':

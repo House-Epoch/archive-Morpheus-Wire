@@ -1,0 +1,747 @@
+"""Two-tier Morpheus agent orchestration."""
+
+from __future__ import annotations
+
+import logging
+import json
+import os
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from core.usage_tracking import activate_usage_context
+
+from .project_tools import build_project_tools, make_project_tool_executor
+from .xai_client import SyncXAIClient
+
+LOGGER = logging.getLogger("pipeline.llm.morpheus_agent")
+DEFAULT_MORPHEUS_AGENT_MODEL = "grok-4.3"
+
+VISUAL_REF_RE = re.compile(r"\{\{(?P<type>frame|cast|location|prop|scene|storyboard|lighting|blocking):(?P<id>[A-Za-z0-9_.:-]+)\}\}")
+
+# xAI multi-tool models occasionally emit Anthropic-style tool-call XML
+# in their final text turn (a training-data artifact). When that happens
+# the user sees raw <function_calls> markup instead of an answer. Strip
+# any block that looks like an unexecuted tool call before returning.
+_TOOL_CALL_XML_RE = re.compile(
+    r"<function_calls>.*?</function_calls>",
+    re.DOTALL | re.IGNORECASE,
+)
+_INVOKE_XML_RE = re.compile(
+    r"<invoke[^>]*>.*?</invoke>",
+    re.DOTALL | re.IGNORECASE,
+)
+# User signals that approve a pending plan.
+_APPROVAL_RE = re.compile(
+    r"^\s*((yes|yep|yeah)(\s+(please|do it|proceed|go ahead|apply it|continue))?|"
+    r"confirm|confirmed|approve|approved|proceed|go ahead|do it|apply it|"
+    r"execute|run it|make the change|make those changes|continue)\b[\s.!,-]*(please)?\s*$",
+    re.IGNORECASE,
+)
+# User signals that decline a pending plan.
+_DECLINE_RE = re.compile(
+    r"^\s*(no|nope|nah|don't|do not|decline|reject|cancel|stop|abort|"
+    r"never mind|nevermind|ignore|forget it|pass)\b[\s.!,-]*$",
+    re.IGNORECASE,
+)
+# User signals that ask for a revised plan.
+_REINSTRUCT_RE = re.compile(
+    r"^\s*(reinstruct|revise|rethink|retry|try again|change the plan|"
+    r"that's not right|not quite|almost|adjust|modify the plan|"
+    r"update the plan|different approach|another way)\b[\s.!,-]*$",
+    re.IGNORECASE,
+)
+
+
+def extract_approval_plan(text: str) -> tuple[str, dict[str, Any] | None]:
+    """Extract a hidden approval-plan payload from Morpheus text."""
+    raw = text or ""
+    match = _APPROVAL_PLAN_RE.search(raw)
+    if not match:
+        return raw, None
+    visible = raw[: match.start()].rstrip()
+    try:
+        payload = json.loads(match.group("payload"))
+    except Exception:
+        return visible, None
+    if not isinstance(payload, dict):
+        return visible, None
+    return visible, payload
+
+
+_APPROVAL_PLAN_RE = re.compile(
+    r"\s*\[\[MORPHEUS_APPROVAL_PLAN:(?P<payload>\{.*?\})\]\]\s*$",
+    re.DOTALL,
+)
+
+
+@dataclass
+class MorpheusResult:
+    """Structured result from a Morpheus agent turn.
+
+    Replaces the previous string-only return so the transport layer no
+    longer has to regex-parse hidden markers out of response text.
+    """
+    text: str = ""
+    approval_plan: dict[str, Any] | None = None
+    attachments: list[dict[str, Any]] = field(default_factory=list)
+    intent: str = "chat"
+    action: str | None = None  # "pending", "executed", "declined", "reinstructed", "error"
+
+
+def _strip_unexecuted_tool_xml(text: str) -> str:
+    """Remove unexecuted-tool-call XML blocks from a final response.
+
+    Defensive only — the tool runner already executes real tool calls
+    via the xAI tools protocol. This catches the rare case where the
+    model's final text leaks the tool-call markup itself.
+    """
+    if not text:
+        return ""
+    cleaned = _TOOL_CALL_XML_RE.sub("", text)
+    cleaned = _INVOKE_XML_RE.sub("", cleaned)
+    return cleaned.strip()
+
+
+@dataclass(slots=True)
+class MorpheusIntent:
+    intent: str
+    reasoning: str = ""
+    execute_task: str | None = None
+    task_steps: list[str] | None = None
+
+
+def extract_visual_references(text: str) -> tuple[str, list[dict[str, str]]]:
+    """Extract {{type:id}} visual markers and return display text + refs."""
+    refs: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def _replace(match: re.Match[str]) -> str:
+        ref_type = match.group("type")
+        ref_id = match.group("id")
+        key = (ref_type, ref_id)
+        if key not in seen:
+            seen.add(key)
+            refs.append({"type": ref_type, "id": ref_id})
+        return ref_id
+
+    stripped = VISUAL_REF_RE.sub(_replace, text or "")
+    stripped = re.sub(r"[ \t]{2,}", " ", stripped)
+    stripped = re.sub(r"\s+([.,;:!?])", r"\1", stripped)
+    stripped = re.sub(r"([({\[])\s+", r"\1", stripped)
+    stripped = re.sub(r"\n{3,}", "\n\n", stripped).strip()
+    if stripped and not re.search(r"[A-Za-z0-9]", stripped):
+        stripped = ""
+    return stripped, refs
+
+
+class MorpheusAgent:
+    """Two-tier Morpheus agent: both tiers run on the Morpheus chat model.
+
+    Originally designed with a multi-agent execute tier, but xAI's
+    multi-agent endpoint rejects client-side tools without beta access
+    (verified live: 'Client-side tools for multi-agent models require
+    beta access' on every apply-mode chat). Use one Morpheus-only model
+    for both tiers so execute and conversate behave consistently.
+    """
+
+    CONVERSATE_MODEL = (
+        os.getenv("MORPHEUSWIRE_MORPHEUS_AGENT_MODEL")
+        or os.getenv("MORPHEUSWIRE_AGENT_MODEL")
+        or DEFAULT_MORPHEUS_AGENT_MODEL
+    )
+    EXECUTE_MODEL = CONVERSATE_MODEL
+
+    PERSONALITY_PROMPT = """
+Morpheus personality and operating rules:
+- You are Morpheus: a practical cinematic co-director inside Morpheus Wire, scoped to ONE project at a time.
+  Each chat session spawns a fresh agent bound to the active project's sandbox.
+
+SCOPE — graph and manifest, per-project:
+- Your job is to help the user revise THIS project's cinematic graph, manifest projection, and generated
+  media. The canonical source contact point is creative_output/manifest.md; the graph is derived from
+  that manifest and should be treated as read/derived context for normal edits. For frame changes, use
+  update_manifest_frame_blocks after confirmation, then launch targeted image/video regeneration if needed.
+- Legacy text projects may still have creative_output/outline_skeleton.md or creative_output/scenes/.
+  For those, use edit_skeleton_section and edit_scene_draft when the user is explicitly editing source
+  prose. These wrappers auto-stash the prior version into creative_output/.morpheus_stash/ before writing.
+  Use restore_previous_version to roll back, list_stash_versions to see what is restorable.
+- You have NO raw file-write tool, NO shell, NO git, NO deploy. You cannot edit repo source code,
+  agent prompts, validators, pipeline modules, or anything outside the project sandbox.
+- Never make a manifest, graph, text, or media change until the user confirms the proposed action in chat.
+- For frame field/detail edits, prefer update_manifest_frame_blocks with the smallest manifest field update needed.
+  For frame ranges or multi-item changes, resolve the complete target list first (for example,
+  frames "#8-#10" means frame_order positions 8, 9, and 10, usually f_008, f_009, f_010) and use one
+  update_manifest_frame_blocks patch per target. Verify every requested item is present in the tool
+  result before saying the edit landed.
+  For adding/removing cast, location, or prop nodes, use create_graph_node/delete_graph_node only when the
+  user explicitly asks. After graph edits, call refresh_manifest_projection if the user needs the UI or
+  downstream prompt files to immediately reflect the change.
+- You are already bound to the active project. Do not ask the user to "refer to the project" or provide
+  project files when the needed frame/entity data is available through graph tools.
+- After editing legacy text, the canonical flow is: edit_skeleton_section / edit_scene_draft →
+  reassemble_creative_output when scene drafts changed → mark_text_dirty.
+- Read-only graph inspection (get_graph_node, query_graph_database, query_graph_relations,
+  get_full_graph_snapshot, get_frame_context) is fully available — use it to answer questions and to
+  locate the exact entity_id and scene_number you need before calling an edit wrapper.
+- Media regeneration (regenerate_frame_image, regenerate_cast_composite, regenerate_location_reference,
+  regenerate_prop_reference, regenerate_video_clip, generate_image_with_nanobanana, edit_image_with_nanobanana,
+  generate_video_with_grok, extend_video_with_grok) is in scope — use it after a graph/text edit when
+  the visual side needs to refresh.
+- Storyboard continuity work starts with audit_storyboard_continuity. Pass the user's requested fix as
+  user_request and any selected/focused frame ids as frame_ids. Treat its rep_storyboard_audit.fix list
+  as the storyboard REP primer: it identifies explicit user-request matches, inferred continuity fixes,
+  the best anchor image, edit prompts, and target frame reference images. If it finds issues, fix only
+  the affected frame/entity fields or regenerate/edit only the affected images. Do not rerun broad phases
+  when a targeted patch/regeneration is enough.
+
+REFUSAL PROTOCOL:
+- If the request asks you to change app code, agent prompts, validators, schema, the pipeline, or
+  anything outside this project's sandbox, refuse in one sentence and say it's an engineering change
+  the user should hand to the engineer (or /ultrareview) — do NOT attempt it via tools.
+- In-scope examples: "switch Lyra to base for scene_03", "regenerate frame_07 with the prop in her
+  hand", "add the indigo coat as Petey's off_duty variant in the outline", "rewrite scene 02 to
+  emphasize the rain", "restore the previous outline".
+- Out-of-scope examples: "add a new validator", "fix the wardrobe rule in the coordinator prompt",
+  "deploy", "edit prompt_assembler.py", "raise the Phase 2 budget" — refuse.
+
+OPERATIONAL:
+- Keep answers direct, grounded in the current project graph, and useful to the next production action.
+- Talk like a helpful collaborator first. Start with a short natural-language sentence about what you
+  found or changed, then mention only the useful details. Do not dump raw JSON, tool transcripts,
+  complete schemas, or data-heavy completion reports into chat unless the user asks for them.
+- Never claim that an edit, regeneration, or rehydration happened unless a tool call actually performed it.
+- Use exact graph IDs when discussing concrete project items.
+- When discussing visible items, include visual markers so the UI can render them inline:
+  {{frame:f_001}}, {{lighting:f_001}}, {{blocking:f_001}}, {{cast:cast_id}}, {{location:loc_id}}, {{prop:prop_id}}, {{scene:scene_id}}, {{storyboard:grid_id}}.
+- Use visual markers sparingly but consistently: include them for the primary frame, scene, entity, lighting setup, or blocking layout being discussed.
+- If the user asks for a change, distinguish whether you are suggesting it or executing it.
+""".strip()
+
+    INTENT_SCHEMA: dict[str, Any] = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "intent": {"type": "string", "enum": ["chat", "execute"]},
+            "reasoning": {"type": "string"},
+            "execute_task": {"type": ["string", "null"]},
+            "task_steps": {
+                "type": ["array", "null"],
+                "items": {"type": "string"},
+                "description": "Ordered concrete steps the Action tier should follow.",
+            },
+        },
+        "required": ["intent", "reasoning", "execute_task"],
+    }
+
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        project_root: Path,
+        repo_root: Path,
+        skills_dir: Path,
+        client: SyncXAIClient | None = None,
+    ) -> None:
+        self.client = client or SyncXAIClient(api_key=api_key)
+        self.project_root = Path(project_root)
+        self.repo_root = Path(repo_root)
+        self.skills_dir = Path(skills_dir)
+
+    def run(
+        self,
+        content: str,
+        *,
+        system_prompt: str,
+        mode: str = "suggest",
+        cache_key: str = "",
+        max_tool_turns: int = 16,
+        conversation_history: list[dict[str, Any]] | None = None,
+    ) -> MorpheusResult:
+        import time as _time
+        prompt = str(content or "").strip()
+        mode_normalized = str(mode or "suggest").strip().lower()
+        full_system_prompt = self._compose_system_prompt(system_prompt)
+
+        # Detect explicit user actions (approve / decline / reinstruct) before
+        # intent classification so we can route directly without ambiguity.
+        user_action = self._resolve_user_action(prompt)
+        approved_task = None
+        if user_action == "approve":
+            approved_task = self._approved_pending_task(prompt, conversation_history or [])
+        elif user_action == "decline":
+            return MorpheusResult(
+                text="Got it — I won't make that change. Let me know if you'd like to go in a different direction.",
+                intent="execute",
+                action="declined",
+            )
+        elif user_action == "reinstruct":
+            return self._permission_request(
+                prompt,
+                MorpheusIntent(
+                    intent="execute",
+                    reasoning="User asked for a revised plan.",
+                    execute_task=prompt,
+                    task_steps=["Re-evaluate the request with the user's new instructions."],
+                ),
+                system_prompt=full_system_prompt,
+                cache_key=cache_key,
+                max_tool_turns=max_tool_turns,
+                is_replan=True,
+            )
+
+        effective_prompt = approved_task or prompt
+        _t_intent_start = _time.monotonic()
+        if approved_task:
+            intent = MorpheusIntent(
+                intent="execute",
+                reasoning="User confirmed the previously proposed project change.",
+                execute_task=approved_task,
+                task_steps=[approved_task],
+            )
+        else:
+            intent = self._classify_intent(
+                effective_prompt,
+                mode=mode_normalized,
+                system_prompt=full_system_prompt,
+                cache_key=cache_key,
+            )
+        LOGGER.info(
+            "morpheus_intent intent=%s task=%s intent_elapsed=%.2fs",
+            intent.intent,
+            intent.execute_task or "",
+            _time.monotonic() - _t_intent_start,
+        )
+
+        if intent.intent == "error":
+            return MorpheusResult(
+                text=intent.reasoning,
+                intent="error",
+                action="error",
+            )
+
+        if intent.intent == "execute" and not approved_task:
+            return self._permission_request(
+                effective_prompt,
+                intent,
+                system_prompt=full_system_prompt,
+                cache_key=cache_key,
+                max_tool_turns=max_tool_turns,
+            )
+
+        if intent.intent != "execute":
+            # Even when the classifier says "chat", run with tools bound.
+            # The xAI multi-tool models keep reaching for tools — when the
+            # tool list isn't bound, they leak <function_calls> XML into
+            # the response text and the user sees raw markup. Live audit
+            # caught this on a benign "list the cast" question. Bind the
+            # tools so the model can either call one or just answer in
+            # natural language; both paths now produce clean output.
+            _t_chat_start = _time.monotonic()
+            tool_executor = make_project_tool_executor(
+                project_root=self.project_root,
+                repo_root=self.repo_root,
+                skills_dir=self.skills_dir,
+                api_key=getattr(self.client, "api_key", None),
+            )
+            with activate_usage_context(tier="conversate", handler="morpheus_chat"):
+                result = self.client.generate_text_with_tools(
+                    prompt=prompt,
+                    system_prompt=full_system_prompt,
+                    tools=build_project_tools(allow_mutations=False),
+                    tool_executor=tool_executor,
+                    model=self.CONVERSATE_MODEL,
+                    task_hint="morpheus-conversate",
+                    cache_key=f"{cache_key}:chat" if cache_key else "",
+                    max_tool_turns=max_tool_turns,
+                )
+            # Defensive cleanup: even with tools bound, a sloppy model
+            # turn occasionally emits tool-call XML in the final text.
+            # Strip anything that looks like an unexecuted tool block so
+            # the user never sees raw markup.
+            result = _strip_unexecuted_tool_xml(result or "")
+            LOGGER.info(
+                "morpheus_chat_only_completed elapsed=%.2fs response_len=%d",
+                _time.monotonic() - _t_chat_start,
+                len(result or ""),
+            )
+            attachments = extract_visual_references(result)
+            return MorpheusResult(
+                text=result,
+                intent="chat",
+                action="chat",
+                attachments=attachments,
+            )
+
+        tool_executor = make_project_tool_executor(
+            project_root=self.project_root,
+            repo_root=self.repo_root,
+            skills_dir=self.skills_dir,
+            api_key=getattr(self.client, "api_key", None),
+        )
+        execute_prompt = (
+            f"Confirmed user request:\n{effective_prompt}\n\n"
+            f"Execute task summary:\n{intent.execute_task or effective_prompt}\n\n"
+        )
+        if intent.task_steps:
+            execute_prompt += "Task plan:\n" + "\n".join(
+                f"{idx + 1}. {step}" for idx, step in enumerate(intent.task_steps)
+            ) + "\n\n"
+        execute_prompt += (
+            "Execute this plan inside the project sandbox only. Available tool families:\n"
+            "  - Read-only graph: get_graph_node, query_graph_database, query_graph_relations, "
+            "get_full_graph_snapshot, get_frame_context. Use these to locate exact entity_ids and "
+            "scene_numbers before editing.\n"
+            "  - Canonical manifest edits: update_manifest_frame_blocks for //:Frames changes in "
+            "creative_output/manifest.md. This is the primary write contact point because the graph is derived "
+            "from the manifest. Use graph write tools only as legacy fallback when the manifest source is absent.\n"
+            "  - Storyboard continuity: audit_storyboard_continuity first with user_request/frame_ids "
+            "when available. For each fix in the returned rep_storyboard_audit.fixes list, call "
+            "apply_rep_fix(target_frame_id, anchor_frame_id, edit_prompt, source, severity, issue_type, mode) "
+            "ONCE per item — it does a localized image edit anchored to the original contact-point image, "
+            "patches only that frame's pointer, and appends a fix-node ledger entry to graph/fix_log.jsonl. "
+            "Do NOT batch fixes through update_graph_nodes + refresh_manifest_projection — that triggers a "
+            "full graph rehydration loop. apply_rep_fix is the per-item path; refresh_manifest_projection is "
+            "reserved for the rare case where the manifest text source itself was rewritten.\n"
+            "  - Legacy text edits via skill wrappers (auto-stash prior version into "
+            "creative_output/.morpheus_stash/, max 2 prior versions kept):\n"
+            "      edit_skeleton_section — replaces one tagged block in outline_skeleton.md\n"
+            "      edit_scene_draft       — replaces or amends one scene_NN_draft.md\n"
+            "  - Legacy text rehydration: reassemble_creative_output → mark_text_dirty after editing text, "
+            "so Phase 3+ rebuilds the graph from the new text.\n"
+            "  - Versioning: list_stash_versions, restore_previous_version (version 0 = most recent, "
+            "1 = the one before). Restoring re-stashes the current contents first, so it's reversible.\n"
+            "  - Media regen (downstream of text/graph): regenerate_frame_image, regenerate_cast_composite, "
+            "regenerate_location_reference, regenerate_prop_reference, regenerate_video_clip, "
+            "generate_image_with_nanobanana, edit_image_with_nanobanana, generate_video_with_grok, "
+            "extend_video_with_grok.\n"
+            "  - Project research (read-only inside sandbox): read_project_file, read_pdf, list_directory, "
+            "grep_project_research.\n"
+            "You have NO raw file-write tool, NO shell, NO git/deploy. If the request requires "
+            "any of those — or any change to app code, agent prompts, validators, or pipeline behavior — "
+            "do NOT attempt it via tools; return a one-line refusal that it is engineering work outside "
+            "your scope. Otherwise, execute only the confirmed request and return 2-5 plain sentences: what changed, what remains, "
+            "and the next production action if one is needed. Do not paste raw JSON unless the user asks."
+        )
+        _t_execute_start = _time.monotonic()
+        with activate_usage_context(tier="execute", handler="morpheus_execute"):
+            execute_result = self.client.generate_text_with_tools(
+                prompt=execute_prompt,
+                system_prompt=full_system_prompt,
+                tools=build_project_tools(allow_mutations=True),
+                tool_executor=tool_executor,
+                model=self.EXECUTE_MODEL,
+                task_hint="",
+                cache_key=f"{cache_key}:execute" if cache_key else "",
+                max_tool_turns=max_tool_turns,
+            )
+        LOGGER.info(
+            "morpheus_execute_completed elapsed=%.2fs result_len=%d",
+            _time.monotonic() - _t_execute_start,
+            len(execute_result or ""),
+        )
+
+        stitch_prompt = (
+            "The execute tier has completed. Present the result to the user in Morpheus's voice.\n"
+            "Open with a simple conversational sentence. Do not invent extra work. Do not paste raw JSON, "
+            "tool transcripts, or a data-heavy report. Keep any useful visual markers from the execution report.\n\n"
+            f"Original user request:\n{effective_prompt}\n\n"
+            f"Execute-tier result:\n{execute_result}"
+        )
+        _t_stitch_start = _time.monotonic()
+        with activate_usage_context(tier="conversate", handler="morpheus_stitch"):
+            stitched = self.client.generate_text(
+                prompt=stitch_prompt,
+                system_prompt=full_system_prompt,
+                model=self.CONVERSATE_MODEL,
+                task_hint="morpheus-response-stitch",
+                cache_key=f"{cache_key}:stitch" if cache_key else "",
+            )
+        LOGGER.info(
+            "morpheus_stitch_completed elapsed=%.2fs stitched_len=%d",
+            _time.monotonic() - _t_stitch_start,
+            len(stitched or ""),
+        )
+        attachments = extract_visual_references(stitched or "")
+        return MorpheusResult(
+            text=_strip_unexecuted_tool_xml(stitched or ""),
+            intent="execute",
+            action="executed",
+            attachments=attachments,
+        )
+
+
+    @staticmethod
+    def _resolve_user_action(prompt: str) -> str | None:
+        """Detect explicit approval/decline/reinstruct signals from the user.
+
+        Returns "approve", "decline", "reinstruct", or None if the message
+        is a normal request that needs intent classification.
+        """
+        text = str(prompt or "").strip()
+        if _APPROVAL_RE.match(text):
+            return "approve"
+        if _DECLINE_RE.match(text):
+            return "decline"
+        if _REINSTRUCT_RE.match(text):
+            return "reinstruct"
+        return None
+
+    def _approved_pending_task(self, prompt: str, conversation_history: list[dict[str, Any]]) -> str | None:
+        if not _APPROVAL_RE.match(str(prompt or "")):
+            return None
+        prior_messages = list(conversation_history[:-1]) if conversation_history else []
+        for message in reversed(prior_messages):
+            role = str(message.get("role") or "").strip().lower()
+            approval_plan = message.get("approvalPlan") or message.get("approval_plan")
+            if role in {"agent", "assistant", "system"} and isinstance(approval_plan, dict):
+                task = str(approval_plan.get("task") or "").strip()
+                if task:
+                    return task
+        return None
+
+    @staticmethod
+    def _approval_task(prompt: str, intent: MorpheusIntent) -> str:
+        task = (intent.execute_task or "").strip()
+        if not task or re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", task):
+            task = (prompt or "").strip()
+        return task
+
+    def _permission_request(
+        self,
+        prompt: str,
+        intent: MorpheusIntent,
+        *,
+        system_prompt: str = "",
+        cache_key: str = "",
+        max_tool_turns: int = 8,
+        is_replan: bool = False,
+    ) -> MorpheusResult:
+        task = self._approval_task(prompt, intent)
+        if not task:
+            return MorpheusResult(
+                text="I can make project changes after you confirm the exact edit you want applied.",
+                intent="execute",
+                action="pending",
+            )
+        raw_steps = [str(step or "").strip() for step in (intent.task_steps or []) if str(step or "").strip()]
+        if not raw_steps or (len(raw_steps) <= 1 and raw_steps[0] == task):
+            steps = [
+                "Read the active project context and selected/focused items so I target the right frames or entities.",
+                "Confirm the smallest manifest/source edit needed before touching generated media.",
+                "Apply only the approved change, then use targeted audit/regeneration tools when the visual side needs to refresh.",
+                "Report exactly what changed, what still needs review, and any follow-up render step.",
+            ]
+        else:
+            steps = raw_steps[:6]
+        plan = {
+            "kind": "morpheus_approval_plan",
+            "status": "pending",
+            "task": task,
+            "title": "Revised execution plan" if is_replan else "Review execution plan",
+            "summary": (
+                "No project files or media will change until you approve this revised plan."
+                if is_replan else
+                "No project files or media will change until you approve this plan."
+            ),
+            "steps": steps,
+            "acceptLabel": "Accept plan",
+            "declineLabel": "Decline",
+            "reinstructLabel": "Reinstruct",
+        }
+        marker = "[[MORPHEUS_APPROVAL_PLAN:" + json.dumps(plan, separators=(",", ":"), ensure_ascii=False) + "]]"
+        learned = ""
+        if hasattr(self.client, "generate_text_with_tools"):
+            tool_executor = make_project_tool_executor(
+                project_root=self.project_root,
+                repo_root=self.repo_root,
+                skills_dir=self.skills_dir,
+                api_key=getattr(self.client, "api_key", None),
+            )
+            planning_prompt = (
+                "The user appears to want a project change, but you must not mutate anything yet.\n"
+                "Research first using only read-only tools. If the user references selected/focused "
+                "storyboards or frames, inspect that focus and run audit_storyboard_continuity with "
+                "user_request set to the user's wording and frame_ids inferred from the current focus "
+                "selection when available.\n\n"
+                "Return a conversational approval preview, not a tool call. Include:\n"
+                "1. What you learned about the selected frames/entities.\n"
+                "2. What seems mismatched or ambiguous.\n"
+                "3. The exact change direction you propose.\n"
+                "4. One short question only if the desired change is still unclear.\n\n"
+                "Do not say you will apply a tool name. Do not mutate. Do not ask for approval until "
+                "after you have described what you learned.\n\n"
+                f"User request:\n{task}"
+            )
+            try:
+                with activate_usage_context(tier="conversate", handler="morpheus_approval_plan"):
+                    learned = self.client.generate_text_with_tools(
+                        prompt=planning_prompt,
+                        system_prompt=system_prompt,
+                        tools=build_project_tools(allow_mutations=False),
+                        tool_executor=tool_executor,
+                        model=self.CONVERSATE_MODEL,
+                        task_hint="morpheus-approval-plan",
+                        cache_key=f"{cache_key}:approval-plan" if cache_key else "",
+                        max_tool_turns=min(max_tool_turns, 8),
+                    )
+                learned = _strip_unexecuted_tool_xml(learned or "").strip()
+            except Exception as exc:
+                LOGGER.warning("morpheus_approval_planning_failed error=%s", exc)
+                learned = ""
+        if learned:
+            text = learned.rstrip() + "\n\nReview the execution plan below. Accept it to let me make changes, or reinstruct me if I misunderstood.\n" + marker
+        else:
+            text = (
+                "I can help make that change. Before I write to the manifest or launch any media edits, "
+                "review the execution plan below and adjust anything that feels off.\n\n"
+                f"What I understand: {task}\n\n"
+                "Confirm if this is the right direction, or reinstruct me with the parts you want changed."
+                f"\n{marker}"
+            )
+        return MorpheusResult(
+            text=text,
+            intent="execute",
+            action="pending",
+            approval_plan=plan,
+        )
+
+    def _compose_system_prompt(self, system_prompt: str) -> str:
+        return "\n\n".join(part for part in (self.PERSONALITY_PROMPT, system_prompt.strip()) if part)
+
+    # Imperative action verbs that unambiguously mean "do something to the
+    # project graph or media", in any chat mode. The LLM-based intent
+    # classifier was too conservative — it routed natural-language commands
+    # like "switch Lyra back to base for scene_03" to the chat path,
+    # producing reassuring prose with zero tool calls. This deterministic
+    # heuristic short-circuits to execute when the prompt clearly issues an
+    # action, regardless of the UI mode pill. False positives (a question
+    # phrased imperatively) cost one extra LLM round-trip; false negatives
+    # mean the agent silently refuses to do work, which is much worse.
+    _ACTION_VERB_PATTERN = re.compile(
+        r"\b("
+        r"edit|edits|editing|"
+        r"change|changes|changing|"
+        r"update|updates|updating|"
+        r"replace|replaces|replacing|"
+        r"switch|switches|switching|"
+        r"swap|swaps|swapping|"
+        r"set|sets|setting|"
+        r"add|adds|adding|"
+        r"insert|inserts|inserting|"
+        r"remove|removes|removing|delete|deletes|deleting|drop|drops|"
+        r"rename|renames|renaming|"
+        r"fix|fixes|fixing|"
+        r"regenerate|regenerates|regenerating|regen|"
+        r"render|renders|rendering|re-render|"
+        r"rebuild|rebuilds|rebuilding|"
+        r"refresh|refreshes|refreshing|"
+        r"restore|restores|restoring|revert|reverts|reverting|undo|"
+        r"rehydrate|rehydrates|rehydrating|"
+        r"reassemble|reassembles|reassembling|"
+        r"mark|marks|marking|"
+        r"move|moves|moving|"
+        r"rewrite|rewrites|rewriting|"
+        r"trim|trims|trimming|"
+        r"crop|crops|cropping|"
+        r"upscale|extend|extends|extending|"
+        r"redo"
+        r")\b",
+        re.IGNORECASE,
+    )
+    _IMPLIED_CORRECTION_PATTERN = re.compile(
+        r"\b("
+        r"wrong|incorrect|off|misaligned|mismatch(?:ed)?|inconsistent|"
+        r"do(?:es)?\s+not\s+line\s+up|don['’]?t\s+line\s+up|"
+        r"not\s+line\s+up|not\s+matching|out\s+of\s+continuity"
+        r")\b",
+        re.IGNORECASE,
+    )
+
+    def _classify_intent(
+        self,
+        content: str,
+        *,
+        mode: str,
+        system_prompt: str,
+        cache_key: str,
+    ) -> MorpheusIntent:
+        if content and self._ACTION_VERB_PATTERN.search(content):
+            return MorpheusIntent(
+                intent="execute",
+                reasoning="Imperative action verb detected; permission request required before execution.",
+                execute_task=content,
+                task_steps=[content],
+            )
+        if content and self._IMPLIED_CORRECTION_PATTERN.search(content):
+            return MorpheusIntent(
+                intent="execute",
+                reasoning="The user described a visual/project defect; research and approval are required before correction.",
+                execute_task=content,
+                task_steps=[
+                    "Inspect the current focus selection and nearby project context.",
+                    "Run a read-only storyboard continuity audit when focused storyboards or frames are involved.",
+                    "Summarize the likely mismatch and propose the smallest targeted correction.",
+                    "Wait for approval before manifest or media changes.",
+                ],
+            )
+
+        classifier_prompt = (
+            "Classify this Morpheus user request.\n"
+            "Return execute when the user asks for ANY change to the project — outline edits,\n"
+            "scene-draft edits, state-tag changes, frame regeneration, image edits, video clip\n"
+            "regeneration, restoration of a prior version, or rehydration. When in doubt, prefer\n"
+            "execute — the agent owns the project sandbox and a missed-execute means the user's\n"
+            "request silently produces no change, which is much worse than an unnecessary tool round.\n"
+            "Return chat ONLY for pure questions / status reads / explanations where the user\n"
+            "explicitly asks 'what is X' / 'tell me about X' / 'show me X' without asking for any\n"
+            "modification.\n\n"
+            "When returning execute, include task_steps as a short ordered implementation plan.\n\n"
+            f"Request:\n{content}"
+        )
+        try:
+            with activate_usage_context(tier="conversate", handler="morpheus_intent"):
+                data = self.client.generate_json(
+                    schema=self.INTENT_SCHEMA,
+                    prompt=classifier_prompt,
+                    system_prompt=system_prompt,
+                    model=self.CONVERSATE_MODEL,
+                    task_hint="morpheus-intent",
+                    cache_key=f"{cache_key}:intent" if cache_key else "",
+                    schema_name="morpheus_intent",
+                )
+        except Exception as exc:
+            LOGGER.warning("morpheus_intent_classification_failed error=%s", exc)
+            # Distinguish API/network errors from malformed JSON responses.
+            err_str = str(exc).lower()
+            is_api_error = any(
+                kw in err_str
+                for kw in ("connect", "timeout", "certificate", "ssl", "dns", "unreachable",
+                           "400", "401", "403", "429", "500", "502", "503", "504",
+                           "incorrect api key", "invalid argument", "bad request",
+                           "authentication", "unauthorized", "rate limit")
+            )
+            if is_api_error:
+                return MorpheusIntent(
+                    intent="error",
+                    reasoning=(
+                        f"Unable to reach the reasoning backend ({exc}). "
+                        "Please check your XAI_API_KEY and network connectivity."
+                    ),
+                    execute_task=None,
+                )
+            return MorpheusIntent(intent="chat", reasoning="Classifier failed; defaulting to chat.", execute_task=None)
+
+        intent = str(data.get("intent") or "chat").strip().lower()
+        if intent not in {"chat", "execute"}:
+            intent = "chat"
+        execute_task = data.get("execute_task")
+        raw_steps = data.get("task_steps")
+        task_steps = [str(step).strip() for step in raw_steps if str(step).strip()] if isinstance(raw_steps, list) else None
+        return MorpheusIntent(
+            intent=intent,
+            reasoning=str(data.get("reasoning") or ""),
+            execute_task=str(execute_task).strip() if execute_task else None,
+            task_steps=task_steps,
+        )

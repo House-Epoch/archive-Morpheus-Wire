@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import run_pipeline
-from workspace_api import phase_completion_state
+from pipeline.quality_gates import quality_gate_phase_6
+from web.workspace_api import phase_completion_state
 
 
 def _write_bytes(path: Path, size: int = 12_000) -> None:
@@ -34,7 +34,7 @@ def test_phase6_quality_gate_accepts_declared_bundle_clip(tmp_path):
     _write_bytes(tmp_path / bundle_rel)
     _write_bytes(tmp_path / "video/clips/f_003.mp4")
 
-    assert run_pipeline.quality_gate_phase_6(tmp_path) == []
+    assert quality_gate_phase_6(tmp_path) == []
 
 
 def test_phase6_quality_gate_rejects_tiny_declared_clip(tmp_path):
@@ -51,7 +51,7 @@ def test_phase6_quality_gate_rejects_tiny_declared_clip(tmp_path):
     (tmp_path / "video" / "prompts" / "f_001_video.json").write_text("{}", encoding="utf-8")
     _write_bytes(tmp_path / "video/clips/f_001.mp4", size=399)
 
-    issues = run_pipeline.quality_gate_phase_6(tmp_path)
+    issues = quality_gate_phase_6(tmp_path)
 
     assert issues == ["Clip f_001.mp4 is only 399 bytes — may be corrupt"]
 

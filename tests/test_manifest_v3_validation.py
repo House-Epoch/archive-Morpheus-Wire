@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from graph.manifest_parser_v3 import parse_manifest_v3
+from pipeline.graph.manifest_parser_v3 import parse_manifest_v3
 
 
 # ---------------------------------------------------------------------------

@@ -5,8 +5,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import workers.supabase_pipeline_worker as worker
-from supabase_persistence import SupabasePersistence, SupabaseSettings
-from workspace_api import (
+from persistence import SupabasePersistence, SupabaseSettings
+from web.workspace_api import (
     clear_pipeline_invalidations,
     dirty_pipeline_phases,
     mark_pipeline_invalidation,
@@ -103,6 +103,93 @@ def test_repeated_failure_alert_threshold(monkeypatch) -> None:
     assert not worker._should_alert_repeated_failure("", 9)
     assert not worker._should_alert_repeated_failure("sig", 1)
     assert worker._should_alert_repeated_failure("sig", 2)
+
+
+def test_transient_supabase_5xx_detection() -> None:
+    assert worker._is_transient_supabase_error(
+        RuntimeError(
+            "Supabase request failed after 3 attempts: "
+            "POST /rest/v1/screenwire_pipeline_jobs -> 521 Cloudflare"
+        )
+    )
+    assert worker._has_transient_supabase_5xx_text(
+        "RuntimeError: Supabase request failed: /rpc/claim_screenwire_pipeline_job -> 503"
+    )
+    assert not worker._is_transient_supabase_error(RuntimeError("Replicate prediction failed with 500"))
+    assert not worker._has_transient_supabase_5xx_text("Pipeline job failed with exit 1")
+
+
+def test_transient_supabase_retry_eventually_succeeds(monkeypatch) -> None:
+    attempts = {"count": 0}
+    monkeypatch.setattr(worker, "WORKER_SUPABASE_TRANSIENT_RETRIES", 3)
+    monkeypatch.setattr(worker, "WORKER_SUPABASE_TRANSIENT_BASE_DELAY_SECONDS", 0)
+    monkeypatch.setattr(worker, "WORKER_SUPABASE_TRANSIENT_MAX_DELAY_SECONDS", 0)
+
+    async def flaky_call():
+        attempts["count"] += 1
+        if attempts["count"] < 3:
+            raise RuntimeError(
+                "Supabase request failed: POST /rpc/claim_screenwire_pipeline_job -> 521"
+            )
+        return {"ok": True}
+
+    result = asyncio.run(
+        worker._with_transient_supabase_retry(
+            flaky_call,
+            operation_name="claim_pipeline_job",
+        )
+    )
+
+    assert result == {"ok": True}
+    assert attempts["count"] == 3
+
+
+def test_transient_supabase_requeue_updates_job(monkeypatch) -> None:
+    monkeypatch.setattr(worker, "WORKER_SUPABASE_TRANSIENT_RETRIES", 1)
+
+    class FakePersistence:
+        def __init__(self) -> None:
+            self.updates = []
+            self.events = []
+
+        async def update_pipeline_job(self, **kwargs):
+            self.updates.append(kwargs)
+            return kwargs
+
+        async def append_pipeline_event(self, **kwargs):
+            self.events.append(kwargs)
+
+    persistence = FakePersistence()
+    job = {
+        "project_id": "project_1",
+        "job_key": "video_generation",
+        "target_phase": 6,
+        "owner_user_id": "user_1",
+        "owner_email": "tester@example.com",
+    }
+
+    requeued = asyncio.run(
+        worker._requeue_transient_supabase_job(
+            persistence,
+            job,
+            project_id="project_1",
+            job_key="video_generation",
+            target_phase=6,
+            active_phase=6,
+            progress=42,
+            payload={"dispatch_revision": "oldrev"},
+            reason="phase_6_worker_transient_supabase_5xx",
+            error_summary="Supabase request failed -> 521 Cloudflare",
+        )
+    )
+
+    assert requeued
+    assert persistence.updates[0]["status"] == "queued"
+    assert persistence.updates[0]["progress"] == 42
+    assert persistence.updates[0]["worker_name"] is None
+    assert "dispatch_revision" not in persistence.updates[0]["payload"]
+    assert persistence.updates[0]["payload"]["transient_supabase_retry"] is True
+    assert persistence.events[0]["event"] == "worker_transient_supabase_requeued"
 
 
 def test_stale_revision_claim_release_requeues_without_running(monkeypatch) -> None:

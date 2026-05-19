@@ -6,54 +6,44 @@ server and writes a persistent inspection fixture to:
     tests/projects/test-<timestamp>/
 
 It intentionally exercises the current graph-driven path:
-    graph -> materialize -> prompt assembly -> asset generation ->
-    storyboard generation -> frame generation -> video generation
+    graph -> materialize -> prompt assembly -> reference asset generation ->
+    frame generation -> video generation
 """
 
 from __future__ import annotations
 
 import json
+import os
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
 
-from graph.api import build_storyboard_grids, get_frame_context
-from graph.grid_generate import GRID_SPECS, PROMPT_TEMPLATE, generate_grid_guide
-from handlers.storyboard import StoryboardHandler
-from graph.materializer import materialize_all
-from graph.prompt_assembler import assemble_all_prompts
-from graph.schema import (
+from pipeline.graph.api import get_frame_context
+from pipeline.graph.materializer import materialize_all
+from pipeline.graph.prompt_assembler import assemble_all_prompts
+from pipeline.graph.schema import (
     CastFrameRole,
-    CastFrameState,
     CastIdentity,
     CastNode,
     CastVoice,
-    DialogueNode,
-    FrameAtmosphere,
-    FrameBackground,
-    FrameComposition,
-    FrameDirecting,
-    FrameEnvironment,
-    FrameLighting,
+    FrameDialogueTurn,
     FrameNode,
-    LightingDirection,
-    LightingQuality,
-    LocationFrameState,
     LocationNode,
     NarrativeGraph,
     NarrativeRole,
     Posture,
     ProjectNode,
     PropFrameRole,
-    PropFrameState,
     PropNode,
     Provenance,
-    SceneNode,
+    BeatNode,
     TimeOfDay,
+    FrameCastVisible,
+    FramePropVisible,
 )
-from graph.store import GraphStore
+from pipeline.graph.store import GraphStore
 
 
 SERVER_URL = "http://localhost:8000"
@@ -64,7 +54,10 @@ MIN_VIDEO_BYTES = 100_000
 
 TIMESTAMP = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 TESTS_DIR = Path(__file__).resolve().parent
-PROJECT_DIR = TESTS_DIR / "projects" / f"test-{TIMESTAMP}"
+PROJECT_DIR = Path(
+    os.getenv("SCREENWIRE_PIPELINE_SMOKE_PROJECT_DIR")
+    or TESTS_DIR / "projects" / f"test-{TIMESTAMP}"
+)
 SUMMARY_PATH = PROJECT_DIR / "smoke_summary.json"
 
 STYLE_PREFIX = (
@@ -222,64 +215,46 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
     )
     graph.props[prop.prop_id] = prop
 
-    scene = SceneNode(
-        scene_id="scene_01",
-        scene_number=1,
-        title="Early Warning",
-        location_id=location.location_id,
-        time_of_day=TimeOfDay.NIGHT,
+    beat = BeatNode(
+        beat_id="scene_01",
+        primary_location=location.location_id,
+        time_of_day="night",
         cast_present=[cast.cast_id],
         props_present=[prop.prop_id],
-        mood_keywords=["tense", "watchful"],
         frame_ids=["f_001", "f_002"],
-        frame_count=2,
         provenance=_prov("Nova catches the warning before the contact arrives."),
     )
-    graph.scenes[scene.scene_id] = scene
-    graph.scene_order.append(scene.scene_id)
+    graph.beats[beat.beat_id] = beat
+    graph.beat_order.append(beat.beat_id)
 
     frame_1 = FrameNode(
         frame_id="f_001",
-        scene_id=scene.scene_id,
+        scene_id=beat.beat_id,
         sequence_index=1,
         narrative_beat="Nova scans the district from the rooftop ledge.",
         source_text="Nova holds the roofline and watches the district for movement.",
         location_id=location.location_id,
         time_of_day=TimeOfDay.NIGHT,
-        environment=FrameEnvironment(
-            lighting=FrameLighting(
-                direction=LightingDirection.SIDE_RIGHT,
-                quality=LightingQuality.HARSH,
-                color_temp="cool_blue",
-                motivated_source="district signage reflecting off steel housings",
-                shadow_behavior="hard vent shadows cutting across the roof surface",
-            ),
-            atmosphere=FrameAtmosphere(
-                ambient_motion="distant tower beacons pulsing through haze",
-            ),
-            foreground_objects=["vent housing", "low concrete ledge"],
-            midground_detail="Nova posted near the ledge with the city behind her",
-            background_depth="the district skyline dropping away into surveillance towers",
+        background_visual_description=(
+            "camera facing east | the surveillance district skyline blinking beyond the ledge | "
+            "distant tower beacons pulsing through haze | vent housing, low concrete ledge | "
+            "Nova posted near the ledge with the city behind her | "
+            "the district skyline dropping away into surveillance towers | "
+            "tower beacons pulse across the skyline"
         ),
-        composition=FrameComposition(
-            shot="wide establishing shot",
-            angle="eye_level",
-            movement="static",
-            focus="character",
+        sfx_description="distant traffic wash",
+        atmospheric_sound_description="distant tower beacons pulsing through haze",
+        shot_description=(
+            "wide establishing shot | eye_level | static | character focus | "
+            "establish the watch position before the warning lands | "
+            "The silence is about to break | POV owner: cast_nova | "
+            "Nova is exposed on the roof with no cover | "
+            "She is waiting for a signal that does not come fast enough | "
+            "Hold the whole roof to expose how alone she is"
         ),
-        background=FrameBackground(
-            camera_facing="east",
-            visible_description="the surveillance district skyline blinking beyond the ledge",
-            background_sound="distant traffic wash",
-        ),
-        directing=FrameDirecting(
-            dramatic_purpose="establish the watch position before the warning lands",
-            beat_turn="The silence is about to break",
-            pov_owner=cast.cast_id,
-            viewer_knowledge_delta="Nova is exposed on the roof with no cover",
-            tension_source="She is waiting for a signal that does not come fast enough",
-            camera_motivation="Hold the whole roof to expose how alone she is",
-            background_life="tower beacons pulse across the skyline",
+        lighting=(
+            "side_right harsh cool_blue light motivated by district signage reflecting off steel housings; "
+            "hard vent shadows cutting across the roof surface"
         ),
         action_summary="Nova scans the district from the rooftop ledge.",
         suggested_duration=5,
@@ -288,7 +263,7 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
     )
     frame_2 = FrameNode(
         frame_id="f_002",
-        scene_id=scene.scene_id,
+        scene_id=beat.beat_id,
         sequence_index=2,
         narrative_beat="The pager vibrates and Nova reads the warning.",
         source_text="The pager vibrates in Nova's hand and she mutters that they are early.",
@@ -296,44 +271,25 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
         time_of_day=TimeOfDay.NIGHT,
         is_dialogue=True,
         dialogue_ids=["dlg_001"],
-        environment=FrameEnvironment(
-            lighting=FrameLighting(
-                direction=LightingDirection.SIDE_RIGHT,
-                quality=LightingQuality.SOFT,
-                color_temp="cool_green",
-                motivated_source="pager screen spill against Nova's hands",
-                shadow_behavior="soft ledge shadows around her coat sleeves",
-            ),
-            atmosphere=FrameAtmosphere(
-                ambient_motion="the pager's alert light strobing against damp concrete",
-            ),
-            foreground_objects=["signal pager"],
-            midground_detail="Nova under the parapet lip with the pager close to camera",
-            background_depth="the skyline blown into muted bokeh",
+        background_visual_description=(
+            "camera facing east | the surveillance district skyline blinking beyond the ledge | "
+            "the pager's alert light strobing against damp concrete | signal pager | "
+            "Nova under the parapet lip with the pager close to camera | the skyline blown into muted bokeh | "
+            "the skyline keeps flashing behind the message"
         ),
-        composition=FrameComposition(
-            shot="medium close-up",
-            angle="eye_level",
-            movement="slow_push",
-            focus="prop",
+        sfx_description="distant traffic wash",
+        atmospheric_sound_description="the pager's alert light strobing against damp concrete",
+        shot_description=(
+            "medium close-up | eye_level | slow_push | prop focus | "
+            "pivot from surveillance into immediate threat | Nova understands the watchers are moving early | "
+            "POV owner: cast_nova | The warning has arrived too late to feel safe | "
+            "The unseen watchers hold the tempo | The pager compresses the time Nova has left | "
+            "Push toward the pager as the warning lands | Let Nova's hands absorb the shock of the alert | "
+            "coat pocket to eye line | reaction target: prop_signal_pager"
         ),
-        background=FrameBackground(
-            camera_facing="east",
-            visible_description="the surveillance district skyline blinking beyond the ledge",
-            background_sound="distant traffic wash",
-        ),
-        directing=FrameDirecting(
-            dramatic_purpose="pivot from surveillance into immediate threat",
-            beat_turn="Nova understands the watchers are moving early",
-            pov_owner=cast.cast_id,
-            viewer_knowledge_delta="The warning has arrived too late to feel safe",
-            power_dynamic="The unseen watchers hold the tempo",
-            tension_source="The pager compresses the time Nova has left",
-            camera_motivation="Push toward the pager as the warning lands",
-            movement_motivation="Let Nova's hands absorb the shock of the alert",
-            movement_path="coat pocket to eye line",
-            reaction_target=prop.prop_id,
-            background_life="the skyline keeps flashing behind the message",
+        lighting=(
+            "side_right soft cool_green light motivated by pager screen spill against Nova's hands; "
+            "soft ledge shadows around her coat sleeves"
         ),
         action_summary="Nova pulls the pager from her coat and reads the alert.",
         suggested_duration=5,
@@ -345,61 +301,51 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
     graph.frames[frame_2.frame_id] = frame_2
     graph.frame_order.extend([frame_1.frame_id, frame_2.frame_id])
 
-    graph.dialogue["dlg_001"] = DialogueNode(
-        dialogue_id="dlg_001",
-        scene_id=scene.scene_id,
-        order=1,
-        speaker=cast.name,
+    frame_2.dialogue.append(FrameDialogueTurn(
+        speaker_tag=cast.name,
         cast_id=cast.cast_id,
-        start_frame="f_002",
-        end_frame="f_002",
-        primary_visual_frame="f_002",
-        line="[hushed] They're early.",
-        raw_line="They're early.",
-        performance_direction="hushed",
-        env_intensity="quiet",
-        env_atmosphere=["traffic wash"],
-        provenance=_prov("Nova quietly says they are early."),
-    )
+        tone_delivery="hushed",
+        text="They're early.",
+        text_coordinate="dlg_001",
+    ))
+    frame_2.dialogue_environment.intensity = "quiet"
+    frame_2.dialogue_environment.atmosphere = ["traffic wash"]
     graph.dialogue_order.append("dlg_001")
 
-    graph.cast_frame_states["cast_nova@f_001"] = CastFrameState(
+    frame_1.cast_visible.append(FrameCastVisible(
         cast_id=cast.cast_id,
         frame_id="f_001",
         frame_role=CastFrameRole.SUBJECT,
         posture=Posture.STANDING,
         emotion="wary",
+        position="frame_left",
         screen_position="frame_left",
         looking_at="distance",
-        provenance=_prov("Nova watches the district from frame left."),
-    )
-    graph.cast_frame_states["cast_nova@f_002"] = CastFrameState(
+    ))
+    frame_1.cast_ids.append(cast.cast_id)
+    frame_2.cast_visible.append(FrameCastVisible(
         cast_id=cast.cast_id,
         frame_id="f_002",
         frame_role=CastFrameRole.SUBJECT,
         posture=Posture.STANDING,
         action="reading the vibrating pager",
         emotion="determined",
+        position="frame_center",
         screen_position="frame_center",
         props_held=[prop.prop_id],
-        provenance=_prov("Nova reads the vibrating pager at center frame."),
-    )
-    graph.prop_frame_states["prop_signal_pager@f_002"] = PropFrameState(
+    ))
+    frame_2.cast_ids.append(cast.cast_id)
+    frame_2.prop_visible.append(FramePropVisible(
         prop_id=prop.prop_id,
         frame_id="f_002",
         holder_cast_id=cast.cast_id,
         spatial_position="in_hand",
         frame_role=PropFrameRole.ACTIVE_HELD,
-        provenance=_prov("The pager stays in Nova's hand."),
-    )
-    graph.location_frame_states["loc_rooftop@f_002"] = LocationFrameState(
-        location_id=location.location_id,
-        frame_id="f_002",
-        atmosphere_override="colder and more compressed as the pager lights her face",
-        condition_modifiers=["fresh rain beads on the ledge"],
-        lighting_override="the pager glow adds a sharp green accent to the roofline",
-        provenance=_prov("The pager changes how the rooftop reads on Nova's face."),
-    )
+    ))
+    frame_2.prop_ids.append(prop.prop_id)
+    frame_2.location_atmosphere_override = "colder and more compressed as the pager lights her face"
+    frame_2.location_condition_modifiers = ["fresh rain beads on the ledge"]
+    frame_2.location_lighting_override = "the pager glow adds a sharp green accent to the roofline"
 
     return graph
 
@@ -430,52 +376,6 @@ def _generate_image_from_prompt(prompt_data: dict, project_dir: Path) -> dict:
         "response": result,
         "output_path": str(output_path),
         "size_bytes": output_path.stat().st_size,
-    }
-
-
-def _generate_storyboard_from_prompt(prompt_data: dict, project_dir: Path) -> dict:
-    output_dir = project_dir / prompt_data["output_dir"]
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    grid = prompt_data["grid"]
-    spec = GRID_SPECS[grid]
-    guide = generate_grid_guide(grid, output_dir)
-
-    cell_block = "\n\n".join(
-        f"[Cell {idx + 1}] {cell_prompt}"
-        for idx, cell_prompt in enumerate(prompt_data["cell_prompts"])
-    )
-    prompt = PROMPT_TEMPLATE.format(
-        cols=spec["cols"],
-        rows=spec["rows"],
-        global_style="",
-        cell_prompts=cell_block,
-    )
-
-    reference_images = [str(guide)]
-    for ref in prompt_data.get("refs", []):
-        ref_path = project_dir / ref
-        if ref_path.exists():
-            reference_images.append(str(ref_path))
-
-    composite_path = output_dir / "composite.png"
-    body = {
-        "prompt": prompt,
-        "image_size": "landscape_16_9",
-        "output_path": str(composite_path),
-        "output_format": "png",
-        "reference_images": reference_images,
-    }
-    result = _post_json(f"{SERVER_URL}/internal/generate-frame", body, IMAGE_TIMEOUT_SECONDS)
-    frame_ids = prompt_data.get("frame_ids", [])
-    frame_paths = StoryboardHandler._extract_cells(
-        composite_path, grid, output_dir / "frames", frame_ids
-    )
-    return {
-        "response": result,
-        "output_path": str(composite_path),
-        "frame_paths": [str(path) for path in frame_paths],
-        "size_bytes": composite_path.stat().st_size,
     }
 
 
@@ -514,7 +414,6 @@ def _write_summary(
 ) -> None:
     image_prompt = _read_json(project_dir / "frames" / "prompts" / "f_002_image.json")
     video_prompt = _read_json(project_dir / "video" / "prompts" / "f_002_video.json")
-    storyboard_prompt = _read_json(project_dir / "frames" / "storyboard_prompts" / "grid_01_grid.json")
     manifest = _read_json(project_dir / "project_manifest.json")
 
     summary = {
@@ -527,7 +426,6 @@ def _write_summary(
             "frame_prompt_ref_images": image_prompt["ref_images"],
             "video_prompt_input_image_path": video_prompt["input_image_path"],
             "video_prompt_dialogue_line": video_prompt["dialogue_line"],
-            "storyboard_grid": storyboard_prompt["grid"],
         },
     }
     _write_text(project_dir, SUMMARY_PATH.name, json.dumps(summary, indent=2))
@@ -536,6 +434,19 @@ def _write_summary(
 class PipelineSmokeE2ETest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        if os.getenv("SCREENWIRE_PIPELINE_SMOKE_PROJECT_DIR"):
+            if not SUMMARY_PATH.exists():
+                raise unittest.SkipTest(
+                    f"Reusable smoke fixture missing summary at {SUMMARY_PATH}"
+                )
+            cls.store = GraphStore(PROJECT_DIR)
+            cls.graph = cls.store.load()
+            summary = _read_json(SUMMARY_PATH)
+            cls.materialize_counts = summary.get("materialize_counts", {})
+            cls.prompt_counts = summary.get("prompt_counts", {})
+            cls.responses = summary.get("responses", {})
+            return
+
         if not _server_available():
             raise unittest.SkipTest(f"Live smoke requires a running server at {SERVER_URL}")
 
@@ -543,10 +454,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
 
         graph = build_live_smoke_graph(PROJECT_DIR)
         cls.store = GraphStore(PROJECT_DIR)
-        cls.store.save(graph)
-        graph = cls.store.load()
-
-        build_storyboard_grids(graph)
         cls.store.save(graph)
         graph = cls.store.load()
 
@@ -565,24 +472,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             _read_json(PROJECT_DIR / "props" / "prompts" / "prop_signal_pager_prop.json"),
             PROJECT_DIR,
         )
-
-        storyboard_prompt = _read_json(
-            PROJECT_DIR / "frames" / "storyboard_prompts" / "grid_01_grid.json"
-        )
-        cls.responses["storyboard_grid_01"] = _generate_storyboard_from_prompt(
-            storyboard_prompt,
-            PROJECT_DIR,
-        )
-
-        graph = cls.store.load()
-        grid = graph.storyboard_grids["grid_01"]
-        grid.composite_image_path = "frames/storyboards/grid_01/composite.png"
-        grid.cell_image_dir = "frames/storyboards/grid_01/frames"
-        grid.storyboard_status = "generated"
-        cls.store.save(graph)
-        graph = cls.store.load()
-
-        cls.materialize_counts, cls.prompt_counts = _materialize_and_prompt(graph, PROJECT_DIR)
 
         cls.responses["frame_f_002"] = _generate_image_from_prompt(
             _read_json(PROJECT_DIR / "frames" / "prompts" / "f_002_image.json"),
@@ -614,9 +503,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             "cast/composites/cast_nova_ref.png",
             "locations/primary/loc_rooftop.png",
             "props/generated/prop_signal_pager.png",
-            "frames/storyboards/grid_01/composite.png",
-            "frames/storyboards/grid_01/frames/f_001.png",
-            "frames/storyboards/grid_01/frames/f_002.png",
             "frames/composed/f_002_gen.png",
             "video/clips/f_002.mp4",
         ]:
@@ -626,7 +512,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             "cast/composites/cast_nova_ref.png",
             "locations/primary/loc_rooftop.png",
             "props/generated/prop_signal_pager.png",
-            "frames/storyboards/grid_01/composite.png",
             "frames/composed/f_002_gen.png",
         ]:
             self.assertGreater((PROJECT_DIR / rel_path).stat().st_size, MIN_IMAGE_BYTES, rel_path)
@@ -642,7 +527,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
         frames = {frame["frameId"]: frame for frame in manifest["frames"]}
         image_prompt = _read_json(PROJECT_DIR / "frames" / "prompts" / "f_002_image.json")
         video_prompt = _read_json(PROJECT_DIR / "video" / "prompts" / "f_002_video.json")
-        storyboard_prompt = _read_json(PROJECT_DIR / "frames" / "storyboard_prompts" / "grid_01_grid.json")
 
         self.assertEqual(len(context["cast_states"]), 1)
         self.assertEqual(len(context["prop_states"]), 1)
@@ -651,35 +535,25 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             "the pager glow adds a sharp green accent to the roofline",
         )
 
-        self.assertEqual(
+        self.assertCountEqual(
             image_prompt["ref_images"],
             [
-                "frames/storyboards/grid_01/frames/f_002.png",
                 "cast/composites/cast_nova_ref.png",
                 "locations/primary/loc_rooftop.png",
                 "props/generated/prop_signal_pager.png",
             ],
         )
-        self.assertIn("SHOT INTENT:", image_prompt["prompt"])
-        self.assertIn("CONTINUITY:", image_prompt["prompt"])
+        self.assertIn("SHOT DESCRIPTION:", image_prompt["prompt"])
+        self.assertNotIn("CONTINUITY:", image_prompt["prompt"])
         self.assertIn("reading the vibrating pager", image_prompt["prompt"])
         self.assertIn("pivot from surveillance into immediate threat", image_prompt["prompt"])
 
         self.assertEqual(video_prompt["input_image_path"], "frames/composed/f_002_gen.png")
         self.assertEqual(video_prompt["dialogue_line"], "They're early.")
-        self.assertEqual(video_prompt["target_api"], "grok-video")
-        self.assertIn("AUDIO:", video_prompt["prompt"])
+        self.assertEqual(video_prompt["target_api"], "grok-r2v")
+        self.assertIn("DIALOGUE:", video_prompt["prompt"])
+        self.assertIn("DIALOGUE COVERAGE:", video_prompt["prompt"])
         self.assertIn('Nova: "They\'re early."', video_prompt["prompt"])
-
-        self.assertEqual(storyboard_prompt["grid"], "2x1")
-        self.assertEqual(storyboard_prompt["frame_ids"], ["f_001", "f_002"])
-        self.assertEqual(
-            storyboard_prompt["refs"],
-            [
-                "cast/composites/cast_nova_ref.png",
-                "locations/primary/loc_rooftop.png",
-            ],
-        )
 
         self.assertEqual(frames["f_002"]["castIds"], ["cast_nova"])
         self.assertEqual(frames["f_002"]["propIds"], ["prop_signal_pager"])
@@ -694,7 +568,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             "cast_nova",
             "loc_rooftop",
             "prop_signal_pager",
-            "storyboard_grid_01",
             "frame_f_002",
             "video_f_002",
         ]:
@@ -702,8 +575,7 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             self.assertIn("response", summary["responses"][key])
 
         # All active generation steps are API-generated in the current runtime.
-        for key in ["cast_nova", "loc_rooftop", "prop_signal_pager",
-                    "storyboard_grid_01", "frame_f_002", "video_f_002"]:
+        for key in ["cast_nova", "loc_rooftop", "prop_signal_pager", "frame_f_002", "video_f_002"]:
             self.assertIn("prediction_id", summary["responses"][key]["response"])
 
 

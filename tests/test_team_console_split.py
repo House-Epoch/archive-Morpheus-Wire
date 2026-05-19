@@ -1,0 +1,111 @@
+from __future__ import annotations
+
+from web import team_console_api
+from web.admin_console import api, auth, content, infra, members, news_more, news_posts, postgrest, projects, state, trials
+
+
+def test_team_console_api_uses_admin_console_router() -> None:
+    assert team_console_api.router is api.router
+
+
+def test_team_console_api_reexports_admin_console_helpers() -> None:
+    assert team_console_api._fetch_viewer is auth._fetch_viewer
+    assert team_console_api._require_admin_viewer is auth._require_admin_viewer
+    assert team_console_api._assert_member_grant_write_allowed is auth._assert_member_grant_write_allowed
+    assert team_console_api._pgrest_write is postgrest._pgrest_write
+    assert team_console_api._pgrest_service_get is postgrest._pgrest_service_get
+    assert team_console_api._ensure_team_member is postgrest._ensure_team_member
+    assert team_console_api._plain_text is content._plain_text
+    assert team_console_api._serialize_news_more_post is content._serialize_news_more_post
+    assert team_console_api._VALID_GRANT_ROLES is state._VALID_GRANT_ROLES
+    assert team_console_api._snapshot_cache is state._snapshot_cache
+
+
+def test_admin_console_content_sanitizes_executable_html() -> None:
+    sanitized = content._sanitize_embedded_html(
+        '<section onclick="boom()"><script>alert(1)</script><a href="javascript:bad">Read</a></section>'
+    )
+
+    assert "<script" not in sanitized.lower()
+    assert "onclick" not in sanitized.lower()
+    assert "javascript:" not in sanitized.lower()
+
+
+def test_team_console_import_registers_packaged_news_post_routes() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if getattr(route, "path", "").startswith("/api/team/{team_id}/news-posts")
+    }
+
+    assert news_posts.list_news_posts is not None
+    assert ("/api/team/{team_id}/news-posts", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/news-posts", frozenset({"POST"})) in routes
+    assert ("/api/team/{team_id}/news-posts/{post_id}", frozenset({"PATCH"})) in routes
+    assert ("/api/team/{team_id}/news-posts/{post_id}", frozenset({"DELETE"})) in routes
+
+
+def test_team_console_import_registers_packaged_news_more_routes() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if getattr(route, "path", "").startswith("/api/team/{team_id}/news-more-posts")
+    }
+
+    assert news_more.list_news_more_posts is not None
+    assert ("/api/team/{team_id}/news-more-posts", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/news-more-posts", frozenset({"POST"})) in routes
+
+
+def test_team_console_import_registers_packaged_member_routes() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if getattr(route, "path", "").startswith("/api/team/{team_id}/members")
+    }
+
+    assert members.list_members is not None
+    assert ("/api/team/{team_id}/members", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/members", frozenset({"POST"})) in routes
+    assert ("/api/team/{team_id}/members/{grant_id}", frozenset({"PATCH"})) in routes
+    assert ("/api/team/{team_id}/members/{grant_id}", frozenset({"DELETE"})) in routes
+
+
+def test_team_console_import_registers_packaged_trial_routes() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if getattr(route, "path", "").startswith("/api/team/{team_id}/trials")
+    }
+
+    assert trials.grant_trial is not None
+    assert ("/api/team/{team_id}/trials", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/trials", frozenset({"POST"})) in routes
+    assert ("/api/team/{team_id}/trials/{grant_id}", frozenset({"DELETE"})) in routes
+
+
+def test_team_console_import_registers_packaged_infra_routes() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if "/infra" in getattr(route, "path", "")
+    }
+
+    assert infra.team_infra_costs is not None
+    assert ("/api/team/{team_id}/infra-costs", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/infra-costs/mtd", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/infra-costs/sessions", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/infra-pricing", frozenset({"GET"})) in routes
+
+
+def test_team_console_import_registers_packaged_project_admin_routes() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if "/admin/projects" in getattr(route, "path", "") or "/admin/all-projects" in getattr(route, "path", "")
+    }
+
+    assert projects.list_admin_projects is not None
+    assert ("/api/team/{team_id}/admin/projects", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/admin/all-projects", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/admin/projects/{project_id}", frozenset({"PATCH"})) in routes

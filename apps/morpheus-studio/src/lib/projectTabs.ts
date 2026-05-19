@@ -1,6 +1,6 @@
 // Shared project-tab definitions and population predicate. Both
 // LeftPanel and DetailPanel render the same Idea / Script / Cast /
-// Locations / Props / Storyboard / Video tab strip; centralizing the
+// Locations / Props / Frames / Video tab strip; centralizing the
 // list + the "is this tab populated yet" logic keeps the two surfaces
 // in lockstep so a tab that's clickable in one is clickable in the
 // other.
@@ -40,7 +40,7 @@ export const PROJECT_TABS: ProjectTabDef[] = [
   { id: 'cast', label: 'Cast', icon: Users },
   { id: 'locations', label: 'Locations', icon: MapPin },
   { id: 'props', label: 'Props', icon: Package },
-  { id: 'storyboard', label: 'Storyboard', icon: LayoutGrid },
+  { id: 'storyboard', label: 'Frames', icon: LayoutGrid },
   { id: 'video', label: 'Video', icon: Play },
 ];
 
@@ -112,7 +112,7 @@ export function tabUnlockHint(tabId: TabType): string {
     case 'props':
       return 'Props unlocks after the script build, before reference assets are generated.';
     case 'storyboard':
-      return 'Storyboard unlocks once Phase 4 produces reference images.';
+      return 'Frames unlock once image generation produces the first composed frame.';
     case 'video':
       return 'Video unlocks once Phase 6 generates the first clip.';
     default:

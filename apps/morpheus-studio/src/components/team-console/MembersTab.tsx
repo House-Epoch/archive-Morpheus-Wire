@@ -1,12 +1,33 @@
 import { useEffect, useState } from 'react';
-import { Users } from 'lucide-react';
-import { fetchExternalMembers, type ExternalMember, type AccessRequest } from '../../lib/teamConsoleApi';
+import { Users, UserPlus, Plus, X, AlertTriangle } from 'lucide-react';
+import { fetchExternalMembers, addMember, type ExternalMember, type AccessRequest } from '../../lib/teamConsoleApi';
 
-export function MembersTab({ teamId, accessToken }: { teamId: string; accessToken: string }) {
+const MEMBER_ROLE_OPTIONS = [
+  { value: 'basic', label: 'Basic' },
+  { value: 'beta_user', label: 'Beta user' },
+  { value: 'premium', label: 'Premium' },
+  { value: 'member', label: 'Member' },
+  { value: 'trial', label: 'Trial' },
+];
+
+const MEMBER_PERMISSION_OPTIONS = [
+  { id: 'view_directory', label: 'Project hub' },
+  { id: 'view_beta_news', label: 'Beta access and news' },
+];
+
+export function MembersTab({ teamId, accessToken, isSuperAdmin: _isSuperAdmin }: { teamId: string; accessToken: string; isSuperAdmin?: boolean }) {
   const [members, setMembers] = useState<ExternalMember[]>([]);
   const [requests, setRequests] = useState<AccessRequest[]>([]);
   const [loading, setLoading] = useState(false);
   const [roleFilter, setRoleFilter] = useState('');
+
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [addEmail, setAddEmail] = useState('');
+  const [addRole, setAddRole] = useState('member');
+  const [addPermissions, setAddPermissions] = useState<string[]>([]);
+  const [addNote, setAddNote] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -24,6 +45,47 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
   useEffect(() => {
     load();
   }, [teamId, accessToken, roleFilter]);
+
+  const togglePermission = (perm: string) => {
+    setAddPermissions((prev) =>
+      prev.includes(perm) ? prev.filter((p) => p !== perm) : [...prev, perm],
+    );
+  };
+
+  const handleAdd = async () => {
+    if (!addEmail.trim()) return;
+    const normalizedEmail = addEmail.trim().toLowerCase();
+    const proceed =
+      typeof window === 'undefined' ||
+      window.confirm(
+        `Grant ${addRole.toUpperCase()} access to:\n\n  ${normalizedEmail}\n\nLooks correct?`,
+      );
+    if (!proceed) return;
+    setAdding(true);
+    setError(null);
+    try {
+      await addMember(
+        teamId,
+        {
+          email: normalizedEmail,
+          role: addRole,
+          permissions: addPermissions.length > 0 ? addPermissions : undefined,
+          note: addNote.trim() || undefined,
+        },
+        { accessToken },
+      );
+      setAddEmail('');
+      setAddRole('member');
+      setAddPermissions([]);
+      setAddNote('');
+      setShowAddForm(false);
+      await load();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setAdding(false);
+    }
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -45,8 +107,102 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
             <Users size={12} />
             {members.length} members
           </span>
+          <button
+            onClick={() => setShowAddForm(!showAddForm)}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 6,
+              padding: '8px 14px', borderRadius: 8, border: 'none',
+              background: '#0f62fe', color: '#fff', fontSize: 13,
+              fontWeight: 600, cursor: 'pointer',
+            }}
+          >
+            <UserPlus size={14} />
+            Grant Access
+          </button>
         </div>
       </div>
+
+      {error && (
+        <div className="team-console-card" style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#b91c1c', fontSize: 13 }}>
+          <AlertTriangle size={16} />
+          <span style={{ flex: 1 }}>{error}</span>
+          <button onClick={() => setError(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {showAddForm && (
+        <section className="team-console-card" style={{ marginBottom: 0 }}>
+          <div className="team-console-section-heading">
+            <div>
+              <p className="team-console-eyebrow">New member entry</p>
+              <h3>Grant access by email</h3>
+            </div>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 480 }}>
+            <input
+              type="email"
+              placeholder="user@example.com"
+              value={addEmail}
+              onChange={(e) => setAddEmail(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+            />
+            <select
+              value={addRole}
+              onChange={(e) => setAddRole(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+            >
+              {MEMBER_ROLE_OPTIONS.map((r) => (
+                <option key={r.value} value={r.value}>{r.label}</option>
+              ))}
+            </select>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {MEMBER_PERMISSION_OPTIONS.map((perm) => (
+                <label key={perm.id} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
+                  <input
+                    type="checkbox"
+                    checked={addPermissions.includes(perm.id)}
+                    onChange={() => togglePermission(perm.id)}
+                  />
+                  {perm.label}
+                </label>
+              ))}
+            </div>
+            <input
+              type="text"
+              placeholder="Note (optional)"
+              value={addNote}
+              onChange={(e) => setAddNote(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+            />
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                onClick={handleAdd}
+                disabled={adding || !addEmail.trim()}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 6,
+                  padding: '8px 16px', borderRadius: 8, border: 'none',
+                  background: '#0f62fe', color: '#fff', fontSize: 13,
+                  fontWeight: 600, cursor: 'pointer', opacity: adding ? 0.6 : 1,
+                }}
+              >
+                <Plus size={14} />
+                {adding ? 'Granting\u2026' : 'Grant access'}
+              </button>
+              <button
+                onClick={() => setShowAddForm(false)}
+                style={{
+                  padding: '8px 16px', borderRadius: 8, border: '1px solid rgba(15,23,42,0.12)',
+                  background: 'transparent', fontSize: 13, cursor: 'pointer',
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
 
       <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
         <div style={{ overflowX: 'auto' }}>
@@ -100,7 +256,7 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
               <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
                 <div style={{ display: 'grid', gap: 2 }}>
                   <span style={{ fontWeight: 600, fontSize: 13 }}>{r.requester_email}</span>
-                  <span style={{ color: '#94a3b8', fontSize: 12 }}>{r.name} · {r.company} · {r.interest}</span>
+                  <span style={{ color: '#94a3b8', fontSize: 12 }}>{r.name} {'\u00b7'} {r.company} {'\u00b7'} {r.interest}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <StatusBadge status={r.status} />

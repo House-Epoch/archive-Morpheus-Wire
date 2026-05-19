@@ -1,0 +1,327 @@
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+from fastapi import HTTPException
+
+from web.routes import gateway_bridge_projects
+
+
+class _MediaMirror:
+    def is_available(self) -> bool:
+        return False
+
+
+class _AvailableMediaMirror:
+    def is_available(self) -> bool:
+        return True
+
+
+class _StorageResponse:
+    def __init__(self, status_code: int, payload: list[dict[str, Any]] | None = None) -> None:
+        self.status_code = status_code
+        self._payload = payload or []
+
+    def json(self) -> list[dict[str, Any]]:
+        return self._payload
+
+
+class _StorageClient:
+    def __init__(self, pages: dict[tuple[str, str, int], list[dict[str, Any]]]) -> None:
+        self.pages = pages
+        self.list_calls: list[tuple[str, str, int]] = []
+        self.deleted: list[str] = []
+
+    async def post(self, url: str, *, json: dict[str, Any], **_kwargs: Any) -> _StorageResponse:
+        bucket = url.rsplit("/", 1)[-1]
+        prefix = str(json.get("prefix") or "")
+        offset = int(json.get("offset") or 0)
+        self.list_calls.append((bucket, prefix, offset))
+        return _StorageResponse(200, self.pages.get((bucket, prefix, offset), []))
+
+    async def request(self, _method: str, _url: str, *, json: dict[str, Any], **_kwargs: Any) -> _StorageResponse:
+        self.deleted.extend(str(item) for item in (json.get("prefixes") or []))
+        return _StorageResponse(200)
+
+
+def _deps(
+    tmp_path: Path,
+    calls: dict[str, Any],
+    *,
+    require_authenticated_user=None,
+    resolve_authorized_project_dir=None,
+    get_projects_persistence=None,
+    get_assets_persistence=None,
+    touch_user_project_row=None,
+    supabase_rest_write=None,
+    supabase_rest_select=None,
+    runtime_stop_project=None,
+    ensure_runtime_backend=None,
+    delete_user_project_row=None,
+    should_force_cloud_scaffold=None,
+    media_mirror=None,
+    upsert_user_project_row=None,
+    http_client=None,
+) -> gateway_bridge_projects.GatewayBridgeProjectDependencies:
+    async def default_require_authenticated_user(_request):
+        return {"id": "owner_1", "email": "owner@example.com"}
+
+    async def default_resolve_authorized_project_dir(owner_user_id: str, project_id: str):
+        calls.setdefault("resolved", []).append((owner_user_id, project_id))
+        return tmp_path / owner_user_id / project_id
+
+    async def noop_async(*_args, **_kwargs):
+        return None
+
+    async def default_touch_user_project_row(*args, **kwargs):
+        calls.setdefault("touches", []).append((args, kwargs))
+
+    async def default_ensure_runtime_backend(project_id: str, project_dir: Path, **kwargs):
+        calls.setdefault("runtime_ensures", []).append((project_id, project_dir, kwargs))
+        return 8100
+
+    async def default_supabase_rest_write(*args, **kwargs):
+        calls.setdefault("writes", []).append((args, kwargs))
+        return []
+
+    async def default_supabase_rest_select(*args, **kwargs):
+        calls.setdefault("selects", []).append((args, kwargs))
+        return []
+
+    async def default_runtime_stop_project(project_id: str):
+        calls.setdefault("runtime_stops", []).append(project_id)
+
+    async def default_delete_user_project_row(owner_user_id: str, project_id: str):
+        calls.setdefault("deleted_user_rows", []).append((owner_user_id, project_id))
+
+    async def default_upsert_user_project_row(*args, **kwargs):
+        calls.setdefault("upserts", []).append((args, kwargs))
+        return {}
+
+    return gateway_bridge_projects.GatewayBridgeProjectDependencies(
+        require_authenticated_user=require_authenticated_user or default_require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir or default_resolve_authorized_project_dir,
+        fetch_user_projects_rows=lambda _owner_user_id: None,
+        user_project_dir=lambda owner_user_id, project_id: tmp_path / owner_user_id / project_id,
+        hydrate_project_assets_for_replica=noop_async,
+        build_project_summary_scoped=lambda *_args, **_kwargs: {},
+        touch_user_project_row=touch_user_project_row or default_touch_user_project_row,
+        current_gate_for_status=lambda _status: None,
+        get_projects_persistence=get_projects_persistence or (lambda _client: None),
+        http_client=object(),
+        auth_enabled=lambda: True,
+        supabase_rest_write=supabase_rest_write or default_supabase_rest_write,
+        supabase_rest_select=supabase_rest_select or default_supabase_rest_select,
+        runtime_stop_project=runtime_stop_project or default_runtime_stop_project,
+        media_mirror=media_mirror or _MediaMirror(),
+        get_http_client=lambda: http_client or object(),
+        supabase_url="https://example.supabase.co",
+        supabase_service_role_key="service-role",
+        should_force_cloud_scaffold=should_force_cloud_scaffold or (lambda: False),
+        ensure_runtime_backend=ensure_runtime_backend or default_ensure_runtime_backend,
+        current_correlation_id=lambda: "cid-1",
+        projects_root=tmp_path,
+        app_dir=tmp_path,
+        template_root=tmp_path / "_template",
+        create_project_script=tmp_path / "scripts" / "create_project.py",
+        slugify_project_id=lambda name: f"{name.strip().lower().replace(' ', '_')}_1",
+        normalize_creativity=lambda value: value if value in {"strict", "balanced", "creative", "unbounded"} else "balanced",
+        update_onboarding_description=lambda project_dir, description: calls.setdefault(
+            "description_updates", []
+        ).append((project_dir, description)),
+        upsert_user_project_row=upsert_user_project_row or default_upsert_user_project_row,
+        read_json_if_exists=lambda _path, fallback: fallback,
+        get_assets_persistence=get_assets_persistence or (lambda _client: None),
+        delete_user_project_row=delete_user_project_row or default_delete_user_project_row,
+        normalize_email=lambda value: str(value or "").strip().lower(),
+        super_admin_emails={"admin@example.com"},
+        gateway_log=lambda *_args, **_kwargs: None,
+    )
+
+
+def test_bridge_create_project_rejects_blank_name(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, {})
+    payload = gateway_bridge_projects.BridgeCreateProjectRequest(name="   ")
+
+    try:
+        asyncio.run(
+            gateway_bridge_projects.bridge_create_project(
+                payload,
+                object(),
+                deps=deps,
+            )
+        )
+    except HTTPException as exc:
+        assert exc.status_code == 400
+        assert exc.detail == "Project name is required."
+    else:
+        raise AssertionError("blank project names should be rejected")
+
+
+def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+
+    class Request:
+        async def json(self) -> dict[str, Any]:
+            return {"name": "Renamed Project", "status": "ignored"}
+
+    class Persistence:
+        async def update_project_listing_fields(self, project_id: str, patch: dict[str, Any]) -> None:
+            calls["project_id"] = project_id
+            calls["patch"] = patch
+
+    async def require_authenticated_user(_request):
+        return {"id": "owner_1"}
+
+    async def resolve_authorized_project_dir(owner_user_id: str, project_id: str):
+        calls["resolved"] = [(owner_user_id, project_id)]
+        return tmp_path / owner_user_id / project_id
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        get_projects_persistence=lambda _client: Persistence(),
+    )
+
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_update_project(
+            "project_1",
+            Request(),
+            deps=deps,
+        )
+    )
+
+    assert result == {"updated": "project_1", "patch": {"name": "Renamed Project"}}
+    assert calls == {
+        "resolved": [("owner_1", "project_1")],
+        "project_id": "project_1",
+        "patch": {"name": "Renamed Project"},
+    }
+
+
+def test_bridge_select_project_starts_runtime_and_marks_opened(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    deps = _deps(tmp_path, calls)
+
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_select_project(
+            "project_1",
+            object(),
+            deps=deps,
+        )
+    )
+
+    assert result == {
+        "projectId": "project_1",
+        "apiBaseUrl": "/runtime/project_1",
+    }
+    assert calls["resolved"] == [("owner_1", "project_1")]
+    assert calls["runtime_ensures"] == [
+        ("project_1", project_dir, {"owner_user_id": "owner_1", "force_hydrate": True})
+    ]
+    assert calls["touches"] == [
+        (("owner_1", "project_1"), {"mark_opened": True})
+    ]
+
+
+def test_bridge_delete_project_cascades_when_project_row_missing(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+
+    async def resolve_authorized_project_dir(_owner_user_id: str, _project_id: str):
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+    )
+
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_delete_project(
+            "project_1",
+            object(),
+            deps=deps,
+        )
+    )
+
+    assert result["deleted"] == "project_1"
+    assert result["jobs_cancelled"] == {"flagged": 0, "drained": True, "elapsed_ms": 0}
+    assert result["backend_stopped"] is True
+    assert result["local_dir_removed"] is False
+    assert result["user_projects_deleted"] is True
+    assert calls["runtime_stops"] == ["project_1"]
+    assert calls["deleted_user_rows"] == [("owner_1", "project_1")]
+
+
+def test_cascade_delete_project_state_recursively_deletes_storage_objects(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    storage = _StorageClient(
+        {
+            (
+                "project-assets",
+                "project_1/",
+                0,
+            ): [
+                {"name": "root.png", "id": "object-root"},
+                {"name": "video", "id": None},
+            ],
+            (
+                "project-assets",
+                "project_1/video/",
+                0,
+            ): [
+                {"name": "clips", "id": None},
+            ],
+            (
+                "project-assets",
+                "project_1/video/clips/",
+                0,
+            ): [
+                {"name": "f_001.mp4", "id": "object-clip"},
+            ],
+        }
+    )
+    deps = _deps(
+        tmp_path,
+        calls,
+        media_mirror=_AvailableMediaMirror(),
+        http_client=storage,
+    )
+
+    result = asyncio.run(
+        gateway_bridge_projects.cascade_delete_project_state(
+            "owner_1",
+            "project_1",
+            None,
+            deps=deps,
+        )
+    )
+
+    assert "project_1/video/clips/f_001.mp4" in storage.deleted
+    assert "project_1/root.png" in storage.deleted
+    assert result["storage_objects_cleared"]["project-assets"] == 2
+
+
+def test_cascade_delete_project_state_skips_user_row_delete_without_owner(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    deps = _deps(tmp_path, calls)
+
+    result = asyncio.run(
+        gateway_bridge_projects.cascade_delete_project_state(
+            "",
+            "orphan_project",
+            None,
+            deps=deps,
+        )
+    )
+
+    assert result["user_projects_deleted"] is False
+    assert "deleted_user_rows" not in calls

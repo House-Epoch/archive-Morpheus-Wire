@@ -1,0 +1,896 @@
+"""
+Morpheus Wire Narrative Graph — Schema Definition
+=================================================
+
+The active Stage 1 contract is the simplified manifest graph plus PromptNodes.
+PromptNodes are the handoff surface for image and video prompts.
+Older classes remain import-compatible while the pipeline migrates, but removed
+legacy fields are marked excluded so fresh graph JSON is driven by the
+canonical manifest fields.
+
+Organized by node domain. Each model is a graph node type.
+Edges are defined separately with typed source/target constraints.
+
+This schema is the union of:
+  - Manifest Agent language (/// nodes, //: embedded nodes, /: fields, :: tags)
+  - PromptNode packets for cast, location, prop, beat, and frame prompting
+
+Design decisions:
+  - Stage 1 writes every schema-bearing field directly into one manifest.
+  - //: embedded nodes belong to the last full /// node.
+  - Frame dialogue is stored directly on FrameNode.dialogue.
+  - PromptNodes copy only the canonical fields needed by downstream prompts.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Optional
+from pydantic import BaseModel, Field, model_validator
+
+# Per-field provenance — sidecar map keyed by dotted field path. See
+# graph/field_provenance.py for the writer-side helper. Imported here
+# so node classes below can declare a `field_provenance` slot of the
+# right type without paying the helper-module import cost up-front.
+from pipeline.graph.field_provenance import FieldProvenance
+from pipeline.graph.schema_enums import (
+    CastFrameRole,
+    CastStateTag,
+    EdgeType,
+    EmotionalArc,
+    EntityType,
+    FramingTier,
+    LightingDirection,
+    LightingQuality,
+    NarrativeRole,
+    Posture,
+    PropFrameRole,
+    PropRelation,
+    TimeOfDay,
+)
+from pipeline.graph.schema_migrations import (
+    _coerce_beat_registry,
+    _migrate_legacy_frame_wrappers,
+    migrate_dialogue_registry_to_frames,
+    migrate_legacy_frame_sidecars,
+    migrate_legacy_scenes_to_beats,
+)
+from pipeline.graph.schema_support import (
+    CastStateVariant,
+    CastVoice,
+    FrameCastVisible,
+    FrameDialogueEnvironment,
+    FrameDialogueTurn,
+    FramePropVisible,
+    GraphEdge,
+    PropStateVariant,
+    Provenance,
+    VideoPromptDialogueTurn,
+    canonical_edge_id,
+)
+
+
+GRAPH_SCHEMA_VERSION = 3
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# ENUMS — Controlled vocabularies
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# PROVENANCE — Attached to every node and edge for error tracing
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# NODE TYPES — Graph node models
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+# ─── Project / World ─────────────────────────────────────────────────────────
+
+class WorldContext(BaseModel):
+    """Global world parameters. One per project.
+
+    ACTIVE FIELDS (REP-overlay tracks + agents fulfill):
+      era, culture, technology_level, world_description, architecture_style,
+      principles
+    DEPRECATED (excluded from operational schema; not tracked by REP overlay;
+    kept here for backward-compat with downstream code):
+      current_period, calendar_system, clothing_norms, traditions, social_norms,
+      governance, laws, social_structure, biome, regions, climate,
+      technology_items, infrastructure, central_conflict, conflict_factions,
+      conflict_stakes, genre, mood, themes, species, species_traits,
+      color_palette, lighting_style, flora_desc
+    """
+
+    # Calendar / Era
+    era: Optional[str] = None
+    current_period: Optional[str] = Field(default=None, exclude=True)
+    calendar_system: Optional[str] = Field(default=None, exclude=True)
+
+    # Culture / Customs
+    culture: Optional[str] = None
+    clothing_norms: Optional[str] = Field(default=None, exclude=True)
+    traditions: Optional[str] = Field(default=None, exclude=True)
+    social_norms: Optional[str] = Field(default=None, exclude=True)
+
+    # Civics
+    governance: Optional[str] = Field(default=None, exclude=True)
+    laws: Optional[str] = Field(default=None, exclude=True)
+    social_structure: Optional[str] = Field(default=None, exclude=True)
+
+    # Geography
+    biome: Optional[str] = Field(default=None, exclude=True)
+    regions: Optional[str] = Field(default=None, exclude=True)
+    climate: Optional[str] = Field(default=None, exclude=True)
+
+    # Technology
+    technology_level: Optional[str] = None
+    technology_items: Optional[str] = Field(default=None, exclude=True)
+    infrastructure: Optional[str] = Field(default=None, exclude=True)
+
+    # Conflict
+    central_conflict: Optional[str] = Field(default=None, exclude=True)
+    conflict_factions: Optional[str] = Field(default=None, exclude=True)
+    conflict_stakes: Optional[str] = Field(default=None, exclude=True)
+
+    # Tone
+    world_description: Optional[str] = None
+    genre: Optional[str] = Field(default=None, exclude=True)
+    mood: Optional[str] = Field(default=None, exclude=True)
+    themes: Optional[str] = Field(default=None, exclude=True)
+
+    # Physiology
+    species: Optional[str] = Field(default=None, exclude=True)
+    species_traits: Optional[str] = Field(default=None, exclude=True)
+
+    # Architecture / Visual
+    architecture_style: Optional[str] = None
+    color_palette: Optional[str] = Field(default=None, exclude=True)
+    lighting_style: Optional[str] = Field(default=None, exclude=True)
+    flora_desc: Optional[str] = Field(default=None, exclude=True)
+
+    # Principles
+    principles: Optional[str] = None
+
+    provenance: Provenance = Field(default_factory=Provenance)
+
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
+
+class VisualDirection(BaseModel):
+    """Project-level visual direction.
+    Sourced from ScreenWire scene_coordinator visual_analysis."""
+
+    media_style: str = "live_clear"
+    style_direction: list[str] = Field(default_factory=list, exclude=True)
+    genre_influence: list[str] = Field(default_factory=list, exclude=True)
+    mood_palette: list[str] = Field(default_factory=list, exclude=True)
+    visual_tone_per_act: dict[str, str] = Field(default_factory=dict, exclude=True)
+    style_prefix: str = ""  # Resolved media style prompt prefix
+
+    provenance: Provenance = Field(default_factory=Provenance)
+
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
+
+class ProjectNode(BaseModel):
+    """Root node of the graph. One per project.
+    Contains ONLY onboarding-supplied details. World context and visual
+    direction live as separate top-level graph nodes."""
+
+    project_id: str
+    title: str = ""
+    pipeline: str = "story_upload"  # story_upload | pitch_idea | music_video
+    creative_freedom: str = "balanced"
+    creative_freedom_permission: str = ""
+    creative_freedom_failure_modes: str = ""
+    dialogue_policy: str = ""
+    frame_budget: Optional[int] = None
+    output_size: str = "auto"
+    output_size_label: str = "Auto"
+    frame_range: list[int] = Field(default_factory=list)
+    scene_range: list[int] = Field(default_factory=list)
+    media_style: str = "live_clear"
+    media_style_prefix: str = ""
+    aspect_ratio: str = "16:9"
+    style: list[str] = Field(default_factory=list, exclude=True)
+    genre: list[str] = Field(default_factory=list, exclude=True)
+    mood: list[str] = Field(default_factory=list, exclude=True)
+    extra_details: str = ""
+    source_files: list[str] = Field(default_factory=list)
+    provenance: Provenance = Field(default_factory=Provenance)
+
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
+
+# ─── Cast ────────────────────────────────────────────────────────────────────
+
+class CastIdentity(BaseModel):
+    """Static identity fields — physical appearance.
+
+    ACTIVE FIELDS (REP-overlay tracks):
+      age_descriptor, gender, ethnicity, build, skin, hair_length,
+      hair_style, hair_color, physical_description, era, cultural_grounding,
+      head, eyes, hair, face, stature, upperbody, lowerbody
+    DEPRECATED (excluded from operational schema):
+      clothing, clothing_style, clothing_fabric, clothing_fit, footwear,
+      accessories, wardrobe_description (wardrobe baseline now lives in
+      CastStateVariant per-context; no separate baseline)
+    """
+
+    # Physical (from Lucid Lines EntityFields)
+    age_descriptor: Optional[str] = None    # "30s", "early 20s", "50-year-old"
+    gender: Optional[str] = None
+    ethnicity: Optional[str] = None
+    head: str = ""
+    eyes: str = ""
+    hair: str = ""
+    face: str = ""
+    build: Optional[str] = None             # tall, slender, athletic, heavy, petite
+    stature: str = ""
+    upperbody: str = ""
+    lowerbody: str = ""
+    skin: Optional[str] = None              # pale, light, medium, dark, weathered
+    hair_length: Optional[str] = None
+    hair_style: Optional[str] = None
+    hair_color: Optional[str] = None
+
+    # DEPRECATED — Wardrobe baseline moved to CastStateVariant per appearance.
+    clothing: list[str] = Field(default_factory=list, exclude=True)
+    clothing_style: Optional[str] = Field(default=None, exclude=True)
+    clothing_fabric: Optional[str] = Field(default=None, exclude=True)
+    clothing_fit: Optional[str] = Field(default=None, exclude=True)
+    footwear: Optional[str] = Field(default=None, exclude=True)
+    accessories: list[str] = Field(default_factory=list, exclude=True)
+
+    # Full text description (for image generation prompts)
+    physical_description: str = Field(default="", exclude=True)
+    # DEPRECATED — wardrobe_description moved to CastStateVariant per appearance.
+    wardrobe_description: str = Field(default="", exclude=True)
+
+    # World-lock fields (AUDIT-2 from 2026-05-02 audit) — Phase 2
+    # entity_enrichment writes the era + cultural_grounding into the
+    # outline_skeleton.md ///CAST tag and now ALSO lifts them onto the
+    # structured CastIdentity so downstream consumers (prompt_assembler,
+    # reference_collector, validators) can read them without re-parsing
+    # the skeleton text. Empty-string sentinel = "not enriched yet".
+    era: str = Field(default="", exclude=True)
+    cultural_grounding: str = Field(default="", exclude=True)
+
+
+class CastNode(BaseModel):
+    """A character in the story.
+
+    ACTIVE FIELDS (REP-overlay tracks):
+      cast_id, name, display_name, source_name, entity_type,
+      identity (→ CastIdentity), state_variants (→ CastStateVariant)
+    DEPRECATED (excluded from operational schema, kept for back-compat):
+      voice (→ CastVoice — cast voice no longer done),
+      personality, role, arc_summary, story_summary, voice_notes,
+      relationships, importance_score, dialogue_line_count, scene_count,
+      first_appearance, scenes_present
+    """
+
+    cast_id: str
+    name: str
+    display_name: str = ""
+    source_name: str = ""
+    entity_type: EntityType = EntityType.CAST
+
+    identity: CastIdentity = Field(default_factory=CastIdentity)
+
+    # DEPRECATED — CastVoice work no longer performed by REP overlay.
+    voice: CastVoice = Field(default_factory=CastVoice, exclude=True)
+
+    # DEPRECATED — Narrative fields not tracked by REP overlay.
+    personality: str = Field(default="", exclude=True)
+    role: str = Field(default="supporting", exclude=True)
+    arc_summary: str = Field(default="", exclude=True)
+    story_summary: str = Field(default="", exclude=True)
+    voice_notes: str = Field(default="", exclude=True)
+    relationships: list[dict] = Field(default_factory=list, exclude=True)
+
+    # DEPRECATED — Legacy/derived graph metrics. Kept readable on old graph
+    # instances but excluded from the forward operational schema.
+    importance_score: float = Field(default=0.0, exclude=True)
+    dialogue_line_count: int = Field(default=0, exclude=True)
+    scene_count: int = Field(default=0, exclude=True)
+    first_appearance: Optional[str] = Field(default=None, exclude=True)
+    scenes_present: list[str] = Field(default_factory=list, exclude=True)
+
+    # Generation tracking
+    composite_path: Optional[str] = None
+    composite_status: Optional[str] = None
+
+    # Storage (populated by persistence assets after unlink-after-sync)
+    storage_object_path: Optional[str] = None  # e.g. "proj-abc/cast/composites/char_ref.png"
+    storage_bucket: Optional[str] = None        # e.g. "project-assets"
+
+    # State variant tracking
+    state_variants: dict[str, CastStateVariant] = Field(default_factory=dict)
+
+    provenance: Provenance = Field(default_factory=Provenance)
+
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _sync_names(self) -> "CastNode":
+        if not self.display_name:
+            self.display_name = self.name or self.source_name
+        if not self.source_name:
+            self.source_name = self.name or self.display_name
+        if not self.name:
+            self.name = self.display_name or self.source_name
+        return self
+
+
+# ─── Location ───────────────────────────────────────────────────────────────
+
+
+class LocationNode(BaseModel):
+    """A root location in the story.
+
+    ACTIVE FIELDS (REP-overlay tracks):
+      location_id, name, entity_type, description, size, structures,
+      appearance, northfacing, southfacing, eastfacing, westfacing,
+      exterior_view, era, culture, technology_level, world_description,
+      architecture_style, principles
+    DEPRECATED (excluded from operational schema):
+      atmosphere, narrative_purpose, story_summary, mood_per_scene,
+      material_palette, architecture_keywords, flora, time_of_day_variants,
+      location_type
+    Per-frame location mutations live on FrameNode background/location
+    fields, not here.
+    """
+
+    location_id: str
+    name: str
+    entity_type: EntityType = EntityType.LOCATION
+
+    # Description (base state)
+    description: str = ""
+    size: str = ""
+    structures: str = ""
+    appearance: str = ""
+    northfacing: str = ""
+    southfacing: str = ""
+    eastfacing: str = ""
+    westfacing: str = ""
+    exterior_view: str = ""
+    # DEPRECATED
+    atmosphere: str = Field(default="", exclude=True)
+    narrative_purpose: str = Field(default="", exclude=True)
+    story_summary: str = Field(default="", exclude=True)
+
+    # DEPRECATED — Visual / mood metadata moved to Frame-Atmosphere-REP per frame.
+    material_palette: list[str] = Field(default_factory=list, exclude=True)
+    architecture_keywords: list[str] = Field(default_factory=list, exclude=True)
+    flora: Optional[str] = Field(default=None, exclude=True)
+    location_type: Optional[str] = Field(default="exterior", exclude=True)
+
+    # World fields inherited from the single ///World node. Stage 1 writes
+    # these once at the top level; graph construction copies them here so
+    # location prompts and UI data stay era/culture/technology aware without
+    # asking the manifest agent to repeat per-entity world fields.
+    era: str = ""
+    culture: str = ""
+    technology_level: str = ""
+    world_description: str = ""
+    architecture_style: str = ""
+    # DEPRECATED — `principles` removed from LocationNode (kept on world only).
+    principles: str = Field(default="", exclude=True)
+
+    # Per-scene mood
+    mood_per_scene: dict[str, str] = Field(default_factory=dict, exclude=True)
+    time_of_day_variants: list[str] = Field(default_factory=list, exclude=True)
+
+    # Usage tracking
+    scenes_used: list[str] = Field(default_factory=list)
+
+    # Generation tracking
+    primary_image_path: Optional[str] = None
+    image_status: Optional[str] = None
+
+    # Storage (populated by persistence assets after unlink-after-sync)
+    storage_object_path: Optional[str] = None  # e.g. "proj-abc/locations/primary/loc_id.png"
+    storage_bucket: Optional[str] = None        # e.g. "project-assets"
+
+    provenance: Provenance = Field(default_factory=Provenance)
+
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
+
+class SubLocationNode(BaseModel):
+    """A concrete child area inside a root location in the simplified graph."""
+
+    location_id: str
+    name: str = ""
+    parent_location_id: str = ""
+    description: str = ""
+    size: str = ""
+    structures: str = ""
+    appearance: str = ""
+    northfacing: str = ""
+    southfacing: str = ""
+    eastfacing: str = ""
+    westfacing: str = ""
+    exterior_view: str = ""
+    era: str = ""
+    culture: str = ""
+    technology_level: str = ""
+    world_description: str = ""
+    architecture_style: str = ""
+    principles: str = ""
+    scenes_used: list[str] = Field(default_factory=list)
+    primary_image_path: Optional[str] = None
+    media_path: Optional[str] = None
+    storage_object_path: Optional[str] = None
+    storage_bucket: Optional[str] = None
+    provenance: Provenance = Field(default_factory=Provenance)
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
+
+# ─── Prop ────────────────────────────────────────────────────────────────────
+
+class PropNode(BaseModel):
+    """A narratively significant object. BASE description — pristine state.
+
+    ACTIVE FIELDS (REP-overlay tracks):
+      prop_id, name, entity_type, description, appearance, use, states,
+      story_summary, material_context, state_variants, era, culture,
+      associated_cast, scenes_used, introduction_frame
+    DEPRECATED (excluded from operational schema):
+      narrative_significance, technology_level, world_description,
+      architecture_style, principles
+    Per-frame prop placement lives on FrameNode/FramePropVisible, not here.
+    """
+
+    prop_id: str
+    name: str
+    entity_type: EntityType = EntityType.PROP
+
+    description: str = ""                   # Base physical description (intact state)
+    appearance: str = ""
+    use: str = ""
+    states: list[str] = Field(default_factory=list)
+    # DEPRECATED
+    narrative_significance: str = Field(default="", exclude=True)
+    story_summary: str = ""
+    material_context: list[str] = Field(default_factory=list, exclude=True)
+    state_variants: dict[str, PropStateVariant] = Field(default_factory=dict)
+
+    # World fields — era + culture lifted from world_lock deterministically.
+    era: str = ""
+    culture: str = ""
+    # DEPRECATED — props no longer carry their own copies of world-level fields.
+    technology_level: str = Field(default="", exclude=True)
+    world_description: str = Field(default="", exclude=True)
+    architecture_style: str = Field(default="", exclude=True)
+    principles: str = Field(default="", exclude=True)
+
+    # Ownership tracking (temporal)
+    associated_cast: list[str] = Field(default_factory=list, exclude=True)   # cast_ids
+    scenes_used: list[str] = Field(default_factory=list)
+    introduction_frame: Optional[str] = Field(default=None, exclude=True)
+
+    # Generation tracking
+    image_path: Optional[str] = None
+    image_status: Optional[str] = None          # "generated" once mark_prop_asset runs (parity with LocationNode.image_status)
+
+    # Storage (populated by persistence assets after unlink-after-sync)
+    storage_object_path: Optional[str] = None  # e.g. "proj-abc/props/generated/prop_id.png"
+    storage_bucket: Optional[str] = None        # e.g. "project-assets"
+
+    provenance: Provenance = Field(default_factory=Provenance)
+
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
+
+class BeatNode(BaseModel):
+    """Simplified story beat authored by Manifest Agent.
+
+    A beat is the natural event/action point. Frames are the camera-level
+    breakdowns inside this beat.
+    """
+
+    beat_id: str
+    time_of_day: str = ""
+    cast_present: list[str] = Field(default_factory=list)
+    primary_location: str = ""
+    props_present: list[str] = Field(default_factory=list)
+    frame_ids: list[str] = Field(default_factory=list)
+    staging_plan: dict[str, dict[str, Any]] = Field(default_factory=dict, exclude=True)
+    provenance: Provenance = Field(default_factory=Provenance)
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_scene_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if not migrated.get("beat_id") and migrated.get("scene_id"):
+            migrated["beat_id"] = migrated.get("scene_id")
+        if not migrated.get("primary_location") and migrated.get("location_id"):
+            migrated["primary_location"] = migrated.get("location_id")
+        time_value = (
+            migrated.get("time_of_day")
+            or migrated.get("explicit_time")
+            or ""
+        )
+        if hasattr(time_value, "value"):
+            time_value = time_value.value
+        migrated["time_of_day"] = str(time_value or "")
+        return migrated
+
+    @property
+    def scene_id(self) -> str:
+        return self.beat_id
+
+    @scene_id.setter
+    def scene_id(self, value: str) -> None:
+        self.beat_id = value
+
+    @property
+    def location_id(self) -> str:
+        return self.primary_location
+
+    @location_id.setter
+    def location_id(self, value: str) -> None:
+        self.primary_location = value or ""
+
+    @property
+    def explicit_time(self) -> str:
+        return self.time_of_day
+
+    @explicit_time.setter
+    def explicit_time(self, value: str) -> None:
+        self.time_of_day = value or ""
+
+    @property
+    def scene_number(self) -> int:
+        import re
+        match = re.search(r"(?:scene|beat)_0*(\d+)", self.beat_id)
+        return int(match.group(1)) if match else 0
+
+    @property
+    def frame_count(self) -> int:
+        return len(self.frame_ids)
+
+    @frame_count.setter
+    def frame_count(self, _value: int) -> None:
+        return None
+
+    @property
+    def title(self) -> str:
+        return ""
+
+    @property
+    def int_ext(self) -> str:
+        return ""
+
+    @property
+    def scene_heading(self) -> str:
+        return ""
+
+    @scene_heading.setter
+    def scene_heading(self, _value: str) -> None:
+        return None
+
+    @property
+    def mood_keywords(self) -> list[str]:
+        return []
+
+    @property
+    def pacing(self) -> None:
+        return None
+
+    @property
+    def emotional_arc(self) -> None:
+        return None
+
+    @property
+    def entry_conditions(self) -> None:
+        return None
+
+    @property
+    def exit_conditions(self) -> None:
+        return None
+
+    @property
+    def continuity_notes(self) -> list[str]:
+        return []
+
+    @property
+    def tension_score(self) -> None:
+        return None
+
+    @property
+    def tension_signals(self) -> None:
+        return None
+
+
+# ─── Frame (Beat) ───────────────────────────────────────────────────────────
+
+class FrameNode(BaseModel):
+    """A single visual beat — one shot, one composition, one image.
+    The atomic unit of the visual pipeline."""
+
+    frame_id: str
+    scene_id: str
+    sequence_index: int                     # Global ordering across all scenes
+    parent_beat_id: str = ""
+    remake: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_beat_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        beat_id = migrated.get("beat_id") or migrated.get("parent_beat_id") or ""
+        scene_id = migrated.get("scene_id") or ""
+        if beat_id and not migrated.get("parent_beat_id"):
+            migrated["parent_beat_id"] = beat_id
+        if not scene_id and ("beat_id" in migrated or migrated.get("parent_beat_id")):
+            migrated["scene_id"] = migrated.get("parent_beat_id") or beat_id
+        _migrate_legacy_frame_wrappers(migrated)
+        return migrated
+
+    @model_validator(mode="after")
+    def _sync_parent_beat_id(self) -> "FrameNode":
+        if not self.parent_beat_id:
+            self.parent_beat_id = self.scene_id
+        if not self.scene_id:
+            self.scene_id = self.parent_beat_id
+        return self
+
+    @property
+    def beat_id(self) -> str:
+        return self.parent_beat_id or self.scene_id
+
+    @beat_id.setter
+    def beat_id(self, value: str) -> None:
+        self.parent_beat_id = value or ""
+        self.scene_id = self.parent_beat_id
+
+    # Simplified Manifest Agent graph fields. These are the direct parse
+    # target for Stage 1; legacy nested frame-wrapper payloads migrate into
+    # these flat strings during validation.
+    cast_visible: list[FrameCastVisible] = Field(default_factory=list)
+    cast_ids: list[str] = Field(default_factory=list)
+    prop_visible: list[FramePropVisible] = Field(default_factory=list)
+    prop_ids: list[str] = Field(default_factory=list)
+    dialogue: list[FrameDialogueTurn] = Field(default_factory=list)
+    text_coordinate: str = ""
+    speaker_tag: str = ""
+    tone_delivery: str = ""
+    dialogue_environment: FrameDialogueEnvironment = Field(default_factory=FrameDialogueEnvironment)
+    background_visual_description: str = ""
+    sfx_description: str = ""
+    atmospheric_sound_description: str = ""
+    shot_description: str = ""
+    lighting: str = ""
+    emotion: str = ""
+    location_condition_modifiers: list[str] = Field(default_factory=list)
+    location_atmosphere_override: str = ""
+    location_lighting_override: str = ""
+    location_damage_level: str = "none"
+
+    # Prose origin (preserved from decomposition)
+    narrative_beat: str = ""                 # Environment-first visual description
+    source_text: str = ""                   # Original prose excerpt this frame comes from
+
+    # Entity wiring — keyed registries on NarrativeGraph are canonical
+    location_id: Optional[str] = None       # Specific location variant for this frame
+
+    # Time of day — explicit per frame for consistency
+    # Inherited from scene by default, but overridable for time-passage sequences
+    time_of_day: Optional[TimeOfDay] = None
+    framing_tier: Optional[FramingTier] = None
+
+    # Dialogue — which dialogue nodes are AUDIBLE during this frame
+    # (not 1:1 — a dialogue line may span multiple frames via J/L cuts)
+    is_dialogue: bool = False
+    dialogue_ids: list[str] = Field(default_factory=list)
+
+    # DEPRECATED — Narrative flow (excluded from operational schema)
+    emotional_arc: Optional[EmotionalArc] = Field(default=None, exclude=True)
+    tension_delta: Optional[float] = Field(default=None, exclude=True)
+    visual_flow_element: Optional[str] = Field(default=None, exclude=True)
+
+    # Video direction — Morpheus sets these for downstream video generation.
+    # Several legacy timing/duration fields below are DEPRECATED.
+    suggested_duration: Optional[int] = Field(default=None, exclude=True)
+    action_summary: str = Field(default="", exclude=True)
+    video_optimized_prompt_block: str = Field(default="", exclude=True)
+    rep_video_prompt: str = ""
+    estimated_dialogue_duration_sec: Optional[float] = Field(default=None, exclude=True)
+    primary_clip_duration_sec: Optional[float] = Field(default=None, exclude=True)
+    video_extension_required: bool = False
+    video_extension_count: int = 0
+    video_extension_total_duration_sec: float = 0.0
+    video_extension_paths: list[str] = Field(default_factory=list)
+    video_extension_prompts: list[str] = Field(default_factory=list)
+
+    # DEPRECATED — Continuity wiring (next/prev are derived from frame_order)
+    continuity_chain: bool = Field(default=False, exclude=True)
+    previous_frame_id: Optional[str] = Field(default=None, exclude=True)
+    next_frame_id: Optional[str] = Field(default=None, exclude=True)
+
+    # Generation tracking
+    composed_image_path: Optional[str] = None
+    video_path: Optional[str] = None
+    status: str = "pending"
+    refs_used: Optional[list[str]] = None  # Ref paths sent during frame generation
+
+    # Supabase Storage pointers — written by sync_project_tree after the local
+    # file is unlinked. The web pod (scaffold_only hydration) uses these to
+    # build signed-URL redirects when the local file no longer exists.
+    storage_object_path: Optional[str] = None    # e.g. "proj-abc/frames/composed/f_001_gen.png"
+    storage_bucket: Optional[str] = None          # e.g. "project-assets"
+    video_storage_object_path: Optional[str] = None
+    video_storage_bucket: Optional[str] = None
+
+    provenance: Provenance = Field(default_factory=Provenance)
+
+    # Per-field provenance — sidecar map keyed by dotted field path
+    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
+    # by default; writers stamp via graph.field_provenance.record_field_write
+    # / stamp_field_provenance. Reads bypass this and go straight to the
+    # field; provenance is metadata for forensics + targeted re-runs.
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
+
+class CastPromptNode(BaseModel):
+    """Prompt-facing cast packet built from CastNode plus state variants."""
+
+    cast_id: str
+    reference_preset: str = "single_subject_full_body"
+    world_prompt: str = ""
+    world_fields: dict[str, str] = Field(default_factory=dict)
+    identity_prompt: str = ""
+    base_state_prompt: str = ""
+    prompt_text: str = ""
+    media_paths: list[str] = Field(default_factory=list)
+    state_prompts: dict[str, str] = Field(default_factory=dict)
+    state_media_paths: dict[str, str] = Field(default_factory=dict)
+
+
+class LocationPromptNode(BaseModel):
+    """Prompt-facing location packet built from a location or sublocation."""
+
+    location_id: str
+    reference_preset: str = "single_environment_reference"
+    world_prompt: str = ""
+    world_fields: dict[str, str] = Field(default_factory=dict)
+    prompt_text: str = ""
+    media_paths: list[str] = Field(default_factory=list)
+    sublocation_prompts: dict[str, str] = Field(default_factory=dict)
+    sublocation_media_paths: dict[str, str] = Field(default_factory=dict)
+
+
+class PropPromptNode(BaseModel):
+    """Prompt-facing prop packet built from PropNode plus state variants."""
+
+    prop_id: str
+    reference_preset: str = "single_object_reference"
+    world_prompt: str = ""
+    world_fields: dict[str, str] = Field(default_factory=dict)
+    prompt_text: str = ""
+    media_paths: list[str] = Field(default_factory=list)
+    state_prompts: dict[str, str] = Field(default_factory=dict)
+    state_media_paths: dict[str, str] = Field(default_factory=dict)
+
+
+class FramePromptNode(BaseModel):
+    """Prompt-facing frame packet with resolved visible entity ids/media."""
+
+    frame_id: str
+    parent_beat_id: str = ""
+    world_prompt: str = ""
+    world_fields: dict[str, str] = Field(default_factory=dict)
+    prompt_text: str = ""
+    visible_cast_ids: list[str] = Field(default_factory=list)
+    visible_prop_ids: list[str] = Field(default_factory=list)
+    location_id: str = ""
+    cast_media_paths: dict[str, str] = Field(default_factory=dict)
+    prop_media_paths: dict[str, str] = Field(default_factory=dict)
+    location_media_paths: dict[str, str] = Field(default_factory=dict)
+    cast_state_prompts: dict[str, str] = Field(default_factory=dict)
+    prop_state_prompts: dict[str, str] = Field(default_factory=dict)
+    location_prompt_text: str = ""
+    frame: Optional[FrameNode] = None
+
+
+class VideoPromptNode(BaseModel):
+    """Prompt-facing video packet built directly from FrameNode fields.
+
+    The composition order intentionally mirrors the Phase 6 handoff:
+    dialogue/tone/speaker first, then the per-frame REP video prompt,
+    then frame-authored visual/audio/camera fields.
+    """
+
+    video_prompt_id: str
+    frame_id: str = ""
+    dialogue_turns: list[VideoPromptDialogueTurn] = Field(default_factory=list)
+    dialogue_text: str = ""
+    dialogue_performance_prompt: str = ""
+    rep_duration: int = 5
+    rep_duration_reason: str = ""
+    rep_sensitivities: str = ""
+    background_visual_description: str = ""
+    sfx_description: str = ""
+    atmospheric_sound_description: str = ""
+    shot_description: str = ""
+    lighting: str = ""
+    emotion: str = ""
+    source_order: list[str] = Field(default_factory=lambda: [
+        "dialogue",
+        "tone_delivery",
+        "speaker_id",
+        "background_visual_description",
+        "sfx_description",
+        "atmospheric_sound_description",
+        "shot_description",
+        "lighting",
+        "emotion",
+    ])
+    motion_prompt: str = ""
+    prompt_text: str = ""
+
+
+class BeatPromptNode(BaseModel):
+    """Prompt-facing beat packet containing its frame prompt ids."""
+
+    beat_id: str
+    world_prompt: str = ""
+    world_fields: dict[str, str] = Field(default_factory=dict)
+    prompt_text: str = ""
+    frame_prompt_ids: list[str] = Field(default_factory=list)
+    beat: Optional[BeatNode] = None
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# EDGES — Typed relationships between nodes
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# THE GRAPH — Top-level container
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+from pipeline.graph.narrative_graph import NarrativeGraph

@@ -1,0 +1,755 @@
+"""Unified xAI client for Grok reasoning and multi-agent calls."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import logging
+import mimetypes
+import os
+import re
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+logger = logging.getLogger("pipeline.llm.xai_client")
+
+# Markdown fences Grok sometimes wraps JSON in despite strict json_schema mode.
+# Strip these before handing the payload to json.loads.
+_JSON_FENCE_RE = re.compile(
+    r"^\s*```(?:json|JSON)?\s*(.*?)\s*```\s*$",
+    re.DOTALL,
+)
+
+
+def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
+    """Parse a model JSON response tolerant of fences + trailing data + preamble.
+
+    Grok's `response_format.json_schema.strict=true` mode usually emits a
+    clean JSON object, but we have observed frame-enricher and other
+    multi-agent paths return:
+    1. A fenced block (```json\\n{...}\\n```).
+    2. A valid object followed by a newline and extra text.
+    3. A preamble (reasoning prose, a bare string, or a bare list) followed
+       by the real JSON object on a later line \u2014 this is what produced
+       `Extra data: line 2 column 1 (char 202)` on every frame in Phase 2b.
+
+    We:
+    1. Strip whitespace + surrounding markdown fences.
+    2. Try plain json.loads.
+    3. Fall back to raw_decode to parse the first JSON value and ignore any
+       trailing text.
+    4. If raw_decode returns a non-dict (preamble scenario), scan for the
+       first `{` that begins a balanced JSON object and retry from there.
+    5. Re-raise the original JSONDecodeError if nothing resembling a dict
+       can be recovered. A single ERROR-level preview is logged so the
+       offending response shape can be inspected without a redeploy.
+    """
+    text = (raw_text or "").strip()
+    fence_match = _JSON_FENCE_RE.match(text)
+    if fence_match:
+        text = fence_match.group(1).strip()
+
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        decoder = json.JSONDecoder()
+
+        def _attempt(start: int) -> tuple[Any, int] | None:
+            if start < 0 or start >= len(text):
+                return None
+            try:
+                return decoder.raw_decode(text, start)
+            except json.JSONDecodeError:
+                return None
+
+        # First try raw_decode from the start.
+        result = _attempt(0)
+        if result is not None and isinstance(result[0], dict):
+            payload, end_idx = result
+            trailing = text[end_idx:].strip()
+            if trailing:
+                logger.debug(
+                    "Discarded %d trailing chars after first JSON object%s: %r",
+                    len(trailing),
+                    f" ({context})" if context else "",
+                    trailing[:200],
+                )
+            return payload
+
+        # Preamble scenario: something non-dict came before the object. Walk
+        # every top-level '{' and try to decode from there until one balances
+        # into a dict. We skip nested braces so a malformed wrapper or JSON
+        # array cannot silently recover the first nested scene/frame object.
+        def _is_top_level_candidate(start: int) -> bool:
+            stack: list[str] = []
+            in_string = False
+            escape = False
+            for ch in text[:start]:
+                if escape:
+                    escape = False
+                    continue
+                if ch == "\\" and in_string:
+                    escape = True
+                    continue
+                if ch == '"':
+                    in_string = not in_string
+                    continue
+                if in_string:
+                    continue
+                if ch in "{[":
+                    stack.append(ch)
+                elif ch in "}]":
+                    if stack:
+                        stack.pop()
+            return not stack
+
+        for idx in (i for i, ch in enumerate(text) if ch == "{"):
+            if not _is_top_level_candidate(idx):
+                continue
+            result = _attempt(idx)
+            if result is None:
+                continue
+            payload, end_idx = result
+            if not isinstance(payload, dict):
+                continue
+            preamble = text[:idx].strip()
+            trailing = text[end_idx:].strip()
+            logger.warning(
+                "Recovered JSON object from %d-char preamble%s; preview=%r",
+                len(preamble),
+                f" ({context})" if context else "",
+                (preamble[:160] + "\u2026") if len(preamble) > 160 else preamble,
+            )
+            if trailing:
+                logger.debug(
+                    "Discarded %d trailing chars after recovered object: %r",
+                    len(trailing),
+                    trailing[:200],
+                )
+            return payload
+
+        # Truly unrecoverable: log enough context to diagnose without another
+        # redeploy, then surface the original error so the caller can retry.
+        preview = text[:300].replace("\n", "\\n")
+        logger.error(
+            "Failed to parse model JSON%s (len=%d, head=%r): %s",
+            f" ({context})" if context else "",
+            len(text),
+            preview,
+            exc,
+        )
+        raise exc
+
+from dotenv import load_dotenv
+from openai import AsyncOpenAI, OpenAI
+
+if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+    os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
+
+# Team Console usage tracking — imported lazily inside the tracking helper
+# to avoid any circular import risk during bootstrap and to make the
+# dependency optional for local dev environments that don't have Supabase
+# creds (core.usage_tracking.get_usage_tracker() returns None in that case).
+try:  # pragma: no cover - exercised via integration
+    from core.usage_tracking import (
+        extract_usage_from_response,
+        get_current_context,
+        get_usage_tracker,
+    )
+except Exception:  # noqa: BLE001 — tracking is advisory
+    extract_usage_from_response = None  # type: ignore[assignment]
+    get_current_context = None  # type: ignore[assignment]
+    get_usage_tracker = None  # type: ignore[assignment]
+
+DEFAULT_STAGE1_REASONING_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_REASONING_MODEL", "grok-4.20-reasoning")
+DEFAULT_REASONING_MODEL = "grok-4-1-fast-reasoning"
+DEFAULT_MULTI_AGENT_MODEL = "grok-4.20-multi-agent"
+XAI_BASE_URL = "https://api.x.ai/v1"
+
+
+def _track_xai_usage(
+    response: Any,
+    *,
+    model: str,
+    request_kind: str,
+    cache_key: str = "",
+) -> None:
+    """Record token usage for a completed xAI call.
+
+    Pulls project/team/user from the active UsageContext (set by the
+    request handler or worker). No-op if Team Console tracking isn't wired
+    up in this process.
+    """
+    if get_usage_tracker is None or extract_usage_from_response is None:
+        return
+    tracker = get_usage_tracker()
+    if tracker is None:
+        return
+    usage = extract_usage_from_response(response)
+    if not any(usage.values()):
+        return
+    context = get_current_context() if get_current_context is not None else None
+    project_id = getattr(context, "project_id", None) if context else None
+    team_id = getattr(context, "team_id", None) if context else None
+    user_id = getattr(context, "user_id", None) if context else None
+    tier = getattr(context, "tier", None) if context else None
+    # ThreadPoolExecutor workers don't inherit the ContextVar set in the
+    # main thread (Python's threading doesn't propagate contextvars
+    # automatically). The worker plants SCREENWIRE_CURRENT_* on the
+    # subprocess env as a cross-thread carrier; fall back to those env
+    # vars so per-project / per-user attribution still lands on
+    # screenwire_token_usage rows fired from Phase 3/4 fan-outs.
+    if project_id is None:
+        project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
+    if user_id is None:
+        user_id = (
+            os.getenv("SCREENWIRE_CURRENT_USER_ID")
+            or os.getenv("SCREENWIRE_OWNER_USER_ID")
+            or None
+        )
+    if team_id is None:
+        team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
+    try:
+        coro = tracker.record_token_usage(
+            provider="xai",
+            model=model,
+            request_kind=request_kind,
+            project_id=project_id,
+            team_id=team_id,
+            user_id=user_id,
+            request_id=getattr(response, "id", None),
+            prompt_cache_key=cache_key or None,
+            tier=tier,
+            metadata={"tier": tier} if tier else None,
+            **usage,
+        )
+        # Schedule without awaiting — the tracker drains its own queue.
+        import asyncio as _asyncio
+        try:
+            loop = _asyncio.get_running_loop()
+            loop.create_task(coro)
+        except RuntimeError:
+            # Sync call site — push onto the tracker's loop if available.
+            from core.usage_tracking import _submit_coroutine  # noqa: WPS433
+            _submit_coroutine(coro)
+    except Exception as exc:
+        # Observability path — never let tracking break a generation.
+        LOGGER.debug("usage_tracking_failed: %s", exc)
+
+_STAGE1_HINTS = (
+    "creative_coordinator",
+    "manifest_agent",
+    "director",
+)
+_MULTI_AGENT_HINTS = (
+    "creative_coordinator",
+    "manifest_agent",
+)
+
+
+def build_prompt_cache_key(namespace: str, *parts: str) -> str:
+    """Build a stable prompt-cache key for repeated prompt prefixes."""
+    digest = hashlib.sha256()
+    digest.update(namespace.encode("utf-8"))
+    for part in parts:
+        digest.update(b"\0")
+        digest.update((part or "").encode("utf-8"))
+    return f"screenwire:{namespace}:{digest.hexdigest()[:24]}"
+
+
+def _looks_stage1_task(task_hint: str) -> bool:
+    lowered = (task_hint or "").lower()
+    return any(token in lowered for token in _STAGE1_HINTS)
+
+
+def _looks_multi_agent_task(task_hint: str) -> bool:
+    lowered = (task_hint or "").lower()
+    return any(token in lowered for token in _MULTI_AGENT_HINTS)
+
+
+def is_multi_agent_model(model: str) -> bool:
+    return "multi-agent" in (model or "").lower()
+
+
+def resolve_model_alias(model: str, *, task_hint: str = "") -> str:
+    """Map legacy Claude names and generic defaults to Grok aliases."""
+    raw = (model or "").strip()
+    lowered = raw.lower()
+
+    if not raw:
+        raw = DEFAULT_REASONING_MODEL
+        lowered = raw.lower()
+
+    if lowered.startswith("grok-"):
+        if lowered == DEFAULT_REASONING_MODEL and _looks_multi_agent_task(task_hint):
+            return DEFAULT_MULTI_AGENT_MODEL
+        if lowered == DEFAULT_REASONING_MODEL and _looks_stage1_task(task_hint):
+            return DEFAULT_STAGE1_REASONING_MODEL
+        return raw
+
+    if "haiku" in lowered:
+        return DEFAULT_REASONING_MODEL
+
+    if "opus" in lowered or "sonnet" in lowered or "claude" in lowered:
+        if _looks_multi_agent_task(task_hint):
+            return DEFAULT_MULTI_AGENT_MODEL
+        if _looks_stage1_task(task_hint):
+            return DEFAULT_STAGE1_REASONING_MODEL
+        return DEFAULT_REASONING_MODEL
+
+    if _looks_multi_agent_task(task_hint):
+        return DEFAULT_MULTI_AGENT_MODEL
+    if _looks_stage1_task(task_hint):
+        return DEFAULT_STAGE1_REASONING_MODEL
+    return DEFAULT_REASONING_MODEL
+
+
+def _build_messages(
+    *,
+    prompt: Optional[str] = None,
+    system_prompt: str = "",
+    messages: Optional[list[dict[str, Any]]] = None,
+) -> list[dict[str, Any]]:
+    if messages is not None:
+        return messages
+
+    built: list[dict[str, Any]] = []
+    if system_prompt:
+        built.append({"role": "system", "content": system_prompt})
+    if prompt is not None:
+        built.append({"role": "user", "content": prompt})
+    return built
+
+
+def _extract_chat_text(response: Any) -> str:
+    content = response.choices[0].message.content
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                text = item.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+            else:
+                text = getattr(item, "text", None)
+                if isinstance(text, str):
+                    parts.append(text)
+        return "".join(parts).strip()
+    return str(content).strip()
+
+
+def _extract_response_text(response: Any) -> str:
+    text = getattr(response, "output_text", None)
+    if isinstance(text, str):
+        return text.strip()
+    return str(text or "").strip()
+
+
+def _image_to_data_url(image_path: str | Path) -> str:
+    path = Path(image_path)
+    mime_type = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+    encoded = base64.b64encode(path.read_bytes()).decode("utf-8")
+    return f"data:{mime_type};base64,{encoded}"
+
+
+class _BaseXAIClient:
+    def __init__(self, api_key: str | None = None):
+        self.api_key = api_key or os.getenv("XAI_API_KEY", "")
+        if not self.api_key:
+            raise ValueError("XAI_API_KEY environment variable is required")
+
+
+class XAIClient(_BaseXAIClient):
+    """Async xAI client for runtime modules."""
+
+    def __init__(self, api_key: str | None = None):
+        super().__init__(api_key=api_key)
+        self.client = AsyncOpenAI(api_key=self.api_key, base_url=XAI_BASE_URL)
+        from pipeline.llm._prompt_trace import install_xai_trace
+        install_xai_trace(self.client, is_async=True)
+
+    async def _chat_create(self, **request: Any) -> Any:
+        """Single chokepoint for all chat-completion calls.
+
+        Wraps the underlying client.chat.completions.create with the
+        process-wide `xai.chat` circuit breaker (CONCURRENCY_ROADMAP D3).
+        Centralising the call here means every public method
+        (generate_text / generate_json / generate_json_with_image /
+        the multi-agent fan-out) gets the breaker for free without
+        threading it through every callsite. CircuitBreakerOpenError
+        propagates so callers can distinguish "xAI rejected this call"
+        from "xAI is in cooldown, fail fast and retry later".
+        """
+        try:
+            from core.circuit_breaker import get_breaker
+            breaker = get_breaker(
+                "xai.chat",
+                failure_threshold=10,
+                window_seconds=60.0,
+                open_seconds=30.0,
+            )
+        except Exception:
+            return await self.client.chat.completions.create(**request)
+        return await breaker.guard(
+            lambda: self.client.chat.completions.create(**request)
+        )
+
+    async def generate_text(
+        self,
+        *,
+        prompt: str | None = None,
+        system_prompt: str = "",
+        messages: Optional[list[dict[str, Any]]] = None,
+        model: str = DEFAULT_REASONING_MODEL,
+        task_hint: str = "",
+        temperature: float = 0.7,
+        max_tokens: int | None = 4096,
+        cache_key: str = "",
+        **kwargs: Any,
+    ) -> str:
+        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        if is_multi_agent_model(resolved_model):
+            return await self.generate_multi_agent(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                input_messages=messages,
+                model=resolved_model,
+                cache_key=cache_key,
+                **kwargs,
+            )
+
+        request: dict[str, Any] = {
+            "model": resolved_model,
+            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "temperature": temperature,
+            **kwargs,
+        }
+        if max_tokens is not None:
+            request["max_tokens"] = max_tokens
+        if cache_key:
+            request["extra_headers"] = {"x-grok-conv-id": cache_key}
+        response = await self._chat_create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        return _extract_chat_text(response)
+
+    async def generate_json(
+        self,
+        *,
+        schema: dict[str, Any],
+        prompt: str | None = None,
+        system_prompt: str = "",
+        messages: Optional[list[dict[str, Any]]] = None,
+        model: str = DEFAULT_REASONING_MODEL,
+        task_hint: str = "",
+        temperature: float = 0.0,
+        max_tokens: int | None = 4096,
+        cache_key: str = "",
+        schema_name: str = "screenwire_output",
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        if is_multi_agent_model(resolved_model):
+            resolved_model = DEFAULT_REASONING_MODEL
+
+        request: dict[str, Any] = {
+            "model": resolved_model,
+            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "temperature": temperature,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema_name,
+                    "schema": schema,
+                    "strict": True,
+                },
+            },
+            **kwargs,
+        }
+        if max_tokens is not None:
+            request["max_tokens"] = max_tokens
+        if cache_key:
+            request["extra_headers"] = {"x-grok-conv-id": cache_key}
+        response = await self._chat_create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        return _parse_json_response(_extract_chat_text(response), context=schema_name)
+
+    async def generate_json_with_image(
+        self,
+        *,
+        image_path: str | Path,
+        schema: dict[str, Any],
+        prompt: str,
+        system_prompt: str = "",
+        model: str = DEFAULT_REASONING_MODEL,
+        task_hint: str = "",
+        temperature: float = 0.0,
+        max_tokens: int | None = 4096,
+        cache_key: str = "",
+        schema_name: str = "screenwire_image_output",
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append(
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": _image_to_data_url(image_path)},
+                    },
+                    {
+                        "type": "text",
+                        "text": prompt,
+                    },
+                ],
+            }
+        )
+        return await self.generate_json(
+            schema=schema,
+            messages=messages,
+            model=model,
+            task_hint=task_hint,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            cache_key=cache_key,
+            schema_name=schema_name,
+            **kwargs,
+        )
+
+    async def generate_multi_agent(
+        self,
+        *,
+        prompt: str | None = None,
+        system_prompt: str = "",
+        input_messages: Optional[list[dict[str, Any]]] = None,
+        model: str = DEFAULT_MULTI_AGENT_MODEL,
+        cache_key: str = "",
+        previous_response_id: str | None = None,
+        **kwargs: Any,
+    ) -> str:
+        resolved_model = resolve_model_alias(model, task_hint="")
+        if not is_multi_agent_model(resolved_model):
+            resolved_model = DEFAULT_MULTI_AGENT_MODEL
+
+        if input_messages is None:
+            input_messages = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=None)
+
+        request: dict[str, Any] = {
+            "model": resolved_model,
+            "input": input_messages,
+            **kwargs,
+        }
+        if cache_key:
+            request["prompt_cache_key"] = cache_key
+        if previous_response_id:
+            request["previous_response_id"] = previous_response_id
+        response = await self.client.responses.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
+        return _extract_response_text(response)
+
+
+class SyncXAIClient(_BaseXAIClient):
+    """Sync xAI client for subprocess-style agent runners."""
+
+    def __init__(self, api_key: str | None = None):
+        super().__init__(api_key=api_key)
+        self.client = OpenAI(api_key=self.api_key, base_url=XAI_BASE_URL)
+        from pipeline.llm._prompt_trace import install_xai_trace
+        install_xai_trace(self.client, is_async=False)
+
+    def generate_text(
+        self,
+        *,
+        prompt: str | None = None,
+        system_prompt: str = "",
+        messages: Optional[list[dict[str, Any]]] = None,
+        model: str = DEFAULT_REASONING_MODEL,
+        task_hint: str = "",
+        temperature: float = 0.7,
+        max_tokens: int | None = 4096,
+        cache_key: str = "",
+        **kwargs: Any,
+    ) -> str:
+        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        if is_multi_agent_model(resolved_model):
+            text, _ = self.generate_multi_agent(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                input_messages=messages,
+                model=resolved_model,
+                cache_key=cache_key,
+                **kwargs,
+            )
+            return text
+
+        request: dict[str, Any] = {
+            "model": resolved_model,
+            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "temperature": temperature,
+            **kwargs,
+        }
+        if max_tokens is not None:
+            request["max_tokens"] = max_tokens
+        if cache_key:
+            request["extra_headers"] = {"x-grok-conv-id": cache_key}
+        response = self.client.chat.completions.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        return _extract_chat_text(response)
+
+    def generate_json(
+        self,
+        *,
+        schema: dict[str, Any],
+        prompt: str | None = None,
+        system_prompt: str = "",
+        messages: Optional[list[dict[str, Any]]] = None,
+        model: str = DEFAULT_REASONING_MODEL,
+        task_hint: str = "",
+        temperature: float = 0.0,
+        max_tokens: int | None = 4096,
+        cache_key: str = "",
+        schema_name: str = "screenwire_output",
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        if is_multi_agent_model(resolved_model):
+            resolved_model = DEFAULT_REASONING_MODEL
+
+        request: dict[str, Any] = {
+            "model": resolved_model,
+            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "temperature": temperature,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema_name,
+                    "schema": schema,
+                    "strict": True,
+                },
+            },
+            **kwargs,
+        }
+        if max_tokens is not None:
+            request["max_tokens"] = max_tokens
+        if cache_key:
+            request["extra_headers"] = {"x-grok-conv-id": cache_key}
+        response = self.client.chat.completions.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        return _parse_json_response(_extract_chat_text(response), context=schema_name)
+
+    def generate_text_with_tools(
+        self,
+        *,
+        prompt: str | None = None,
+        system_prompt: str = "",
+        messages: Optional[list[dict[str, Any]]] = None,
+        tools: list[dict[str, Any]],
+        tool_executor: Callable[[str, str], str],
+        model: str = DEFAULT_REASONING_MODEL,
+        task_hint: str = "",
+        cache_key: str = "",
+        max_tool_turns: int = 24,
+        **kwargs: Any,
+    ) -> str:
+        """Run a client-side tool loop using xAI Responses API."""
+        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        current_input: Any = _build_messages(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            messages=messages,
+        )
+        previous_response_id: str | None = None
+
+        for _ in range(max_tool_turns):
+            request: dict[str, Any] = {
+                "model": resolved_model,
+                "input": current_input,
+                "tools": tools,
+                **kwargs,
+            }
+            if cache_key:
+                request["prompt_cache_key"] = cache_key
+            if previous_response_id:
+                request["previous_response_id"] = previous_response_id
+
+            response = self.client.responses.create(**request)
+            _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
+
+            tool_outputs: list[dict[str, Any]] = []
+            for item in getattr(response, "output", []) or []:
+                if getattr(item, "type", None) != "function_call":
+                    continue
+                tool_name = getattr(item, "name", "")
+                arguments = getattr(item, "arguments", "") or ""
+                call_id = getattr(item, "call_id", "")
+                try:
+                    result = tool_executor(tool_name, arguments)
+                except Exception as exc:
+                    result = f"TOOL_ERROR: {type(exc).__name__}: {exc}"
+                tool_outputs.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": call_id,
+                        "output": result,
+                    }
+                )
+
+            if not tool_outputs:
+                return _extract_response_text(response)
+
+            previous_response_id = getattr(response, "id", None)
+            current_input = tool_outputs
+
+        raise RuntimeError(
+            f"Exceeded max_tool_turns={max_tool_turns} without a final model response"
+        )
+
+    def generate_multi_agent(
+        self,
+        *,
+        prompt: str | None = None,
+        system_prompt: str = "",
+        input_messages: Optional[list[dict[str, Any]]] = None,
+        model: str = DEFAULT_MULTI_AGENT_MODEL,
+        cache_key: str = "",
+        previous_response_id: str | None = None,
+        **kwargs: Any,
+    ) -> tuple[str, str | None]:
+        resolved_model = resolve_model_alias(model, task_hint="")
+        if not is_multi_agent_model(resolved_model):
+            resolved_model = DEFAULT_MULTI_AGENT_MODEL
+
+        if input_messages is None:
+            input_messages = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=None)
+
+        request: dict[str, Any] = {
+            "model": resolved_model,
+            "input": input_messages,
+            **kwargs,
+        }
+        if cache_key:
+            request["prompt_cache_key"] = cache_key
+        if previous_response_id:
+            request["previous_response_id"] = previous_response_id
+        response = self.client.responses.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
+        return _extract_response_text(response), getattr(response, "id", None)
+
+    def list_models(self) -> list[str]:
+        models = self.client.models.list()
+        data = getattr(models, "data", []) or []
+        return sorted(
+            {
+                getattr(model, "id", "")
+                for model in data
+                if getattr(model, "id", "")
+            }
+        )

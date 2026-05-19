@@ -1,0 +1,270 @@
+from __future__ import annotations
+
+import json
+import logging
+import os
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+from fastapi import HTTPException
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+from media.paths import entity_image_candidates
+from web.workspace_assets import entity_upload_path
+
+
+_ENTITY_UPLOAD_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+
+
+@dataclass(frozen=True)
+class AssetPersistenceDependencies:
+    get_assets_persistence: Callable[[Any], Any]
+    http_client: Any
+    should_persist_rel_path: Callable[[str], bool]
+    log_exception: Callable[..., None]
+
+
+def entity_image_candidate_rels(entity_type: str, entity_id: str) -> list[str]:
+    rels: list[str] = []
+    seen: set[str] = set()
+    for candidate in entity_image_candidates(entity_type, entity_id):
+        normalized = Path(candidate).as_posix().lstrip("./")
+        if not normalized:
+            continue
+        if any(token in normalized for token in ("*", "?", "[")):
+            if normalized.endswith(".*"):
+                expanded = [
+                    f"{normalized[:-2]}{suffix}"
+                    for suffix in _ENTITY_UPLOAD_IMAGE_SUFFIXES
+                ]
+            else:
+                expanded = []
+        else:
+            expanded = [normalized]
+        for rel in expanded:
+            if rel and rel not in seen:
+                rels.append(rel)
+                seen.add(rel)
+    return rels
+
+
+def remove_stale_entity_image_files(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    *,
+    keep: Path,
+    log_exception: Callable[..., None],
+) -> list[str]:
+    keep_resolved = keep.resolve()
+    removed: list[str] = []
+    for rel in entity_image_candidate_rels(entity_type, entity_id):
+        candidate = project_dir / rel
+        if candidate.suffix.lower() not in _ENTITY_UPLOAD_IMAGE_SUFFIXES:
+            continue
+        try:
+            if candidate.resolve() == keep_resolved:
+                continue
+            if not candidate.exists() or not candidate.is_file():
+                continue
+            candidate.unlink()
+            removed.append(rel)
+        except OSError as exc:
+            log_exception(
+                "EntityUpload",
+                "stale_entity_image_unlink_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+                entity_id=entity_id,
+                rel_path=rel,
+            )
+    return removed
+
+
+def save_entity_upload_as_png(
+    project_dir: Path,
+    entity_id: str,
+    entity_type: str,
+    raw_bytes: bytes,
+    *,
+    log_exception: Callable[..., None],
+) -> tuple[Path, list[str]]:
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded image is empty")
+
+    target = entity_upload_path(project_dir, entity_id, entity_type, ".png")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    stale_rel_paths = [
+        rel
+        for rel in entity_image_candidate_rels(entity_type, entity_id)
+        if rel != target.relative_to(project_dir).as_posix()
+    ]
+
+    try:
+        with Image.open(BytesIO(raw_bytes)) as source:
+            if getattr(source, "is_animated", False):
+                source.seek(0)
+            image = ImageOps.exif_transpose(source)
+            has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
+            if image.mode not in {"RGB", "RGBA"}:
+                image = image.convert("RGBA" if has_alpha else "RGB")
+            image.save(target, format="PNG", optimize=True)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=415, detail=f"Unable to decode uploaded image: {exc}") from exc
+
+    remove_stale_entity_image_files(
+        project_dir,
+        entity_type,
+        entity_id,
+        keep=target,
+        log_exception=log_exception,
+    )
+    return target, stale_rel_paths
+
+
+def save_cover_upload_as_png(project_dir: Path, raw_bytes: bytes) -> Path:
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Empty upload")
+    target = project_dir / "reports" / "project_cover.png"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with Image.open(BytesIO(raw_bytes)) as source:
+            if getattr(source, "is_animated", False):
+                source.seek(0)
+            image = ImageOps.exif_transpose(source)
+            has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
+            if image.mode not in {"RGB", "RGBA"}:
+                image = image.convert("RGBA" if has_alpha else "RGB")
+            image.save(target, format="PNG", optimize=True)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=415, detail=f"Unable to decode uploaded cover: {exc}") from exc
+    return target
+
+
+def record_cover_upload_meta(project_dir: Path) -> None:
+    reports_dir = project_dir / "reports"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc).isoformat()
+    summary_path = reports_dir / "project_cover_summary.md"
+    meta_path = reports_dir / "project_cover_meta.json"
+    summary = "User uploaded project cover."
+    summary_path.write_text(
+        "\n".join(
+            [
+                "# Project Cover Summary",
+                "",
+                f"- Project: `{project_dir.name}`",
+                "",
+                summary,
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    meta_path.write_text(
+        json.dumps(
+            {
+                "projectName": project_dir.name,
+                "summary": summary,
+                "imagePath": "reports/project_cover.png",
+                "summaryPath": "reports/project_cover_summary.md",
+                "model": "user-upload",
+                "generationStatus": "uploaded",
+                "generatedAt": now,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    manifest_path = project_dir / "project_manifest.json"
+    if not manifest_path.exists():
+        return
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(manifest, dict):
+        return
+    project = manifest.setdefault("project", {})
+    if not isinstance(project, dict):
+        project = {}
+        manifest["project"] = project
+    cover = {
+        "imagePath": "reports/project_cover.png",
+        "summaryPath": "reports/project_cover_summary.md",
+        "metaPath": "reports/project_cover_meta.json",
+        "summary": summary,
+        "generationStatus": "uploaded",
+        "generatedAt": now,
+    }
+    project["cover"] = cover
+    project["coverImagePath"] = cover["imagePath"]
+    project["coverSummaryPath"] = cover["summaryPath"]
+    project["coverMetaPath"] = cover["metaPath"]
+    tmp_path = manifest_path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp_path, manifest_path)
+
+
+async def delete_stale_project_assets_if_needed(
+    project_dir: Path,
+    rel_paths: list[str],
+    *,
+    deps: AssetPersistenceDependencies,
+) -> None:
+    if not rel_paths:
+        return
+    persistence = deps.get_assets_persistence(deps.http_client)
+    delete_asset = getattr(persistence, "delete_asset_by_rel_path", None) if persistence is not None else None
+    if delete_asset is None:
+        return
+    for rel in rel_paths:
+        if not deps.should_persist_rel_path(rel):
+            continue
+        try:
+            await delete_asset(project_dir.name, rel)
+        except Exception as exc:
+            deps.log_exception(
+                "SupabasePersistence",
+                "stale_entity_asset_row_delete_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+                asset_path=rel,
+            )
+
+
+async def sync_project_asset_if_needed(
+    project_dir: Path,
+    rel_path: str | Path,
+    *,
+    deps: AssetPersistenceDependencies,
+) -> dict[str, Any] | None:
+    normalized = Path(rel_path).as_posix().lstrip("./")
+    if not normalized or not deps.should_persist_rel_path(normalized):
+        return None
+    persistence = deps.get_assets_persistence(deps.http_client)
+    if persistence is None:
+        return None
+    target = (project_dir / normalized).resolve()
+    if not target.exists() or not target.is_file():
+        return None
+    try:
+        return await persistence.ensure_asset_synced(project_dir, normalized, local_path=target)
+    except Exception as exc:
+        deps.log_exception(
+            "SupabasePersistence",
+            "asset_sync_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_dir.name,
+            asset_path=normalized,
+        )
+    return None

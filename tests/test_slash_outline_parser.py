@@ -1,5 +1,5 @@
-from graph.cc_parser import parse_cc_output
-from graph.schema import ProjectNode
+from pipeline.graph.parser import parse_cc_output
+from pipeline.graph.schema import ProjectNode
 
 
 def test_slash_outline_patterns_reach_graph(tmp_path):
@@ -68,10 +68,10 @@ def test_slash_outline_patterns_reach_graph(tmp_path):
     (creative_dir / "creative_output.md").write_text(
         "\n".join(
             [
-                "///SCENE: id=scene_01 | title=Signal | location=loc_command_center | cast=cast_zane | mood=tense | pacing=quick",
+                "///BEAT: id=scene_01 | title=Signal | location=loc_command_center | cast=cast_zane | mood=tense | pacing=quick",
                 "/// cast:Zane | cam:north | loc:loc_command_center_viewing_alcove | cast_states:Zane=transformed | screen_position:Zane=frame_center | looking_at:Zane=prop_morpher | facing_towards:Zane=forward | eye_direction:Zane=glancing_down | frame_role:Zane=subject | posture:Zane=standing | emotion:Zane=focused | emotion_intensity:Zane=0.7 | action:Zane=raises the morpher | movement:Zane=steps into the alcove | acting_cue:Zane=commit to the choice | voice_quality:Zane=silent | background_sound:command room hum | background_action:displays pulse | ambient_motion:red light sweeps",
                 "Zane raises the morpher beneath the viewing alcove display.",
-                "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
+                "///FRAME_CONTRACT: beat_id=scene_01 | local_frame=1",
                 "| composition.angle: low",
                 "| cast.cast_zane.facing_direction: profile_left",
                 "| prop.prop_morpher.frame_role: active_focal",
@@ -91,10 +91,10 @@ def test_slash_outline_patterns_reach_graph(tmp_path):
     assert "armored ranger suit" in zane.state_variants["transformed"].description
 
     location = graph.locations["loc_command_center"]
-    assert location.directions.north.description == "display wall"
-    sublocation = graph.locations["loc_command_center_viewing_alcove"]
+    assert location.northfacing == "display wall"
+    sublocation = graph.sublocations["loc_command_center_viewing_alcove"]
     assert sublocation.parent_location_id == "loc_command_center"
-    assert sublocation.directions.south.description == "main floor below"
+    assert sublocation.southfacing == "main floor below"
 
     prop = graph.props["prop_morpher"]
     assert prop.state_variants["active"].appearance == "lit faceplate with red energy"
@@ -106,13 +106,13 @@ def test_slash_outline_patterns_reach_graph(tmp_path):
 
     frame = graph.frames["f_001"]
     assert frame.location_id == "loc_command_center_viewing_alcove"
-    assert frame.environment.atmosphere.ambient_motion == "red light sweeps"
+    assert "red light sweeps" in frame.atmospheric_sound_description
 
-    cast_state = graph.cast_frame_states["cast_zane@f_001"]
+    cast_state = next(item for item in frame.cast_visible if item.cast_id == "cast_zane")
     assert cast_state.active_state_tag == "transformed"
     assert cast_state.screen_position == "frame_center"
     assert cast_state.facing_direction == "profile_left"
 
-    prop_state = graph.prop_frame_states["prop_morpher@f_001"]
+    prop_state = next(item for item in frame.prop_visible if item.prop_id == "prop_morpher")
     assert prop_state.screen_position == "frame_center"
     assert prop_state.condition == "lit"

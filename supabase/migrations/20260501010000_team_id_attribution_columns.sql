@@ -14,7 +14,7 @@
 -- queried screenwire_projects.team_id — a column that DOES exist on
 -- screenwire_projects but the canonical project table for end users
 -- is `user_projects`, which lacked the column entirely. The runtime
--- patch in usage_tracking.py (commit 2ea9267) now does a two-hop join
+-- patch in core/usage_tracking.py (commit 2ea9267) now does a two-hop join
 -- via screenwire_team_members. This migration completes the schema
 -- side so future readers can take the cleaner one-hop path.
 

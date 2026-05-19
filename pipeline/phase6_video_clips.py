@@ -1,0 +1,142 @@
+"""Phase 6 single-clip video generation helpers."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+
+RETRYABLE_VIDEO_TOKENS = (
+    "502 bad gateway",
+    "503 service unavailable",
+    "429",
+    "upstream_transient",
+    "temporarily unavailable",
+    "please retry",
+    "timeout",
+)
+
+
+@dataclass(frozen=True)
+class VideoClipContext:
+    project_dir: Path
+    skills_dir: Path
+    env: dict[str, str]
+    stream_subprocess: Callable[..., subprocess.CompletedProcess]
+    log: Callable[..., None]
+    log_warn: Callable[[str], None]
+    yellow: str = ""
+    video_gen_retries: int = 3
+    sleep: Callable[[float], None] = time.sleep
+    python_executable: str = sys.executable
+
+
+def generate_video_clip(
+    frame_id: str,
+    image_path: Path,
+    prompt: str,
+    duration: int,
+    out_path: Path,
+    dialogue_text: str,
+    *,
+    context: VideoClipContext,
+    reference_images: list[str] | None = None,
+    prompt_sheet_video_text: str = "",
+    dry_run: bool = False,
+) -> subprocess.CompletedProcess | None:
+    """Generate a single video clip from a composed frame."""
+    if out_path.exists() and out_path.stat().st_size > 5000:
+        context.log(f"  {frame_id}: clip exists ({out_path.stat().st_size:,}B) - skipping")
+        return None
+
+    cmd = [
+        context.python_executable,
+        str(context.skills_dir / "sw_generate_video"),
+        "--prompt",
+        prompt,
+        "--image",
+        str(image_path),
+        "--out",
+        str(out_path),
+        "--frame-id",
+        frame_id,
+        "--duration",
+        str(duration),
+    ]
+    if dialogue_text.strip():
+        cmd.extend(["--dialogue-text", dialogue_text.strip()])
+    if reference_images:
+        cmd.extend(["--ref-images", ",".join(reference_images)])
+    if prompt_sheet_video_text.strip():
+        cmd.extend(["--prompt-sheet-video-text", prompt_sheet_video_text.strip()])
+
+    if dry_run:
+        context.log(f"  [DRY-RUN] Would generate clip for {frame_id}", context.yellow)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    result: subprocess.CompletedProcess | None = None
+    retries = max(1, int(context.video_gen_retries))
+    for attempt in range(1, retries + 1):
+        result = context.stream_subprocess(
+            cmd,
+            cwd=context.project_dir,
+            timeout=None,
+            label=f"video_{frame_id}",
+            env=context.env,
+        )
+        if result.returncode == 0:
+            return result
+        combined = f"{result.stdout}\n{result.stderr}".lower()
+        retryable = any(token in combined for token in RETRYABLE_VIDEO_TOKENS)
+        if attempt >= retries or not retryable:
+            return result
+        backoff = min(45, 5 * attempt)
+        context.log_warn(
+            f"  {frame_id}: video generation attempt {attempt}/{retries} failed "
+            f"with retryable upstream error - retrying in {backoff}s"
+        )
+        context.sleep(backoff)
+
+    return result
+
+
+def extend_video_clip(
+    frame_id: str,
+    video_path: Path,
+    prompt: str,
+    duration: int,
+    out_path: Path,
+    *,
+    context: VideoClipContext,
+    dry_run: bool,
+) -> subprocess.CompletedProcess | None:
+    """Extend an existing dialogue clip."""
+    if out_path.exists() and out_path.stat().st_size > 5000:
+        context.log(f"  {frame_id}: extended clip exists ({out_path.stat().st_size:,}B) - skipping")
+        return None
+    cmd = [
+        context.python_executable,
+        str(context.skills_dir / "sw_extend_video"),
+        "--video",
+        str(video_path),
+        "--out",
+        str(out_path),
+        "--prompt",
+        prompt,
+        "--duration",
+        str(max(2, min(10, int(duration)))),
+    ]
+    if dry_run:
+        context.log(f"  [DRY-RUN] Would extend clip for {frame_id}", context.yellow)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+    return context.stream_subprocess(
+        cmd,
+        cwd=context.project_dir,
+        timeout=None,
+        label=f"video_extend_{frame_id}",
+        env=context.env,
+    )

@@ -4,10 +4,10 @@
 
 - `docs/Architectural_Report.md` is the mandatory stable entrypoint for the repo snapshot.
 - After major code changes or architectural decisions, run `docs\Architecture\run_architecture_reports.bat` on Windows or `bash docs/Architecture/run_architecture_reports.sh` on Linux/macOS.
-- The refreshed snapshot must include codebase context and instruction material such as `AGENT_READ_HERE_FIRST/`.
+- The refreshed snapshot must include codebase context and instruction material such as `docs/AGENT_READ_HERE_FIRST/`.
 - The snapshot must exclude `.env`, `.env.*`, secrets, generated runtime artifacts, media outputs, and other non-codebase representative files.
 
 ## Scope Expectations
 
 - Treat the architecture report refresh as part of completing substantial repo work.
-- Keep `AGENT_READ_HERE_FIRST/README.md` and `docs/Architecture/README.md` aligned with this rule whenever the workflow changes.
+- Keep `docs/AGENT_READ_HERE_FIRST/README.md` and `docs/Architecture/README.md` aligned with this rule whenever the workflow changes.

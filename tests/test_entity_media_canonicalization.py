@@ -1,21 +1,37 @@
 from __future__ import annotations
 
+import asyncio
 import importlib.machinery
 import importlib.util
 import os
-import asyncio
 from io import BytesIO
 from pathlib import Path
 
 from PIL import Image
 
-import server
-import run_pipeline
-import workspace_api
-from graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
-from graph.runtime_state import mark_cast_variant_asset
-from graph.schema import CastStateVariant
-from graph.store import GraphStore
+import web.sidecar_app as server
+import web.workspace_api as workspace_api
+import web.workspace_graph as workspace_graph
+from pipeline.phase4_asset_validation import (
+    MIN_VALID_SIZE,
+    Phase4AssetValidationContext,
+    programmatic_asset_validation_and_regen,
+)
+from pipeline.graph.prompt_assembler import (
+    assemble_composite_prompt,
+    assemble_location_prompt,
+    assemble_prop_prompt,
+)
+from pipeline.graph.runtime_state import (
+    mark_cast_asset,
+    mark_cast_variant_asset,
+    mark_location_asset,
+    mark_prop_asset,
+    save_graph_projection,
+)
+from pipeline.graph.schema import CastStateVariant, FramePromptNode
+from pipeline.graph.store import GraphStore
+from pipeline.project_runtime_config import resolve_regen_image_size
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -26,18 +42,29 @@ def _image_bytes(fmt: str = "JPEG", *, color: tuple[int, int, int] = (180, 40, 9
     return buffer.getvalue()
 
 
-def _write_image(path: Path, fmt: str = "PNG", *, color: tuple[int, int, int] = (40, 90, 180)) -> None:
+def _write_image(
+    path: Path,
+    fmt: str = "PNG",
+    *,
+    color: tuple[int, int, int] = (40, 90, 180),
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (96, 96), color).save(path, format=fmt)
 
 
 def _write_min_valid_asset(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"x" * (run_pipeline.MIN_VALID_SIZE + 1))
+    path.write_bytes(b"x" * (MIN_VALID_SIZE + 1))
 
 
 def _load_graph_generate_assets_module():
-    path = Path(__file__).resolve().parents[1] / "skills" / "graph_generate_assets"
+    path = (
+        Path(__file__).resolve().parents[1]
+        / "pipeline"
+        / "agent"
+        / "skills"
+        / "graph_generate_assets"
+    )
     loader = importlib.machinery.SourceFileLoader("graph_generate_assets_under_test", str(path))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     assert spec is not None
@@ -46,7 +73,9 @@ def _load_graph_generate_assets_module():
     return module
 
 
-def test_entity_upload_jpeg_is_saved_as_canonical_png_and_removes_stale_sibling(tmp_path: Path) -> None:
+def test_entity_upload_jpeg_is_saved_as_canonical_png_and_removes_stale_sibling(
+    tmp_path: Path,
+) -> None:
     stale = workspace_api.entity_upload_path(tmp_path, "cast_nova", "cast", "upload.jpg")
     _write_image(stale, "JPEG")
 
@@ -74,8 +103,8 @@ def test_attach_entity_image_marks_prop_upload_and_replaces_storage_pointer(
     target = workspace_api.entity_upload_path(tmp_path, "prop_signal_pager", "prop", ".png")
     _write_image(target, "PNG")
 
-    monkeypatch.setattr(workspace_api, "sync_graph_snapshot_to_local", lambda *args, **kwargs: None)
-    monkeypatch.setattr(workspace_api, "schedule_graph_persistence", lambda *args, **kwargs: None)
+    monkeypatch.setattr(workspace_graph, "sync_graph_snapshot_to_local", lambda *args, **kwargs: None)
+    monkeypatch.setattr(workspace_graph, "schedule_graph_persistence", lambda *args, **kwargs: None)
 
     workspace_api.attach_entity_image(
         tmp_path,
@@ -153,7 +182,7 @@ def test_phase4_preserves_agent_locked_reference_status(tmp_path: Path) -> None:
     assert graph.cast["cast_nova"].composite_status == "agent_locked"
 
 
-def test_asset_validation_does_not_demote_or_regenerate_user_upload(tmp_path: Path, monkeypatch) -> None:
+def test_asset_validation_does_not_demote_or_regenerate_user_upload(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     cast = graph.cast["cast_nova"]
     cast.composite_path = "cast/composites/cast_nova_ref.png"
@@ -169,9 +198,30 @@ def test_asset_validation_does_not_demote_or_regenerate_user_upload(tmp_path: Pa
     def fail_regen(*args, **kwargs):
         raise AssertionError("asset validation must not regenerate locked user uploads")
 
-    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fail_regen)
+    context = Phase4AssetValidationContext(
+        skills_dir=tmp_path / "skills",
+        pipeline_run_id="run_1",
+        phase="phase_4",
+        graph_store_factory=GraphStore,
+        read_onboarding_config=lambda project_dir: {},
+        resolve_regen_image_size=lambda prompt_data, *, prompt_file: resolve_regen_image_size(
+            prompt_data,
+            prompt_file=prompt_file,
+        ),
+        stream_subprocess=fail_regen,
+        assemble_composite_prompt=assemble_composite_prompt,
+        assemble_location_prompt=assemble_location_prompt,
+        assemble_prop_prompt=assemble_prop_prompt,
+        mark_cast_asset=mark_cast_asset,
+        mark_location_asset=mark_location_asset,
+        mark_prop_asset=mark_prop_asset,
+        save_graph_projection=save_graph_projection,
+        log=lambda message: None,
+        log_ok=lambda message: None,
+        log_warn=lambda message: None,
+    )
 
-    run_pipeline._programmatic_asset_validation_and_regen(tmp_path)
+    programmatic_asset_validation_and_regen(tmp_path, context)
 
     saved = GraphStore(tmp_path).load()
     assert saved.cast["cast_nova"].composite_status == "user_uploaded"
@@ -190,10 +240,16 @@ def test_phase4_locked_result_refreshes_worker_graph_from_disk(tmp_path: Path) -
 
     assert module._preserve_locked_entity_from_disk(tmp_path, worker_graph, "cast", "cast_nova")
     assert worker_graph.cast["cast_nova"].composite_status == "user_uploaded"
-    assert worker_graph.cast["cast_nova"].storage_object_path == "project-a/cast/composites/cast_nova_ref.png"
+    assert (
+        worker_graph.cast["cast_nova"].storage_object_path
+        == "project-a/cast/composites/cast_nova_ref.png"
+    )
 
 
-def test_cast_variant_generation_serializes_prompts_per_cast(tmp_path: Path, monkeypatch) -> None:
+def test_cast_variant_generation_serializes_prompts_per_cast(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
     module = _load_graph_generate_assets_module()
     active: dict[str, int] = {}
     max_active: dict[str, int] = {}
@@ -249,6 +305,57 @@ def test_cast_variant_asset_marks_media_path(tmp_path: Path) -> None:
     assert variant.image_path == "cast/variants/cast_nova_rain_drenched.png"
 
 
+def test_phase4_projects_base_cast_variant_for_frame_owned_refs(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "cast/composites/cast_nova_ref.png")
+    mark_cast_asset(graph, "cast_nova", "cast/composites/cast_nova_ref.png")
+    graph.cast["cast_nova"].state_variants["base"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="base",
+        derived_from="base",
+    )
+    graph.cast["cast_nova"].state_variants["base"].media_path = ""
+    graph.cast["cast_nova"].state_variants["base"].image_path = ""
+
+    projected = module._project_base_cast_variant_assets(
+        graph,
+        tmp_path,
+        run_id="test",
+        phase="phase_4",
+        skip_existing=False,
+    )
+
+    assert projected == 1
+    assert (tmp_path / "cast/variants/cast_nova_base.png").exists()
+    assert graph.cast["cast_nova"].state_variants["base"].media_path == "cast/variants/cast_nova_base.png"
+
+
+def test_save_graph_projection_fills_frame_cast_media_paths_from_variants(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    graph.cast["cast_nova"].state_variants["base"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="base",
+        derived_from="base",
+    )
+    graph.cast["cast_nova"].state_variants["base"].media_path = "cast/variants/cast_nova_base.png"
+    frame = graph.frames["f_001"]
+    frame.cast_visible[0].media_path = ""
+    graph.frame_prompt_nodes["f_001"] = FramePromptNode(
+        frame_id="f_001",
+        parent_beat_id=frame.parent_beat_id,
+        visible_cast_ids=["cast_nova"],
+        frame=frame,
+    )
+    graph.frame_prompt_nodes["f_001"].cast_media_paths = {}
+
+    save_graph_projection(graph, tmp_path)
+
+    saved = GraphStore(tmp_path).load()
+    assert saved.frames["f_001"].cast_visible[0].media_path == "cast/variants/cast_nova_base.png"
+    assert saved.frame_prompt_nodes["f_001"].cast_media_paths["cast_nova"] == "cast/variants/cast_nova_base.png"
+
+
 def test_cast_reference_prompts_forbid_labels_and_extra_people(tmp_path: Path) -> None:
     module = _load_graph_generate_assets_module()
     graph = build_live_smoke_graph(tmp_path)
@@ -256,7 +363,10 @@ def test_cast_reference_prompts_forbid_labels_and_extra_people(tmp_path: Path) -
     prompt = assemble_composite_prompt(graph, "cast_nova")["prompt"].lower()
     variant_prompt = module._variant_edit_prompt(
         graph.cast["cast_nova"],
-        CastStateVariant(state_tag="rain_drenched", description="rain-drenched jacket and wet hair"),
+        CastStateVariant(
+            state_tag="rain_drenched",
+            description="rain-drenched jacket and wet hair",
+        ),
     ).lower()
 
     for text in (prompt, variant_prompt):

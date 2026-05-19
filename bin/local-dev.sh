@@ -4,14 +4,14 @@
 # ---------------------------------------------------------------------------
 # Mirrors the Railway 2-role split exactly so the queue/worker code paths
 # get real coverage when you test locally. Without this, developers who
-# launched `python3 server.py` alone ran with worker_role=web and never
+# launched `python3 -m web.sidecar_app` alone ran with worker_role=web and never
 # exercised the worker container's claim RPC / reclaim policy / dead-letter
 # path — the exact code surface the Phase-3 loop lived in.
 #
 # Processes started (one role per terminal pane):
-#   1. server.py sidecar     (port 8000)             — internal pipeline API
+#   1. web.sidecar_app       (port 8000)             — internal pipeline API
 #   2. supabase_pipeline_worker.py                   — queue worker
-#   3. web_gateway.py        (port ${WEB_PORT:-3000}) — public surface
+#   3. web.gateway           (port ${WEB_PORT:-3000}) — public surface
 #                                                      (/auth, /bridge, SPA)
 #   4. apps/morpheus-studio  (port 5173, Vite HMR)   — dev-loop frontend
 #                                                      (skip with
@@ -24,16 +24,16 @@
 #
 # Usage:
 #   bin/local-dev.sh            # starts python stack + studio, blocks until Ctrl-C
-#   bin/local-dev.sh web        # server.py sidecar only
+#   bin/local-dev.sh web        # web.sidecar_app sidecar only
 #   bin/local-dev.sh worker     # worker only (requires sidecar running)
-#   bin/local-dev.sh gateway    # web_gateway.py only
+#   bin/local-dev.sh gateway    # web.gateway only
 #   bin/local-dev.sh studio     # studio Vite dev server only (HMR on :5173)
 #
 # Environment (loaded from .env, then .env.local with overrides, then shell):
 #   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / ...
 #   SCREENWIRE_LOCAL_DATA_DIR (default: /data)
-#   SW_PORT    (default: 8000 — server.py sidecar)
-#   WEB_PORT   (default: 3000 — web_gateway.py)
+#   SW_PORT    (default: 8000 — web.sidecar_app sidecar)
+#   WEB_PORT   (default: 3000 — web.gateway)
 #   STUDIO_PORT (default: 5173 — apps/morpheus-studio Vite dev server)
 #   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS (default: 0) lets the local worker
 #     claim jobs from the configured Supabase queue for live deploy parity.
@@ -73,7 +73,7 @@ fi
 # Pick a Python interpreter at runtime. On Windows the App-Store stub at
 # `python3` returns "Python was not found; run without arguments to install
 # from the Microsoft Store" without ever launching the interpreter, so this
-# script's `python3 server.py &` would silently fail and only `[local-dev]
+# script's sidecar launch would silently fail and only `[local-dev]
 # Shutting down child processes` would be visible. Detect it once here.
 if [[ -n "${PYTHON:-}" ]]; then
   PY="${PYTHON}"
@@ -130,13 +130,12 @@ export WEB_PORT="${WEB_PORT:-3000}"
 export STUDIO_PORT="${STUDIO_PORT:-5173}"
 export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
 # Default the studio's Vite proxy target at the gateway, not the sidecar.
-# /auth/*, /bridge/*, and the SPA shell only live on web_gateway.py
-# (:${WEB_PORT}); the server.py sidecar (:${SW_PORT}) carries the internal
+# /auth/*, /bridge/*, and the SPA shell only live on web.gateway
+# (:${WEB_PORT}); the web.sidecar_app sidecar (:${SW_PORT}) carries the internal
 # pipeline API only and 404s on /bridge/projects. .env.local already sets
 # this in committed dev environments, but exporting here means a fresh
 # checkout (with only .env present) still gets a working frontend proxy.
 export VITE_API_URL="${VITE_API_URL:-http://localhost:${WEB_PORT}}"
-export SCREENWIRE_EXECUTION_MODE="${SCREENWIRE_EXECUTION_MODE:-queue}"
 export SCREENWIRE_LOCAL_DEV=1
 # Default OFF: local workers may point at the shared Supabase project for
 # deploy-parity reads, but they must not consume queue rows unless the
@@ -206,14 +205,14 @@ require_supabase_env_for_mode() {
 }
 
 spawn_sidecar() {
-  echo "[local-dev] Starting server.py sidecar on :${SW_PORT} (SCREENWIRE_SERVICE_ROLE=web)"
-  SCREENWIRE_SERVICE_ROLE=web "${PY}" server.py &
+  echo "[local-dev] Starting web.sidecar_app sidecar on :${SW_PORT} (SCREENWIRE_SERVICE_ROLE=web)"
+  SCREENWIRE_SERVICE_ROLE=web "${PY}" -m web.sidecar_app &
   SIDECAR_PID=$!
 }
 
 spawn_worker() {
   echo "[local-dev] Starting supabase_pipeline_worker.py (SCREENWIRE_SERVICE_ROLE=worker)"
-  # The worker also runs server.py under Railway; mirror that here only if
+  # The worker also runs the sidecar under Railway; mirror that here only if
   # the sidecar has already been started by this script. When running
   # `bin/local-dev.sh worker` standalone we assume the dev is pointing
   # SW_SERVER_URL at another running sidecar.
@@ -222,8 +221,8 @@ spawn_worker() {
 }
 
 spawn_gateway() {
-  echo "[local-dev] Starting web_gateway.py on :${WEB_PORT}"
-  PORT="${WEB_PORT}" "${PY}" web_gateway.py &
+  echo "[local-dev] Starting web.gateway on :${WEB_PORT}"
+  PORT="${WEB_PORT}" "${PY}" -m web.gateway &
   GATEWAY_PID=$!
 }
 

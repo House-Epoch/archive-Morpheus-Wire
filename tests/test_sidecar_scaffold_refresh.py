@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from web.sidecar_scaffold_refresh import ScaffoldRefreshState, refresh_project_scaffold
+
+
+class FakeAssetsPersistence:
+    def __init__(self, *, hydrate_error: Exception | None = None) -> None:
+        self.hydrate_error = hydrate_error
+        self.hydrates: list[dict[str, Any]] = []
+
+    async def hydrate_project_tree(
+        self,
+        project_id: str,
+        projects_root: Path,
+        *,
+        scaffold_only: bool,
+        force_refresh: bool,
+    ) -> None:
+        self.hydrates.append(
+            {
+                "project_id": project_id,
+                "projects_root": projects_root,
+                "scaffold_only": scaffold_only,
+                "force_refresh": force_refresh,
+            }
+        )
+        if self.hydrate_error is not None:
+            raise self.hydrate_error
+
+
+class FakeLogger:
+    def __init__(self) -> None:
+        self.warnings: list[dict[str, Any]] = []
+
+    def warning(self, message: str, *args: Any, **kwargs: Any) -> None:
+        self.warnings.append({"message": message, "args": args, "kwargs": kwargs})
+
+
+@pytest.mark.asyncio
+async def test_refresh_project_scaffold_skips_local_single_project_without_owner(tmp_path: Path) -> None:
+    persistence = FakeAssetsPersistence()
+    overlays: list[tuple[str, Any, Path]] = []
+
+    await refresh_project_scaffold(
+        "project_1",
+        state=ScaffoldRefreshState(),
+        single_project_dir=tmp_path / "project_1",
+        spawn_owner_user_id="",
+        projects_root=tmp_path,
+        get_assets_persistence=lambda _client: persistence,
+        http_client=object(),
+        overlay_asset_index_onto_local_graph=lambda *args: overlays.append(args),
+    )
+
+    assert persistence.hydrates == []
+    assert overlays == []
+
+
+@pytest.mark.asyncio
+async def test_refresh_project_scaffold_hydrates_parent_root_for_hosted_single_project(tmp_path: Path) -> None:
+    persistence = FakeAssetsPersistence()
+    overlays: list[tuple[str, Any, Path]] = []
+    project_dir = tmp_path / "user_1" / "project_1"
+
+    async def overlay(*args: Any) -> None:
+        overlays.append(args)
+
+    await refresh_project_scaffold(
+        "project_1",
+        state=ScaffoldRefreshState(),
+        single_project_dir=project_dir,
+        spawn_owner_user_id="user_1",
+        projects_root=tmp_path / "flat",
+        get_assets_persistence=lambda _client: persistence,
+        http_client=object(),
+        overlay_asset_index_onto_local_graph=overlay,
+    )
+
+    assert persistence.hydrates == [
+        {
+            "project_id": "project_1",
+            "projects_root": project_dir.parent,
+            "scaffold_only": True,
+            "force_refresh": True,
+        }
+    ]
+    assert overlays == [("project_1", persistence, project_dir.parent)]
+
+
+@pytest.mark.asyncio
+async def test_refresh_project_scaffold_respects_ttl_and_force(tmp_path: Path) -> None:
+    persistence = FakeAssetsPersistence()
+    state = ScaffoldRefreshState()
+    overlays: list[tuple[str, Any, Path]] = []
+    clock = {"value": 10.0}
+
+    async def overlay(*args: Any) -> None:
+        overlays.append(args)
+
+    kwargs = {
+        "state": state,
+        "single_project_dir": None,
+        "spawn_owner_user_id": None,
+        "projects_root": tmp_path,
+        "get_assets_persistence": lambda _client: persistence,
+        "http_client": object(),
+        "overlay_asset_index_onto_local_graph": overlay,
+        "ttl_seconds": 3.0,
+        "monotonic": lambda: clock["value"],
+    }
+
+    await refresh_project_scaffold("project_1", **kwargs)
+    await refresh_project_scaffold("project_1", **kwargs)
+    await refresh_project_scaffold("project_1", **kwargs, force=True)
+
+    assert len(persistence.hydrates) == 2
+    assert len(overlays) == 2
+
+
+@pytest.mark.asyncio
+async def test_refresh_project_scaffold_overlays_after_hydrate_failure(tmp_path: Path) -> None:
+    persistence = FakeAssetsPersistence(hydrate_error=RuntimeError("storage unavailable"))
+    logger = FakeLogger()
+    overlays: list[tuple[str, Any, Path]] = []
+
+    async def overlay(*args: Any) -> None:
+        overlays.append(args)
+
+    await refresh_project_scaffold(
+        "project_1",
+        state=ScaffoldRefreshState(),
+        single_project_dir=None,
+        spawn_owner_user_id=None,
+        projects_root=tmp_path,
+        get_assets_persistence=lambda _client: persistence,
+        http_client=object(),
+        overlay_asset_index_onto_local_graph=overlay,
+        logger=logger,
+    )
+
+    assert overlays == [("project_1", persistence, tmp_path)]
+    assert logger.warnings[0]["kwargs"]["extra"] == {
+        "event": "scaffold_refresh_failed",
+        "project_id": "project_1",
+    }

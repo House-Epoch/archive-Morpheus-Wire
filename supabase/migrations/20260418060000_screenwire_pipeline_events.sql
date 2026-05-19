@@ -5,7 +5,7 @@
 -- fail in Phase 2" without grepping Railway stdout or curl'ing Supabase
 -- Storage one project at a time.
 --
--- The Python write-through in runtime_logging + the worker's JobProgressState
+-- The Python write-through in core.logging + the worker's JobProgressState
 -- + pipeline emit_event all feed this table. Bounded by a per-project row
 -- cap (see purge trigger) so a hot project can't blow out the table.
 create table if not exists public.screenwire_pipeline_events (

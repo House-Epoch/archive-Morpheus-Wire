@@ -1,6 +1,7 @@
 import asyncio
 
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence.pipeline_jobs import PipelineJobs
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client_with_captured_upserts():
@@ -33,6 +34,7 @@ def _client_with_captured_upserts():
 
 def test_running_job_update_does_not_clear_existing_cancel_request():
     client, captured = _client_with_captured_upserts()
+    assert isinstance(client, PipelineJobs)
 
     asyncio.run(
         client.update_pipeline_job(
@@ -123,6 +125,7 @@ def test_running_job_payload_preserves_dispatch_metadata():
                     "worker_origin": "deploy-hermetic-v2",
                     "operator_patch": "orchids_manifest_first_lin_downstairs_f008_f010",
                     "rebuild_source": "creative_output/manifest.md",
+                    "forcePhase6Regeneration": True,
                 }
             }
         ]
@@ -153,3 +156,4 @@ def test_running_job_payload_preserves_dispatch_metadata():
     assert payload["target_frames"] == ["f_008", "f_009", "f_010"]
     assert payload["operator_patch"] == "orchids_manifest_first_lin_downstairs_f008_f010"
     assert payload["rebuild_source"] == "creative_output/manifest.md"
+    assert payload["forcePhase6Regeneration"] is True

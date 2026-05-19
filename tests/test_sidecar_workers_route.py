@@ -1,0 +1,264 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.workers import WorkerRouteDependencies, create_worker_router
+
+
+class FakeEventsPersistence:
+    def __init__(self, row: dict[str, Any] | None = None) -> None:
+        self.row = row or {
+            "id": "evt-1",
+            "details": {"correlation_id": "corr-1", "trace_id": "trace-1"},
+        }
+        self.updated_payload: dict[str, Any] | None = None
+        self.appended_events: list[dict[str, Any]] = []
+
+    async def list_pipeline_events(self, project_id: str, **kwargs: Any) -> list[dict[str, Any]]:
+        return [self.row | {"project_id": project_id, "query": kwargs}]
+
+    async def select_rows(self, _table: str, *, filters: dict[str, str]) -> list[dict[str, Any]]:
+        return [self.row | {"filters": filters}]
+
+    async def get_pipeline_job(self, _project_id: str, _worker_id: str) -> dict[str, Any]:
+        return {
+            "status": "error",
+            "payload": {"dead_lettered": True, "failure_cause": "timeout", "attempt_count": 3},
+            "progress": 55,
+            "active_phase": 2,
+            "target_phase": 3,
+            "result": {"error": "timeout"},
+            "worker_name": "worker-a",
+        }
+
+    async def update_pipeline_job(self, **kwargs: Any) -> dict[str, Any]:
+        self.updated_payload = kwargs
+        return {"status": kwargs["status"]}
+
+    async def append_pipeline_event(self, **kwargs: Any) -> None:
+        self.appended_events.append(kwargs)
+
+
+class FakeJobsPersistence:
+    def __init__(self, row: dict[str, Any] | None = None) -> None:
+        self.row = row
+
+    async def find_pipeline_job_by_key(self, _worker_id: str) -> dict[str, Any] | None:
+        return self.row
+
+    async def get_pipeline_job(self, _project_id: str, _worker_id: str) -> dict[str, Any] | None:
+        return self.row
+
+
+def _client_for(
+    project_dir: Path,
+    *,
+    queue_enabled: bool = True,
+    events_persistence: Any = None,
+    jobs_persistence: Any = None,
+    active_jobs: list[dict[str, Any]] | None = None,
+    ui_jobs: dict[str, dict[str, Any]] | None = None,
+    failed_job: dict[str, Any] | None = None,
+    heal_result: dict[str, Any] | None = None,
+    catchup_last_run: dict[str, Any] | None = None,
+    calls: list[tuple[str, Any]] | None = None,
+) -> TestClient:
+    def record(name: str, payload: Any = None) -> None:
+        if calls is not None:
+            calls.append((name, payload))
+
+    async def project_workers_payload(project_id: str) -> list[dict[str, Any]]:
+        record("workers", project_id)
+        return [{"id": "worker-a", "status": "running"}]
+
+    async def ensure_pipeline_catchup(project_id: str) -> None:
+        record("catchup", project_id)
+
+    async def active_queue_jobs(_project_id: str) -> list[dict[str, Any]] | None:
+        return active_jobs
+
+    def queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
+        return (int(job.get("target_phase") or job.get("targetPhase") or 0), ("timelineApprovedAt",)) if job.get("stoppable", True) else None
+
+    async def cancel_queue_job(job: dict[str, Any], **_kwargs: Any) -> None:
+        record("cancel_queue", job.get("job_key") or job.get("id"))
+
+    async def cancel_ui_pipeline_job(job: dict[str, Any], **_kwargs: Any) -> None:
+        record("cancel_ui", job.get("id"))
+
+    async def maybe_heal_stale_rep_converge_block(*args: Any, **kwargs: Any) -> dict[str, Any] | None:
+        record("heal", {"args": args, "kwargs": kwargs})
+        return heal_result
+
+    async def failed_queue_job_lookup(_project_id: str, _worker_id: str) -> dict[str, Any] | None:
+        return failed_job
+
+    async def spawn_pipeline_phase_job(job_name: str, target_phase: int, **kwargs: Any) -> dict[str, Any]:
+        record("spawn", (job_name, target_phase, kwargs))
+        return {"id": job_name, "targetPhase": target_phase, "status": "queued"}
+
+    state = catchup_last_run if catchup_last_run is not None else {}
+    app = FastAPI()
+    app.include_router(
+        create_worker_router(
+            WorkerRouteDependencies(
+                assert_project=lambda _project_id: project_dir,
+                ensure_pipeline_catchup=ensure_pipeline_catchup,
+                project_workers_payload=project_workers_payload,
+                get_pipeline_events_persistence=lambda: events_persistence,
+                get_pipeline_jobs_persistence=lambda: jobs_persistence,
+                pipeline_events_table="events",
+                log_exception=lambda *args, **kwargs: None,
+                queue_execution_enabled=lambda: queue_enabled,
+                active_queue_jobs=active_queue_jobs,
+                queue_job_stop_phase_and_approvals=queue_job_stop_phase_and_approvals,
+                cancel_queue_job=cancel_queue_job,
+                running_cancellable_jobs=lambda: list((ui_jobs or {}).values()),
+                cancel_ui_pipeline_job=cancel_ui_pipeline_job,
+                ui_pipeline_jobs=ui_jobs or {},
+                load_json=lambda path, default: json.loads(path.read_text(encoding="utf-8")) if path.exists() else default,
+                maybe_heal_stale_rep_converge_block=maybe_heal_stale_rep_converge_block,
+                catchup_last_run=state,
+                current_request_user_ctx=lambda: {"id": "user-1", "email": "u@example.com"},
+                resolve_worker_origin=lambda: "local",
+                failed_queue_job=failed_queue_job_lookup,
+                spawn_pipeline_phase_job=spawn_pipeline_phase_job,
+                pipeline_spawn_kwargs=lambda job_name, phase: {"display_name": f"{job_name}:{phase}"},
+            )
+        )
+    )
+    return TestClient(app)
+
+
+def test_workers_and_events_routes_return_payloads_with_promoted_trace_fields(tmp_path: Path) -> None:
+    persistence = FakeEventsPersistence()
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(tmp_path / "project-a", events_persistence=persistence, calls=calls)
+
+    workers_response = client.get("/api/projects/project-a/workers")
+    events_response = client.get("/api/projects/project-a/events?limit=999")
+    detail_response = client.get("/api/projects/project-a/events/evt-1")
+
+    assert workers_response.status_code == 200
+    assert workers_response.json() == [{"id": "worker-a", "status": "running"}]
+    assert events_response.status_code == 200
+    assert events_response.json()["items"][0]["correlation_id"] == "corr-1"
+    assert detail_response.status_code == 200
+    assert detail_response.json()["trace_id"] == "trace-1"
+    assert calls == [("catchup", "project-a"), ("workers", "project-a")]
+
+
+def test_worker_cancel_routes_cover_queue_and_local_modes(tmp_path: Path) -> None:
+    calls: list[tuple[str, Any]] = []
+    queue_client = _client_for(
+        tmp_path / "project-a",
+        active_jobs=[
+            {"job_key": "keep", "target_phase": 1, "stoppable": False},
+            {"job_key": "stop", "target_phase": 6},
+        ],
+        jobs_persistence=FakeJobsPersistence({"job_key": "single", "status": "running", "target_phase": 6}),
+        calls=calls,
+    )
+
+    assert queue_client.post("/api/projects/project-a/workers/cancel").json() == {"cancelled": ["stop"]}
+    assert queue_client.post("/api/workers/single/cancel").json() == {"cancelled": "single"}
+    assert ("cancel_queue", "stop") in calls
+    assert ("cancel_queue", "single") in calls
+
+    local_calls: list[tuple[str, Any]] = []
+    local_client = _client_for(
+        tmp_path / "project-a",
+        queue_enabled=False,
+        ui_jobs={"local": {"id": "local", "status": "running", "targetPhase": 6}},
+        calls=local_calls,
+    )
+    assert local_client.post("/api/workers/local/cancel").json() == {"cancelled": "local"}
+    assert ("cancel_ui", "local") in local_calls
+
+
+def test_heal_clear_failure_and_retry_queue_routes(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    manifest_path = project_dir / "project_manifest.json"
+    manifest_path.parent.mkdir(parents=True)
+    manifest_path.write_text(json.dumps({"version": 4}), encoding="utf-8")
+    events = FakeEventsPersistence()
+    catchup = {"project-a": 123}
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        project_dir,
+        events_persistence=events,
+        jobs_persistence=FakeJobsPersistence({"job_key": "worker-a", "status": "error"}),
+        failed_job={"job_key": "worker-a", "target_phase": 3},
+        heal_result={
+            "from_version": 4,
+            "to_version": 5,
+            "prior_cap": 2,
+            "cleared_job_keys": ["worker-a"],
+            "healed_at": "2026-05-13T00:00:00Z",
+        },
+        catchup_last_run=catchup,
+        calls=calls,
+    )
+
+    heal_response = client.post("/api/projects/project-a/heal-rep-converge")
+    clear_response = client.post("/api/projects/project-a/workers/worker-a/clear-failure")
+    retry_response = client.post("/api/projects/project-a/workers/worker-a/retry")
+
+    assert heal_response.status_code == 200
+    assert heal_response.json()["healed"] is True
+    assert "project-a" not in catchup
+    assert clear_response.status_code == 200
+    assert clear_response.json()["priorAttemptCount"] == 3
+    assert events.updated_payload is not None
+    assert events.updated_payload["attempt_count"] == 0
+    assert events.updated_payload["payload"]["prior_failure_cause"] == "timeout"
+    assert retry_response.status_code == 200
+    assert retry_response.json() == {"id": "worker-a", "targetPhase": 3, "status": "queued"}
+    assert ("spawn", ("worker-a", 3, {"display_name": "worker-a:3"})) in calls
+
+
+def test_phase6_retry_forces_clip_regeneration(tmp_path: Path) -> None:
+    queue_calls: list[tuple[str, Any]] = []
+    queue_client = _client_for(
+        tmp_path / "project-a",
+        jobs_persistence=FakeJobsPersistence({"job_key": "video_generation", "status": "error"}),
+        failed_job={"job_key": "video_generation", "target_phase": 6},
+        calls=queue_calls,
+    )
+
+    queue_response = queue_client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert queue_response.status_code == 200
+    assert (
+        "spawn",
+        (
+            "video_generation",
+            6,
+            {"display_name": "video_generation:6", "force_phase6_regeneration": True},
+        ),
+    ) in queue_calls
+
+    local_calls: list[tuple[str, Any]] = []
+    local_client = _client_for(
+        tmp_path / "project-a",
+        queue_enabled=False,
+        ui_jobs={"video_generation": {"id": "video_generation", "status": "error", "targetPhase": 6}},
+        calls=local_calls,
+    )
+
+    local_response = local_client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert local_response.status_code == 200
+    assert (
+        "spawn",
+        (
+            "video_generation",
+            6,
+            {"display_name": "video_generation:6", "force_phase6_regeneration": True},
+        ),
+    ) in local_calls

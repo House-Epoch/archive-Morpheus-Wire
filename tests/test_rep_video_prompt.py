@@ -1,11 +1,37 @@
 import asyncio
 import json
 
-from graph import frame_prompt_refiner
-from graph.frame_prompt_refiner import refine_rep_video_prompt
-from graph.materializer import materialize_manifest
+from pipeline.graph.prompt_assembler import refiner as frame_prompt_refiner
+from pipeline.graph.prompt_assembler.refiner import (
+    _parse_rep_video_response,
+    refine_rep_video_prompt,
+)
+from pipeline.graph.materializer import materialize_manifest
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
-from video_prompt_projection import build_video_request_projection
+from pipeline.video_prompt_projection import build_video_request_projection
+
+
+def test_parse_rep_video_response_extracts_duration():
+    prompt_text = "A cinematic motion prompt describing the frame action.\n///DURATION: 7"
+    text, duration = _parse_rep_video_response(prompt_text)
+    assert duration == 7
+    assert "///DURATION" not in text
+    assert text == "A cinematic motion prompt describing the frame action."
+
+
+def test_parse_rep_video_response_defaults_to_5_without_tag():
+    prompt_text = "A cinematic motion prompt without any duration tag."
+    text, duration = _parse_rep_video_response(prompt_text)
+    assert duration == 5
+    assert text == prompt_text
+
+
+def test_parse_rep_video_response_clamps_duration_range():
+    text_low, dur_low = _parse_rep_video_response("prompt text\n///DURATION: 0")
+    assert dur_low == 1
+
+    text_high, dur_high = _parse_rep_video_response("prompt text\n///DURATION: 15")
+    assert dur_high == 10
 
 
 def test_video_projection_prefers_rep_video_prompt():
@@ -19,6 +45,34 @@ def test_video_projection_prefers_rep_video_prompt():
 
     assert payload["prompt_source"] == "rep_video_prompt"
     assert payload["motion_prompt"] == "Mei holds still in the current frame while rain taps softly outside."
+
+
+def test_video_projection_uses_spoken_dialogue_without_delivery_metadata():
+    payload = build_video_request_projection({
+        "frame_id": "f_016",
+        "prompt": (
+            "DIALOGUE:\n"
+            "- Madame Chou: \"A woman's words must be chosen, not many.\" | delivery low and exact\n\n"
+            "CAMERA:\nHold the desk angle."
+        ),
+        "dialogue_present": True,
+        "dialogue_line": "A woman's words must be chosen, not many.",
+        "video_prompt_node": {
+            "dialogue_text": "Madame Chou: \"A woman's words must be chosen, not many.\" | delivery: low and exact",
+            "dialogue_turns": [
+                {
+                    "speaker_tag": "Madame Chou",
+                    "text": "A woman's words must be chosen, not many.",
+                    "tone_delivery": "low and exact",
+                }
+            ],
+        },
+        "duration": 6,
+    })
+
+    assert payload["dialogue_text"] == 'Madame Chou: "A woman\'s words must be chosen, not many."'
+    assert "delivery" not in payload["dialogue_text"]
+    assert "delivery low and exact" not in payload["motion_prompt"]
 
 
 def test_rep_video_prompt_skip_missing_image(tmp_path, monkeypatch):

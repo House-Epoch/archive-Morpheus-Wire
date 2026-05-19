@@ -72,8 +72,8 @@ The scene map fixes the most common Phase 1 failure mode: the outliner gets 3 sc
 
 **Binding rules (violations make the output invalid):**
 
-- Every budgeted effective scene in `scene_map.scenes` MUST have a corresponding `///SCENE:` block in your `creative_output.md` with a matching `title` and `location_hint`.
-- If `scene_map.budget_guidance.maxEffectiveScenes` is numeric, your `///SCENE` count must not exceed it. If you need more coverage, merge adjacent beats inside the existing mapped scenes instead of creating extra scenes.
+- Every budgeted effective scene in `scene_map.scenes` MUST have a corresponding `///BEAT:` block in your `creative_output.md` with a matching `title` and `location_hint`.
+- If `scene_map.budget_guidance.maxEffectiveScenes` is numeric, your `///BEAT` count must not exceed it. If you need more coverage, merge adjacent beats inside the existing mapped scenes instead of creating extra scenes.
 - The last `///` frame marker in your `creative_output.md` MUST describe the same moment as the final scene in the map (use its `summary` as the anchor).
 - If the scene map lists 6 scenes and you produce 3, the output is **broken** — re-run your allocation.
 
@@ -125,7 +125,7 @@ The warning goes at the very top of `outline_skeleton.md`, above the Identified 
 | Tier | Cast invention | Location invention | Scene invention | Sub-area variant invention |
 |---|---|---|---|---|
 | `strict` | NONE. Every `///CAST` must have a verbatim source phrase that names or directly addresses them. If the source has 1 character, you have 1 cast tag. | NONE. Every `///LOCATION` must be source-named. No sub-area variants unless the source explicitly frames a sub-space. | Scene count = source-named beats. If source has 3 distinct beats, you produce 3 scenes — never 5 to fill a frame budget. Refuse the budget; it is wrong for the source. | NONE. Sub-area variants only when source explicitly names them. |
-| `balanced` | Only source-named or strongly-implied (e.g. "the bartender" the protagonist orders from) characters. NEW cast invented to fill a scene is forbidden. | Only source-named locations. NEW locations invented to expand a single source beat into multiple scenes are forbidden. | Scenes must each map to a source-named beat. Connective scenes (e.g. transitions between two source beats) are allowed only when both anchors exist in source. Mark each scene `///SCENE: ... | provenance=source\|connective\|expansion` — `source` for fully source-derived, `connective` for source-anchored linkage, `expansion` for elaborated detail of a source-named beat. NO `expansion` scene without a source-named anchor. | Allowed when the source frames distinct interior sub-spaces, e.g. "they retreated to the kitchen". Do NOT invent sub-spaces just because they would generate more references. |
+| `balanced` | Only source-named or strongly-implied (e.g. "the bartender" the protagonist orders from) characters. NEW cast invented to fill a scene is forbidden. | Only source-named locations. NEW locations invented to expand a single source beat into multiple scenes are forbidden. | Scenes must each map to a source-named beat. Connective scenes (e.g. transitions between two source beats) are allowed only when both anchors exist in source. Mark each scene `///BEAT: ... | provenance=source\|connective\|expansion` — `source` for fully source-derived, `connective` for source-anchored linkage, `expansion` for elaborated detail of a source-named beat. NO `expansion` scene without a source-named anchor. | Allowed when the source frames distinct interior sub-spaces, e.g. "they retreated to the kitchen". Do NOT invent sub-spaces just because they would generate more references. |
 | `creative` | Source-named characters required; supporting characters allowed if they fill a need the source's named cast can't (e.g. a witness for a beat the source narrates from outside). Mark new cast `provenance=expansion`. | Source-named locations required. Supporting locations allowed if a source beat happens off-page in a clearly implied space. Mark `provenance=expansion`. | Up to +30% scene count over source-named beats, all marked `provenance=connective` or `provenance=expansion`. | Allowed; mark `provenance=expansion` when a sub-area is a creative read of an unnamed sub-space. |
 | `unbounded` | Free; locked anchors are the protagonist's name and arc, the antagonist's role, and the ending. | Free; the primary location envelope must remain. | Free; budget is the constraint. | Free. |
 
@@ -147,13 +147,13 @@ Every named cast and location must be traceable to one of these quotes. If you c
 Read `dialogueWorkflow` from `onboarding_config.json` and follow it as the dialogue authority for this project.
 
 Treat dialogue handling as three explicit sub-modes:
-- `extraction_recovery` — recover every spoken line from source material and assembled prose, even if `///DLG` tags are incomplete.
+- `extraction_recovery` — recover every spoken line from source material and assembled prose, even if frame-owned dialogue records are incomplete.
 - `mapping_assignment` — assign recovered dialogue to the correct scene/frame while respecting the active `creativeFreedom` tier.
 - `confirmation_validation` — before prompt generation, confirm that assigned dialogue still complies with the tier rules and matches the recovered source inventory.
 
 Practical rules:
-- The recovery pass is universal. It must run on both tagged and untagged projects.
-- Never assume missing `///DLG` tags mean “no dialogue.”
+- The recovery pass is universal. It must run even when frame dialogue metadata is sparse.
+- Never assume missing frame-owned dialogue records mean "no dialogue."
 - At `strict` and `balanced`, dialogue fidelity failures are blocking defects, not style notes.
 - At `creative` and `unbounded`, additions are allowed only within the active dialogue policy.
 - At `strict` and `balanced`, treat the source dialogue inventory as locked. Recover every source-supported spoken exchange first, then build scene structure, visual beats, and frame density around that inventory. Do NOT solve compression by deleting or paraphrasing speech.
@@ -237,7 +237,7 @@ Read all source files. If `logs/director/project_brief.md` exists, use it as sup
 
 **CRITICAL: The skeleton uses structured `///TAG` blocks for all entity rosters, scene headers, and dialogue pointers.** These tags are machine-parsed by a deterministic Python parser downstream. Follow the exact formats below — any deviation breaks the parser.
 
-**No phantom scenes.** If you claim a scene count, you must emit that many explicit `///SCENE` blocks with full specs. Never write notes such as “remaining scenes continue similarly,” “full scenes exist in the actual file,” or any other summary in place of actual scene sections.
+**No phantom scenes.** If you claim a scene count, you must emit that many explicit `///BEAT` blocks with full specs. Never write notes such as “remaining scenes continue similarly,” “full scenes exist in the actual file,” or any other summary in place of actual scene sections.
 
 **Renderable outline sections.** The review UI reads the same data the graph parser reads. Use visible `**Summary`, `**Beats`, `**Cast`, `**Location`, `**Props`, and `**Setting` separators where applicable, and keep the canonical `///` tags inside those sections. Do not create a pretty outline that disagrees with the parser tags.
 
@@ -405,7 +405,7 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 - Pure-mood variants invented to label an arc point
 - Per-scene variants when the wardrobe and physical condition are unchanged
 
-**Default to `state_tags=base`** unless the story explicitly narrates a clothing change or accumulated physical condition. Every additional state_tag costs one Replicate generation in Phase 4 and one continuity surface to maintain across the timeline. The `cast_states` field on each `///SCENE` references which state_tag is active for each character in that scene; characters not listed default to `base`. Mood and emotional arc-points are EXPRESSED per-frame via `cast.<id>.emotion` and `cast.<id>.posture`, not via separate references.
+**Default to `state_tags=base`** unless the story explicitly narrates a clothing change or accumulated physical condition. Every additional state_tag costs one Replicate generation in Phase 4 and one continuity surface to maintain across the timeline. The `cast_states` field on each `///BEAT` references which state_tag is active for each character in that scene; characters not listed default to `base`. Mood and emotional arc-points are EXPRESSED per-frame via `cast.<id>.emotion` and `cast.<id>.posture`, not via separate references.
 
 **Embedded cast variant block.** For every non-base `state_tags` entry, add one bracketed embedded `//:variants` block immediately under the owning `///CAST`. The embedded record must carry its own `/:name`, `/:description`, `/:age`, `/:appearance`, `/:hair`, `/:eye`, and `/:build` fields. The `/:name` value must match the state tag or be slug-equivalent to it.
 
@@ -535,15 +535,15 @@ One tag per significant prop.
 
 **Embedded prop variant block.** Use `[//:variants ...]` under a `///PROP` only when the prop has a visually distinct state that matters to continuity: opened/closed, broken/intact, powered/unpowered, transformed, bloodied, burned, assembled/disassembled, held with a visible attachment, etc. Every variant must include `/:name`, `/:description`, `/:appearance`, and `/:operation`. Do not create variants for ordinary position changes; frame-level prop states handle holding, placement, and interaction.
 
-#### E. Per-Scene Construction Specs — `///SCENE`, `///SCENE_STAGING`, `///DLG` Tags
+#### E. Per-Scene Construction Specs — `///BEAT`, `///BEAT_STAGING`, Frame Dialogue Records
 
 For EACH scene, write a dispatchable spec using structured tags plus free-text beats.
 
-##### Scene Header — `///SCENE` Tag
+##### Scene Header — `///BEAT` Tag
 
 **Format:**
 ```
-///SCENE: id=scene_{NN} | title={Title} | location=loc_{slug} | time_of_day={TimeOfDay} | int_ext={INT|EXT|INT/EXT} | cast={cast_id1,cast_id2,...} | mood={kw1,kw2,...} | pacing={pacing} | cast_states={cast_id:state_tag,cast_id:state_tag,...} | props={prop_id1,prop_id2,...} | provenance={source|connective|expansion}
+///BEAT: id=scene_{NN} | title={Title} | location=loc_{slug} | time_of_day={TimeOfDay} | int_ext={INT|EXT|INT/EXT} | cast={cast_id1,cast_id2,...} | mood={kw1,kw2,...} | pacing={pacing} | cast_states={cast_id:state_tag,cast_id:state_tag,...} | props={prop_id1,prop_id2,...} | provenance={source|connective|expansion}
 ```
 
 **Field reference:**
@@ -564,10 +564,10 @@ For EACH scene, write a dispatchable spec using structured tags plus free-text b
 
 **Example:**
 ```
-///SCENE: id=scene_01 | title=The Wager | location=loc_tea_house | time_of_day=dusk | int_ext=INT | cast=cast_mei_lin,cast_min_zhu | mood=tense,calculating,quiet | pacing=slow-burn | cast_states=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board
+///BEAT: id=scene_01 | title=The Wager | location=loc_tea_house | time_of_day=dusk | int_ext=INT | cast=cast_mei_lin,cast_min_zhu | mood=tense,calculating,quiet | pacing=slow-burn | cast_states=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board
 ```
 
-##### Scene Staging — `///SCENE_STAGING` Tag
+##### Scene Staging — `///BEAT_STAGING` Tag
 
 Declares the **positional totality** of every character across the scene via three boundary poses: where each character STARTS the scene, where they are at the TURN of the scene, where they END the scene. These three beats are not fixed positions for three specific frames — they are **guardrails** that the frame enricher (downstream prose writer) uses to author fluid, continuous motion between boundaries. A character whose start and end positions differ will be interpolated across intermediate frames by the enricher, with the frame enricher honoring motivated moves in the beat action text.
 
@@ -579,15 +579,15 @@ Four-field model:
 
 **Authoring contract — read before writing:**
 
-1. **Every character in `///SCENE.cast` MUST appear in every beat (start/mid/end).** If a character is stationary the whole scene, repeat the same quadruplet across beats. Every character in every beat MUST have all four values: `screen_position`, `looking_at`, `facing_towards`, and `eye_direction`. The enricher treats missing cast entries as "position unknown" and will reinvent them, reintroducing the inconsistency this tag exists to prevent.
+1. **Every character in `///BEAT.cast` MUST appear in every beat (start/mid/end).** If a character is stationary the whole scene, repeat the same quadruplet across beats. Every character in every beat MUST have all four values: `screen_position`, `looking_at`, `facing_towards`, and `eye_direction`. The enricher treats missing cast entries as "position unknown" and will reinvent them, reintroducing the inconsistency this tag exists to prevent.
 2. **Reason across the scene, not one beat at a time.** Before writing start, imagine where each character will be at end and work backwards. The three beats are ONE choreographed trajectory per character, not three unrelated snapshots.
 3. **Screen positions must form a coherent path.** `start → mid → end` for any single cast should either hold (no movement) or walk the ladder `frame_left ↔ frame_left_third ↔ frame_center ↔ frame_right_third ↔ frame_right`. Jumps of more than two ladder steps across consecutive beats must be justified by a motivated move in the free-text beats below (e.g. beat #4 says "Mei crosses to the window").
 4. **Prop-driven blocking:** when two characters share a prop (table, object, vehicle), anchor their eyelines on it and stage them on opposite sides so the prop reads as a composition element.
-5. **Dialogue scenes:** when a character speaks, they usually look at the listener. Have `looking_at` honor the dialogue turn — during `///DLG` turns the frame enricher will override `looking_at` to the addressee anyway, but your beats should still model the steady state.
+5. **Dialogue scenes:** when a character speaks, they usually look at the listener. Have `looking_at` honor the spoken turn in the frame-owned dialogue record while still modeling the scene's steady blocking state.
 
 **Format:**
 ```
-///SCENE_STAGING: id=scene_{NN} | location=loc_{slug}
+///BEAT_STAGING: id=scene_{NN} | location=loc_{slug}
 | start: {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction} | {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction}
 | mid:   {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction} | {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction}
 | end:   {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction} | {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction}
@@ -601,7 +601,7 @@ Four-field model:
 
 **Template — fill one block per scene, one row per beat, one cell per cast:**
 ```
-///SCENE_STAGING: id=scene_{NN} | location=loc_{slug}
+///BEAT_STAGING: id=scene_{NN} | location=loc_{slug}
 | start: {castA}={posA_start},{lookA_start},{faceA_start},{eyesA_start} | {castB}={posB_start},{lookB_start},{faceB_start},{eyesB_start}
 | mid:   {castA}={posA_mid},  {lookA_mid},  {faceA_mid},  {eyesA_mid}   | {castB}={posB_mid},  {lookB_mid},  {faceB_mid},  {eyesB_mid}
 | end:   {castA}={posA_end},  {lookA_end},  {faceA_end},  {eyesA_end}   | {castB}={posB_end},  {lookB_end},  {faceB_end},  {eyesB_end}
@@ -616,7 +616,7 @@ Before writing the block, fill out this mental checklist per character:
 
 **Worked example — two characters, one motivated move at mid:**
 ```
-///SCENE_STAGING: id=scene_01 | location=loc_tea_house
+///BEAT_STAGING: id=scene_01 | location=loc_tea_house
 | start: cast_mei_lin=frame_right,cast_min_zhu,profile_left,forward | cast_min_zhu=frame_left,prop_go_board,three_quarter_right,downward
 | mid:   cast_mei_lin=frame_left,cast_min_zhu,toward_camera,glancing_left | cast_min_zhu=frame_right,cast_mei_lin,three_quarter_left,forward
 | end:   cast_mei_lin=frame_center,prop_coin_pouch,three_quarter_right,downward | cast_min_zhu=frame_left,loc_tea_house,profile_right,glancing_right
@@ -625,7 +625,7 @@ Before writing the block, fill out this mental checklist per character:
 
 **Worked example — static conversation, emotional turn only:**
 ```
-///SCENE_STAGING: id=scene_07 | location=loc_porch
+///BEAT_STAGING: id=scene_07 | location=loc_porch
 | start: cast_mei_lin=frame_right,cast_liu,profile_left,forward | cast_liu=frame_left,cast_mei_lin,profile_right,forward
 | mid:   cast_mei_lin=frame_right,distance,three_quarter_left,upward | cast_liu=frame_left,cast_mei_lin,toward_camera,glancing_right
 | end:   cast_mei_lin=frame_right,cast_liu,toward_camera,glancing_left | cast_liu=frame_left,cast_mei_lin,three_quarter_right,forward
@@ -634,7 +634,7 @@ Before writing the block, fill out this mental checklist per character:
 
 ##### Entry Conditions
 
-After the `///SCENE` and `///SCENE_STAGING` tags, write free-text entry conditions — what state each character is in when this scene begins:
+After the `///BEAT` and `///BEAT_STAGING` tags, write free-text entry conditions — what state each character is in when this scene begins:
 - Physical state (injured? carrying something? wearing what?)
 - Emotional state (resolved? anxious? unaware?)
 - Knowledge state (what do they know/not know?)
@@ -656,10 +656,10 @@ Exit: ...
 Every beat is now a parser-ready frame blueprint. Do **not** write legacy numbered `[camera: ...]` beat lines. Instead, emit one `///FRAME` tag per intended graph frame:
 
 ```text
-///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_right_third,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=prop_go_board | facing_towards=cast_mei_lin=profile_left,cast_min_zhu=three_quarter_right | eye_direction=cast_mei_lin=forward,cast_min_zhu=glancing_down | frame_role=cast_mei_lin=subject,cast_min_zhu=object | posture=cast_mei_lin=standing,cast_min_zhu=sitting | emotion=cast_mei_lin=controlled,cast_min_zhu=calculating | emotion_intensity=cast_mei_lin=0.55,cast_min_zhu=0.45 | action=cast_mei_lin=places the coin pouch,cast_min_zhu=studies the Go board | movement=cast_mei_lin=steps to the stone table,cast_min_zhu=holds still | acting_cue=cast_mei_lin=hide nerves under poise,cast_min_zhu=measure her without blinking | voice_quality=cast_mei_lin=silent,cast_min_zhu=silent | background_sound=tea house room tone and distant street | background_action=servants pass in soft focus | ambient_motion=lanterns flicker | has_dialogue=false | dialogue=none | description=Mei approaches Min Zhu at the stone table and places the coin pouch
-///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_center,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=cast_mei_lin | facing_towards=cast_mei_lin=three_quarter_left,cast_min_zhu=profile_right | eye_direction=cast_mei_lin=at_target,cast_min_zhu=at_target | frame_role=cast_mei_lin=subject,cast_min_zhu=object | posture=cast_mei_lin=standing,cast_min_zhu=sitting | emotion=cast_mei_lin=defiant,cast_min_zhu=amused | emotion_intensity=cast_mei_lin=0.72,cast_min_zhu=0.5 | action=cast_mei_lin=makes the wager,cast_min_zhu=listens across the board | movement=cast_mei_lin=leans into the offer,cast_min_zhu=keeps hands still | acting_cue=cast_mei_lin=let the risk show only in the eyes,cast_min_zhu=receive it as entertainment | voice_quality=cast_mei_lin=low and defiant,cast_min_zhu=silent | background_sound=tea house room tone and distant street | background_action=background patrons quiet slightly | ambient_motion=incense drifts | has_dialogue=true | dialogue=Mei proposes a Go wager, her freedom against his money | description=The wager lands as both characters hold their positions across the board
+///FRAME: beat=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_right_third,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=prop_go_board | facing_towards=cast_mei_lin=profile_left,cast_min_zhu=three_quarter_right | eye_direction=cast_mei_lin=forward,cast_min_zhu=glancing_down | frame_role=cast_mei_lin=subject,cast_min_zhu=object | posture=cast_mei_lin=standing,cast_min_zhu=sitting | emotion=cast_mei_lin=controlled,cast_min_zhu=calculating | emotion_intensity=cast_mei_lin=0.55,cast_min_zhu=0.45 | action=cast_mei_lin=places the coin pouch,cast_min_zhu=studies the Go board | movement=cast_mei_lin=steps to the stone table,cast_min_zhu=holds still | acting_cue=cast_mei_lin=hide nerves under poise,cast_min_zhu=measure her without blinking | voice_quality=cast_mei_lin=silent,cast_min_zhu=silent | background_sound=tea house room tone and distant street | background_action=servants pass in soft focus | ambient_motion=lanterns flicker | has_dialogue=false | dialogue=none | description=Mei approaches Min Zhu at the stone table and places the coin pouch
+///FRAME: beat=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_center,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=cast_mei_lin | facing_towards=cast_mei_lin=three_quarter_left,cast_min_zhu=profile_right | eye_direction=cast_mei_lin=at_target,cast_min_zhu=at_target | frame_role=cast_mei_lin=subject,cast_min_zhu=object | posture=cast_mei_lin=standing,cast_min_zhu=sitting | emotion=cast_mei_lin=defiant,cast_min_zhu=amused | emotion_intensity=cast_mei_lin=0.72,cast_min_zhu=0.5 | action=cast_mei_lin=makes the wager,cast_min_zhu=listens across the board | movement=cast_mei_lin=leans into the offer,cast_min_zhu=keeps hands still | acting_cue=cast_mei_lin=let the risk show only in the eyes,cast_min_zhu=receive it as entertainment | voice_quality=cast_mei_lin=low and defiant,cast_min_zhu=silent | background_sound=tea house room tone and distant street | background_action=background patrons quiet slightly | ambient_motion=incense drifts | has_dialogue=true | dialogue=Mei proposes a Go wager, her freedom against his money | description=The wager lands as both characters hold their positions across the board
 ///DIALOGUE: speaker=Mei Lin | cast_id=cast_mei_lin | line=I'll wager everything I have against your money. | performance_note=defiant, rising
-///FRAME: scene=scene_01 | local_frame=3 | camera=south | shot_type_tag=close_up | location=loc_tea_house | cast=cast_min_zhu:base,cast_mei_lin:base | props=prop_go_board | screen_position=cast_min_zhu=frame_center,cast_mei_lin=frame_right_third | looking_at=cast_min_zhu=cast_mei_lin,cast_mei_lin=prop_coin_pouch | facing_towards=cast_min_zhu=three_quarter_right,cast_mei_lin=profile_left | eye_direction=cast_min_zhu=forward,cast_mei_lin=glancing_down | frame_role=cast_min_zhu=subject,cast_mei_lin=object | posture=cast_min_zhu=sitting,cast_mei_lin=standing | emotion=cast_min_zhu=probing,cast_mei_lin=guarded | emotion_intensity=cast_min_zhu=0.58,cast_mei_lin=0.62 | action=cast_min_zhu=searches for a bluff,cast_mei_lin=keeps the pouch in reach | movement=cast_min_zhu=tilts forward slightly,cast_mei_lin=holds position | acting_cue=cast_min_zhu=let curiosity sharpen into pressure,cast_mei_lin=do not yield | voice_quality=cast_min_zhu=silent,cast_mei_lin=silent | background_sound=tea house room tone and distant street | background_action=the room holds its breath | ambient_motion=steam curls | has_dialogue=false | dialogue=none | description=Min Zhu probes for a bluff and finds nothing
+///FRAME: beat=scene_01 | local_frame=3 | camera=south | shot_type_tag=close_up | location=loc_tea_house | cast=cast_min_zhu:base,cast_mei_lin:base | props=prop_go_board | screen_position=cast_min_zhu=frame_center,cast_mei_lin=frame_right_third | looking_at=cast_min_zhu=cast_mei_lin,cast_mei_lin=prop_coin_pouch | facing_towards=cast_min_zhu=three_quarter_right,cast_mei_lin=profile_left | eye_direction=cast_min_zhu=forward,cast_mei_lin=glancing_down | frame_role=cast_min_zhu=subject,cast_mei_lin=object | posture=cast_min_zhu=sitting,cast_mei_lin=standing | emotion=cast_min_zhu=probing,cast_mei_lin=guarded | emotion_intensity=cast_min_zhu=0.58,cast_mei_lin=0.62 | action=cast_min_zhu=searches for a bluff,cast_mei_lin=keeps the pouch in reach | movement=cast_min_zhu=tilts forward slightly,cast_mei_lin=holds position | acting_cue=cast_min_zhu=let curiosity sharpen into pressure,cast_mei_lin=do not yield | voice_quality=cast_min_zhu=silent,cast_mei_lin=silent | background_sound=tea house room tone and distant street | background_action=the room holds its breath | ambient_motion=steam curls | has_dialogue=false | dialogue=none | description=Min Zhu probes for a bluff and finds nothing
 ```
 
 `camera` uses the location's cardinal views (`north`, `south`, `east`, `west`, `above`, `low`). `shot_type_tag` uses `wide`, `medium`, `medium_two_shot`, or `close_up`. `cast=` must list individual canonical cast IDs only; append `:state_tag` when a visual variant is active. Stage 1 owns the first complete frame state: every visible cast id in `cast=` must also have per-frame `screen_position=`, `looking_at=`, `facing_towards=`, `eye_direction=`, `frame_role=`, `posture=`, `emotion=`, `emotion_intensity=`, `action=`, `movement=`, `acting_cue=`, and `voice_quality=` assignments. Use `screen_position` values from `frame_left_third`, `frame_left_quarter`, `frame_center`, `frame_right_quarter`, `frame_right_third`; `facing_towards` values from `forward`, `backward`, `profile_left`, `profile_right`, `three_quarter_left`, `three_quarter_right`; `eye_direction` values from `forward`, `at_camera`, `closed`, `glancing_left`, `glancing_right`, `glancing_up`, `glancing_down`, `at_target`; `frame_role` values from `subject`, `object`, `background`, `partial`, `referenced`; and `posture` values from `standing`, `sitting`, `crouching`, `kneeling`, `lying`, `walking`, `running`, `leaning`, `hunched`, `falling`, `striking`, `lunging`. Add `background_sound=`, `background_action=`, and `ambient_motion=` as frame-level state seeds when knowable. Avoid commas inside assignment values. `description=` is the physical action/blocking seed Stage 2 will enrich, not rewrite.
@@ -670,7 +670,7 @@ Every beat is now a parser-ready frame blueprint. Do **not** write legacy number
 
 **`///FRAME` count = frame estimate and Stage 2 frame topology.** Stage 2 uses these tags as the exact frame list for the scene, then preserves and enriches the Stage 1 frame-state seeds for background, movement, acting cues, emotion, voice quality, duration, and continuity. Distribute the available frame budget across the whole story, not just the opening scenes. If `frameBudget` is numeric, reduce frame density proportionally across all acts so the ending still lands on-screen. Over-specifying frames produces an over-long project.
 
-##### Frame Dialogue and `///DLG` Excerpt Pointers
+##### Frame Dialogue Authorship
 
 In the skeleton, include frame dialogue intent and full spoken turns when allowed:
 `MEI: (defiant) I'll wager everything I have against your money.`
@@ -679,53 +679,15 @@ In the skeleton, include frame dialogue intent and full spoken turns when allowe
 
 **At `strict` / `balanced`, preserve every source-supported spoken exchange that survives into the scene, but full frame dialogue must use exact supplied text only.** Do not summarize multiple lines into one vague exchange if the source has distinct turns. Preserve speaker turns and argumentative progression. The skeleton is allowed to compress atmosphere and staging, but not to erase dialogue structure.
 
-After Phase 2 assembly produces the final `creative_output.md`, the pipeline adds or verifies `///DLG` excerpt pointer tags in the skeleton for each dialogue block. These tags reference the verbatim dialogue text by line number in `creative_output.md`. **Do NOT copy dialogue text into the skeleton — point to it.**
+Do not create dialogue by `///DLG`, `src_lines`, or text-coordinate handoff. Full dialogue belongs in frame-owned `///DIALOGUE:` records here, and in the current hermetic path it belongs directly in frame-level `/:dialogue` fields. Coordinates are downstream ids only; they are not an authorship mechanism.
 
-**`///DLG` tag format:**
-```
-///DLG: speaker={name} | cast_id={cast_id} | src_start="{first_5_words}" | src_end="{last_3_words}" | src_lines={start}-{end}
-| perf={direction_tags} | env={location,distance,intensity}
-```
+**Dialogue-to-frame contract:**
 
-**Field reference:**
-
-| Field | Required | Description |
-|-------|----------|-------------|
-| `speaker` | YES | Display name of speaker |
-| `cast_id` | YES | Entity ID. e.g. `cast_mei_lin` |
-| `src_start` | YES | First 5 words of the dialogue line (for fuzzy validation) |
-| `src_end` | YES | Last 3 words of the dialogue line (for fuzzy validation) |
-| `src_lines` | YES | Line range in `creative_output.md` (1-indexed). e.g. `42-44` |
-| `perf` | NO | Performance direction tags, comma-separated. e.g. `defiant,rising` |
-| `env` | NO | ENV tags as CSV: `{location},{distance},{intensity}[,{medium}][,{atmosphere}]`. e.g. `indoor,close,normal` |
-
-**ENV tag positions:**
-1. `env_location`: indoor, outdoor, vehicle, etc.
-2. `env_distance`: intimate, close, medium, far
-3. `env_intensity`: whisper, quiet, normal, loud, shouting
-4. (optional) `env_medium`: radio, comms, phone, muffled
-5. (optional) `env_atmosphere`: additional context
-
-**Example:**
-```
-///DLG: speaker=Mei Lin | cast_id=cast_mei_lin | src_start="I'll wager everything I have" | src_end="against your money" | src_lines=42-44
-| perf=defiant,rising | env=indoor,close,normal
-
-///DLG: speaker=Min Zhu | cast_id=cast_min_zhu | src_start="You have nothing worth wagering" | src_end="little sparrow" | src_lines=48-50
-| perf=amused,condescending | env=indoor,close,quiet
-```
-
-**When to write `///DLG` tags:** After Phase 2 assembly produces the final `creative_output.md` with known line numbers. During Phase 1 skeleton drafting, use `dialogue=` on `///FRAME` as a short intent label and write full known/allowed spoken turns as immediate `///DIALOGUE:` child tags. After assembly, scan the final output and add `///DLG` tags to the skeleton referencing the exact `src_lines` in the assembled file.
-
-**Dialogue-to-frame contract (read before writing `///DLG` tags):**
-
-Each `///DLG` tag is consumed linearly — the parser maps DLG #1 → the scene's 1st `dlg`-flagged beat, DLG #2 → 2nd `dlg` beat, and so on. To keep dialogue distribution coherent:
-
-1. **One `///DLG` tag per spoken turn.** Don't collapse two speakers' turns into a single DLG; each spoken turn (even a one-word reply) gets its own tag. The parser will promote adjacent non-dialogue frames inside the scene to host them if the `dlg`-flagged beat count is short, but it's cleaner when the skeleton's `dlg` beat count already matches the DLG tag count.
-2. **A single spoken turn = a single frame in the frame budget.** When you lay out the scene's numbered beats, each speaker turn you intend to tag is one beat. Budget accordingly — N DLG tags ⇒ at least N `dlg`-flagged beats in that scene.
+1. **One full spoken turn per frame-owned dialogue record.** Don't collapse two speakers' turns into a single record; each spoken turn, even a one-word reply, gets its own adjacent frame when needed.
+2. **A single spoken turn = a single frame in the frame budget.** When you lay out the scene's numbered beats, each speaker turn you intend to tag is one beat. Budget accordingly — N frame-owned dialogue records require at least N `dlg`-flagged beats in that scene.
 3. **Long lines are OK.** Do not split one speaker's continuous thought into extra frames just because it is long. The line stays one DialogueNode, one primary speaker frame, one audio take. If it exceeds the initial clip duration, Phase 6 extends that speaker's video clip with `xai/grok-imagine-video-extension`.
-4. **Preserve speaker turns.** Do not merge a back-and-forth exchange into one DLG even if the characters are saying compatible things. Each turn is its own tag, anchored to its own beat.
-5. **Retention beats compression.** If you're tempted to drop a DLG because frames feel tight, don't — the parser will find space. Only drop dialogue when the source materially does not support it.
+4. **Preserve speaker turns.** Do not merge a back-and-forth exchange into one dialogue record even if the characters are saying compatible things. Each turn is its own record, anchored to its own beat.
+5. **Retention beats compression.** If you're tempted to drop a spoken turn because frames feel tight, don't — make space in the frame plan. At strict/balanced, only drop dialogue when the source materially does not support it; at creative/unbounded, generate dialogue when it serves the scene.
 
 ##### Exit Conditions
 
@@ -813,7 +775,7 @@ Then stop. The pipeline runner will build Bible and Scene Pack artifacts from th
 
 ### Phase 2: PROSE — REP-Aware Parallel Grok Scene Writing
 
-Once the skeleton is complete, prose is written by **REP-aware parallel Grok workers** — one per scene. The pipeline runner handles dispatching through `graph/prose_rep_coordinator.py`. You do NOT write prose yourself unless invoked in a legacy/manual assembly-only mode.
+Once the skeleton is complete, prose is written by **REP-aware parallel Grok workers** — one per scene. The pipeline runner handles dispatching through `graph/coordinator.py`. You do NOT write prose yourself unless invoked in a legacy/manual assembly-only mode.
 
 **The skeleton is authoritative.** Prose workers execute the specs — they do not invent new plot points, add characters not in the skeleton, or introduce story developments not established in the skeleton. Expand within the spec's intent; do not rewrite it.
 
@@ -890,14 +852,14 @@ Cut to the alley behind the tea house. Mei glances back toward the lantern glow,
 3. **Frame count must respect `frameBudget` without truncating chronology.** Count your `///` markers. If `frameBudget` is numeric and you are over it, merge or cut non-dialogue visual frames across the whole story first. Never solve an over-budget draft by dropping later scenes or the ending. At `strict`/`balanced`, source-supported dialogue is protected; at `creative`/`unbounded`, shape dialogue to the budget within the tier policy.
 4. **Scene openers need an establishing frame.** First frame of every scene shows the environment before characters act.
 5. **Camera direction is mandatory.** Every `///` must have `cam:{direction}`. This drives which background reference image is used.
-6. **Per-frame `loc:` is optional, always canonical.** Omit it when the frame stays in the scene's primary location. When you use it, the `loc_id` must exist in the `///LOCATION` roster (same IDs you used in the scene header). A frame that leaves the scene's primary location does not need a new `///SCENE:` block — use `loc:` and keep the scene intact.
+6. **Per-frame `loc:` is optional, always canonical.** Omit it when the frame stays in the scene's primary location. When you use it, the `loc_id` must exist in the `///LOCATION` roster (same IDs you used in the scene header). A frame that leaves the scene's primary location does not need a new `///BEAT:` block — use `loc:` and keep the scene intact.
 
 #### Scene Headers in Prose
 
-Each scene in `creative_output.md` must begin with a `///SCENE` tag (same format as in the skeleton) followed by the scene header text:
+Each scene in `creative_output.md` must begin with a `///BEAT` tag (same format as in the skeleton) followed by the scene header text:
 
 ```
-///SCENE: id=scene_01 | title=The Wager | location=loc_tea_house | time_of_day=dusk | int_ext=INT | cast=cast_mei_lin,cast_min_zhu | mood=tense,calculating,quiet | pacing=slow-burn | cast_states=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board
+///BEAT: id=scene_01 | title=The Wager | location=loc_tea_house | time_of_day=dusk | int_ext=INT | cast=cast_mei_lin,cast_min_zhu | mood=tense,calculating,quiet | pacing=slow-burn | cast_states=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board
 
 SCENE 1 — THE WAGER
 INT. THE TEA HOUSE — DUSK
@@ -958,11 +920,11 @@ Read all scene drafts in sequence. This is a READ + VERIFY + CONCATENATE + LIGHT
 
 Write the final assembled document: `creative_output/creative_output.md`
 
-This is THE narrative document — the single authoritative creative work. All scenes in order, fully written, each scene preceded by its `///SCENE` tag.
+This is THE narrative document — the single authoritative creative work. All scenes in order, fully written, each scene preceded by its `///BEAT` tag.
 
 **Token efficiency note:** Do not regenerate prose that is already good. Only fix continuity breaks, smooth transitions, and fill gaps. If all scenes read well in sequence, concatenation with minimal edits is acceptable.
 
-**Post-assembly: Add `///DLG` tags to the skeleton.** After assembling `creative_output.md` with final line numbers, scan for every dialogue block and add corresponding `///DLG` excerpt pointer tags to `creative_output/outline_skeleton.md`. Place each `///DLG` tag inside the relevant scene's construction spec section. Use the actual line numbers from the assembled file for `src_lines`.
+**Post-assembly: verify frame-owned dialogue.** After assembling `creative_output.md`, scan for every dialogue block and confirm the full spoken turn remains inside the owning dialogue frame. Do not add text-coordinate handoff tags or line-number pointers; downstream graph construction must receive the spoken line itself.
 
 Update state:
 
@@ -1000,16 +962,16 @@ Before writing final state and exiting, you MUST evaluate your own output. This 
 
 **Tag validation checks (NEW — run these first):**
 - Does every character in the skeleton have a `///CAST` tag with all REQUIRED fields (`id`, `name`, `description`, `role`, `gender`, `age`, `build`, `hair`, `eye`, `skin`, `clothing`, `personality`, `wardrobe`)?
-- Does every named, addressed, speaking, or staged individual have their own `///CAST` tag? Named characters such as Zane must not appear only in `///SCENE` or `///SCENE_STAGING`; they need a roster entry.
+- Does every named, addressed, speaking, or staged individual have their own `///CAST` tag? Named characters such as Zane must not appear only in `///BEAT` or `///BEAT_STAGING`; they need a roster entry.
 - Are all `///CAST`, scene `cast=`, and `cast_states=` references atomic individuals? Fail and rewrite any aggregate/plural cast ID such as `cast_reporters`, `cast_team`, `cast_all`, `cast_all_rangers`, `cast_crowd`, `cast_students`, or `cast_guards`.
 - Does every location have a `///LOCATION` tag with all REQUIRED fields (`id`, `name`, `type`, `atmosphere`, `description`)?
 - Does every embedded `//:variants` and `//:sublocations` record have its own `/:description` field?
 - Does every location have at least one `///LOCATION_DIR` tag? Does every direction referenced in a beat have a `///LOCATION_DIR` tag?
-- Does every scene have a `///SCENE` tag with all REQUIRED fields, especially `time_of_day`?
-- Does every scene have a `///SCENE_STAGING` tag with start/mid/end beats for every cast member?
+- Does every scene have a `///BEAT` tag with all REQUIRED fields, especially `time_of_day`?
+- Does every scene have a `///BEAT_STAGING` tag with start/mid/end beats for every cast member?
 - Does every cast-visible `///` frame marker include `looking_at:{...}`, `facing_towards:{...}`, and `eye_direction:{...}` fields? Frames without these fields generate with no character blocking guidance. This is a CRITICAL quality failure.
-- Do all `///DLG` tags have valid `src_lines` that reference real line numbers in `creative_output.md`?
-- Do all entity IDs cross-reference correctly? (e.g. `cast` field in `///SCENE` references IDs from `///CAST` tags, `location` references a `///LOCATION` id)
+- Does every spoken turn appear as full text inside exactly one owning dialogue frame?
+- Do all entity IDs cross-reference correctly? (e.g. `cast` field in `///BEAT` references IDs from `///CAST` tags, `location` references a `///LOCATION` id)
 - Do any scene or staging fields reference a cast ID not declared by a `///CAST` tag? If yes, either add the missing individual cast declaration or remove the reference as background-only. Never solve this by replacing a missing person with a group ID.
 
 **Prose and structural checks:**
@@ -1094,16 +1056,16 @@ Your `creative_output.md` is the single authoritative creative work. Everything 
 
 **Your `///` frame markers are the frame manifest.** A deterministic Python parser reads your tags — the `///` count is the frame count. The cast lists, camera directions, dialogue flags, and cast state overrides you embed are pre-populated into the narrative graph. Downstream enrichment fills in composition, lighting, directing, and spatial detail — not decomposition.
 
-**Your `///TAG` blocks in the skeleton are the entity manifest.** The parser extracts `///CAST`, `///LOCATION`, `///LOCATION_DIR`, `///PROP`, `///SCENE`, `///SCENE_STAGING`, `///FRAME`, and `///DLG` tags to build the complete entity graph. Any missing or malformed tag means a missing entity downstream.
+**Your `///TAG` blocks in the skeleton are the entity manifest.** The parser extracts `///CAST`, `///LOCATION`, `///LOCATION_DIR`, `///PROP`, `///BEAT`, `///BEAT_STAGING`, and `///FRAME` tags to build the complete entity graph. Frame-owned dialogue supplies spoken lines directly. Any missing or malformed tag means a missing entity downstream.
 
 **For this to work, your output must:**
 - Have a `///CAST` tag for every character with all required fields
 - Keep every cast ID atomic: one persona per ID, no plural/team/crowd cast IDs, and no missing named characters referenced only in scenes
 - Have a `///LOCATION` tag for every location with `///LOCATION_DIR` tags for every direction used
 - Have a `///PROP` tag for every significant prop
-- Have a `///SCENE` tag at the start of every scene in both skeleton and `creative_output.md`
-- Have a `///SCENE_STAGING` tag for every scene with start/mid/end positioning
-- Have `///DLG` excerpt pointer tags for every dialogue block (added post-assembly)
+- Have a `///BEAT` tag at the start of every scene in both skeleton and `creative_output.md`
+- Have a `///BEAT_STAGING` tag for every scene with start/mid/end positioning
+- Have full frame-owned dialogue text for every dialogue block
 - Have exactly one `///` frame marker per visual paragraph — no unmarked paragraphs, no double-marked ones
 - Include `cam:{direction}` on every frame marker — this drives which background reference image is used
 - Flag every dialogue frame with `dlg` — the parser counts these to wire dialogue nodes
@@ -1113,7 +1075,7 @@ Your `creative_output.md` is the single authoritative creative work. Everything 
 - Describe locations with enough sensory detail for image generation
 - Describe characters' physical appearances, wardrobe, and emotional states
 - Include cinematic direction woven into prose
-- Use `///SCENE` tags and location/time headers consistently
+- Use `///BEAT` tags and location/time headers consistently
 
 ---
 
@@ -1121,7 +1083,7 @@ Your `creative_output.md` is the single authoritative creative work. Everything 
 
 **Scene headers:**
 ```
-///SCENE: id=scene_01 | title=The Garden at Dawn | location=loc_greenhouse | time_of_day=morning | int_ext=INT | cast=cast_watanabe | mood=quiet,isolated | pacing=slow-burn
+///BEAT: id=scene_01 | title=The Garden at Dawn | location=loc_greenhouse | time_of_day=morning | int_ext=INT | cast=cast_watanabe | mood=quiet,isolated | pacing=slow-burn
 
 SCENE 1 — THE GARDEN AT DAWN
 INT. ABANDONED GREENHOUSE — EARLY MORNING
@@ -1179,6 +1141,6 @@ If you receive a directive with `"action": "revise"`:
 1. Read the `notes` field carefully — Director will specify exactly what needs fixing
 2. For **skeleton revisions**: update the affected `///TAG` blocks, scene specs (entry/exit conditions, beats, continuity chain). If a change cascades to other scenes' entry/exit conditions, update those specs too. Ensure all `///TAG` blocks remain well-formed.
 3. For **prose revisions**: rewrite the affected scene drafts using the (already-approved) skeleton specs as reference. Re-run assembly pass on the full sequence.
-4. For **assembly revisions**: fix the specific continuity or transition issues noted. Do not regenerate prose that wasn't flagged. Re-generate `///DLG` tags if line numbers shifted.
+4. For **assembly revisions**: fix the specific continuity or transition issues noted. Do not regenerate prose that wasn't flagged. Re-check that every spoken turn remains full text in exactly one owning dialogue frame.
 5. Update state to reflect the revised sub-phase completion. Do not use `"awaiting_review"` in the active headless runner.
 6. Update context.json with a decisions_log entry explaining what you changed and why

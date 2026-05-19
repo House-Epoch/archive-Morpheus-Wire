@@ -2,7 +2,7 @@
 --
 -- The original migration (20260429110000_pipeline_reports.sql) created
 -- a regular index on (project_id, job_key) but no unique constraint.
--- supabase_persistence.insert_pipeline_report tries to upsert with
+-- persistence.pipeline_reports.insert_pipeline_report tries to upsert with
 -- `on_conflict=project_id,job_key` and Postgres returns 42P10:
 --
 --   "there is no unique or exclusion constraint matching the
@@ -15,7 +15,7 @@
 -- matches the application code's "one current report row per
 -- (project_id, job_key)" intent: subsequent runs of the same job
 -- replace the row, mirroring the pattern used by every other
--- screenwire_* upsert in supabase_persistence.py.
+-- screenwire_* upsert in the persistence package.
 --
 -- The disk-side filename still includes the UTC timestamp
 -- (phase_translation_audit_{job_key}_{ts}.pdf) so the underlying

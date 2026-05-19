@@ -10,7 +10,6 @@ import {
   FileText,
   Film,
   Image,
-  LayoutGrid,
   MapPin,
   X,
 } from 'lucide-react';
@@ -318,9 +317,6 @@ function getWorkerIcon(worker: WorkerStatus, size = 14) {
   }
   if (id.includes('location') || name.includes('location')) {
     return <MapPin size={size} />;
-  }
-  if (id.includes('storyboard') || name.includes('storyboard')) {
-    return <LayoutGrid size={size} />;
   }
   if (id.includes('video') || name.includes('video')) {
     return <Film size={size} />;

@@ -1,12 +1,41 @@
 import json
 
-from graph.cc_parser import parse_cc_output
-from graph.materializer import materialize_location_profiles, materialize_prop_profiles
-from graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
-from graph.schema import ProjectNode
-from graph.store import GraphStore
-import run_pipeline
-import workspace_api
+from pipeline.cast_identity_quality import is_allowed_numbered_cast_name, suspicious_cast_name_reasons
+from pipeline.graph.parser import parse_cc_output
+from pipeline.graph.materializer import materialize_location_profiles, materialize_prop_profiles
+from pipeline.graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
+from pipeline.graph.reference_collector import ReferenceImageCollector
+from pipeline.graph.schema import ProjectNode
+from pipeline.graph.store import GraphStore
+from pipeline import manifest_language
+from pipeline.quality_gates import quality_gate_phase_3
+import web.workspace_api as workspace_api
+
+
+def test_manifest_beat_extractor_splits_single_beats_section_with_multiple_ids():
+    skeleton = "\n".join(
+        [
+            "///Project",
+            "/:project_id=test",
+            "///Beats",
+            "/:id=scene_01",
+            "/:title=Opening",
+            "/:source_anchor=opening source",
+            "/:cast_present::cast_a",
+            "/:id=scene_02",
+            "/:title=Second",
+            "/:source_anchor=second source",
+            "/:cast_present::cast_b",
+            "//:Frames",
+            "/:id=frame_001",
+        ]
+    )
+
+    beats = manifest_language._manifest_extract_beat_blocks(skeleton)
+
+    assert [beat["id"] for beat in beats] == ["scene_01", "scene_02"]
+    assert beats[0]["source_anchor"] == "opening source"
+    assert beats[1]["source_anchor"] == "second source"
 
 
 def test_manifest_language_parses_without_legacy_outputs(tmp_path):
@@ -131,8 +160,16 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert graph.cast["cast_sarah"].identity.lowerbody == "active stance"
     assert graph.cast["cast_sarah"].state_variants["footlocker_uniform"].top == "red Footlocker polo"
     assert graph.cast["cast_sarah"].state_variants["footlocker_uniform"].bottom == "black pants"
-    assert graph.locations["loc_mall_lower_floor"].parent_location_id == "loc_mall"
     assert "loc_mall_lower_floor" in graph.sublocations
+    assert "loc_mall_lower_floor" not in graph.locations
+    assert graph.sublocations["loc_mall_lower_floor"].parent_location_id == "loc_mall"
+    refs = ReferenceImageCollector(graph, tmp_path).get_frame_references("f_001")
+    assert refs.location_primary == tmp_path / "locations" / "primary" / "loc_mall_lower_floor.png"
+    bible = ReferenceImageCollector(graph, tmp_path).build_cast_bible()
+    sublocation_bible = bible["locations"]["loc_mall_lower_floor"]
+    assert sublocation_bible["name"] == "Lower Floor"
+    assert sublocation_bible["description"] == "busy tiled floor with benches and mall kiosks"
+    assert "atmosphere" in sublocation_bible
     assert graph.locations["loc_mall"].northfacing == "escalators and upper-level railings"
     assert graph.locations["loc_mall"].southfacing == "fountain and seating"
     assert graph.locations["loc_mall"].eastfacing == "storefront corridor"
@@ -154,33 +191,29 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert frame.prop_visible[0].prop_id == "prop_sarah_phone"
     assert frame.dialogue[0].cast_id == "cast_sarah"
     assert "dry cleaning" in frame.dialogue[0].text
-    assert frame.background_visual_description.startswith("A busy mall")
+    assert "A busy mall" in frame.background_visual_description
     assert frame.sfx_description == "register beeps, shoe-store music, fountain spray, and overlapping mall footsteps"
     assert frame.atmospheric_sound_description == "warm public mall ambience with shoppers passing close to the fountain court"
     assert "distant wide angle" in frame.shot_description
     assert "iridescent window light" in frame.lighting
-    assert frame.background.background_sound == "register beeps, shoe-store music, fountain spray, and overlapping mall footsteps"
-    assert frame.environment.atmosphere.ambient_motion == "warm public mall ambience with shoppers passing close to the fountain court"
-    assert frame.environment.lighting.direction == "side_raking"
-    assert frame.environment.lighting.quality == "diffused"
-    assert frame.environment.lighting.motivated_source == "iridescent window light"
-    assert frame.composition.shot.startswith("distant wide angle")
-    assert frame.composition.movement == "tracking"
     assert frame.emotion == "hurried recognition"
-    assert frame.directing.pov_owner == "cast_sarah"
-    assert "dry cleaning" in frame.directing.viewer_knowledge_delta
+    assert "cast_sarah" in frame.shot_description
+    assert "dry cleaning" in frame.shot_description
     assert frame.dialogue_ids
 
-    sarah_state = graph.cast_frame_states["cast_sarah@f_001"]
+    sarah_state = next(item for item in frame.cast_visible if item.cast_id == "cast_sarah")
     assert sarah_state.active_state_tag == "footlocker_uniform"
     assert sarah_state.screen_position == "frame_left"
     assert sarah_state.eye_direction == "head_facing_right"
     assert sarah_state.voice_quality == "hurried, annoyed, and trying to stay polite"
     assert sarah_state.emotion == "hurried, annoyed, and trying to stay polite"
 
-    dialogue = graph.dialogue[frame.dialogue_ids[0]]
+    dialogue = frame.dialogue[0]
     assert dialogue.cast_id == "cast_sarah"
-    assert "dry cleaning" in dialogue.raw_line
+    assert "dry cleaning" in dialogue.text
+    assert dialogue.text_coordinate == "dlg_f_001_01"
+    assert frame.dialogue_ids == ["dlg_f_001_01"]
+    assert graph.dialogue == {}
     assert "cast_sarah" in graph.cast_prompt_nodes
     assert "loc_mall" in graph.location_prompt_nodes
     assert "prop_sarah_phone" in graph.prop_prompt_nodes
@@ -255,9 +288,9 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
     ) + "\n"
     (creative_dir / "manifest.md").write_text(manifest_text, encoding="utf-8")
 
-    normalized = run_pipeline._canonicalize_manifest_language(manifest_text)
+    normalized = manifest_language._canonicalize_manifest_language(manifest_text)
     assert normalized.count("///Cast") == 2
-    assert run_pipeline._manifest_contract_issues(normalized) == []
+    assert manifest_language._manifest_contract_issues(normalized) == []
 
     graph = parse_cc_output(tmp_path, ProjectNode(project_id="fallback", title="Fallback"))
 
@@ -281,10 +314,10 @@ def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
             calls.append(("multi", kwargs))
             return "multi-output", "response_id"
 
-    monkeypatch.setattr(run_pipeline, "SyncXAIClient", FakeClient)
-    monkeypatch.setattr(run_pipeline, "PHASE_1_MANIFEST_MODEL", "grok-4-1-fast")
+    monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
+    monkeypatch.setattr(manifest_language, "PHASE_1_MANIFEST_MODEL", "grok-4-1-fast")
 
-    text, response_id = run_pipeline._manifest_agent_generate(
+    text, response_id = manifest_language._manifest_agent_generate(
         prompt="prompt",
         system_prompt="system",
         cache_key="cache",
@@ -302,7 +335,7 @@ def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
                 "model": "grok-4-1-fast",
                 "cache_key": "cache",
                 "max_tokens": 24000,
-                "temperature": run_pipeline.PHASE_1_MANIFEST_TEMPERATURE,
+                "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
             },
         )
     ]
@@ -320,10 +353,10 @@ def test_manifest_agent_generate_preserves_multi_agent_token_budget(monkeypatch)
             calls.append(("multi", kwargs))
             return "multi-output", "response_id"
 
-    monkeypatch.setattr(run_pipeline, "SyncXAIClient", FakeClient)
-    monkeypatch.setattr(run_pipeline, "PHASE_1_MANIFEST_MODEL", "grok-4.20-multi-agent-0309")
+    monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
+    monkeypatch.setattr(manifest_language, "PHASE_1_MANIFEST_MODEL", "grok-4.20-multi-agent-0309")
 
-    text, response_id = run_pipeline._manifest_agent_generate(
+    text, response_id = manifest_language._manifest_agent_generate(
         prompt="prompt",
         system_prompt="system",
         cache_key="cache",
@@ -341,7 +374,7 @@ def test_manifest_agent_generate_preserves_multi_agent_token_budget(monkeypatch)
                 "model": "grok-4.20-multi-agent-0309",
                 "cache_key": "cache",
                 "max_output_tokens": 8000,
-                "temperature": run_pipeline.PHASE_1_MANIFEST_TEMPERATURE,
+                "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
             },
         )
     ]
@@ -392,7 +425,7 @@ def test_manifest_contract_gate_rejects_grouped_cast_and_missing_state():
         ]
     )
 
-    issues = run_pipeline._manifest_contract_issues(text)
+    issues = manifest_language._manifest_contract_issues(text)
 
     assert any("references undeclared cast 'cast_missing'" in issue for issue in issues)
     assert any("groups multiple cast ids" in issue for issue in issues)
@@ -434,7 +467,7 @@ def test_manifest_contract_gate_rejects_undeclared_location_references():
         ]
     )
 
-    issues = run_pipeline._manifest_contract_issues(text)
+    issues = manifest_language._manifest_contract_issues(text)
 
     assert any("references undeclared location 'loc_warehouse'" in issue for issue in issues)
 
@@ -480,7 +513,7 @@ def test_manifest_contract_gate_rejects_removed_manifest_fields():
         ]
     )
 
-    issues = run_pipeline._manifest_contract_issues(text)
+    issues = manifest_language._manifest_contract_issues(text)
 
     assert any("per-entity /:era is not part" in issue for issue in issues)
     assert any("/:entry is not part of the simplified manifest contract" in issue for issue in issues)
@@ -544,7 +577,7 @@ def test_manifest_contract_gate_accepts_closed_language():
         ]
     )
 
-    assert run_pipeline._manifest_contract_issues(text) == []
+    assert manifest_language._manifest_contract_issues(text) == []
 
 
 def test_manifest_contract_gate_allows_castless_beats():
@@ -580,7 +613,7 @@ def test_manifest_contract_gate_allows_castless_beats():
         ]
     )
 
-    assert run_pipeline._manifest_contract_issues(text) == []
+    assert manifest_language._manifest_contract_issues(text) == []
 
 
 def test_phase3_quality_gate_treats_frame_budget_drift_as_warning(tmp_path):
@@ -607,7 +640,7 @@ def test_phase3_quality_gate_treats_frame_budget_drift_as_warning(tmp_path):
         encoding="utf-8",
     )
 
-    issues = run_pipeline.quality_gate_phase_3(tmp_path)
+    issues = quality_gate_phase_3(tmp_path)
 
     assert not any("exceeds requested budget" in issue for issue in issues)
 
@@ -639,7 +672,7 @@ def test_manifest_language_canonicalizes_case_without_breaking_aliases():
         ]
     )
 
-    canonical = run_pipeline._canonicalize_manifest_language(text)
+    canonical = manifest_language._canonicalize_manifest_language(text)
 
     assert "///World" in canonical
     assert "//:Principles" in canonical
@@ -693,9 +726,9 @@ def test_manifest_cleanup_wave_targets_only_flagged_blocks(monkeypatch, tmp_path
         calls.append(kwargs)
         return kwargs["block_text"].replace("::Mei::", "::cast_mei::")
 
-    monkeypatch.setattr(run_pipeline, "_manifest_cleanup_agent_generate", fake_cleanup_generate)
+    monkeypatch.setattr(manifest_language, "_manifest_cleanup_agent_generate", fake_cleanup_generate)
 
-    cleaned, stats = run_pipeline._manifest_run_canonical_cleanup_wave(
+    cleaned, stats = manifest_language._manifest_run_canonical_cleanup_wave(
         tmp_path,
         manifest,
         issues,
@@ -725,9 +758,9 @@ def test_manifest_cleanup_wave_rejects_frame_count_changes(monkeypatch, tmp_path
     def fake_cleanup_generate(**_kwargs):
         return manifest + "\n//:Frames\n/:id=frame_002\n/:shot_description=extra frame\n"
 
-    monkeypatch.setattr(run_pipeline, "_manifest_cleanup_agent_generate", fake_cleanup_generate)
+    monkeypatch.setattr(manifest_language, "_manifest_cleanup_agent_generate", fake_cleanup_generate)
 
-    cleaned, stats = run_pipeline._manifest_run_canonical_cleanup_wave(
+    cleaned, stats = manifest_language._manifest_run_canonical_cleanup_wave(
         tmp_path,
         manifest,
         issues,
@@ -740,10 +773,10 @@ def test_manifest_cleanup_wave_rejects_frame_count_changes(monkeypatch, tmp_path
 
 
 def test_cast_name_gate_allows_numbered_individual_personas():
-    assert run_pipeline._suspicious_cast_name_reasons("Reporter 1") == []
-    assert run_pipeline._suspicious_cast_name_reasons("Reporter 2") == []
-    assert run_pipeline._suspicious_cast_name_reasons("Alpha 5") == []
-    assert run_pipeline._is_allowed_numbered_cast_name("Reporter 1")
+    assert suspicious_cast_name_reasons("Reporter 1") == []
+    assert suspicious_cast_name_reasons("Reporter 2") == []
+    assert suspicious_cast_name_reasons("Alpha 5") == []
+    assert is_allowed_numbered_cast_name("Reporter 1")
 
 
 def test_manifest_parser_strips_state_token_from_action_value(tmp_path):
@@ -789,15 +822,15 @@ def test_manifest_parser_strips_state_token_from_action_value(tmp_path):
 
     graph = parse_cc_output(tmp_path, ProjectNode(project_id="manifest-test", title="Manifest Test"))
 
-    state = graph.cast_frame_states["cast_gregory@f_001"]
+    frame = graph.frames["f_001"]
+    state = next(item for item in frame.cast_visible if item.cast_id == "cast_gregory")
     assert state.active_state_tag == "solstice_ranger"
     assert state.action == "standing over fallen marvin"
     assert "=" not in state.action
     assert state.emotion == "grief"
-    frame = graph.frames["f_001"]
-    assert frame.composition.angle == "low"
-    assert frame.composition.movement == "slow_push"
-    assert frame.environment.lighting.quality == "flickering"
+    assert "low" in frame.shot_description
+    assert "slow_push" in frame.shot_description
+    assert "flickering" in frame.lighting
 
 
 def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
@@ -968,7 +1001,7 @@ def test_manifest_closure_repair_uses_neighboring_context(tmp_path):
         encoding="utf-8",
     )
 
-    run_pipeline._manifest_repair_closure(
+    manifest_language._manifest_repair_closure(
         tmp_path,
         [
             "line 8: /:cast_present references undeclared cast 'cast_interviewer'",
@@ -1036,10 +1069,10 @@ def test_hermetic_manifest_stitch_strips_anchors_and_renumbers_frames():
             "/:source_anchor=Sarah stops at the fountain and studies the crowd around the escalator",
         ]
     )
-    beats = run_pipeline._manifest_extract_beat_blocks(skeleton)
+    beats = manifest_language._manifest_extract_beat_blocks(skeleton)
     assert [beat["id"] for beat in beats] == ["scene_01", "scene_02"]
 
-    stitched = run_pipeline._manifest_stitch_frame_outputs(
+    stitched = manifest_language._manifest_stitch_frame_outputs(
         skeleton,
         beats,
         {
@@ -1075,12 +1108,12 @@ def test_hermetic_manifest_stitch_strips_anchors_and_renumbers_frames():
             ),
         },
     )
-    final = run_pipeline._manifest_strip_source_anchor_lines(
-        run_pipeline._manifest_renumber_frames(stitched)
+    final = manifest_language._manifest_strip_source_anchor_lines(
+        manifest_language._manifest_renumber_frames(stitched)
     )
 
     assert "/:source_anchor" not in final
-    assert run_pipeline._manifest_frame_block_count(final) == 3
+    assert manifest_language._manifest_frame_block_count(final) == 3
     assert "/:id=frame_001" in final
     assert "/:id=frame_002" in final
     assert "/:id=frame_003" in final
@@ -1136,14 +1169,14 @@ def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_ref
         ]
     )
 
-    sanitized = run_pipeline._manifest_sanitize_contextual_fields(text)
+    sanitized = manifest_language._manifest_sanitize_contextual_fields(text)
 
     assert "/:cast_visible::batman::rachel::gordon::symbol::bad::leak" not in sanitized
     assert "/:cast_present::cast_bruce_wayne::cast_rachel" in sanitized
     assert "/:cast_visible::cast_bruce_wayne::center::foreground::towards_rachel::cape_draped::batman=steps from shadow" in sanitized
     assert "/:cast_visible::cast_rachel::left::midground::towards_batman::towards_batman::base=raises a taser" in sanitized
     assert "/:dialogue::cast_bruce_wayne::low=Leverage." in sanitized
-    assert run_pipeline._manifest_contract_issues(sanitized) == []
+    assert manifest_language._manifest_contract_issues(sanitized) == []
 
 
 def test_manifest_contract_gate_allows_empty_frame_props():
@@ -1179,7 +1212,7 @@ def test_manifest_contract_gate_allows_empty_frame_props():
         ]
     )
 
-    assert run_pipeline._manifest_contract_issues(text) == []
+    assert manifest_language._manifest_contract_issues(text) == []
 
 
 def test_manifest_contract_gate_allows_declared_location_chain_to_sublocation():
@@ -1221,7 +1254,7 @@ def test_manifest_contract_gate_allows_declared_location_chain_to_sublocation():
         ]
     )
 
-    assert run_pipeline._manifest_contract_issues(text) == []
+    assert manifest_language._manifest_contract_issues(text) == []
 
 
 def test_manifest_phase_two_progress_uses_manifest_checkpoint(tmp_path):

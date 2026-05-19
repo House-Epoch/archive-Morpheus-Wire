@@ -1,12 +1,6 @@
 from __future__ import annotations
 
-import re
-import sys
-from pathlib import Path
-
-# Import run_pipeline so we can test its internal manifest helpers
-sys.path.insert(0, str(Path(__file__).parent.parent))
-import run_pipeline as rp  # noqa: E402
+from pipeline import manifest_language
 
 
 def test_tolerant_marker_line_converts_beats_drift() -> None:
@@ -28,7 +22,7 @@ def test_tolerant_marker_line_converts_beats_drift() -> None:
         ("//:Frames", "//:Frames"),
     ]
     for raw, expected in cases:
-        result = rp._manifest_tolerant_marker_line(raw)
+        result = manifest_language._manifest_tolerant_marker_line(raw)
         assert result == expected, f"Expected {expected!r} for {raw!r}, got {result!r}"
 
 
@@ -47,7 +41,7 @@ def test_extract_beat_blocks_finds_drift_markers() -> None:
         "/:id=scene_03\n"
         "/:title=Third\n"
     )
-    beats = rp._manifest_extract_beat_blocks(skeleton)
+    beats = manifest_language._manifest_extract_beat_blocks(skeleton)
     assert len(beats) == 3, f"Expected 3 beats, got {len(beats)}"
     ids = [b["id"] for b in beats]
     assert ids == ["scene_01", "scene_02", "scene_03"]

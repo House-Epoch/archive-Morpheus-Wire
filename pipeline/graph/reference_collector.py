@@ -1,0 +1,982 @@
+"""
+Reference Image Collector — Single source of truth for frame reference images.
+===============================================================================
+
+Centralizes resolution and validation of reference images needed for frame
+generation. Replaces ad-hoc path construction scattered across prompt_assembler
+and other modules.
+
+Reference priority order within FrameReferences:
+  previous_frame(1) → cast(≤5) → location(1) → props(≤3)
+  Total cap: 10 images
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import math
+import os
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Optional
+
+from PIL import Image, ImageOps
+
+from .api import (
+    get_frame_cast_records,
+    get_frame_prop_records,
+)
+from .schema import CastFrameRole, FrameCastVisible, NarrativeGraph
+from .store import GraphStore
+from core.telemetry import current_run_id
+
+logger = logging.getLogger("graph.reference_collector")
+
+_CAST_MAX = 5
+_PROP_MAX = 3
+_CAST_STITCH_MIN = 2
+_CAST_STITCH_CELL = (512, 768)
+_CAST_STITCH_GAP = 24
+
+
+def _normalize_pose_token(value: str) -> str:
+    return (
+        (value or "")
+        .strip()
+        .lower()
+        .replace("-", "_")
+        .replace(" ", "_")
+    )
+
+
+def _sequence_number(frame_id: str) -> Optional[int]:
+    try:
+        return int(str(frame_id).split("_")[-1])
+    except (TypeError, ValueError):
+        return None
+
+
+def _screen_position_rank(value: str) -> int:
+    token = (value or "").strip().lower()
+    order = {
+        "frame_left_edge": 0,
+        "frame_left": 1,
+        "frame_left_third": 2,
+        "frame_center_left": 3,
+        "frame_center": 4,
+        "frame_center_right": 5,
+        "frame_right_third": 6,
+        "frame_right": 7,
+        "frame_right_edge": 8,
+    }
+    if token in order:
+        return order[token]
+    if "left" in token:
+        return 1
+    if "right" in token:
+        return 7
+    if "center" in token:
+        return 4
+    return 4
+
+
+def _new_cast_bible(*, run_id: str = "", sequence_id: str = "") -> dict[str, Any]:
+    return {
+        "characters": {},
+        "locations": {},
+        "version": datetime.now(timezone.utc).isoformat(),
+        "run_id": run_id or None,
+        "sequence_id": sequence_id or None,
+    }
+
+
+def _new_character_sheet(
+    character_id: str,
+    *,
+    name: str = "",
+    description: str = "",
+    appearance_notes: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    return {
+        "character_id": character_id,
+        "name": name or character_id,
+        "description": description,
+        "current_pose": {
+            "pose": "standing_neutral",
+            "modifiers": [],
+            "frame_id": None,
+            "last_seen_frame": None,
+            "confidence": 1.0,
+        },
+        "pose_history": [],
+        "frame_poses": {},
+        "appearance_notes": dict(appearance_notes or {}),
+    }
+
+
+def _pose_frame_sequence(pose: dict[str, Any] | None) -> int:
+    if not pose:
+        return -1
+    seq = _sequence_number(str(pose.get("frame_id") or ""))
+    return seq if seq is not None else -1
+
+
+def _pose_for_frame(sheet: dict[str, Any], frame_id: str) -> dict[str, Any] | None:
+    frame_poses = sheet.get("frame_poses") or {}
+    exact = frame_poses.get(frame_id)
+    if isinstance(exact, dict):
+        return exact
+
+    target_seq = _sequence_number(frame_id)
+    if target_seq is None:
+        current = sheet.get("current_pose")
+        return current if isinstance(current, dict) else None
+
+    candidates: list[dict[str, Any]] = []
+    for pose in frame_poses.values():
+        if isinstance(pose, dict) and _pose_frame_sequence(pose) <= target_seq:
+            candidates.append(pose)
+    for pose in sheet.get("pose_history") or []:
+        if isinstance(pose, dict) and _pose_frame_sequence(pose) <= target_seq:
+            candidates.append(pose)
+    current = sheet.get("current_pose")
+    if isinstance(current, dict) and 0 <= _pose_frame_sequence(current) <= target_seq:
+        candidates.append(current)
+
+    if not candidates:
+        return current if isinstance(current, dict) else None
+    return max(candidates, key=_pose_frame_sequence)
+
+
+def pose_state_from_cast_state(
+    cast_state: FrameCastVisible,
+    *,
+    frame_id: str = "",
+    sequence_index: Optional[int] = None,
+    frame_text: str = "",
+) -> dict[str, Any]:
+    """Canonicalize a cast frame state into a prompt-safe pose lock."""
+    frame_text_norm = _normalize_pose_token(frame_text)
+    inferred_posture = ""
+    if any(token in frame_text_norm for token in ("sitting", "sits", "seated")):
+        inferred_posture = "sitting"
+    elif any(token in frame_text_norm for token in ("crouching", "crouches", "crouched")):
+        inferred_posture = "crouching"
+    elif any(token in frame_text_norm for token in ("kneeling", "kneels", "kneel")):
+        inferred_posture = "kneeling"
+    elif any(token in frame_text_norm for token in ("lying", "lies", "laying")):
+        inferred_posture = "lying"
+    elif any(token in frame_text_norm for token in ("running", "runs", "sprinting", "sprints")):
+        inferred_posture = "running"
+    elif any(token in frame_text_norm for token in ("walking", "walks", "strides", "mid_stride")):
+        inferred_posture = "walking"
+    elif any(token in frame_text_norm for token in ("leaning", "leans", "leaned")):
+        inferred_posture = "leaning"
+
+    posture = getattr(cast_state.posture, "value", cast_state.posture) or inferred_posture or "standing"
+    posture_token = _normalize_pose_token(str(posture)) or "standing"
+    facing = _normalize_pose_token(cast_state.facing_direction or "")
+    if not facing:
+        if "profile_left" in frame_text_norm:
+            facing = "profile_left"
+        elif "profile_right" in frame_text_norm:
+            facing = "profile_right"
+    action = _normalize_pose_token(cast_state.action or "")
+    if not action:
+        if "supine" in frame_text_norm:
+            action = "lying_supine"
+        elif "prone" in frame_text_norm:
+            action = "lying_prone"
+
+    pose_parts = [posture_token]
+    if posture_token == "lying":
+        if "supine" in action:
+            pose_parts.append("supine")
+        elif "prone" in action:
+            pose_parts.append("prone")
+    if facing:
+        pose_parts.append(facing)
+    elif posture_token == "standing":
+        pose_parts.append("neutral")
+
+    modifiers: list[str] = []
+    for key, value in (
+        ("action", cast_state.action),
+        ("screen_position", cast_state.screen_position),
+        ("spatial_position", cast_state.spatial_position),
+        ("facing_direction", cast_state.facing_direction),
+        ("eye_direction", cast_state.eye_direction),
+        ("looking_at", cast_state.looking_at),
+        ("emotion", cast_state.emotion),
+        ("movement", getattr(cast_state, "movement", None)),
+        ("acting_cue", getattr(cast_state, "acting_cue", None)),
+        ("voice_quality", getattr(cast_state, "voice_quality", None)),
+        ("state_tag", cast_state.active_state_tag if cast_state.active_state_tag != "base" else ""),
+        ("clothing_state", cast_state.clothing_state if cast_state.clothing_state != "base" else ""),
+    ):
+        if value:
+            modifiers.append(f"{key}:{value}")
+
+    confidence = 0.55
+    if cast_state.posture:
+        confidence += 0.15
+    if cast_state.facing_direction:
+        confidence += 0.1
+    if cast_state.action:
+        confidence += 0.1
+    if cast_state.screen_position or cast_state.spatial_position:
+        confidence += 0.05
+    if cast_state.looking_at or cast_state.eye_direction:
+        confidence += 0.05
+
+    resolved_frame_id = frame_id or cast_state.frame_id
+    return {
+        "pose": "_".join(part for part in pose_parts if part),
+        "modifiers": modifiers,
+        "frame_id": resolved_frame_id or None,
+        "last_seen_frame": sequence_index if sequence_index is not None else _sequence_number(resolved_frame_id),
+        "confidence": min(confidence, 1.0),
+    }
+
+
+def cast_bible_snapshot_for_frame(
+    bible: Optional[dict[str, Any]],
+    graph: NarrativeGraph,
+    frame_id: str,
+    cast_ids: list[str] | None = None,
+) -> Optional[dict]:
+    """Return a minimal per-frame snapshot for prompt assembly and manifests."""
+    if bible is None:
+        return None
+
+    visible_cast_ids = cast_ids or [
+        state.cast_id
+        for state in get_frame_cast_records(graph, frame_id)
+        if getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", None)) != "referenced"
+    ]
+
+    characters: list[dict] = []
+    for cast_id in visible_cast_ids:
+        sheet = (bible.get("characters") or {}).get(cast_id)
+        if sheet is None:
+            continue
+        pose = _pose_for_frame(sheet, frame_id)
+        if pose is None:
+            continue
+        target_sequence = _sequence_number(frame_id) or -1
+        recent_candidates = [
+            state
+            for state in list(sheet.get("pose_history") or []) + list((sheet.get("frame_poses") or {}).values())
+            if (
+                isinstance(state, dict)
+                and state.get("frame_id")
+                and (seq := _sequence_number(state.get("frame_id"))) is not None
+                and seq <= target_sequence
+                and state.get("frame_id") != frame_id
+            )
+        ]
+        recent_candidates.sort(
+            key=lambda state: _sequence_number(state.get("frame_id")) or -1
+        )
+        recent_history = [dict(state) for state in recent_candidates[-3:]]
+        characters.append(
+            {
+                "character_id": sheet.get("character_id", cast_id),
+                "name": sheet.get("name", cast_id),
+                "description": sheet.get("description", ""),
+                "pose": dict(pose),
+                "recent_pose_history": recent_history,
+                "appearance_notes": dict(sheet.get("appearance_notes") or {}),
+            }
+        )
+
+    if not characters:
+        return None
+
+    return {
+        "version": bible.get("version"),
+        "run_id": bible.get("run_id"),
+        "sequence_id": bible.get("sequence_id"),
+        "frame_id": frame_id,
+        "characters": characters,
+    }
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# DATA CONTRACT
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+@dataclass
+class FrameReferences:
+    """Typed reference image set for a single frame.
+
+    Active consumers route previous-frame, cast, location, and prop references
+    through FrameInput.reference_images via get_flat_reference_list().
+
+    All paths are absolute. A field may be None/empty if the asset does not
+    exist or is not applicable for this frame. Use validate_references() to
+    surface missing-file warnings explicitly.
+    """
+
+    previous_frame: Optional[Path] = None
+    """Composed output of the immediately preceding frame (FOLLOWS chain).
+    Provides temporal continuity for image generation."""
+
+    cast_composites: list[Path] = field(default_factory=list)
+    """Cast reference images for all visible cast members, up to 5.
+    State-variant-aware — non-base active_state_tag uses variant image."""
+
+    location_primary: Optional[Path] = None
+    """Primary location reference image for this frame's location."""
+
+    props: list[Path] = field(default_factory=list)
+    """Prop reference images for props active in this frame, up to 3."""
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# COLLECTOR
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+class ReferenceImageCollector:
+    """Resolves, validates, and hashes reference images for frame generation.
+
+    Args:
+        graph: The narrative graph for this project.
+        project_dir: Absolute path to the project root directory.
+    """
+
+    def __init__(self, graph: NarrativeGraph, project_dir: Path) -> None:
+        self.graph = graph
+        self.project_dir = Path(project_dir)
+
+    # ── Public API ────────────────────────────────────────────────────────────
+
+    def get_frame_references(self, frame_id: str) -> FrameReferences:
+        """Return typed reference set for a single frame.
+
+        Resolves all reference paths to absolute paths via project_dir.
+        Missing files are logged as warnings but do not raise — call
+        validate_references() for explicit pre-flight auditing.
+
+        Args:
+            frame_id: The frame to resolve references for.
+
+        Returns:
+            FrameReferences with all resolvable paths populated.
+        """
+        if frame_id not in self.graph.frames:
+            logger.warning(
+                "get_frame_references: frame '%s' not found in graph", frame_id
+            )
+            return FrameReferences()
+
+        return FrameReferences(
+            previous_frame=self._resolve_previous_frame(frame_id),
+            cast_composites=self._resolve_cast_composites(frame_id),
+            location_primary=self._resolve_location(frame_id),
+            props=self._resolve_props(frame_id),
+        )
+
+    def get_flat_reference_list(self, frame_id: str) -> list[Path]:
+        """Return ordered flat list for FrameInput.reference_images.
+
+        Only includes paths that exist on disk at call time.
+
+        Order: previous_frame → cast_composites → location_primary → props
+
+        Args:
+            frame_id: The frame to resolve references for.
+
+        Returns:
+            Ordered list of existing absolute paths.
+        """
+        refs = self.get_frame_references(frame_id)
+        flat: list[Path] = []
+
+        if refs.previous_frame and refs.previous_frame.exists():
+            flat.append(refs.previous_frame)
+
+        stitched_cast = self._resolve_stitched_cast_reference(frame_id)
+        if stitched_cast is not None and stitched_cast.exists():
+            flat.append(stitched_cast)
+        else:
+            for p in refs.cast_composites:
+                if p.exists():
+                    flat.append(p)
+
+        if refs.location_primary and refs.location_primary.exists():
+            flat.append(refs.location_primary)
+
+        for p in refs.props:
+            if p.exists():
+                flat.append(p)
+
+        return flat
+
+    def get_video_reference_list(self, frame_id: str, *, max_refs: int = 5) -> list[Path]:
+        """Return entity references for R2V video conditioning.
+
+        R2V receives the composed frame separately as reference slot 0
+        (which already shows the location, props, and cast in their final
+        composed positions) and reserves the final slot for the
+        prompt-sheet-video PNG (which encodes location/prop text plus
+        camera/blocking detail). The middle slots therefore only need
+        CAST identity locks for the cast members PRESENT in this frame —
+        sending location + prop images here is redundant payload and was
+        pushing Replicate r2v into "Director: unexpected error handling
+        prediction (E9243)" on heavy frames.
+
+        Cast-only ordering: stitched cast group reference if available,
+        otherwise individual cast composites for cast_present.
+        """
+        frame_refs = self.get_frame_references(frame_id)
+        refs: list[Path] = []
+        stitched_cast = self._resolve_stitched_cast_reference(frame_id)
+        if stitched_cast is not None and stitched_cast.exists():
+            refs.append(stitched_cast)
+        else:
+            for path in frame_refs.cast_composites:
+                if path.exists():
+                    refs.append(path)
+        # NOTE: location_primary and props intentionally excluded — see
+        # docstring above. The composed frame + prompt-sheet PNG already
+        # carry that information and adding them as extra reference
+        # images was the E9243 trigger.
+        return refs[:max(0, max_refs)]
+
+    def validate_references(self, frame_id: str) -> list[str]:
+        """Check all expected reference paths. Return warnings for missing files.
+
+        Does not raise. Use before generation calls to confirm assets are
+        present before spending on API calls.
+
+        Args:
+            frame_id: The frame to validate references for.
+
+        Returns:
+            List of human-readable warning strings. Empty list if all present.
+        """
+        refs = self.get_frame_references(frame_id)
+        warnings: list[str] = []
+
+        def _check(label: str, path: Optional[Path]) -> None:
+            if path is not None and not path.exists():
+                warnings.append(f"[{frame_id}] {label}: {path} not found")
+
+        _check("previous_frame", refs.previous_frame)
+        for i, p in enumerate(refs.cast_composites):
+            _check(f"cast_composite[{i}]", p)
+        _check("location_primary", refs.location_primary)
+        for i, p in enumerate(refs.props):
+            _check(f"prop[{i}]", p)
+
+        for w in warnings:
+            logger.warning(w)
+
+        return warnings
+
+    def build_reference_manifest_entry(self, frame_id: str) -> dict:
+        """Build a manifest dict with relative paths and SHA-256 hashes.
+
+        Used for manifest tracking to detect reference changes across pipeline
+        runs. Only hashes files that exist — missing files are recorded with
+        sha256: null.
+
+        Args:
+            frame_id: The frame to build a manifest entry for.
+
+        Returns:
+            dict with keys matching FrameReferences fields, each containing
+            {"path": str (relative to project_dir) | None, "sha256": str | None}.
+        """
+        refs = self.get_frame_references(frame_id)
+
+        def _entry(path: Optional[Path]) -> dict:
+            if path is None:
+                return {"path": None, "sha256": None}
+            sha = _sha256(path) if path.exists() else None
+            return {"path": str(self._to_relative(path)), "sha256": sha}
+
+        return {
+            "frame_id": frame_id,
+            "previous_frame": _entry(refs.previous_frame),
+            "cast_composites": [_entry(p) for p in refs.cast_composites],
+            "location_primary": _entry(refs.location_primary),
+            "props": [_entry(p) for p in refs.props],
+        }
+
+    def build_cast_bible(
+        self,
+        *,
+        run_id: str = "",
+        sequence_id: str = "",
+    ) -> dict[str, Any]:
+        """Build a full cast bible from the current graph state."""
+        resolved_run_id = run_id or current_run_id("")
+        resolved_sequence_id = sequence_id or getattr(self.graph.project, "project_id", "") or None
+        bible = _new_cast_bible(
+            run_id=resolved_run_id or "",
+            sequence_id=resolved_sequence_id or "",
+        )
+
+        for location in self.graph.locations.values():
+            bible.setdefault("locations", {})[location.location_id] = self._location_bible_entry(location)
+
+        for cast in self.graph.cast.values():
+            bible.setdefault("characters", {})[cast.cast_id] = _new_character_sheet(
+                cast.cast_id,
+                name=cast.name,
+                description=(
+                    cast.identity.physical_description
+                    or cast.identity.wardrobe_description
+                    or cast.personality
+                    or cast.name
+                ),
+                appearance_notes=self._appearance_notes(cast.cast_id),
+            )
+
+        ordered_frame_ids = self.graph.frame_order or sorted(
+            self.graph.frames,
+            key=lambda item: getattr(self.graph.frames[item], "sequence_index", 0),
+        )
+        for frame_id in ordered_frame_ids:
+            self.update_from_frame_description(
+                frame_id,
+                bible=bible,
+                persist=False,
+            )
+
+        return bible
+
+    def _location_bible_entry(self, location: Any) -> dict[str, Any]:
+        parent = None
+        parent_location_id = str(getattr(location, "parent_location_id", "") or "").strip()
+        if parent_location_id:
+            parent = self.graph.locations.get(parent_location_id)
+
+        description = (
+            str(getattr(location, "description", "") or "").strip()
+            or str(getattr(location, "appearance", "") or "").strip()
+            or (str(getattr(parent, "description", "") or "").strip() if parent is not None else "")
+        )
+        primary_image_path = (
+            getattr(location, "primary_image_path", None)
+            or getattr(location, "media_path", None)
+            or (getattr(parent, "primary_image_path", None) if parent is not None else None)
+        )
+        return {
+            "name": getattr(location, "name", "") or getattr(location, "location_id", ""),
+            "description": description,
+            "atmosphere": getattr(location, "atmosphere", "") or (getattr(parent, "atmosphere", "") if parent is not None else ""),
+            "primary_image_path": primary_image_path,
+        }
+
+    def sync_cast_bible(
+        self,
+        *,
+        store: GraphStore | None = None,
+        run_id: str = "",
+        sequence_id: str = "",
+    ) -> dict[str, Any]:
+        """Rebuild and persist the cast bible from the graph in one pass."""
+        graph_store = store or GraphStore(self.project_dir)
+        bible = self.build_cast_bible(run_id=run_id, sequence_id=sequence_id)
+        graph_store.save_cast_bible(
+            bible,
+            run_id=run_id or current_run_id(""),
+            sequence_id=sequence_id or getattr(self.graph.project, "project_id", ""),
+        )
+        return bible
+
+    def update_from_frame_description(
+        self,
+        frame_id: str,
+        *,
+        bible: dict[str, Any] | None = None,
+        store: GraphStore | None = None,
+        persist: bool = True,
+        run_id: str = "",
+        sequence_id: str = "",
+    ) -> dict[str, Any]:
+        """Update cast-bible pose locks from the canonical graph state for one frame."""
+        frame = self.graph.frames.get(frame_id)
+        if frame is None:
+            raise KeyError(f"Frame {frame_id} not found in graph")
+
+        graph_store = store or GraphStore(self.project_dir)
+        resolved_run_id = run_id or current_run_id("")
+        resolved_sequence_id = sequence_id or getattr(self.graph.project, "project_id", "")
+        working = bible or graph_store.load_latest_cast_bible(
+            run_id=resolved_run_id,
+            sequence_id=resolved_sequence_id,
+        ) or _new_cast_bible(run_id=resolved_run_id, sequence_id=resolved_sequence_id)
+
+        location_lookup = {
+            **(self.graph.locations or {}),
+            **(getattr(self.graph, "sublocations", {}) or {}),
+        }
+        if frame.location_id and frame.location_id in location_lookup:
+            location = location_lookup[frame.location_id]
+            working.setdefault("locations", {})[frame.location_id] = self._location_bible_entry(location)
+
+        characters = working.setdefault("characters", {})
+        for cast_state in get_frame_cast_records(self.graph, frame_id):
+            role = getattr(getattr(cast_state, "frame_role", None), "value", getattr(cast_state, "frame_role", None))
+            if role == "referenced":
+                continue
+
+            cast = self.graph.cast.get(cast_state.cast_id)
+            sheet = characters.get(cast_state.cast_id)
+            if sheet is None:
+                sheet = _new_character_sheet(
+                    cast_state.cast_id,
+                    name=cast.name if cast else cast_state.cast_id,
+                    description=(
+                        cast.identity.physical_description
+                        if cast
+                        else cast_state.cast_id
+                    ),
+                    appearance_notes=self._appearance_notes(cast_state.cast_id),
+                )
+                characters[cast_state.cast_id] = sheet
+
+            next_pose = pose_state_from_cast_state(
+                cast_state,
+                frame_id=frame_id,
+                sequence_index=getattr(frame, "sequence_index", None),
+                frame_text=" ".join(
+                    part
+                    for part in (
+                        getattr(frame, "narrative_beat", ""),
+                        getattr(frame, "source_text", ""),
+                    )
+                    if part
+                ),
+            )
+            previous_pose = dict(sheet.get("current_pose") or {})
+            if (
+                previous_pose.get("pose") != next_pose.get("pose")
+                or previous_pose.get("modifiers") != next_pose.get("modifiers")
+                or previous_pose.get("frame_id") != next_pose.get("frame_id")
+            ):
+                if previous_pose.get("frame_id") or previous_pose.get("pose") != "standing_neutral":
+                    history = sheet.setdefault("pose_history", [])
+                    history.append(previous_pose)
+                    sheet["pose_history"] = history[-5:]
+
+            sheet["current_pose"] = dict(next_pose)
+            sheet.setdefault("frame_poses", {})[frame_id] = dict(next_pose)
+            sheet.setdefault("appearance_notes", {}).update(self._appearance_notes(cast_state.cast_id))
+
+        if persist:
+            graph_store.save_cast_bible(
+                working,
+                run_id=resolved_run_id,
+                sequence_id=resolved_sequence_id,
+            )
+        return working
+
+    # ── Private resolution helpers ────────────────────────────────────────────
+
+    def _resolve_previous_frame(self, frame_id: str) -> Optional[Path]:
+        """Resolve the composed output of the preceding frame (FOLLOWS chain).
+
+        Uses FrameNode.previous_frame_id (set by the FOLLOWS edge wiring).
+        Checks composed_image_path from the graph first, then falls back to
+        the convention: frames/composed/{prev_id}_gen.png.
+        """
+        frame = self.graph.frames.get(frame_id)
+        if not frame or not frame.previous_frame_id:
+            return None
+
+        prev = self.graph.frames.get(frame.previous_frame_id)
+        if not prev:
+            return None
+
+        # Graph-tracked composed output
+        if prev.composed_image_path:
+            p = self._to_absolute(prev.composed_image_path)
+            if p.exists():
+                return p
+
+        # Convention fallback
+        convention = (
+            self.project_dir
+            / "frames"
+            / "composed"
+            / f"{frame.previous_frame_id}_gen.png"
+        )
+        if convention.exists():
+            return convention
+
+        return None
+
+    def _resolve_cast_reference_entries(self, frame_id: str) -> list[tuple[FrameCastVisible, Path]]:
+        """Resolve visible cast records paired with their reference images.
+
+        Uses only frame-owned media assignments (`FrameCastVisible.media_path`
+        or the matching FramePromptNode cast_media_paths entry). Base cast
+        composites are Phase 4 source assets, not frame-render references.
+
+        Excludes cast with frame_role "referenced" (off-screen/mentioned only).
+        Cap: _CAST_MAX (5).
+        """
+        prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+        cast_states = get_frame_cast_records(self.graph, frame_id)
+        visible = [cs for cs in cast_states if cs.frame_role != "referenced"]
+        if not visible:
+            frame = self.graph.frames.get(frame_id)
+            inferred_cast_ids: list[str] = []
+            if prompt_node is not None:
+                inferred_cast_ids.extend(prompt_node.visible_cast_ids or [])
+            if frame is not None:
+                inferred_cast_ids.extend(getattr(frame, "cast_ids", []) or [])
+                inferred_cast_ids.extend(
+                    str(getattr(item, "cast_id", "") or "")
+                    for item in getattr(frame, "cast_visible", []) or []
+                )
+            inferred_cast_ids = list(dict.fromkeys(cast_id for cast_id in inferred_cast_ids if cast_id))
+            visible = [
+                FrameCastVisible(
+                    cast_id=cast_id,
+                    frame_id=frame_id,
+                    frame_role=CastFrameRole.SUBJECT,
+                    active_state_tag="base",
+                )
+                for cast_id in inferred_cast_ids[:_CAST_MAX]
+            ]
+
+        entries: list[tuple[FrameCastVisible, Path]] = []
+        for cs in visible[:_CAST_MAX]:
+            cast = self.graph.cast.get(cs.cast_id)
+            if not cast:
+                logger.warning(
+                    "Cast '%s' in frame '%s' not found in graph",
+                    cs.cast_id,
+                    frame_id,
+                )
+                continue
+
+            media_path = str(getattr(cs, "media_path", "") or "").strip()
+            if not media_path and prompt_node is not None:
+                media_path = str((prompt_node.cast_media_paths or {}).get(cs.cast_id) or "").strip()
+            if media_path:
+                entries.append((cs, self._to_absolute(media_path)))
+                continue
+
+            logger.warning(
+                "Cast '%s' in frame '%s' has no frame-owned media_path; skipping cast reference",
+                cs.cast_id,
+                frame_id,
+            )
+
+        return entries
+
+    def _resolve_cast_composites(self, frame_id: str) -> list[Path]:
+        """Resolve cast reference images for visible cast in this frame."""
+        return [path for _cast_state, path in self._resolve_cast_reference_entries(frame_id)]
+
+    def _resolve_stitched_cast_reference(self, frame_id: str) -> Optional[Path]:
+        """Build a temporary stitched cast sheet for 3+ visible cast references.
+
+        The stitched image collapses multiple cast refs into one landscape sheet,
+        ordered left-to-right using each cast state's screen position so group
+        frames arrive at the image model with clearer relative placement.
+        """
+        entries = [
+            (cast_state, path)
+            for cast_state, path in self._resolve_cast_reference_entries(frame_id)
+            if path.exists()
+        ]
+        if len(entries) < _CAST_STITCH_MIN:
+            return None
+
+        ordered = sorted(
+            entries,
+            key=lambda item: (
+                _screen_position_rank(item[0].screen_position or ""),
+                item[0].cast_id,
+            ),
+        )
+        digest = hashlib.sha1(
+            "|".join(
+                f"{cast_state.cast_id}:{cast_state.screen_position}:{cast_state.spatial_position}:{path}"
+                for cast_state, path in ordered
+            ).encode("utf-8")
+        ).hexdigest()[:10]
+        out_dir = self.project_dir / "cast" / "composites" / "group_refs"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_path = out_dir / f"{frame_id}_group_{digest}.png"
+        if out_path.exists():
+            return out_path
+
+        cols = min(3, len(ordered))
+        rows = math.ceil(len(ordered) / cols)
+        cell_w, cell_h = _CAST_STITCH_CELL
+        gap = _CAST_STITCH_GAP
+        canvas_w = cols * cell_w + (cols + 1) * gap
+        canvas_h = rows * cell_h + (rows + 1) * gap
+        canvas = Image.new("RGBA", (canvas_w, canvas_h), (245, 242, 236, 255))
+
+        for index, (_cast_state, path) in enumerate(ordered):
+            row = index // cols
+            col = index % cols
+            with Image.open(path) as src:
+                tile = ImageOps.contain(src.convert("RGBA"), (cell_w, cell_h), Image.Resampling.LANCZOS)
+            x = gap + col * (cell_w + gap) + max((cell_w - tile.width) // 2, 0)
+            y = gap + row * (cell_h + gap) + max((cell_h - tile.height) // 2, 0)
+            canvas.alpha_composite(tile, (x, y))
+
+        tmp_path = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")
+        try:
+            canvas.save(tmp_path, "PNG")
+            os.replace(tmp_path, out_path)
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+        return out_path
+
+    def _resolve_location(self, frame_id: str) -> Optional[Path]:
+        """Resolve the primary location reference image for this frame."""
+        frame = self.graph.frames.get(frame_id)
+        if not frame or not frame.location_id:
+            return None
+
+        loc = (
+            self.graph.locations.get(frame.location_id)
+            or (getattr(self.graph, "sublocations", {}) or {}).get(frame.location_id)
+        )
+        if not loc:
+            logger.warning(
+                "Location '%s' in frame '%s' not found in graph",
+                frame.location_id,
+                frame_id,
+            )
+            return None
+
+        background = getattr(frame, "background", None)
+        camera_facing = ""
+        if background is not None:
+            camera_facing = (
+                getattr(background, "camera_facing", None)
+                or (background.get("camera_facing") if isinstance(background, dict) else "")
+                or ""
+            )
+        primary_path: Optional[Path] = None
+        if loc.primary_image_path:
+            primary_path = self._to_absolute(loc.primary_image_path)
+        else:
+            primary_path = self.project_dir / "locations" / "primary" / f"{frame.location_id}.png"
+
+        if camera_facing:
+            facing = camera_facing.strip().lower().replace("camera_facing_", "")
+            variant = self.project_dir / "locations" / "variants" / f"{frame.location_id}_{facing}.png"
+            if not variant.exists() and primary_path is not None and primary_path.exists():
+                try:
+                    from pipeline.handlers.location_grid import extract_directional_location_variants
+
+                    extract_directional_location_variants(primary_path, frame.location_id)
+                except Exception:
+                    logger.exception(
+                        "Failed to extract directional location variants for %s from %s",
+                        frame.location_id,
+                        primary_path,
+                    )
+            if variant.exists():
+                return variant
+
+        return primary_path
+
+    def _resolve_props(self, frame_id: str) -> list[Path]:
+        """Resolve prop reference images for props active in this frame.
+
+        Uses FrameNode.prop_visible to identify which props appear here.
+        Cap: _PROP_MAX (3).
+        """
+        prop_states = get_frame_prop_records(self.graph, frame_id)
+        paths: list[Path] = []
+
+        for ps in prop_states[:_PROP_MAX]:
+            prop = self.graph.props.get(ps.prop_id)
+            if not prop:
+                logger.warning(
+                    "Prop '%s' in frame '%s' not found in graph",
+                    ps.prop_id,
+                    frame_id,
+                )
+                continue
+
+            # Graph-tracked path
+            if prop.image_path:
+                paths.append(self._to_absolute(prop.image_path))
+                continue
+
+            # Convention fallback: props/generated/{prop_id}.png
+            paths.append(
+                self.project_dir / "props" / "generated" / f"{ps.prop_id}.png"
+            )
+
+        return paths
+
+    # ── Path utilities ────────────────────────────────────────────────────────
+
+    def _to_absolute(self, path: str | Path) -> Path:
+        """Return an absolute path, resolving relative paths via project_dir."""
+        p = Path(path)
+        return p if p.is_absolute() else self.project_dir / p
+
+    def _to_relative(self, path: Path) -> Path:
+        """Return path relative to project_dir if possible, otherwise return as-is."""
+        try:
+            return path.relative_to(self.project_dir)
+        except ValueError:
+            return path
+
+    def _appearance_notes(self, cast_id: str) -> dict[str, str]:
+        cast = self.graph.cast.get(cast_id)
+        if cast is None:
+            return {}
+
+        identity = cast.identity
+        notes: dict[str, str] = {}
+        if identity.wardrobe_description:
+            notes["wardrobe"] = identity.wardrobe_description
+        elif identity.clothing:
+            notes["wardrobe"] = ", ".join(identity.clothing)
+        if identity.hair_color or identity.hair_length or identity.hair_style:
+            notes["hair"] = " ".join(
+                part
+                for part in (identity.hair_color, identity.hair_length, identity.hair_style)
+                if part
+            )
+        if identity.accessories:
+            notes["accessories"] = ", ".join(identity.accessories)
+        if identity.footwear:
+            notes["footwear"] = identity.footwear
+        if cast.composite_path:
+            notes["composite_path"] = cast.composite_path
+        return notes
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# UTILITIES
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def _sha256(path: Path) -> Optional[str]:
+    """Compute SHA-256 hex digest of a file. Returns None if unreadable."""
+    try:
+        h = hashlib.sha256()
+        with path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None

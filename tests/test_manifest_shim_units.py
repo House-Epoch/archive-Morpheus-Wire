@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from graph.cc_parser import (
+from pipeline.graph.parser import (
     _parse_manifest_document,
     _manifest_build_name_map,
     _manifest_translate_entities,
@@ -216,19 +216,19 @@ def test_translate_entities_produces_props(canonical_doc, canonical_maps):
 # ---------------------------------------------------------------------------
 # _manifest_translate_beats
 # ---------------------------------------------------------------------------
-def test_translate_beats_produces_scene_lines(canonical_doc, canonical_maps):
+def test_translate_beats_produces_beat_lines(canonical_doc, canonical_maps):
     name_map, cast_meta, loc_meta, prop_meta = canonical_maps
     skeleton: list[str] = []
     creative = _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
-    assert any("///SCENE:" in line for line in creative)
+    assert any("///BEAT:" in line for line in creative)
     assert any("scene_01" in line for line in creative)
 
 
-def test_translate_beats_appends_scenes_to_skeleton(canonical_doc, canonical_maps):
+def test_translate_beats_appends_beats_to_skeleton(canonical_doc, canonical_maps):
     name_map, cast_meta, loc_meta, prop_meta = canonical_maps
     skeleton: list[str] = []
     _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
-    assert any("///SCENE:" in line for line in skeleton)
+    assert any("///BEAT:" in line for line in skeleton)
 
 
 def test_translate_beats_produces_frame_markers(canonical_doc, canonical_maps):
@@ -252,8 +252,9 @@ def test_translate_beats_produces_frame_contracts(canonical_doc, canonical_maps)
     skeleton: list[str] = []
     creative = _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
     assert any("///FRAME_CONTRACT:" in line for line in creative)
-    assert any("composition.angle" in line for line in creative)
-    assert any("environment.lighting.direction" in line for line in creative)
+    assert any("beat_id=scene_01" in line for line in creative)
+    assert any("shot_description" in line for line in creative)
+    assert any("lighting" in line for line in creative)
 
 
 def test_translate_beats_resolves_cast_state_tags(canonical_doc, canonical_maps):
@@ -268,7 +269,7 @@ def test_translate_beats_resolves_cast_state_tags(canonical_doc, canonical_maps)
 # End-to-end: _manifest_legacy_from_document wrapper
 # ---------------------------------------------------------------------------
 def test_legacy_wrapper_returns_two_strings():
-    from graph.cc_parser import _manifest_legacy_from_document
+    from pipeline.graph.parser import _manifest_legacy_from_document
     warnings: list[str] = []
     skeleton, creative = _manifest_legacy_from_document(CANONICAL_MANIFEST, warnings)
     assert isinstance(skeleton, str)
@@ -276,5 +277,5 @@ def test_legacy_wrapper_returns_two_strings():
     assert len(skeleton) > 0
     assert len(creative) > 0
     assert "///CAST:" in skeleton
-    assert "///SCENE:" in skeleton
+    assert "///BEAT:" in skeleton
     assert "///FRAME_CONTRACT:" in creative

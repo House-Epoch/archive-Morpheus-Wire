@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from llm.xai_client import _parse_json_response
+from pipeline.llm.xai_client import _parse_json_response
 
 
 def test_parse_json_response_recovers_top_level_object_after_preamble() -> None:

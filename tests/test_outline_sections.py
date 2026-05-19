@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from workspace_api import _build_creative_concept, _build_outline_sections, _build_skeleton_plan
+from web.workspace_api import _build_creative_concept, _build_outline_sections, _build_skeleton_plan
 
 
 def test_outline_sections_keep_summary_entry_exit_only_and_flatten_frames() -> None:

@@ -22,8 +22,8 @@ Grove, California, 2020s Power Rangers universe") and an
 
 **Artifacts inspected:**
 - `creative_output/outline_skeleton.md` (63,122 bytes, ///CAST=12,
-  ///LOCATION=15 + 19 ///LOCATION_DIR, ///PROP=4, ///SCENE=8,
-  ///SCENE_STAGING=8)
+  ///LOCATION=15 + 19 ///LOCATION_DIR, ///PROP=4, ///BEAT=8,
+  ///BEAT_STAGING=8)
 - `creative_output/creative_output.md` (174,702 bytes, 50
   ///FRAME_CONTRACT, 8 ///CONTRACT, 8 ///SENSITIVITY)
 - `graph/narrative_graph.json` (1,132,157 bytes, 13 cast nodes,
@@ -365,7 +365,7 @@ The tag distribution mirrors the prose collapse described in L4.
 
 **Pattern-level suggestion.**
 - Make the tag assigner read `scene.mood` and `scene.pacing`
-  declared on `///SCENE:` (already populated — scene 7 is
+  declared on `///BEAT:` (already populated — scene 7 is
   "tense, mentoring, ominous", scene 8 is "epic, climactic")
   and bias the tag distribution per-scene rather than globally.
   An "epic, climactic" scene should not produce 4 D01.det

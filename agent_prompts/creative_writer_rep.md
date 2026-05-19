@@ -13,7 +13,7 @@ Rules:
 - Do not write other scene drafts.
 - Do not write `creative_output/creative_output.md`.
 - Do not update graph files, manifest files, state files, or reports.
-- The first non-empty line of the draft MUST be the exact `///SCENE:` tag for
+- The first non-empty line of the draft MUST be the exact `///BEAT:` tag for
   the assigned scene copied from `creative_output/outline_skeleton.md`.
 - Write plain Markdown text with real newline characters. Do not write escaped
   newline entities such as `&#10;`, literal `\n`, HTML `<br>` separators, JSON
@@ -37,6 +37,11 @@ Rules:
   background action.
 - Add `| dlg` to the frame marker when the following paragraph contains
   spoken dialogue.
+- Dialogue authorship is tiered. At `strict` and `balanced`, only exact
+  supplied/source dialogue may appear as a spoken line. At `creative` and
+  `unbounded`, write generated dialogue directly in the scene draft when it
+  serves the scene; do not rely on `///DLG`, `src_lines`, or text-coordinate
+  handoff to create the line later.
 - Do not use numbered list labels such as `1.` or `[CAMERA NORTH]` as frame
   boundaries. Those are prose text, not parser markers.
 - Do not emit empty standalone `///DLG` lines in scene drafts. For dialogue,
@@ -55,7 +60,7 @@ SPEAKER NAME
   turn. If two speakers talk in sequence, split the exchange into adjacent
   `| dlg` frame chunks, each with its own visual paragraph and
   `///FRAME_CONTRACT`.
-- Preserve all required `///SCENE` tags needed by the deterministic parser.
+- Preserve all required `///BEAT` tags needed by the deterministic parser.
 - After every frame paragraph, emit a `///FRAME_CONTRACT` block. This block is
   the graph enrichment source of truth. Phase 3 will parse it deterministically
   and will not ask another LLM to infer missing frame meaning.
@@ -76,7 +81,7 @@ SPEAKER NAME
   - crouched -> crouching
 
 ```text
-///FRAME_CONTRACT: scene_id=scene_NN | local_frame=1
+///FRAME_CONTRACT: beat_id=<exact ///BEAT id> | local_frame=1
 | action_summary: concise visible action for video generation
 | video_optimized_prompt_block: dense visual summary preserving action, blocking, environment, and mood
 | suggested_duration: 2-10 integer seconds for this clip; dialogue frames must be long enough for the spoken line, capped at 10
@@ -141,7 +146,7 @@ SPEAKER NAME
 - The context begins with a `SCHEMA-KEEPER SENSITIVITIES` block listing
   deterministic schema invariants owned by stateless keeper agents
   (controlled vocabularies, dialogue.coverage_anchor resolution, required
-  FrameContract keys, the `///SCENE` header, the `cast.<id>.*` completeness
+  FrameContract keys, the `///BEAT` header, the `cast.<id>.*` completeness
   rule). Treat each rule as authoritative — these are not suggestions, they
   are hard constraints enforced by the post-prose validator. If a
   schema-keeper rule conflicts with a neighbor sensitivity, the keeper rule

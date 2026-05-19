@@ -1,19 +1,19 @@
 # Architectural Report
 
-- Generated at: `2026-05-10T00:47:08.197293+00:00`
-- Repo root: `/home/ubuntu/repos/morpheuse-wire`
+- Generated at: `2026-05-19T04:00:16.095167+00:00`
+- Repo root: `REPO_ROOT`
 - Canonical artifact directory: `docs/Architecture`
-- Files scanned: `559`
-- Text files embedded in snapshot: `525`
-- Binary files summarized in snapshot: `34`
-- Python modules indexed: `149`
-- Internal dependency edges: `361`
+- Files scanned: `932`
+- Text files embedded in snapshot: `895`
+- Binary files summarized in snapshot: `37`
+- Python modules indexed: `525`
+- Internal dependency edges: `1065`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 
 ## Scope
 
-- Includes the codebase and instruction folders such as `AGENT_READ_HERE_FIRST`.
+- Includes the codebase and instruction folders such as `docs/AGENT_READ_HERE_FIRST`.
 - Excludes secrets and sensitive materials such as `.env` and `.env.*` values.
 - Excludes generated or non-representative runtime artifacts such as `projects/`, `logs/`, `dispatch/`, generated media under `frames/`, `video/`, `audio/`, and generated `docs/Architecture/` outputs.
 

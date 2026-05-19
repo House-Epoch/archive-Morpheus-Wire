@@ -1,5 +1,5 @@
 # Seed checklist for the Ten Frame Audit project.
-# Used by tools/audit_harness.py and (when configured) by Phase 2's
+# Used by scripts/audit_harness.py and (when configured) by Phase 2's
 # guiding agents to keep prose generation anchored to source intent.
 
 project_id: ten_frame_audit_1777583729719

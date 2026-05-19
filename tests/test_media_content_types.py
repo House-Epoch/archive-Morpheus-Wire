@@ -7,11 +7,11 @@ from urllib.parse import parse_qs, urlparse
 
 os.environ["SCREENWIRE_LOG_DIR"] = str(Path.cwd() / ".test-artifacts" / "runtime" / "logs")
 
-import media_mirror
-import security_headers
-import web_gateway
-from media_paths import media_content_type
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+import media.mirror as media_mirror
+import web.security_headers as security_headers
+import web.gateway_app as web_gateway
+from media.paths import media_content_type
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def test_media_content_type_forces_browser_playable_video_types() -> None:
@@ -185,7 +185,7 @@ def test_bridge_media_signed_url_preserves_project_asset_content_type(monkeypatc
 
     monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
     monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
-    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda _client: FakePersistence())
+    monkeypatch.setattr(web_gateway, "get_assets_persistence", lambda _client: FakePersistence())
 
     result = asyncio.run(
         web_gateway.bridge_media_signed_url(

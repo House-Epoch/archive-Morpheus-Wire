@@ -21,7 +21,7 @@ const TYPE_LABEL: Record<AgentMessageAttachment['type'], string> = {
   location: 'Location',
   prop: 'Prop',
   scene: 'Scene',
-  storyboard: 'Storyboard',
+  storyboard: 'Frame',
   lighting: 'Lighting',
   blocking: 'Blocking',
 };

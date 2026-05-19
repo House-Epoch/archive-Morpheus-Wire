@@ -1,0 +1,53 @@
+import asyncio
+
+from persistence.assets import (
+    ASSET_SCAFFOLD_KINDS,
+    SCREENWIRE_PROJECT_ASSETS_TABLE,
+    Assets,
+    guess_asset_kind,
+    should_persist_rel_path,
+)
+from persistence import SupabasePersistence, SupabaseSettings
+
+
+def _client() -> SupabasePersistence:
+    return SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="assets",
+            export_bucket="exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+
+
+def test_asset_helpers_classify_and_filter_paths():
+    assert guess_asset_kind("source_files/script.txt") == "source_file"
+    assert guess_asset_kind("frames/composed/frame_001.png") == "frame_image"
+    assert guess_asset_kind("video/export/final.mp4") == "video_export"
+    assert should_persist_rel_path("graph/narrative_graph.json")
+    assert not should_persist_rel_path("dispatch/manifest_queue/job.json")
+    assert not should_persist_rel_path("creative_output/.gitkeep")
+    assert "graph_artifact" in ASSET_SCAFFOLD_KINDS
+
+
+def test_runtime_persistence_inherits_assets_domain():
+    client = _client()
+    captured = []
+
+    async def fake_select(table, *, filters, columns="*"):
+        captured.append((table, filters, columns))
+        return [{"logical_path": "graph/narrative_graph.json"}]
+
+    client.select_rows = fake_select
+
+    rows = asyncio.run(client.list_project_assets("project_1", asset_kinds=["graph_artifact"]))
+
+    table, filters, columns = captured[0]
+    assert isinstance(client, Assets)
+    assert rows == [{"logical_path": "graph/narrative_graph.json"}]
+    assert table == SCREENWIRE_PROJECT_ASSETS_TABLE
+    assert columns == "*"
+    assert filters["project_id"] == "eq.project_1"
+    assert filters["asset_kind"] == "in.(graph_artifact)"

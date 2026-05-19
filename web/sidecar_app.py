@@ -1,0 +1,3203 @@
+"""
+ScreenWire AI — FastAPI Core Engine (MVP single-file server)
+Headless pipeline backend: manifest reconciliation, file sentinel,
+agent process management, and Layer 1 programmatic gateways.
+"""
+
+import asyncio
+import atexit
+import contextvars
+import json
+import logging
+import os
+import re
+import shutil
+import signal
+import sys
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from dotenv import load_dotenv
+import httpx
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket
+from fastapi.middleware.cors import CORSMiddleware
+
+from web import sidecar_agent_process as _sidecar_agent_process
+from web import sidecar_approval_runtime as _sidecar_approval_runtime
+from web import sidecar_asset_runtime as _sidecar_asset_runtime
+from web import sidecar_asset_overlay as _sidecar_asset_overlay
+from web import sidecar_asset_events as _sidecar_asset_events
+from web import sidecar_chat_runtime as _sidecar_chat_runtime
+from web import sidecar_dirty_markers as _sidecar_dirty_markers
+from web import sidecar_generation_helpers as _sidecar_generation_helpers
+from web import sidecar_image_tagging as _sidecar_image_tagging
+from web import sidecar_internal_generation as _sidecar_internal_generation
+from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
+from web import sidecar_manifest_heal as _sidecar_manifest_heal
+from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
+from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
+from web import sidecar_queue_jobs as _sidecar_queue_jobs
+from web import sidecar_replicate_runtime as _sidecar_replicate_runtime
+from web import sidecar_review_runtime as _sidecar_review_runtime
+from web import sidecar_r2v_helpers as _sidecar_r2v_helpers
+from web import sidecar_scaffold_refresh as _sidecar_scaffold_refresh
+from web import sidecar_sentinel as _sidecar_sentinel
+from web import sidecar_state_runtime as _sidecar_state_runtime
+from web import sidecar_timeline_runtime as _sidecar_timeline_runtime
+from web import sidecar_ui_jobs as _sidecar_ui_jobs
+from web import sidecar_video_preflight as _sidecar_video_preflight
+from web import sidecar_worker_runtime as _sidecar_worker_runtime
+from web import sidecar_worker_payloads as _sidecar_worker_payloads
+from pipeline.orchestrator import ORCHESTRATOR_PATH
+from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
+from media.paths import (
+    cast_id_from_composite_path,
+    entity_descriptor_from_relative_path,
+    frame_id_from_frame_image_path,
+    frame_id_from_frame_video_path,
+    frame_image_path,
+    frame_video_path,
+)
+from core.logging import configure_logging, log_event, log_exception
+from core.project_paths import default_projects_root
+from pipeline.graph.api import (
+    bind_correlation_id,
+    current_correlation_id,
+    install_correlation_log_filter,
+    reset_correlation_id,
+    trace_fields as _trace_fields,
+)
+from core.telemetry import activate_run_context, current_phase, current_run_id, emit_event
+from web.workspace_api import (
+    append_ui_event,
+    build_frame_context,
+    build_workspace_snapshot,
+    classify_ui_gate,
+    detect_schema_staleness,
+    refresh_schema,
+    clear_pipeline_invalidations,
+    clear_review_entity_changes,
+    create_graph_node,
+    delete_graph_node,
+    dirty_pipeline_phases,
+    frame_upload_path,
+    get_graph_node,
+    graph_collection_name,
+    load_pipeline_invalidations,
+    load_review_entity_changes,
+    load_json,
+    _status_from_phase_files,
+    pipeline_runtime_progress,
+    load_ui_phase_report,
+    load_workspace_state,
+    mark_pipeline_invalidation,
+    mark_project_file_change,
+    pipeline_artifact_progress,
+    rewind_manifest_phases,
+    attach_entity_image,
+    patch_graph_node,
+    is_phase_artifact_complete,
+    phase_completion_state,
+    save_workspace_state,
+    write_context_review_from_graph,
+    write_ui_phase_report,
+)
+from web.workspace_sources import _build_source_documents, _read_source_document_text
+from persistence import (
+    get_assets_persistence,
+    get_graph_snapshots_persistence,
+    get_persistence_bundle,
+    get_pipeline_events_persistence,
+    get_pipeline_jobs_persistence,
+    get_projects_persistence,
+)
+from persistence.assets import should_persist_rel_path
+from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
+from persistence.runtime import (
+    prefer_remote_graph_source,
+    schedule_manifest_sync,
+    sync_graph_snapshot_to_local,
+)
+from web.routes.agents import AgentRouteDependencies, create_agent_router
+from web.routes.chat import ChatRouteDependencies, create_chat_router
+from web.routes.concept import ConceptRouteDependencies, create_concept_router
+from web.routes.context_review import (
+    ContextReviewRouteDependencies,
+    create_context_review_router,
+)
+from web.routes.cover import CoverRouteDependencies, create_cover_router
+from web.routes.current_project import (
+    CurrentProjectRouteDependencies,
+    create_current_project_router,
+)
+from web.routes.entities import EntityRouteDependencies, create_entity_router
+from web.routes.frame_review import FrameReviewRouteDependencies, create_frame_review_router
+from web.routes.graph import GraphRouteDependencies, create_graph_router
+from web.routes.health import HealthRouteDependencies, create_health_router
+from web.routes.images import ImageRouteDependencies, create_image_router
+from web.routes.internal import (
+    BatchGenerateFrameRequest,
+    BatchGenerateImageRequest,
+    BatchGenerateLocationGridRequest,
+    BatchGenerateVideoRequest,
+    EditImageRequest,
+    ExtendVideoRequest,
+    FreshGenerationRequest,
+    GenerateFrameRequest,
+    GenerateImageRequest,
+    GenerateLocationGridRequest,
+    GenerateVideoRequest,
+    InternalGenerationRouteDependencies,
+    RefineVideoPromptsRequest,
+    UploadToReplicateRequest,
+    XAIImageRequest,
+    create_internal_generation_router,
+)
+from web.routes.project_files import (
+    ProjectFileRouteDependencies,
+    create_project_file_router,
+)
+from web.routes.project_ws import ProjectWebSocketDependencies, create_project_ws_router
+from web.routes.r2v import R2VRouteDependencies, create_r2v_router
+from web.routes.reports import ReportRouteDependencies, create_report_router
+from web.routes.schema import SchemaRouteDependencies, create_schema_router
+from web.routes.skeleton import SkeletonRouteDependencies, create_skeleton_router
+from web.routes.static import mount_static_web
+from web.routes.timeline import TimelineRouteDependencies, create_timeline_router
+from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
+from web.routes.workers import WorkerRouteDependencies, create_worker_router
+from web.sidecar_audit_middleware import (
+    SidecarAuditMiddlewareDependencies,
+    create_ui_route_audit_middleware,
+)
+from web.sidecar_identity_context import (
+    _SPAWN_OWNER_USER_ID,
+    _request_user_var,
+    current_request_user,
+    current_request_user_ctx,
+)
+from web.sidecar_logging import (
+    SidecarLoggingDependencies,
+    create_sidecar_log_helpers,
+    replicate_trace_fields as _replicate_trace_fields,
+    tail_text as _tail_text,
+)
+from web.sidecar_project_context import (
+    ProjectDirProxy,
+    current_project_dir as _context_current_project_dir,
+    default_project_dir as _context_default_project_dir,
+    extract_project_id_from_path as _context_extract_project_id_from_path,
+    iter_local_project_dirs as _context_iter_local_project_dirs,
+    sanitize_project_id as _context_sanitize_project_id,
+    set_project_context as _context_set_project_context,
+)
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+
+APP_DIR = Path(__file__).resolve().parents[1]
+SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
+# Only load .env(.local) when the parent process hasn't already done it.
+# The gateway spawns this sidecar with a fully-populated env (including
+# per-request overrides like SCREENWIRE_PROJECTS_ROOT pointing at the
+# owner-scoped subtree), and a second override=True load here would
+# clobber those overrides back to the repo-wide defaults.
+if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
+    load_dotenv(APP_DIR / ".env")
+    load_dotenv(APP_DIR / ".env.local", override=True)
+    os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
+
+LOGGER = configure_logging("screenwire-web")
+
+# Pillar 1.3 — Cross-service tracing. The filter stamps every stdout record
+# with [cid=<uuid>] whenever a request/job has bound a correlation_id via
+# bind_correlation_id() (set by ui_route_audit_middleware below). Operators
+# grep the same ID from a pipeline_events JSONB row straight into Railway
+# stdout. See docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3.
+install_correlation_log_filter(logging.getLogger())
+
+_project_dir_env = str(os.getenv("PROJECT_DIR") or "").strip()
+SINGLE_PROJECT_DIR = Path(_project_dir_env).resolve() if _project_dir_env else None
+PROJECTS_ROOT = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
+DEFAULT_PROJECT_ID = str(os.getenv("SCREENWIRE_DEFAULT_PROJECT_ID") or "").strip()
+HOSTED_MODE = SINGLE_PROJECT_DIR is None
+WEB_DIST_DIR = Path(os.getenv("SCREENWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / "morpheus-studio" / "dist")).resolve()
+
+# Mirrors run_pipeline.REP_ROUND_CAP_VERSION. Bumped each time the
+# Phase-2 integrated creative/schema REP ceiling is raised. The
+# server-side catch-up self-heal compares this against the
+# `rep_round_cap_version` stamped into a stale `rep_did_not_converge`
+# block to decide whether to clear the block and re-enqueue Phase 2
+# under the new ceiling.
+#   1 = 7-round cap, 2 = 12-round cap, 3 = 22-round cap (current)
+CURRENT_REP_ROUND_CAP_VERSION = 3
+
+_request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("screenwire_request_id", default=None)
+_project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("screenwire_project_dir", default=SINGLE_PROJECT_DIR)
+
+
+def _sanitize_project_id(project_id: str) -> str:
+    return _context_sanitize_project_id(project_id)
+
+
+def _iter_local_project_dirs() -> list[Path]:
+    return _context_iter_local_project_dirs(SINGLE_PROJECT_DIR, PROJECTS_ROOT)
+
+
+def _default_project_dir() -> Path | None:
+    return _context_default_project_dir(SINGLE_PROJECT_DIR, PROJECTS_ROOT, DEFAULT_PROJECT_ID)
+
+
+def _current_project_dir() -> Path:
+    return _context_current_project_dir(_project_dir_var, _default_project_dir)
+
+
+def _current_project_id() -> str:
+    return _current_project_dir().name
+
+
+def _set_project_context(project_dir: Path) -> contextvars.Token[Path | None]:
+    return _context_set_project_context(
+        _project_dir_var,
+        project_dir,
+        owner_user_id=_SPAWN_OWNER_USER_ID or None,
+        logger=LOGGER,
+    )
+
+
+PROJECT_DIR = ProjectDirProxy(_current_project_dir)
+
+REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "")
+XAI_API_KEY = os.getenv("XAI_API_KEY", "")
+ENABLE_MANIFEST_QUEUE = os.getenv("SCREENWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
+QUEUE_EXECUTION_MODE_LABEL = "queue"
+
+
+def _parse_allowed_origins() -> list[str]:
+    raw = str(os.getenv("SCREENWIRE_ALLOWED_ORIGINS") or "").strip()
+    if raw:
+        return [item.strip() for item in raw.split(",") if item.strip()]
+    return [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
+    ]
+
+
+ALLOWED_ORIGINS = _parse_allowed_origins()
+ALLOW_CREDENTIALS = "*" not in ALLOWED_ORIGINS
+
+
+# Pillar 1.3: shadow the bare `log_event` / `log_exception` imports so direct
+# call sites in this module automatically pick up correlation_id,
+# service_origin, and timestamp_utc without a mass migration.
+_raw_log_event = log_event
+_raw_log_exception = log_exception
+_sidecar_log_helpers = create_sidecar_log_helpers(
+    SidecarLoggingDependencies(
+        request_id_var=_request_id_var,
+        project_dir_var=_project_dir_var,
+        trace_fields=_trace_fields,
+        raw_log_event=_raw_log_event,
+        raw_log_exception=_raw_log_exception,
+    )
+)
+_inject_trace_fields = _sidecar_log_helpers.inject_trace_fields
+log_event = _sidecar_log_helpers.log_event
+log_exception = _sidecar_log_helpers.log_exception
+log = _sidecar_log_helpers.log
+log_exception_with_context = _sidecar_log_helpers.log_exception_with_context
+
+
+async def _ensure_project_dir_async(project_id: str) -> Path:
+    normalized = _sanitize_project_id(project_id)
+    if SINGLE_PROJECT_DIR is not None:
+        if normalized != SINGLE_PROJECT_DIR.name:
+            raise HTTPException(status_code=404, detail=f"Project '{normalized}' is not active in this backend session")
+        return SINGLE_PROJECT_DIR
+
+    project_dir = (PROJECTS_ROOT / normalized).resolve()
+    if project_dir.exists():
+        return project_dir
+
+    persistence = get_persistence_bundle(http_client)
+    if persistence is not None:
+        row = await persistence.projects.fetch_project(normalized)
+        if row is not None:
+            # CONCURRENCY_ROADMAP A4 — scaffold-only hydrate.
+            #
+            # Previously this called hydrate_project_tree without
+            # scaffold_only, which pulled every frame composite, video
+            # clip, and reference image off Supabase Storage on first
+            # access. On a mid-pipeline project that's 30-45s of bulk
+            # downloads before the workspace GET could even start. The
+            # client's per-attempt timeout fired first → infinite
+            # PageLoader.
+            #
+            # Scaffold-only fetches just the small coordination files
+            # (graph JSONs, onboarding config, manifest). Bulk media
+            # stays on Supabase Storage and reaches the browser via
+            # signed URLs direct from the CDN. The handful of sidecar
+            # paths that genuinely need the bytes locally (prompt
+            # assembly reading reference image dimensions, etc.) hit
+            # download_storage_object on demand — that's already the
+            # fallback inside graph/reference_collector.py and friends.
+            hydrated = await persistence.assets.hydrate_project_tree(
+                normalized,
+                PROJECTS_ROOT,
+                scaffold_only=True,
+            )
+            log(
+                "ProjectResolver",
+                "Hydrated project scaffold from Supabase storage",
+                project_id=normalized,
+                path=str(hydrated),
+                scaffold_only=True,
+            )
+            return hydrated.resolve()
+
+    raise HTTPException(status_code=404, detail=f"Project '{normalized}' was not found")
+
+
+async def _ensure_default_project_dir_async() -> Path:
+    project_dir = _default_project_dir()
+    if project_dir is None:
+        raise HTTPException(status_code=503, detail="No default project is configured for this backend session")
+    if SINGLE_PROJECT_DIR is None and not project_dir.exists():
+        return await _ensure_project_dir_async(project_dir.name)
+    return project_dir.resolve()
+
+
+def _extract_project_id_from_path(path: str) -> str | None:
+    return _context_extract_project_id_from_path(path)
+
+
+def _queue_execution_enabled() -> bool:
+    return get_pipeline_jobs_persistence(http_client) is not None
+
+
+def _service_build_revision() -> str:
+    return _sidecar_worker_payloads.service_build_revision()
+
+
+def _resolve_worker_origin() -> str:
+    return _sidecar_worker_payloads.resolve_worker_origin()
+
+
+DEPLOY_WORKER_ORIGIN_ALIASES = _sidecar_worker_payloads.DEPLOY_WORKER_ORIGIN_ALIASES
+WORKER_HEALTH_TABLE = _sidecar_worker_payloads.WORKER_HEALTH_TABLE
+
+
+def _queue_job_matches_current_worker_origin(job: dict[str, Any]) -> bool:
+    return _sidecar_worker_payloads.queue_job_matches_worker_origin(job, _resolve_worker_origin())
+
+
+async def _current_worker_queue_capacity(persistence: Any) -> int:
+    return await _sidecar_worker_payloads.current_worker_queue_capacity(
+        persistence,
+        log_exception=log_exception_with_context,
+    )
+
+
+def _compute_queue_positions(
+    running_rows: list[dict[str, Any]],
+    queued_rows: list[dict[str, Any]],
+    *,
+    worker_capacity: int,
+) -> dict[str, int]:
+    return _sidecar_worker_payloads.compute_queue_positions(
+        running_rows,
+        queued_rows,
+        worker_capacity=worker_capacity,
+    )
+
+
+def _parse_asset_event(path: Path) -> dict[str, Any] | None:
+    return _sidecar_asset_events.parse_asset_event(PROJECT_DIR, _project_file_url, path)
+
+
+def _record_project_asset_event(path: Path) -> None:
+    global project_asset_revision, project_asset_event
+    project_asset_revision, project_asset_event = _sidecar_asset_events.record_project_asset_event(
+        PROJECT_DIR,
+        _project_file_url,
+        path,
+        current_revision=project_asset_revision,
+    )
+
+
+def _notify_project_asset_event(path: Path) -> None:
+    _sidecar_asset_events.notify_project_asset_event(server_loop, _record_project_asset_event, path)
+
+
+# ---------------------------------------------------------------------------
+# Module A: ManifestReconciler
+# ---------------------------------------------------------------------------
+
+ManifestReconciler = _sidecar_manifest_reconciler.ManifestReconciler
+
+
+# ---------------------------------------------------------------------------
+# Module B: Sentinel (simplified MVP — logging only)
+# ---------------------------------------------------------------------------
+
+Sentinel = _sidecar_sentinel.Sentinel
+
+
+# ---------------------------------------------------------------------------
+# Module C: Agent Process Manager
+# ---------------------------------------------------------------------------
+
+AgentProcessManager = _sidecar_agent_process.AgentProcessManager
+
+
+# ---------------------------------------------------------------------------
+# Singletons
+# ---------------------------------------------------------------------------
+
+reconciler = ManifestReconciler(SINGLE_PROJECT_DIR, log=log) if SINGLE_PROJECT_DIR is not None else None
+sentinel = (
+    Sentinel(SINGLE_PROJECT_DIR, log=log, notify_project_asset_event=_notify_project_asset_event)
+    if SINGLE_PROJECT_DIR is not None
+    else None
+)
+agent_mgr = AgentProcessManager(app_dir=APP_DIR, default_model=DEFAULT_REASONING_MODEL, log=log)
+http_client: httpx.AsyncClient | None = None  # initialized in lifespan
+ui_pipeline_jobs: dict[str, dict[str, Any]] = {}
+_scheduled_job_sync_tasks: set[asyncio.Task[Any]] = set()
+_video_preflight_repair_tasks: set[asyncio.Task[Any]] = set()
+_queue_prelaunch_tasks: set[asyncio.Task[Any]] = set()
+_catchup_last_run: dict[str, tuple[float, str]] = {}
+_video_preflight_repair_cooldown: dict[str, float] = {}
+server_loop: asyncio.AbstractEventLoop | None = None
+project_asset_revision = 0
+project_asset_event: dict[str, Any] | None = None
+
+_replicate_runtime_deps = _sidecar_replicate_runtime.SidecarReplicateRuntimeDependencies(
+    get_http_client=lambda: http_client,
+    log=log,
+    log_event=log_event,
+    log_exception=log_exception,
+    log_exception_with_context=log_exception_with_context,
+    replicate_trace_fields=_replicate_trace_fields,
+    tail_text=_tail_text,
+    project_dir=_current_project_dir,
+    current_run_id=current_run_id,
+    current_phase=current_phase,
+    emit_event=emit_event,
+)
+
+
+# ---------------------------------------------------------------------------
+# Lifespan
+# ---------------------------------------------------------------------------
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global http_client, server_loop
+    http_client = httpx.AsyncClient(timeout=None)
+    server_loop = asyncio.get_running_loop()
+    persistence = get_projects_persistence(http_client)
+    # Forward every WARNING+ log_event from pipeline/handlers/base, web gateway,
+    # server.py, and the pipeline into screenwire_pipeline_events so the
+    # UI's Recent Failures panel and SQL queries see them all.
+    try:
+        from persistence.runtime import install_pipeline_event_sink
+
+        install_pipeline_event_sink()
+    except Exception:  # pragma: no cover - defensive, should never block boot  # noqa: bare-except-ok
+        pass
+
+    # Team Console usage tracker: drains usage_jobs + token_usage writes
+    # on this event loop so /internal/generate-* endpoints and downstream
+    # xAI / Replicate calls can fire cost rows without blocking.
+    try:
+        from core.usage_tracking import install_usage_tracker
+
+        install_usage_tracker()
+    except Exception:  # pragma: no cover - tracking is advisory  # noqa: bare-except-ok
+        pass
+
+    PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
+    log(
+        "Engine",
+        "ScreenWire AI engine starting",
+        hosted_mode=HOSTED_MODE,
+        projects_root=str(PROJECTS_ROOT),
+        single_project_dir=str(SINGLE_PROJECT_DIR) if SINGLE_PROJECT_DIR is not None else None,
+        execution_mode=QUEUE_EXECUTION_MODE_LABEL,
+    )
+
+    if reconciler is not None:
+        reconciler.load_manifest()
+        if ENABLE_MANIFEST_QUEUE:
+            reconciler.start_watcher()
+            await reconciler.start_writer()
+            log("Engine", "Manifest queue reconciler enabled", project_id=reconciler.project_dir.name)
+        else:
+            log("Engine", "Manifest queue reconciler disabled; graph materialization is authoritative", project_id=reconciler.project_dir.name)
+    else:
+        log("Engine", "Hosted mode enabled; manifest watcher is disabled")
+
+    if sentinel is not None:
+        sentinel.start()
+    else:
+        log("Engine", "Hosted mode enabled; filesystem sentinel is disabled")
+
+    if persistence is not None:
+        try:
+            bootstrap_dir = _default_project_dir()
+            if bootstrap_dir is not None and bootstrap_dir.exists():
+                # Pull before push. In hosted per-user mode, the worker
+                # writes authoritative graph updates to Supabase during
+                # Phase N runs while this sidecar holds a potentially-
+                # stale copy on disk. `ensure_project(include_graph_snapshot=True)`
+                # would otherwise upload our stale local copy and clobber
+                # the worker's fresh one — surfacing as composed frames
+                # disappearing from the UI right after a sidecar restart.
+                if prefer_remote_graph_source():
+                    sync_graph_snapshot_to_local(bootstrap_dir, force=True)
+                await persistence.ensure_project(bootstrap_dir, include_graph_snapshot=True)
+                log("Engine", "Supabase persistence bootstrap succeeded", project_id=bootstrap_dir.name)
+            else:
+                log("Engine", "Supabase persistence enabled without a bootstrap project")
+        except Exception as exc:
+            logging.getLogger("Engine").exception("Supabase persistence bootstrap failed", extra={"event": "supabase_bootstrap_failed"})
+
+    log("Engine", "ScreenWire AI engine started")
+
+    yield
+
+    # Shutdown
+    if ENABLE_MANIFEST_QUEUE and reconciler is not None:
+        await reconciler.stop()
+    if sentinel is not None:
+        sentinel.stop()
+    await agent_mgr.kill_all()
+    for task_set in (_video_preflight_repair_tasks, _queue_prelaunch_tasks, _scheduled_job_sync_tasks):
+        pending = [task for task in task_set if not task.done()]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        task_set.clear()
+
+    if persistence is not None:
+        await persistence.aclose()
+    await http_client.aclose()
+    server_loop = None
+    log("Engine", "Engine shut down cleanly")
+
+
+app = FastAPI(title="ScreenWire AI Engine", version="0.1.0", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=ALLOW_CREDENTIALS,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.include_router(
+    create_health_router(
+        HealthRouteDependencies(
+            get_pipeline_jobs_persistence=get_pipeline_jobs_persistence,
+            get_http_client=lambda: http_client,
+            pipeline_jobs_table=SCREENWIRE_PIPELINE_JOBS_TABLE,
+            hosted_mode=HOSTED_MODE,
+            execution_mode_label=QUEUE_EXECUTION_MODE_LABEL,
+            replicate_configured=bool(REPLICATE_API_TOKEN),
+            xai_configured=bool(XAI_API_KEY),
+        )
+    )
+)
+app.include_router(
+    create_current_project_router(
+        CurrentProjectRouteDependencies(
+            ensure_default_project_dir=_ensure_default_project_dir_async,
+            set_project_context=_set_project_context,
+            reset_project_context=_project_dir_var.reset,
+            get_reconciler=lambda: reconciler,
+            load_json=load_json,
+        )
+    )
+)
+def _record_ui_route_audit(project_dir: Path | None, project_id: str | None, event: dict[str, Any]) -> None:
+    if project_dir is None or not project_id:
+        return
+    try:
+        append_ui_event(project_dir, event)
+        write_ui_phase_report(project_id, project_dir)
+    except Exception:
+        logging.getLogger("HTTP").warning(
+            "Failed to persist UI route audit",
+            extra={
+                "event": "ui_route_audit_failed",
+                "project_id": project_id,
+                "fields": {"path": event.get("path"), "method": event.get("method")},
+            },
+            exc_info=True,
+        )
+
+
+
+def _sidecar_audit_middleware_dependencies() -> SidecarAuditMiddlewareDependencies:
+    return SidecarAuditMiddlewareDependencies(
+        request_id_var=_request_id_var,
+        request_user_var=_request_user_var,
+        project_dir_var=_project_dir_var,
+        current_request_user=current_request_user,
+        extract_project_id_from_path=_extract_project_id_from_path,
+        ensure_project_dir_async=_ensure_project_dir_async,
+        ensure_default_project_dir_async=_ensure_default_project_dir_async,
+        set_project_context=_set_project_context,
+        bind_correlation_id=bind_correlation_id,
+        reset_correlation_id=reset_correlation_id,
+        current_correlation_id=current_correlation_id,
+        record_ui_route_audit=_record_ui_route_audit,
+        classify_ui_gate=classify_ui_gate,
+        log=log,
+    )
+
+
+ui_route_audit_middleware = create_ui_route_audit_middleware(
+    _sidecar_audit_middleware_dependencies()
+)
+app.middleware("http")(ui_route_audit_middleware)
+
+
+# ---------------------------------------------------------------------------
+# Graceful shutdown helpers
+# ---------------------------------------------------------------------------
+
+def _sync_shutdown() -> None:
+    """atexit handler — best-effort cleanup."""
+    return None
+
+
+atexit.register(_sync_shutdown)
+
+
+def _signal_handler(sig, frame) -> None:
+    log("Engine", f"Received signal {sig}, shutting down")
+    sys.exit(0)
+
+
+signal.signal(signal.SIGINT, _signal_handler)
+signal.signal(signal.SIGTERM, _signal_handler)
+
+
+# ---------------------------------------------------------------------------
+# Helper: resolve output paths relative to PROJECT_DIR
+# ---------------------------------------------------------------------------
+
+def _resolve_output(output_path: str) -> Path:
+    return _sidecar_generation_helpers.resolve_output(PROJECT_DIR, output_path)
+
+
+def _project_aspect_ratio(project_dir: Path | None = None) -> str:
+    return _sidecar_generation_helpers.project_aspect_ratio(project_dir or PROJECT_DIR)
+
+
+def _infer_xai_image_aspect_ratio(
+    output: Path,
+    *,
+    size: str = "auto",
+    frame_id: str = "",
+    asset_id: str = "",
+) -> str:
+    return _sidecar_generation_helpers.infer_xai_image_aspect_ratio(
+        PROJECT_DIR,
+        output,
+        size=size,
+        frame_id=frame_id,
+        asset_id=asset_id,
+    )
+
+
+def _publish_handler_output(
+    generated_path: Path | None,
+    requested_output: Path,
+    *,
+    handler: str,
+    asset_id: str,
+) -> Path:
+    return _sidecar_generation_helpers.publish_handler_output(
+        generated_path,
+        requested_output,
+        handler=handler,
+        asset_id=asset_id,
+    )
+
+
+LOCKED_ENTITY_IMAGE_STATUSES = _sidecar_generation_helpers.LOCKED_ENTITY_IMAGE_STATUSES
+
+
+def _entity_type_for_asset_kind(asset_kind: str) -> str:
+    return _sidecar_generation_helpers.entity_type_for_asset_kind(asset_kind)
+
+
+def _entity_reference_status(project_dir: Path, entity_type: str, entity_id: str) -> tuple[str, str]:
+    return _sidecar_generation_helpers.entity_reference_status(project_dir, entity_type, entity_id)
+
+
+def _entity_reference_is_locked(project_dir: Path, entity_type: str, entity_id: str, output: Path) -> bool:
+    return _sidecar_generation_helpers.entity_reference_is_locked(project_dir, entity_type, entity_id, output)
+
+
+def _temp_handler_output_dir(project_dir: Path, category: str, entity_id: str) -> Path:
+    return _sidecar_generation_helpers.temp_handler_output_dir(project_dir, category, entity_id)
+
+
+def _publish_batch_handler_output(
+    entry: dict[str, Any],
+    generated_path: Path | None,
+    requested_output: Path,
+    *,
+    handler: str,
+    asset_id: str,
+) -> bool:
+    return _sidecar_generation_helpers.publish_batch_handler_output(
+        entry,
+        generated_path,
+        requested_output,
+        handler=handler,
+        asset_id=asset_id,
+    )
+
+
+def _batch_response(results: list[dict[str, Any]]) -> dict[str, Any]:
+    return _sidecar_generation_helpers.batch_response(results)
+
+
+def _internal_generation_handler_deps() -> _sidecar_internal_generation.InternalGenerationHandlerDependencies:
+    return _sidecar_internal_generation.InternalGenerationHandlerDependencies(
+        project_dir=_current_project_dir,
+        current_project_dir=_current_project_dir,
+        get_http_client=lambda: http_client,
+        replicate_api_token=lambda: REPLICATE_API_TOKEN,
+        xai_api_key=lambda: XAI_API_KEY,
+        resolve_output=_resolve_output,
+        infer_xai_image_aspect_ratio=_infer_xai_image_aspect_ratio,
+        upload_to_replicate=_upload_to_replicate,
+        generate_with_fallback=_generate_with_fallback,
+        replicate_predict=_replicate_predict,
+        poll_replicate_prediction=_poll_replicate_prediction,
+        download_file=_download_file,
+        entity_type_for_asset_kind=_entity_type_for_asset_kind,
+        entity_reference_is_locked=_entity_reference_is_locked,
+        temp_handler_output_dir=_temp_handler_output_dir,
+        publish_handler_output=_publish_handler_output,
+        publish_batch_handler_output=_publish_batch_handler_output,
+        batch_response=_batch_response,
+        normalize_video_request_duration=_normalize_video_request_duration,
+        emit_event=emit_event,
+        log=log,
+    )
+
+
+def _assert_project(project_id: str) -> Path:
+    normalized = _sanitize_project_id(project_id)
+    project_dir = _current_project_dir()
+    if normalized != project_dir.name:
+        if SINGLE_PROJECT_DIR is not None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Project '{normalized}' is not active in this backend session",
+            )
+        candidate = (PROJECTS_ROOT / normalized).resolve()
+        if candidate.exists():
+            _set_project_context(candidate)
+            return candidate
+        raise HTTPException(status_code=404, detail=f"Project '{normalized}' was not found")
+    return project_dir
+
+
+def _workspace_snapshot(project_id: str, workers: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    project_dir = _assert_project(project_id)
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+    if workers is None:
+        workers = _local_project_workers_payload()
+    snapshot["workers"] = workers
+
+    active_workers = [
+        worker
+        for worker in workers
+        if str(worker.get("status") or "") in {"running", "idle"}
+    ]
+    if active_workers:
+        active_worker = max(
+            active_workers,
+            key=lambda worker: int(worker.get("targetPhase") or worker.get("activePhase") or 0),
+        )
+        target_phase = int(active_worker.get("targetPhase") or active_worker.get("activePhase") or 0)
+        project = dict(snapshot.get("project") or {})
+        project["status"] = _pipeline_status_for_phase(target_phase)
+        project["progress"] = max(
+            int(project.get("progress") or 0),
+            int(active_worker.get("progress") or 0),
+        )
+        snapshot["project"] = project
+
+    return snapshot
+
+
+def _creative_concept_payload(project_id: str) -> dict[str, Any]:
+    project_dir = _assert_project(project_id)
+    manifest = load_json(project_dir / "project_manifest.json", {})
+    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
+
+    pitch_md = ""
+    pitch_path = project_dir / "source_files" / "pitch.md"
+    if pitch_path.exists():
+        try:
+            pitch_md = pitch_path.read_text(encoding="utf-8", errors="ignore")
+        except Exception:  # noqa: bare-except-ok
+            pitch_md = ""
+
+    source_summary = onboarding.get("extraDetails") or pitch_md.strip()
+    first_line = next((line.strip() for line in str(source_summary).splitlines() if line.strip()), "")
+    genres = onboarding.get("genre") or onboarding.get("genres") or []
+    if isinstance(genres, str):
+        genre_text = genres
+    else:
+        genre_text = ", ".join(str(item) for item in genres if str(item).strip())
+
+    moods = onboarding.get("mood") or []
+    if isinstance(moods, str):
+        tone = moods
+    else:
+        tone = ", ".join(str(item) for item in moods if str(item).strip())
+
+    return {
+        "title": project_name,
+        "logline": first_line or f"{project_name} concept",
+        "synopsis": source_summary,
+        "tone": tone,
+        "genre": genre_text,
+        "sourceText": source_summary,
+        "sourceDocuments": _build_source_documents(project_dir),
+    }
+
+
+async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
+    # Pull the latest coordination files from Supabase Storage before
+    # computing the snapshot so the WS loop + every workspace GET see
+    # the worker's most recent manifest / graph writes. Per-project TTL
+    # makes this safe to call on the 1 s / 5 s WS cadence — see
+    # _refresh_project_scaffold docstring for the rationale.
+    await _refresh_project_scaffold(project_id)
+    workers = await _project_workers_payload_async(project_id)
+    return _workspace_snapshot(project_id, workers=workers)
+
+
+_timeline_runtime = _sidecar_timeline_runtime.SidecarTimelineRuntime(
+    project_dir=lambda: PROJECT_DIR,
+    load_json=load_json,
+    workspace_snapshot=_workspace_snapshot,
+)
+_timeline_overrides = _timeline_runtime.timeline_overrides
+_save_timeline_overrides = _timeline_runtime.save_timeline_overrides
+_timeline_helper_context = _timeline_runtime.helper_context
+_timeline_prompt_path = _timeline_runtime.timeline_prompt_path
+_normalize_timeline_duration = _timeline_runtime.normalize_timeline_duration
+_normalize_video_request_duration = _timeline_runtime.normalize_video_request_duration
+_normalize_timeline_trim = _timeline_runtime.normalize_timeline_trim
+_timeline_image_rel_from_url = _timeline_runtime.timeline_image_rel_from_url
+_set_timeline_frame_duration = _timeline_runtime.set_timeline_frame_duration
+_set_timeline_frame_dialogue = _timeline_runtime.set_timeline_frame_dialogue
+_set_timeline_frame_trim = _timeline_runtime.set_timeline_frame_trim
+_set_timeline_frame_image = _timeline_runtime.set_timeline_frame_image
+_set_timeline_frame_prompt = _timeline_runtime.set_timeline_frame_prompt
+_set_timeline_dialogue_override = _timeline_runtime.set_timeline_dialogue_override
+_redistribute_dialogue_frames = _timeline_runtime.redistribute_dialogue_frames
+
+
+_asset_runtime = _sidecar_asset_runtime.SidecarAssetRuntime(
+    project_dir=_current_project_dir,
+    get_assets_persistence=get_assets_persistence,
+    get_http_client=lambda: http_client,
+    should_persist_rel_path=should_persist_rel_path,
+    log_exception=log_exception_with_context,
+)
+_project_file_url = _asset_runtime.project_file_url
+
+
+def _save_entity_upload_as_png(
+    project_dir: Path,
+    entity_id: str,
+    entity_type: str,
+    raw_bytes: bytes,
+) -> tuple[Path, list[str]]:
+    return _asset_runtime.save_entity_upload_as_png(project_dir, entity_id, entity_type, raw_bytes)
+
+
+def _save_cover_upload_as_png(project_dir: Path, raw_bytes: bytes) -> Path:
+    return _asset_runtime.save_cover_upload_as_png(project_dir, raw_bytes)
+
+
+def _record_cover_upload_meta(project_dir: Path) -> None:
+    _asset_runtime.record_cover_upload_meta(project_dir)
+
+
+async def _delete_stale_project_assets_if_needed(project_dir: Path, rel_paths: list[str]) -> None:
+    await _asset_runtime.delete_stale_project_assets_if_needed(project_dir, rel_paths)
+
+
+async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path) -> dict[str, Any] | None:
+    return await _asset_runtime.sync_project_asset_if_needed(project_dir, rel_path)
+
+
+_state_runtime = _sidecar_state_runtime.SidecarStateRuntime(
+    project_dir=_current_project_dir,
+    load_json=load_json,
+    sync_project_asset_if_needed=_sync_project_asset_if_needed,
+    get_graph_snapshots_persistence=get_graph_snapshots_persistence,
+    get_http_client=lambda: http_client,
+    log_exception=log_exception_with_context,
+)
+_chat_history_path = _state_runtime.chat_history_path
+_conversations_dir = _state_runtime.conversations_dir
+_conversations_index_path = _state_runtime.conversations_index_path
+_conversation_path = _state_runtime.conversation_path
+_new_conversation_id = _state_runtime.new_conversation_id
+_load_conversations_index = _state_runtime.load_conversations_index
+_save_conversations_index = _state_runtime.save_conversations_index
+_load_conversation_history = _state_runtime.load_conversation_history
+_save_conversation_history = _state_runtime.save_conversation_history
+_conversation_preview = _state_runtime.conversation_preview
+_touch_conversation_in_index = _state_runtime.touch_conversation_in_index
+_ensure_default_conversation = _state_runtime.ensure_default_conversation
+_resolve_conversation_id = _state_runtime.resolve_conversation_id
+_load_chat_history = _state_runtime.load_chat_history
+_save_chat_history = _state_runtime.save_chat_history
+_chat_focus_path = _state_runtime.chat_focus_path
+_save_chat_focus = _state_runtime.save_chat_focus
+_workspace_state = _state_runtime.workspace_state
+_save_workspace_state_file = _state_runtime.save_workspace_state_file
+_coordination_file_signature = _state_runtime.coordination_file_signature
+_sync_changed_chat_coordination_files = _state_runtime.sync_changed_chat_coordination_files
+
+
+async def _project_file_response(project_dir: Path, requested_path: str):
+    return await _asset_runtime.project_file_response(project_dir, requested_path)
+
+
+def _thumbnail_response(
+    project_dir: Path,
+    requested_path: str,
+    *,
+    width: int | None,
+    height: int | None,
+    fit: str,
+    fmt: str,
+    quality: int | None = None,
+) -> Any:
+    return _asset_runtime.thumbnail_response(
+        project_dir,
+        requested_path,
+        width=width,
+        height=height,
+        fit=fit,
+        fmt=fmt,
+        quality=quality,
+    )
+
+
+app.include_router(
+    create_project_file_router(
+        ProjectFileRouteDependencies(
+            ensure_default_project_dir=_ensure_default_project_dir_async,
+            assert_project=_assert_project,
+            set_project_context=_set_project_context,
+            reset_project_context=_project_dir_var.reset,
+            project_file_response=_project_file_response,
+            get_assets_persistence=get_assets_persistence,
+            get_http_client=lambda: http_client,
+            should_persist_rel_path=should_persist_rel_path,
+            thumbnail_response=_thumbnail_response,
+        )
+    )
+)
+
+
+def _pipeline_status_for_phase(phase_number: int) -> str:
+    return _sidecar_pipeline_jobs.pipeline_status_for_phase(phase_number)
+
+
+def _default_job_name(job_name: str, target_phase: int) -> str:
+    return _sidecar_pipeline_jobs.default_job_name(job_name, target_phase)
+
+
+def _default_job_running_message(job_name: str, target_phase: int, active_phase: int) -> str:
+    return _sidecar_pipeline_jobs.default_job_running_message(job_name, target_phase, active_phase)
+
+
+def _default_job_complete_message(job_name: str, target_phase: int) -> str:
+    return _sidecar_pipeline_jobs.default_job_complete_message(job_name, target_phase)
+
+
+def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
+    if job_name == "skeleton_generation":
+        return {"skeleton_only": True}
+    if job_name == "frame_generation" or target_phase == 5:
+        return {
+            "prelaunch": _finalize_review_and_resume_phase4,
+            "prelaunch_message": "Applying review updates before frame generation...",
+        }
+    if job_name == "video_generation" or target_phase == 6:
+        return {
+            "prelaunch": _finalize_entity_edits_before_phase5,
+            "prelaunch_message": "Refreshing video direction before clip generation...",
+        }
+    return {}
+
+
+def _phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
+    return is_phase_artifact_complete(PROJECT_DIR, manifest, phase_number)
+
+
+def _manifest_phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
+    return _sidecar_pipeline_gates.manifest_phase_complete(manifest, phase_number)
+
+
+def _heal_manifest_phase_complete_from_artifacts(
+    project_id: str,
+    project_dir: Path,
+    manifest: dict[str, Any],
+    phase_number: int,
+    next_phase_number: int,
+    *,
+    reason: str,
+) -> dict[str, Any]:
+    return _sidecar_manifest_heal.heal_manifest_phase_complete_from_artifacts(
+        project_id=project_id,
+        phase_number=phase_number,
+        next_phase_number=next_phase_number,
+        project_dir=project_dir,
+        manifest=manifest,
+        reason=reason,
+        manifest_phase_complete=_manifest_phase_complete,
+        is_phase_artifact_complete=is_phase_artifact_complete,
+        log_exception=log_exception_with_context,
+        log_event=log_event,
+        schedule_manifest_sync=schedule_manifest_sync,
+    )
+
+
+def _phase_ready_for_downstream(manifest: dict[str, Any], phase_number: int) -> bool:
+    return _sidecar_pipeline_gates.phase_ready_for_downstream(
+        manifest,
+        phase_number,
+        phase_complete=_phase_complete,
+    )
+
+
+def _phases_complete_through(manifest: dict[str, Any], target_phase: int) -> bool:
+    return _sidecar_pipeline_gates.phases_complete_through(
+        manifest,
+        target_phase,
+        phase_complete=_phase_complete,
+    )
+
+
+def _phase_blocked(manifest: dict[str, Any], phase_number: int) -> bool:
+    return _sidecar_pipeline_gates.phase_blocked(manifest, phase_number)
+
+
+def _next_pipeline_target(
+    manifest: dict[str, Any],
+    approvals: dict[str, Any],
+    artifact_progress: dict[str, Any] | None = None,
+    invalidations: dict[str, Any] | None = None,
+) -> tuple[str, int] | None:
+    return _sidecar_pipeline_gates.next_pipeline_target(
+        PROJECT_DIR,
+        manifest,
+        approvals,
+        artifact_progress,
+        invalidations,
+        phase_complete=_phase_complete,
+    )
+
+
+def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = False) -> list[str]:
+    return _sidecar_pipeline_jobs.build_pipeline_job_command(
+        executable=sys.executable,
+        orchestrator_path=ORCHESTRATOR_PATH,
+        project_id=_current_project_id(),
+        target_phase=target_phase,
+        skeleton_only=skeleton_only,
+    )
+
+
+def _dirty_preproduction_start_phase(target_phase: int) -> int | None:
+    if target_phase > 4:
+        return None
+    dirty = [phase for phase in dirty_pipeline_phases(PROJECT_DIR) if 1 <= phase <= target_phase]
+    return min(dirty) if dirty else None
+
+
+def _job_checkpoint_progress(target_phase: int) -> tuple[int, int]:
+    active_phase, progress, _ = _job_progress_details(target_phase)
+    return active_phase, progress
+
+
+def _pipeline_job_status_from_row(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    return _sidecar_pipeline_jobs.pipeline_job_status_from_row(row)
+
+
+def _job_progress_details(
+    target_phase: int,
+    pipeline_job_status: dict[str, Any] | None = None,
+) -> tuple[int, int, str]:
+    manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+    details = pipeline_runtime_progress(
+        PROJECT_DIR,
+        manifest,
+        target_phase,
+        pipeline_job_status=pipeline_job_status,
+    )
+    return (
+        int(details.get("activePhase") or target_phase),
+        int(details.get("progress") or 0),
+        str(details.get("message") or f"Running pipeline phase {target_phase}"),
+    )
+
+
+def _job_sub_progress(
+    target_phase: int,
+    pipeline_job_status: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Return the structured {kind, done, expected} sub-progress for
+    the current pipeline target_phase, or None when the active phase
+    isn't enumerable. CONCURRENCY_ROADMAP F3 — lets worker rows +
+    workspace snapshot carry a structured counter alongside the
+    opaque message string.
+
+    When `pipeline_job_status` is provided (a cached pipeline_jobs row
+    projected via `_pipeline_job_status_from_row`) the returned dict may
+    carry `kind="failure"` or `kind="stalled"` sentinels per
+    graph_state_persistence 2026-04-23 Fix 1, so the UI can render a
+    red failure badge or an amber stalled indicator instead of a frozen
+    progress bar."""
+    manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+    details = pipeline_runtime_progress(
+        PROJECT_DIR,
+        manifest,
+        target_phase,
+        pipeline_job_status=pipeline_job_status,
+    )
+    sub = details.get("subProgress")
+    if isinstance(sub, dict) and "kind" in sub:
+        return sub
+    return None
+
+
+_worker_runtime = _sidecar_worker_runtime.SidecarWorkerRuntime(
+    ui_pipeline_jobs=ui_pipeline_jobs,
+    scheduled_job_sync_tasks=_scheduled_job_sync_tasks,
+    current_project_id=lambda: _current_project_id(),
+    queue_execution_enabled=lambda: _queue_execution_enabled(),
+    get_pipeline_jobs_persistence=lambda client: get_pipeline_jobs_persistence(client),
+    get_http_client=lambda: http_client,
+    queue_job_matches_current_worker_origin=_queue_job_matches_current_worker_origin,
+    current_worker_queue_capacity=_current_worker_queue_capacity,
+    default_job_name=_default_job_name,
+    pipeline_job_status_from_row=_pipeline_job_status_from_row,
+    job_sub_progress=_job_sub_progress,
+    log_exception=log_exception_with_context,
+    pipeline_jobs_table=SCREENWIRE_PIPELINE_JOBS_TABLE,
+    assert_project=_assert_project,
+    current_request_user_ctx=current_request_user_ctx,
+    current_correlation_id=current_correlation_id,
+    resolve_worker_origin=_resolve_worker_origin,
+    service_build_revision=_service_build_revision,
+)
+_local_project_workers_payload = _worker_runtime.local_project_workers_payload
+_supabase_job_to_worker_payload = _worker_runtime.supabase_job_to_worker_payload
+_sync_job_state_to_supabase = _worker_runtime.sync_job_state_to_supabase
+_schedule_job_sync = _worker_runtime.schedule_job_sync
+
+
+async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]]:
+    return await _worker_runtime.project_workers_payload_async(
+        project_id,
+        local_project_workers_payload=_local_project_workers_payload,
+    )
+
+
+def _video_generation_preflight_error() -> str | None:
+    return _sidecar_video_preflight.video_generation_preflight_error(PROJECT_DIR)
+
+
+async def _clear_invalid_video_generation_state(
+    reason: str,
+    *,
+    source: str,
+    preserve_approval: bool = False,
+) -> None:
+    await _sidecar_ui_jobs.clear_invalid_video_generation_state(
+        reason,
+        project_dir=PROJECT_DIR,
+        ui_pipeline_jobs=ui_pipeline_jobs,
+        mark_pipeline_invalidation=mark_pipeline_invalidation,
+        mark_timeline_video_dirty=_mark_timeline_video_dirty,
+        log=log,
+        source=source,
+        preserve_approval=preserve_approval,
+    )
+
+
+def _job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
+    target_phase = int(job.get("targetPhase") or 0)
+    return _sidecar_pipeline_jobs.stop_phase_and_approvals_for_target_phase(target_phase)
+
+
+async def _terminate_job_process(job: dict[str, Any]) -> None:
+    await _sidecar_ui_jobs.terminate_job_process(job)
+
+
+async def _cancel_ui_pipeline_job(
+    job: dict[str, Any],
+    *,
+    reason: str = "Stopped by user",
+    invalidate: bool = True,
+) -> None:
+    await _sidecar_ui_jobs.cancel_ui_pipeline_job(
+        job,
+        project_dir=PROJECT_DIR,
+        ui_pipeline_jobs=ui_pipeline_jobs,
+        schedule_job_sync=_schedule_job_sync,
+        mark_pipeline_invalidation=mark_pipeline_invalidation,
+        job_stop_phase_and_approvals=_job_stop_phase_and_approvals,
+        log=log,
+        reason=reason,
+        invalidate=invalidate,
+    )
+
+
+def _running_cancellable_jobs() -> list[dict[str, Any]]:
+    return _sidecar_ui_jobs.running_cancellable_jobs(
+        ui_pipeline_jobs,
+        job_stop_phase_and_approvals=_job_stop_phase_and_approvals,
+    )
+
+
+async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]] | None:
+    return await _sidecar_queue_jobs.active_queue_jobs(
+        project_id,
+        persistence=get_pipeline_jobs_persistence(http_client),
+        queue_job_matches_current_worker_origin=_queue_job_matches_current_worker_origin,
+        log_exception=log_exception_with_context,
+    )
+
+
+async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | None:
+    return await _sidecar_queue_jobs.failed_queue_job(
+        project_id,
+        job_key,
+        persistence=get_pipeline_jobs_persistence(http_client),
+        log_exception=log_exception_with_context,
+    )
+
+
+async def _maybe_heal_stale_rep_converge_block(
+    project_id: str,
+    manifest: dict[str, Any],
+    persistence: Any,
+    *,
+    force: bool = False,
+) -> dict[str, Any] | None:
+    return await _sidecar_manifest_heal.maybe_heal_stale_rep_converge_block(
+        project_id,
+        PROJECT_DIR,
+        manifest,
+        persistence,
+        current_rep_round_cap_version=CURRENT_REP_ROUND_CAP_VERSION,
+        queue_execution_enabled=_queue_execution_enabled,
+        resolve_worker_origin=_resolve_worker_origin,
+        log_exception=log_exception_with_context,
+        log_event=log_event,
+        schedule_manifest_sync=schedule_manifest_sync,
+        force=force,
+    )
+
+
+async def _completed_queue_job_covers_dirty_state(
+    project_id: str,
+    job_key: str,
+    *,
+    target_phase: int,
+    invalidations: dict[str, Any],
+) -> dict[str, Any] | None:
+    return await _sidecar_queue_jobs.completed_queue_job_covers_dirty_state(
+        project_id,
+        job_key,
+        target_phase=target_phase,
+        invalidations=invalidations,
+        persistence=get_pipeline_jobs_persistence(http_client),
+        log_exception=log_exception_with_context,
+    )
+
+
+async def _clear_queue_invalidations_covered_by_completion(
+    project_id: str,
+    row: dict[str, Any],
+    *,
+    target_phase: int,
+) -> None:
+    await _sidecar_queue_jobs.clear_queue_invalidations_covered_by_completion(
+        project_id,
+        row,
+        target_phase=target_phase,
+        project_dir=PROJECT_DIR,
+        assets_persistence=get_assets_persistence(http_client),
+        clear_pipeline_invalidations=clear_pipeline_invalidations,
+        log_exception=log_exception_with_context,
+    )
+
+
+def _queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
+    return _sidecar_queue_jobs.queue_job_stop_phase_and_approvals(job)
+
+
+async def _cancel_queue_job(
+    job: dict[str, Any],
+    *,
+    reason: str = "Stopped by user",
+    request: Request | WebSocket | None = None,
+    invalidate: bool = True,
+) -> None:
+    persistence = get_pipeline_jobs_persistence(http_client)
+    project_id = str(job.get("project_id") or job.get("projectId") or _current_project_id())
+    project_dir = _assert_project(project_id)
+    requester = current_request_user(request) if request is not None else {"id": "", "email": ""}
+    await _sidecar_queue_jobs.cancel_queue_job(
+        job,
+        project_id=project_id,
+        project_dir=project_dir,
+        persistence=persistence,
+        requester=requester,
+        mark_pipeline_invalidation=mark_pipeline_invalidation,
+        log=log,
+        reason=reason,
+        invalidate=invalidate,
+    )
+
+
+async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) -> None:
+    await _sidecar_video_preflight.repair_video_preflight_blockers(
+        PROJECT_DIR,
+        skills_dir=SKILLS_DIR,
+        app_dir=APP_DIR,
+        run_project_script=_run_project_script,
+        video_generation_preflight_error=_video_generation_preflight_error,
+        job=job,
+    )
+
+
+async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
+    return await _sidecar_video_preflight.spawn_video_preflight_repair_job(
+        ui_pipeline_jobs,
+        task_set=_video_preflight_repair_tasks,
+        cooldown=_video_preflight_repair_cooldown,
+        deps=_sidecar_video_preflight.VideoPreflightRepairJobDependencies(
+            current_project_id=_current_project_id,
+            repair_video_preflight_blockers=_repair_video_preflight_blockers,
+            clear_invalid_video_generation_state=_clear_invalid_video_generation_state,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            schedule_job_sync=_schedule_job_sync,
+        ),
+    )
+
+
+_SCAFFOLD_REFRESH_TTL_SECONDS = _sidecar_scaffold_refresh.SCAFFOLD_REFRESH_TTL_SECONDS
+_scaffold_refresh_state = _sidecar_scaffold_refresh.ScaffoldRefreshState()
+
+
+async def _refresh_project_scaffold(project_id: str, *, force: bool = False) -> None:
+    await _sidecar_scaffold_refresh.refresh_project_scaffold(
+        project_id,
+        state=_scaffold_refresh_state,
+        single_project_dir=SINGLE_PROJECT_DIR,
+        spawn_owner_user_id=_SPAWN_OWNER_USER_ID,
+        projects_root=PROJECTS_ROOT,
+        get_assets_persistence=get_assets_persistence,
+        http_client=http_client,
+        overlay_asset_index_onto_local_graph=_overlay_asset_index_onto_local_graph,
+        ttl_seconds=_SCAFFOLD_REFRESH_TTL_SECONDS,
+        force=force,
+    )
+
+
+async def _overlay_asset_index_onto_local_graph(
+    project_id: str,
+    persistence: Any,
+    projects_root: Path,
+) -> None:
+    await _sidecar_asset_overlay.overlay_asset_index_onto_local_graph(
+        project_id,
+        persistence,
+        projects_root,
+        log_event=log_event,
+    )
+
+
+async def _ensure_pipeline_catchup(project_id: str) -> None:
+    _assert_project(project_id)
+    # Hydrate gate approvals from the durable user_projects DB row before
+    # any local-file derivation runs. The local ui_workspace_state.json
+    # can lag the DB after a fresh hydrate-from-Storage (scaffold-only A4)
+    # because the snapshot doesn't include the most recent checkpoint
+    # writes. Without this overlay, _status_from_phase_files returns a
+    # status one or two phases behind what the gateway derives from the
+    # same project_id, surfacing as a HomeScreen card → ProjectWorkspace
+    # status disagreement (e.g. "Video Generation" vs "Reference Image Populate"
+    # observed live on `frame_budget_test_1777170848233`, 2026-04-28).
+    # Append-only: only fills in keys missing locally — never overwrites a
+    # local approval the sidecar may have written but not yet flushed.
+    # Load invalidations early so hydration can avoid restoring approvals
+    # whose downstream phases are already marked dirty (the local state
+    # intentionally cleared them, likely via mark_pipeline_invalidation).
+    invalidations = load_pipeline_invalidations(PROJECT_DIR)
+    persistence_bundle = get_persistence_bundle(http_client)
+    if persistence_bundle is not None:
+        try:
+            db_approvals = await persistence_bundle.projects.fetch_user_project_approvals(project_id)
+        except Exception as exc:
+            log_event(
+                logging.getLogger("PipelineCatchup"),
+                logging.WARNING,
+                "fetch_user_project_approvals_failed",
+                project_id=project_id,
+                error=str(exc)[:300],
+            )
+            db_approvals = None
+        if db_approvals:
+            local_state = load_workspace_state(PROJECT_DIR)
+            local_approvals = dict(local_state.get("approvals") or {})
+            invalidated_phases = {
+                int(str(k).split("_", 1)[1])
+                for k in invalidations
+                if re.fullmatch(r"phase_\d+", str(k))
+            }
+            gate_to_min_phase = {
+                "skeletonApprovedAt": 1,
+                "preAssetsApprovedAt": 3,
+                "referencesApprovedAt": 4,
+                "timelineApprovedAt": 5,
+                "videoApprovedAt": 6,
+            }
+            # Only hydrate keys that are missing locally AND whose
+            # downstream phases are not invalidated. This prevents the
+            # append-only hydration from zombie-restoring an approval
+            # that was intentionally cleared by invalidation.
+            missing = {
+                k: v for k, v in db_approvals.items()
+                if not local_approvals.get(k)
+                and not any(gate_to_min_phase.get(k, 99) <= p for p in invalidated_phases)
+            }
+            if missing:
+                local_approvals.update(missing)
+                local_state["approvals"] = local_approvals
+                save_workspace_state(PROJECT_DIR, local_state)
+                log_event(
+                    logging.getLogger("PipelineCatchup"),
+                    logging.INFO,
+                    "approvals_hydrated_from_db",
+                    project_id=project_id,
+                    keys_added=sorted(missing.keys()),
+                )
+    manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+
+    # Phase-2 REP self-heal. If the manifest carries a stale
+    # `rep_did_not_converge` block produced under an older REP round
+    # cap, clear it so the rest of catch-up can re-enqueue Phase 2
+    # under the current ceiling. Idempotent — `manifest.autoResolved`
+    # tagging keeps a second tick from re-firing the heal at the same
+    # cap version.
+    try:
+        heal_result = await _maybe_heal_stale_rep_converge_block(
+            project_id,
+            manifest,
+            persistence_bundle.pipeline_events if persistence_bundle is not None else None,
+        )
+    except Exception as exc:
+        log_exception_with_context(
+            "PipelineCatchup",
+            "rep_converge_heal_unexpected_failure",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+        heal_result = None
+    if heal_result is not None:
+        # Reload from disk so downstream derivations see the cleared
+        # phase_2.status + bumped manifest.version, and reset the debounce
+        # signature so the just-cleared invalidation does not no-op us.
+        manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+        _catchup_last_run.pop(project_id, None)
+
+    workspace_state = _workspace_state()
+    approvals = dict((workspace_state.get("approvals") or {}))
+    # `invalidations` was loaded before DB hydration so the hydration
+    # logic could gate zombie-restoration. Re-use it here.
+    catchup_signature = json.dumps(
+        {
+            "approvals": approvals,
+            "invalidations": invalidations,
+        },
+        sort_keys=True,
+        default=str,
+    )
+    now = time.monotonic()
+    last_catchup = _catchup_last_run.get(project_id)
+    if last_catchup is not None:
+        last_at, last_signature = last_catchup
+        if now - last_at < 5.0 and last_signature == catchup_signature:
+            log_event(
+                logging.getLogger("PipelineCatchup"),
+                logging.INFO,
+                "catchup_debounced",
+                project_id=project_id,
+                seconds_since_last=round(now - last_at, 2),
+            )
+            return
+    _catchup_last_run[project_id] = (now, catchup_signature)
+    log_event(
+        logging.getLogger("PipelineCatchup"),
+        logging.INFO,
+        "catchup_entered",
+        project_id=project_id,
+    )
+
+    artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
+    dirty_phases = {
+        int(str(key).split("_", 1)[1])
+        for key in invalidations
+        if re.fullmatch(r"phase_\d+", str(key))
+    }
+    expected_frames = int(artifact_progress.get("expectedFrameCount") or 0)
+    composed_frames = int(artifact_progress.get("composedFrameCount") or 0)
+    frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
+
+    if _queue_execution_enabled():
+        active_jobs = await _active_queue_jobs(project_id)
+        if active_jobs is None:
+            log(
+                "PipelineCatchup",
+                "Skipped catch-up because queue state is unavailable",
+                project_id=project_id,
+            )
+            return
+    else:
+        active_jobs = [
+            job
+            for job in ui_pipeline_jobs.values()
+            if job.get("status") == "running"
+            and (job.get("process") is None or job["process"].returncode is None)
+        ]
+    if active_jobs:
+        log("PipelineCatchup", "Skipped catch-up because active jobs are already running", project_id=project_id, active_job_count=len(active_jobs))
+        return
+
+    if approvals.get("timelineApprovedAt") and not frames_incomplete and 5 not in dirty_phases:
+        preflight_error = _video_generation_preflight_error()
+        if preflight_error:
+            now_mono = time.monotonic()
+            last_fail = _video_preflight_repair_cooldown.get(project_id)
+            if last_fail and (now_mono - last_fail) < 300:
+                log(
+                    "PipelineCatchup",
+                    "Skipped video preflight repair — still within cooldown after last failure",
+                    project_id=project_id,
+                    cooldown_seconds=round(300 - (now_mono - last_fail), 1),
+                )
+                return
+            await _spawn_video_preflight_repair_job()
+            return
+
+    # Storage-pointer self-heal. The most common cause of "manifest says
+    # phase N is complete but `_phase_complete(N)` disagrees" is the graph
+    # missing `storage_object_path` on entity / frame / clip nodes — which
+    # was the root cause of the references-gate loop. Phase A (worker side)
+    # patches storage pointers on every fresh sync, but existing live
+    # projects whose worker ran before that fix shipped still need a
+    # back-fill pass. The asset-index overlay reconciles the on-disk graph
+    # from `screenwire_project_assets`; running it here means a stale web
+    # pod no longer needs a phase rerun or scaffold-refresh hit to recover.
+    # Cheap when the graph is fresh (overlay only patches missing fields).
+    phase_status_map = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
+    completion_state = phase_completion_state(PROJECT_DIR, manifest)
+    # Skip phases that are terminally stuck — manifest says complete but the
+    # missing artifacts will never materialize via overlay (e.g. Phase-5 with
+    # 0 composed frames or Phase-6 with 0 clips). The UI already surfaces
+    # this via `WorkspaceSnapshot.pipelineBlocked`, so re-running the
+    # asset-index overlay every poll just wastes a Supabase round-trip and
+    # fires a WARNING into `screenwire_pipeline_events` once per minute for
+    # the lifetime of the stuck project.
+    #
+    # `derive_pipeline_blocked` returns only the *highest* inferred-blocked
+    # phase (so the UI banner picks the most-recent failure point), but for
+    # noise suppression we need to filter *every* inferred-blocked phase —
+    # otherwise a project with both Phase-4 and Phase-5 stuck still trips
+    # the WARNING on whichever one `derive_pipeline_blocked` didn't return.
+    # Use the same predicate `derive_pipeline_blocked` uses for the inferred
+    # branch so the two stay in lockstep.
+    inferred_blocked_phases: set[int] = set()
+    if int(artifact_progress.get("expectedFrameCount") or 0) > 0:
+        if (
+            str((phase_status_map.get("phase_6") or {}).get("status") or "").strip().lower() == "complete"
+            and not artifact_progress.get("allClipsReady")
+        ):
+            inferred_blocked_phases.add(6)
+        if (
+            str((phase_status_map.get("phase_5") or {}).get("status") or "").strip().lower() == "complete"
+            and not artifact_progress.get("allComposedFramesReady")
+        ):
+            inferred_blocked_phases.add(5)
+    desynced_phases = sorted(
+        n
+        for n in (4, 5, 6)
+        if str((phase_status_map.get(f"phase_{n}") or {}).get("status") or "").strip().lower() == "complete"
+        and not completion_state.get(n, False)
+        and n not in inferred_blocked_phases
+    )
+    # Persist self-heal entry/exit at WARNING so it lands in
+    # `screenwire_pipeline_events` (`core.logging.log_event` only writes
+    # to the persistent sink at WARNING+). Telemetry-only — no behavior
+    # change. Lets us confirm exactly which branch fires for a given run
+    # without parsing Railway stdout. Reverted to INFO once Phase A+B+C
+    # are observed working in production.
+    # Emit at INFO when no desync (steady-state) and at WARNING only
+    # when desync detected — that's the actionable signal.
+    log_event(
+        logging.getLogger("PipelineCatchup"),
+        logging.WARNING if desynced_phases else logging.INFO,
+        "asset_index_overlay_self_heal_check",
+        project_id=project_id,
+        desynced_phases=desynced_phases,
+        manifest_phase_4_status=str((phase_status_map.get("phase_4") or {}).get("status") or ""),
+        completion_state_phase_4=bool(completion_state.get(4, False)),
+    )
+    if desynced_phases:
+        persistence = get_assets_persistence(http_client)
+        if persistence is None:
+            log_event(
+                logging.getLogger("PipelineCatchup"),
+                logging.WARNING,
+                "asset_index_overlay_self_heal_no_persistence",
+                project_id=project_id,
+                desynced_phases=desynced_phases,
+            )
+        else:
+            try:
+                await _overlay_asset_index_onto_local_graph(
+                    project_id,
+                    persistence,
+                    PROJECTS_ROOT,
+                )
+                # Re-load both manifest and artifact_progress after the
+                # overlay runs — graph nodes may now carry the storage
+                # pointers that flip `phase_completion_state(N)` to True.
+                manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+                artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
+                expected_frames = int(artifact_progress.get("expectedFrameCount") or 0)
+                composed_frames = int(artifact_progress.get("composedFrameCount") or 0)
+                frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
+                # Completion logged at INFO; the actionable WARNING came
+                # from the desync detection above. Failure path (in the
+                # except block below) stays at WARNING.
+                log_event(
+                    logging.getLogger("PipelineCatchup"),
+                    logging.INFO,
+                    "asset_index_overlay_self_heal_completed",
+                    project_id=project_id,
+                    desynced_phases=desynced_phases,
+                )
+            except Exception as exc:
+                log_exception_with_context(
+                    "PipelineCatchup",
+                    "asset_index_overlay_self_heal_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    desynced_phases=desynced_phases,
+                )
+
+    manifest = _heal_manifest_phase_complete_from_artifacts(
+        project_id,
+        PROJECT_DIR,
+        manifest,
+        4,
+        5,
+        reason="phase_4_artifact_complete_catchup",
+    )
+    artifact_progress = pipeline_artifact_progress(PROJECT_DIR, manifest)
+
+    next_target = _next_pipeline_target(manifest, approvals, artifact_progress, invalidations)
+    if next_target is None:
+        log("PipelineCatchup", "No pipeline catch-up needed", project_id=project_id)
+        return
+
+    job_name, target_phase = next_target
+    if _queue_execution_enabled():
+        failed_job = await _failed_queue_job(project_id, job_name)
+        if failed_job is not None:
+            log(
+                "PipelineCatchup",
+                "Skipped automatic catch-up because the latest queue job failed and requires an explicit retry",
+                project_id=project_id,
+                job_name=job_name,
+                target_phase=target_phase,
+                failure_message=str(failed_job.get("message") or ""),
+            )
+            return
+        completed_job = await _completed_queue_job_covers_dirty_state(
+            project_id,
+            job_name,
+            target_phase=target_phase,
+            invalidations=invalidations,
+        )
+        if completed_job is not None:
+            await _clear_queue_invalidations_covered_by_completion(
+                project_id,
+                completed_job,
+                target_phase=target_phase,
+            )
+            log(
+                "PipelineCatchup",
+                "Skipped automatic catch-up because the latest queue job already completed the current target",
+                project_id=project_id,
+                job_name=job_name,
+                target_phase=target_phase,
+                completed_at=str(
+                    completed_job.get("updated_at")
+                    or completed_job.get("completed_at")
+                    or completed_job.get("created_at")
+                    or ""
+                ),
+            )
+            return
+    log("PipelineCatchup", "Scheduling pipeline catch-up", project_id=project_id, job_name=job_name, target_phase=target_phase)
+    await _spawn_pipeline_phase_job(job_name, target_phase, **_pipeline_spawn_kwargs(job_name, target_phase))
+
+
+async def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
+    await _sidecar_dirty_markers.mark_timeline_video_dirty(
+        reason,
+        source=source,
+        subject_id=subject_id,
+        project_dir=PROJECT_DIR,
+        current_project_id=_current_project_id,
+        workspace_state=_workspace_state,
+        mark_pipeline_invalidation=mark_pipeline_invalidation,
+        sync_checkpoint_state_to_supabase=_sync_checkpoint_state_to_supabase,
+    )
+
+
+async def _mark_frame_regeneration_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
+    await _sidecar_dirty_markers.mark_frame_regeneration_dirty(
+        reason,
+        source=source,
+        subject_id=subject_id,
+        project_dir=PROJECT_DIR,
+        current_project_id=_current_project_id,
+        workspace_state=_workspace_state,
+        mark_pipeline_invalidation=mark_pipeline_invalidation,
+        sync_checkpoint_state_to_supabase=_sync_checkpoint_state_to_supabase,
+    )
+
+
+def _project_entity_by_id(project_id: str, entity_id: str) -> dict[str, Any]:
+    entity = next(
+        (item for item in _workspace_snapshot(project_id)["entities"] if item["id"] == entity_id),
+        None,
+    )
+    if entity is None:
+        raise HTTPException(status_code=404, detail=f"Entity '{entity_id}' not found")
+    return entity
+
+
+_review_runtime = _sidecar_review_runtime.SidecarReviewRuntime(
+    project_dir=_current_project_dir,
+    skills_dir=SKILLS_DIR,
+    app_dir=APP_DIR,
+    load_review_entity_changes=load_review_entity_changes,
+    load_pipeline_invalidations=load_pipeline_invalidations,
+    graph_collection_name=graph_collection_name,
+    current_run_id=current_run_id,
+    clear_review_entity_changes=clear_review_entity_changes,
+    xai_api_key=lambda: os.getenv("XAI_API_KEY", ""),
+    xai_client_factory=lambda api_key: XAIClient(api_key=api_key),
+    current_project_id=_current_project_id,
+    current_request_id=_request_id_var.get,
+    tail_text=_tail_text,
+    log=log,
+    log_event=log_event,
+)
+_run_project_script = _review_runtime.run_project_script
+_review_finalization_deps = _review_runtime.review_finalization_deps
+_finalize_review_and_resume_phase4 = _review_runtime.finalize_review_and_resume_phase4
+_finalize_entity_edits_before_phase5 = _review_runtime.finalize_entity_edits_before_phase5
+
+
+_approval_runtime = _sidecar_approval_runtime.SidecarApprovalRuntime(
+    save_workspace_state_file=_save_workspace_state_file,
+    get_projects_persistence=get_projects_persistence,
+    get_http_client=lambda: http_client,
+    log_exception=log_exception_with_context,
+)
+_approval_key = _approval_runtime.approval_key
+_current_gate_for_approval_gate = _approval_runtime.current_gate_for_approval_gate
+_implied_approval_keys = _approval_runtime.implied_approval_keys
+_target_phase_threshold_for_gate_revoke = _approval_runtime.target_phase_threshold_for_gate_revoke
+_apply_gate_approval = _approval_runtime.apply_gate_approval
+_sync_checkpoint_state_to_supabase = _approval_runtime.sync_checkpoint_state_to_supabase
+
+
+async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
+    _assert_project(project_id)
+    state = _workspace_state()
+
+    normalized_gate = str(gate or "").strip().lower()
+    if normalized_gate == "timeline":
+        # Validate gate name explicitly (raises HTTPException on unknown gates).
+        _approval_key(gate)
+        approvals = _apply_gate_approval(state, gate)
+        await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+        preflight_error = _video_generation_preflight_error()
+        if preflight_error:
+            await _spawn_video_preflight_repair_job()
+            return await _workspace_snapshot_async(project_id)
+        await _spawn_pipeline_phase_job(
+            "video_generation",
+            6,
+            display_name="Video Generation",
+            **_pipeline_spawn_kwargs("video_generation", 6),
+        )
+        return await _workspace_snapshot_async(project_id)
+
+    if normalized_gate == "skeleton":
+        approvals = _apply_gate_approval(state, gate)
+        await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+        await _spawn_pipeline_phase_job(
+            "preproduction_build",
+            3,
+            display_name="Script Build",
+        )
+    elif normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
+        # Gate approvals are user-driven and should make routing decisions
+        # from the freshest worker output available. Force a scaffold refresh
+        # here instead of relying on the normal workspace-poll TTL; otherwise
+        # a fast references approval can see stale Phase-4 manifest state and
+        # re-queue reference generation that already completed.
+        await _refresh_project_scaffold(project_id, force=True)
+        manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+        pre_asset_gate = normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets"}
+        references_gate = normalized_gate in {"reference", "references"}
+        if references_gate:
+            manifest = _heal_manifest_phase_complete_from_artifacts(
+                project_id,
+                PROJECT_DIR,
+                manifest,
+                4,
+                5,
+                reason="phase_4_artifact_complete_reference_gate",
+            )
+        existing_approvals = state.get("approvals") or {}
+        phase4_manifest_complete = _manifest_phase_complete(manifest, 4)
+        # References gate: trust the manifest as the authoritative Phase 4
+        # completion signal.  The previous dual-check (manifest AND artifact
+        # evidence via _phase_ready_for_downstream) caused approval-gate
+        # loops when storage pointers lagged the manifest on cold web pods.
+        # Pre-asset gate keeps the legacy spawn behavior because that gate
+        # signals the *start* of asset gen, not its completion.
+        if pre_asset_gate and phase4_manifest_complete:
+            approvals = dict(existing_approvals)
+            timestamp = datetime.now(timezone.utc).isoformat()
+            for implied_key in _implied_approval_keys("pre_assets"):
+                approvals.setdefault(implied_key, timestamp)
+            state["approvals"] = approvals
+            _save_workspace_state_file(state)
+            # Idempotent fast-forward: if Phase 4 already completed but the
+            # project row is still parked on pre_assets, do not re-run
+            # reference generation. Move the gate to references so the next
+            # user approval starts frame generation.
+            await _sync_checkpoint_state_to_supabase(
+                project_id,
+                approvals,
+                current_gate="references" if not approvals.get("referencesApprovedAt") else None,
+            )
+            return await _workspace_snapshot_async(project_id)
+        if references_gate and existing_approvals.get("preAssetsApprovedAt") and phase4_manifest_complete:
+            approvals = _apply_gate_approval(state, gate)
+            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+            await _spawn_pipeline_phase_job(
+                "frame_generation",
+                5,
+                display_name="Frame Generation",
+                **_pipeline_spawn_kwargs("frame_generation", 5),
+            )
+        elif pre_asset_gate or not phase4_manifest_complete:
+            approvals = dict(existing_approvals)
+            timestamp = datetime.now(timezone.utc).isoformat()
+            for implied_key in _implied_approval_keys("pre_assets"):
+                approvals.setdefault(implied_key, timestamp)
+            if references_gate:
+                approvals.pop("referencesApprovedAt", None)
+            state["approvals"] = approvals
+            _save_workspace_state_file(state)
+            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+            await _spawn_pipeline_phase_job(
+                "reference_build",
+                4,
+                display_name="Reference Image Populate",
+            )
+        else:
+            approvals = _apply_gate_approval(state, gate)
+            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+            await _spawn_pipeline_phase_job(
+                "frame_generation",
+                5,
+                display_name="Frame Generation",
+                **_pipeline_spawn_kwargs("frame_generation", 5),
+            )
+    else:
+        _approval_key(gate)
+
+    return await _workspace_snapshot_async(project_id)
+
+
+_chat_runtime = _sidecar_chat_runtime.SidecarChatRuntime(
+    project_dir=_current_project_dir,
+    app_dir=APP_DIR,
+    skills_dir=SKILLS_DIR,
+    build_frame_context=build_frame_context,
+    frame_image_path=frame_image_path,
+    frame_video_path=frame_video_path,
+    load_json=load_json,
+    workspace_state=_workspace_state,
+    status_from_phase_files=_status_from_phase_files,
+    xai_api_key=lambda: XAI_API_KEY,
+)
+_chat_context_deps = _chat_runtime.chat_context_deps
+_focus_target_context_summary = _chat_runtime.focus_target_context_summary
+_focus_summary = _chat_runtime.focus_summary
+_stage_context_summary = _chat_runtime.stage_context_summary
+_run_morpheus_chat = _chat_runtime.run_morpheus_chat
+
+
+async def _spawn_pipeline_phase_job(
+    job_name: str,
+    phase_numbers: int | list[int],
+    *,
+    display_name: str | None = None,
+    running_message: str | None = None,
+    completion_message: str | None = None,
+    prelaunch: Any = None,
+    prelaunch_message: str | None = None,
+    skeleton_only: bool = False,
+    force_phase6_regeneration: bool = False,
+) -> dict[str, Any]:
+    phases = [int(phase_numbers)] if isinstance(phase_numbers, int) else [int(phase) for phase in phase_numbers]
+    target_phase = max(phases)
+    started_at = datetime.now(timezone.utc)
+    project_id = _current_project_id()
+    project_dir = _assert_project(project_id)
+    if target_phase == 5:
+        await _refresh_project_scaffold(project_id, force=True)
+    manifest = load_json(project_dir / "project_manifest.json", {})
+    if target_phase == 5:
+        manifest = _heal_manifest_phase_complete_from_artifacts(
+            project_id,
+            project_dir,
+            manifest,
+            4,
+            5,
+            reason="phase_4_artifact_complete_frame_spawn",
+        )
+    if target_phase == 5 and not _phase_ready_for_downstream(manifest, 4):
+        log(
+            "Pipeline",
+            "Routing phase 5 request through phase 4 because references are not downstream-ready",
+            project_id=project_id,
+            requested_job_name=job_name,
+            requested_target_phase=target_phase,
+        )
+        job_name = "reference_build"
+        phases = [4]
+        target_phase = 4
+        display_name = "Reference Image Populate"
+        running_message = None
+        completion_message = None
+        prelaunch = None
+        prelaunch_message = None
+    prelaunch_completed = False
+    # Owner attribution captured once at the top of the spawn so every
+    # update_pipeline_job call below stamps the same identity. Reads
+    # from the per-request contextvar bound by ui_route_audit_middleware
+    # — which itself sources from the gateway's forwarded
+    # X-Screenwire-User-Id/Email headers. Without this, every job lands
+    # with owner_user_id=null, breaking RLS, multi-tenant isolation, and
+    # any per-user worker routing.
+    _owner_ctx = current_request_user_ctx()
+    _owner_user_id = _owner_ctx.get("id") or None
+    _owner_email = _owner_ctx.get("email") or None
+
+    # Team Console quota gate: refuse to spawn a phase job if the owning
+    # team is already over its monthly jobs / tokens / cost ceiling. The
+    # guard returns allowed=True for un-teamed projects, disabled Supabase
+    # environments, and enterprise (null-limit) tiers — so this is safe
+    # to keep hot on every queue insert.
+    try:
+        from core.quotas import check_team_quota, resolve_team_id_for_project
+
+        team_id = await resolve_team_id_for_project(project_id)
+        decision = await check_team_quota(
+            team_id,
+            expected_additional_jobs=1,
+        )
+        if not decision.allowed:
+            raise HTTPException(
+                status_code=402,
+                detail={
+                    "error": "team_quota_exceeded",
+                    "reason": decision.reason,
+                    "quota": decision.as_dict(),
+                },
+            )
+    except HTTPException:
+        raise
+    except Exception as _tg_exc:  # pragma: no cover - best-effort
+        log("TierGuard", f"quota_check_failed: {_tg_exc}", project_id=project_id)
+
+    if _queue_execution_enabled():
+        persistence = get_pipeline_jobs_persistence(http_client)
+        if persistence is None:
+            raise RuntimeError("Supabase persistence is required for queue execution mode.")
+
+        existing_rows = await _active_queue_jobs(project_id)
+        existing = next(
+            (row for row in existing_rows if str(row.get("job_key") or "") == job_name),
+            None,
+        )
+        if existing is not None:
+            return {
+                "id": str(existing.get("job_key") or job_name),
+                "name": display_name or _default_job_name(job_name, target_phase),
+                "status": str(existing.get("status") or "queued"),
+                "progress": int(existing.get("progress") or 0),
+                "message": str(existing.get("message") or ""),
+                "phaseNumbers": phases,
+                "activePhase": int(existing.get("active_phase") or 0),
+                "targetPhase": int(existing.get("target_phase") or target_phase),
+                "startedAt": str(existing.get("started_at") or existing.get("created_at") or started_at.isoformat()),
+            }
+
+        # Phase-3 loop fix (2026-04-24): refuse to re-queue a dead-lettered
+        # row without an explicit `POST /workers/{id}/clear-failure` first.
+        # Otherwise, the operational cycle was: catch-up + retry endpoints
+        # flipped `status='error'` → `status='queued'` via the upsert in
+        # update_pipeline_job but left `attempt_count=5` and
+        # `payload.dead_lettered=true` intact. The claim RPC happily picked
+        # the queued row, bumped attempt_count to 6, and the worker's
+        # reclaim policy dead-lettered it instantly without running the
+        # pipeline. Three dead-letter events inside 13 minutes on
+        # `interknotted_*` at 08:59 / 09:07 / 09:11 UTC on 2026-04-24 were
+        # the live symptom. Force the operator through clear-failure so
+        # attempt_count gets reset atomically alongside the status flip.
+        get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+        existing_persisted = (
+            await get_pipeline_job(project_id, job_name)
+            if get_pipeline_job is not None
+            else None
+        )
+        existing_payload = (
+            existing_persisted.get("payload")
+            if isinstance(existing_persisted, dict)
+            and isinstance(existing_persisted.get("payload"), dict)
+            else {}
+        )
+        if existing_persisted is not None:
+            if existing_payload.get("dead_lettered"):
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "error": "job_dead_lettered",
+                        "job_key": job_name,
+                        "project_id": project_id,
+                        "message": (
+                            f"Worker '{job_name}' is dead-lettered. "
+                            f"POST /api/projects/{project_id}/workers/{job_name}/clear-failure "
+                            "to clear the failure before re-queuing."
+                        ),
+                        "failure_cause": str(existing_payload.get("failure_cause") or ""),
+                        "attempt_count": int(existing_payload.get("attempt_count") or 0),
+                        "dead_lettered_at": str(existing_payload.get("dead_lettered_at") or ""),
+                    },
+                )
+        requested_force_phase6_regeneration = bool(force_phase6_regeneration)
+        force_phase6_regeneration = bool(
+            target_phase == 6
+            and (
+                requested_force_phase6_regeneration
+                or 6 in set(dirty_pipeline_phases(project_dir))
+                or str((existing_persisted or {}).get("status") or "").strip().lower()
+                in {"error", "cancel_requested"}
+                or bool(existing_payload.get("cancelRequested") or existing_payload.get("cancel_requested"))
+            )
+        )
+
+        dirty_preproduction_phase = _dirty_preproduction_start_phase(target_phase)
+        if dirty_preproduction_phase is not None:
+            rewind_manifest_phases(
+                project_dir,
+                dirty_preproduction_phase,
+                "preproduction_resume_requested",
+                source=job_name,
+            )
+
+        active_phase, progress, progress_message = _job_progress_details(target_phase)
+        job = {
+            "id": job_name,
+            "projectId": project_id,
+            "name": display_name or _default_job_name(job_name, target_phase),
+            "status": "queued",
+            "progress": progress,
+            "message": running_message or progress_message,
+            "phaseNumbers": phases,
+            "activePhase": active_phase,
+            "targetPhase": target_phase,
+            "startedAt": started_at.isoformat(),
+        }
+
+        dispatch_correlation_id = current_correlation_id()
+        if prelaunch is not None:
+            job["progress"] = max(int(job.get("progress") or 0), 10)
+            job["message"] = prelaunch_message or f"Preparing {job['name'].lower()}..."
+            queue_message = str(job["message"])
+            hold_until = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_name,
+                status="queued",
+                progress=int(job.get("progress") or 0),
+                message=queue_message,
+                active_phase=int(job.get("activePhase") or active_phase),
+                target_phase=target_phase,
+                cancel_requested=False,
+                payload={
+                    "phaseNumbers": phases,
+                    "cancelRequested": False,
+                    "correlation_id": dispatch_correlation_id,
+                    "skeletonOnly": bool(skeleton_only),
+                    "forcePhase6Regeneration": force_phase6_regeneration,
+                    "prelaunchPending": True,
+                    "prelaunch_pending": True,
+                    # Claim-RPC filter (migration
+                    # 20260429030000_claim_rpc_worker_origin_filter.sql):
+                    # stamp origin so prod workers don't drain local-dev
+                    # queue rows (and vice versa).
+                    "worker_origin": _resolve_worker_origin(),
+                    "dispatch_revision": _service_build_revision(),
+                },
+                worker_name="",
+                owner_user_id=_owner_user_id,
+                owner_email=_owner_email,
+                attempt_count=0,
+                next_eligible_at=hold_until,
+            )
+            job["correlationId"] = dispatch_correlation_id
+
+            async def _run_queue_prelaunch() -> None:
+                try:
+                    await prelaunch(job)
+                    sync_result = await persistence.sync_project_tree(project_dir)
+                    log(
+                        "Queue",
+                        "Synced project tree after queued prelaunch",
+                        project_id=project_id,
+                        job_name=job_name,
+                        target_phase=target_phase,
+                        synced=sync_result.get("synced", 0),
+                        skipped=sync_result.get("skipped", 0),
+                    )
+                    await persistence.update_pipeline_job(
+                        project_id=project_id,
+                        job_key=job_name,
+                        status="queued",
+                        progress=int(job.get("progress") or 0),
+                        message=f"Queued: {running_message or progress_message}",
+                        active_phase=int(job.get("activePhase") or active_phase),
+                        target_phase=target_phase,
+                        cancel_requested=False,
+                        payload={
+                            "phaseNumbers": phases,
+                            "cancelRequested": False,
+                            "correlation_id": dispatch_correlation_id,
+                            "skeletonOnly": bool(skeleton_only),
+                            "forcePhase6Regeneration": force_phase6_regeneration,
+                            "prelaunchPending": False,
+                            "prelaunch_pending": False,
+                            "worker_origin": _resolve_worker_origin(),
+                            "dispatch_revision": _service_build_revision(),
+                        },
+                        worker_name="",
+                        owner_user_id=_owner_user_id,
+                        owner_email=_owner_email,
+                        attempt_count=0,
+                        next_eligible_at=None,
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:  # noqa: bare-except-ok
+                    await persistence.update_pipeline_job(
+                        project_id=project_id,
+                        job_key=job_name,
+                        status="error",
+                        progress=100,
+                        message=f"Prelaunch failed for {job['name']}: {exc}",
+                        active_phase=int(job.get("activePhase") or active_phase),
+                        target_phase=target_phase,
+                        cancel_requested=False,
+                        payload={
+                            "phaseNumbers": phases,
+                            "cancelRequested": False,
+                            "correlation_id": dispatch_correlation_id,
+                            "skeletonOnly": bool(skeleton_only),
+                            "forcePhase6Regeneration": force_phase6_regeneration,
+                            "prelaunchPending": False,
+                            "prelaunch_pending": False,
+                            "prelaunchError": str(exc),
+                            "worker_origin": _resolve_worker_origin(),
+                            "dispatch_revision": _service_build_revision(),
+                        },
+                        worker_name="",
+                        owner_user_id=_owner_user_id,
+                        owner_email=_owner_email,
+                    )
+
+            task = asyncio.create_task(_run_queue_prelaunch())
+            _queue_prelaunch_tasks.add(task)
+            task.add_done_callback(_queue_prelaunch_tasks.discard)
+            log("Queue", "Queued pipeline job with async prelaunch", project_id=project_id, job_name=job_name, target_phase=target_phase, phases=phases)
+            return job
+
+        try:
+            sync_result = await persistence.sync_project_tree(project_dir)
+            log(
+                "Queue",
+                "Synced project tree for queued worker hydration",
+                project_id=project_id,
+                job_name=job_name,
+                target_phase=target_phase,
+                synced=sync_result.get("synced", 0),
+                skipped=sync_result.get("skipped", 0),
+            )
+
+            queue_message = f"Queued: {running_message or progress_message}"
+            # Pillar 1.3 — stamp the web->worker boundary with the
+            # correlation_id bound on this request. The worker reads it off
+            # the job payload in run_claimed_job() and re-binds the same ID
+            # into its own ContextVar so the [cid=...] prefix carries
+            # through subprocess stdout.
+            # Phase-3 loop fix (2026-04-24): every fresh enqueue resets
+            # attempt_count and next_eligible_at. Without this, a prior
+            # failure's attempt_count/backoff timer carried into the new
+            # attempt — the claim RPC would then bump attempt_count past
+            # WORKER_MAX_ATTEMPTS and the reclaim policy would dead-letter
+            # the job without running it. The dead_lettered guard above
+            # ensures we never hit this branch for a dead-lettered row, so
+            # a reset here is safe: a new enqueue is by definition a fresh
+            # work item regardless of prior history on the same job_key.
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_name,
+                status="queued",
+                progress=int(job.get("progress") or 0),
+                message=queue_message,
+                active_phase=int(job.get("activePhase") or active_phase),
+                target_phase=target_phase,
+                cancel_requested=False,
+                payload={
+                    "phaseNumbers": phases,
+                    "cancelRequested": False,
+                    "correlation_id": dispatch_correlation_id,
+                    "skeletonOnly": bool(skeleton_only),
+                    "forcePhase6Regeneration": force_phase6_regeneration,
+                    "worker_origin": _resolve_worker_origin(),
+                    "dispatch_revision": _service_build_revision(),
+                },
+                worker_name="",
+                attempt_count=0,
+                next_eligible_at=None,
+            )
+            # Track the correlation_id on the in-memory job row so subsequent
+            # _sync_job_state_to_supabase writes keep the same trace ID.
+            job["correlationId"] = dispatch_correlation_id
+            log("Queue", "Queued pipeline job", project_id=project_id, job_name=job_name, target_phase=target_phase, phases=phases)
+            job["message"] = queue_message
+            return job
+        except Exception as exc:
+            log_exception_with_context(
+                "Queue",
+                "queue_enqueue_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_name=job_name,
+                target_phase=target_phase,
+                fallback="disabled",
+            )
+            # Surface the underlying exception's class + message in the 503
+            # detail. Without this the user sees a generic "fix Supabase
+            # Storage/queue connectivity and retry" toast even when the real
+            # cause is a local data-shape bug (the live ValueError on
+            # `.gitkeep` uploads, 2026-04-28, looked like a Supabase outage
+            # in the UI). The frontend's `fetchApi` already extracts
+            # `detail.message` and surfaces it via `error.message`, which the
+            # OnboardingWizard / Navigation / toast.error consumers display
+            # verbatim — so enriching the message is enough to flow the real
+            # diagnostic all the way to the browser.
+            error_type = type(exc).__name__
+            error_text = str(exc)[:300] or error_type
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error": "queue_enqueue_failed",
+                    "errorType": error_type,
+                    "errorMessage": error_text,
+                    "message": (
+                        f"Pipeline queue handoff failed ({error_type}): {error_text}. "
+                        "If the underlying error mentions Supabase or Storage, "
+                        "check connectivity and retry; otherwise it's a server-side "
+                        "bug — capture the project_id and check pipeline_events."
+                    ),
+                    "jobKey": job_name,
+                    "targetPhase": target_phase,
+                },
+            ) from exc
+
+    existing = ui_pipeline_jobs.get(job_name)
+    if existing and existing.get("status") == "running" and (
+        existing.get("process") is None or existing["process"].returncode is None
+    ):
+        return existing
+
+    # Explicit local execution mode only. Queue mode returns above or raises
+    # on handoff failure; it must never fall through to this subprocess path.
+    # Persistence is still used opportunistically so manual local runs can sync
+    # artifacts, but production/parity runs should use queue mode instead.
+    persistence = get_assets_persistence(http_client)
+
+    dirty_preproduction_phase = _dirty_preproduction_start_phase(target_phase)
+    if dirty_preproduction_phase is not None:
+        rewind_manifest_phases(
+            PROJECT_DIR,
+            dirty_preproduction_phase,
+            "preproduction_resume_requested",
+            source=job_name,
+        )
+
+    active_phase, progress, progress_message = _job_progress_details(target_phase)
+
+    job = {
+        "id": job_name,
+        "projectId": project_id,
+        "name": display_name or _default_job_name(job_name, target_phase),
+        "status": "running",
+        "progress": progress,
+        "message": running_message or progress_message,
+        "process": None,
+        "task": None,
+        "cancelRequested": False,
+        "phaseNumbers": phases,
+        "activePhase": active_phase,
+        "targetPhase": target_phase,
+        "startedAt": started_at.isoformat(),
+    }
+    ui_pipeline_jobs[job_name] = job
+    _schedule_job_sync(job)
+
+    async def _watch() -> None:
+        cmd: list[str] | None = None
+        try:
+            if prelaunch is not None and not prelaunch_completed:
+                job["progress"] = max(int(job.get("progress") or 0), 10)
+                job["message"] = prelaunch_message or f"Preparing {job['name'].lower()}..."
+                await prelaunch(job)
+
+            # Sync project tree to Supabase Storage around explicit local
+            # execution so manual debugging runs still leave inspectable cloud
+            # artifacts. Queue mode does not use this subprocess path.
+            try:
+                if persistence is not None:
+                    sync_result = await persistence.sync_project_tree(project_dir)
+                    log(
+                        "UIJob",
+                        "Synced project tree before local execution",
+                        project_id=project_id,
+                        job_name=job_name,
+                        target_phase=target_phase,
+                        synced=sync_result.get("synced", 0),
+                        skipped=sync_result.get("skipped", 0),
+                    )
+            except Exception as sync_exc:
+                log_exception_with_context(
+                    "UIJob",
+                    "local_pre_run_sync_failed",
+                    sync_exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_name=job_name,
+                )
+
+            cmd = _build_pipeline_job_command(target_phase, skeleton_only=skeleton_only)
+            child_env = dict(os.environ)
+            current_port = str(os.environ.get("SW_PORT", "8000")).strip() or "8000"
+            child_env["SCREENWIRE_SKIP_SERVER_BOOT"] = "1"
+            child_env["SW_SERVER_URL"] = f"http://127.0.0.1:{current_port}"
+            child_env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECT_DIR.parent)
+            # Force UTF-8 stdout/stderr so the subprocess can print Unicode
+            # glyphs (arrows, emojis, box-drawing chars used in banners) even
+            # when the host console is cp1252 (Windows default). Without this
+            # the pipeline crashes in run_pipeline.log_header on a Unicode
+            # character the console codec can't encode.
+            child_env.setdefault("PYTHONIOENCODING", "utf-8")
+            child_env.setdefault("PYTHONUTF8", "1")
+            log("UIJob", "Launching local pipeline job", project_id=project_id, job_name=job_name, target_phase=target_phase, command=cmd)
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                cwd=str(APP_DIR),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=child_env,
+            )
+            job["process"] = proc
+
+            communicate_task = asyncio.create_task(proc.communicate())
+            while not communicate_task.done():
+                active_phase_now, progress_now, progress_message_now = _job_progress_details(target_phase)
+                job["activePhase"] = active_phase_now
+                job["progress"] = progress_now
+                job["message"] = running_message or progress_message_now
+                await asyncio.sleep(0.5)
+
+            stdout_data, stderr_data = await communicate_task
+            if stdout_data:
+                log("UIJob", stdout_data.decode(errors="ignore"))
+            if stderr_data:
+                log("UIJob", stderr_data.decode(errors="ignore"))
+
+            if job.get("cancelRequested"):
+                return
+            if proc.returncode != 0:
+                job["status"] = "error"
+                job["progress"] = 100
+                job["message"] = f"{job['name']} failed before phase {target_phase} completed"
+                log_event(
+                    logging.getLogger("UIJob"),
+                    logging.ERROR,
+                    "local_pipeline_job_failed",
+                    project_id=project_id,
+                    job_name=job_name,
+                    target_phase=target_phase,
+                    return_code=proc.returncode,
+                    command=cmd,
+                    stdout_tail=_tail_text(stdout_data),
+                    stderr_tail=_tail_text(stderr_data),
+                )
+                _schedule_job_sync(job)
+                return
+
+            job["process"] = None
+            if target_phase <= 3:
+                clear_pipeline_invalidations(PROJECT_DIR, 1, 2, 3, not_after=started_at)
+            elif target_phase == 4:
+                clear_pipeline_invalidations(PROJECT_DIR, 1, 2, 3, 4, not_after=started_at)
+            else:
+                clear_pipeline_invalidations(PROJECT_DIR, target_phase, not_after=started_at)
+            job["status"] = "complete"
+            job["progress"] = 100
+            job["activePhase"] = target_phase
+            job["message"] = completion_message or _default_job_complete_message(job_name, target_phase)
+            _schedule_job_sync(job)
+            # Post-run sync: push all generated media + manifest to Supabase so
+            # local dev behaves identically to Railway. Without this, frames and
+            # clips generated during local execution are invisible to the web UI
+            # after container restart (ephemeral disk) and never reach the worker.
+            try:
+                if persistence is not None:
+                    sync_result = await persistence.sync_project_tree(project_dir)
+                    log(
+                        "UIJob",
+                        "Post-run project tree sync complete",
+                        project_id=project_id,
+                        job_name=job_name,
+                        synced=sync_result.get("synced", 0),
+                        skipped=sync_result.get("skipped", 0),
+                    )
+            except Exception as sync_exc:
+                log_exception_with_context(
+                    "UIJob",
+                    "local_post_run_sync_failed",
+                    sync_exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_name=job_name,
+                )
+            await _ensure_pipeline_catchup(project_id)
+        except asyncio.CancelledError:
+            return
+        except Exception as exc:
+            job["process"] = None
+            job["status"] = "error"
+            job["progress"] = 100
+            job["message"] = f"{job['name']} failed: {exc}"
+            log_exception_with_context(
+                "UIJob",
+                "local_pipeline_job_exception",
+                exc,
+                project_id=project_id,
+                job_name=job_name,
+                target_phase=target_phase,
+                command=cmd,
+            )
+            _schedule_job_sync(job)
+            # Best-effort partial sync on failure so operators can inspect
+            # whatever frames/clips did generate before the crash.
+            try:
+                if persistence is not None:
+                    await persistence.sync_project_tree(project_dir)
+            except Exception as _exc:
+                LOGGER.debug("Partial project sync on failure failed: %s", _exc, exc_info=True)
+
+    job["task"] = asyncio.create_task(_watch())
+    return job
+
+
+app.include_router(
+    create_workspace_router(
+        WorkspaceRouteDependencies(
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            workspace_snapshot=_workspace_snapshot_async,
+        )
+    )
+)
+app.include_router(
+    create_schema_router(
+        SchemaRouteDependencies(
+            assert_project=_assert_project,
+            detect_schema_staleness=detect_schema_staleness,
+            refresh_schema=refresh_schema,
+            get_persistence_bundle=get_persistence_bundle,
+            get_http_client=lambda: http_client,
+            log_exception=log_exception_with_context,
+        )
+    )
+)
+app.include_router(
+    create_cover_router(
+        CoverRouteDependencies(
+            assert_project=_assert_project,
+            save_cover_upload_as_png=_save_cover_upload_as_png,
+            record_cover_upload_meta=_record_cover_upload_meta,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+            project_file_url=_project_file_url,
+        )
+    )
+)
+
+app.include_router(
+    create_r2v_router(
+        R2VRouteDependencies(
+            assert_project=_assert_project,
+            downsample_many=_sidecar_r2v_helpers.downsample_many_for_r2v,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+        )
+    )
+)
+app.include_router(
+    create_report_router(
+        ReportRouteDependencies(
+            assert_project=_assert_project,
+            write_ui_phase_report=write_ui_phase_report,
+            load_ui_phase_report=load_ui_phase_report,
+            project_file_url=_project_file_url,
+        )
+    )
+)
+app.include_router(
+    create_concept_router(
+        ConceptRouteDependencies(
+            assert_project=_assert_project,
+            creative_concept_payload=_creative_concept_payload,
+            load_json=load_json,
+            mark_project_file_change=mark_project_file_change,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+            get_projects_persistence=get_projects_persistence,
+            get_http_client=lambda: http_client,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            log_exception=log_exception_with_context,
+            read_source_document_text=_read_source_document_text,
+        )
+    )
+)
+
+
+# ---------------------------------------------------------------------------
+# Public API Routes
+# ---------------------------------------------------------------------------
+
+app.include_router(
+    create_skeleton_router(
+        SkeletonRouteDependencies(
+            assert_project=_assert_project,
+            load_json=load_json,
+            workspace_snapshot=_workspace_snapshot,
+            workspace_snapshot_async=_workspace_snapshot_async,
+            spawn_pipeline_phase_job=_spawn_pipeline_phase_job,
+            continue_workflow_gate=_continue_workflow_gate,
+            workspace_state=_workspace_state,
+            save_workspace_state_file=_save_workspace_state_file,
+            sync_checkpoint_state_to_supabase=_sync_checkpoint_state_to_supabase,
+            approval_key=_approval_key,
+            current_gate_for_approval_gate=_current_gate_for_approval_gate,
+            target_phase_threshold_for_gate_revoke=_target_phase_threshold_for_gate_revoke,
+            active_queue_jobs=_active_queue_jobs,
+            cancel_queue_job=_cancel_queue_job,
+            log_exception=log_exception_with_context,
+            log_event=log_event,
+        )
+    )
+)
+
+
+async def _sync_context_review_if_needed() -> None:
+    try:
+        path = write_context_review_from_graph(PROJECT_DIR)
+        await _sync_project_asset_if_needed(PROJECT_DIR, path.relative_to(PROJECT_DIR))
+    except Exception as exc:
+        log_exception_with_context(
+            "ContextReview",
+            "context_review_sync_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=PROJECT_DIR.name,
+        )
+
+
+app.include_router(
+    create_context_review_router(
+        ContextReviewRouteDependencies(
+            assert_project=_assert_project,
+            load_json=load_json,
+            mark_project_file_change=mark_project_file_change,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+            sync_context_review_if_needed=_sync_context_review_if_needed,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            workspace_snapshot=_workspace_snapshot_async,
+        )
+    )
+)
+
+
+app.include_router(
+    create_entity_router(
+        EntityRouteDependencies(
+            assert_project=_assert_project,
+            workspace_snapshot=_workspace_snapshot,
+            project_entity_by_id=_project_entity_by_id,
+            create_graph_node=create_graph_node,
+            patch_graph_node=patch_graph_node,
+            delete_graph_node=delete_graph_node,
+            save_entity_upload_as_png=_save_entity_upload_as_png,
+            attach_entity_image=attach_entity_image,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+            delete_stale_project_assets_if_needed=_delete_stale_project_assets_if_needed,
+            queue_execution_enabled=_queue_execution_enabled,
+            active_queue_jobs=_active_queue_jobs,
+            cancel_queue_job=_cancel_queue_job,
+            ui_pipeline_jobs=ui_pipeline_jobs,
+            cancel_ui_pipeline_job=_cancel_ui_pipeline_job,
+            sync_context_review_if_needed=_sync_context_review_if_needed,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            project_file_url=_project_file_url,
+            log=log,
+            log_exception=log_exception_with_context,
+            log_event=log_event,
+        )
+    )
+)
+
+
+app.include_router(
+    create_graph_router(
+        GraphRouteDependencies(
+            assert_project=_assert_project,
+            graph_collection_name=graph_collection_name,
+            get_graph_node=get_graph_node,
+            build_frame_context=build_frame_context,
+            patch_graph_node=patch_graph_node,
+            sync_context_review_if_needed=_sync_context_review_if_needed,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            workspace_snapshot=_workspace_snapshot_async,
+        )
+    )
+)
+
+
+app.include_router(
+    create_frame_review_router(
+        FrameReviewRouteDependencies(
+            assert_project=_assert_project,
+            refresh_project_scaffold=_refresh_project_scaffold,
+            workspace_snapshot=_workspace_snapshot,
+            get_assets_persistence=lambda: get_assets_persistence(http_client),
+            should_persist_rel_path=should_persist_rel_path,
+            timeline_image_rel_from_url=_timeline_image_rel_from_url,
+            continue_workflow_gate=_continue_workflow_gate,
+            frame_upload_path=frame_upload_path,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+            mark_frame_regeneration_dirty=_mark_frame_regeneration_dirty,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            project_file_url=_project_file_url,
+            log_exception=log_exception_with_context,
+        )
+    )
+)
+
+
+app.include_router(
+    create_timeline_router(
+        TimelineRouteDependencies(
+            assert_project=_assert_project,
+            workspace_snapshot=_workspace_snapshot,
+            continue_workflow_gate=_continue_workflow_gate,
+            timeline_overrides=_timeline_overrides,
+            save_timeline_overrides=_save_timeline_overrides,
+            set_timeline_frame_prompt=_set_timeline_frame_prompt,
+            set_timeline_frame_dialogue=_set_timeline_frame_dialogue,
+            redistribute_dialogue_frames=_redistribute_dialogue_frames,
+            set_timeline_frame_duration=_set_timeline_frame_duration,
+            set_timeline_frame_trim=_set_timeline_frame_trim,
+            timeline_prompt_path=_timeline_prompt_path,
+            load_json=load_json,
+            frame_image_path=frame_image_path,
+            generate_frame_request=lambda **kwargs: GenerateFrameRequest(**kwargs),
+            generate_frame=lambda req: generate_frame(req),
+            mark_timeline_video_dirty=_mark_timeline_video_dirty,
+            timeline_image_rel_from_url=_timeline_image_rel_from_url,
+            set_timeline_dialogue_override=_set_timeline_dialogue_override,
+            edit_image_request=lambda **kwargs: EditImageRequest(**kwargs),
+            edit_image=lambda req: edit_image(req),
+            set_timeline_frame_image=_set_timeline_frame_image,
+            frame_upload_path=frame_upload_path,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+            project_file_url=_project_file_url,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+        )
+    )
+)
+
+
+app.include_router(
+    create_worker_router(
+        WorkerRouteDependencies(
+            assert_project=_assert_project,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            project_workers_payload=_project_workers_payload_async,
+            get_pipeline_events_persistence=lambda: get_pipeline_events_persistence(http_client),
+            get_pipeline_jobs_persistence=lambda: get_pipeline_jobs_persistence(http_client),
+            pipeline_events_table=SCREENWIRE_PIPELINE_EVENTS_TABLE,
+            log_exception=log_exception_with_context,
+            queue_execution_enabled=_queue_execution_enabled,
+            active_queue_jobs=_active_queue_jobs,
+            queue_job_stop_phase_and_approvals=_queue_job_stop_phase_and_approvals,
+            cancel_queue_job=_cancel_queue_job,
+            running_cancellable_jobs=_running_cancellable_jobs,
+            cancel_ui_pipeline_job=_cancel_ui_pipeline_job,
+            ui_pipeline_jobs=ui_pipeline_jobs,
+            load_json=load_json,
+            maybe_heal_stale_rep_converge_block=_maybe_heal_stale_rep_converge_block,
+            catchup_last_run=_catchup_last_run,
+            current_request_user_ctx=current_request_user_ctx,
+            resolve_worker_origin=_resolve_worker_origin,
+            failed_queue_job=_failed_queue_job,
+            spawn_pipeline_phase_job=_spawn_pipeline_phase_job,
+            pipeline_spawn_kwargs=_pipeline_spawn_kwargs,
+        )
+    )
+)
+
+
+app.include_router(
+    create_chat_router(
+        ChatRouteDependencies(
+            assert_project=_assert_project,
+            resolve_conversation_id=_resolve_conversation_id,
+            load_conversation_history=_load_conversation_history,
+            save_conversation_history=_save_conversation_history,
+            coordination_file_signature=_coordination_file_signature,
+            run_morpheus_chat=_run_morpheus_chat,
+            sync_changed_chat_coordination_files=_sync_changed_chat_coordination_files,
+            logger=LOGGER,
+            load_conversations_index=_load_conversations_index,
+            touch_conversation_in_index=_touch_conversation_in_index,
+            conversation_preview=_conversation_preview,
+            save_chat_focus=_save_chat_focus,
+            ensure_default_conversation=_ensure_default_conversation,
+            new_conversation_id=_new_conversation_id,
+            conversation_path=_conversation_path,
+            save_conversations_index=_save_conversations_index,
+        )
+    )
+)
+
+
+app.include_router(
+    create_project_ws_router(
+        ProjectWebSocketDependencies(
+            ensure_project_dir=_ensure_project_dir_async,
+            set_project_context=_set_project_context,
+            reset_project_context=_project_dir_var.reset,
+            log=log,
+            workspace_snapshot=_workspace_snapshot_async,
+            project_workers_payload=_project_workers_payload_async,
+            get_project_asset_revision=lambda: project_asset_revision,
+            get_project_asset_event=lambda: project_asset_event,
+        )
+    )
+)
+
+
+app.include_router(
+    create_image_router(
+        ImageRouteDependencies(
+            project_dir=_current_project_dir,
+            tag_all_project_images=_sidecar_image_tagging.tag_all_project_images,
+        )
+    )
+)
+
+
+app.include_router(
+    create_agent_router(
+        AgentRouteDependencies(
+            spawn_agent=agent_mgr.spawn_agent,
+            send_directive=agent_mgr.send_directive,
+            kill_agent=agent_mgr.kill_agent,
+            kill_all=agent_mgr.kill_all,
+            get_status=agent_mgr.get_status,
+            default_model=DEFAULT_REASONING_MODEL,
+        )
+    )
+)
+
+
+# ---------------------------------------------------------------------------
+# Layer 1: POST /internal/generate-image
+# ---------------------------------------------------------------------------
+
+async def generate_image(req: GenerateImageRequest):
+    return await _sidecar_internal_generation.generate_image(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Layer 1: POST /internal/generate-frame
+# ---------------------------------------------------------------------------
+
+def _adapt_input_for_model(model: str, base_input: dict[str, Any]) -> dict[str, Any]:
+    return _sidecar_replicate_runtime.adapt_input_for_model(model, base_input)
+
+
+async def _generate_with_fallback(
+    pred_input: dict[str, Any],
+    headers: dict,
+    output: Path,
+    prompt: str,
+    reference_images: list[str],
+    aspect_ratio: str,
+    t0: float,
+) -> dict:
+    return await _sidecar_replicate_runtime.generate_with_fallback(
+        pred_input,
+        headers,
+        output,
+        prompt,
+        reference_images,
+        aspect_ratio,
+        t0,
+        deps=_replicate_runtime_deps,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Layer 1: POST /internal/generate-frame (nano-banana-2 + fallback chain)
+# ---------------------------------------------------------------------------
+
+async def generate_frame(req: GenerateFrameRequest):
+    return await _sidecar_internal_generation.generate_frame(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Layer 1: POST /internal/edit-image (nano-banana-2 image editing)
+# ---------------------------------------------------------------------------
+
+async def edit_image(req: EditImageRequest):
+    return await _sidecar_internal_generation.edit_image(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Layer 1: POST /internal/fresh-generation (nano-banana-2 from scratch)
+# ---------------------------------------------------------------------------
+
+async def fresh_generation(req: FreshGenerationRequest):
+    return await _sidecar_internal_generation.fresh_generation(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Layer 1: POST /internal/generate-image-xai
+# ---------------------------------------------------------------------------
+
+async def generate_image_xai(req: XAIImageRequest):
+    return await _sidecar_internal_generation.generate_image_xai(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Layer 1: POST /internal/generate-video
+# ---------------------------------------------------------------------------
+
+async def generate_video(req: GenerateVideoRequest):
+    return await _sidecar_internal_generation.generate_video(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Layer 1: POST /internal/extend-video
+# ---------------------------------------------------------------------------
+
+async def extend_video(req: ExtendVideoRequest):
+    return await _sidecar_internal_generation.extend_video(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Layer 1: POST /internal/generate-location-grid
+# ---------------------------------------------------------------------------
+
+async def generate_location_grid(req: GenerateLocationGridRequest):
+    return await _sidecar_internal_generation.generate_location_grid(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Batch Generation Endpoints
+#  Semaphore-capped at 10 concurrent. Individual failures are graceful.
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+async def batch_generate_image(req: BatchGenerateImageRequest):
+    return await _sidecar_internal_generation.batch_generate_image(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+async def batch_generate_frame(req: BatchGenerateFrameRequest):
+    return await _sidecar_internal_generation.batch_generate_frame(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+async def batch_generate_video(req: BatchGenerateVideoRequest):
+    return await _sidecar_internal_generation.batch_generate_video(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+async def batch_generate_location_grid(req: BatchGenerateLocationGridRequest):
+    return await _sidecar_internal_generation.batch_generate_location_grid(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Layer 1: POST /internal/upload-to-replicate
+# ---------------------------------------------------------------------------
+
+async def api_upload_to_replicate(req: UploadToReplicateRequest):
+    return await _sidecar_internal_generation.upload_to_replicate(
+        req,
+        deps=_sidecar_internal_generation.InternalGenerationUtilityDependencies(
+            project_dir=_current_project_dir,
+            upload_to_replicate=_upload_to_replicate,
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Layer 1: POST /internal/refine-video-prompts
+# ---------------------------------------------------------------------------
+
+async def api_refine_video_prompts(req: RefineVideoPromptsRequest):
+    return await _sidecar_internal_generation.refine_video_prompts(
+        req,
+        deps=_sidecar_internal_generation.InternalGenerationUtilityDependencies(
+            project_dir=_current_project_dir,
+            upload_to_replicate=_upload_to_replicate,
+        ),
+    )
+
+
+app.include_router(
+    create_internal_generation_router(
+        InternalGenerationRouteDependencies(
+            generate_image=generate_image,
+            generate_frame=generate_frame,
+            edit_image=edit_image,
+            fresh_generation=fresh_generation,
+            generate_image_xai=generate_image_xai,
+            generate_video=generate_video,
+            extend_video=extend_video,
+            generate_location_grid=generate_location_grid,
+            batch_generate_image=batch_generate_image,
+            batch_generate_frame=batch_generate_frame,
+            batch_generate_video=batch_generate_video,
+            batch_generate_location_grid=batch_generate_location_grid,
+            upload_to_replicate=api_upload_to_replicate,
+            refine_video_prompts=api_refine_video_prompts,
+        )
+    )
+)
+
+
+def _extract_replicate_error_code(error_msg: str) -> str:
+    return _sidecar_replicate_runtime.extract_replicate_error_code(error_msg)
+
+
+def _classify_replicate_error(error_msg: str, logs: str) -> dict:
+    return _sidecar_replicate_runtime.classify_replicate_error(error_msg, logs)
+
+
+def _is_retryable_prediction_failure(error_detail: dict, error_msg: str) -> bool:
+    return _sidecar_replicate_runtime.is_retryable_prediction_failure(error_detail, error_msg)
+
+
+def _can_use_pro_capacity_rescue(model: str, pred_input: dict[str, Any], error_detail: dict) -> bool:
+    return _sidecar_replicate_runtime.can_use_pro_capacity_rescue(model, pred_input, error_detail)
+
+
+def _build_pro_capacity_rescue_input(pred_input: dict[str, Any]) -> dict[str, Any]:
+    return _sidecar_replicate_runtime.build_pro_capacity_rescue_input(pred_input)
+
+
+def _log_composition(
+    output_path: str,
+    prompt: str,
+    model: str,
+    prediction_id: str,
+    reference_images: list[str],
+    success: bool,
+    aspect_ratio: str = "",
+    seed: Any = None,
+    error: str | None = None,
+    duration_ms: int | None = None,
+) -> None:
+    _sidecar_replicate_runtime.log_composition(
+        output_path=output_path,
+        prompt=prompt,
+        model=model,
+        prediction_id=prediction_id,
+        reference_images=reference_images,
+        success=success,
+        deps=_replicate_runtime_deps,
+        aspect_ratio=aspect_ratio,
+        seed=seed,
+        error=error,
+        duration_ms=duration_ms,
+    )
+
+
+def _build_prediction_error(pred_data: dict, original_prompt: str) -> dict:
+    return _sidecar_replicate_runtime.build_prediction_error(
+        pred_data,
+        original_prompt,
+        deps=_replicate_runtime_deps,
+    )
+
+
+async def _replicate_predict(model: str, pred_input: dict, headers: dict) -> dict:
+    return await _sidecar_replicate_runtime.replicate_predict(
+        model,
+        pred_input,
+        headers,
+        deps=_replicate_runtime_deps,
+    )
+
+
+async def _upload_to_replicate(file_path: Path) -> str:
+    return await _sidecar_replicate_runtime.upload_to_replicate(
+        file_path,
+        deps=_replicate_runtime_deps,
+    )
+
+
+async def _poll_replicate_prediction(prediction_id: str, headers: dict) -> dict:
+    return await _sidecar_replicate_runtime.poll_replicate_prediction(
+        prediction_id,
+        headers,
+        deps=_replicate_runtime_deps,
+    )
+
+
+async def _download_file(url: str, output: Path) -> None:
+    await _sidecar_replicate_runtime.download_file(
+        url,
+        output,
+        deps=_replicate_runtime_deps,
+    )
+
+
+mount_static_web(app, WEB_DIST_DIR)
+
+
+# ---------------------------------------------------------------------------
+# Entrypoint
+# ---------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("SW_PORT", "8000")))

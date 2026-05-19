@@ -6,7 +6,7 @@
 #    explicit suppression or logging."
 #
 # The hook shells out to the standalone AST linter at
-# `tools/morpheus_lint.py`, so flake8 does NOT need to be installed on
+# `scripts/morpheus_lint.py`, so flake8 does NOT need to be installed on
 # developer machines — only a Python interpreter. CI still runs flake8
 # with the same plugin for a second line of defence (see .flake8).
 
@@ -20,7 +20,7 @@ repos:
           BaseException` blocks lacking a logging call or explicit
           `# noqa: bare-except-ok` suppression. See
           docs/operational_symmetry_and_observability_plan.md §2.1.
-        entry: python3 tools/morpheus_lint.py
+        entry: python3 scripts/morpheus_lint.py
         language: system
         types: [python]
         # Skip vendored and generated Python trees.

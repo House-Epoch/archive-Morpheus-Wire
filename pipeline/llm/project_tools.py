@@ -1,0 +1,3063 @@
+"""Project-scoped client-side tools for Grok agent runners."""
+
+from __future__ import annotations
+
+import json
+import logging
+import base64
+import mimetypes
+import os
+import re
+import shlex
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from pipeline.graph.api import get_frame_context, query_graph
+from pipeline.graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
+from pipeline.graph.store import GraphStore
+from media.paths import cast_composite_path, frame_image_path, frame_video_path
+from web.workspace_api import (
+    create_graph_node,
+    delete_graph_node,
+    get_graph_node,
+    mark_project_file_change,
+    patch_graph_node,
+    write_context_review_from_graph,
+)
+from pipeline.video_prompt_projection import build_video_request_projection
+from .xai_client import SyncXAIClient, build_prompt_cache_key
+
+
+_TEXT_EXTENSIONS = {
+    ".md",
+    ".txt",
+    ".json",
+    ".yaml",
+    ".yml",
+    ".csv",
+    ".py",
+    ".js",
+    ".ts",
+    ".tsx",
+    ".jsx",
+    ".html",
+    ".css",
+    ".sh",
+    ".log",
+}
+
+_WRITE_ONLY_PROJECT_PREFIXES = (
+    "creative_output/",
+    "logs/",
+    "dispatch/",
+    "graph/",
+    "frames/",
+    "video/",
+    "audio/",
+    "assets/",
+    "cast/",
+    "locations/",
+    "props/",
+)
+
+STORYBOARD_REP_MODEL = "grok-4-1-fast-reasoning"
+STORYBOARD_REP_SYSTEM_PROMPT = """\
+You are the Morpheus storyboard REP audit lead for a cinematic image pipeline.
+You receive up to 8 continuous rendered frame images, frame/manifest facts,
+existing deterministic continuity warnings, and the user's requested fix.
+
+Run a multi-agent REP internally:
+- Visual continuity agent: inspect the actual images for cast identity,
+  wardrobe, pose, location, lighting, prop state, screen geography, and
+  whether adjacent frames flow logically.
+- Manifest truth agent: compare visible pixels against the frame facts and
+  manifest excerpts. The manifest is the source of intent.
+- User-request matcher: identify which fixes are explicitly requested by the
+  user and which are inferred continuity fixes.
+- Anchor selector: choose the most visually consistent anchor image that
+  should be used as image2, the continuity reference for image-edit regeneration.
+- Edit-prompt compiler: write concise edit prompts that can be passed to an
+  image edit tool with the anchor/input image and the target frame reference
+  images.
+- Sensitivity aggregator: only mark a fix high confidence when it remains
+  stable if one visual cue is ambiguous.
+
+Image edit contract:
+- image1 is always the target frame image being edited.
+- image2 is always the most stable anchor/reference frame image.
+- Each edit_prompt must start from "Edit image1" and include the required
+  correction plus "maintain complete continuity to reference frame image2."
+
+Return JSON only. Do not mutate the project. Do not claim generation happened.
+"""
+
+STORYBOARD_REP_CACHE_KEY = build_prompt_cache_key(
+    "morpheus-storyboard-rep-audit",
+    STORYBOARD_REP_SYSTEM_PROMPT,
+)
+
+STORYBOARD_REP_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "status": {"type": "string"},
+        "summary": {"type": "string"},
+        "anchor_frame_id": {"type": "string"},
+        "user_request_matches": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "matched_request": {"type": "string"},
+                    "confidence": {"type": "number"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["frame_id", "matched_request", "confidence", "reason"],
+            },
+        },
+        "fixes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "target_frame_id": {"type": "string"},
+                    "source": {"type": "string", "enum": ["user_requested", "rep_inferred", "deterministic_warning"]},
+                    "severity": {"type": "string", "enum": ["info", "warn", "hard"]},
+                    "issue_type": {"type": "string"},
+                    "anchor_frame_id": {"type": "string"},
+                    "visual_evidence": {"type": "string"},
+                    "manifest_mismatch": {"type": "string"},
+                    "edit_prompt": {"type": "string"},
+                    "confidence": {"type": "number"},
+                },
+                "required": [
+                    "target_frame_id",
+                    "source",
+                    "severity",
+                    "issue_type",
+                    "anchor_frame_id",
+                    "visual_evidence",
+                    "manifest_mismatch",
+                    "edit_prompt",
+                    "confidence",
+                ],
+            },
+        },
+        "global_notes": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["status", "summary", "anchor_frame_id", "user_request_matches", "fixes", "global_notes"],
+}
+
+
+def _clip_tool_text(value: Any, max_chars: int) -> str:
+    text = str(value or "").strip()
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text
+    return text[:max_chars].rstrip() + f"\n...[truncated {len(text) - max_chars} chars]"
+
+
+def _image_to_data_url(path: Path) -> str:
+    mime = mimetypes.guess_type(str(path))[0] or "image/png"
+    return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
+
+
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _format_storyboard_edit_prompt(value: Any) -> str:
+    prompt = _clip_tool_text(value, 1400)
+    if not prompt:
+        prompt = "apply the requested visual continuity correction"
+    if not prompt.lower().startswith("edit image1"):
+        prompt = f"Edit image1: {prompt}"
+    if "reference frame image2" not in prompt.lower():
+        prompt = prompt.rstrip(" .") + ". Maintain complete continuity to reference frame image2."
+    return prompt
+
+
+
+_MUTATING_PROJECT_TOOLS = {
+    "update_graph_node",
+    "update_graph_nodes",
+    "update_manifest_frame_blocks",
+    "create_graph_node",
+    "delete_graph_node",
+    "refresh_manifest_projection",
+    "sync_context_review_from_graph",
+    "apply_rep_fix",
+    "edit_skeleton_section",
+    "edit_scene_draft",
+    "reassemble_creative_output",
+    "mark_text_dirty",
+    "restore_previous_version",
+    "generate_image_with_nanobanana",
+    "edit_image_with_nanobanana",
+    "generate_video_with_grok",
+    "extend_video_with_grok",
+    "regenerate_frame_image",
+    "regenerate_video_clip",
+    "regenerate_cast_composite",
+    "regenerate_location_reference",
+    "regenerate_prop_reference",
+    "write_project_file",
+    "append_project_file",
+}
+
+
+def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool = True) -> list[dict[str, Any]]:
+    """Return JSON-schema tool specs for project-scoped agent execution.
+
+    `allow_raw_writes` (default False): chat-mode operator agent doesn't
+    get raw write_project_file / append_project_file tools — it must
+    use the structured edit_skeleton_section / edit_scene_draft skill
+    wrappers so every change is auto-stashed for restore.
+
+    `allow_mutations` gates every write/regeneration tool. The Morpheus chat
+    agent runs read-only until the user confirms a proposed change.
+
+    Pipeline agents (creative_coordinator at Phase 1, prose workers at
+    Phase 1b, etc.) NEED to create files from scratch — outline_skeleton.
+    md doesn't exist before Phase 1 runs, so the structured editors
+    can't create it. They get allow_raw_writes=True. Live audit caught
+    Phase 1 hanging at "outline_skeleton.md missing after skeleton pass"
+    because the agent had no way to write it.
+    """
+    tools: list[dict[str, Any]] = [
+        {
+            "type": "function",
+            "name": "query_graph_database",
+            "description": (
+                "Query the project's narrative graph like a database using node type and exact-match filters."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string"},
+                    "filters": {"type": "object"},
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["node_type"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "get_frame_context",
+            "description": (
+                "Load the full context packet for a frame, including scene, dialogue, cast states, prop states, and location state."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                },
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "get_full_graph_snapshot",
+            "description": (
+                "Return the full narrative graph as JSON. Use sparingly because large projects can produce a very large payload."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "max_chars": {"type": "integer", "minimum": 1000},
+                },
+            },
+        },
+        {
+            "type": "function",
+            "name": "query_graph_relations",
+            "description": (
+                "Traverse graph edges for a node id and return matching related nodes. "
+                "Use this when exact-match node queries are not enough."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "start_node": {"type": "string"},
+                    "edge_type": {"type": "string"},
+                    "direction": {"type": "string", "enum": ["out", "in", "both"]},
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["start_node"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "get_graph_node",
+            "description": (
+                "Read a structured graph node by type and id from the project's narrative graph. "
+                "Use this when the user is focused on a cast member, location, prop, scene, or frame."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string"},
+                    "node_id": {"type": "string"},
+                },
+                "required": ["node_type", "node_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "update_manifest_frame_blocks",
+            "description": (
+                "Patch one or more //:Frames blocks in creative_output/manifest.md, the canonical source "
+                "for graph rehydration. Use this as Morpheus's primary write path for frame/storyboard "
+                "changes after user confirmation. Each patch targets a /:id frame id and updates or "
+                "removes manifest fields such as location, cast_visible, dialogue, "
+                "background_visual_description, shot_description, lighting, and emotion."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "patches": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "frame_id": {"type": "string"},
+                                "updates": {
+                                    "type": "object",
+                                    "description": (
+                                        "Map manifest field name to replacement value. Scalars become /:field=value. "
+                                        "Arrays replace repeated fields and may contain full /:field::tags=value lines. "
+                                        "Null removes the field."
+                                    ),
+                                },
+                            },
+                            "required": ["frame_id", "updates"],
+                        },
+                        "minItems": 1,
+                    },
+                    "verify": {"type": "boolean"},
+                },
+                "required": ["patches"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "update_graph_node",
+            "description": (
+                "Patch one canonical graph node with nested field updates. This is the current-schema "
+                "edit path for manifest/frame/entity details. It refreshes the project_manifest.json "
+                "projection and marks the right downstream phase dirty so generated media can rehydrate."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {
+                        "type": "string",
+                        "description": "Graph node class: cast, location, prop, frame, dialogue, beat, scene, cast_frame_state, prop_frame_state, or location_frame_state.",
+                    },
+                    "node_id": {"type": "string"},
+                    "updates": {
+                        "type": "object",
+                        "description": "Nested JSON object to merge into the node, e.g. {\"shot_description\":\"...\"} or {\"identity\":{\"hair\":\"...\"}}.",
+                    },
+                },
+                "required": ["node_type", "node_id", "updates"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "update_graph_nodes",
+            "description": (
+                "Patch multiple canonical graph nodes as one verified operation. Use this for frame ranges "
+                "or multi-item visual edits, e.g. frames #8-#10. Resolve every target id first, include one "
+                "patch per target, and this tool refreshes project_manifest.json once after all patches."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "patches": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "node_type": {"type": "string"},
+                                "node_id": {"type": "string"},
+                                "updates": {
+                                    "type": "object",
+                                    "description": "Nested JSON object to merge into this node.",
+                                },
+                            },
+                            "required": ["node_type", "node_id", "updates"],
+                        },
+                        "minItems": 1,
+                    },
+                    "verify": {
+                        "type": "boolean",
+                        "description": "When true, read back each patched node and return the changed fields.",
+                    },
+                },
+                "required": ["patches"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "create_graph_node",
+            "description": (
+                "Create a new cast, location, or prop node from operator-provided details. "
+                "Use only when the user explicitly asks to add a missing entity."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string", "enum": ["cast", "location", "prop"]},
+                    "data": {
+                        "type": "object",
+                        "description": "Entity payload with at least name and optional description/metadata.",
+                    },
+                },
+                "required": ["node_type", "data"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "delete_graph_node",
+            "description": (
+                "Delete a cast, location, or prop node when the user explicitly asks for removal. "
+                "This refuses if existing frame/dialogue references would become invalid."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string", "enum": ["cast", "location", "prop"]},
+                    "node_id": {"type": "string"},
+                },
+                "required": ["node_type", "node_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "refresh_manifest_projection",
+            "description": (
+                "Reload the canonical graph, save it, and refresh project_manifest.json plus flat projections. "
+                "Use after graph edits when the user asks to rehydrate or when UI cards look stale."
+            ),
+            "parameters": {"type": "object", "properties": {}},
+        },
+        {
+            "type": "function",
+            "name": "sync_context_review_from_graph",
+            "description": (
+                "Write source_files/context_review.md from the current graph entity notes. "
+                "Use when user-provided entity edits should be carried into a future script rebuild."
+            ),
+            "parameters": {"type": "object", "properties": {}},
+        },
+        {
+            "type": "function",
+            "name": "audit_storyboard_continuity",
+            "description": (
+                "Run the full Morpheus storyboard REP audit. It inspects up to 8 continuous rendered "
+                "frame images with grok-4-1-fast-reasoning, compares them to manifest/frame facts and "
+                "the user's requested fix, chooses the most consistent anchor image, and returns a "
+                "fix list that primes Morpheus for targeted manifest patches or image-edit regeneration. "
+                "Also includes deterministic continuity warnings as fallback context."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "scene_id": {
+                        "type": "string",
+                        "description": "Optional scene id to limit the audit, e.g. scene_01.",
+                    },
+                    "frame_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": (
+                            "Optional focused frame ids or selected timeline frames. The audit keeps "
+                            "their graph order and caps the continuous image window at 8 frames."
+                        ),
+                    },
+                    "user_request": {
+                        "type": "string",
+                        "description": "The user's requested fix, so the REP pass can identify explicit asks versus inferred fixes.",
+                    },
+                    "max_frames": {"type": "integer", "minimum": 1, "maximum": 8},
+                    "max_issues": {"type": "integer", "minimum": 1},
+                },
+            },
+        },
+        {
+            "type": "function",
+            "name": "apply_rep_fix",
+            "description": (
+                "Apply a single REP-audit fix as a localized media edit anchored to the target "
+                "frame's original contact-point image (and an optional anchor frame for visual "
+                "continuity). Records the fix as a discrete entry in graph/fix_log.jsonl and patches "
+                "ONLY the target frame's image pointer. Does NOT trigger graph rehydration or "
+                "materialize_all — use this instead of update_graph_nodes + refresh_manifest_projection "
+                "for every item emitted by audit_storyboard_continuity."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "target_frame_id": {
+                        "type": "string",
+                        "description": "Frame whose image should be edited or regenerated.",
+                    },
+                    "edit_prompt": {
+                        "type": "string",
+                        "description": "Edit instruction. For mode=edit it is sent to Nano Banana with image1=target, image2=anchor.",
+                    },
+                    "anchor_frame_id": {
+                        "type": "string",
+                        "description": "Optional anchor frame whose composed image is used as image2 for continuity reference.",
+                    },
+                    "source": {
+                        "type": "string",
+                        "enum": ["user_requested", "rep_inferred", "deterministic_warning"],
+                    },
+                    "severity": {"type": "string", "enum": ["info", "warn", "hard"]},
+                    "issue_type": {
+                        "type": "string",
+                        "description": "Tag from the REP audit (e.g. adjacent_cast_continuity_jump, frame_image_missing_or_unresolved).",
+                    },
+                    "mode": {
+                        "type": "string",
+                        "enum": ["edit", "regenerate"],
+                        "description": "edit = Nano Banana image edit anchored to current image; regenerate = full re-render of the frame.",
+                    },
+                    "seed": {"type": "integer"},
+                },
+                "required": ["target_frame_id", "edit_prompt"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "list_directory",
+            "description": (
+                "List files and subdirectories relative to the project root. "
+                "Reads are confined to this project's sandbox — repo paths are not accessible."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Project-relative path. Defaults to '.'",
+                    }
+                },
+            },
+        },
+        {
+            "type": "function",
+            "name": "read_project_file",
+            "description": (
+                "Read a text file inside this project's sandbox (creative_output/, graph/, "
+                "logs/, frames/, etc.). Repo source code, agent prompts, and any path "
+                "outside the project are not accessible. For PDFs, use read_pdf instead."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "start_line": {"type": "integer", "minimum": 1},
+                    "end_line": {"type": "integer", "minimum": 1},
+                    "max_chars": {"type": "integer", "minimum": 1},
+                },
+                "required": ["path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "read_pdf",
+            "description": (
+                "Extract text from a PDF in source_files/. Use repeated calls over page "
+                "ranges to read the full document."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "start_page": {"type": "integer", "minimum": 1},
+                    "end_page": {"type": "integer", "minimum": 1},
+                    "max_chars": {"type": "integer", "minimum": 1},
+                },
+                "required": ["path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "edit_skeleton_section",
+            "description": (
+                "Replace one tagged section in creative_output/outline_skeleton.md. "
+                "Use this for narrative source-of-truth edits to CAST, LOCATION, PROP, SCENE, STAGING, or STORY_FOUNDATION blocks."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "section_type": {
+                        "type": "string",
+                        "enum": ["cast", "location", "prop", "scene_spec", "staging", "story_foundation"],
+                    },
+                    "entity_id": {
+                        "type": "string",
+                        "description": "ID or scene number to find, e.g. cast_mei, loc_library, prop_book, scene_03, or 3.",
+                    },
+                    "new_content": {"type": "string"},
+                },
+                "required": ["section_type", "entity_id", "new_content"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "edit_scene_draft",
+            "description": (
+                "Edit creative_output/scenes/scene_NN_draft.md. Provide new_content for the fully edited draft. "
+                "If new_content is omitted, the edit instructions are appended as a structured Morpheus edit note."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "scene_number": {"type": "integer", "minimum": 1},
+                    "edit_instructions": {"type": "string"},
+                    "target_section": {
+                        "type": "string",
+                        "enum": ["full", "opening", "dialogue", "staging", "closing"],
+                    },
+                    "new_content": {"type": "string"},
+                },
+                "required": ["scene_number", "edit_instructions"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "reassemble_creative_output",
+            "description": (
+                "Rebuild creative_output/creative_output.md from sorted creative_output/scenes/scene_NN_draft.md files."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {},
+            },
+        },
+        {
+            "type": "function",
+            "name": "mark_text_dirty",
+            "description": (
+                "Mark a creative text path dirty so Phase 3+ is invalidated and the graph rehydrates from the changed text."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "rel_path": {
+                        "type": "string",
+                        "description": "Project-relative text path, e.g. creative_output/outline_skeleton.md.",
+                    },
+                },
+                "required": ["rel_path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "list_stash_versions",
+            "description": (
+                "List every prior-version snapshot in the project's morpheus stash "
+                "(creative_output/.morpheus_stash/). Each tracked file keeps at most 2 prior "
+                "versions: v0 = most recent prior, v1 = the one before that. Use this to find "
+                "what is restorable before calling restore_previous_version."
+            ),
+            "parameters": {"type": "object", "properties": {}},
+        },
+        {
+            "type": "function",
+            "name": "restore_previous_version",
+            "description": (
+                "Restore a prior-version snapshot of an outline or scene-draft file from the "
+                "morpheus stash. Stashes the current contents first so the restore is itself "
+                "reversible. After restoring, call mark_text_dirty + reassemble_creative_output "
+                "if you want the graph to rehydrate from the restored text."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "rel_path": {
+                        "type": "string",
+                        "description": "Project-relative path of the file to restore (e.g. creative_output/outline_skeleton.md).",
+                    },
+                    "version": {
+                        "type": "integer",
+                        "description": "Stash version: 0 = most recent prior, 1 = the one before. Defaults to 0.",
+                    },
+                },
+                "required": ["rel_path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "grep_project_research",
+            "description": (
+                "Search project and support files for text matches. Use this for fast research across prompts, reports, logs, and creative output."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string"},
+                    "path": {"type": "string"},
+                    "max_results": {"type": "integer", "minimum": 1},
+                    "case_sensitive": {"type": "boolean"},
+                },
+                "required": ["pattern"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "generate_image_with_nanobanana",
+            "description": (
+                "Generate a new image through the Nano Banana chain with optional reference images."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prompt": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "size": {"type": "string"},
+                    "seed": {"type": "integer"},
+                    "reference_images": {"type": "array", "items": {"type": "string"}},
+                    "image_search": {"type": "boolean"},
+                    "google_search": {"type": "boolean"},
+                },
+                "required": ["prompt", "output_path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "edit_image_with_nanobanana",
+            "description": (
+                "Edit an existing image through the Nano Banana edit chain."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "input_path": {"type": "string"},
+                    "prompt": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "size": {"type": "string"},
+                    "seed": {"type": "integer"},
+                    "image_search": {"type": "boolean"},
+                    "google_search": {"type": "boolean"},
+                },
+                "required": ["input_path", "prompt", "output_path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "generate_video_with_grok",
+            "description": "Generate a video clip from a frame image using Grok video on Replicate.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "image_path": {"type": "string"},
+                    "prompt": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "dialogue_text": {"type": "string"},
+                    "duration": {"type": "integer", "minimum": 1, "maximum": 10},
+                    "frame_id": {"type": "string"},
+                },
+                "required": ["image_path", "prompt", "output_path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "extend_video_with_grok",
+            "description": "Extend an existing video clip using Grok video extension on Replicate.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "video_path": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "prompt": {"type": "string"},
+                    "duration": {"type": "integer", "minimum": 1, "maximum": 10},
+                },
+                "required": ["video_path", "output_path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_frame_image",
+            "description": (
+                "Rebuild a frame image from the current graph-assembled prompt, persist the prompt JSON, "
+                "generate the image, and update graph + manifest asset pointers."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_video_clip",
+            "description": (
+                "Rebuild a frame video clip from the current graph-assembled video prompt, persist the prompt JSON, "
+                "generate the clip, and update graph + manifest asset pointers."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "duration": {"type": "integer", "minimum": 2, "maximum": 10},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_cast_composite",
+            "description": (
+                "Rebuild a cast member's composite portrait (the canonical reference image used by every "
+                "frame). Pulls the current identity, state variants, media style, and world-era fields "
+                "from the graph, runs the composite prompt assembler, generates the "
+                "image, and writes the new path back onto the cast graph node. Use this after edits to "
+                "the cast wardrobe text so the visual matches the new description without waiting for a "
+                "full Phase 4 rerun."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "cast_id": {"type": "string"},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["cast_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_location_reference",
+            "description": (
+                "Rebuild a location's canonical reference image from its LocationPromptNode/current graph "
+                "description, world-era fields, media style, and directional-view logic. Writes the new path "
+                "back onto the location node."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "location_id": {"type": "string"},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["location_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_prop_reference",
+            "description": (
+                "Rebuild a prop's canonical reference image from its PropPromptNode/current graph description, "
+                "world-era fields, media style, and state/use fields. Writes the new path back onto the prop node."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prop_id": {"type": "string"},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["prop_id"],
+            },
+        },
+    ]
+    if allow_raw_writes:
+        tools.extend([
+            {
+                "type": "function",
+                "name": "write_project_file",
+                "description": (
+                    "Write a file in the project sandbox. Overwrites if it exists, "
+                    "creates intermediate directories. Use this for outputs that "
+                    "the structured editors don't cover — outline_skeleton.md, scene "
+                    "draft initial creation, manifest writes. The chat-mode operator "
+                    "agent does NOT have this tool; only pipeline agents do."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {
+                            "type": "string",
+                            "description": "Project-relative path.",
+                        },
+                        "content": {
+                            "type": "string",
+                            "description": "Full file contents.",
+                        },
+                    },
+                    "required": ["path", "content"],
+                },
+            },
+            {
+                "type": "function",
+                "name": "append_project_file",
+                "description": (
+                    "Append text to a project-sandbox file. Creates the file if "
+                    "missing. Pipeline-agent only."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string"},
+                        "content": {"type": "string"},
+                    },
+                    "required": ["path", "content"],
+                },
+            },
+        ])
+    if not allow_mutations:
+        tools = [tool for tool in tools if str(tool.get("name") or "") not in _MUTATING_PROJECT_TOOLS]
+    return tools
+
+
+def make_project_tool_executor(
+    *,
+    project_root: Path,
+    repo_root: Path,
+    skills_dir: Path,
+    api_key: str | None = None,
+) -> Any:
+    """Create a callable that executes project-scoped tool requests."""
+    project_root = project_root.resolve()
+    repo_root = repo_root.resolve()
+    skills_dir = skills_dir.resolve()
+
+    def _resolve_read_path(raw_path: str) -> Path:
+        if not raw_path:
+            raise ValueError("path is required")
+        candidate = Path(raw_path).expanduser()
+        if candidate.is_absolute():
+            resolved = candidate.resolve()
+            if _is_within(resolved, project_root):
+                return resolved
+            raise ValueError(f"read path escapes project sandbox: {raw_path}")
+
+        direct_project = (project_root / candidate).resolve()
+        if _is_within(direct_project, project_root):
+            return direct_project
+        raise ValueError(f"read path escapes project sandbox: {raw_path}")
+
+    def _resolve_write_path(raw_path: str) -> Path:
+        if not raw_path:
+            raise ValueError("path is required")
+        candidate = Path(raw_path)
+        if candidate.is_absolute():
+            resolved = candidate.resolve()
+            if _is_within(resolved, project_root):
+                return resolved
+            raise ValueError(f"write path escapes project root: {raw_path}")
+
+        normalized = candidate.as_posix().lstrip("./")
+        if normalized and not normalized.startswith(_WRITE_ONLY_PROJECT_PREFIXES):
+            raise ValueError(
+                "writes are only allowed inside project output folders: "
+                f"{normalized}"
+            )
+        resolved = (project_root / normalized).resolve()
+        if not _is_within(resolved, project_root):
+            raise ValueError(f"write path escapes project root: {raw_path}")
+        return resolved
+
+    def _resolve_cwd(raw_path: str | None) -> Path:
+        if not raw_path:
+            return project_root
+        path = _resolve_read_path(raw_path)
+        if path.is_file():
+            return path.parent
+        return path
+
+    def _backend_base_url() -> str:
+        port = os.environ.get("SW_PORT", "8000").strip() or "8000"
+        return f"http://127.0.0.1:{port}"
+
+    def _load_graph_store() -> Any:
+        store = GraphStore(project_root)
+        if not store.exists():
+            raise FileNotFoundError("narrative graph not found")
+        return store.load()
+
+    def _project_relative(path: Path) -> str:
+        return path.resolve().relative_to(project_root).as_posix()
+
+    def _graph_registries(graph: Any) -> dict[str, Any]:
+        return {
+            "project": {"project": graph.project},
+            "world": {"world": graph.world},
+            "visual": {"visual": graph.visual},
+            "cast": graph.cast,
+            "location": graph.locations,
+            "prop": graph.props,
+            "beat": graph.beats,
+            "scene": graph.beats,
+            "frame": graph.frames,
+            "dialogue": graph.dialogue,
+            "cast_frame_state": graph.cast_frame_states,
+            "prop_frame_state": graph.prop_frame_states,
+            "location_frame_state": graph.location_frame_states,
+        }
+
+    def _find_graph_node(graph: Any, node_id: str) -> tuple[str, dict[str, Any]] | None:
+        for node_type, registry in _graph_registries(graph).items():
+            if not isinstance(registry, dict):
+                continue
+            node = registry.get(node_id)
+            if node is None:
+                continue
+            if hasattr(node, "model_dump"):
+                return node_type, node.model_dump(mode="json")
+            if isinstance(node, dict):
+                return node_type, node
+        return None
+
+    def _save_prompt_json(path: Path, payload: dict[str, Any]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        mark_project_file_change(project_root, _project_relative(path), source="morpheus_prompt_refresh")
+
+    def _update_manifest_frame_asset(frame_id: str, field_name: str, rel_path: str) -> None:
+        manifest_path = project_root / "project_manifest.json"
+        if not manifest_path.exists():
+            return
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            manifest = {}
+        if not isinstance(manifest, dict):
+            manifest = {}
+        frames = manifest.get("frames")
+        if not isinstance(frames, list):
+            frames = []
+            manifest["frames"] = frames
+        target_frame: dict[str, Any] | None = None
+        for item in frames:
+            if isinstance(item, dict) and str(item.get("frameId") or "").strip() == frame_id:
+                target_frame = item
+                break
+        if target_frame is None:
+            target_frame = {"frameId": frame_id}
+            frames.append(target_frame)
+        target_frame[field_name] = rel_path
+        manifest["updatedAt"] = datetime.now(timezone.utc).isoformat()
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+    def _persist_frame_asset(frame_id: str, *, image_rel: str | None = None, video_rel: str | None = None) -> None:
+        updates: dict[str, Any] = {}
+        if image_rel:
+            updates["composed_image_path"] = image_rel
+            _update_manifest_frame_asset(frame_id, "generatedImagePath", image_rel)
+            mark_project_file_change(project_root, image_rel, source="morpheus_regenerate_frame")
+        if video_rel:
+            updates["video_path"] = video_rel
+            _update_manifest_frame_asset(frame_id, "videoPath", video_rel)
+            mark_project_file_change(project_root, video_rel, source="morpheus_regenerate_video")
+        if updates:
+            patch_graph_node(project_root, "frame", frame_id, updates, modified_by="morpheus_apply_mode")
+
+    def _refresh_manifest_projection() -> str:
+        from pipeline.graph.materializer import materialize_all
+        from pipeline.graph.runtime_state import save_graph_projection
+
+        graph = _load_graph_store()
+        save_graph_projection(graph, project_root)
+        counts = materialize_all(graph, project_root)
+        return json.dumps(
+            {
+                "ok": True,
+                "graph": "graph/narrative_graph.json",
+                "manifest": "project_manifest.json",
+                "counts": counts,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _sync_context_review_from_graph() -> str:
+        path = write_context_review_from_graph(project_root)
+        return json.dumps(
+            {
+                "ok": True,
+                "path": path.relative_to(project_root).as_posix(),
+                "note": "Context review synced for future Phase 1/script rebuilds.",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _storyboard_media_status(rel_path: str | None, storage_object_path: str | None = None) -> str:
+        value = str(rel_path or "").strip()
+        storage_value = str(storage_object_path or "").strip()
+        if not value and not storage_value:
+            return "missing"
+        if storage_value:
+            return "storage"
+        try:
+            resolved = _resolve_read_path(value)
+        except Exception:
+            return "unresolved"
+        return "local" if resolved.exists() else "missing_local"
+
+    def _ordered_frame_ids(graph: Any) -> list[str]:
+        order = list(getattr(graph, "frame_order", None) or [])
+        if order:
+            return [str(frame_id) for frame_id in order if str(frame_id or "").strip()]
+        return [
+            fid
+            for fid, _frame in sorted(
+                (getattr(graph, "frames", None) or {}).items(),
+                key=lambda item: int(getattr(item[1], "sequence_index", 0) or 0),
+            )
+        ]
+
+    def _manifest_frame_blocks_for(frame_ids: list[str]) -> dict[str, str]:
+        manifest_path = project_root / "creative_output" / "manifest.md"
+        if not manifest_path.exists() or not frame_ids:
+            return {}
+        try:
+            lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except Exception:
+            return {}
+        wanted = set(frame_ids)
+        blocks: dict[str, str] = {}
+        for start, end in _manifest_frame_block_spans(lines):
+            block = lines[start:end]
+            frame_id = _manifest_frame_id_for_block(block)
+            if frame_id in wanted:
+                blocks[frame_id] = "\n".join(block)
+        return blocks
+
+    def _resolve_optional_project_path(value: Any) -> Path | None:
+        raw = str(value or "").strip()
+        if not raw:
+            return None
+        try:
+            return _resolve_read_path(raw)
+        except Exception:
+            return None
+
+    def _frame_image_rel(frame: Any, frame_id: str) -> str:
+        return str(getattr(frame, "composed_image_path", None) or frame_image_path(frame_id) or "").strip()
+
+    def _prompt_reference_images(graph: Any, frame_id: str) -> list[str]:
+        prompt_node = (getattr(graph, "frame_prompt_nodes", None) or {}).get(frame_id)
+        refs: list[str] = []
+        if prompt_node is not None:
+            for mapping_name in ("cast_media_paths", "prop_media_paths", "location_media_paths"):
+                mapping = getattr(prompt_node, mapping_name, None) or {}
+                if isinstance(mapping, dict):
+                    refs.extend(str(value).strip() for value in mapping.values() if str(value or "").strip())
+        frame = (getattr(graph, "frames", None) or {}).get(frame_id)
+        if frame is not None:
+            for item in getattr(frame, "cast_visible", None) or []:
+                value = str(getattr(item, "media_path", "") or "").strip()
+                if value:
+                    refs.append(value)
+            for item in getattr(frame, "prop_visible", None) or []:
+                value = str(getattr(item, "media_path", "") or "").strip()
+                if value:
+                    refs.append(value)
+        deduped: list[str] = []
+        seen: set[str] = set()
+        for ref in refs:
+            if ref in seen:
+                continue
+            seen.add(ref)
+            deduped.append(ref)
+        return deduped
+
+    def _select_rep_frame_window(
+        graph: Any,
+        *,
+        ordered_ids: list[str],
+        checked_ids: list[str],
+        scene_id: str | None,
+        frame_ids: list[str] | None,
+        max_frames: int | None,
+    ) -> list[str]:
+        cap = max(1, min(8, int(max_frames or 8)))
+        available = [fid for fid in ordered_ids if fid in (getattr(graph, "frames", None) or {})]
+        if scene_id:
+            available = [
+                fid
+                for fid in available
+                if str(getattr((getattr(graph, "frames", None) or {}).get(fid), "beat_id", "") or "") == str(scene_id)
+            ]
+        focused = [str(fid).strip() for fid in (frame_ids or []) if str(fid or "").strip()]
+        focused = [fid for fid in focused if fid in available]
+        if focused:
+            indices = sorted({available.index(fid) for fid in focused})
+            first = indices[0]
+            last = indices[-1]
+            selected_span = last - first + 1
+            max_start = max(0, len(available) - cap)
+            if selected_span >= cap:
+                start = (first + last - cap + 1) // 2
+            else:
+                before_count = (cap - selected_span) // 2
+                start = first - before_count
+            start = max(0, min(start, max_start))
+            end = min(len(available), start + cap)
+            if end - start < cap and start > 0:
+                start = max(0, end - cap)
+            return available[start:end]
+        if checked_ids:
+            return [fid for fid in checked_ids if fid in available][:cap]
+        return available[:cap]
+
+    def _frame_rep_fact(graph: Any, frame_id: str, manifest_blocks: dict[str, str]) -> dict[str, Any]:
+        frame = (getattr(graph, "frames", None) or {}).get(frame_id)
+        if frame is None:
+            return {"frame_id": frame_id}
+        image_rel = _frame_image_rel(frame, frame_id)
+        image_path = _resolve_optional_project_path(image_rel)
+        reference_images = _prompt_reference_images(graph, frame_id)
+        dialogue_turns = []
+        for turn in getattr(frame, "dialogue", None) or []:
+            dialogue_turns.append(
+                {
+                    "cast_id": str(getattr(turn, "cast_id", "") or ""),
+                    "speaker_tag": str(getattr(turn, "speaker_tag", "") or ""),
+                    "tone_delivery": str(getattr(turn, "tone_delivery", "") or ""),
+                    "text": str(getattr(turn, "text", "") or ""),
+                    "text_coordinate": str(getattr(turn, "text_coordinate", "") or ""),
+                }
+            )
+        cast_visible = []
+        for item in getattr(frame, "cast_visible", None) or []:
+            cast_visible.append(
+                {
+                    "cast_id": str(getattr(item, "cast_id", "") or ""),
+                    "position": str(getattr(item, "position", "") or ""),
+                    "depth": str(getattr(item, "depth", "") or ""),
+                    "head_facing": str(getattr(item, "head_facing", "") or ""),
+                    "body_facing": str(getattr(item, "body_facing", "") or ""),
+                    "state": str(getattr(item, "state", "") or ""),
+                    "interaction_document": str(getattr(item, "interaction_document", "") or ""),
+                    "media_path": str(getattr(item, "media_path", "") or ""),
+                }
+            )
+        return {
+            "frame_id": frame_id,
+            "sequence_index": int(getattr(frame, "sequence_index", 0) or 0),
+            "beat_id": str(getattr(frame, "beat_id", "") or ""),
+            "scene_id": str(getattr(frame, "beat_id", "") or ""),
+            "location_id": str(getattr(frame, "location_id", "") or ""),
+            "image_path": image_rel,
+            "image_exists": bool(image_path and image_path.exists()),
+            "frame_reference_images": reference_images,
+            "cast_visible": cast_visible,
+            "dialogue": dialogue_turns,
+            "background_visual_description": str(getattr(frame, "background_visual_description", "") or ""),
+            "sfx_description": str(getattr(frame, "sfx_description", "") or ""),
+            "atmospheric_sound_description": str(getattr(frame, "atmospheric_sound_description", "") or ""),
+            "shot_description": str(getattr(frame, "shot_description", "") or ""),
+            "lighting": str(getattr(frame, "lighting", "") or ""),
+            "emotion": str(getattr(frame, "emotion", "") or ""),
+            "manifest_block": _clip_tool_text(manifest_blocks.get(frame_id, ""), 4000),
+        }
+
+    def _normalise_rep_storyboard_audit(raw: dict[str, Any], frame_facts: list[dict[str, Any]]) -> dict[str, Any]:
+        frame_ids = {str(fact.get("frame_id") or "") for fact in frame_facts}
+        facts_by_id = {str(fact.get("frame_id") or ""): fact for fact in frame_facts}
+        default_anchor = str(frame_facts[0].get("frame_id") or "") if frame_facts else ""
+        anchor = str(raw.get("anchor_frame_id") or default_anchor).strip()
+        if anchor not in frame_ids:
+            anchor = default_anchor
+        fixes: list[dict[str, Any]] = []
+        for item in raw.get("fixes") or []:
+            if not isinstance(item, dict):
+                continue
+            target = str(item.get("target_frame_id") or "").strip()
+            if target not in frame_ids:
+                continue
+            fix_anchor = str(item.get("anchor_frame_id") or anchor).strip()
+            if fix_anchor not in frame_ids:
+                fix_anchor = anchor
+            target_fact = facts_by_id.get(target, {})
+            anchor_fact = facts_by_id.get(fix_anchor, {})
+            source = str(item.get("source") or "rep_inferred").strip()
+            if source not in {"user_requested", "rep_inferred", "deterministic_warning"}:
+                source = "rep_inferred"
+            severity = str(item.get("severity") or "warn").strip()
+            if severity not in {"info", "warn", "hard"}:
+                severity = "warn"
+            fixes.append(
+                {
+                    "target_frame_id": target,
+                    "source": source,
+                    "severity": severity,
+                    "issue_type": _clip_tool_text(item.get("issue_type"), 120),
+                    "anchor_frame_id": fix_anchor,
+                    "image1_role": "target_edit_image",
+                    "image1_path": target_fact.get("image_path") or "",
+                    "image2_role": "stable_anchor_reference_frame",
+                    "image2_path": anchor_fact.get("image_path") or "",
+                    "input_image_path": target_fact.get("image_path") or "",
+                    "anchor_reference_image_path": anchor_fact.get("image_path") or "",
+                    "target_image_path": target_fact.get("image_path") or "",
+                    "frame_reference_images": target_fact.get("frame_reference_images") or [],
+                    "visual_evidence": _clip_tool_text(item.get("visual_evidence"), 700),
+                    "manifest_mismatch": _clip_tool_text(item.get("manifest_mismatch"), 700),
+                    "edit_prompt": _format_storyboard_edit_prompt(item.get("edit_prompt")),
+                    "confidence": max(0.0, min(1.0, _safe_float(item.get("confidence"), 0.0))),
+                    "edit_job_images": [
+                        {
+                            "slot": "image1",
+                            "role": "target_edit_image",
+                            "path": target_fact.get("image_path") or "",
+                        },
+                        {
+                            "slot": "image2",
+                            "role": "stable_anchor_reference_frame",
+                            "path": anchor_fact.get("image_path") or "",
+                        },
+                    ],
+                    "recommended_tool_sequence": [
+                        "Apply any required manifest correction with update_manifest_frame_blocks after user confirmation.",
+                        "Then run an image edit job with image1_path as the target image and image2_path as the stable continuity reference.",
+                    ],
+                }
+            )
+        return {
+            "status": str(raw.get("status") or "complete"),
+            "model": STORYBOARD_REP_MODEL,
+            "summary": _clip_tool_text(raw.get("summary"), 1200),
+            "anchor_frame_id": anchor,
+            "frame_count": len(frame_facts),
+            "user_request_matches": raw.get("user_request_matches") if isinstance(raw.get("user_request_matches"), list) else [],
+            "fixes": fixes,
+            "global_notes": raw.get("global_notes") if isinstance(raw.get("global_notes"), list) else [],
+        }
+
+    def _run_storyboard_rep_audit(
+        graph: Any,
+        *,
+        frame_window: list[str],
+        deterministic_issues: list[dict[str, Any]],
+        user_request: str,
+    ) -> dict[str, Any]:
+        if not frame_window:
+            return {"status": "skipped:no_frames", "model": STORYBOARD_REP_MODEL, "fixes": []}
+        if not os.getenv("XAI_API_KEY"):
+            return {"status": "skipped:no_api_key", "model": STORYBOARD_REP_MODEL, "frame_ids": frame_window, "fixes": []}
+
+        manifest_blocks = _manifest_frame_blocks_for(frame_window)
+        frame_facts = [_frame_rep_fact(graph, frame_id, manifest_blocks) for frame_id in frame_window]
+        content: list[dict[str, Any]] = []
+        image_labels: list[str] = []
+        for fact in frame_facts:
+            image_path = _resolve_optional_project_path(fact.get("image_path"))
+            if image_path is None or not image_path.exists():
+                continue
+            image_labels.append(str(fact.get("frame_id") or "unknown"))
+            content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
+        if not image_labels:
+            return {
+                "status": "skipped:no_local_images",
+                "model": STORYBOARD_REP_MODEL,
+                "frame_ids": frame_window,
+                "fixes": [],
+            }
+
+        packet = {
+            "user_request": user_request or "",
+            "image_order": image_labels,
+            "frame_facts": frame_facts,
+            "deterministic_issues": deterministic_issues[:20],
+            "output_contract": {
+                "fixes": (
+                    "Each fix must be actionable for Morpheus. The edit_prompt should describe the desired "
+                    "visual correction relative to anchor_frame_id and the target frame manifest facts."
+                ),
+                "anchor_frame_id": "Choose the most visually consistent image in the provided continuous window.",
+            },
+        }
+        content.append(
+            {
+                "type": "text",
+                "text": (
+                    "Images are provided in this frame-id order: "
+                    + ", ".join(image_labels)
+                    + "\n\nStoryboard REP audit packet:\n"
+                    + _clip_tool_text(json.dumps(packet, ensure_ascii=False, separators=(",", ":")), 50000)
+                ),
+            }
+        )
+        try:
+            raw = SyncXAIClient(api_key=api_key).generate_json(
+                messages=[
+                    {"role": "system", "content": STORYBOARD_REP_SYSTEM_PROMPT},
+                    {"role": "user", "content": content},
+                ],
+                schema=STORYBOARD_REP_SCHEMA,
+                model=STORYBOARD_REP_MODEL,
+                task_hint="morpheus_storyboard_rep_audit",
+                temperature=0.2,
+                max_tokens=2200,
+                cache_key=STORYBOARD_REP_CACHE_KEY,
+                schema_name="morpheus_storyboard_rep_audit",
+            )
+        except Exception as exc:
+            return {
+                "status": f"failed:{type(exc).__name__}",
+                "model": STORYBOARD_REP_MODEL,
+                "frame_ids": frame_window,
+                "error": str(exc),
+                "fixes": [],
+            }
+        return _normalise_rep_storyboard_audit(raw, frame_facts)
+
+    def _cast_state_known(cast_node: Any, state_tag: str) -> bool:
+        tag = str(state_tag or "").strip()
+        if not tag or tag == "base":
+            return True
+        variants = getattr(cast_node, "state_variants", None) or {}
+        return tag in variants
+
+    def _frame_cast_map(graph: Any, frame: Any) -> dict[str, dict[str, str]]:
+        out: dict[str, dict[str, str]] = {}
+        for item in getattr(frame, "cast_visible", None) or []:
+            cast_id = str(getattr(item, "cast_id", "") or "").strip()
+            if not cast_id:
+                continue
+            out[cast_id] = {
+                "position": str(getattr(item, "position", "") or ""),
+                "depth": str(getattr(item, "depth", "") or ""),
+                "head_facing": str(getattr(item, "head_facing", "") or ""),
+                "body_facing": str(getattr(item, "body_facing", "") or ""),
+                "state": str(getattr(item, "state", "") or "base"),
+                "interaction_document": str(getattr(item, "interaction_document", "") or ""),
+                "media_path": str(getattr(item, "media_path", "") or ""),
+            }
+        if out:
+            return out
+        frame_id = str(getattr(frame, "frame_id", "") or "")
+        for state_id, state in (getattr(graph, "cast_frame_states", None) or {}).items():
+            if str(getattr(state, "frame_id", "") or "") != frame_id:
+                continue
+            cast_id = str(getattr(state, "cast_id", "") or "").strip()
+            if not cast_id:
+                continue
+            out[cast_id] = {
+                "position": str(getattr(state, "screen_position", "") or getattr(state, "spatial_position", "") or ""),
+                "depth": "",
+                "head_facing": str(getattr(state, "eye_direction", "") or ""),
+                "body_facing": str(getattr(state, "facing_direction", "") or ""),
+                "state": str(getattr(state, "active_state_tag", "") or "base"),
+                "interaction_document": " ".join(
+                    part
+                    for part in [
+                        str(getattr(state, "action", "") or ""),
+                        str(getattr(state, "movement", "") or ""),
+                        str(getattr(state, "acting_cue", "") or ""),
+                    ]
+                    if part
+                ),
+                "media_path": "",
+            }
+        return out
+
+    def _audit_storyboard_continuity(
+        scene_id: str | None = None,
+        max_issues: int | None = None,
+        frame_ids: list[str] | None = None,
+        user_request: str = "",
+        max_frames: int | None = None,
+    ) -> str:
+        graph = _load_graph_store()
+        max_count = max(1, int(max_issues or 20))
+        issues: list[dict[str, Any]] = []
+
+        def _add(issue: dict[str, Any]) -> None:
+            if len(issues) < max_count:
+                issues.append(issue)
+
+        order = _ordered_frame_ids(graph)
+        checked_ids: list[str] = []
+        previous_frame: Any | None = None
+        previous_cast_map: dict[str, dict[str, str]] = {}
+        movement_words = re.compile(
+            r"\b(move|moves|moving|step|steps|turn|turns|cross|crosses|shift|shifts|pan|push|track|cut|reaction|reframe|whip|tilt)\b",
+            re.IGNORECASE,
+        )
+
+        for frame_id in order:
+            frame = (getattr(graph, "frames", None) or {}).get(frame_id)
+            if frame is None:
+                continue
+            if scene_id and str(getattr(frame, "beat_id", "") or "") != str(scene_id):
+                continue
+            checked_ids.append(frame_id)
+
+            image_status = _storyboard_media_status(
+                getattr(frame, "composed_image_path", None),
+                getattr(frame, "storage_object_path", None),
+            )
+            if image_status in {"missing", "unresolved", "missing_local"}:
+                _add(
+                    {
+                        "severity": "hard" if image_status == "missing" else "warn",
+                        "frame_id": frame_id,
+                        "type": "frame_image_missing_or_unresolved",
+                        "detail": f"Frame image status is {image_status}; regenerate_frame_image can rebuild this panel.",
+                    }
+                )
+
+            if not str(getattr(frame, "shot_description", "") or "").strip():
+                _add(
+                    {
+                        "severity": "warn",
+                        "frame_id": frame_id,
+                        "type": "missing_shot_description",
+                        "detail": "Frame has no shot_description, so frame/video prompt intent may be underspecified.",
+                    }
+                )
+
+            location_id = str(getattr(frame, "location_id", "") or "").strip()
+            if location_id and location_id not in (getattr(graph, "locations", None) or {}):
+                _add(
+                    {
+                        "severity": "hard",
+                        "frame_id": frame_id,
+                        "type": "unknown_location",
+                        "detail": f"Frame references missing location_id {location_id}.",
+                    }
+                )
+
+            frame_prompt = (getattr(graph, "frame_prompt_nodes", None) or {}).get(frame_id)
+            prompt_cast_ids = set(getattr(frame_prompt, "visible_cast_ids", None) or []) if frame_prompt else set()
+            frame_cast_ids = set(getattr(frame, "cast_ids", None) or [])
+            cast_map = _frame_cast_map(graph, frame)
+            if cast_map:
+                frame_cast_ids.update(cast_map.keys())
+            if prompt_cast_ids and frame_cast_ids and prompt_cast_ids != frame_cast_ids:
+                _add(
+                    {
+                        "severity": "warn",
+                        "frame_id": frame_id,
+                        "type": "frame_prompt_cast_drift",
+                        "detail": f"Frame prompt visible_cast_ids {sorted(prompt_cast_ids)} differs from frame cast ids {sorted(frame_cast_ids)}.",
+                    }
+                )
+
+            for cast_id, cast_state in cast_map.items():
+                cast_node = (getattr(graph, "cast", None) or {}).get(cast_id)
+                if cast_node is None:
+                    _add(
+                        {
+                            "severity": "hard",
+                            "frame_id": frame_id,
+                            "type": "unknown_cast",
+                            "detail": f"Frame references missing cast_id {cast_id}.",
+                        }
+                    )
+                    continue
+                state_tag = cast_state.get("state") or "base"
+                if not _cast_state_known(cast_node, state_tag):
+                    _add(
+                        {
+                            "severity": "warn",
+                            "frame_id": frame_id,
+                            "type": "unknown_cast_state",
+                            "detail": f"{cast_id} uses state {state_tag!r}, but the cast node has no matching state variant.",
+                        }
+                    )
+                media_path = cast_state.get("media_path") or getattr(cast_node, "composite_path", None)
+                media_status = _storyboard_media_status(media_path, getattr(cast_node, "storage_object_path", None))
+                if media_status == "missing":
+                    _add(
+                        {
+                            "severity": "warn",
+                            "frame_id": frame_id,
+                            "type": "cast_reference_missing",
+                            "detail": f"{cast_id} has no usable reference image path for this frame.",
+                        }
+                    )
+
+            if previous_frame is not None:
+                current_location = str(getattr(frame, "location_id", "") or "")
+                previous_location = str(getattr(previous_frame, "location_id", "") or "")
+                if current_location == previous_location:
+                    common_cast = sorted(set(previous_cast_map).intersection(cast_map))
+                    for cast_id in common_cast:
+                        prev = previous_cast_map[cast_id]
+                        curr = cast_map[cast_id]
+                        changed = [
+                            field
+                            for field in ("position", "head_facing", "body_facing", "state")
+                            if str(prev.get(field) or "") and str(curr.get(field) or "") and prev.get(field) != curr.get(field)
+                        ]
+                        motion_context = " ".join(
+                            [
+                                curr.get("interaction_document", ""),
+                                str(getattr(frame, "shot_description", "") or ""),
+                                str(getattr(frame, "source_text", "") or ""),
+                            ]
+                        )
+                        if len(changed) >= 2 and not movement_words.search(motion_context):
+                            _add(
+                                {
+                                    "severity": "warn",
+                                    "frame_id": frame_id,
+                                    "previous_frame_id": getattr(previous_frame, "frame_id", ""),
+                                    "type": "adjacent_cast_continuity_jump",
+                                    "detail": f"{cast_id} changes {', '.join(changed)} without an obvious movement/reframe cue.",
+                                }
+                            )
+                elif current_location and previous_location:
+                    shot_text = str(getattr(frame, "shot_description", "") or "")
+                    if not movement_words.search(shot_text):
+                        _add(
+                            {
+                                "severity": "info",
+                                "frame_id": frame_id,
+                                "previous_frame_id": getattr(previous_frame, "frame_id", ""),
+                                "type": "location_change_without_transition_cue",
+                                "detail": f"Location changes {previous_location} -> {current_location}; confirm this is an intended cut.",
+                            }
+                        )
+
+            previous_frame = frame
+            previous_cast_map = cast_map
+
+        repair_hints = []
+        issue_types = {issue.get("type") for issue in issues}
+        if "frame_image_missing_or_unresolved" in issue_types:
+            repair_hints.append("Use regenerate_frame_image on the affected frame ids.")
+        if "adjacent_cast_continuity_jump" in issue_types:
+            repair_hints.append("Patch the affected frame shot_description/cast_visible interaction text, then regenerate the frame image.")
+        if "unknown_cast_state" in issue_types:
+            repair_hints.append("Patch the cast state_variants or update the frame cast_visible state to an existing tag.")
+        if "frame_prompt_cast_drift" in issue_types:
+            repair_hints.append("Refresh the manifest projection after patching the canonical frame fields.")
+        frame_window = _select_rep_frame_window(
+            graph,
+            ordered_ids=order,
+            checked_ids=checked_ids,
+            scene_id=scene_id,
+            frame_ids=frame_ids,
+            max_frames=max_frames,
+        )
+        rep_audit = _run_storyboard_rep_audit(
+            graph,
+            frame_window=frame_window,
+            deterministic_issues=issues,
+            user_request=user_request,
+        )
+
+        return json.dumps(
+            {
+                "checked_frames": len(checked_ids),
+                "scene_id": scene_id or "",
+                "frame_window": frame_window,
+                "issue_count": len(issues),
+                "issues": issues,
+                "repair_hints": repair_hints,
+                "rep_storyboard_audit": rep_audit,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _apply_rep_fix(
+        target_frame_id: str,
+        edit_prompt: str,
+        anchor_frame_id: str | None = None,
+        source: str = "rep_inferred",
+        severity: str = "warn",
+        issue_type: str = "rep_fix",
+        mode: str = "edit",
+        seed: int | None = None,
+    ) -> str:
+        # Single-item localized fix: edit the target frame's image (anchored to
+        # the user-supplied or REP-chosen anchor frame for visual continuity)
+        # and append a fix-node ledger record. Patches ONLY the target frame's
+        # composed_image_path — never calls _refresh_manifest_projection or
+        # materialize_all, so each fix stays surgical instead of triggering a
+        # full progress-investigation loop.
+        import secrets
+
+        target_id = str(target_frame_id or "").strip()
+        if not target_id:
+            raise ValueError("target_frame_id is required")
+        prompt_text = str(edit_prompt or "").strip()
+        if not prompt_text:
+            raise ValueError("edit_prompt is required")
+        mode_normalized = str(mode or "edit").strip().lower()
+        if mode_normalized not in {"edit", "regenerate"}:
+            raise ValueError("mode must be one of: edit, regenerate")
+
+        graph = _load_graph_store()
+        target_frame = (getattr(graph, "frames", None) or {}).get(target_id)
+        if target_frame is None:
+            raise ValueError(f"unknown target_frame_id: {target_id}")
+        target_image_rel = str(getattr(target_frame, "composed_image_path", "") or "").strip()
+
+        anchor_id = str(anchor_frame_id or "").strip() or None
+        anchor_image_rel = ""
+        if anchor_id:
+            anchor_frame = (getattr(graph, "frames", None) or {}).get(anchor_id)
+            if anchor_frame is not None:
+                anchor_image_rel = str(
+                    getattr(anchor_frame, "composed_image_path", "") or ""
+                ).strip()
+
+        fix_id = (
+            "fix_"
+            + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+            + "_"
+            + secrets.token_hex(3)
+        )
+        applied_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+        applied_image_rel = ""
+        edit_response: dict[str, Any] = {}
+
+        if mode_normalized == "edit":
+            if not target_image_rel:
+                raise ValueError(
+                    f"target frame {target_id} has no composed_image_path to edit; "
+                    "use mode='regenerate' or run regenerate_frame_image first"
+                )
+            target_abs = _resolve_read_path(target_image_rel)
+            suffix = target_abs.suffix or ".png"
+            fix_filename = f"{target_abs.stem}.{fix_id}{suffix}"
+            output_rel = (Path(target_image_rel).parent / fix_filename).as_posix()
+            formatted_prompt = _format_storyboard_edit_prompt(prompt_text)
+            edit_response = json.loads(
+                _edit_image_with_nanobanana(
+                    input_path=target_image_rel,
+                    prompt=formatted_prompt,
+                    output_path=output_rel,
+                    seed=seed,
+                )
+            )
+            applied_image_rel = output_rel
+            _persist_frame_asset(target_id, image_rel=applied_image_rel)
+        else:
+            regen_response = json.loads(_regenerate_frame_image(target_id, force=True))
+            applied_image_rel = str(
+                regen_response.get("graph_image_path") or target_image_rel
+            )
+            edit_response = regen_response
+
+        fix_record = {
+            "id": fix_id,
+            "applied_at": applied_at,
+            "applied_by": "morpheus_apply_rep_fix",
+            "mode": mode_normalized,
+            "source": source,
+            "severity": severity,
+            "issue_type": issue_type,
+            "target_frame_id": target_id,
+            "anchor_frame_id": anchor_id or "",
+            "edit_prompt": prompt_text,
+            "previous_image_path": target_image_rel,
+            "applied_image_path": applied_image_rel,
+            "contact_points": {
+                "target_image": target_image_rel,
+                "anchor_image": anchor_image_rel,
+            },
+        }
+
+        fix_log_path = project_root / "graph" / "fix_log.jsonl"
+        fix_log_path.parent.mkdir(parents=True, exist_ok=True)
+        with fix_log_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(fix_record, ensure_ascii=False) + "\n")
+        mark_project_file_change(
+            project_root,
+            fix_log_path.relative_to(project_root).as_posix(),
+            source="morpheus_apply_rep_fix",
+        )
+
+        return json.dumps(
+            {
+                "ok": True,
+                "fix_id": fix_id,
+                "target_frame_id": target_id,
+                "anchor_frame_id": anchor_id or "",
+                "applied_image_path": applied_image_rel,
+                "fix_log": fix_log_path.relative_to(project_root).as_posix(),
+                "edit_response": edit_response,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _list_directory(path: str = ".") -> str:
+        target = _resolve_cwd(path)
+        if not target.exists():
+            raise FileNotFoundError(f"directory not found: {path}")
+        if not target.is_dir():
+            raise NotADirectoryError(f"not a directory: {path}")
+        rows: list[str] = [f"Directory: {target}"]
+        for child in sorted(target.iterdir(), key=lambda item: (item.is_file(), item.name.lower())):
+            kind = "dir" if child.is_dir() else "file"
+            try:
+                rel = child.relative_to(project_root)
+            except ValueError:
+                rel = child.relative_to(repo_root)
+            size = child.stat().st_size if child.is_file() else 0
+            rows.append(f"{kind}\t{rel.as_posix()}\t{size}")
+        return "\n".join(rows)
+
+    def _read_text_file(path: str, start_line: int | None = None, end_line: int | None = None, max_chars: int | None = None) -> str:
+        target = _resolve_read_path(path)
+        if target.suffix.lower() == ".pdf":
+            raise ValueError("Use read_pdf for PDF documents")
+        if not target.exists():
+            raise FileNotFoundError(path)
+        text = target.read_text(encoding="utf-8", errors="replace")
+        if start_line or end_line:
+            lines = text.splitlines()
+            start_idx = max((start_line or 1) - 1, 0)
+            end_idx = end_line if end_line is not None else len(lines)
+            text = "\n".join(lines[start_idx:end_idx])
+        limit = max_chars or 40000
+        truncated = len(text) > limit
+        if truncated:
+            text = text[:limit]
+        header = [f"Path: {target}"]
+        if truncated:
+            header.append(
+                f"NOTE: output truncated to {limit} chars; narrow the request with line ranges if needed."
+            )
+        return "\n".join(header) + "\n\n" + text
+
+    def _read_pdf(path: str, start_page: int | None = None, end_page: int | None = None, max_chars: int | None = None) -> str:
+        target = _resolve_read_path(path)
+        if target.suffix.lower() != ".pdf":
+            raise ValueError("read_pdf only supports .pdf files")
+        text, page_count = _extract_pdf_text(
+            target,
+            start_page=start_page or 1,
+            end_page=end_page,
+        )
+        limit = max_chars or 50000
+        truncated = len(text) > limit
+        if truncated:
+            text = text[:limit]
+        header = [
+            f"Path: {target}",
+            f"PDF_PAGE_COUNT: {page_count}",
+            f"PAGES_EXTRACTED: {start_page or 1}-{end_page or page_count}",
+        ]
+        if truncated:
+            header.append(
+                f"NOTE: text truncated to {limit} chars; call read_pdf again with a smaller page range."
+            )
+        return "\n".join(header) + "\n\n" + text
+
+    def _write_file(path: str, content: str) -> str:
+        target = _resolve_write_path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        try:
+            rel_path = target.relative_to(project_root).as_posix()
+        except ValueError:
+            rel_path = path
+        mark_project_file_change(project_root, rel_path, source="morpheus_write_file")
+        return f"WROTE {target} ({len(content)} chars)"
+
+    def _append_file(path: str, content: str) -> str:
+        target = _resolve_write_path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("a", encoding="utf-8") as handle:
+            handle.write(content)
+        try:
+            rel_path = target.relative_to(project_root).as_posix()
+        except ValueError:
+            rel_path = path
+        mark_project_file_change(project_root, rel_path, source="morpheus_append_file")
+        return f"APPENDED {target} ({len(content)} chars)"
+
+    def _scene_draft_path(scene_number: int) -> Path:
+        if int(scene_number) <= 0:
+            raise ValueError("scene_number must be >= 1")
+        return project_root / "creative_output" / "scenes" / f"scene_{int(scene_number):02d}_draft.md"
+
+    def _skeleton_tags_for_section(section_type: str) -> set[str]:
+        mapping = {
+            "cast": {"CAST"},
+            "location": {"LOCATION", "LOCATION_DIR"},
+            "prop": {"PROP"},
+            "scene_spec": {"SCENE"},
+            "staging": {"SCENE_STAGING"},
+            "story_foundation": {"STORY_FOUNDATION", "FOUNDATION", "THEME", "THEMATIC"},
+        }
+        normalized = str(section_type or "").strip().lower()
+        if normalized not in mapping:
+            raise ValueError(f"unsupported section_type: {section_type}")
+        return mapping[normalized]
+
+    def _skeleton_match_needles(entity_id: str) -> set[str]:
+        raw = str(entity_id or "").strip()
+        lowered = raw.lower()
+        needles = {lowered} if lowered else set()
+        scene_match = re.search(r"(\d+)", lowered)
+        if scene_match:
+            scene_num = int(scene_match.group(1))
+            needles.update(
+                {
+                    str(scene_num),
+                    f"{scene_num:02d}",
+                    f"scene_{scene_num:02d}",
+                    f"scene {scene_num}",
+                    f"scene {scene_num:02d}",
+                }
+            )
+        return {needle for needle in needles if needle}
+
+    # ── Versioning stash ────────────────────────────────────────────
+    # Before any agent-driven write to the outline or scene drafts we
+    # snapshot the prior content into creative_output/.morpheus_stash/.
+    # We keep at most 2 prior versions per file (v0 = most recent prior,
+    # v1 = the one before that). On the next stash, v0 rotates to v1
+    # and v1 is dropped. restore_previous_version puts a stashed copy
+    # back into place, itself stashing the current contents first so
+    # restores are reversible.
+    _STASH_DIR = project_root / "creative_output" / ".morpheus_stash"
+    _STASH_MAX_VERSIONS = 2
+
+    def _stash_path_for(rel_path: str, version: int) -> Path:
+        safe = rel_path.replace("/", "__")
+        return _STASH_DIR / f"{safe}.v{version}"
+
+    def _stash_before_edit(rel_path: str) -> dict[str, Any]:
+        target = (project_root / rel_path).resolve()
+        if not _is_within(target, project_root):
+            raise ValueError(f"stash target escapes project root: {rel_path}")
+        if not target.exists():
+            return {"stashed": False, "reason": "no_prior_file"}
+        _STASH_DIR.mkdir(parents=True, exist_ok=True)
+        # Rotate: v0 -> v1, v1 dropped. Then write current bytes to v0.
+        v_oldest = _stash_path_for(rel_path, _STASH_MAX_VERSIONS - 1)
+        if v_oldest.exists():
+            v_oldest.unlink()
+        for v in range(_STASH_MAX_VERSIONS - 2, -1, -1):
+            src = _stash_path_for(rel_path, v)
+            dst = _stash_path_for(rel_path, v + 1)
+            if src.exists():
+                src.rename(dst)
+        v0 = _stash_path_for(rel_path, 0)
+        v0.write_bytes(target.read_bytes())
+        return {
+            "stashed": True,
+            "rel_path": rel_path,
+            "stash_path": v0.relative_to(project_root).as_posix(),
+            "bytes": v0.stat().st_size,
+        }
+
+    def _manifest_line_field_key(line: str) -> str:
+        match = re.match(r"^\s*/:\s*([A-Za-z0-9_]+)", line or "")
+        return match.group(1).strip().lower() if match else ""
+
+    def _manifest_frame_block_spans(lines: list[str]) -> list[tuple[int, int]]:
+        starts = [
+            index
+            for index, line in enumerate(lines)
+            if re.match(r"^\s*//:\s*Frames?\b", line, flags=re.IGNORECASE)
+        ]
+        spans: list[tuple[int, int]] = []
+        for offset, start in enumerate(starts):
+            next_start = starts[offset + 1] if offset + 1 < len(starts) else len(lines)
+            end = next_start
+            for index in range(start + 1, next_start):
+                if re.match(r"^\s*///", lines[index]):
+                    end = index
+                    break
+            spans.append((start, end))
+        return spans
+
+    def _manifest_frame_id_for_block(block: list[str]) -> str:
+        for line in block:
+            if _manifest_line_field_key(line) != "id":
+                continue
+            _prefix, _sep, value = line.partition("=")
+            return value.strip()
+        return ""
+
+    def _manifest_update_lines(field: str, value: Any) -> list[str]:
+        normalized_field = str(field or "").strip().lower()
+        if not normalized_field:
+            raise ValueError("manifest update field names cannot be empty")
+        if value is None:
+            return []
+        if isinstance(value, list):
+            lines: list[str] = []
+            for item in value:
+                text = str(item or "").strip()
+                if not text:
+                    continue
+                if text.startswith("/:"):
+                    if _manifest_line_field_key(text) != normalized_field:
+                        raise ValueError(
+                            f"manifest line for {normalized_field!r} has mismatched field: {text}"
+                        )
+                    lines.append(text)
+                else:
+                    lines.append(f"/:{normalized_field}={text}")
+            return lines
+        text_value = str(value).strip()
+        if not text_value:
+            return []
+        if text_value.startswith("/:"):
+            if _manifest_line_field_key(text_value) != normalized_field:
+                raise ValueError(f"manifest line for {normalized_field!r} has mismatched field: {text_value}")
+            return [text_value]
+        return [f"/:{normalized_field}={text_value}"]
+
+    def _patch_manifest_block(block: list[str], updates: dict[str, Any]) -> tuple[list[str], list[str]]:
+        normalized_updates = {str(key).strip().lower(): value for key, value in updates.items() if str(key).strip()}
+        remove_fields = set(normalized_updates)
+        kept = [
+            line
+            for line in block
+            if _manifest_line_field_key(line) not in remove_fields
+        ]
+
+        insertion_index = 1
+        for index, line in enumerate(kept):
+            if _manifest_line_field_key(line) == "id":
+                insertion_index = index + 1
+                break
+
+        replacement_lines: list[str] = []
+        for field, value in normalized_updates.items():
+            replacement_lines.extend(_manifest_update_lines(field, value))
+
+        return kept[:insertion_index] + replacement_lines + kept[insertion_index:], sorted(normalized_updates)
+
+    def _update_manifest_frame_blocks(patches: list[dict[str, Any]], verify: bool = True) -> str:
+        if not isinstance(patches, list) or not patches:
+            raise ValueError("patches must be a non-empty list")
+        rel_path = "creative_output/manifest.md"
+        manifest_path = project_root / rel_path
+        if not manifest_path.exists():
+            raise FileNotFoundError(rel_path)
+
+        lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        spans = _manifest_frame_block_spans(lines)
+        if not spans:
+            raise ValueError("creative_output/manifest.md contains no //:Frames blocks")
+
+        frame_spans: dict[str, tuple[int, int]] = {}
+        for start, end in spans:
+            frame_id = _manifest_frame_id_for_block(lines[start:end])
+            if frame_id:
+                frame_spans[frame_id] = (start, end)
+
+        normalized_patches: list[tuple[str, dict[str, Any]]] = []
+        for index, patch in enumerate(patches, start=1):
+            if not isinstance(patch, dict):
+                raise ValueError(f"patch {index} must be an object")
+            frame_id = str(patch.get("frame_id") or "").strip()
+            updates = patch.get("updates")
+            if not frame_id or not isinstance(updates, dict):
+                raise ValueError(f"patch {index} requires frame_id and object updates")
+            if frame_id not in frame_spans:
+                raise ValueError(f"frame_id {frame_id!r} not found in creative_output/manifest.md")
+            normalized_patches.append((frame_id, updates))
+
+        _stash_before_edit(rel_path)
+        results: list[dict[str, Any]] = []
+        for frame_id, updates in sorted(normalized_patches, key=lambda item: frame_spans[item[0]][0], reverse=True):
+            start, end = frame_spans[frame_id]
+            new_block, updated_fields = _patch_manifest_block(lines[start:end], updates)
+            lines[start:end] = new_block
+            results.append(
+                {
+                    "frame_id": frame_id,
+                    "updated_fields": updated_fields,
+                }
+            )
+
+        manifest_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+        mark_project_file_change(project_root, rel_path, source="morpheus_manifest_edit")
+
+        verified: dict[str, dict[str, list[str]]] = {}
+        if verify:
+            updated_lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            patched_ids = {item[0] for item in normalized_patches}
+            for start, end in _manifest_frame_block_spans(updated_lines):
+                frame_id = _manifest_frame_id_for_block(updated_lines[start:end])
+                if frame_id not in patched_ids:
+                    continue
+                field_map: dict[str, list[str]] = {}
+                for line in updated_lines[start:end]:
+                    key = _manifest_line_field_key(line)
+                    if key:
+                        field_map.setdefault(key, []).append(line)
+                verified[frame_id] = field_map
+
+        return json.dumps(
+            {
+                "ok": True,
+                "path": rel_path,
+                "updated_count": len(results),
+                "results": list(reversed(results)),
+                "verified": verified,
+                "invalidation": "Phase 3+ dirty; graph will rehydrate from creative_output/manifest.md",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _restore_previous_version(rel_path: str, version: int = 0) -> str:
+        if version not in range(_STASH_MAX_VERSIONS):
+            raise ValueError(
+                f"version must be 0..{_STASH_MAX_VERSIONS - 1}; got {version}"
+            )
+        stash = _stash_path_for(rel_path, version)
+        if not stash.exists():
+            raise FileNotFoundError(
+                f"no stashed v{version} for {rel_path} — nothing to restore"
+            )
+        target = (project_root / rel_path).resolve()
+        if not _is_within(target, project_root):
+            raise ValueError(f"restore target escapes project root: {rel_path}")
+        # Read the stash bytes BEFORE re-stashing — _stash_before_edit
+        # rotates v0→v1, which would overwrite the bytes we want to restore.
+        stash_bytes = stash.read_bytes()
+        # Stash current contents first so the restore is itself reversible.
+        pre_restore = _stash_before_edit(rel_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(stash_bytes)
+        mark_project_file_change(project_root, rel_path, source="morpheus_restore")
+        return json.dumps(
+            {
+                "restored": rel_path,
+                "from_version": version,
+                "pre_restore_stash": pre_restore,
+                "invalidation": "Phase 3+ dirty; rehydrate after restore if you want the graph to follow",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _list_stash_versions() -> str:
+        if not _STASH_DIR.exists():
+            return json.dumps({"stash": []}, ensure_ascii=False, indent=2)
+        entries: dict[str, dict[int, dict[str, Any]]] = {}
+        for path in sorted(_STASH_DIR.iterdir()):
+            name = path.name
+            if "." not in name or not name.split(".")[-1].startswith("v"):
+                continue
+            base, ver_token = name.rsplit(".", 1)
+            try:
+                version = int(ver_token[1:])
+            except ValueError:
+                continue
+            rel_path = base.replace("__", "/")
+            entries.setdefault(rel_path, {})[version] = {
+                "bytes": path.stat().st_size,
+                "stashed_at": datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat(),
+            }
+        flat = [
+            {"rel_path": rp, "versions": dict(sorted(versions.items()))}
+            for rp, versions in sorted(entries.items())
+        ]
+        return json.dumps({"stash": flat}, ensure_ascii=False, indent=2)
+
+    def _edit_skeleton_section(section_type: str, entity_id: str, new_content: str) -> str:
+        skeleton_path = project_root / "creative_output" / "outline_skeleton.md"
+        if not skeleton_path.exists():
+            raise FileNotFoundError("creative_output/outline_skeleton.md not found")
+        _stash_before_edit("creative_output/outline_skeleton.md")
+        tags = _skeleton_tags_for_section(section_type)
+        needles = _skeleton_match_needles(entity_id)
+        text = skeleton_path.read_text(encoding="utf-8", errors="replace")
+        lines = text.splitlines()
+        tag_re = re.compile(r"^\s*///([A-Z0-9_]+)\s*:", re.IGNORECASE)
+        starts: list[tuple[int, str]] = []
+        for idx, line in enumerate(lines):
+            match = tag_re.match(line)
+            if match:
+                starts.append((idx, match.group(1).upper()))
+        starts.append((len(lines), ""))
+
+        target_start: int | None = None
+        target_end: int | None = None
+        for pos, (start, tag) in enumerate(starts[:-1]):
+            if tag not in tags:
+                continue
+            end = starts[pos + 1][0]
+            block_text = "\n".join(lines[start:end]).lower()
+            if not needles or any(needle in block_text for needle in needles):
+                target_start = start
+                target_end = end
+                break
+        if target_start is None or target_end is None:
+            raise ValueError(f"no matching {section_type} section found for {entity_id!r}")
+
+        replacement = str(new_content or "").strip("\n")
+        if not replacement:
+            raise ValueError("new_content is required")
+        new_lines = lines[:target_start] + replacement.splitlines() + lines[target_end:]
+        skeleton_path.write_text("\n".join(new_lines).rstrip() + "\n", encoding="utf-8")
+        mark_project_file_change(project_root, "creative_output/outline_skeleton.md", source="morpheus_action")
+        return json.dumps(
+            {
+                "path": "creative_output/outline_skeleton.md",
+                "section_type": section_type,
+                "entity_id": entity_id,
+                "line_start": target_start + 1,
+                "old_line_count": target_end - target_start,
+                "new_line_count": len(replacement.splitlines()),
+                "invalidation": "Phase 3+ dirty; graph will rehydrate from text",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _edit_scene_draft(
+        scene_number: int,
+        edit_instructions: str,
+        target_section: str | None = None,
+        new_content: str | None = None,
+    ) -> str:
+        draft_path = _scene_draft_path(scene_number)
+        if not draft_path.exists():
+            raise FileNotFoundError(f"scene draft not found: {draft_path.relative_to(project_root).as_posix()}")
+        _stash_before_edit(draft_path.relative_to(project_root).as_posix())
+        original = draft_path.read_text(encoding="utf-8", errors="replace")
+        if new_content is not None and str(new_content).strip():
+            updated = str(new_content).strip("\n") + "\n"
+            operation = "replaced_full_draft"
+        else:
+            timestamp = datetime.now(timezone.utc).isoformat()
+            section = str(target_section or "full").strip() or "full"
+            instructions = str(edit_instructions or "").strip()
+            if not instructions:
+                raise ValueError("edit_instructions is required when new_content is omitted")
+            note = (
+                "\n\n"
+                f"///MORPHEUS_EDIT: scene_number={int(scene_number):02d}\n"
+                f"| target_section: {section}\n"
+                f"| edited_at: {timestamp}\n"
+                f"| instructions: {instructions}\n"
+            )
+            updated = original.rstrip() + note
+            operation = "appended_edit_note"
+        draft_path.write_text(updated, encoding="utf-8")
+        rel_path = draft_path.relative_to(project_root).as_posix()
+        mark_project_file_change(project_root, rel_path, source="morpheus_action")
+        return json.dumps(
+            {
+                "path": rel_path,
+                "scene_number": int(scene_number),
+                "operation": operation,
+                "target_section": target_section or "full",
+                "old_chars": len(original),
+                "new_chars": len(updated),
+                "invalidation": "Phase 3+ dirty; call reassemble_creative_output if scene drafts changed",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _reassemble_creative_output() -> str:
+        creative_dir = project_root / "creative_output"
+        scenes_dir = creative_dir / "scenes"
+        output_path = creative_dir / "creative_output.md"
+        if not scenes_dir.exists():
+            raise FileNotFoundError("creative_output/scenes directory not found")
+
+        def _scene_sort_key(path: Path) -> int:
+            match = re.search(r"scene_(\d+)_draft\.md$", path.name)
+            return int(match.group(1)) if match else 10**9
+
+        draft_paths = sorted(scenes_dir.glob("scene_*_draft.md"), key=_scene_sort_key)
+        parts: list[str] = []
+        for draft_path in draft_paths:
+            text = draft_path.read_text(encoding="utf-8", errors="replace").strip()
+            if text:
+                parts.append(text)
+        if not parts:
+            raise ValueError("no scene draft content found")
+        creative_dir.mkdir(parents=True, exist_ok=True)
+        _stash_before_edit("creative_output/creative_output.md")
+        assembled_text = "\n\n".join(parts).strip() + "\n"
+        output_path.write_text(assembled_text, encoding="utf-8")
+        mark_project_file_change(project_root, "creative_output/creative_output.md", source="morpheus_action")
+        return json.dumps(
+            {
+                "path": "creative_output/creative_output.md",
+                "scene_count": len(parts),
+                "chars": len(assembled_text),
+                "invalidation": "Phase 3+ dirty; graph will rehydrate from assembled text",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _mark_text_dirty(rel_path: str) -> str:
+        normalized = Path(str(rel_path or "")).as_posix().lstrip("./")
+        if not normalized:
+            raise ValueError("rel_path is required")
+        if not normalized.startswith("creative_output/"):
+            raise ValueError("mark_text_dirty only accepts creative_output/ paths")
+        result = mark_project_file_change(project_root, normalized, source="morpheus_action")
+        return json.dumps(
+            {
+                "path": normalized,
+                "result": result,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _query_graph_database(
+        node_type: str,
+        filters: dict[str, Any] | None = None,
+        max_results: int | None = None,
+    ) -> str:
+        store = GraphStore(project_root)
+        if not store.exists():
+            raise FileNotFoundError("narrative graph not found")
+        graph = store.load()
+        results = query_graph(graph, node_type, filters or None)
+        if max_results:
+            results = results[: max(1, int(max_results))]
+        return json.dumps(results, ensure_ascii=False, indent=2)
+
+    def _get_frame_context_tool(frame_id: str) -> str:
+        graph = _load_graph_store()
+        context = get_frame_context(graph, frame_id)
+        return json.dumps(context, ensure_ascii=False, indent=2, default=str)
+
+    def _get_full_graph_snapshot(max_chars: int | None = None) -> str:
+        graph = _load_graph_store()
+        payload = json.dumps(graph.model_dump(mode="json"), ensure_ascii=False, indent=2)
+        limit = max_chars or 200000
+        if len(payload) > limit:
+            payload = payload[:limit] + "\n...TRUNCATED..."
+        return payload
+
+    def _query_graph_relations(
+        start_node: str,
+        edge_type: str | None = None,
+        direction: str = "out",
+        max_results: int | None = None,
+    ) -> str:
+        graph = _load_graph_store()
+        direction_normalized = str(direction or "out").strip().lower()
+        if direction_normalized not in {"out", "in", "both"}:
+            raise ValueError(f"unsupported relation direction: {direction}")
+
+        relations: list[dict[str, Any]] = []
+        for edge in graph.edges:
+            edge_payload = edge.model_dump(mode="json") if hasattr(edge, "model_dump") else dict(edge)
+            edge_kind = str(edge_payload.get("edge_type") or "").strip()
+            if edge_type and edge_kind != edge_type:
+                continue
+            if direction_normalized in {"out", "both"} and edge_payload.get("source_id") == start_node:
+                related_id = str(edge_payload.get("target_id") or "")
+                related = _find_graph_node(graph, related_id)
+                relations.append(
+                    {
+                        "direction": "out",
+                        "edge": edge_payload,
+                        "related_node_type": related[0] if related else None,
+                        "related_node_id": related_id,
+                        "related_node": related[1] if related else None,
+                    }
+                )
+            if direction_normalized in {"in", "both"} and edge_payload.get("target_id") == start_node:
+                related_id = str(edge_payload.get("source_id") or "")
+                related = _find_graph_node(graph, related_id)
+                relations.append(
+                    {
+                        "direction": "in",
+                        "edge": edge_payload,
+                        "related_node_type": related[0] if related else None,
+                        "related_node_id": related_id,
+                        "related_node": related[1] if related else None,
+                    }
+                )
+        if max_results:
+            relations = relations[: max(1, int(max_results))]
+        return json.dumps(relations, ensure_ascii=False, indent=2)
+
+    def _grep_project_research(
+        pattern: str,
+        path: str = ".",
+        max_results: int | None = None,
+        case_sensitive: bool = False,
+    ) -> str:
+        if not pattern:
+            raise ValueError("pattern is required")
+        root = _resolve_cwd(path)
+        flags = 0 if case_sensitive else re.IGNORECASE
+        regex = re.compile(pattern, flags)
+        matches: list[dict[str, Any]] = []
+        limit = max(1, int(max_results or 20))
+
+        def _iter_files(base: Path):
+            if base.is_file():
+                yield base
+                return
+            for child in sorted(base.rglob("*")):
+                if child.is_file() and child.suffix.lower() in _TEXT_EXTENSIONS:
+                    yield child
+
+        for file_path in _iter_files(root):
+            try:
+                text = file_path.read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
+            for line_no, line in enumerate(text.splitlines(), start=1):
+                if regex.search(line):
+                    try:
+                        rel = file_path.relative_to(project_root)
+                    except ValueError:
+                        rel = file_path.relative_to(repo_root)
+                    matches.append(
+                        {
+                            "path": rel.as_posix(),
+                            "line": line_no,
+                            "text": line.strip(),
+                        }
+                    )
+                    if len(matches) >= limit:
+                        return json.dumps(matches, ensure_ascii=False, indent=2)
+        return json.dumps(matches, ensure_ascii=False, indent=2)
+
+    def _post_internal_api(route: str, payload: dict[str, Any], timeout: float = 600.0) -> str:
+        try:
+            response = httpx.post(f"{_backend_base_url()}{route}", json=payload, timeout=timeout)
+            response.raise_for_status()
+            return json.dumps(response.json(), ensure_ascii=False, indent=2)
+        except httpx.ConnectError as exc:
+            return json.dumps({
+                "ok": False,
+                "error": f"Local sidecar not reachable on {_backend_base_url()}. Ensure server.py is running.",
+            }, ensure_ascii=False, indent=2)
+
+    def _generate_image_with_nanobanana(
+        prompt: str,
+        output_path: str,
+        size: str = "landscape_16_9",
+        seed: int | None = None,
+        reference_images: list[str] | None = None,
+        image_search: bool = False,
+        google_search: bool = False,
+    ) -> str:
+        resolved_output = _resolve_write_path(output_path)
+        refs = [str(_resolve_read_path(ref)) for ref in (reference_images or [])]
+        payload: dict[str, Any] = {
+            "prompt": prompt,
+            "size": size,
+            "output_path": str(resolved_output),
+            "output_format": resolved_output.suffix.lstrip(".") or "png",
+            "reference_images": refs,
+            "image_search": bool(image_search),
+            "google_search": bool(google_search),
+        }
+        if seed is not None:
+            payload["seed"] = int(seed)
+        return _post_internal_api("/internal/fresh-generation", payload)
+
+    def _edit_image_with_nanobanana(
+        input_path: str,
+        prompt: str,
+        output_path: str,
+        size: str = "landscape_16_9",
+        seed: int | None = None,
+        image_search: bool = False,
+        google_search: bool = False,
+    ) -> str:
+        resolved_input = _resolve_read_path(input_path)
+        resolved_output = _resolve_write_path(output_path)
+        payload: dict[str, Any] = {
+            "input_path": str(resolved_input),
+            "prompt": prompt,
+            "size": size,
+            "output_path": str(resolved_output),
+            "output_format": resolved_output.suffix.lstrip(".") or "png",
+            "image_search": bool(image_search),
+            "google_search": bool(google_search),
+        }
+        if seed is not None:
+            payload["seed"] = int(seed)
+        return _post_internal_api("/internal/edit-image", payload)
+
+    def _generate_video_with_grok(
+        image_path: str,
+        prompt: str,
+        output_path: str,
+        dialogue_text: str = "",
+        duration: int = 5,
+        frame_id: str = "",
+    ) -> str:
+        resolved_image = _resolve_read_path(image_path)
+        resolved_output = _resolve_write_path(output_path)
+        payload: dict[str, Any] = {
+            "image_path": str(resolved_image),
+            "prompt": prompt,
+            "dialogue_text": dialogue_text,
+            "output_path": str(resolved_output),
+            "duration": int(duration),
+        }
+        if frame_id:
+            payload["frame_id"] = frame_id
+        return _post_internal_api("/internal/generate-video", payload, timeout=1800.0)
+
+    def _extend_video_with_grok(
+        video_path: str,
+        output_path: str,
+        prompt: str = "",
+        duration: int = 5,
+    ) -> str:
+        resolved_video = _resolve_read_path(video_path)
+        resolved_output = _resolve_write_path(output_path)
+        payload = {
+            "video_path": str(resolved_video),
+            "output_path": str(resolved_output),
+            "prompt": prompt,
+            "duration": int(duration),
+        }
+        return _post_internal_api("/internal/extend-video", payload, timeout=1800.0)
+
+    def _regenerate_frame_image(frame_id: str, force: bool = False) -> str:
+        graph = _load_graph_store()
+        prompt_payload = assemble_image_prompt(graph, frame_id, project_dir=project_root)
+        output_rel = str(prompt_payload.get("out_path") or frame_image_path(frame_id))
+        output_abs = _resolve_write_path(output_rel)
+        prompt_path = project_root / "frames" / "prompts" / f"{frame_id}_image.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+        reference_images = [
+            str(_resolve_read_path(path_value))
+            for path_value in (prompt_payload.get("reference_images") or [])
+            if str(path_value or "").strip()
+        ]
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-frame",
+                {
+                    "prompt": prompt_payload.get("prompt") or "",
+                    "prompt_sheet_nodes_text": prompt_payload.get("prompt_sheet_nodes_text") or "",
+                    "size": prompt_payload.get("size") or "landscape_16_9",
+                    "output_path": str(output_abs),
+                    "output_format": output_abs.suffix.lstrip(".") or "png",
+                    "reference_images": reference_images,
+                    "frame_id": frame_id,
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        _persist_frame_asset(frame_id, image_rel=rel_output)
+        response["graph_image_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
+    def _regenerate_cast_composite(cast_id: str, force: bool = False) -> str:
+        """Rebuild a cast composite portrait from the current graph-assembled
+        prompt. Mirrors `_regenerate_frame_image` but pipes through the
+        composite-prompt assembler (which carries the current identity,
+        state variants, media style, and world-era anchor). Persists the new image
+        path back onto the cast graph node so downstream phases reference it.
+
+        Added so the agent's execute mode can finish wardrobe-edit punch
+        lists without bouncing the user out to "click Continue on Phase 4".
+        """
+        from pipeline.graph.prompt_assembler import assemble_composite_prompt
+        graph = _load_graph_store()
+        prompt_payload = assemble_composite_prompt(graph, cast_id)
+        output_rel = str(prompt_payload.get("out_path") or cast_composite_path(cast_id))
+        output_abs = _resolve_write_path(output_rel)
+        prompt_path = project_root / "cast" / "prompts" / f"{cast_id}_composite.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-frame",
+                {
+                    "prompt": prompt_payload.get("prompt") or "",
+                    "size": prompt_payload.get("size") or "portrait_9_16",
+                    "output_path": str(output_abs),
+                    "output_format": output_abs.suffix.lstrip(".") or "png",
+                    "reference_images": [],
+                    "frame_id": f"composite_{cast_id}",
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        # Update the cast node's composite_path so timeline/frame references
+        # pick up the new image. Mirrors the frame-image persist path.
+        patch_graph_node(
+            project_root,
+            "cast",
+            cast_id,
+            {"composite_path": rel_output, "composite_status": "agent_locked"},
+            modified_by="morpheus_apply_mode",
+        )
+        mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_cast")
+        response["graph_image_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        response["cast_id"] = cast_id
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
+    def _regenerate_location_reference(location_id: str, force: bool = False) -> str:
+        from pipeline.graph.prompt_assembler import assemble_location_prompt
+
+        graph = _load_graph_store()
+        prompt_payload = assemble_location_prompt(graph, location_id)
+        output_rel = str(prompt_payload.get("out_path") or f"locations/primary/{location_id}.png")
+        output_abs = _resolve_write_path(output_rel)
+        prompt_path = project_root / "locations" / "prompts" / f"{location_id}_location.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-frame",
+                {
+                    "prompt": prompt_payload.get("prompt") or "",
+                    "size": prompt_payload.get("size") or "landscape_16_9",
+                    "output_path": str(output_abs),
+                    "output_format": output_abs.suffix.lstrip(".") or "png",
+                    "reference_images": [],
+                    "frame_id": f"location_{location_id}",
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        patch_graph_node(
+            project_root,
+            "location",
+            location_id,
+            {"primary_image_path": rel_output, "image_status": "agent_locked"},
+            modified_by="morpheus_apply_mode",
+        )
+        mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_location")
+        response["graph_image_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        response["location_id"] = location_id
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
+    def _regenerate_prop_reference(prop_id: str, force: bool = False) -> str:
+        from pipeline.graph.prompt_assembler import assemble_prop_prompt
+
+        graph = _load_graph_store()
+        prompt_payload = assemble_prop_prompt(graph, prop_id)
+        output_rel = str(prompt_payload.get("out_path") or f"props/generated/{prop_id}.png")
+        output_abs = _resolve_write_path(output_rel)
+        prompt_path = project_root / "props" / "prompts" / f"{prop_id}_prop.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-frame",
+                {
+                    "prompt": prompt_payload.get("prompt") or "",
+                    "size": prompt_payload.get("size") or "portrait_9_16",
+                    "output_path": str(output_abs),
+                    "output_format": output_abs.suffix.lstrip(".") or "png",
+                    "reference_images": [],
+                    "frame_id": f"prop_{prop_id}",
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        patch_graph_node(
+            project_root,
+            "prop",
+            prop_id,
+            {"image_path": rel_output, "image_status": "agent_locked"},
+            modified_by="morpheus_apply_mode",
+        )
+        mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_prop")
+        response["graph_image_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        response["prop_id"] = prop_id
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
+    def _regenerate_video_clip(frame_id: str, duration: int | None = None, force: bool = False) -> str:
+        graph = _load_graph_store()
+        prompt_payload = assemble_video_prompt(graph, frame_id, project_dir=project_root)
+        if duration is not None:
+            prompt_payload["duration"] = max(2, min(10, int(duration)))
+        prompt_path = project_root / "video" / "prompts" / f"{frame_id}_video.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+        projected = build_video_request_projection(prompt_payload)
+        output_rel = frame_video_path(frame_id)
+        output_abs = _resolve_write_path(output_rel)
+        input_image_path = str(projected.get("input_image_path") or frame_image_path(frame_id))
+        resolved_input_image = str(_resolve_read_path(input_image_path))
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-video",
+                {
+                    "image_path": resolved_input_image,
+                    "prompt": projected.get("motion_prompt") or prompt_payload.get("prompt") or "",
+                    "dialogue_text": projected.get("dialogue_text") or "",
+                    "reference_images": [
+                        str(_resolve_read_path(path_value))
+                        for path_value in (projected.get("reference_images") or prompt_payload.get("reference_images") or [])
+                        if str(path_value or "").strip()
+                    ],
+                    "prompt_sheet_video_text": projected.get("prompt_sheet_video_text") or prompt_payload.get("prompt_sheet_video_text") or "",
+                    "output_path": str(output_abs),
+                    "duration": int(projected.get("duration") or prompt_payload.get("duration") or 5),
+                    "frame_id": frame_id,
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        _persist_frame_asset(frame_id, video_rel=rel_output)
+        response["graph_video_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
+    def _get_graph_node(node_type: str, node_id: str) -> str:
+        node = get_graph_node(project_root, node_type, node_id)
+        if node is None:
+            raise FileNotFoundError(f"graph node not found: {node_type}:{node_id}")
+        return json.dumps(node, ensure_ascii=False, indent=2)
+
+    def _update_graph_node(node_type: str, node_id: str, updates: dict[str, Any]) -> str:
+        patched = patch_graph_node(project_root, node_type, node_id, updates, modified_by="morpheus_apply_mode")
+        return json.dumps(patched, ensure_ascii=False, indent=2)
+
+    def _update_graph_nodes(patches: list[dict[str, Any]], verify: bool = True) -> str:
+        if not isinstance(patches, list) or not patches:
+            raise ValueError("patches must be a non-empty list")
+
+        results: list[dict[str, Any]] = []
+        for index, patch in enumerate(patches, start=1):
+            if not isinstance(patch, dict):
+                raise ValueError(f"patch {index} must be an object")
+            node_type = str(patch.get("node_type") or "").strip()
+            node_id = str(patch.get("node_id") or "").strip()
+            updates = patch.get("updates")
+            if not node_type or not node_id or not isinstance(updates, dict):
+                raise ValueError(f"patch {index} requires node_type, node_id, and object updates")
+            patched = patch_graph_node(
+                project_root,
+                node_type,
+                node_id,
+                updates,
+                modified_by="morpheus_apply_mode",
+            )
+            result: dict[str, Any] = {
+                "node_type": node_type,
+                "node_id": node_id,
+                "updated_keys": sorted(updates.keys()),
+            }
+            if verify:
+                result["verified"] = {
+                    key: patched.get(key)
+                    for key in updates.keys()
+                    if isinstance(patched, dict)
+                }
+            results.append(result)
+
+        # Do NOT auto-call _refresh_manifest_projection() here. Per-message
+        # rehydration triggers materialize_all() over every cast/location/
+        # prop/frame/dialogue node, which fans out into a full graph snapshot
+        # upsert and a "progress investigation" loop on every Morpheus turn.
+        # Refresh is now an explicit user-driven step (refresh_manifest_projection
+        # tool) reserved for genuinely structural changes, not per-node patches.
+        return json.dumps(
+            {
+                "ok": True,
+                "updated_count": len(results),
+                "results": results,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _create_graph_node(node_type: str, data: dict[str, Any]) -> str:
+        created = create_graph_node(project_root, node_type, data, modified_by="morpheus_apply_mode")
+        return json.dumps(created, ensure_ascii=False, indent=2)
+
+    def _delete_graph_node(node_type: str, node_id: str) -> str:
+        result = delete_graph_node(project_root, node_type, node_id, modified_by="morpheus_apply_mode")
+        return json.dumps(result, ensure_ascii=False, indent=2)
+
+    tool_map = {
+        "query_graph_database": lambda **kwargs: _query_graph_database(
+            kwargs["node_type"],
+            filters=kwargs.get("filters"),
+            max_results=kwargs.get("max_results"),
+        ),
+        "get_frame_context": lambda **kwargs: _get_frame_context_tool(kwargs["frame_id"]),
+        "get_full_graph_snapshot": lambda **kwargs: _get_full_graph_snapshot(kwargs.get("max_chars")),
+        "query_graph_relations": lambda **kwargs: _query_graph_relations(
+            kwargs["start_node"],
+            edge_type=kwargs.get("edge_type"),
+            direction=kwargs.get("direction", "out"),
+            max_results=kwargs.get("max_results"),
+        ),
+        "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
+        "update_manifest_frame_blocks": lambda **kwargs: _update_manifest_frame_blocks(
+            kwargs["patches"],
+            verify=bool(kwargs.get("verify", True)),
+        ),
+        "update_graph_node": lambda **kwargs: _update_graph_node(
+            kwargs["node_type"],
+            kwargs["node_id"],
+            kwargs["updates"],
+        ),
+        "update_graph_nodes": lambda **kwargs: _update_graph_nodes(
+            kwargs["patches"],
+            verify=bool(kwargs.get("verify", True)),
+        ),
+        "create_graph_node": lambda **kwargs: _create_graph_node(
+            kwargs["node_type"],
+            kwargs["data"],
+        ),
+        "delete_graph_node": lambda **kwargs: _delete_graph_node(
+            kwargs["node_type"],
+            kwargs["node_id"],
+        ),
+        "refresh_manifest_projection": lambda **kwargs: _refresh_manifest_projection(),
+        "sync_context_review_from_graph": lambda **kwargs: _sync_context_review_from_graph(),
+        "audit_storyboard_continuity": lambda **kwargs: _audit_storyboard_continuity(
+            scene_id=kwargs.get("scene_id"),
+            max_issues=kwargs.get("max_issues"),
+            frame_ids=kwargs.get("frame_ids") or [],
+            user_request=kwargs.get("user_request") or "",
+            max_frames=kwargs.get("max_frames"),
+        ),
+        "apply_rep_fix": lambda **kwargs: _apply_rep_fix(
+            target_frame_id=kwargs["target_frame_id"],
+            edit_prompt=kwargs["edit_prompt"],
+            anchor_frame_id=kwargs.get("anchor_frame_id"),
+            source=kwargs.get("source", "rep_inferred"),
+            severity=kwargs.get("severity", "warn"),
+            issue_type=kwargs.get("issue_type", "rep_fix"),
+            mode=kwargs.get("mode", "edit"),
+            seed=kwargs.get("seed"),
+        ),
+        "list_directory": lambda **kwargs: _list_directory(kwargs.get("path", ".")),
+        "read_project_file": lambda **kwargs: _read_text_file(
+            kwargs["path"],
+            start_line=kwargs.get("start_line"),
+            end_line=kwargs.get("end_line"),
+            max_chars=kwargs.get("max_chars"),
+        ),
+        # Raw writes — only surfaced when build_project_tools(
+        # allow_raw_writes=True). Chat-mode operator agent ignores
+        # these because they're never advertised on its tool list.
+        "write_project_file": lambda **kwargs: _write_file(
+            kwargs["path"], kwargs["content"]
+        ),
+        "append_project_file": lambda **kwargs: _append_file(
+            kwargs["path"], kwargs["content"]
+        ),
+        "read_pdf": lambda **kwargs: _read_pdf(
+            kwargs["path"],
+            start_page=kwargs.get("start_page"),
+            end_page=kwargs.get("end_page"),
+            max_chars=kwargs.get("max_chars"),
+        ),
+        "edit_skeleton_section": lambda **kwargs: _edit_skeleton_section(
+            kwargs["section_type"],
+            kwargs["entity_id"],
+            kwargs["new_content"],
+        ),
+        "edit_scene_draft": lambda **kwargs: _edit_scene_draft(
+            int(kwargs["scene_number"]),
+            kwargs["edit_instructions"],
+            target_section=kwargs.get("target_section"),
+            new_content=kwargs.get("new_content"),
+        ),
+        "reassemble_creative_output": lambda **kwargs: _reassemble_creative_output(),
+        "mark_text_dirty": lambda **kwargs: _mark_text_dirty(kwargs["rel_path"]),
+        "restore_previous_version": lambda **kwargs: _restore_previous_version(
+            kwargs["rel_path"],
+            version=int(kwargs.get("version", 0)),
+        ),
+        "list_stash_versions": lambda **kwargs: _list_stash_versions(),
+        "grep_project_research": lambda **kwargs: _grep_project_research(
+            kwargs["pattern"],
+            path=kwargs.get("path", "."),
+            max_results=kwargs.get("max_results"),
+            case_sensitive=bool(kwargs.get("case_sensitive", False)),
+        ),
+        "generate_image_with_nanobanana": lambda **kwargs: _generate_image_with_nanobanana(
+            kwargs["prompt"],
+            kwargs["output_path"],
+            size=kwargs.get("size", "landscape_16_9"),
+            seed=kwargs.get("seed"),
+            reference_images=kwargs.get("reference_images") or [],
+            image_search=bool(kwargs.get("image_search", False)),
+            google_search=bool(kwargs.get("google_search", False)),
+        ),
+        "edit_image_with_nanobanana": lambda **kwargs: _edit_image_with_nanobanana(
+            kwargs["input_path"],
+            kwargs["prompt"],
+            kwargs["output_path"],
+            size=kwargs.get("size", "landscape_16_9"),
+            seed=kwargs.get("seed"),
+            image_search=bool(kwargs.get("image_search", False)),
+            google_search=bool(kwargs.get("google_search", False)),
+        ),
+        "generate_video_with_grok": lambda **kwargs: _generate_video_with_grok(
+            kwargs["image_path"],
+            kwargs["prompt"],
+            kwargs["output_path"],
+            dialogue_text=kwargs.get("dialogue_text", ""),
+            duration=kwargs.get("duration", 5),
+            frame_id=kwargs.get("frame_id", ""),
+        ),
+        "extend_video_with_grok": lambda **kwargs: _extend_video_with_grok(
+            kwargs["video_path"],
+            kwargs["output_path"],
+            prompt=kwargs.get("prompt", ""),
+            duration=kwargs.get("duration", 5),
+        ),
+        "regenerate_frame_image": lambda **kwargs: _regenerate_frame_image(
+            kwargs["frame_id"],
+            force=bool(kwargs.get("force", False)),
+        ),
+        "regenerate_video_clip": lambda **kwargs: _regenerate_video_clip(
+            kwargs["frame_id"],
+            duration=kwargs.get("duration"),
+            force=bool(kwargs.get("force", False)),
+        ),
+        "regenerate_cast_composite": lambda **kwargs: _regenerate_cast_composite(
+            kwargs["cast_id"],
+            force=bool(kwargs.get("force", False)),
+        ),
+        "regenerate_location_reference": lambda **kwargs: _regenerate_location_reference(
+            kwargs["location_id"],
+            force=bool(kwargs.get("force", False)),
+        ),
+        "regenerate_prop_reference": lambda **kwargs: _regenerate_prop_reference(
+            kwargs["prop_id"],
+            force=bool(kwargs.get("force", False)),
+        ),
+    }
+
+    def _execute(name: str, arguments_json: str) -> str:
+        if name not in tool_map:
+            raise ValueError(f"unknown tool: {name}")
+        try:
+            arguments = json.loads(arguments_json) if arguments_json else {}
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"invalid tool arguments: {exc}") from exc
+        # Per-call structured log so operators can confirm via Railway/dev
+        # logs that the agent actually invoked a tool when the user asked
+        # for a change. Without this, "the agent didn't do anything" was
+        # indistinguishable from "the agent called a silent no-op".
+        logging.getLogger("pipeline.llm.project_tools").info(
+            "morpheus_tool_call name=%s project_root=%s arg_keys=%s",
+            name,
+            project_root.name,
+            sorted(arguments.keys()),
+        )
+        result = tool_map[name](**arguments)
+        if isinstance(result, str):
+            return result
+        return json.dumps(result, ensure_ascii=False)
+
+    return _execute
+
+
+def _is_within(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
+def _extract_pdf_text(path: Path, *, start_page: int, end_page: int | None) -> tuple[str, int]:
+    page_count = _pdf_page_count(path)
+    last_page = min(end_page or page_count, page_count)
+    first_page = max(start_page, 1)
+    if last_page < first_page:
+        raise ValueError("end_page must be >= start_page")
+
+    pdftotext = shutil_which("pdftotext")
+    if pdftotext:
+        proc = subprocess.run(
+            [
+                pdftotext,
+                "-f",
+                str(first_page),
+                "-l",
+                str(last_page),
+                "-layout",
+                "-nopgbrk",
+                str(path),
+                "-",
+            ],
+            text=True,
+            capture_output=True,
+            timeout=60,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            return proc.stdout, page_count
+
+    try:
+        import fitz  # type: ignore
+    except Exception as exc:  # pragma: no cover - environment-dependent
+        raise RuntimeError("No PDF extraction backend available") from exc
+
+    doc = fitz.open(path)
+    try:
+        chunks: list[str] = []
+        for page_num in range(first_page - 1, last_page):
+            chunks.append(doc.load_page(page_num).get_text("text"))
+        return "\n".join(chunks), page_count
+    finally:
+        doc.close()
+
+
+def _pdf_page_count(path: Path) -> int:
+    try:
+        import fitz  # type: ignore
+    except Exception:
+        return 1
+    doc = fitz.open(path)
+    try:
+        return len(doc)
+    finally:
+        doc.close()
+
+
+def shutil_which(name: str) -> str | None:
+    """Local wrapper to avoid importing shutil at module import time."""
+    import shutil
+
+    return shutil.which(name)

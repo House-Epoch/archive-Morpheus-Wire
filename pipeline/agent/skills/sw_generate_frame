@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""sw_generate_frame — POST to /internal/generate-frame (google/nano-banana-2) for composed scene frames.
+
+Supports --ref-images for character/location consistency via nano-banana-2's image_input (up to 14 refs).
+On safety filter failure, prints structured error with rephrase hints.
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+import httpx
+
+
+PROJECT_DIR_DEFAULT = os.getcwd()
+
+
+def _emit_marker(marker_type: str, **fields: object) -> None:
+    # Callers pass kind="frame" / kind="cast" / ... as a payload field, which
+    # collided with the old positional parameter name and blew up Phase 4
+    # with TypeError: _emit_marker() got multiple values for argument 'kind'.
+    parts = [f"[{marker_type}]"]
+    for key, value in fields.items():
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch.isspace() for ch in text) or "=" in text:
+            text = '"' + text.replace('"', "'") + '"'
+        parts.append(f"{key}={text}")
+    print(" ".join(parts), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate a high-quality frame via nano-banana-2.")
+    parser.add_argument("--prompt", required=True, help="Frame composition prompt")
+    parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
+    parser.add_argument("--size", default="landscape_16_9", help="Image size preset (default: landscape_16_9)")
+    parser.add_argument("--frame-id", default="", help="Canonical frame ID for telemetry and output tracking")
+    parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
+    parser.add_argument("--ref-images", default="", help="Comma-separated paths to reference images")
+    parser.add_argument("--prompt-sheet-nodes-text", default="", help="Structured entity-state text rendered as prompt_sheet_nodes.png")
+    parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
+    parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
+    parser.add_argument("--sensitive-context", action="store_true", help="Allow last-resort Seedream rescue with safety disabled")
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+    out_abs = args.out if os.path.isabs(args.out) else os.path.join(project_dir, args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+
+    # Resolve reference image paths
+    ref_images = []
+    if args.ref_images:
+        for ref in args.ref_images.split(","):
+            ref = ref.strip()
+            if not ref:
+                continue
+            ref_abs = ref if os.path.isabs(ref) else os.path.join(project_dir, ref)
+            if os.path.exists(ref_abs):
+                ref_images.append(ref_abs)
+            else:
+                print(f"WARNING: Reference image not found: {ref_abs}", file=sys.stderr)
+
+    body = {
+        "prompt": args.prompt,
+        "prompt_sheet_nodes_text": args.prompt_sheet_nodes_text,
+        "size": args.size,
+        "output_path": out_abs,
+        "output_format": "png",
+        "reference_images": ref_images,
+        "frame_id": args.frame_id or None,
+        "run_id": args.run_id or None,
+        "phase": args.phase,
+        "sensitive_context": args.sensitive_context,
+    }
+    if args.seed is not None:
+        body["seed"] = args.seed
+
+    frame_marker_id = args.frame_id or os.path.basename(out_abs)
+    _emit_marker(
+        "ACTIVITY",
+        kind="frame",
+        id=frame_marker_id,
+        action="generate",
+        endpoint="generate-frame",
+    )
+    started = time.monotonic()
+    try:
+        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
+        resp = httpx.post(
+            f"{server_url}/internal/generate-frame",
+            json=body,
+            timeout=httpx.Timeout(900.0, connect=30.0),
+        )
+        if resp.status_code == 502:
+            duration_ms = int((time.monotonic() - started) * 1000)
+            _emit_marker(
+                "CHECKPOINT",
+                kind="frame",
+                id=frame_marker_id,
+                status="failed",
+                error_type="MODEL_ERROR",
+                duration_ms=duration_ms,
+            )
+            _handle_prediction_failure(resp, args.prompt, out_abs)
+            return
+        resp.raise_for_status()
+        data = resp.json()
+    except httpx.HTTPError as e:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="frame",
+            id=frame_marker_id,
+            status="failed",
+            error_type="HTTPError",
+            duration_ms=duration_ms,
+        )
+        print(f"ERROR: HTTP request failed: {e}")
+        sys.exit(1)
+    except Exception as e:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="frame",
+            id=frame_marker_id,
+            status="failed",
+            error_type=type(e).__name__,
+            duration_ms=duration_ms,
+        )
+        print(f"ERROR: {e}")
+        sys.exit(1)
+
+    duration_ms = int((time.monotonic() - started) * 1000)
+    model_used = ""
+    if isinstance(data, dict):
+        model_used = str(data.get("model") or "")
+    _emit_marker(
+        "CHECKPOINT",
+        kind="frame",
+        id=frame_marker_id,
+        status="succeeded",
+        path=os.path.relpath(out_abs, project_dir) if os.path.commonpath([project_dir, out_abs]) == project_dir else os.path.basename(out_abs),
+        model=model_used,
+        duration_ms=duration_ms,
+    )
+    print(f"SUCCESS: Frame generated -> {out_abs}")
+    if ref_images:
+        print(f"  reference_images: {len(ref_images)}")
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k != "output_path":
+                print(f"  {k}: {v}")
+
+
+def _handle_prediction_failure(resp, prompt, out_path):
+    """Parse structured error from server and print actionable info for the agent."""
+    try:
+        error_data = resp.json().get("detail", {})
+        if isinstance(error_data, str):
+            error_data = json.loads(error_data) if error_data.startswith("{") else {"error": error_data}
+    except Exception:
+        error_data = {"error": resp.text}
+
+    failure_type = error_data.get("failure_type", "UNKNOWN")
+    error_code = error_data.get("error_code", "UNKNOWN")
+    is_retryable = error_data.get("is_retryable", False)
+    hints = error_data.get("rephrase_hints", [])
+    prediction_id = error_data.get("prediction_id", "")
+
+    print(f"FAILED: Frame generation failed")
+    print(f"  failure_type: {failure_type}")
+    print(f"  error_code: {error_code}")
+    print(f"  prediction_id: {prediction_id}")
+    print(f"  output_path: {out_path}")
+    print(f"  original_prompt: {prompt}")
+    print(f"  is_retryable: {is_retryable}")
+
+    if hints:
+        print(f"  rephrase_hints:")
+        for hint in hints:
+            print(f"    - {hint}")
+
+    if is_retryable:
+        print(f"  ACTION_REQUIRED: Rephrase the prompt using the hints above, then call sw_generate_frame again with the new prompt.")
+    else:
+        print(f"  ACTION_REQUIRED: This error is not retryable. Skip this frame and log the failure.")
+
+    sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

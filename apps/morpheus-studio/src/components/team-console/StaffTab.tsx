@@ -1,11 +1,40 @@
-import { useEffect, useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
-import { fetchStaff, type StaffMember, type StaffAuditEntry } from '../../lib/teamConsoleApi';
+import { useState, useEffect } from 'react';
+import { ShieldCheck, UserPlus, Plus } from 'lucide-react';
+import { fetchStaff, addMember, type StaffMember, type StaffAuditEntry } from '../../lib/teamConsoleApi';
 
-export function StaffTab({ teamId, accessToken }: { teamId: string; accessToken: string; isSuperAdmin?: boolean }) {
+const STAFF_ROLE_OPTIONS = [
+  { value: 'admin', label: 'Admin' },
+  { value: 'promoter', label: 'Promoter' },
+];
+
+const SUPER_ADMIN_ROLE_OPTIONS = [
+  { value: 'super_admin', label: 'Super admin' },
+  { value: 'admin', label: 'Admin' },
+  { value: 'promoter', label: 'Promoter' },
+];
+
+const PERMISSION_OPTIONS = [
+  { id: 'view_directory', label: 'Project hub' },
+  { id: 'view_beta_news', label: 'Beta access and news' },
+  { id: 'manage_members', label: 'Manage members' },
+  { id: 'front_house', label: 'Front house' },
+  { id: 'manage_projects', label: 'Manage projects' },
+  { id: 'review_requests', label: 'Review requests' },
+  { id: 'advertising_trials', label: 'Advertising trials' },
+];
+
+export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string; accessToken: string; isSuperAdmin?: boolean }) {
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [audit, setAudit] = useState<StaffAuditEntry[]>([]);
   const [loading, setLoading] = useState(false);
+
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [addEmail, setAddEmail] = useState('');
+  const [addRole, setAddRole] = useState('admin');
+  const [addPermissions, setAddPermissions] = useState<string[]>([]);
+  const [addNote, setAddNote] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -24,6 +53,49 @@ export function StaffTab({ teamId, accessToken }: { teamId: string; accessToken:
     load();
   }, [teamId, accessToken]);
 
+  const roleOptions = isSuperAdmin ? SUPER_ADMIN_ROLE_OPTIONS : STAFF_ROLE_OPTIONS;
+
+  const togglePermission = (perm: string) => {
+    setAddPermissions((prev) =>
+      prev.includes(perm) ? prev.filter((p) => p !== perm) : [...prev, perm],
+    );
+  };
+
+  const handleAdd = async () => {
+    if (!addEmail.trim()) return;
+    const normalizedEmail = addEmail.trim().toLowerCase();
+    const proceed =
+      typeof window === 'undefined' ||
+      window.confirm(
+        `Grant ${addRole.toUpperCase()} access to:\n\n  ${normalizedEmail}\n\nLooks correct?`,
+      );
+    if (!proceed) return;
+    setAdding(true);
+    setAddError(null);
+    try {
+      await addMember(
+        teamId,
+        {
+          email: normalizedEmail,
+          role: addRole,
+          permissions: addPermissions.length > 0 ? addPermissions : undefined,
+          note: addNote.trim() || undefined,
+        },
+        { accessToken },
+      );
+      setAddEmail('');
+      setAddRole('admin');
+      setAddPermissions([]);
+      setAddNote('');
+      setShowAddForm(false);
+      await load();
+    } catch (err) {
+      setAddError((err as Error)?.message || 'Unable to add staff member.');
+    } finally {
+      setAdding(false);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -31,11 +103,102 @@ export function StaffTab({ teamId, accessToken }: { teamId: string; accessToken:
           <p className="team-console-eyebrow">Internal team</p>
           <h3>Staff roster</h3>
         </div>
-        <span className="team-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
-          <ShieldCheck size={12} />
-          {staff.length} staff
-        </span>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <span className="team-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
+            <ShieldCheck size={12} />
+            {staff.length} staff
+          </span>
+          <button
+            onClick={() => setShowAddForm(!showAddForm)}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 6,
+              padding: '8px 14px', borderRadius: 8, border: 'none',
+              background: '#0f62fe', color: '#fff', fontSize: 13,
+              fontWeight: 600, cursor: 'pointer',
+            }}
+          >
+            <UserPlus size={14} />
+            Add Staff
+          </button>
+        </div>
       </div>
+
+      {showAddForm && (
+        <section className="team-console-card" style={{ marginBottom: 0 }}>
+          <div className="team-console-section-heading">
+            <div>
+              <p className="team-console-eyebrow">New staff entry</p>
+              <h3>Add staff member</h3>
+            </div>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 480 }}>
+            {addError && (
+              <div style={{ color: '#b91c1c', fontSize: 13, lineHeight: 1.4 }}>
+                {addError}
+              </div>
+            )}
+            <input
+              type="email"
+              placeholder="user@example.com"
+              value={addEmail}
+              onChange={(e) => setAddEmail(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+            />
+            <select
+              value={addRole}
+              onChange={(e) => setAddRole(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+            >
+              {roleOptions.map((r) => (
+                <option key={r.value} value={r.value}>{r.label}</option>
+              ))}
+            </select>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {PERMISSION_OPTIONS.map((perm) => (
+                <label key={perm.id} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
+                  <input
+                    type="checkbox"
+                    checked={addPermissions.includes(perm.id)}
+                    onChange={() => togglePermission(perm.id)}
+                  />
+                  {perm.label}
+                </label>
+              ))}
+            </div>
+            <input
+              type="text"
+              placeholder="Note (optional)"
+              value={addNote}
+              onChange={(e) => setAddNote(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+            />
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                onClick={handleAdd}
+                disabled={adding || !addEmail.trim()}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 6,
+                  padding: '8px 16px', borderRadius: 8, border: 'none',
+                  background: '#0f62fe', color: '#fff', fontSize: 13,
+                  fontWeight: 600, cursor: 'pointer', opacity: adding ? 0.6 : 1,
+                }}
+              >
+                <Plus size={14} />
+                {adding ? 'Adding\u2026' : 'Add staff'}
+              </button>
+              <button
+                onClick={() => setShowAddForm(false)}
+                style={{
+                  padding: '8px 16px', borderRadius: 8, border: '1px solid rgba(15,23,42,0.12)',
+                  background: 'transparent', fontSize: 13, cursor: 'pointer',
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
 
       <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
         <div style={{ overflowX: 'auto' }}>
@@ -57,7 +220,7 @@ export function StaffTab({ teamId, accessToken }: { teamId: string; accessToken:
                     <RoleBadge role={s.role} />
                   </td>
                   <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>
-                    {(s.permissions || []).join(', ') || '—'}
+                    {(s.permissions || []).join(', ') || '\u2014'}
                   </td>
                   <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12, whiteSpace: 'nowrap' }}>
                     {s.expires_at ? new Date(s.expires_at).toLocaleDateString() : 'Never'}
@@ -86,8 +249,8 @@ export function StaffTab({ teamId, accessToken }: { teamId: string; accessToken:
             {audit.slice(0, 20).map((a) => (
               <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid rgba(15,23,42,0.04)', fontSize: 12 }}>
                 <div style={{ display: 'grid', gap: 2 }}>
-                  <span style={{ fontWeight: 500 }}>{a.actor_email} <span style={{ color: '#94a3b8' }}>→</span> {a.action}</span>
-                  <span style={{ color: '#94a3b8' }}>{a.resource_type} {a.resource_id ? a.resource_id.slice(0, 16) + '…' : ''}</span>
+                  <span style={{ fontWeight: 500 }}>{a.actor_email} <span style={{ color: '#94a3b8' }}>{'\u2192'}</span> {a.action}</span>
+                  <span style={{ color: '#94a3b8' }}>{a.resource_type} {a.resource_id ? a.resource_id.slice(0, 16) + '\u2026' : ''}</span>
                 </div>
                 <span style={{ color: '#94a3b8', whiteSpace: 'nowrap' }}>{new Date(a.created_at).toLocaleString()}</span>
               </div>

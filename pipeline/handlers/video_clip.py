@@ -1,0 +1,382 @@
+"""
+Video Clip Handler — Generate video clips from composed frames.
+
+Model: xai/grok-imagine-r2v (via Replicate API).
+Resolution: 720p | Duration: suggested_duration clamped to 2-10 seconds.
+Prompt: dialogue text prefixed before the motion/action prompt.
+Audio: Grok natively generates synchronised dialogue + ambient audio.
+Output: video/clips/{frame_id}.mp4
+
+@AI_STATUS:COMPLETE
+@AI_DEPENDS: handlers/base.py:BaseHandler
+@AI_DEPENDS: handlers/models.py:VideoClipInput,VideoClipOutput
+@AI_WARN: Grok R2V supports 1-10s but pipeline clamps to 2-10s
+    (matching server.py behaviour). Duration < 2s produces unreliable
+    results. The prompt MUST start with dialogue text for lip-sync.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from contextlib import suppress
+from pathlib import Path
+
+from PIL import Image
+
+from media.paths import frame_video_path, video_input_frame_path
+
+from .base import BaseHandler, classify_replicate_error
+from .models import (
+    MODEL_ROUTES,
+    VideoClipInput,
+    VideoClipOutput,
+)
+from .reference_pack import prompt_sheet_image
+
+logger = logging.getLogger("pipeline.handlers.video_clip")
+
+# Duration constraints (matching server.py's clamping)
+MIN_DURATION_S = 2
+MAX_DURATION_S = 10
+VIDEO_INPUT_MAX_WIDTH = 1280
+VIDEO_INPUT_MAX_HEIGHT = 720
+VIDEO_INPUT_QUALITY = 82
+R2V_REFERENCE_IMAGE_LIMIT = 7
+
+# Sections of the assembled motion prompt that are already rendered into
+# prompt_sheet_video.png and uploaded as a reference image — sending them
+# again as text doubles the payload and pushes Grok r2v into "prediction
+# aborted (PA)" territory. The text prompt should carry intent (motion,
+# mood, end-of-clip cut) and let the prompt-sheet PNG carry the static
+# structured state (positions, facing, props, location detail, camera
+# specs, negative constraints).
+_SECTIONS_ON_PROMPT_SHEET: set[str] = {
+    "POSITION BLOCKS",
+    "ACTING",
+    "CAMERA",
+    "NEGATIVE CONSTRAINTS",
+    "CAST",
+    "PROPS",
+    "LOCATION_BACKGROUND",
+    "LOCATION BACKGROUND",
+}
+
+import re as _re
+
+_SECTION_RE = _re.compile(r"(?m)^([A-Z][A-Z /_-]+):\n")
+
+
+def _slim_motion_prompt(prompt: str) -> str:
+    """Drop sections already rendered onto prompt_sheet_video.png.
+
+    Keeps the lead paragraph (mood/intent) and any sections NOT in
+    `_SECTIONS_ON_PROMPT_SHEET`. This typically leaves DIALOGUE (kept
+    so r2v can attempt lip-sync) and MOTION (the temporal intent) plus
+    the lead. Roughly halves the text-prompt size on a typical frame.
+    """
+    if not prompt or not prompt.strip():
+        return ""
+    matches = list(_SECTION_RE.finditer(prompt))
+    if not matches:
+        return prompt.strip()
+
+    rebuilt: list[str] = []
+    lead = prompt[:matches[0].start()].strip()
+    if lead:
+        rebuilt.append(lead)
+
+    for index, match in enumerate(matches):
+        title = match.group(1).strip().upper()
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(prompt)
+        body = prompt[start:end].strip()
+        if not body:
+            continue
+        if title in _SECTIONS_ON_PROMPT_SHEET:
+            continue
+        rebuilt.append(f"{title}:\n{body}")
+
+    return "\n\n".join(chunk for chunk in rebuilt if chunk.strip())
+
+
+class VideoClipHandler(BaseHandler):
+    """
+    Generate video clips from composed frame images via Grok R2V.
+
+    Pipeline:
+    1. Upload composed frame as reference slot 0
+    2. Upload cast references into middle slots
+    3. Render/upload prompt_sheet_video.png as the reserved final slot
+    4. Build prompt: dialogue text prefix + motion/action description
+    5. Generate video at 720p with clamped duration
+    6. Download the output MP4
+    """
+
+    handler_name = "video_clip"
+
+    def _prepare_video_input_frame(self, frame_path: Path, output_dir: Path, frame_id: str) -> Path:
+        """
+        Downscale/compress the composed frame before sending it to xAI video.
+
+        Full-resolution PNG frame outputs can exceed the gRPC message size limit.
+        The video model only needs a 720p-class conditioning image, so normalize
+        to a lightweight JPEG first.
+        """
+        prepared = output_dir / video_input_frame_path(frame_id)
+        prepared.parent.mkdir(parents=True, exist_ok=True)
+
+        with Image.open(frame_path) as im:
+            im = im.convert("RGB")
+            im.thumbnail((VIDEO_INPUT_MAX_WIDTH, VIDEO_INPUT_MAX_HEIGHT), Image.Resampling.LANCZOS)
+            im.save(
+                prepared,
+                format="JPEG",
+                quality=VIDEO_INPUT_QUALITY,
+                optimize=True,
+                progressive=True,
+            )
+
+        return prepared
+
+    def _normalize_reference_to_16x9(self, source: Path, output_dir: Path, frame_id: str, slot: str) -> Path:
+        """Normalize a reference image to 1280×720 16:9 JPEG.
+
+        Replicate r2v returns "Director: unexpected error handling
+        prediction (E9243)" when reference images don't match the
+        target output canvas. Cast composites are 1:1 square PNGs;
+        the prompt sheet is rendered at whatever the renderer chose;
+        the composed frame is already 16:9 — but the squares were
+        coming through unmodified and tripping E9243.
+
+        Center the source on a black 1280×720 canvas (letterbox /
+        pillarbox), preserve aspect, save as JPEG so dimensions and
+        format match the prepared composed frame exactly.
+        """
+        prepared = output_dir / "video" / "ref_packs" / frame_id / f"{slot}.jpg"
+        prepared.parent.mkdir(parents=True, exist_ok=True)
+
+        with Image.open(source) as im:
+            im = im.convert("RGB")
+            # Fit inside 1280×720 preserving aspect, then center on black canvas.
+            im.thumbnail((VIDEO_INPUT_MAX_WIDTH, VIDEO_INPUT_MAX_HEIGHT), Image.Resampling.LANCZOS)
+            canvas = Image.new("RGB", (VIDEO_INPUT_MAX_WIDTH, VIDEO_INPUT_MAX_HEIGHT), (0, 0, 0))
+            offset = (
+                (VIDEO_INPUT_MAX_WIDTH - im.width) // 2,
+                (VIDEO_INPUT_MAX_HEIGHT - im.height) // 2,
+            )
+            canvas.paste(im, offset)
+            canvas.save(
+                prepared,
+                format="JPEG",
+                quality=VIDEO_INPUT_QUALITY,
+                optimize=True,
+                progressive=True,
+            )
+
+        return prepared
+
+    async def generate(self, inp: VideoClipInput) -> VideoClipOutput:
+        t0 = time.monotonic()
+        route = MODEL_ROUTES[self.handler_name]
+        model = route.primary  # Replicate fallback
+
+        # Build output path
+        output_path = inp.output_dir / frame_video_path(inp.frame_id)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        # Clamp duration to safe range
+        duration = max(MIN_DURATION_S, min(MAX_DURATION_S, inp.suggested_duration))
+
+        # Validate frame image exists
+        if not inp.frame_image_path.exists():
+            return VideoClipOutput(
+                success=False,
+                frame_id=inp.frame_id,
+                error=f"Frame image not found: {inp.frame_image_path}",
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        prepared_frame = self._prepare_video_input_frame(
+            inp.frame_image_path,
+            inp.output_dir,
+            inp.frame_id,
+        )
+
+        # Build prompt: dialogue prefix + motion prompt
+        # Dialogue comes first so Grok can attempt lip-sync. The structured
+        # detail (POSITION BLOCKS, ACTING, CAMERA, NEGATIVE CONSTRAINTS) is
+        # already rendered into prompt_sheet_video.png and uploaded as a
+        # reference image — sending it AGAIN as text doubles the payload
+        # and pushes the model into prediction-aborted (PA) territory.
+        # Slim the text prompt to dialogue + motion intent so the
+        # prompt-sheet PNG can do its job.
+        prompt_parts: list[str] = []
+        if inp.dialogue_text and inp.dialogue_text.strip():
+            prompt_parts.append(inp.dialogue_text.strip())
+        if inp.motion_prompt and inp.motion_prompt.strip():
+            slim = _slim_motion_prompt(inp.motion_prompt.strip())
+            if slim:
+                prompt_parts.append(slim)
+        # Last-resort safety net — never POST an empty prompt to Replicate.
+        # Empty/whitespace prompts trip the content-policy filter and
+        # surface as "prediction interrupted (PA)" with no actionable
+        # signal. We've seen this fire in 5 distinct paths:
+        #   1. refiner overwrites prompt_state["prompt"] with "" on a
+        #      Grok safety-refusal or token-limit-cutoff
+        #   2. _strip_audio_dialogue_lines strips everything if the
+        #      prompt has only AUDIO/DIALOGUE sections
+        #   3. assemble_video_prompt returns sparse stub for special
+        #      prompt_modes (pure_black, loading_wheel, title_card)
+        #   4. extension-segment plans inheriting empty extension_prompt
+        #   5. dialogue-only frames where motion is not authored
+        # The fallback wording is deliberately bland so the prompt-sheet
+        # PNG + reference images carry all signal.
+        full_prompt = (
+            "\n\n".join(prompt_parts).strip()
+            or (inp.motion_prompt or "").strip()
+            or "Cinematic motion clip with native audio."
+        )
+
+        prompt_sheet_path: Path | None = None
+        if inp.prompt_sheet_video_text.strip():
+            prompt_sheet_path = prompt_sheet_image(
+                inp.prompt_sheet_video_text,
+                inp.output_dir / "video" / "ref_packs" / inp.frame_id / "prompt_sheet_video.png",
+            )
+
+        # R2V only needs three kinds of reference image:
+        #   1. the composed frame (slot 0) — already shows the
+        #      location, props, and cast in their final blocking
+        #   2. cast composites for cast PRESENT in this frame — identity
+        #      locks so faces don't drift between clips
+        #   3. the prompt-sheet PNG (final slot) — encodes location +
+        #      prop + camera + blocking detail as legible text
+        # Locations and props as separate reference images were
+        # redundant (the frame already shows them) and pushed
+        # Replicate r2v into "Director: unexpected error handling
+        # prediction (E9243)" on busy frames. Filter inp.reference_images
+        # down to cast composite paths only as a defence-in-depth — the
+        # upstream collector already strips locations/props but we double-
+        # check here so a future caller can't reintroduce the regression.
+        reference_paths: list[Path] = [prepared_frame]
+        # Normalized scratch files we'll clean up at end of the request.
+        scratch_normalized: list[Path] = []
+        cast_only_refs = [
+            p for p in inp.reference_images
+            if p.exists() and "cast/composites" in p.as_posix()
+        ]
+        middle_limit = R2V_REFERENCE_IMAGE_LIMIT - 1 - (1 if prompt_sheet_path else 0)
+        for idx, cast_ref in enumerate(cast_only_refs[:max(0, middle_limit)]):
+            normalized = self._normalize_reference_to_16x9(
+                cast_ref, inp.output_dir, inp.frame_id, slot=f"cast_{idx:02d}",
+            )
+            scratch_normalized.append(normalized)
+            reference_paths.append(normalized)
+        if prompt_sheet_path:
+            normalized_sheet = self._normalize_reference_to_16x9(
+                prompt_sheet_path, inp.output_dir, inp.frame_id, slot="prompt_sheet",
+            )
+            scratch_normalized.append(normalized_sheet)
+            reference_paths.append(normalized_sheet)
+
+        try:
+            reference_uris = await self.upload_many(reference_paths)
+        except Exception as exc:
+            return VideoClipOutput(
+                success=False,
+                frame_id=inp.frame_id,
+                error=f"Failed to upload video reference images: {exc}",
+                elapsed_s=time.monotonic() - t0,
+            )
+        finally:
+            with suppress(OSError):
+                prepared_frame.unlink()
+            if prompt_sheet_path:
+                with suppress(OSError):
+                    prompt_sheet_path.unlink()
+            for scratch in scratch_normalized:
+                with suppress(OSError):
+                    scratch.unlink()
+
+        pred_input: dict = {
+            "prompt": full_prompt,
+            "reference_images": reference_uris,
+            "duration": duration,
+            "resolution": "720p",
+            "aspect_ratio": "16:9",
+        }
+        request_headers = self._build_request_headers(
+            run_id=inp.run_id or "",
+            phase=inp.phase,
+            frame_id=inp.frame_id,
+        )
+
+        try:
+            prediction = await self._replicate_predict(
+                model,
+                pred_input,
+                extra_headers=request_headers,
+            )
+            prediction = await self._resolve_prediction(
+                prediction,
+                extra_headers=request_headers,
+            )
+        except Exception as exc:
+            return VideoClipOutput(
+                success=False,
+                frame_id=inp.frame_id,
+                model_used=model,
+                error=str(exc),
+                duration=duration,
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        if prediction.get("status") != "succeeded":
+            error_msg = prediction.get("error", "Video generation failed")
+            return VideoClipOutput(
+                success=False,
+                frame_id=inp.frame_id,
+                model_used=model,
+                error=error_msg,
+                error_detail=classify_replicate_error(error_msg),
+                duration=duration,
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        output_url = self.extract_output_url(prediction)
+        if not output_url:
+            return VideoClipOutput(
+                success=False,
+                frame_id=inp.frame_id,
+                model_used=model,
+                error="No output URL in prediction response",
+                duration=duration,
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        await self.download_output(output_url, output_path)
+        logger.info(
+            "Video clip generated for frame %s — %ds at 720p via %s",
+            inp.frame_id,
+            duration,
+            model,
+        )
+
+        return VideoClipOutput(
+            success=True,
+            frame_id=inp.frame_id,
+            video_path=output_path,
+            model_used=model,
+            duration=duration,
+            resolution="720p",
+            elapsed_s=time.monotonic() - t0,
+        )
+
+    def _make_error_output(self, inp: VideoClipInput, exc: Exception) -> VideoClipOutput:
+        """Return a typed error output for batch failure isolation."""
+        return VideoClipOutput(
+            success=False,
+            frame_id=getattr(inp, "frame_id", ""),
+            error=f"{type(exc).__name__}: {exc}",
+        )

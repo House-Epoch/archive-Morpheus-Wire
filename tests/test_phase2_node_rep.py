@@ -1,14 +1,15 @@
 import asyncio
 from pathlib import Path
 
-from graph.cc_parser import (
+from pipeline.graph.parser import (
     extract_cast_tags,
     extract_location_tags,
     extract_prop_tags,
     parse_cc_output,
 )
-from graph.phase2_node_rep import (
+from pipeline.graph.phase2_node_rep import (
     _apply_dialogue_plan_to_stagers,
+    _dialogue_policy_from_onboarding,
     _estimate_dialogue_required_duration,
     _frame_id_for,
     _parse_scene_blocks,
@@ -19,7 +20,7 @@ from graph.phase2_node_rep import (
     assemble_creative_output,
     derive_spawn_manifest,
 )
-from graph.schema import CastFrameRole, ProjectNode, PropFrameRole
+from pipeline.graph.schema import CastFrameRole, ProjectNode, PropFrameRole
 
 
 def test_checkpointed_jobs_repush_missing_nodes(tmp_path: Path) -> None:
@@ -249,8 +250,10 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     )
 
     assert "/// cast:cast_lyra,cast_kael" in text
+    assert "///FRAME_CONTRACT: beat_id=scene_01 | local_frame=1" in text
     assert "LYRA\n(low and certain)\n    Hold the wire." in text
-    assert "| directing.camera_motivation: hold on Lyra as she chooses" in text
+    assert "| shot_description:" in text
+    assert "hold on Lyra as she chooses" in text
     assert "| dialogue.coverage: primary" in text
     assert "primary_focus" not in text
     assert "focal_object" not in text
@@ -274,13 +277,16 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     graph = parse_cc_output(tmp_path, ProjectNode(project_id="proj_test", title="Test"))
     assert graph.frames["f_001"].source_text.startswith("Lyra steadies herself")
     assert graph.frames["f_002"].is_dialogue is True
-    assert graph.dialogue["dlg_001"].raw_line == "Hold the wire."
-    assert graph.dialogue["dlg_001"].primary_visual_frame == "f_002"
-    assert graph.cast_frame_states["cast_lyra@f_002"].frame_role == CastFrameRole.SUBJECT
-    assert graph.cast_frame_states["cast_lyra@f_002"].movement == "keeps the wire steady"
-    assert graph.cast_frame_states["cast_lyra@f_002"].acting_cue == "hold fear under control"
-    assert graph.cast_frame_states["cast_lyra@f_002"].voice_quality == "low and certain"
-    assert graph.prop_frame_states["prop_coin@f_001"].frame_role == PropFrameRole.PASSIVE_PRESENT
+    assert graph.dialogue == {}
+    assert graph.frames["f_002"].dialogue[0].text == "Hold the wire."
+    assert graph.frames["f_002"].dialogue[0].text_coordinate == "dlg_f_002_01"
+    lyra_state = next(item for item in graph.frames["f_002"].cast_visible if item.cast_id == "cast_lyra")
+    prop_state = next(item for item in graph.frames["f_001"].prop_visible if item.prop_id == "prop_coin")
+    assert lyra_state.frame_role == CastFrameRole.SUBJECT
+    assert lyra_state.movement == "keeps the wire steady"
+    assert lyra_state.acting_cue == "hold fear under control"
+    assert lyra_state.voice_quality == "low and certain"
+    assert prop_state.frame_role == PropFrameRole.PASSIVE_PRESENT
     assert _write_scene_drafts(tmp_path, text) == 1
     assert (tmp_path / "creative_output" / "scenes" / "scene_01_draft.md").exists()
 
@@ -603,6 +609,45 @@ def test_parse_scene_blocks_accepts_auto_frame_budget() -> None:
     assert [scene["frame_count"] for scene in scenes] == [5, 5]
 
 
+def test_parse_scene_blocks_accepts_beat_tags() -> None:
+    skeleton = "\n".join(
+        [
+            "///BEAT: id=beat_01 | title=One | location=loc_one | cast=cast_a | props=prop_a",
+            "///BEAT: id=beat_02 | title=Two | location=loc_two | cast=cast_b | props=",
+        ]
+    )
+
+    scenes = _parse_scene_blocks(
+        skeleton,
+        manifest={},
+        onboarding={"frameBudget": "auto"},
+        scene_map={},
+    )
+
+    assert [scene["scene_id"] for scene in scenes] == ["beat_01", "beat_02"]
+    assert [scene["frame_count"] for scene in scenes] == [5, 5]
+
+
+def test_parse_scene_blocks_accepts_beat_frame_binding() -> None:
+    skeleton = "\n".join(
+        [
+            "///BEAT: id=beat_01 | title=Signal | location=loc_command | cast=cast_ava | props=",
+            "///FRAME: beat=beat_01 | local_frame=1 | camera=north | cast=cast_ava | description=Ava watches the signal.",
+        ]
+    )
+
+    scenes = _parse_scene_blocks(
+        skeleton,
+        manifest={},
+        onboarding={"frameBudget": 12},
+        scene_map={},
+    )
+
+    assert scenes[0]["scene_id"] == "beat_01"
+    assert scenes[0]["frame_count"] == 1
+    assert scenes[0]["frame_blueprints"][0]["scene_id"] == "beat_01"
+
+
 def test_parse_scene_blocks_uses_stage1_frame_blueprints_as_exact_budget() -> None:
     skeleton = "\n".join(
         [
@@ -699,6 +744,37 @@ def test_dialogue_policy_prevents_strict_gist_synthesis_but_accepts_frame_lines(
     assert stager_results[0]["markers"][0]["has_dialogue"] is True
 
 
+def test_dialogue_policy_unbound_alias_allows_direct_generation_without_gist_fallback() -> None:
+    policy = _dialogue_policy_from_onboarding({"creativeFreedom": "unbound"})
+    assert policy["creative_freedom"] == "unbounded"
+    assert policy["can_create_dialogue"] is True
+    assert "Do not rely on source-line coordinates or gist handoff" in policy["rule"]
+
+    spawn = {
+        "dialogue_policy": policy,
+        "scenes": [{"scene_id": "scene_01", "cast_in_scene": ["cast_mei"]}],
+        "cast_seeds": {"cast_mei": {"name": "Mei"}},
+    }
+    prose_results = [{"scene_id": "scene_01", "dialogue_lines": []}]
+    stager_results = [
+        {
+            "scene_id": "scene_01",
+            "markers": [
+                {
+                    "local_frame": 1,
+                    "cast_in_frame": ["cast_mei"],
+                    "has_dialogue": True,
+                    "dialogue": "Mei admits she wants freedom",
+                }
+            ],
+        }
+    ]
+
+    assert _apply_dialogue_plan_to_stagers(spawn, prose_results, stager_results) == 0
+    assert prose_results[0]["dialogue_lines"] == []
+    assert stager_results[0]["markers"][0]["has_dialogue"] is False
+
+
 def test_slash_outline_fields_and_embedded_records_parse_to_graph_nodes() -> None:
     skeleton = "\n".join(
         [
@@ -750,7 +826,7 @@ def test_slash_outline_fields_and_embedded_records_parse_to_graph_nodes() -> Non
     warnings: list[str] = []
 
     cast_nodes = extract_cast_tags(skeleton, warnings)
-    location_nodes = extract_location_tags(skeleton, warnings)
+    location_nodes, sublocation_nodes = extract_location_tags(skeleton, warnings)
     prop_nodes = extract_prop_tags(skeleton, warnings)
 
     zane = cast_nodes[0]
@@ -759,10 +835,12 @@ def test_slash_outline_fields_and_embedded_records_parse_to_graph_nodes() -> Non
     assert "armored ranger suit" in zane.state_variants["transformed"].description
 
     locations = {loc.location_id: loc for loc in location_nodes}
+    sublocations = {loc.location_id: loc for loc in sublocation_nodes}
     sublocation_id = "loc_command_center_viewing_alcove"
-    assert sublocation_id in locations
-    assert locations[sublocation_id].parent_location_id == "loc_command_center"
-    assert locations[sublocation_id].description.startswith("raised console nook")
+    assert sublocation_id not in locations
+    assert sublocation_id in sublocations
+    assert sublocations[sublocation_id].parent_location_id == "loc_command_center"
+    assert sublocations[sublocation_id].description.startswith("raised console nook")
 
     prop = prop_nodes[0]
     assert prop.prop_id == "prop_morpher"
