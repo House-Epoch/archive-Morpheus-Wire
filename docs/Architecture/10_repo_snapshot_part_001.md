@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-19T01:07:37.445122+00:00`
+- Generated at: `2026-05-19T01:35:30.299254+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `931`
 - Text files embedded: `894`
 - Binary files summarized: `37`
-- Total bytes scanned: `18734955`
+- Total bytes scanned: `18743097`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -97564,6 +97564,14 @@ def _collect_frame_state_tags(graph, cast_id: str) -> dict[str, str]:
 def _ensure_cast_state_variants_from_frames(graph) -> int:
     created = 0
     for cast_id, cast in graph.cast.items():
+        if "base" not in cast.state_variants:
+            cast.state_variants["base"] = CastStateVariant(
+                parent_node_id=cast_id,
+                state_tag="base",
+                derived_from="base",
+            )
+            created += 1
+    for cast_id, cast in graph.cast.items():
         for tag, frame_id in _collect_frame_state_tags(graph, cast_id).items():
             if tag in cast.state_variants:
                 variant = cast.state_variants[tag]
@@ -97583,6 +97591,73 @@ def _ensure_cast_state_variants_from_frames(graph) -> int:
 def _cast_base_reference_path(project_dir: Path, cast_id: str, cast) -> Path:
     rel = str(cast.composite_path or "").strip() or cast_composite_path(cast_id)
     return project_dir / rel
+
+
+def _project_base_cast_variant_assets(
+    graph,
+    project_dir: Path,
+    *,
+    run_id: str = "",
+    phase: str = "",
+    skip_existing: bool = False,
+) -> int:
+    """Create frame-usable base variant media for every cast composite.
+
+    Cast composites remain entity review assets. Frame generation consumes
+    frame-owned media paths, resolved through cast state variants, so the base
+    appearance also needs a canonical `cast/variants/<cast>_base.png` path.
+    """
+    projected = 0
+    for cast_id, cast in sorted(graph.cast.items()):
+        variant = cast.state_variants.get("base")
+        if variant is None:
+            variant = CastStateVariant(parent_node_id=cast_id, state_tag="base", derived_from="base")
+            cast.state_variants["base"] = variant
+        variant.parent_node_id = variant.parent_node_id or cast_id
+        variant.state_tag = "base"
+        variant.derived_from = variant.derived_from or "base"
+
+        source = _cast_base_reference_path(project_dir, cast_id, cast)
+        if not _is_decodable_entity_asset(source):
+            print(f"  WARN: cannot project base variant for {cast_id} — missing composite {source}")
+            continue
+
+        out_rel = cast_variant_path(cast_id, "base")
+        out_abs = project_dir / out_rel
+        existing_media = str(variant.media_path or variant.image_path or "").strip()
+        existing_abs = project_dir / existing_media if existing_media == out_rel else out_abs
+        target = existing_abs if skip_existing and _is_decodable_entity_asset(existing_abs) else out_abs
+        if not _is_decodable_entity_asset(target):
+            if not _save_image_as_png(source, out_abs):
+                print(f"  WARN: cannot project base variant for {cast_id} — failed to copy {source.name}")
+                continue
+            target = out_abs
+
+        rel_path = project_relative_path(project_dir, target)
+        if not rel_path:
+            continue
+        if mark_cast_variant_asset(
+            graph,
+            cast_id,
+            "base",
+            rel_path,
+            run_id=run_id,
+            actor="graph_generate_assets",
+            phase=phase,
+        ):
+            projected += 1
+            _emit_marker(
+                "CHECKPOINT",
+                kind="cast_variant",
+                id=f"{cast_id}:base",
+                status="succeeded",
+                path=rel_path,
+                existing="true",
+                duration_ms=0,
+            )
+    if projected:
+        print(f"  OK: projected {projected} cast base variant reference(s)")
+    return projected
 
 
 def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
@@ -98054,6 +98129,13 @@ def main() -> None:
             graph_updates += 1
 
         if category == "cast":
+            graph_updates += _project_base_cast_variant_assets(
+                graph,
+                project_dir,
+                run_id=run_id,
+                phase=phase,
+                skip_existing=args.skip_existing,
+            )
             variant_work_items, variant_projected_results = _build_cast_variant_work_items(
                 graph,
                 project_dir,
@@ -126466,6 +126548,73 @@ def mark_cast_variant_asset(
     return True
 
 
+def _state_tag_text(value: object) -> str:
+    text = str(value or "").strip()
+    return text or "base"
+
+
+def _cast_state_media_path(cast: object | None, state_tag: str) -> str:
+    if cast is None:
+        return ""
+    tag = _state_tag_text(state_tag)
+    variant = (getattr(cast, "state_variants", None) or {}).get(tag)
+    for value in (
+        getattr(variant, "media_path", None) if variant is not None else None,
+        getattr(variant, "image_path", None) if variant is not None else None,
+    ):
+        text = str(value or "").strip()
+        if text:
+            return text
+    if tag == "base":
+        return str(getattr(cast, "composite_path", "") or "").strip()
+    return ""
+
+
+def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
+    """Fill frame-owned cast reference paths from active cast state variants.
+
+    Frame generation reads `FrameCastVisible.media_path` and
+    `FramePromptNode.cast_media_paths` directly. Phase 4 updates entity-level
+    cast/variant media after the frame nodes already exist, so this projection
+    keeps frame-owned media in sync without making prompt assembly fall back to
+    cast-node fields.
+    """
+    changed = 0
+    prompt_nodes = getattr(graph, "frame_prompt_nodes", {}) or {}
+    for frame_id, frame in (getattr(graph, "frames", {}) or {}).items():
+        prompt_node = prompt_nodes.get(frame_id)
+        prompt_cast_paths = dict(getattr(prompt_node, "cast_media_paths", {}) or {}) if prompt_node else {}
+        for visible in getattr(frame, "cast_visible", []) or []:
+            cast_id = str(getattr(visible, "cast_id", "") or "").strip()
+            if not cast_id:
+                continue
+            state_tag = _state_tag_text(
+                getattr(visible, "state", "")
+                or getattr(visible, "active_state_tag", "")
+                or getattr(visible, "clothing_state", "")
+            )
+            cast = (getattr(graph, "cast", {}) or {}).get(cast_id)
+            desired = _cast_state_media_path(cast, state_tag)
+            if not desired:
+                continue
+            current = str(getattr(visible, "media_path", "") or "").strip()
+            should_replace = (
+                not current
+                or current == str(getattr(cast, "composite_path", "") or "").strip()
+                or current.startswith("cast/composites/")
+            )
+            if current != desired and should_replace:
+                visible.media_path = desired
+                current = desired
+                changed += 1
+            if prompt_node is not None and current and prompt_cast_paths.get(cast_id) != current:
+                prompt_cast_paths[cast_id] = current
+                changed += 1
+        if prompt_node is not None and prompt_cast_paths != (getattr(prompt_node, "cast_media_paths", {}) or {}):
+            prompt_node.cast_media_paths = prompt_cast_paths
+    return changed
+
+
 def mark_location_asset(
     graph: NarrativeGraph,
     location_id: str,
@@ -126574,6 +126723,7 @@ def save_graph_projection(
     """Persist the canonical graph and refresh the manifest projection."""
     project_path = Path(project_dir)
     graph_store = store or GraphStore(project_path)
+    refresh_frame_cast_media_paths(graph)
     graph_store.save(graph)
     materialize_manifest(graph, project_path / "project_manifest.json")
     return graph_store.graph_path
@@ -179754,7 +179904,7 @@ from pipeline.graph.runtime_state import (
     mark_prop_asset,
     save_graph_projection,
 )
-from pipeline.graph.schema import CastStateVariant
+from pipeline.graph.schema import CastStateVariant, FramePromptNode
 from pipeline.graph.store import GraphStore
 from pipeline.project_runtime_config import resolve_regen_image_size
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
@@ -180028,6 +180178,57 @@ def test_cast_variant_asset_marks_media_path(tmp_path: Path) -> None:
     variant = graph.cast["cast_nova"].state_variants["rain_drenched"]
     assert variant.media_path == "cast/variants/cast_nova_rain_drenched.png"
     assert variant.image_path == "cast/variants/cast_nova_rain_drenched.png"
+
+
+def test_phase4_projects_base_cast_variant_for_frame_owned_refs(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "cast/composites/cast_nova_ref.png")
+    mark_cast_asset(graph, "cast_nova", "cast/composites/cast_nova_ref.png")
+    graph.cast["cast_nova"].state_variants["base"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="base",
+        derived_from="base",
+    )
+    graph.cast["cast_nova"].state_variants["base"].media_path = ""
+    graph.cast["cast_nova"].state_variants["base"].image_path = ""
+
+    projected = module._project_base_cast_variant_assets(
+        graph,
+        tmp_path,
+        run_id="test",
+        phase="phase_4",
+        skip_existing=False,
+    )
+
+    assert projected == 1
+    assert (tmp_path / "cast/variants/cast_nova_base.png").exists()
+    assert graph.cast["cast_nova"].state_variants["base"].media_path == "cast/variants/cast_nova_base.png"
+
+
+def test_save_graph_projection_fills_frame_cast_media_paths_from_variants(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    graph.cast["cast_nova"].state_variants["base"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="base",
+        derived_from="base",
+    )
+    graph.cast["cast_nova"].state_variants["base"].media_path = "cast/variants/cast_nova_base.png"
+    frame = graph.frames["f_001"]
+    frame.cast_visible[0].media_path = ""
+    graph.frame_prompt_nodes["f_001"] = FramePromptNode(
+        frame_id="f_001",
+        parent_beat_id=frame.parent_beat_id,
+        visible_cast_ids=["cast_nova"],
+        frame=frame,
+    )
+    graph.frame_prompt_nodes["f_001"].cast_media_paths = {}
+
+    save_graph_projection(graph, tmp_path)
+
+    saved = GraphStore(tmp_path).load()
+    assert saved.frames["f_001"].cast_visible[0].media_path == "cast/variants/cast_nova_base.png"
+    assert saved.frame_prompt_nodes["f_001"].cast_media_paths["cast_nova"] == "cast/variants/cast_nova_base.png"
 
 
 def test_cast_reference_prompts_forbid_labels_and_extra_people(tmp_path: Path) -> None:

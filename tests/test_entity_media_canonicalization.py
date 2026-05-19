@@ -29,7 +29,7 @@ from pipeline.graph.runtime_state import (
     mark_prop_asset,
     save_graph_projection,
 )
-from pipeline.graph.schema import CastStateVariant
+from pipeline.graph.schema import CastStateVariant, FramePromptNode
 from pipeline.graph.store import GraphStore
 from pipeline.project_runtime_config import resolve_regen_image_size
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
@@ -303,6 +303,57 @@ def test_cast_variant_asset_marks_media_path(tmp_path: Path) -> None:
     variant = graph.cast["cast_nova"].state_variants["rain_drenched"]
     assert variant.media_path == "cast/variants/cast_nova_rain_drenched.png"
     assert variant.image_path == "cast/variants/cast_nova_rain_drenched.png"
+
+
+def test_phase4_projects_base_cast_variant_for_frame_owned_refs(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "cast/composites/cast_nova_ref.png")
+    mark_cast_asset(graph, "cast_nova", "cast/composites/cast_nova_ref.png")
+    graph.cast["cast_nova"].state_variants["base"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="base",
+        derived_from="base",
+    )
+    graph.cast["cast_nova"].state_variants["base"].media_path = ""
+    graph.cast["cast_nova"].state_variants["base"].image_path = ""
+
+    projected = module._project_base_cast_variant_assets(
+        graph,
+        tmp_path,
+        run_id="test",
+        phase="phase_4",
+        skip_existing=False,
+    )
+
+    assert projected == 1
+    assert (tmp_path / "cast/variants/cast_nova_base.png").exists()
+    assert graph.cast["cast_nova"].state_variants["base"].media_path == "cast/variants/cast_nova_base.png"
+
+
+def test_save_graph_projection_fills_frame_cast_media_paths_from_variants(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    graph.cast["cast_nova"].state_variants["base"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="base",
+        derived_from="base",
+    )
+    graph.cast["cast_nova"].state_variants["base"].media_path = "cast/variants/cast_nova_base.png"
+    frame = graph.frames["f_001"]
+    frame.cast_visible[0].media_path = ""
+    graph.frame_prompt_nodes["f_001"] = FramePromptNode(
+        frame_id="f_001",
+        parent_beat_id=frame.parent_beat_id,
+        visible_cast_ids=["cast_nova"],
+        frame=frame,
+    )
+    graph.frame_prompt_nodes["f_001"].cast_media_paths = {}
+
+    save_graph_projection(graph, tmp_path)
+
+    saved = GraphStore(tmp_path).load()
+    assert saved.frames["f_001"].cast_visible[0].media_path == "cast/variants/cast_nova_base.png"
+    assert saved.frame_prompt_nodes["f_001"].cast_media_paths["cast_nova"] == "cast/variants/cast_nova_base.png"
 
 
 def test_cast_reference_prompts_forbid_labels_and_extra_people(tmp_path: Path) -> None:

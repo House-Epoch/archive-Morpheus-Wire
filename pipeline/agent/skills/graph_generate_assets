@@ -657,6 +657,14 @@ def _collect_frame_state_tags(graph, cast_id: str) -> dict[str, str]:
 def _ensure_cast_state_variants_from_frames(graph) -> int:
     created = 0
     for cast_id, cast in graph.cast.items():
+        if "base" not in cast.state_variants:
+            cast.state_variants["base"] = CastStateVariant(
+                parent_node_id=cast_id,
+                state_tag="base",
+                derived_from="base",
+            )
+            created += 1
+    for cast_id, cast in graph.cast.items():
         for tag, frame_id in _collect_frame_state_tags(graph, cast_id).items():
             if tag in cast.state_variants:
                 variant = cast.state_variants[tag]
@@ -676,6 +684,73 @@ def _ensure_cast_state_variants_from_frames(graph) -> int:
 def _cast_base_reference_path(project_dir: Path, cast_id: str, cast) -> Path:
     rel = str(cast.composite_path or "").strip() or cast_composite_path(cast_id)
     return project_dir / rel
+
+
+def _project_base_cast_variant_assets(
+    graph,
+    project_dir: Path,
+    *,
+    run_id: str = "",
+    phase: str = "",
+    skip_existing: bool = False,
+) -> int:
+    """Create frame-usable base variant media for every cast composite.
+
+    Cast composites remain entity review assets. Frame generation consumes
+    frame-owned media paths, resolved through cast state variants, so the base
+    appearance also needs a canonical `cast/variants/<cast>_base.png` path.
+    """
+    projected = 0
+    for cast_id, cast in sorted(graph.cast.items()):
+        variant = cast.state_variants.get("base")
+        if variant is None:
+            variant = CastStateVariant(parent_node_id=cast_id, state_tag="base", derived_from="base")
+            cast.state_variants["base"] = variant
+        variant.parent_node_id = variant.parent_node_id or cast_id
+        variant.state_tag = "base"
+        variant.derived_from = variant.derived_from or "base"
+
+        source = _cast_base_reference_path(project_dir, cast_id, cast)
+        if not _is_decodable_entity_asset(source):
+            print(f"  WARN: cannot project base variant for {cast_id} — missing composite {source}")
+            continue
+
+        out_rel = cast_variant_path(cast_id, "base")
+        out_abs = project_dir / out_rel
+        existing_media = str(variant.media_path or variant.image_path or "").strip()
+        existing_abs = project_dir / existing_media if existing_media == out_rel else out_abs
+        target = existing_abs if skip_existing and _is_decodable_entity_asset(existing_abs) else out_abs
+        if not _is_decodable_entity_asset(target):
+            if not _save_image_as_png(source, out_abs):
+                print(f"  WARN: cannot project base variant for {cast_id} — failed to copy {source.name}")
+                continue
+            target = out_abs
+
+        rel_path = project_relative_path(project_dir, target)
+        if not rel_path:
+            continue
+        if mark_cast_variant_asset(
+            graph,
+            cast_id,
+            "base",
+            rel_path,
+            run_id=run_id,
+            actor="graph_generate_assets",
+            phase=phase,
+        ):
+            projected += 1
+            _emit_marker(
+                "CHECKPOINT",
+                kind="cast_variant",
+                id=f"{cast_id}:base",
+                status="succeeded",
+                path=rel_path,
+                existing="true",
+                duration_ms=0,
+            )
+    if projected:
+        print(f"  OK: projected {projected} cast base variant reference(s)")
+    return projected
 
 
 def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
@@ -1147,6 +1222,13 @@ def main() -> None:
             graph_updates += 1
 
         if category == "cast":
+            graph_updates += _project_base_cast_variant_assets(
+                graph,
+                project_dir,
+                run_id=run_id,
+                phase=phase,
+                skip_existing=args.skip_existing,
+            )
             variant_work_items, variant_projected_results = _build_cast_variant_work_items(
                 graph,
                 project_dir,

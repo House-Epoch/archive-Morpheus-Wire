@@ -146,6 +146,73 @@ def mark_cast_variant_asset(
     return True
 
 
+def _state_tag_text(value: object) -> str:
+    text = str(value or "").strip()
+    return text or "base"
+
+
+def _cast_state_media_path(cast: object | None, state_tag: str) -> str:
+    if cast is None:
+        return ""
+    tag = _state_tag_text(state_tag)
+    variant = (getattr(cast, "state_variants", None) or {}).get(tag)
+    for value in (
+        getattr(variant, "media_path", None) if variant is not None else None,
+        getattr(variant, "image_path", None) if variant is not None else None,
+    ):
+        text = str(value or "").strip()
+        if text:
+            return text
+    if tag == "base":
+        return str(getattr(cast, "composite_path", "") or "").strip()
+    return ""
+
+
+def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
+    """Fill frame-owned cast reference paths from active cast state variants.
+
+    Frame generation reads `FrameCastVisible.media_path` and
+    `FramePromptNode.cast_media_paths` directly. Phase 4 updates entity-level
+    cast/variant media after the frame nodes already exist, so this projection
+    keeps frame-owned media in sync without making prompt assembly fall back to
+    cast-node fields.
+    """
+    changed = 0
+    prompt_nodes = getattr(graph, "frame_prompt_nodes", {}) or {}
+    for frame_id, frame in (getattr(graph, "frames", {}) or {}).items():
+        prompt_node = prompt_nodes.get(frame_id)
+        prompt_cast_paths = dict(getattr(prompt_node, "cast_media_paths", {}) or {}) if prompt_node else {}
+        for visible in getattr(frame, "cast_visible", []) or []:
+            cast_id = str(getattr(visible, "cast_id", "") or "").strip()
+            if not cast_id:
+                continue
+            state_tag = _state_tag_text(
+                getattr(visible, "state", "")
+                or getattr(visible, "active_state_tag", "")
+                or getattr(visible, "clothing_state", "")
+            )
+            cast = (getattr(graph, "cast", {}) or {}).get(cast_id)
+            desired = _cast_state_media_path(cast, state_tag)
+            if not desired:
+                continue
+            current = str(getattr(visible, "media_path", "") or "").strip()
+            should_replace = (
+                not current
+                or current == str(getattr(cast, "composite_path", "") or "").strip()
+                or current.startswith("cast/composites/")
+            )
+            if current != desired and should_replace:
+                visible.media_path = desired
+                current = desired
+                changed += 1
+            if prompt_node is not None and current and prompt_cast_paths.get(cast_id) != current:
+                prompt_cast_paths[cast_id] = current
+                changed += 1
+        if prompt_node is not None and prompt_cast_paths != (getattr(prompt_node, "cast_media_paths", {}) or {}):
+            prompt_node.cast_media_paths = prompt_cast_paths
+    return changed
+
+
 def mark_location_asset(
     graph: NarrativeGraph,
     location_id: str,
@@ -254,6 +321,7 @@ def save_graph_projection(
     """Persist the canonical graph and refresh the manifest projection."""
     project_path = Path(project_dir)
     graph_store = store or GraphStore(project_path)
+    refresh_frame_cast_media_paths(graph)
     graph_store.save(graph)
     materialize_manifest(graph, project_path / "project_manifest.json")
     return graph_store.graph_path
