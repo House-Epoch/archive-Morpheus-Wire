@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-19T02:47:24.685259+00:00`
+- Generated at: `2026-05-19T02:53:17.089308+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `931`
 - Text files embedded: `894`
 - Binary files summarized: `37`
-- Total bytes scanned: `18755712`
+- Total bytes scanned: `18756597`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -94351,6 +94351,8 @@ _PIPELINE_PAYLOAD_PRESERVED_KEYS = [REDACTED]
     "operatorPatch",
     "rebuild_source",
     "rebuildSource",
+    "forcePhase6Regeneration",
+    "force_phase6_regeneration",
 )
 
 
@@ -205742,10 +205744,11 @@ def test_running_job_payload_preserves_dispatch_metadata():
                     "dispatch_revision": "abcdef123456",
                     "target_frames": ["f_008", "f_009", "f_010"],
                     "worker_origin": "deploy-hermetic-v2",
-                    "operator_patch": "orchids_manifest_first_lin_downstairs_f008_f010",
-                    "rebuild_source": "creative_output/manifest.md",
-                }
+                "operator_patch": "orchids_manifest_first_lin_downstairs_f008_f010",
+                "rebuild_source": "creative_output/manifest.md",
+                "forcePhase6Regeneration": True,
             }
+        }
         ]
 
     client.select_rows = fake_select
@@ -205774,6 +205777,7 @@ def test_running_job_payload_preserves_dispatch_metadata():
     assert payload["target_frames"] == ["f_008", "f_009", "f_010"]
     assert payload["operator_patch"] == "orchids_manifest_first_lin_downstairs_f008_f010"
     assert payload["rebuild_source"] == "creative_output/manifest.md"
+    assert payload["forcePhase6Regeneration"] is True
 ```
 
 ## `tests/test_team_console_split.py`
@@ -242012,7 +242016,26 @@ async def _run_claimed_job_body(
             + ". Ensure the web runtime syncs the project tree before queueing the job."
         )
     log_event(LOGGER, logging.INFO, "worker_project_hydrated", project_id=project_id, job_key=job_key, project_dir=str(project_dir))
-    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    payload = dict(job.get("payload") if isinstance(job.get("payload"), dict) else {})
+    try:
+        current_for_payload = await _current_job_row(persistence, project_id, job_key)
+        current_payload = (
+            current_for_payload.get("payload")
+            if isinstance(current_for_payload, dict)
+            and isinstance(current_for_payload.get("payload"), dict)
+            else None
+        )
+        if isinstance(current_payload, dict):
+            payload.update(current_payload)
+    except Exception as exc:  # noqa: BLE001 - payload refresh is a dispatch hint, not a hard gate
+        log_exception(
+            LOGGER,
+            "worker_payload_refresh_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
     env = dict(os.environ)
     env["SCREENWIRE_APP_ROOT"] = str(APP_DIR)
     env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)

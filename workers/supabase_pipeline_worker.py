@@ -2827,7 +2827,26 @@ async def _run_claimed_job_body(
             + ". Ensure the web runtime syncs the project tree before queueing the job."
         )
     log_event(LOGGER, logging.INFO, "worker_project_hydrated", project_id=project_id, job_key=job_key, project_dir=str(project_dir))
-    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    payload = dict(job.get("payload") if isinstance(job.get("payload"), dict) else {})
+    try:
+        current_for_payload = await _current_job_row(persistence, project_id, job_key)
+        current_payload = (
+            current_for_payload.get("payload")
+            if isinstance(current_for_payload, dict)
+            and isinstance(current_for_payload.get("payload"), dict)
+            else None
+        )
+        if isinstance(current_payload, dict):
+            payload.update(current_payload)
+    except Exception as exc:  # noqa: BLE001 - payload refresh is a dispatch hint, not a hard gate
+        log_exception(
+            LOGGER,
+            "worker_payload_refresh_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
     env = dict(os.environ)
     env["SCREENWIRE_APP_ROOT"] = str(APP_DIR)
     env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)

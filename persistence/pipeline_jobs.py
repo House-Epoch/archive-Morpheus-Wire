@@ -44,6 +44,8 @@ _PIPELINE_PAYLOAD_PRESERVED_KEYS = (
     "operatorPatch",
     "rebuild_source",
     "rebuildSource",
+    "forcePhase6Regeneration",
+    "force_phase6_regeneration",
 )
 
 

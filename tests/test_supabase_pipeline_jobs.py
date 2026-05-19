@@ -125,6 +125,7 @@ def test_running_job_payload_preserves_dispatch_metadata():
                     "worker_origin": "deploy-hermetic-v2",
                     "operator_patch": "orchids_manifest_first_lin_downstairs_f008_f010",
                     "rebuild_source": "creative_output/manifest.md",
+                    "forcePhase6Regeneration": True,
                 }
             }
         ]
@@ -155,3 +156,4 @@ def test_running_job_payload_preserves_dispatch_metadata():
     assert payload["target_frames"] == ["f_008", "f_009", "f_010"]
     assert payload["operator_patch"] == "orchids_manifest_first_lin_downstairs_f008_f010"
     assert payload["rebuild_source"] == "creative_output/manifest.md"
+    assert payload["forcePhase6Regeneration"] is True
