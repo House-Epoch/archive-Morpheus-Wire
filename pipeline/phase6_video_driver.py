@@ -114,7 +114,11 @@ def run_phase6_video_generation_pipeline(
 
     total = len(frame_ids)
     context.log(f"Pipelining {total} frames: REP video prompt -> generate (as each completes)")
-    force_regenerate_existing_clips = 6 in set(context.dirty_pipeline_phases(base))
+    force_regenerate_env = str(os.getenv("MORPHEUSWIRE_FORCE_PHASE6_REGEN") or "").strip().lower()
+    force_regenerate_existing_clips = (
+        force_regenerate_env in {"1", "true", "yes", "on"}
+        or 6 in set(context.dirty_pipeline_phases(base))
+    )
     if force_regenerate_existing_clips:
         context.log_warn("Phase 6 is dirty -- existing video clips will be regenerated")
 

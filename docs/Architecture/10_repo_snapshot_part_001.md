@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-19T02:30:04.837938+00:00`
+- Generated at: `2026-05-19T02:39:41.208413+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `931`
 - Text files embedded: `894`
 - Binary files summarized: `37`
-- Total bytes scanned: `18751958`
+- Total bytes scanned: `18753931`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -153685,7 +153685,11 @@ def run_phase6_video_generation_pipeline(
 
     total = len(frame_ids)
     context.log(f"Pipelining {total} frames: REP video prompt -> generate (as each completes)")
-    force_regenerate_existing_clips = 6 in set(context.dirty_pipeline_phases(base))
+    force_regenerate_env = str(os.getenv("MORPHEUSWIRE_FORCE_PHASE6_REGEN") or "").strip().lower()
+    force_regenerate_existing_clips = (
+        force_regenerate_env in {"1", "true", "yes", "on"}
+        or 6 in set(context.dirty_pipeline_phases(base))
+    )
     if force_regenerate_existing_clips:
         context.log_warn("Phase 6 is dirty -- existing video clips will be regenerated")
 
@@ -190758,6 +190762,28 @@ def test_phase6_driver_advances_when_graph_and_manifest_have_no_frames(tmp_path:
 
     assert ("advance", 6, 7, True) in calls
     assert not any(call[0] == "finalize" for call in calls)
+
+
+def test_phase6_driver_forces_regeneration_from_env(tmp_path: Path, monkeypatch) -> None:
+    calls: list[Any] = []
+
+    def build_worklist(*args, **kwargs):
+        calls.append(("worklist_force", kwargs.get("force_regenerate_existing_clips")))
+        return FrameWorklistResult(
+            frame_items=[],
+            image_paths_by_fid={},
+            missing=0,
+            existing_clip_skips=0,
+            video_updates={},
+            video_prompt_nodes_updated=False,
+        )
+
+    monkeypatch.setenv("MORPHEUSWIRE_FORCE_PHASE6_REGEN", "1")
+    context = _context(tmp_path, calls, build_phase6_frame_worklist=build_worklist)
+
+    run_phase6_video_generation_pipeline(dry_run=False, context=context)
+
+    assert ("worklist_force", True) in calls
 ```
 
 ## `tests/test_phase6_video_finalize.py`
@@ -221126,9 +221152,14 @@ async def _spawn_pipeline_phase_job(
             if get_pipeline_job is not None
             else None
         )
+        existing_payload = (
+            existing_persisted.get("payload")
+            if isinstance(existing_persisted, dict)
+            and isinstance(existing_persisted.get("payload"), dict)
+            else {}
+        )
         if existing_persisted is not None:
-            existing_payload = existing_persisted.get("payload") or {}
-            if isinstance(existing_payload, dict) and existing_payload.get("dead_lettered"):
+            if existing_payload.get("dead_lettered"):
                 raise HTTPException(
                     status_code=409,
                     detail={
@@ -221145,6 +221176,15 @@ async def _spawn_pipeline_phase_job(
                         "dead_lettered_at": str(existing_payload.get("dead_lettered_at") or ""),
                     },
                 )
+        force_phase6_regeneration = bool(
+            target_phase == 6
+            and (
+                6 in set(dirty_pipeline_phases(project_dir))
+                or str((existing_persisted or {}).get("status") or "").strip().lower()
+                in {"error", "cancel_requested"}
+                or bool(existing_payload.get("cancelRequested") or existing_payload.get("cancel_requested"))
+            )
+        )
 
         dirty_preproduction_phase = _dirty_preproduction_start_phase(target_phase)
         if dirty_preproduction_phase is not None:
@@ -221189,6 +221229,7 @@ async def _spawn_pipeline_phase_job(
                     "cancelRequested": False,
                     "correlation_id": dispatch_correlation_id,
                     "skeletonOnly": bool(skeleton_only),
+                    "forcePhase6Regeneration": force_phase6_regeneration,
                     "prelaunchPending": True,
                     "prelaunch_pending": True,
                     # Claim-RPC filter (migration
@@ -221233,6 +221274,7 @@ async def _spawn_pipeline_phase_job(
                             "cancelRequested": False,
                             "correlation_id": dispatch_correlation_id,
                             "skeletonOnly": bool(skeleton_only),
+                            "forcePhase6Regeneration": force_phase6_regeneration,
                             "prelaunchPending": False,
                             "prelaunch_pending": False,
                             "worker_origin": _resolve_worker_origin(),
@@ -221261,6 +221303,7 @@ async def _spawn_pipeline_phase_job(
                             "cancelRequested": False,
                             "correlation_id": dispatch_correlation_id,
                             "skeletonOnly": bool(skeleton_only),
+                            "forcePhase6Regeneration": force_phase6_regeneration,
                             "prelaunchPending": False,
                             "prelaunch_pending": False,
                             "prelaunchError": str(exc),
@@ -221319,6 +221362,7 @@ async def _spawn_pipeline_phase_job(
                     "cancelRequested": False,
                     "correlation_id": dispatch_correlation_id,
                     "skeletonOnly": bool(skeleton_only),
+                    "forcePhase6Regeneration": force_phase6_regeneration,
                     "worker_origin": _resolve_worker_origin(),
                     "dispatch_revision": _service_build_revision(),
                 },
@@ -241917,6 +241961,7 @@ async def _run_claimed_job_body(
             + ". Ensure the web runtime syncs the project tree before queueing the job."
         )
     log_event(LOGGER, logging.INFO, "worker_project_hydrated", project_id=project_id, job_key=job_key, project_dir=str(project_dir))
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     env = dict(os.environ)
     env["SCREENWIRE_APP_ROOT"] = str(APP_DIR)
     env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)
@@ -241939,6 +241984,11 @@ async def _run_claimed_job_body(
     env["SCREENWIRE_CURRENT_PROJECT_ID"] = project_id
     env["SCREENWIRE_CURRENT_RUN_ID"] = job_key
     env["SCREENWIRE_CURRENT_PHASE"] = f"phase_{target_phase}"
+    if target_phase == 6 and (
+        payload.get("forcePhase6Regeneration")
+        or payload.get("force_phase6_regeneration")
+    ):
+        env["MORPHEUSWIRE_FORCE_PHASE6_REGEN"] = "1"
     # Pillar 1.3 — propagate the correlation_id into the pipeline subprocess
     # environment so run_pipeline.py's stdout carries the same [cid=...]
     # prefix (via `install_correlation_log_filter` reading this env var on
@@ -242048,7 +242098,6 @@ async def _run_claimed_job_body(
             "row requeued for next worker tick."
         )
 
-    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     command = _build_pipeline_command(
         project_id,
         target_phase,

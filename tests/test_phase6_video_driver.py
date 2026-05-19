@@ -142,3 +142,25 @@ def test_phase6_driver_advances_when_graph_and_manifest_have_no_frames(tmp_path:
 
     assert ("advance", 6, 7, True) in calls
     assert not any(call[0] == "finalize" for call in calls)
+
+
+def test_phase6_driver_forces_regeneration_from_env(tmp_path: Path, monkeypatch) -> None:
+    calls: list[Any] = []
+
+    def build_worklist(*args, **kwargs):
+        calls.append(("worklist_force", kwargs.get("force_regenerate_existing_clips")))
+        return FrameWorklistResult(
+            frame_items=[],
+            image_paths_by_fid={},
+            missing=0,
+            existing_clip_skips=0,
+            video_updates={},
+            video_prompt_nodes_updated=False,
+        )
+
+    monkeypatch.setenv("MORPHEUSWIRE_FORCE_PHASE6_REGEN", "1")
+    context = _context(tmp_path, calls, build_phase6_frame_worklist=build_worklist)
+
+    run_phase6_video_generation_pipeline(dry_run=False, context=context)
+
+    assert ("worklist_force", True) in calls

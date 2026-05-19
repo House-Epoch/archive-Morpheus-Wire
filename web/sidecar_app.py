@@ -2113,9 +2113,14 @@ async def _spawn_pipeline_phase_job(
             if get_pipeline_job is not None
             else None
         )
+        existing_payload = (
+            existing_persisted.get("payload")
+            if isinstance(existing_persisted, dict)
+            and isinstance(existing_persisted.get("payload"), dict)
+            else {}
+        )
         if existing_persisted is not None:
-            existing_payload = existing_persisted.get("payload") or {}
-            if isinstance(existing_payload, dict) and existing_payload.get("dead_lettered"):
+            if existing_payload.get("dead_lettered"):
                 raise HTTPException(
                     status_code=409,
                     detail={
@@ -2132,6 +2137,15 @@ async def _spawn_pipeline_phase_job(
                         "dead_lettered_at": str(existing_payload.get("dead_lettered_at") or ""),
                     },
                 )
+        force_phase6_regeneration = bool(
+            target_phase == 6
+            and (
+                6 in set(dirty_pipeline_phases(project_dir))
+                or str((existing_persisted or {}).get("status") or "").strip().lower()
+                in {"error", "cancel_requested"}
+                or bool(existing_payload.get("cancelRequested") or existing_payload.get("cancel_requested"))
+            )
+        )
 
         dirty_preproduction_phase = _dirty_preproduction_start_phase(target_phase)
         if dirty_preproduction_phase is not None:
@@ -2176,6 +2190,7 @@ async def _spawn_pipeline_phase_job(
                     "cancelRequested": False,
                     "correlation_id": dispatch_correlation_id,
                     "skeletonOnly": bool(skeleton_only),
+                    "forcePhase6Regeneration": force_phase6_regeneration,
                     "prelaunchPending": True,
                     "prelaunch_pending": True,
                     # Claim-RPC filter (migration
@@ -2220,6 +2235,7 @@ async def _spawn_pipeline_phase_job(
                             "cancelRequested": False,
                             "correlation_id": dispatch_correlation_id,
                             "skeletonOnly": bool(skeleton_only),
+                            "forcePhase6Regeneration": force_phase6_regeneration,
                             "prelaunchPending": False,
                             "prelaunch_pending": False,
                             "worker_origin": _resolve_worker_origin(),
@@ -2248,6 +2264,7 @@ async def _spawn_pipeline_phase_job(
                             "cancelRequested": False,
                             "correlation_id": dispatch_correlation_id,
                             "skeletonOnly": bool(skeleton_only),
+                            "forcePhase6Regeneration": force_phase6_regeneration,
                             "prelaunchPending": False,
                             "prelaunch_pending": False,
                             "prelaunchError": str(exc),
@@ -2306,6 +2323,7 @@ async def _spawn_pipeline_phase_job(
                     "cancelRequested": False,
                     "correlation_id": dispatch_correlation_id,
                     "skeletonOnly": bool(skeleton_only),
+                    "forcePhase6Regeneration": force_phase6_regeneration,
                     "worker_origin": _resolve_worker_origin(),
                     "dispatch_revision": _service_build_revision(),
                 },

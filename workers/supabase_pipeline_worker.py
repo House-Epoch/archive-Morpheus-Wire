@@ -2827,6 +2827,7 @@ async def _run_claimed_job_body(
             + ". Ensure the web runtime syncs the project tree before queueing the job."
         )
     log_event(LOGGER, logging.INFO, "worker_project_hydrated", project_id=project_id, job_key=job_key, project_dir=str(project_dir))
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     env = dict(os.environ)
     env["SCREENWIRE_APP_ROOT"] = str(APP_DIR)
     env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)
@@ -2849,6 +2850,11 @@ async def _run_claimed_job_body(
     env["SCREENWIRE_CURRENT_PROJECT_ID"] = project_id
     env["SCREENWIRE_CURRENT_RUN_ID"] = job_key
     env["SCREENWIRE_CURRENT_PHASE"] = f"phase_{target_phase}"
+    if target_phase == 6 and (
+        payload.get("forcePhase6Regeneration")
+        or payload.get("force_phase6_regeneration")
+    ):
+        env["MORPHEUSWIRE_FORCE_PHASE6_REGEN"] = "1"
     # Pillar 1.3 — propagate the correlation_id into the pipeline subprocess
     # environment so run_pipeline.py's stdout carries the same [cid=...]
     # prefix (via `install_correlation_log_filter` reading this env var on
@@ -2958,7 +2964,6 @@ async def _run_claimed_job_body(
             "row requeued for next worker tick."
         )
 
-    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     command = _build_pipeline_command(
         project_id,
         target_phase,

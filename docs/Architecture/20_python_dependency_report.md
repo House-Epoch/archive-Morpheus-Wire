@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-19T02:30:04.878507+00:00`
+- Generated at: `2026-05-19T02:39:41.249049+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `524`
 - Internal dependency edges: `1063`
@@ -25,14 +25,14 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
-- `pipeline.handlers.base` -> `10` internal imports
 - `tests.test_entity_media_canonicalization` -> `10` internal imports
+- `pipeline.handlers.base` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
 - `pipeline.quality_gates` -> `8` internal imports
 - `pipeline.handlers` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `7` internal imports
-- `web.workspace_phase_status` -> `6` internal imports
+- `pipeline.ripple_protocol.coordinator` -> `6` internal imports
 
 ## Highest Fan-In Modules
 
@@ -50,8 +50,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.project_paths` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
-- `web.gateway_app` <- `11` internal dependents
 - `core.logging` <- `11` internal dependents
+- `web.gateway_app` <- `11` internal dependents
 - `core.screenwire_contracts` <- `10` internal dependents
 - `persistence.runtime` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
