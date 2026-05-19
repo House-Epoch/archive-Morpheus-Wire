@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-19T02:53:17.089308+00:00`
+- Generated at: `2026-05-19T03:10:59.884796+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `931`
 - Text files embedded: `894`
 - Binary files summarized: `37`
-- Total bytes scanned: `18756597`
+- Total bytes scanned: `18760314`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -26122,7 +26122,10 @@ if __name__ == "__main__":
   background: rgba(10, 16, 24, 0.28);
   color: rgba(255, 255, 255, 0.96);
   text-decoration: none;
+  font-family: inherit;
   font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
   backdrop-filter: blur(18px) saturate(130%);
   transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
 }
@@ -26136,6 +26139,7 @@ if __name__ == "__main__":
 .storyboard-download-link.is-disabled {
   pointer-events: none;
   opacity: 0.48;
+  cursor: not-allowed;
 }
 
 .storyboard-panel {
@@ -36188,6 +36192,7 @@ export function DetailPanel() {
   const [frameLocationStates, setFrameLocationStates] = useState<GraphLocationFrameState[]>([]);
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
+  const [isDownloadingStoryboardZip, setIsDownloadingStoryboardZip] = useState(false);
   const [shouldAutoplayQueuedVideo, setShouldAutoplayQueuedVideo] = useState(false);
   const [activeVideoSlot, setActiveVideoSlot] = useState<0 | 1>(0);
   const [videoPlayerSlots, setVideoPlayerSlots] = useState<[VideoPlayerSlot, VideoPlayerSlot]>([
@@ -37143,29 +37148,47 @@ export function DetailPanel() {
           imageUrl: frame.thumbnailUrl || frame.imageUrl,
           subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Frame',
         }));
-        const storyboardZipUrl = currentProject
-          ? API.storyboard.downloadImagesZipUrl(currentProject.id)
-          : '#';
+        const storyboardDownloadDisabled = !currentProject || storyboardFrames.length === 0 || isDownloadingStoryboardZip;
+        const downloadStoryboardZip = async () => {
+          if (!currentProject || storyboardFrames.length === 0 || isDownloadingStoryboardZip) {
+            return;
+          }
+          setIsDownloadingStoryboardZip(true);
+          try {
+            const { blob, filename } = await API.storyboard.downloadImagesZip(currentProject.id);
+            const objectUrl = URL.createObjectURL(blob);
+            const anchor = document.createElement('a');
+            anchor.href = objectUrl;
+            anchor.download = filename || `${currentProject.name || currentProject.id}_frame_images.zip`;
+            anchor.rel = 'noopener';
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+          } catch (error) {
+            console.error('Failed to download storyboard ZIP:', error);
+            toast.error(error instanceof Error ? error.message : 'Failed to download frame ZIP.');
+          } finally {
+            setIsDownloadingStoryboardZip(false);
+          }
+        };
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="storyboard-toolbar">
               <span className="storyboard-toolbar-count">
                 {storyboardFrames.length} frame{storyboardFrames.length === 1 ? '' : 's'}
               </span>
-              <a
-                className={`storyboard-download-link${!currentProject || storyboardFrames.length === 0 ? ' is-disabled' : ''}`.trim()}
-                href={storyboardZipUrl}
-                download
-                aria-disabled={!currentProject || storyboardFrames.length === 0}
-                onClick={(event) => {
-                  if (!currentProject || storyboardFrames.length === 0) {
-                    event.preventDefault();
-                  }
+              <button
+                type="button"
+                className={`storyboard-download-link${storyboardDownloadDisabled ? ' is-disabled' : ''}`.trim()}
+                disabled={storyboardDownloadDisabled}
+                onClick={() => {
+                  void downloadStoryboardZip();
                 }}
               >
                 <Download size={15} />
-                Download ZIP
-              </a>
+                {isDownloadingStoryboardZip ? 'Preparing...' : 'Download ZIP'}
+              </button>
             </div>
             <div className="storyboard-grid">
               {storyboardFrames.map((frame, index) => {
@@ -74040,6 +74063,81 @@ async function fetchApi<T>(
   return (await response.text()) as T;
 }
 
+function filenameFromContentDisposition(value: string | null): string | undefined {
+  if (!value) {
+    return undefined;
+  }
+  const utfMatch = value.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utfMatch?.[1]) {
+    try {
+      return decodeURIComponent(utfMatch[1].replace(/^"|"$/g, ''));
+    } catch {
+      return utfMatch[1].replace(/^"|"$/g, '');
+    }
+  }
+  const match = value.match(/filename=("[^"]+"|[^;]+)/i);
+  return match?.[1]?.replace(/^"|"$/g, '').trim() || undefined;
+}
+
+async function fetchApiBlob(
+  endpoint: string,
+  options: RequestInit = {},
+  allowRebind = true,
+): Promise<{ blob: Blob; filename?: string }> {
+  const endpointProjectId = projectIdFromEndpoint(endpoint);
+
+  if (allowRebind && endpointProjectId) {
+    const baseProjectId = projectIdFromRuntimeBase(apiBaseUrl);
+    if (baseProjectId && baseProjectId !== endpointProjectId) {
+      await rebindProjectRuntime(endpointProjectId);
+    }
+  }
+
+  const headers = new Headers(options.headers || {});
+  if (apiAccessToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${apiAccessToken}`);
+  }
+
+  const response = await fetch(`${apiBaseUrl}${endpoint}`, {
+    ...options,
+    headers,
+  });
+  const projectId = endpointProjectId;
+
+  if (!response.ok) {
+    if (allowRebind && response.status === 401) {
+      const fresh = await refreshApiAccessToken();
+      if (fresh) {
+        apiAccessToken = fresh;
+        return fetchApiBlob(endpoint, stripAuthHeader(options), false);
+      }
+    }
+    if (
+      allowRebind &&
+      projectId &&
+      [401, 404, 405, 409, 500, 502, 503].includes(response.status) &&
+      await rebindProjectRuntime(projectId)
+    ) {
+      return fetchApiBlob(endpoint, options, false);
+    }
+    const raw = await response.text().catch(() => '');
+    throw new Error(raw.trim() || `HTTP ${response.status}`);
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes('text/html')) {
+    if (allowRebind && projectId && await rebindProjectRuntime(projectId)) {
+      return fetchApiBlob(endpoint, options, false);
+    }
+    throw new Error(`API returned HTML instead of a download for ${endpoint}. Backend routing is not configured for the active project.`);
+  }
+
+  return {
+    blob: await response.blob(),
+    filename: filenameFromContentDisposition(response.headers.get('content-disposition')),
+  };
+}
+
 function isProjectLike(value: unknown): value is Project {
   if (!value || typeof value !== 'object') {
     return false;
@@ -74592,6 +74690,8 @@ export const StoryboardAPI = {
 
   downloadImagesZipUrl: (projectId: string): string =>
     normalizeAssetUrl(`/api/projects/${projectId}/storyboard/images.zip`) || `/api/projects/${projectId}/storyboard/images.zip`,
+  downloadImagesZip: (projectId: string): Promise<{ blob: Blob; filename?: string }> =>
+    fetchApiBlob(`/api/projects/${projectId}/storyboard/images.zip`),
 };
 
 // ============================================================================
@@ -205744,11 +205844,11 @@ def test_running_job_payload_preserves_dispatch_metadata():
                     "dispatch_revision": "abcdef123456",
                     "target_frames": ["f_008", "f_009", "f_010"],
                     "worker_origin": "deploy-hermetic-v2",
-                "operator_patch": "orchids_manifest_first_lin_downstairs_f008_f010",
-                "rebuild_source": "creative_output/manifest.md",
-                "forcePhase6Regeneration": True,
+                    "operator_patch": "orchids_manifest_first_lin_downstairs_f008_f010",
+                    "rebuild_source": "creative_output/manifest.md",
+                    "forcePhase6Regeneration": True,
+                }
             }
-        }
         ]
 
     client.select_rows = fake_select

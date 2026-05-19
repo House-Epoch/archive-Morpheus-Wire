@@ -179,6 +179,7 @@ export function DetailPanel() {
   const [frameLocationStates, setFrameLocationStates] = useState<GraphLocationFrameState[]>([]);
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
+  const [isDownloadingStoryboardZip, setIsDownloadingStoryboardZip] = useState(false);
   const [shouldAutoplayQueuedVideo, setShouldAutoplayQueuedVideo] = useState(false);
   const [activeVideoSlot, setActiveVideoSlot] = useState<0 | 1>(0);
   const [videoPlayerSlots, setVideoPlayerSlots] = useState<[VideoPlayerSlot, VideoPlayerSlot]>([
@@ -1134,29 +1135,47 @@ export function DetailPanel() {
           imageUrl: frame.thumbnailUrl || frame.imageUrl,
           subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Frame',
         }));
-        const storyboardZipUrl = currentProject
-          ? API.storyboard.downloadImagesZipUrl(currentProject.id)
-          : '#';
+        const storyboardDownloadDisabled = !currentProject || storyboardFrames.length === 0 || isDownloadingStoryboardZip;
+        const downloadStoryboardZip = async () => {
+          if (!currentProject || storyboardFrames.length === 0 || isDownloadingStoryboardZip) {
+            return;
+          }
+          setIsDownloadingStoryboardZip(true);
+          try {
+            const { blob, filename } = await API.storyboard.downloadImagesZip(currentProject.id);
+            const objectUrl = URL.createObjectURL(blob);
+            const anchor = document.createElement('a');
+            anchor.href = objectUrl;
+            anchor.download = filename || `${currentProject.name || currentProject.id}_frame_images.zip`;
+            anchor.rel = 'noopener';
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+          } catch (error) {
+            console.error('Failed to download storyboard ZIP:', error);
+            toast.error(error instanceof Error ? error.message : 'Failed to download frame ZIP.');
+          } finally {
+            setIsDownloadingStoryboardZip(false);
+          }
+        };
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="storyboard-toolbar">
               <span className="storyboard-toolbar-count">
                 {storyboardFrames.length} frame{storyboardFrames.length === 1 ? '' : 's'}
               </span>
-              <a
-                className={`storyboard-download-link${!currentProject || storyboardFrames.length === 0 ? ' is-disabled' : ''}`.trim()}
-                href={storyboardZipUrl}
-                download
-                aria-disabled={!currentProject || storyboardFrames.length === 0}
-                onClick={(event) => {
-                  if (!currentProject || storyboardFrames.length === 0) {
-                    event.preventDefault();
-                  }
+              <button
+                type="button"
+                className={`storyboard-download-link${storyboardDownloadDisabled ? ' is-disabled' : ''}`.trim()}
+                disabled={storyboardDownloadDisabled}
+                onClick={() => {
+                  void downloadStoryboardZip();
                 }}
               >
                 <Download size={15} />
-                Download ZIP
-              </a>
+                {isDownloadingStoryboardZip ? 'Preparing...' : 'Download ZIP'}
+              </button>
             </div>
             <div className="storyboard-grid">
               {storyboardFrames.map((frame, index) => {

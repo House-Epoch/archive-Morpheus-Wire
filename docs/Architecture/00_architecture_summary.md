@@ -1,6 +1,6 @@
 # Architecture Summary
 
-- Generated at: `2026-05-19T02:53:17.131818+00:00`
+- Generated at: `2026-05-19T03:10:59.928893+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
@@ -12,8 +12,8 @@
 
 ## Top-Level Directory Coverage
 
-- `apps`: `217` files, `7134061` bytes
-- `tests`: `205` files, `1044265` bytes
+- `apps`: `217` files, `7137758` bytes
+- `tests`: `205` files, `1044285` bytes
 - `pipeline`: `165` files, `2735197` bytes
 - `web`: `123` files, `1159283` bytes
 - `supabase`: `61` files, `254543` bytes
@@ -47,7 +47,7 @@
 - `apps/morpheus-studio/package-lock.json`: `336115` bytes
 - `docs/e2e_prompt_capture/e2e_prompts_20260514T220448Z.jsonl`: `322230` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
-- `apps/morpheus-studio/src/App.css`: `260939` bytes
+- `apps/morpheus-studio/src/App.css`: `261023` bytes
 - `pipeline/graph/parser/core.py`: `248093` bytes
 - `pipeline/legacy_runner.py`: `234610` bytes
 - `apps/morpheus-studio/public/media-styles/live_soft_light.jpg`: `228708` bytes
@@ -59,11 +59,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260519T025316Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260519T025316Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260519T025316Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260519T025316Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260519T025316Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260519T031058Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260519T031058Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260519T031058Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260519T031058Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260519T031058Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

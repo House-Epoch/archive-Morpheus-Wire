@@ -6045,7 +6045,10 @@
   background: rgba(10, 16, 24, 0.28);
   color: rgba(255, 255, 255, 0.96);
   text-decoration: none;
+  font-family: inherit;
   font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
   backdrop-filter: blur(18px) saturate(130%);
   transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
 }
@@ -6059,6 +6062,7 @@
 .storyboard-download-link.is-disabled {
   pointer-events: none;
   opacity: 0.48;
+  cursor: not-allowed;
 }
 
 .storyboard-panel {

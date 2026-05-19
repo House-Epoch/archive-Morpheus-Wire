@@ -649,6 +649,81 @@ async function fetchApi<T>(
   return (await response.text()) as T;
 }
 
+function filenameFromContentDisposition(value: string | null): string | undefined {
+  if (!value) {
+    return undefined;
+  }
+  const utfMatch = value.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utfMatch?.[1]) {
+    try {
+      return decodeURIComponent(utfMatch[1].replace(/^"|"$/g, ''));
+    } catch {
+      return utfMatch[1].replace(/^"|"$/g, '');
+    }
+  }
+  const match = value.match(/filename=("[^"]+"|[^;]+)/i);
+  return match?.[1]?.replace(/^"|"$/g, '').trim() || undefined;
+}
+
+async function fetchApiBlob(
+  endpoint: string,
+  options: RequestInit = {},
+  allowRebind = true,
+): Promise<{ blob: Blob; filename?: string }> {
+  const endpointProjectId = projectIdFromEndpoint(endpoint);
+
+  if (allowRebind && endpointProjectId) {
+    const baseProjectId = projectIdFromRuntimeBase(apiBaseUrl);
+    if (baseProjectId && baseProjectId !== endpointProjectId) {
+      await rebindProjectRuntime(endpointProjectId);
+    }
+  }
+
+  const headers = new Headers(options.headers || {});
+  if (apiAccessToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${apiAccessToken}`);
+  }
+
+  const response = await fetch(`${apiBaseUrl}${endpoint}`, {
+    ...options,
+    headers,
+  });
+  const projectId = endpointProjectId;
+
+  if (!response.ok) {
+    if (allowRebind && response.status === 401) {
+      const fresh = await refreshApiAccessToken();
+      if (fresh) {
+        apiAccessToken = fresh;
+        return fetchApiBlob(endpoint, stripAuthHeader(options), false);
+      }
+    }
+    if (
+      allowRebind &&
+      projectId &&
+      [401, 404, 405, 409, 500, 502, 503].includes(response.status) &&
+      await rebindProjectRuntime(projectId)
+    ) {
+      return fetchApiBlob(endpoint, options, false);
+    }
+    const raw = await response.text().catch(() => '');
+    throw new Error(raw.trim() || `HTTP ${response.status}`);
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes('text/html')) {
+    if (allowRebind && projectId && await rebindProjectRuntime(projectId)) {
+      return fetchApiBlob(endpoint, options, false);
+    }
+    throw new Error(`API returned HTML instead of a download for ${endpoint}. Backend routing is not configured for the active project.`);
+  }
+
+  return {
+    blob: await response.blob(),
+    filename: filenameFromContentDisposition(response.headers.get('content-disposition')),
+  };
+}
+
 function isProjectLike(value: unknown): value is Project {
   if (!value || typeof value !== 'object') {
     return false;
@@ -1201,6 +1276,8 @@ export const StoryboardAPI = {
 
   downloadImagesZipUrl: (projectId: string): string =>
     normalizeAssetUrl(`/api/projects/${projectId}/storyboard/images.zip`) || `/api/projects/${projectId}/storyboard/images.zip`,
+  downloadImagesZip: (projectId: string): Promise<{ blob: Blob; filename?: string }> =>
+    fetchApiBlob(`/api/projects/${projectId}/storyboard/images.zip`),
 };
 
 // ============================================================================
