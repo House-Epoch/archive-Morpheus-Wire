@@ -220,3 +220,45 @@ def test_heal_clear_failure_and_retry_queue_routes(tmp_path: Path) -> None:
     assert retry_response.status_code == 200
     assert retry_response.json() == {"id": "worker-a", "targetPhase": 3, "status": "queued"}
     assert ("spawn", ("worker-a", 3, {"display_name": "worker-a:3"})) in calls
+
+
+def test_phase6_retry_forces_clip_regeneration(tmp_path: Path) -> None:
+    queue_calls: list[tuple[str, Any]] = []
+    queue_client = _client_for(
+        tmp_path / "project-a",
+        jobs_persistence=FakeJobsPersistence({"job_key": "video_generation", "status": "error"}),
+        failed_job={"job_key": "video_generation", "target_phase": 6},
+        calls=queue_calls,
+    )
+
+    queue_response = queue_client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert queue_response.status_code == 200
+    assert (
+        "spawn",
+        (
+            "video_generation",
+            6,
+            {"display_name": "video_generation:6", "force_phase6_regeneration": True},
+        ),
+    ) in queue_calls
+
+    local_calls: list[tuple[str, Any]] = []
+    local_client = _client_for(
+        tmp_path / "project-a",
+        queue_enabled=False,
+        ui_jobs={"video_generation": {"id": "video_generation", "status": "error", "targetPhase": 6}},
+        calls=local_calls,
+    )
+
+    local_response = local_client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert local_response.status_code == 200
+    assert (
+        "spawn",
+        (
+            "video_generation",
+            6,
+            {"display_name": "video_generation:6", "force_phase6_regeneration": True},
+        ),
+    ) in local_calls

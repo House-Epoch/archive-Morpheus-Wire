@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-19T02:39:41.208413+00:00`
+- Generated at: `2026-05-19T02:47:24.685259+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `931`
 - Text files embedded: `894`
 - Binary files summarized: `37`
-- Total bytes scanned: `18753931`
+- Total bytes scanned: `18755712`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -205242,6 +205242,48 @@ def test_heal_clear_failure_and_retry_queue_routes(tmp_path: Path) -> None:
     assert retry_response.status_code == 200
     assert retry_response.json() == {"id": "worker-a", "targetPhase": 3, "status": "queued"}
     assert ("spawn", ("worker-a", 3, {"display_name": "worker-a:3"})) in calls
+
+
+def test_phase6_retry_forces_clip_regeneration(tmp_path: Path) -> None:
+    queue_calls: list[tuple[str, Any]] = []
+    queue_client = _client_for(
+        tmp_path / "project-a",
+        jobs_persistence=FakeJobsPersistence({"job_key": "video_generation", "status": "error"}),
+        failed_job={"job_key": "video_generation", "target_phase": 6},
+        calls=queue_calls,
+    )
+
+    queue_response = queue_client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert queue_response.status_code == 200
+    assert (
+        "spawn",
+        (
+            "video_generation",
+            6,
+            {"display_name": "video_generation:6", "force_phase6_regeneration": True},
+        ),
+    ) in queue_calls
+
+    local_calls: list[tuple[str, Any]] = []
+    local_client = _client_for(
+        tmp_path / "project-a",
+        queue_enabled=False,
+        ui_jobs={"video_generation": {"id": "video_generation", "status": "error", "targetPhase": 6}},
+        calls=local_calls,
+    )
+
+    local_response = local_client.post("/api/projects/project-a/workers/video_generation/retry")
+
+    assert local_response.status_code == 200
+    assert (
+        "spawn",
+        (
+            "video_generation",
+            6,
+            {"display_name": "video_generation:6", "force_phase6_regeneration": True},
+        ),
+    ) in local_calls
 ```
 
 ## `tests/test_sidecar_workspace_route.py`
@@ -218470,6 +218512,12 @@ def _promote_event_trace_fields(row: dict[str, Any]) -> dict[str, Any]:
 def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
     router = APIRouter()
 
+    def _retry_spawn_kwargs(worker_id: str, target_phase: int) -> dict[str, Any]:
+        kwargs = deps.pipeline_spawn_kwargs(worker_id, target_phase)
+        if target_phase == 6:
+            kwargs["force_phase6_regeneration"] = True
+        return kwargs
+
     @router.get("/api/projects/{project_id}/workers")
     async def get_project_workers(project_id: str) -> list[dict[str, Any]]:
         deps.assert_project(project_id)
@@ -218761,7 +218809,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             return await deps.spawn_pipeline_phase_job(
                 worker_id,
                 target_phase,
-                **deps.pipeline_spawn_kwargs(worker_id, target_phase),
+                **_retry_spawn_kwargs(worker_id, target_phase),
             )
 
         job = deps.ui_pipeline_jobs.get(worker_id)
@@ -218781,7 +218829,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         return await deps.spawn_pipeline_phase_job(
             worker_id,
             target_phase,
-            **deps.pipeline_spawn_kwargs(worker_id, target_phase),
+            **_retry_spawn_kwargs(worker_id, target_phase),
         )
 
     return router
@@ -221038,6 +221086,7 @@ async def _spawn_pipeline_phase_job(
     prelaunch: Any = None,
     prelaunch_message: str | None = None,
     skeleton_only: bool = False,
+    force_phase6_regeneration: bool = False,
 ) -> dict[str, Any]:
     phases = [int(phase_numbers)] if isinstance(phase_numbers, int) else [int(phase) for phase in phase_numbers]
     target_phase = max(phases)
@@ -221176,10 +221225,12 @@ async def _spawn_pipeline_phase_job(
                         "dead_lettered_at": str(existing_payload.get("dead_lettered_at") or ""),
                     },
                 )
+        requested_force_phase6_regeneration = bool(force_phase6_regeneration)
         force_phase6_regeneration = bool(
             target_phase == 6
             and (
-                6 in set(dirty_pipeline_phases(project_dir))
+                requested_force_phase6_regeneration
+                or 6 in set(dirty_pipeline_phases(project_dir))
                 or str((existing_persisted or {}).get("status") or "").strip().lower()
                 in {"error", "cancel_requested"}
                 or bool(existing_payload.get("cancelRequested") or existing_payload.get("cancel_requested"))

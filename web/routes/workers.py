@@ -53,6 +53,12 @@ def _promote_event_trace_fields(row: dict[str, Any]) -> dict[str, Any]:
 def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
     router = APIRouter()
 
+    def _retry_spawn_kwargs(worker_id: str, target_phase: int) -> dict[str, Any]:
+        kwargs = deps.pipeline_spawn_kwargs(worker_id, target_phase)
+        if target_phase == 6:
+            kwargs["force_phase6_regeneration"] = True
+        return kwargs
+
     @router.get("/api/projects/{project_id}/workers")
     async def get_project_workers(project_id: str) -> list[dict[str, Any]]:
         deps.assert_project(project_id)
@@ -344,7 +350,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             return await deps.spawn_pipeline_phase_job(
                 worker_id,
                 target_phase,
-                **deps.pipeline_spawn_kwargs(worker_id, target_phase),
+                **_retry_spawn_kwargs(worker_id, target_phase),
             )
 
         job = deps.ui_pipeline_jobs.get(worker_id)
@@ -364,7 +370,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         return await deps.spawn_pipeline_phase_job(
             worker_id,
             target_phase,
-            **deps.pipeline_spawn_kwargs(worker_id, target_phase),
+            **_retry_spawn_kwargs(worker_id, target_phase),
         )
 
     return router

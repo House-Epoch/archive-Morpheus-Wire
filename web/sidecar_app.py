@@ -1999,6 +1999,7 @@ async def _spawn_pipeline_phase_job(
     prelaunch: Any = None,
     prelaunch_message: str | None = None,
     skeleton_only: bool = False,
+    force_phase6_regeneration: bool = False,
 ) -> dict[str, Any]:
     phases = [int(phase_numbers)] if isinstance(phase_numbers, int) else [int(phase) for phase in phase_numbers]
     target_phase = max(phases)
@@ -2137,10 +2138,12 @@ async def _spawn_pipeline_phase_job(
                         "dead_lettered_at": str(existing_payload.get("dead_lettered_at") or ""),
                     },
                 )
+        requested_force_phase6_regeneration = bool(force_phase6_regeneration)
         force_phase6_regeneration = bool(
             target_phase == 6
             and (
-                6 in set(dirty_pipeline_phases(project_dir))
+                requested_force_phase6_regeneration
+                or 6 in set(dirty_pipeline_phases(project_dir))
                 or str((existing_persisted or {}).get("status") or "").strip().lower()
                 in {"error", "cancel_requested"}
                 or bool(existing_payload.get("cancelRequested") or existing_payload.get("cancel_requested"))
