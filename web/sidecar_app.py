@@ -1856,6 +1856,7 @@ _approval_runtime = _sidecar_approval_runtime.SidecarApprovalRuntime(
 )
 _approval_key = _approval_runtime.approval_key
 _current_gate_for_approval_gate = _approval_runtime.current_gate_for_approval_gate
+_implied_approval_keys = _approval_runtime.implied_approval_keys
 _target_phase_threshold_for_gate_revoke = _approval_runtime.target_phase_threshold_for_gate_revoke
 _apply_gate_approval = _approval_runtime.apply_gate_approval
 _sync_checkpoint_state_to_supabase = _approval_runtime.sync_checkpoint_state_to_supabase
@@ -1920,7 +1921,9 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         # signals the *start* of asset gen, not its completion.
         if pre_asset_gate and phase4_manifest_complete:
             approvals = dict(existing_approvals)
-            approvals.setdefault("preAssetsApprovedAt", datetime.now(timezone.utc).isoformat())
+            timestamp = datetime.now(timezone.utc).isoformat()
+            for implied_key in _implied_approval_keys("pre_assets"):
+                approvals.setdefault(implied_key, timestamp)
             state["approvals"] = approvals
             _save_workspace_state_file(state)
             # Idempotent fast-forward: if Phase 4 already completed but the
@@ -1944,7 +1947,9 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             )
         elif pre_asset_gate or not phase4_manifest_complete:
             approvals = dict(existing_approvals)
-            approvals["preAssetsApprovedAt"] = datetime.now(timezone.utc).isoformat()
+            timestamp = datetime.now(timezone.utc).isoformat()
+            for implied_key in _implied_approval_keys("pre_assets"):
+                approvals.setdefault(implied_key, timestamp)
             if references_gate:
                 approvals.pop("referencesApprovedAt", None)
             state["approvals"] = approvals

@@ -777,6 +777,22 @@ def is_phase_artifact_complete(project_dir: Path, manifest: dict[str, Any], phas
     return bool(phase_completion_state(project_dir, manifest).get(int(phase_number), False))
 
 
+def _approval_ladder_flags(approvals: dict[str, Any]) -> dict[str, bool]:
+    approvals = approvals or {}
+    video = bool(approvals.get("videoApprovedAt"))
+    timeline = bool(approvals.get("timelineApprovedAt") or video)
+    references = bool(approvals.get("referencesApprovedAt") or timeline)
+    pre_assets = bool(approvals.get("preAssetsApprovedAt") or references)
+    skeleton = bool(approvals.get("skeletonApprovedAt") or pre_assets)
+    return {
+        "skeleton": skeleton,
+        "pre_assets": pre_assets,
+        "references": references,
+        "timeline": timeline,
+        "video": video,
+    }
+
+
 def resolve_dirty_phase_status(
     approvals: dict[str, Any],
     dirty_phases: dict[str, Any] | set[str] | list[str] | tuple[str, ...],
@@ -807,6 +823,11 @@ def resolve_dirty_phase_status(
     caller should then run its normal non-dirty status logic).
     """
     approvals = approvals or {}
+    approval_flags = _approval_ladder_flags(approvals)
+    skeleton_gate_approved = approval_flags["skeleton"]
+    pre_assets_gate_approved = bool(pre_assets_approved or approval_flags["pre_assets"])
+    references_gate_approved = approval_flags["references"]
+    timeline_gate_approved = approval_flags["timeline"]
     dirty_keys = set(dirty_phases) if dirty_phases else set()
     if not dirty_keys:
         return None
@@ -817,10 +838,10 @@ def resolve_dirty_phase_status(
     dirty_phase_6 = "phase_6" in dirty_keys
 
     if dirty_preproduction:
-        if approvals.get("skeletonApprovedAt"):
-            if phase_3_complete and not pre_assets_approved:
+        if skeleton_gate_approved:
+            if phase_3_complete and not pre_assets_gate_approved:
                 return "entity_review"
-            if phase_3_complete and pre_assets_approved:
+            if phase_3_complete and pre_assets_gate_approved:
                 return "generating_references"
             return "generating_assets"
         if has_skeleton:
@@ -830,7 +851,7 @@ def resolve_dirty_phase_status(
         return "onboarding"
 
     if dirty_phase_6:
-        if approvals.get("timelineApprovedAt"):
+        if timeline_gate_approved:
             return "generating_video"
         if artifact_progress.get("allComposedFramesReady"):
             return "timeline_review"
@@ -844,20 +865,20 @@ def resolve_dirty_phase_status(
         # skeletonApproved branch — preserving that behavior is
         # intentional; what we MUST avoid is leaking through to
         # `complete` or `generating_video`.
-        if approvals.get("referencesApprovedAt"):
+        if references_gate_approved:
             return "generating_frames"
         if has_reference_assets:
             return "reference_review"
-        if approvals.get("skeletonApprovedAt"):
-            if phase_3_complete and not pre_assets_approved:
+        if skeleton_gate_approved:
+            if phase_3_complete and not pre_assets_gate_approved:
                 return "entity_review"
-            if phase_3_complete and pre_assets_approved:
+            if phase_3_complete and pre_assets_gate_approved:
                 return "generating_references"
             return "generating_assets"
         return "skeleton_review" if has_skeleton else "onboarding"
 
     if dirty_phase_5:
-        if approvals.get("referencesApprovedAt"):
+        if references_gate_approved:
             return "generating_frames"
         if has_reference_assets:
             return "reference_review"
@@ -865,10 +886,10 @@ def resolve_dirty_phase_status(
         # without referencesApprovedAt and without ready reference
         # assets means we're back at asset generation/review — not at
         # any later stage even if stale frames/clips are on disk.
-        if approvals.get("skeletonApprovedAt"):
-            if phase_3_complete and not pre_assets_approved:
+        if skeleton_gate_approved:
+            if phase_3_complete and not pre_assets_gate_approved:
                 return "entity_review"
-            if phase_3_complete and pre_assets_approved:
+            if phase_3_complete and pre_assets_gate_approved:
                 return "generating_references"
             return "generating_assets"
         return "skeleton_review" if has_skeleton else "onboarding"
@@ -876,12 +897,12 @@ def resolve_dirty_phase_status(
     if dirty_phase_4:
         if has_reference_assets:
             return "reference_review"
-        if pre_assets_approved or approvals.get("referencesApprovedAt"):
+        if pre_assets_gate_approved or references_gate_approved:
             return "generating_references"
-        if approvals.get("skeletonApprovedAt"):
-            if phase_3_complete and not pre_assets_approved:
+        if skeleton_gate_approved:
+            if phase_3_complete and not pre_assets_gate_approved:
                 return "entity_review"
-            if phase_3_complete and pre_assets_approved:
+            if phase_3_complete and pre_assets_gate_approved:
                 return "generating_references"
             return "generating_assets"
         return "skeleton_review" if has_skeleton else "onboarding"
@@ -924,9 +945,15 @@ def resolve_clean_phase_status(
     them at the False default and falls through to ``"onboarding"`` for
     the same case, which matches its previous behaviour.
     """
+    approval_flags = _approval_ladder_flags(approvals)
+    skeleton_gate_approved = approval_flags["skeleton"]
+    pre_assets_gate_approved = bool(pre_assets_approved or approval_flags["pre_assets"])
+    references_gate_approved = approval_flags["references"]
+    timeline_gate_approved = approval_flags["timeline"]
+
     if artifact_progress.get("allClipsReady"):
         return "complete"
-    if approvals.get("timelineApprovedAt"):
+    if timeline_gate_approved:
         if not artifact_progress.get("allComposedFramesReady"):
             return "generating_frames"
         return "generating_video"
@@ -934,14 +961,14 @@ def resolve_clean_phase_status(
         return "generating_video"
     if artifact_progress.get("allComposedFramesReady"):
         return "timeline_review"
-    if approvals.get("referencesApprovedAt") or artifact_progress.get("hasAnyComposedFrames"):
+    if references_gate_approved or artifact_progress.get("hasAnyComposedFrames"):
         return "generating_frames"
     if has_reference_assets:
         return "reference_review"
-    if approvals.get("skeletonApprovedAt"):
-        if phase_3_complete and not pre_assets_approved:
+    if skeleton_gate_approved:
+        if phase_3_complete and not pre_assets_gate_approved:
             return "entity_review"
-        if phase_3_complete and pre_assets_approved:
+        if phase_3_complete and pre_assets_gate_approved:
             return "generating_references"
         return "generating_assets"
     if has_skeleton:

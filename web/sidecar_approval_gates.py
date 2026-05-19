@@ -19,6 +19,26 @@ APPROVAL_KEY_BY_GATE = {
     "video": "videoApprovedAt",
 }
 
+APPROVAL_LADDER = (
+    "skeletonApprovedAt",
+    "preAssetsApprovedAt",
+    "referencesApprovedAt",
+    "timelineApprovedAt",
+    "videoApprovedAt",
+)
+
+IMPLIED_APPROVAL_KEYS_BY_GATE = {
+    "skeleton": APPROVAL_LADDER[:1],
+    "entity": APPROVAL_LADDER[:2],
+    "entity_review": APPROVAL_LADDER[:2],
+    "pre_asset": APPROVAL_LADDER[:2],
+    "pre_assets": APPROVAL_LADDER[:2],
+    "reference": APPROVAL_LADDER[:3],
+    "references": APPROVAL_LADDER[:3],
+    "timeline": APPROVAL_LADDER[:4],
+    "video": APPROVAL_LADDER[:5],
+}
+
 CURRENT_GATE_BY_APPROVAL_GATE = {
     "skeleton": "skeleton",
     "entity": "pre_assets",
@@ -51,6 +71,10 @@ def approval_key(gate: str) -> str | None:
     return APPROVAL_KEY_BY_GATE.get(normalize_gate(gate))
 
 
+def implied_approval_keys(gate: str) -> tuple[str, ...]:
+    return tuple(IMPLIED_APPROVAL_KEYS_BY_GATE.get(normalize_gate(gate)) or ())
+
+
 def current_gate_for_approval_gate(gate: str) -> str | None:
     return CURRENT_GATE_BY_APPROVAL_GATE.get(normalize_gate(gate))
 
@@ -71,7 +95,10 @@ def apply_gate_approval(
         raise ValueError(f"Unknown approval gate: {gate}")
     approvals = dict(state.get("approvals") or {})
     clock = now_iso or (lambda: datetime.now(timezone.utc).isoformat())
-    approvals[key] = clock()
+    timestamp = clock()
+    for implied_key in implied_approval_keys(gate) or (key,):
+        approvals.setdefault(implied_key, timestamp)
+    approvals[key] = approvals.get(key) or timestamp
     state["approvals"] = approvals
     save_workspace_state_file(state)
     return approvals

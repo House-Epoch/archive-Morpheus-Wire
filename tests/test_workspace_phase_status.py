@@ -94,6 +94,32 @@ def test_phase_status_resolvers_and_blocked_inference():
         pre_assets_approved=True,
     ) == "generating_video"
 
+    assert workspace_phase_status.resolve_clean_phase_status(
+        {"preAssetsApprovedAt": "now"},
+        {
+            "allClipsReady": False,
+            "allComposedFramesReady": False,
+            "hasAnyClips": False,
+            "hasAnyComposedFrames": False,
+        },
+        has_skeleton=True,
+        has_reference_assets=False,
+        phase_2_complete=True,
+        phase_3_complete=True,
+        pre_assets_approved=True,
+    ) == "generating_references"
+
+    assert workspace_phase_status.resolve_dirty_phase_status(
+        {"preAssetsApprovedAt": "now"},
+        {"phase_4"},
+        {"allComposedFramesReady": False},
+        has_skeleton=True,
+        has_reference_assets=False,
+        phase_2_complete=True,
+        phase_3_complete=True,
+        pre_assets_approved=True,
+    ) == "generating_references"
+
     blocked = workspace_phase_status.derive_pipeline_blocked(
         {"phases": {"phase_6": {"status": "complete"}}},
         {"expectedFrameCount": 2, "allClipsReady": False, "clipCount": 1},

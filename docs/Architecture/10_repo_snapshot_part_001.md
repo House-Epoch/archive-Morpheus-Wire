@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-19T03:10:59.884796+00:00`
+- Generated at: `2026-05-19T03:24:24.975512+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `931`
 - Text files embedded: `894`
 - Binary files summarized: `37`
-- Total bytes scanned: `18760314`
+- Total bytes scanned: `18764341`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -196728,6 +196728,7 @@ from web.sidecar_approval_gates import (
     apply_gate_approval,
     approval_key,
     current_gate_for_approval_gate,
+    implied_approval_keys,
     normalize_gate,
     sync_checkpoint_state_to_supabase,
     target_phase_threshold_for_gate_revoke,
@@ -196740,6 +196741,12 @@ def test_approval_key_maps_gate_aliases() -> None:
     assert approval_key("entity_review") == "preAssetsApprovedAt"
     assert approval_key("reference") == "referencesApprovedAt"
     assert approval_key("missing") is None
+    assert implied_approval_keys("timeline") == (
+        "skeletonApprovedAt",
+        "preAssetsApprovedAt",
+        "referencesApprovedAt",
+        "timelineApprovedAt",
+    )
 
 
 def test_current_gate_for_approval_gate_maps_aliases() -> None:
@@ -196770,10 +196777,27 @@ def test_apply_gate_approval_updates_state_and_persists() -> None:
 
     assert approvals == {
         "skeletonApprovedAt": "old",
+        "preAssetsApprovedAt": "2026-05-14T12:00:00+00:00",
         "referencesApprovedAt": "2026-05-14T12:00:00+00:00",
     }
     assert state["approvals"] == approvals
     assert saved == [{"approvals": approvals}]
+
+
+def test_apply_gate_approval_backfills_prior_gate_approvals() -> None:
+    approvals = apply_gate_approval(
+        {"approvals": {}},
+        "timeline",
+        save_workspace_state_file=lambda _item: None,
+        now_iso=lambda: "2026-05-14T12:00:00+00:00",
+    )
+
+    assert approvals == {
+        "skeletonApprovedAt": "2026-05-14T12:00:00+00:00",
+        "preAssetsApprovedAt": "2026-05-14T12:00:00+00:00",
+        "referencesApprovedAt": "2026-05-14T12:00:00+00:00",
+        "timelineApprovedAt": "2026-05-14T12:00:00+00:00",
+    }
 
 
 def test_apply_gate_approval_rejects_unknown_gate() -> None:
@@ -207724,6 +207748,32 @@ def test_phase_status_resolvers_and_blocked_inference():
         phase_3_complete=True,
         pre_assets_approved=True,
     ) == "generating_video"
+
+    assert workspace_phase_status.resolve_clean_phase_status(
+        {"preAssetsApprovedAt": "now"},
+        {
+            "allClipsReady": False,
+            "allComposedFramesReady": False,
+            "hasAnyClips": False,
+            "hasAnyComposedFrames": False,
+        },
+        has_skeleton=True,
+        has_reference_assets=False,
+        phase_2_complete=True,
+        phase_3_complete=True,
+        pre_assets_approved=True,
+    ) == "generating_references"
+
+    assert workspace_phase_status.resolve_dirty_phase_status(
+        {"preAssetsApprovedAt": "now"},
+        {"phase_4"},
+        {"allComposedFramesReady": False},
+        has_skeleton=True,
+        has_reference_assets=False,
+        phase_2_complete=True,
+        phase_3_complete=True,
+        pre_assets_approved=True,
+    ) == "generating_references"
 
     blocked = workspace_phase_status.derive_pipeline_blocked(
         {"phases": {"phase_6": {"status": "complete"}}},
@@ -221047,6 +221097,7 @@ _approval_runtime = _sidecar_approval_runtime.SidecarApprovalRuntime(
 )
 _approval_key = _approval_runtime.approval_key
 _current_gate_for_approval_gate = _approval_runtime.current_gate_for_approval_gate
+_implied_approval_keys = _approval_runtime.implied_approval_keys
 _target_phase_threshold_for_gate_revoke = _approval_runtime.target_phase_threshold_for_gate_revoke
 _apply_gate_approval = _approval_runtime.apply_gate_approval
 _sync_checkpoint_state_to_supabase = _approval_runtime.sync_checkpoint_state_to_supabase
@@ -221111,7 +221162,9 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         # signals the *start* of asset gen, not its completion.
         if pre_asset_gate and phase4_manifest_complete:
             approvals = dict(existing_approvals)
-            approvals.setdefault("preAssetsApprovedAt", datetime.now(timezone.utc).isoformat())
+            timestamp = datetime.now(timezone.utc).isoformat()
+            for implied_key in _implied_approval_keys("pre_assets"):
+                approvals.setdefault(implied_key, timestamp)
             state["approvals"] = approvals
             _save_workspace_state_file(state)
             # Idempotent fast-forward: if Phase 4 already completed but the
@@ -221135,7 +221188,9 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             )
         elif pre_asset_gate or not phase4_manifest_complete:
             approvals = dict(existing_approvals)
-            approvals["preAssetsApprovedAt"] = datetime.now(timezone.utc).isoformat()
+            timestamp = datetime.now(timezone.utc).isoformat()
+            for implied_key in _implied_approval_keys("pre_assets"):
+                approvals.setdefault(implied_key, timestamp)
             if references_gate:
                 approvals.pop("referencesApprovedAt", None)
             state["approvals"] = approvals
@@ -222413,6 +222468,26 @@ APPROVAL_KEY_BY_GATE = [REDACTED]
     "video": "videoApprovedAt",
 }
 
+APPROVAL_LADDER = (
+    "skeletonApprovedAt",
+    "preAssetsApprovedAt",
+    "referencesApprovedAt",
+    "timelineApprovedAt",
+    "videoApprovedAt",
+)
+
+IMPLIED_APPROVAL_KEYS_BY_GATE = [REDACTED]
+    "skeleton": APPROVAL_LADDER[:1],
+    "entity": APPROVAL_LADDER[:2],
+    "entity_review": APPROVAL_LADDER[:2],
+    "pre_asset": APPROVAL_LADDER[:2],
+    "pre_assets": APPROVAL_LADDER[:2],
+    "reference": APPROVAL_LADDER[:3],
+    "references": APPROVAL_LADDER[:3],
+    "timeline": APPROVAL_LADDER[:4],
+    "video": APPROVAL_LADDER[:5],
+}
+
 CURRENT_GATE_BY_APPROVAL_GATE = {
     "skeleton": "skeleton",
     "entity": "pre_assets",
@@ -222445,6 +222520,10 @@ def approval_key(gate: str) -> str | None:
     return APPROVAL_KEY_BY_GATE.get(normalize_gate(gate))
 
 
+def implied_approval_keys(gate: str) -> tuple[str, ...]:
+    return tuple(IMPLIED_APPROVAL_KEYS_BY_GATE.get(normalize_gate(gate)) or ())
+
+
 def current_gate_for_approval_gate(gate: str) -> str | None:
     return CURRENT_GATE_BY_APPROVAL_GATE.get(normalize_gate(gate))
 
@@ -222465,7 +222544,10 @@ def apply_gate_approval(
         raise ValueError(f"Unknown approval gate: {gate}")
     approvals = dict(state.get("approvals") or {})
     clock = now_iso or (lambda: datetime.now(timezone.utc).isoformat())
-    approvals[key] = clock()
+    timestamp = clock()
+    for implied_key in implied_approval_keys(gate) or (key,):
+        approvals.setdefault(implied_key, timestamp)
+    approvals[key] = approvals.get(key) or timestamp
     state["approvals"] = approvals
     save_workspace_state_file(state)
     return approvals
@@ -222528,6 +222610,9 @@ class SidecarApprovalRuntime:
 
     def current_gate_for_approval_gate(self, gate: str) -> str | None:
         return _approval_gates.current_gate_for_approval_gate(gate)
+
+    def implied_approval_keys(self, gate: str) -> tuple[str, ...]:
+        return _approval_gates.implied_approval_keys(gate)
 
     def target_phase_threshold_for_gate_revoke(self, gate: str) -> int | None:
         return _approval_gates.target_phase_threshold_for_gate_revoke(gate)
@@ -237305,6 +237390,22 @@ def is_phase_artifact_complete(project_dir: Path, manifest: dict[str, Any], phas
     return bool(phase_completion_state(project_dir, manifest).get(int(phase_number), False))
 
 
+def _approval_ladder_flags(approvals: dict[str, Any]) -> dict[str, bool]:
+    approvals = approvals or {}
+    video = bool(approvals.get("videoApprovedAt"))
+    timeline = bool(approvals.get("timelineApprovedAt") or video)
+    references = bool(approvals.get("referencesApprovedAt") or timeline)
+    pre_assets = bool(approvals.get("preAssetsApprovedAt") or references)
+    skeleton = bool(approvals.get("skeletonApprovedAt") or pre_assets)
+    return {
+        "skeleton": skeleton,
+        "pre_assets": pre_assets,
+        "references": references,
+        "timeline": timeline,
+        "video": video,
+    }
+
+
 def resolve_dirty_phase_status(
     approvals: dict[str, Any],
     dirty_phases: dict[str, Any] | set[str] | list[str] | tuple[str, ...],
@@ -237335,6 +237436,11 @@ def resolve_dirty_phase_status(
     caller should then run its normal non-dirty status logic).
     """
     approvals = approvals or {}
+    approval_flags = _approval_ladder_flags(approvals)
+    skeleton_gate_approved = approval_flags["skeleton"]
+    pre_assets_gate_approved = bool(pre_assets_approved or approval_flags["pre_assets"])
+    references_gate_approved = approval_flags["references"]
+    timeline_gate_approved = approval_flags["timeline"]
     dirty_keys = set(dirty_phases) if dirty_phases else set()
     if not dirty_keys:
         return None
@@ -237345,10 +237451,10 @@ def resolve_dirty_phase_status(
     dirty_phase_6 = "phase_6" in dirty_keys
 
     if dirty_preproduction:
-        if approvals.get("skeletonApprovedAt"):
-            if phase_3_complete and not pre_assets_approved:
+        if skeleton_gate_approved:
+            if phase_3_complete and not pre_assets_gate_approved:
                 return "entity_review"
-            if phase_3_complete and pre_assets_approved:
+            if phase_3_complete and pre_assets_gate_approved:
                 return "generating_references"
             return "generating_assets"
         if has_skeleton:
@@ -237358,7 +237464,7 @@ def resolve_dirty_phase_status(
         return "onboarding"
 
     if dirty_phase_6:
-        if approvals.get("timelineApprovedAt"):
+        if timeline_gate_approved:
             return "generating_video"
         if artifact_progress.get("allComposedFramesReady"):
             return "timeline_review"
@@ -237372,20 +237478,20 @@ def resolve_dirty_phase_status(
         # skeletonApproved branch — preserving that behavior is
         # intentional; what we MUST avoid is leaking through to
         # `complete` or `generating_video`.
-        if approvals.get("referencesApprovedAt"):
+        if references_gate_approved:
             return "generating_frames"
         if has_reference_assets:
             return "reference_review"
-        if approvals.get("skeletonApprovedAt"):
-            if phase_3_complete and not pre_assets_approved:
+        if skeleton_gate_approved:
+            if phase_3_complete and not pre_assets_gate_approved:
                 return "entity_review"
-            if phase_3_complete and pre_assets_approved:
+            if phase_3_complete and pre_assets_gate_approved:
                 return "generating_references"
             return "generating_assets"
         return "skeleton_review" if has_skeleton else "onboarding"
 
     if dirty_phase_5:
-        if approvals.get("referencesApprovedAt"):
+        if references_gate_approved:
             return "generating_frames"
         if has_reference_assets:
             return "reference_review"
@@ -237393,10 +237499,10 @@ def resolve_dirty_phase_status(
         # without referencesApprovedAt and without ready reference
         # assets means we're back at asset generation/review — not at
         # any later stage even if stale frames/clips are on disk.
-        if approvals.get("skeletonApprovedAt"):
-            if phase_3_complete and not pre_assets_approved:
+        if skeleton_gate_approved:
+            if phase_3_complete and not pre_assets_gate_approved:
                 return "entity_review"
-            if phase_3_complete and pre_assets_approved:
+            if phase_3_complete and pre_assets_gate_approved:
                 return "generating_references"
             return "generating_assets"
         return "skeleton_review" if has_skeleton else "onboarding"
@@ -237404,12 +237510,12 @@ def resolve_dirty_phase_status(
     if dirty_phase_4:
         if has_reference_assets:
             return "reference_review"
-        if pre_assets_approved or approvals.get("referencesApprovedAt"):
+        if pre_assets_gate_approved or references_gate_approved:
             return "generating_references"
-        if approvals.get("skeletonApprovedAt"):
-            if phase_3_complete and not pre_assets_approved:
+        if skeleton_gate_approved:
+            if phase_3_complete and not pre_assets_gate_approved:
                 return "entity_review"
-            if phase_3_complete and pre_assets_approved:
+            if phase_3_complete and pre_assets_gate_approved:
                 return "generating_references"
             return "generating_assets"
         return "skeleton_review" if has_skeleton else "onboarding"
@@ -237452,9 +237558,15 @@ def resolve_clean_phase_status(
     them at the False default and falls through to ``"onboarding"`` for
     the same case, which matches its previous behaviour.
     """
+    approval_flags = _approval_ladder_flags(approvals)
+    skeleton_gate_approved = approval_flags["skeleton"]
+    pre_assets_gate_approved = bool(pre_assets_approved or approval_flags["pre_assets"])
+    references_gate_approved = approval_flags["references"]
+    timeline_gate_approved = approval_flags["timeline"]
+
     if artifact_progress.get("allClipsReady"):
         return "complete"
-    if approvals.get("timelineApprovedAt"):
+    if timeline_gate_approved:
         if not artifact_progress.get("allComposedFramesReady"):
             return "generating_frames"
         return "generating_video"
@@ -237462,14 +237574,14 @@ def resolve_clean_phase_status(
         return "generating_video"
     if artifact_progress.get("allComposedFramesReady"):
         return "timeline_review"
-    if approvals.get("referencesApprovedAt") or artifact_progress.get("hasAnyComposedFrames"):
+    if references_gate_approved or artifact_progress.get("hasAnyComposedFrames"):
         return "generating_frames"
     if has_reference_assets:
         return "reference_review"
-    if approvals.get("skeletonApprovedAt"):
-        if phase_3_complete and not pre_assets_approved:
+    if skeleton_gate_approved:
+        if phase_3_complete and not pre_assets_gate_approved:
             return "entity_review"
-        if phase_3_complete and pre_assets_approved:
+        if phase_3_complete and pre_assets_gate_approved:
             return "generating_references"
         return "generating_assets"
     if has_skeleton:

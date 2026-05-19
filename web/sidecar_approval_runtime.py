@@ -26,6 +26,9 @@ class SidecarApprovalRuntime:
     def current_gate_for_approval_gate(self, gate: str) -> str | None:
         return _approval_gates.current_gate_for_approval_gate(gate)
 
+    def implied_approval_keys(self, gate: str) -> tuple[str, ...]:
+        return _approval_gates.implied_approval_keys(gate)
+
     def target_phase_threshold_for_gate_revoke(self, gate: str) -> int | None:
         return _approval_gates.target_phase_threshold_for_gate_revoke(gate)
 

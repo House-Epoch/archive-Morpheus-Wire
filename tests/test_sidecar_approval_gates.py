@@ -8,6 +8,7 @@ from web.sidecar_approval_gates import (
     apply_gate_approval,
     approval_key,
     current_gate_for_approval_gate,
+    implied_approval_keys,
     normalize_gate,
     sync_checkpoint_state_to_supabase,
     target_phase_threshold_for_gate_revoke,
@@ -20,6 +21,12 @@ def test_approval_key_maps_gate_aliases() -> None:
     assert approval_key("entity_review") == "preAssetsApprovedAt"
     assert approval_key("reference") == "referencesApprovedAt"
     assert approval_key("missing") is None
+    assert implied_approval_keys("timeline") == (
+        "skeletonApprovedAt",
+        "preAssetsApprovedAt",
+        "referencesApprovedAt",
+        "timelineApprovedAt",
+    )
 
 
 def test_current_gate_for_approval_gate_maps_aliases() -> None:
@@ -50,10 +57,27 @@ def test_apply_gate_approval_updates_state_and_persists() -> None:
 
     assert approvals == {
         "skeletonApprovedAt": "old",
+        "preAssetsApprovedAt": "2026-05-14T12:00:00+00:00",
         "referencesApprovedAt": "2026-05-14T12:00:00+00:00",
     }
     assert state["approvals"] == approvals
     assert saved == [{"approvals": approvals}]
+
+
+def test_apply_gate_approval_backfills_prior_gate_approvals() -> None:
+    approvals = apply_gate_approval(
+        {"approvals": {}},
+        "timeline",
+        save_workspace_state_file=lambda _item: None,
+        now_iso=lambda: "2026-05-14T12:00:00+00:00",
+    )
+
+    assert approvals == {
+        "skeletonApprovedAt": "2026-05-14T12:00:00+00:00",
+        "preAssetsApprovedAt": "2026-05-14T12:00:00+00:00",
+        "referencesApprovedAt": "2026-05-14T12:00:00+00:00",
+        "timelineApprovedAt": "2026-05-14T12:00:00+00:00",
+    }
 
 
 def test_apply_gate_approval_rejects_unknown_gate() -> None:
