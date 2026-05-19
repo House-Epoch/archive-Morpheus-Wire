@@ -242,6 +242,66 @@ def test_runtime_skips_when_graph_missing(tmp_path):
     assert any("narrative_graph.json not found" in m for m in warn_msgs), warn_msgs
 
 
+def test_frame_report_renderer_lives_in_production(tmp_path):
+    from pipeline.ripple_protocol.frame_report import render_report
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "run_summary.json").write_text(
+        json.dumps(
+            {
+                "start_ts": "2026-01-01T00:00:00Z",
+                "end_ts": "2026-01-01T00:00:01Z",
+                "dry_run": True,
+                "rounds_completed": 1,
+                "workers_run": ["frame_position_rep"],
+                "total_decisions": 1,
+                "total_sensitivities": 0,
+                "total_findings": 0,
+                "budget": {"total": 0, "cap": 1, "remaining": 1},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_dir / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "project": {"project_id": "test_project", "title": "test"},
+                "cast": {"cast_alpha": {"cast_id": "cast_alpha", "name": "Alpha"}},
+                "frames": {
+                    "f_001": {
+                        "frame_id": "f_001",
+                        "scene_id": "scene_01",
+                        "sequence_index": 1,
+                        "location_id": "loc_room",
+                        "cast_visible": [
+                            {
+                                "cast_id": "cast_alpha",
+                                "position": "frame_left",
+                                "body_facing": "body_facing_forward",
+                                "eye_direction": "toward camera",
+                                "interaction_document": "waiting at the table",
+                                "media_path": "cast/variants/cast_alpha_base.png",
+                            }
+                        ],
+                        "shot_description": "medium shot at table height",
+                    }
+                },
+                "frame_order": ["f_001"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_dir / "theta_history.json").write_text(json.dumps([{"round_index": 1}]), encoding="utf-8")
+
+    out_path = render_report(run_dir, seed_dir=tmp_path)
+
+    assert out_path.exists()
+    report_text = (run_dir / "frame_report.md").read_text(encoding="utf-8")
+    assert "Frame `f_001`" in report_text
+    assert "body_facing_forward" in report_text
+
+
 def test_graph_writer_apply_entity_decision(seed_fixture):
     """apply_decisions writes Entity-REP identity fields with provenance."""
     from pipeline.graph.store import GraphStore

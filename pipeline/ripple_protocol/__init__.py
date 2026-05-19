@@ -1,1 +1,1 @@
-"""REP-overlay harness — Ripple Effect Protocol prototype for Stages 1 and 2."""
+"""Production Ripple Effect Protocol overlay for Morpheus graph enrichment."""

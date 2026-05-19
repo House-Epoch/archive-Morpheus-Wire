@@ -2250,7 +2250,6 @@ def _frame_reference_images(
     seen: set[str] = set()
 
     for cast_id in _frame_visible_cast_ids(graph, frame, prompt_node):
-        cast_node = graph.cast.get(cast_id)
         visible_item = next(
             (
                 item for item in getattr(frame, "cast_visible", []) or []
@@ -2264,9 +2263,7 @@ def _frame_reference_images(
             seen,
             project_dir,
             ((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else "")
-            or getattr(visible_item, "media_path", "")
-            or getattr(cast_node, "composite_path", "")
-            or cast_composite_path(cast_id),
+            or getattr(visible_item, "media_path", ""),
         )
         if len(reference_images) > before:
             cast_refs.append(reference_images[-1])
@@ -2628,22 +2625,14 @@ def _frame_cast_visible_records(
             return str(getattr(item, key, "") or "").strip()
 
         state_tag = item_value("state") or "base"
-        cast_prompt = graph.cast_prompt_nodes.get(cast_id) if getattr(graph, "cast_prompt_nodes", None) else None
         prompt_node_media = ""
         if frame_prompt_node and getattr(frame_prompt_node, "cast_media_paths", None):
             prompt_node_media = str(frame_prompt_node.cast_media_paths.get(cast_id, "") or "")
-        state_media = ""
-        if cast_prompt and state_tag:
-            state_media = str(cast_prompt.state_media_paths.get(state_tag, "") or "")
         media_path = _first_media_candidate(
             project_dir,
             [
                 item_value("media_path"),
                 prompt_node_media,
-                state_media,
-                *((cast_prompt.media_paths or []) if cast_prompt else []),
-                str(getattr(cast_node, "composite_path", "") or "") if cast_node else "",
-                cast_composite_path(cast_id),
             ],
         )
         if media_path:

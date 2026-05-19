@@ -103,6 +103,67 @@ def load_phase2(project_dir: Path) -> dict:
     }
 
 
+def _record_get(record: Any, *keys: str, default: Any = None) -> Any:
+    """Read either a dict record or an object/Pydantic record."""
+    for key in keys:
+        if isinstance(record, dict):
+            if key in record:
+                return record.get(key)
+        else:
+            value = getattr(record, key, None)
+            if value is not None:
+                return value
+    return default
+
+
+def _record_to_dict(record: Any) -> dict[str, Any]:
+    if isinstance(record, dict):
+        return dict(record)
+    model_dump = getattr(record, "model_dump", None)
+    if callable(model_dump):
+        return dict(model_dump())
+    if hasattr(record, "__dict__"):
+        return dict(vars(record))
+    return {"value": record}
+
+
+def _dialogue_id(record: Any, fallback_index: int) -> str:
+    value = _record_get(
+        record,
+        "dialogue_id",
+        "dialogueId",
+        "text_coordinate",
+        "textCoordinate",
+        "id",
+    )
+    text = str(value or "").strip()
+    return text or f"dlg_report_{fallback_index:04d}"
+
+
+def _dialogue_text(record: Any) -> str:
+    value = _record_get(
+        record,
+        "line_text",
+        "lineText",
+        "text",
+        "dialogue_text",
+        "dialogueText",
+        "dialogue",
+        default="",
+    )
+    return str(value or "")
+
+
+def _dialogue_start_frame(record: Any) -> str:
+    value = _record_get(record, "start_frame", "startFrame", "frame_id", "frameId", default="")
+    return str(value or "")
+
+
+def _dialogue_end_frame(record: Any) -> str:
+    value = _record_get(record, "end_frame", "endFrame", "frame_id", "frameId", default="")
+    return str(value or "")
+
+
 def build_phase3(phase1: dict, phase2: dict, project_dir: Path) -> NarrativeGraph:
     """Build Phase 3 graph from Phase 1 + Phase 2 data."""
     # Load manifest for project metadata
@@ -129,8 +190,11 @@ def build_phase3(phase1: dict, phase2: dict, project_dir: Path) -> NarrativeGrap
         graph.scenes[scene.scene_id] = scene
     for frame in phase2["scenes"]["frames"]:
         graph.frames[frame.frame_id] = frame
-    for dlg in phase2["scenes"]["dialogue"]:
-        graph.dialogue[dlg.dialogue_id] = dlg
+    for index, dlg in enumerate(phase2["scenes"]["dialogue"], start=1):
+        dialogue_id = _dialogue_id(dlg, index)
+        payload = _record_to_dict(dlg)
+        payload.setdefault("dialogue_id", dialogue_id)
+        graph.dialogue[dialogue_id] = payload
     for cast_state in phase2["scenes"]["cast_states"]:
         frame = graph.frames.get(cast_state.frame_id)
         if frame is None:
@@ -421,8 +485,14 @@ def audit_dialogue_preservation(phase2: dict, graph: NarrativeGraph) -> list[dic
     phase2_dialogue = phase2["scenes"]["dialogue"]
     graph_dialogue = list(graph.dialogue.values())
 
-    p2_lines = {d.dialogue_id: d for d in phase2_dialogue}
-    g_lines = {d.dialogue_id: d for d in graph_dialogue}
+    p2_lines = {
+        _dialogue_id(d, index): d
+        for index, d in enumerate(phase2_dialogue, start=1)
+    }
+    g_lines = {
+        _dialogue_id(d, index): d
+        for index, d in enumerate(graph_dialogue, start=1)
+    }
 
     for did, dnode in p2_lines.items():
         if did not in g_lines:
@@ -431,7 +501,7 @@ def audit_dialogue_preservation(phase2: dict, graph: NarrativeGraph) -> list[dic
                 "category": "Dialogue",
                 "item": did,
                 "issue": "Dialogue line from Phase 2 missing in Phase 3 graph",
-                "phase2_value": dnode.line_text[:100] if dnode.line_text else "",
+                "phase2_value": _dialogue_text(dnode)[:100],
                 "phase3_value": None,
             })
 
@@ -443,7 +513,7 @@ def audit_dialogue_preservation(phase2: dict, graph: NarrativeGraph) -> list[dic
                 "item": did,
                 "issue": "Dialogue line in graph but not from Phase 2 parser",
                 "phase2_value": None,
-                "phase3_value": g_lines[did].line_text[:100] if g_lines[did].line_text else "",
+                "phase3_value": _dialogue_text(g_lines[did])[:100],
             })
 
     return findings
@@ -641,7 +711,11 @@ def generate_pdf(
         pdf.body_text(f"{scene.scene_id}: {len(scene_frames)} frames")
         for frm in scene_frames[:4]:
             cast_ids = [cs.cast_id for cs in frm.cast_visible]
-            dlg_ids = [d.dialogue_id for d in graph.dialogue.values() if d.start_frame == frm.frame_id or d.end_frame == frm.frame_id]
+            dlg_ids = [
+                _dialogue_id(d, index)
+                for index, d in enumerate(graph.dialogue.values(), start=1)
+                if _dialogue_start_frame(d) == frm.frame_id or _dialogue_end_frame(d) == frm.frame_id
+            ]
             pdf.body_text(
                 f"  • {frm.frame_id}: {frm.action_summary[:80] if frm.action_summary else '(no action)'}\n"
                 f"    Cast states: {cast_ids} | Dialogue: {len(dlg_ids)} lines"

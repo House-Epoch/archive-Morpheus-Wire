@@ -46,12 +46,12 @@ def test_manifest_phase_helpers() -> None:
     # evidence (phase_complete callback) is no longer required.
     assert phase_ready_for_downstream(manifest, 1, phase_complete=_phase_complete(set()))
     assert not phase_ready_for_downstream(manifest, 2, phase_complete=_phase_complete({2}))
-    # phases_complete_through checks manifest for all phases 0..target.
-    # The test manifest only has phase_1 complete, so through-1 is False
-    # (phase_0 is not in the manifest).
-    assert not phases_complete_through(manifest, 1, phase_complete=_phase_complete({0, 1}))
+    # phases_complete_through tolerates legacy manifests without phase_0.
+    assert phases_complete_through(manifest, 1, phase_complete=_phase_complete({0, 1}))
     both_complete = _manifest_with_complete_phases(0, 1)
     assert phases_complete_through(both_complete, 1, phase_complete=_phase_complete(set()))
+    missing_phase0 = _manifest_with_complete_phases(1, 2, 3, 4, 5)
+    assert phases_complete_through(missing_phase0, 5, phase_complete=_phase_complete(set()))
 
 
 def test_next_pipeline_target_respects_blocked_phase(tmp_path: Path) -> None:

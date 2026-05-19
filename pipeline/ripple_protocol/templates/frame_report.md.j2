@@ -1,0 +1,316 @@
+{% macro render_sensitivity_row(s) -%}
+| {{ s.writer or "?" }} | `{{ s.field_path or "" }}` | {{ s.counterfactual or "" }} | {{ s.predicted_delta or "" }} | {{ s.physical_basis or "" }} | {{ "%.2f"|format(s.confidence|float) }} |
+{%- endmacro %}
+
+# REP-Overlay Frame Report
+
+**Run:** `{{ run_dir }}`
+**Seed:** `{{ seed_dir }}`
+**Started:** {{ summary.start_ts }}  •  **Ended:** {{ summary.end_ts }}
+**Mode:** {{ "DRY-RUN" if summary.dry_run else "LIVE" }}
+**Rounds completed:** {{ summary.rounds_completed }}
+**Workers run:** {{ summary.workers_run | join(", ") }}
+
+## Run totals
+
+- Total decisions emitted: **{{ summary.total_decisions }}**
+- Total sensitivities emitted: **{{ summary.total_sensitivities }}**
+- Total rational-logic findings: **{{ summary.total_findings }}**
+- Token budget: **{{ summary.budget.total }} / {{ summary.budget.cap }}** ({{ summary.budget.remaining }} remaining)
+
+## Final θ (coordination state)
+
+{% set theta = theta_history[-1] -%}
+- **Round index:** {{ theta.round_index }}
+- **World grounding consensus:** {{ theta.world_grounding_consensus or "_(empty)_" }}
+{% if theta.physics_state_factors %}
+### Physics state factors
+{% for axis, val in theta.physics_state_factors.items() -%}
+- **{{ axis }}**: {{ val }}
+{% endfor %}
+{% endif %}
+{% if theta.cross_entity_coherence_pressure %}
+### Cross-entity coherence pressures
+{% for p in theta.cross_entity_coherence_pressure -%}
+- {{ p }}
+{% endfor %}
+{% endif %}
+{% if theta.continuity_pressures %}
+### Continuity pressures
+{% for p in theta.continuity_pressures -%}
+- {{ p }}
+{% endfor %}
+{% endif %}
+{% if theta.unresolved_tensions %}
+### Unresolved tensions
+{% for t in theta.unresolved_tensions -%}
+- {{ t }}
+{% endfor %}
+{% endif %}
+
+---
+
+{% if summary.worker_notes %}
+## Post-validation gaps (worker self-reported)
+
+{% for note in summary.worker_notes -%}
+- {{ note }}
+{% endfor %}
+
+---
+
+{% endif %}
+
+# Entity coverage — per CastNode schema fill status
+
+{% for cast in cast_coverage_rows %}
+## {{ cast.cast_id }} — *{{ cast.name }}*
+
+**Total fields filled: {{ cast.total_filled }} / {{ cast.total_fields }} ({{ cast.fill_percent }}%)**
+
+### Identity scaffold (Entity-REP) — {{ cast.scaffold_filled }} / {{ cast.scaffold_rows | length }}
+
+| field | filled | value |
+|-------|:---:|-------|
+{% for r in cast.scaffold_rows -%}
+| `{{ r.field }}` | {{ "✓" if r.filled else "·" }} | {% if r.value %}{{ (r.value | string)[:120] }}{% else %}_(empty)_{% endif %} |
+{% endfor %}
+
+### Physical detail (Physical-Detail-REP) — {{ cast.physical_detail_filled }} / {{ cast.physical_detail_rows | length }}
+
+| field | filled | value |
+|-------|:---:|-------|
+{% for r in cast.physical_detail_rows -%}
+| `{{ r.field }}` | {{ "✓" if r.filled else "·" }} | {% if r.value %}{{ (r.value | string)[:120] }}{% else %}_(empty)_{% endif %} |
+{% endfor %}
+
+### State variants ({{ cast.state_variants | length }}) — per-appearance clothing/condition
+
+{% if cast.state_variants %}
+| state_tag | state_phase | description | clothing | condition |
+|-----------|-------------|-------------|----------|-----------|
+{% for sv in cast.state_variants -%}
+| `{{ sv.state_tag }}` | {{ sv.state_phase or "?" }} | {{ (sv.description or "")[:80] }} | {{ (sv.clothing or "")[:60] }} | {{ (sv.condition or "")[:60] }} |
+{% endfor %}
+{% else %}
+_(no state variants filled)_
+{% endif %}
+
+{% endfor %}
+
+---
+
+# Blocking consensus (REP §7 Movie Coordination — coordinate-wise mode per cast per scene)
+
+{% if blocking_consensus %}
+This table is the coordinate-wise mode of every blocking preference emitted by Frame-Position-REP in R2, computed per `(cast_id, scene_id)`. Frames whose actual position differs from consensus are flagged as **breakaway frames** and must justify the break in R4 with a `blocking_break` entry citing a position sensitivity.
+
+{% for key, bc in blocking_consensus.items() | sort %}
+### `{{ key }}` — {{ bc.member_frame_count }} frames
+
+- **Consensus screen_position:** `{{ bc.consensus_screen_position or "(none)" }}`  •  freq: {{ bc.screen_position_frequency }}
+- **Consensus facing_direction:** `{{ bc.consensus_facing_direction or "(none)" }}`
+{% if bc.consensus_relational_anchors %}
+- **Consensus relational anchors:** {{ bc.consensus_relational_anchors | join(", ") }}
+{% endif %}
+{% if bc.breakaway_frames %}
+- **Breakaway frames:**
+{% for bf in bc.breakaway_frames -%}
+  - `{{ bf.frame_id }}`: actual=`{{ bf.actual_screen_position }}` (vs consensus `{{ bf.consensus_screen_position }}`) — _{{ bf.rationale or "(no rationale provided)" }}_
+{% endfor %}
+{% else %}
+- _All frames agree with consensus._
+{% endif %}
+
+{% endfor %}
+{% else %}
+_(no blocking consensus computed — Frame-Position-REP did not emit blocking_preferences in R2)_
+{% endif %}
+
+---
+
+{% if socratic_probes %}
+# Socratic-Probe-REP — questions raised about the work
+
+{% for p in socratic_probes %}
+- **[{{ p.kind or "?" }}]** *{{ p.scope or "?" }}* — {{ p.question or "" }}
+  - _Provoked by:_ {{ p.what_provoked_it or "_(no context)_" }}
+  {% if p.candidate_resolutions %}- _Candidates:_ {{ p.candidate_resolutions | join(" / ") }}{% endif %}
+  - _Matters this much:_ {{ "%.2f"|format(p.confidence_this_matters|float) if p.confidence_this_matters is defined else "?" }}
+{% endfor %}
+
+---
+
+{% endif %}
+# Per-frame breakdown
+
+{% for frame_id in frame_order %}{% set frame = frames[frame_id] %}
+## Frame `{{ frame_id }}` — Beat `{{ frame.parent_beat_id or "(no beat)" }}`
+
+### Mechanical state
+
+- **Location:** `{{ frame.location_id or "?" }}`  •  Time-of-day: {{ frame.time_of_day or "?" }}  •  Lighting: {{ frame.lighting or "?" }}
+- **Visible cast:** {% set cv = frame.cast_visible or [] %}{% if cv %}{% for c in cv %}{{ c.cast_id if c.cast_id is defined else c }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}_(none)_{% endif %}
+
+- **Visible props:** {% set pv = frame.prop_visible or [] %}{% if pv %}{% for p in pv %}{{ p.prop_id if p.prop_id is defined else p }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}_(none)_{% endif %}
+- **Dialogue:** {{ frame.dialogue or "_(none)_" }}
+- **SFX / ambient:** {{ frame.sfx_description or "_(none)_" }}  •  {{ frame.atmospheric_sound_description or "" }}
+- **Narrative beat:** {{ frame.narrative_beat or "_(none)_" }}
+- **Cinematic tag:** {{ frame.cinematic_tag or "_(none)_" }}
+- **Emotion (frame-level):** {{ frame.emotion or "_(none)_" }}
+
+### Cast frame states (Frame-Position-REP)
+
+{% set fp_rows = frame_position_by_frame.get(frame_id, []) -%}
+{% if fp_rows %}
+| cast_id | position | depth | head_facing | body_facing | eye_direction | posture | action | interaction |
+|---------|----------|-------|-------------|-------------|---------------|---------|--------|-------------|
+{% for row in fp_rows -%}
+| {{ row.cast_id }} | {{ row.fields.position or row.fields.screen_position or "?" }} | {{ row.fields.depth or "?" }} | {{ row.fields.head_facing or "?" }} | {{ row.fields.body_facing or row.fields.facing_direction or "?" }} | {{ row.fields.eye_direction or row.fields.looking_at or "?" }} | {{ row.fields.posture or "?" }} | {{ row.fields.action or "?" }} | {{ row.fields.interaction_document or "?" }} |
+{% endfor %}
+{% else %}
+_(no Frame-Position-REP decisions for this frame)_
+{% endif %}
+
+### R2 → R4 position diff (Movie Coordination second-stage vote)
+
+{% set diffs = position_diffs_by_frame.get(frame_id, []) -%}
+{% if diffs %}
+{% for diff in diffs -%}
+- **{{ diff.cast_id }}** changed between R2 and R4:
+{% for ch in diff.changes -%}
+  - `{{ ch.field }}`: `{{ ch.r2 }}` → `{{ ch.r4 }}`
+{% endfor %}
+{% if diff.blocking_break %}
+  - **blocking_break declared:** consensus=`{{ diff.blocking_break.from_consensus or "?" }}` → actual=`{{ diff.blocking_break.to_actual or "?" }}`
+    {% if diff.blocking_break.narrative_cause %}_Narrative cause:_ {{ diff.blocking_break.narrative_cause }}{% endif %}
+{% endif %}
+{% endfor %}
+{% else %}
+_(no position changes between R2 and R4 — frame accepted the consensus)_
+{% endif %}
+
+### State variants active (State-Variant-REP)
+
+{% set sv_rows = state_variants_by_appearance.get(frame_id, []) -%}
+{% if sv_rows %}
+{% for row in sv_rows -%}
+- **{{ row.cast_id }}** · state_tag=`{{ row.state_tag }}` · phase=**{{ row.state_phase or "?" }}** — {{ row.description or "_(unfilled)_" }}
+{% endfor %}
+{% else %}
+_(no cast visible at this frame)_
+{% endif %}
+
+### Shot composition (Shot-Composition-REP)
+
+{% set comp = shot_composition_by_frame.get(frame_id) -%}
+{% if comp %}
+{% set composition = comp.get("composition") if comp.get is defined else (comp.composition if comp.composition is defined else None) %}
+{% if composition %}
+{% set depth = composition.depth if composition.depth is defined else {} %}
+- **Lens:** {{ composition.lens or "?" }}  •  **Distance:** {{ composition.distance or "?" }}  •  **Angle:** {{ composition.angle or "?" }}
+- **Motion:** {{ composition.motion or "?" }}  •  **Framing rule:** {{ composition.framing_rule or "?" }}  •  **Headroom:** {{ composition.headroom or "?" }}
+- **Depth — foreground:** {{ depth.foreground or "?" }}  •  **midground:** {{ depth.midground or "?" }}  •  **background:** {{ depth.background or "?" }}
+- **Camera motivation:** {{ composition.camera_motivation or "?" }}
+{% else %}
+_(LLM returned `shot_description` only — no structured `composition` block)_
+{% endif %}
+
+**shot_description (written to FrameNode):**
+
+> {{ comp.shot_description or frame.shot_description or "_(empty)_" }}
+{% else %}
+_(no Shot-Composition-REP decision for this frame; falling back to original FrameNode.shot_description)_
+> {{ frame.shot_description or "_(empty)_" }}
+{% endif %}
+
+### Continuity deltas (Cast-Continuity-REP)
+
+{% set cc_rows = continuity_by_frame.get(frame_id, []) -%}
+{% if cc_rows %}
+{% for row in cc_rows -%}
+- `{{ row.field_path }}`: `{{ row.current_value }}` → `{{ row.corrected_value }}`
+  _Rationale:_ {{ row.rationale }}
+{% endfor %}
+{% else %}
+_(no continuity corrections at this frame)_
+{% endif %}
+
+### Rational-Logic findings (Rational-Logic-REP, advisory only)
+
+{% set rl_rows = rational_logic_by_frame.get(frame_id, []) -%}
+{% if rl_rows %}
+{% for row in rl_rows -%}
+- **({{ row.severity }})** `{{ row.field_path }}` — {{ row.rationale }}
+  _Basis:_ {{ row.physical_basis }}  •  _Suggested re-writer:_ `{{ row.suggested_re_writer or "(none)" }}`
+{% endfor %}
+{% else %}
+_(no findings scoped to this frame)_
+{% endif %}
+
+### Sensitivities emitted for this frame
+
+{% set sensitivities = sensitivities_by_frame.get(frame_id, []) -%}
+{% if sensitivities %}
+| writer | field_path | counterfactual | predicted_delta | physical_basis | confidence |
+|--------|------------|----------------|-----------------|----------------|------------|
+{% for s in sensitivities -%}
+{{ render_sensitivity_row(s) }}
+{% endfor %}
+{% else %}
+_(no sensitivities emitted for this frame across rounds)_
+{% endif %}
+
+### Assembled rendering prompt (what Phase 4/5/6 would receive)
+
+```
+{{ assembled_prompt_by_frame.get(frame_id, "(unable to assemble — FramePromptPacket build failed; see logs)") }}
+```
+
+### Full FrameNode field coverage
+
+{% set fc = frame_coverage.get(frame_id) -%}
+{% if fc %}
+**Filled: {{ fc.filled_count }} / {{ fc.total_fields }} ({{ fc.fill_percent }}%)**
+
+| field | filled | value |
+|-------|:---:|-------|
+{% for r in fc.field_rows -%}
+| `{{ r.field }}` | {{ "✓" if r.filled else "·" }} | {% if r.value %}{{ (r.value | string)[:140] }}{% else %}_(empty)_{% endif %} |
+{% endfor %}
+
+### Per-cast frame state coverage
+
+{% for cs in fc.cast_state_table -%}
+**{{ cs.cast_id }}** (state_tag=`{{ cs.state_tag }}`) — Frame-Position fields filled: {{ cs.state_filled }}/{{ cs.state_total }}
+
+| field | filled | value |
+|-------|:---:|-------|
+{% for r in cs.state_fields -%}
+| `{{ r.field }}` | {{ "✓" if r.filled else "·" }} | {{ (r.value | string)[:80] if r.value not in (None, "") else "_(empty)_" }} |
+{% endfor %}
+
+{% endfor %}
+{% endif %}
+
+### Provenance footer
+
+- Last writer: `{{ frame.last_writer or "(unstamped in harness)" }}`
+- Round of last write: R{{ frame.last_round or "?" }}
+- Supersedes count: {{ frame.supersedes_count or 0 }}
+
+---
+{% endfor %}
+
+# Appendix — global sensitivities not tied to a frame
+
+{% set global_sens = sensitivities_by_frame.get("__global__", []) -%}
+{% if global_sens %}
+| writer | field_path | counterfactual | predicted_delta | physical_basis | confidence |
+|--------|------------|----------------|-----------------|----------------|------------|
+{% for s in global_sens -%}
+{{ render_sensitivity_row(s) }}
+{% endfor %}
+{% else %}
+_(none)_
+{% endif %}

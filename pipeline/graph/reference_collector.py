@@ -718,18 +718,18 @@ class ReferenceImageCollector:
     def _resolve_cast_reference_entries(self, frame_id: str) -> list[tuple[FrameCastVisible, Path]]:
         """Resolve visible cast records paired with their reference images.
 
-        Respects active_state_tag — a non-base state tag uses the variant image
-        (e.g. wounded, formal) if available. Falls back to base composite, then
-        to the convention path cast/composites/{cast_id}_ref.png.
+        Uses only frame-owned media assignments (`FrameCastVisible.media_path`
+        or the matching FramePromptNode cast_media_paths entry). Base cast
+        composites are Phase 4 source assets, not frame-render references.
 
         Excludes cast with frame_role "referenced" (off-screen/mentioned only).
         Cap: _CAST_MAX (5).
         """
+        prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
         cast_states = get_frame_cast_records(self.graph, frame_id)
         visible = [cs for cs in cast_states if cs.frame_role != "referenced"]
         if not visible:
             frame = self.graph.frames.get(frame_id)
-            prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
             inferred_cast_ids: list[str] = []
             if prompt_node is not None:
                 inferred_cast_ids.extend(prompt_node.visible_cast_ids or [])
@@ -761,26 +761,18 @@ class ReferenceImageCollector:
                 )
                 continue
 
-            # State variant image (e.g. wet, wounded, formal)
-            if cs.active_state_tag and cs.active_state_tag != "base":
-                variant = cast.state_variants.get(cs.active_state_tag)
-                variant_media_path = ""
-                if variant:
-                    variant_media_path = variant.media_path or variant.image_path or ""
-                if variant_media_path:
-                    entries.append((cs, self._to_absolute(variant_media_path)))
-                    continue
-
-            # Base composite from graph
-            if cast.composite_path:
-                entries.append((cs, self._to_absolute(cast.composite_path)))
+            media_path = str(getattr(cs, "media_path", "") or "").strip()
+            if not media_path and prompt_node is not None:
+                media_path = str((prompt_node.cast_media_paths or {}).get(cs.cast_id) or "").strip()
+            if media_path:
+                entries.append((cs, self._to_absolute(media_path)))
                 continue
 
-            # Convention fallback
-            entries.append((
-                cs,
-                self.project_dir / "cast" / "composites" / f"{cs.cast_id}_ref.png",
-            ))
+            logger.warning(
+                "Cast '%s' in frame '%s' has no frame-owned media_path; skipping cast reference",
+                cs.cast_id,
+                frame_id,
+            )
 
         return entries
 

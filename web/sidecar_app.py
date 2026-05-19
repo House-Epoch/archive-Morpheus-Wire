@@ -1918,6 +1918,21 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         # loops when storage pointers lagged the manifest on cold web pods.
         # Pre-asset gate keeps the legacy spawn behavior because that gate
         # signals the *start* of asset gen, not its completion.
+        if pre_asset_gate and phase4_manifest_complete:
+            approvals = dict(existing_approvals)
+            approvals.setdefault("preAssetsApprovedAt", datetime.now(timezone.utc).isoformat())
+            state["approvals"] = approvals
+            _save_workspace_state_file(state)
+            # Idempotent fast-forward: if Phase 4 already completed but the
+            # project row is still parked on pre_assets, do not re-run
+            # reference generation. Move the gate to references so the next
+            # user approval starts frame generation.
+            await _sync_checkpoint_state_to_supabase(
+                project_id,
+                approvals,
+                current_gate="references" if not approvals.get("referencesApprovedAt") else None,
+            )
+            return await _workspace_snapshot_async(project_id)
         if references_gate and existing_approvals.get("preAssetsApprovedAt") and phase4_manifest_complete:
             approvals = _apply_gate_approval(state, gate)
             await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)

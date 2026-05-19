@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-19T00:14:43.064155+00:00`
+- Generated at: `2026-05-19T01:07:37.445122+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `928`
-- Text files embedded: `891`
+- Included files: `931`
+- Text files embedded: `894`
 - Binary files summarized: `37`
-- Total bytes scanned: `18687005`
+- Total bytes scanned: `18734955`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -121025,7 +121025,6 @@ def _frame_reference_images(
     seen: set[str] = set()
 
     for cast_id in _frame_visible_cast_ids(graph, frame, prompt_node):
-        cast_node = graph.cast.get(cast_id)
         visible_item = next(
             (
                 item for item in getattr(frame, "cast_visible", []) or []
@@ -121039,9 +121038,7 @@ def _frame_reference_images(
             seen,
             project_dir,
             ((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else "")
-            or getattr(visible_item, "media_path", "")
-            or getattr(cast_node, "composite_path", "")
-            or cast_composite_path(cast_id),
+            or getattr(visible_item, "media_path", ""),
         )
         if len(reference_images) > before:
             cast_refs.append(reference_images[-1])
@@ -121403,22 +121400,14 @@ def _frame_cast_visible_records(
             return str(getattr(item, key, "") or "").strip()
 
         state_tag = item_value("state") or "base"
-        cast_prompt = graph.cast_prompt_nodes.get(cast_id) if getattr(graph, "cast_prompt_nodes", None) else None
         prompt_node_media = ""
         if frame_prompt_node and getattr(frame_prompt_node, "cast_media_paths", None):
             prompt_node_media = str(frame_prompt_node.cast_media_paths.get(cast_id, "") or "")
-        state_media = ""
-        if cast_prompt and state_tag:
-            state_media = str(cast_prompt.state_media_paths.get(state_tag, "") or "")
         media_path = _first_media_candidate(
             project_dir,
             [
                 item_value("media_path"),
                 prompt_node_media,
-                state_media,
-                *((cast_prompt.media_paths or []) if cast_prompt else []),
-                str(getattr(cast_node, "composite_path", "") or "") if cast_node else "",
-                cast_composite_path(cast_id),
             ],
         )
         if media_path:
@@ -126062,18 +126051,18 @@ class ReferenceImageCollector:
     def _resolve_cast_reference_entries(self, frame_id: str) -> list[tuple[FrameCastVisible, Path]]:
         """Resolve visible cast records paired with their reference images.
 
-        Respects active_state_tag — a non-base state tag uses the variant image
-        (e.g. wounded, formal) if available. Falls back to base composite, then
-        to the convention path cast/composites/{cast_id}_ref.png.
+        Uses only frame-owned media assignments (`FrameCastVisible.media_path`
+        or the matching FramePromptNode cast_media_paths entry). Base cast
+        composites are Phase 4 source assets, not frame-render references.
 
         Excludes cast with frame_role "referenced" (off-screen/mentioned only).
         Cap: _CAST_MAX (5).
         """
+        prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
         cast_states = get_frame_cast_records(self.graph, frame_id)
         visible = [cs for cs in cast_states if cs.frame_role != "referenced"]
         if not visible:
             frame = self.graph.frames.get(frame_id)
-            prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
             inferred_cast_ids: list[str] = []
             if prompt_node is not None:
                 inferred_cast_ids.extend(prompt_node.visible_cast_ids or [])
@@ -126105,26 +126094,18 @@ class ReferenceImageCollector:
                 )
                 continue
 
-            # State variant image (e.g. wet, wounded, formal)
-            if cs.active_state_tag and cs.active_state_tag != "base":
-                variant = cast.state_variants.get(cs.active_state_tag)
-                variant_media_path = ""
-                if variant:
-                    variant_media_path = variant.media_path or variant.image_path or ""
-                if variant_media_path:
-                    entries.append((cs, self._to_absolute(variant_media_path)))
-                    continue
-
-            # Base composite from graph
-            if cast.composite_path:
-                entries.append((cs, self._to_absolute(cast.composite_path)))
+            media_path = str(getattr(cs, "media_path", "") or "").strip()
+            if not media_path and prompt_node is not None:
+                media_path = str((prompt_node.cast_media_paths or {}).get(cs.cast_id) or "").strip()
+            if media_path:
+                entries.append((cs, self._to_absolute(media_path)))
                 continue
 
-            # Convention fallback
-            entries.append((
-                cs,
-                self.project_dir / "cast" / "composites" / f"{cs.cast_id}_ref.png",
-            ))
+            logger.warning(
+                "Cast '%s' in frame '%s' has no frame-owned media_path; skipping cast reference",
+                cs.cast_id,
+                frame_id,
+            )
 
         return entries
 
@@ -159305,7 +159286,7 @@ def verify_files(
 ## `pipeline/ripple_protocol/__init__.py`
 
 ```python
-"""REP-overlay harness — Ripple Effect Protocol prototype for Stages 1 and 2."""
+"""Production Ripple Effect Protocol overlay for Morpheus graph enrichment."""
 ```
 
 ## `pipeline/ripple_protocol/aggregator.py`
@@ -160232,7 +160213,8 @@ async def run_coordinator(
 
     # Render PDF report (best-effort — never fails the run)
     try:
-        from experimenting.report.frame_report import render_report
+        from pipeline.ripple_protocol.frame_report import render_report
+
         render_report(out_dir, seed_dir=seed_dir)
     except Exception as exc:  # noqa: BLE001
         logger.warning("frame_report render failed: %s: %s", type(exc).__name__, exc)
@@ -160312,6 +160294,654 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+```
+
+## `pipeline/ripple_protocol/frame_report.py`
+
+```python
+"""Per-run PDF frame report renderer.
+
+Stack: Jinja2 → markdown source → weasyprint → PDF.
+
+Fallback: if Jinja2 is missing, raise. If weasyprint is missing, write the
+markdown source and warn — the .md alone is diffable across runs.
+
+The "assembled rendering prompt" per frame is built mechanically from
+FrameNode fields so the report shows the same frame-owned state that production
+prompt assembly consumes.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger("rep_overlay.report")
+
+
+def _load_jsons(run_dir: Path) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "summary": {},
+        "graph": {},
+        "theta_history": [],
+        "decisions_by_round": {},
+        "sensitivities_by_round": {},
+    }
+    summary_path = run_dir / "run_summary.json"
+    graph_path = run_dir / "narrative_graph.json"
+    theta_path = run_dir / "θ_history.json"
+    if summary_path.exists():
+        out["summary"] = json.loads(summary_path.read_text(encoding="utf-8"))
+    if graph_path.exists():
+        out["graph"] = json.loads(graph_path.read_text(encoding="utf-8"))
+    if theta_path.exists():
+        out["theta_history"] = json.loads(theta_path.read_text(encoding="utf-8"))
+
+    decisions_dir = run_dir / "decisions"
+    if decisions_dir.exists():
+        for fp in sorted(decisions_dir.glob("round_*.json")):
+            out["decisions_by_round"][fp.stem] = json.loads(fp.read_text(encoding="utf-8"))
+    sens_dir = run_dir / "sensitivities"
+    if sens_dir.exists():
+        for fp in sorted(sens_dir.glob("round_*.json")):
+            out["sensitivities_by_round"][fp.stem] = json.loads(fp.read_text(encoding="utf-8"))
+    return out
+
+
+def _index_by_frame(decisions_by_round: dict, sensitivities_by_round: dict, frame_ids: list[str]) -> dict:
+    """Index every decision/sensitivity by frame for the per-frame sections."""
+    frame_position_by_frame: dict[str, list[dict]] = defaultdict(list)
+    state_variants_by_frame: dict[str, list[dict]] = defaultdict(list)
+    shot_composition_by_frame: dict[str, dict] = {}
+    continuity_by_frame: dict[str, list[dict]] = defaultdict(list)
+    rational_logic_by_frame: dict[str, list[dict]] = defaultdict(list)
+    sensitivities_by_frame: dict[str, list[dict]] = defaultdict(list)
+
+    # Index state variants by (cast_id, state_tag) so we can resolve them from
+    # cast_visible[i].state on each frame downstream.
+    state_variants_by_key: dict[tuple[str, str], dict] = {}
+
+    for round_key, by_worker in decisions_by_round.items():
+        for worker, decisions in by_worker.items():
+            for d in decisions:
+                fid = d.get("frame_id") or ""
+                if worker == "frame_position_rep" and fid:
+                    # Tolerate three shapes:
+                    # (a) {cast_id, fields:{...}}            — prompt-spec shape
+                    # (b) {cast_frame_states:{cast_X:{...}}} — nested dict shape
+                    # (c) {cast_id, frame_id, screen_position, posture, ...} — flat shape
+                    if "cast_frame_states" in d and isinstance(d["cast_frame_states"], dict):
+                        for cid, fields in d["cast_frame_states"].items():
+                            frame_position_by_frame[fid].append({
+                                "cast_id": cid,
+                                "fields": fields or {},
+                            })
+                    elif "fields" in d and isinstance(d["fields"], dict):
+                        frame_position_by_frame[fid].append({
+                            "cast_id": d.get("cast_id", "?"),
+                            "fields": d["fields"],
+                        })
+                    elif "cast_id" in d:
+                        # flat shape — every cast_frame_state field lives at the
+                        # top level alongside cast_id and frame_id
+                        flat_fields = {
+                            k: v for k, v in d.items()
+                            if k not in {"cast_id", "frame_id"}
+                        }
+                        frame_position_by_frame[fid].append({
+                            "cast_id": d["cast_id"],
+                            "fields": flat_fields,
+                        })
+                elif worker == "state_variant_rep":
+                    cid = d.get("cast_id") or ""
+                    tag = d.get("state_tag") or ""
+                    if cid and tag:
+                        state_variants_by_key[(cid, tag)] = d
+                    target_fid = d.get("frame_id") or ""
+                    if target_fid:
+                        state_variants_by_frame[target_fid].append(d)
+                elif worker == "shot_composition" and fid:
+                    shot_composition_by_frame[fid] = d
+                elif worker == "cast_continuity":
+                    # corrections may target a specific frame via field_path
+                    for c in d.get("continuity_corrections", []) if isinstance(d, dict) else []:
+                        target = ""
+                        fp = c.get("field_path", "")
+                        for fid_cand in frame_ids:
+                            if fid_cand in fp:
+                                target = fid_cand
+                                break
+                        continuity_by_frame[target or "__global__"].append(c)
+                elif worker == "rational_logic":
+                    fp = d.get("field_path", "")
+                    target = ""
+                    for fid_cand in frame_ids:
+                        if fid_cand in fp:
+                            target = fid_cand
+                            break
+                    rational_logic_by_frame[target or "__global__"].append(d)
+
+    # findings live in result.findings rather than decisions for rational_logic
+    # — but our harness records them in decisions for simplicity in this layer.
+    # Add a second sweep over sensitivities to bucket by frame mention.
+    for round_key, by_worker in sensitivities_by_round.items():
+        for worker, sens_list in by_worker.items():
+            for s in sens_list:
+                fp = (s.get("field_path") or "")
+                target = ""
+                for fid_cand in frame_ids:
+                    if fid_cand in fp:
+                        target = fid_cand
+                        break
+                bucket = sensitivities_by_frame[target or "__global__"]
+                bucket.append({**s, "writer": f"{worker}:{round_key}"})
+
+    return {
+        "frame_position_by_frame": dict(frame_position_by_frame),
+        "state_variants_by_frame": dict(state_variants_by_frame),
+        "state_variants_by_key": state_variants_by_key,
+        "shot_composition_by_frame": shot_composition_by_frame,
+        "continuity_by_frame": dict(continuity_by_frame),
+        "rational_logic_by_frame": dict(rational_logic_by_frame),
+        "sensitivities_by_frame": dict(sensitivities_by_frame),
+    }
+
+
+# ─── REP-relevant schema field lists (mirrors pipeline/graph/schema.py) ────
+
+# ─── REP-overlay tracked fields (post-deprecation pass) ─────────────────────
+# Slimmed per user directive — see pipeline/graph/schema.py for the
+# ACTIVE FIELDS vs DEPRECATED lists per node class.
+
+# Entity-REP owns the identity scaffold (excluding deprecated wardrobe_description)
+CAST_IDENTITY_SCAFFOLD_FIELDS = [
+    "age_descriptor", "gender", "ethnicity", "build", "skin",
+    "hair_length", "hair_style", "hair_color",
+    "physical_description",
+    "era", "cultural_grounding",
+]
+
+# Physical-Detail-REP owns anatomical render-primitives
+CAST_PHYSICAL_DETAIL_FIELDS = [
+    "head", "eyes", "hair", "face", "stature", "upperbody", "lowerbody",
+]
+
+# DEPRECATED — Cast wardrobe baseline removed from tracking.
+# State-Variant-REP now owns all per-appearance clothing via CastStateVariant.
+
+# DEPRECATED — Cast voice removed from tracking entirely (no agent does voice).
+
+# Cast frame state — fields that Frame-Position-REP owns per appearance,
+# post-deprecation pass. DROPPED: frame_role, voice_quality,
+# facing_direction (→ head_facing+body_facing), spatial_position (→ depth+position),
+# screen_position (→ position), looking_at (→ eye_direction),
+# emotion (→ FrameNode.emotion), emotion_intensity.
+CAST_FRAME_STATE_FIELDS = [
+    "position", "depth", "head_facing", "body_facing",
+    "eye_direction", "posture", "action", "movement", "acting_cue",
+    "state", "active_state_tag", "clothing_state", "clothing_current",
+    "injury", "hair_state",
+    "props_held", "props_interacted", "prop_relations",
+    "interaction_document",
+]
+
+# State variant fields
+CAST_STATE_VARIANT_FIELDS = [
+    "state_tag", "state_phase", "description", "clothing",
+    "top", "bottom", "headwear", "footwear", "accessory", "condition",
+]
+
+# FrameNode REP-relevant fields after deprecation pass.
+# DROPPED per user directive: emotional_arc, tension_delta, visual_flow_element,
+# suggested_duration, action_summary, video_optimized_prompt_block,
+# estimated_dialogue_duration_sec, primary_clip_duration_sec, continuity_chain,
+# previous_frame_id, next_frame_id.
+FRAME_NODE_FIELDS = [
+    "frame_id", "scene_id", "sequence_index", "parent_beat_id",
+    "location_id", "time_of_day", "framing_tier",
+    "narrative_beat", "source_text",
+    "shot_description", "background_visual_description",
+    "lighting", "emotion", "tone_delivery",
+    "sfx_description", "atmospheric_sound_description",
+    "location_atmosphere_override", "location_lighting_override",
+    "location_damage_level", "location_condition_modifiers",
+    "is_dialogue", "speaker_tag", "dialogue_ids",
+    "cast_visible", "cast_ids", "prop_visible", "prop_ids",
+]
+
+
+def _is_filled(value) -> bool:
+    """A field is 'filled' if it's a non-empty/non-default value."""
+    if value is None:
+        return False
+    if value == "":
+        return False
+    if value == "none":
+        return False
+    if isinstance(value, (list, dict)) and len(value) == 0:
+        return False
+    return True
+
+
+def _state_variants_for_frame(frame: dict, state_variants_by_key: dict) -> list[dict]:
+    """For each cast_visible[i] on a frame, resolve its variant by (cast_id, state)."""
+    out: list[dict] = []
+    for cv in frame.get("cast_visible") or []:
+        if isinstance(cv, dict):
+            cid = cv.get("cast_id") or ""
+            tag = cv.get("state") or ""
+        else:
+            cid = str(cv)
+            tag = "base"
+        key = (cid, tag)
+        variant = state_variants_by_key.get(key)
+        if variant:
+            row = {
+                "cast_id": cid,
+                "state_tag": tag,
+                **(variant.get("fields") or {}),
+            }
+            # Pull fields from top level if they aren't nested
+            for fkey in ("description", "state_phase", "clothing", "condition", "top", "bottom", "headwear", "footwear", "accessory"):
+                if fkey in variant and fkey not in row:
+                    row[fkey] = variant[fkey]
+            out.append(row)
+        else:
+            out.append({"cast_id": cid, "state_tag": tag, "description": "(no variant resolved)"})
+    return out
+
+
+def _assemble_rendering_prompt(graph: dict, frame_id: str, shot_composition_by_frame: dict) -> str:
+    """Build a mechanical prompt preview directly from FrameNode fields."""
+    frame = (graph.get("frames") or {}).get(frame_id) or {}
+    shot_block = shot_composition_by_frame.get(frame_id) or {}
+
+    # cast_visible may be list[str] OR list[{"cast_id": ...}] depending on origin
+    raw_cv = frame.get("cast_visible") or frame.get("cast_ids") or []
+    cast_id_strings: list[str] = []
+    for entry in raw_cv:
+        if isinstance(entry, str):
+            cast_id_strings.append(entry)
+        elif isinstance(entry, dict):
+            cid = entry.get("cast_id") or entry.get("id") or ""
+            if cid:
+                cast_id_strings.append(cid)
+
+    raw_pv = frame.get("prop_visible") or frame.get("prop_ids") or []
+    prop_id_strings: list[str] = []
+    for entry in raw_pv:
+        if isinstance(entry, str):
+            prop_id_strings.append(entry)
+        elif isinstance(entry, dict):
+            pid = entry.get("prop_id") or entry.get("id") or ""
+            if pid:
+                prop_id_strings.append(pid)
+
+    cast_state_lines: list[str] = []
+    for entry in raw_cv:
+        if not isinstance(entry, dict):
+            continue
+        cid = entry.get("cast_id") or entry.get("id") or ""
+        parts = [
+            f"cast_id={cid}",
+            f"state={entry.get('state') or entry.get('active_state_tag') or 'base'}",
+            f"position={entry.get('position') or entry.get('screen_position') or ''}",
+            f"depth={entry.get('depth') or ''}",
+            f"head_facing={entry.get('head_facing') or ''}",
+            f"body_facing={entry.get('body_facing') or entry.get('facing_direction') or ''}",
+            f"eye_direction={entry.get('eye_direction') or entry.get('looking_at') or ''}",
+            f"interaction={entry.get('interaction_document') or ''}",
+            f"media_path={entry.get('media_path') or ''}",
+        ]
+        cast_state_lines.append("  - " + " | ".join(part for part in parts if not part.endswith("=")))
+
+    lines = [
+        f"FRAME ID: {frame_id}",
+        f"BEAT ID: {frame.get('parent_beat_id') or frame.get('scene_id') or '(none)'}",
+        f"LOCATION: {frame.get('location_id') or '(none)'}",
+        f"VISIBLE CAST: {', '.join(cast_id_strings) or '(none)'}",
+        f"VISIBLE PROPS: {', '.join(prop_id_strings) or '(none)'}",
+        "CAST FRAME STATE:",
+        "\n".join(cast_state_lines) or "  (none)",
+        f"BACKGROUND: {frame.get('background_visual_description') or '(none)'}",
+        f"LIGHTING: {frame.get('lighting') or '(none)'}",
+        f"EMOTION: {frame.get('emotion') or '(none)'}",
+        "",
+        "SHOT DESCRIPTION:",
+        (shot_block.get("shot_description") if shot_block else None) or frame.get("shot_description") or "(empty)",
+    ]
+    # video_optimized_prompt_block is the canonical assembled string in
+    # production; if Phase 4/5 has already written one to FrameNode, include it
+    # at the bottom for reference.
+    vop = frame.get("video_optimized_prompt_block") or ""
+    if vop:
+        lines.append("")
+        lines.append("VIDEO OPTIMIZED PROMPT BLOCK (existing on FrameNode):")
+        lines.append(vop)
+    return "\n".join(lines)
+
+
+def render_report(run_dir: Path, *, seed_dir: Path) -> Path:
+    """Render frame_report.md + frame_report.pdf into run_dir.
+
+    Returns path to the PDF (or .md if weasyprint is unavailable).
+    """
+    run_dir = Path(run_dir)
+    seed_dir = Path(seed_dir)
+
+    try:
+        from jinja2 import Environment, FileSystemLoader, select_autoescape
+    except ImportError as exc:
+        raise RuntimeError(
+            "jinja2 is required for the frame report. Install: pip install jinja2"
+        ) from exc
+
+    data = _load_jsons(run_dir)
+    graph = data["graph"]
+    frame_order = list(graph.get("frame_order") or [])
+    frames = graph.get("frames") or {}
+    if not frame_order and frames:
+        frame_order = list(frames.keys())
+
+    indexed = _index_by_frame(
+        data["decisions_by_round"],
+        data["sensitivities_by_round"],
+        frame_order,
+    )
+
+    assembled = {
+        fid: _assemble_rendering_prompt(graph, fid, indexed["shot_composition_by_frame"])
+        for fid in frame_order
+    }
+
+    # Per-frame state variants resolved from cast_visible[i].state
+    state_variants_by_appearance: dict[str, list[dict]] = {
+        fid: _state_variants_for_frame(frames[fid], indexed["state_variants_by_key"])
+        for fid in frame_order
+        if fid in frames
+    }
+
+    # Per-frame R2 vs R4 frame_position diffs (Movie Coordination second-stage vote)
+    fp_by_round: dict[str, dict[str, dict]] = {}  # round_key -> {(cast_id, frame_id): row}
+    for round_key, by_worker in data["decisions_by_round"].items():
+        fp_rows = by_worker.get("frame_position_rep") or []
+        bucket: dict[tuple[str, str], dict] = {}
+        for d in fp_rows:
+            cid = d.get("cast_id") or ""
+            fid = d.get("frame_id") or ""
+            if cid and fid:
+                # capture position fields whether nested or flat
+                if "fields" in d and isinstance(d["fields"], dict):
+                    flat = dict(d["fields"])
+                else:
+                    flat = {k: v for k, v in d.items() if k not in {"cast_id", "frame_id"}}
+                bucket[(cid, fid)] = flat
+        if bucket:
+            fp_by_round[round_key] = bucket
+
+    position_diffs_by_frame: dict[str, list[dict]] = defaultdict(list)
+    r2 = fp_by_round.get("round_02", {})
+    r4 = fp_by_round.get("round_04", {})
+    all_keys = set(r2.keys()) | set(r4.keys())
+    for (cid, fid) in sorted(all_keys):
+        r2_row = r2.get((cid, fid))
+        r4_row = r4.get((cid, fid))
+        if not r2_row or not r4_row:
+            continue
+        changed_fields = []
+        for f in (
+            "position",
+            "depth",
+            "head_facing",
+            "body_facing",
+            "eye_direction",
+            "posture",
+            "action",
+            "interaction_document",
+        ):
+            v2 = (r2_row.get(f) or "") or ""
+            v4 = (r4_row.get(f) or "") or ""
+            if v2 and v4 and v2 != v4:
+                changed_fields.append({"field": f, "r2": v2, "r4": v4})
+        if changed_fields:
+            position_diffs_by_frame[fid].append({
+                "cast_id": cid,
+                "changes": changed_fields,
+                "blocking_break": r4_row.get("blocking_break"),
+            })
+
+    # Blocking consensus from final θ
+    final_theta = (data["theta_history"] or [{}])[-1]
+    blocking_consensus = final_theta.get("cast_blocking_consensus") or {}
+
+    # Socratic probes — LLM emits them under `findings`, dry-run stub also
+    # writes them there; read from both decisions and findings buckets per round.
+    socratic_probes: list[dict] = []
+    for round_key in sorted(data["decisions_by_round"].keys()):
+        socratic_probes.extend(data["decisions_by_round"][round_key].get("socratic_probe") or [])
+    # Findings buckets aren't loaded by _load_jsons (they live inside response
+    # payloads). Look at raw_calls dir for socratic responses if no decisions found.
+    if not socratic_probes:
+        raw_dir = run_dir / "raw_calls"
+        if raw_dir.exists():
+            for sub in sorted(raw_dir.glob("r05_socratic_probe_*")):
+                try:
+                    resp_text = (sub / "response.txt").read_text(encoding="utf-8")
+                    parsed = json.loads(resp_text)
+                    socratic_probes.extend(parsed.get("findings") or [])
+                    socratic_probes.extend(parsed.get("probes") or [])
+                except Exception:
+                    continue
+
+    # ─── Entity coverage: per-CastNode field-by-field fill status ─────────────
+    # Pull latest entity_rep decisions (R4 if present, else R1) for each cast
+    entity_rep_latest: dict[str, dict] = {}
+    for round_key in sorted(data["decisions_by_round"].keys()):
+        for d in (data["decisions_by_round"][round_key].get("entity_rep") or []):
+            cid = d.get("cast_id") or d.get("entity_id")
+            if cid and (d.get("entity_type", "cast") == "cast" or "identity" in d):
+                entity_rep_latest[cid] = d
+
+    # Latest physical-detail decisions per cast (Physical-Detail-REP owns
+    # head/eyes/hair/face/stature/upperbody/lowerbody)
+    physical_detail_latest: dict[str, dict] = {}
+    for round_key in sorted(data["decisions_by_round"].keys()):
+        for d in (data["decisions_by_round"][round_key].get("physical_detail_rep") or []):
+            cid = d.get("cast_id") or d.get("entity_id")
+            if cid:
+                physical_detail_latest[cid] = d
+
+    cast_coverage_rows: list[dict] = []
+    cast_in_graph = list((graph.get("cast") or {}).keys())
+    for cid in cast_in_graph:
+        decision = entity_rep_latest.get(cid, {})
+        identity = dict(decision.get("identity") or {})
+
+        # Merge Physical-Detail-REP fields into identity (they overlay scaffold)
+        pd = physical_detail_latest.get(cid, {})
+        pd_fields = pd.get("fields") or pd.get("identity") or {}
+        for f in CAST_PHYSICAL_DETAIL_FIELDS:
+            if f in pd:
+                identity[f] = pd[f]
+            elif f in pd_fields:
+                identity[f] = pd_fields[f]
+
+        scaffold_rows = []
+        scaffold_filled = 0
+        for f in CAST_IDENTITY_SCAFFOLD_FIELDS:
+            v = identity.get(f)
+            filled = _is_filled(v)
+            if filled:
+                scaffold_filled += 1
+            scaffold_rows.append({"field": f, "value": v, "filled": filled})
+
+        physical_detail_rows = []
+        physical_detail_filled = 0
+        for f in CAST_PHYSICAL_DETAIL_FIELDS:
+            v = identity.get(f)
+            filled = _is_filled(v)
+            if filled:
+                physical_detail_filled += 1
+            physical_detail_rows.append({"field": f, "value": v, "filled": filled})
+
+        # State variants for this cast — primary place wardrobe lives now.
+        cast_state_variants = []
+        for (svc, st), variant in indexed["state_variants_by_key"].items():
+            if svc == cid:
+                row = {"state_tag": st}
+                payload = variant.get("fields") if isinstance(variant.get("fields"), dict) else variant
+                for f in CAST_STATE_VARIANT_FIELDS:
+                    if f == "state_tag":
+                        continue
+                    row[f] = payload.get(f)
+                cast_state_variants.append(row)
+
+        total_fields = len(CAST_IDENTITY_SCAFFOLD_FIELDS) + len(CAST_PHYSICAL_DETAIL_FIELDS)
+        total_filled = scaffold_filled + physical_detail_filled
+
+        cast_coverage_rows.append({
+            "cast_id": cid,
+            "name": (graph.get("cast") or {}).get(cid, {}).get("name", cid),
+            "scaffold_rows": scaffold_rows,
+            "scaffold_filled": scaffold_filled,
+            "physical_detail_rows": physical_detail_rows,
+            "physical_detail_filled": physical_detail_filled,
+            "state_variants": cast_state_variants,
+            "total_filled": total_filled,
+            "total_fields": total_fields,
+            "fill_percent": round(100 * total_filled / total_fields) if total_fields else 0,
+        })
+
+    # ─── Per-FrameNode field coverage ─────────────────────────────────────────
+    # For each frame, walk every FRAME_NODE_FIELDS and mark filled/unfilled.
+    # Also collect the cast_frame_state rows (Frame-Position-REP) per cast.
+    frame_coverage: dict[str, dict] = {}
+    fp_decisions_all: list[dict] = []
+    for round_key in sorted(data["decisions_by_round"].keys()):
+        fp_decisions_all.extend(
+            data["decisions_by_round"][round_key].get("frame_position_rep") or []
+        )
+    fp_index: dict[tuple[str, str], dict] = {}
+    for d in fp_decisions_all:
+        cid = d.get("cast_id") or ""
+        fid = d.get("frame_id") or ""
+        if cid and fid:
+            payload = d.get("fields") if isinstance(d.get("fields"), dict) else d
+            # later round overwrites earlier
+            fp_index[(cid, fid)] = payload
+
+    for fid in frame_order:
+        frame_obj = frames.get(fid) or {}
+        field_rows = []
+        filled_count = 0
+        for f in FRAME_NODE_FIELDS:
+            v = frame_obj.get(f)
+            filled = _is_filled(v)
+            if filled:
+                filled_count += 1
+            field_rows.append({"field": f, "value": v, "filled": filled})
+
+        # Per-cast frame state coverage
+        cast_state_table = []
+        for cv in frame_obj.get("cast_visible") or []:
+            cid = cv["cast_id"] if isinstance(cv, dict) else cv
+            state_tag = cv.get("state", "base") if isinstance(cv, dict) else "base"
+            row_payload = fp_index.get((cid, fid), {})
+            row = {"cast_id": cid, "state_tag": state_tag}
+            cfs_filled = 0
+            cfs_rows = []
+            for f in CAST_FRAME_STATE_FIELDS:
+                v = row_payload.get(f)
+                fl = _is_filled(v)
+                if fl:
+                    cfs_filled += 1
+                cfs_rows.append({"field": f, "value": v, "filled": fl})
+            row["state_fields"] = cfs_rows
+            row["state_filled"] = cfs_filled
+            row["state_total"] = len(CAST_FRAME_STATE_FIELDS)
+            cast_state_table.append(row)
+
+        frame_coverage[fid] = {
+            "field_rows": field_rows,
+            "filled_count": filled_count,
+            "total_fields": len(FRAME_NODE_FIELDS),
+            "fill_percent": round(100 * filled_count / len(FRAME_NODE_FIELDS)) if FRAME_NODE_FIELDS else 0,
+            "cast_state_table": cast_state_table,
+        }
+
+    template_dir = Path(__file__).resolve().parent / "templates"
+    env = Environment(
+        loader=FileSystemLoader(str(template_dir)),
+        autoescape=select_autoescape(disabled_extensions=("md", "j2"), default=False),
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
+    template = env.get_template("frame_report.md.j2")
+    md = template.render(
+        run_dir=str(run_dir),
+        seed_dir=str(seed_dir),
+        summary=data["summary"],
+        theta_history=data["theta_history"] or [{}],
+        frame_order=frame_order,
+        frames=frames,
+        assembled_prompt_by_frame=assembled,
+        state_variants_by_appearance=state_variants_by_appearance,
+        position_diffs_by_frame=dict(position_diffs_by_frame),
+        blocking_consensus=blocking_consensus,
+        socratic_probes=socratic_probes,
+        cast_coverage_rows=cast_coverage_rows,
+        frame_coverage=frame_coverage,
+        **indexed,
+    )
+
+    md_path = run_dir / "frame_report.md"
+    md_path.write_text(md, encoding="utf-8")
+    logger.info("wrote markdown report: %s (%d bytes)", md_path, len(md))
+
+    pdf_path = run_dir / "frame_report.pdf"
+    try:
+        import markdown as md_lib  # type: ignore
+        from weasyprint import CSS, HTML  # type: ignore
+    except ImportError as exc:
+        logger.warning(
+            "weasyprint or markdown not installed (%s). Skipping PDF — markdown is still at %s. "
+            "To enable PDF: pip install weasyprint markdown",
+            exc,
+            md_path,
+        )
+        return md_path
+
+    html_body = md_lib.markdown(
+        md, extensions=["tables", "fenced_code", "toc"]
+    )
+    html_doc = f"""<!doctype html>
+<html><head><meta charset="utf-8"><title>REP-Overlay Frame Report</title></head>
+<body>{html_body}</body></html>"""
+    css = CSS(string="""
+        @page { size: A4; margin: 1.5cm; }
+        body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 9pt; line-height: 1.35; color: #1a1a1a; }
+        h1 { font-size: 16pt; border-bottom: 2px solid #333; padding-bottom: 4px; }
+        h2 { font-size: 13pt; margin-top: 1.4em; border-bottom: 1px solid #888; padding-bottom: 2px; page-break-before: auto; }
+        h2:first-of-type { page-break-before: avoid; }
+        h3 { font-size: 11pt; margin-top: 1em; color: #444; }
+        h4 { font-size: 10pt; margin-top: 0.8em; color: #555; }
+        table { border-collapse: collapse; width: 100%; margin: 0.5em 0; font-size: 8pt; }
+        th, td { border: 1px solid #ccc; padding: 4px 6px; text-align: left; vertical-align: top; }
+        th { background: #eee; }
+        code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 8.5pt; background: #f4f4f4; padding: 0 2px; }
+        pre { background: #f4f4f4; padding: 8px; border-left: 3px solid #888; white-space: pre-wrap; word-wrap: break-word; font-size: 8pt; }
+        blockquote { border-left: 3px solid #555; margin-left: 0; padding-left: 8px; color: #444; }
+        hr { border: none; border-top: 1px dashed #aaa; margin: 1.6em 0; page-break-after: always; }
+    """)
+    HTML(string=html_doc).write_pdf(str(pdf_path), stylesheets=[css])
+    logger.info("wrote PDF report: %s", pdf_path)
+    return pdf_path
+
+
+__all__ = ["render_report"]
 ```
 
 ## `pipeline/ripple_protocol/graph_writer.py`
@@ -161369,6 +161999,327 @@ __all__ = [
     "RationalLogicFinding",
     "Severity",
 ]
+```
+
+## `pipeline/ripple_protocol/templates/frame_report.md.j2`
+
+```
+{% macro render_sensitivity_row(s) -%}
+| {{ s.writer or "?" }} | `{{ s.field_path or "" }}` | {{ s.counterfactual or "" }} | {{ s.predicted_delta or "" }} | {{ s.physical_basis or "" }} | {{ "%.2f"|format(s.confidence|float) }} |
+{%- endmacro %}
+
+# REP-Overlay Frame Report
+
+**Run:** `{{ run_dir }}`
+**Seed:** `{{ seed_dir }}`
+**Started:** {{ summary.start_ts }}  •  **Ended:** {{ summary.end_ts }}
+**Mode:** {{ "DRY-RUN" if summary.dry_run else "LIVE" }}
+**Rounds completed:** {{ summary.rounds_completed }}
+**Workers run:** {{ summary.workers_run | join(", ") }}
+
+## Run totals
+
+- Total decisions emitted: **{{ summary.total_decisions }}**
+- Total sensitivities emitted: **{{ summary.total_sensitivities }}**
+- Total rational-logic findings: **{{ summary.total_findings }}**
+- Token budget: **{{ summary.budget.total }} / {{ summary.budget.cap }}** ({{ summary.budget.remaining }} remaining)
+
+## Final θ (coordination state)
+
+{% set theta = theta_history[-1] -%}
+- **Round index:** {{ theta.round_index }}
+- **World grounding consensus:** {{ theta.world_grounding_consensus or "_(empty)_" }}
+{% if theta.physics_state_factors %}
+### Physics state factors
+{% for axis, val in theta.physics_state_factors.items() -%}
+- **{{ axis }}**: {{ val }}
+{% endfor %}
+{% endif %}
+{% if theta.cross_entity_coherence_pressure %}
+### Cross-entity coherence pressures
+{% for p in theta.cross_entity_coherence_pressure -%}
+- {{ p }}
+{% endfor %}
+{% endif %}
+{% if theta.continuity_pressures %}
+### Continuity pressures
+{% for p in theta.continuity_pressures -%}
+- {{ p }}
+{% endfor %}
+{% endif %}
+{% if theta.unresolved_tensions %}
+### Unresolved tensions
+{% for t in theta.unresolved_tensions -%}
+- {{ t }}
+{% endfor %}
+{% endif %}
+
+---
+
+{% if summary.worker_notes %}
+## Post-validation gaps (worker self-reported)
+
+{% for note in summary.worker_notes -%}
+- {{ note }}
+{% endfor %}
+
+---
+
+{% endif %}
+
+# Entity coverage — per CastNode schema fill status
+
+{% for cast in cast_coverage_rows %}
+## {{ cast.cast_id }} — *{{ cast.name }}*
+
+**Total fields filled: {{ cast.total_filled }} / {{ cast.total_fields }} ({{ cast.fill_percent }}%)**
+
+### Identity scaffold (Entity-REP) — {{ cast.scaffold_filled }} / {{ cast.scaffold_rows | length }}
+
+| field | filled | value |
+|-------|:---:|-------|
+{% for r in cast.scaffold_rows -%}
+| `{{ r.field }}` | {{ "✓" if r.filled else "·" }} | {% if r.value %}{{ (r.value | string)[:120] }}{% else %}_(empty)_{% endif %} |
+{% endfor %}
+
+### Physical detail (Physical-Detail-REP) — {{ cast.physical_detail_filled }} / {{ cast.physical_detail_rows | length }}
+
+| field | filled | value |
+|-------|:---:|-------|
+{% for r in cast.physical_detail_rows -%}
+| `{{ r.field }}` | {{ "✓" if r.filled else "·" }} | {% if r.value %}{{ (r.value | string)[:120] }}{% else %}_(empty)_{% endif %} |
+{% endfor %}
+
+### State variants ({{ cast.state_variants | length }}) — per-appearance clothing/condition
+
+{% if cast.state_variants %}
+| state_tag | state_phase | description | clothing | condition |
+|-----------|-------------|-------------|----------|-----------|
+{% for sv in cast.state_variants -%}
+| `{{ sv.state_tag }}` | {{ sv.state_phase or "?" }} | {{ (sv.description or "")[:80] }} | {{ (sv.clothing or "")[:60] }} | {{ (sv.condition or "")[:60] }} |
+{% endfor %}
+{% else %}
+_(no state variants filled)_
+{% endif %}
+
+{% endfor %}
+
+---
+
+# Blocking consensus (REP §7 Movie Coordination — coordinate-wise mode per cast per scene)
+
+{% if blocking_consensus %}
+This table is the coordinate-wise mode of every blocking preference emitted by Frame-Position-REP in R2, computed per `(cast_id, scene_id)`. Frames whose actual position differs from consensus are flagged as **breakaway frames** and must justify the break in R4 with a `blocking_break` entry citing a position sensitivity.
+
+{% for key, bc in blocking_consensus.items() | sort %}
+### `{{ key }}` — {{ bc.member_frame_count }} frames
+
+- **Consensus screen_position:** `{{ bc.consensus_screen_position or "(none)" }}`  •  freq: {{ bc.screen_position_frequency }}
+- **Consensus facing_direction:** `{{ bc.consensus_facing_direction or "(none)" }}`
+{% if bc.consensus_relational_anchors %}
+- **Consensus relational anchors:** {{ bc.consensus_relational_anchors | join(", ") }}
+{% endif %}
+{% if bc.breakaway_frames %}
+- **Breakaway frames:**
+{% for bf in bc.breakaway_frames -%}
+  - `{{ bf.frame_id }}`: actual=`{{ bf.actual_screen_position }}` (vs consensus `{{ bf.consensus_screen_position }}`) — _{{ bf.rationale or "(no rationale provided)" }}_
+{% endfor %}
+{% else %}
+- _All frames agree with consensus._
+{% endif %}
+
+{% endfor %}
+{% else %}
+_(no blocking consensus computed — Frame-Position-REP did not emit blocking_preferences in R2)_
+{% endif %}
+
+---
+
+{% if socratic_probes %}
+# Socratic-Probe-REP — questions raised about the work
+
+{% for p in socratic_probes %}
+- **[{{ p.kind or "?" }}]** *{{ p.scope or "?" }}* — {{ p.question or "" }}
+  - _Provoked by:_ {{ p.what_provoked_it or "_(no context)_" }}
+  {% if p.candidate_resolutions %}- _Candidates:_ {{ p.candidate_resolutions | join(" / ") }}{% endif %}
+  - _Matters this much:_ {{ "%.2f"|format(p.confidence_this_matters|float) if p.confidence_this_matters is defined else "?" }}
+{% endfor %}
+
+---
+
+{% endif %}
+# Per-frame breakdown
+
+{% for frame_id in frame_order %}{% set frame = frames[frame_id] %}
+## Frame `{{ frame_id }}` — Beat `{{ frame.parent_beat_id or "(no beat)" }}`
+
+### Mechanical state
+
+- **Location:** `{{ frame.location_id or "?" }}`  •  Time-of-day: {{ frame.time_of_day or "?" }}  •  Lighting: {{ frame.lighting or "?" }}
+- **Visible cast:** {% set cv = frame.cast_visible or [] %}{% if cv %}{% for c in cv %}{{ c.cast_id if c.cast_id is defined else c }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}_(none)_{% endif %}
+
+- **Visible props:** {% set pv = frame.prop_visible or [] %}{% if pv %}{% for p in pv %}{{ p.prop_id if p.prop_id is defined else p }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}_(none)_{% endif %}
+- **Dialogue:** {{ frame.dialogue or "_(none)_" }}
+- **SFX / ambient:** {{ frame.sfx_description or "_(none)_" }}  •  {{ frame.atmospheric_sound_description or "" }}
+- **Narrative beat:** {{ frame.narrative_beat or "_(none)_" }}
+- **Cinematic tag:** {{ frame.cinematic_tag or "_(none)_" }}
+- **Emotion (frame-level):** {{ frame.emotion or "_(none)_" }}
+
+### Cast frame states (Frame-Position-REP)
+
+{% set fp_rows = frame_position_by_frame.get(frame_id, []) -%}
+{% if fp_rows %}
+| cast_id | position | depth | head_facing | body_facing | eye_direction | posture | action | interaction |
+|---------|----------|-------|-------------|-------------|---------------|---------|--------|-------------|
+{% for row in fp_rows -%}
+| {{ row.cast_id }} | {{ row.fields.position or row.fields.screen_position or "?" }} | {{ row.fields.depth or "?" }} | {{ row.fields.head_facing or "?" }} | {{ row.fields.body_facing or row.fields.facing_direction or "?" }} | {{ row.fields.eye_direction or row.fields.looking_at or "?" }} | {{ row.fields.posture or "?" }} | {{ row.fields.action or "?" }} | {{ row.fields.interaction_document or "?" }} |
+{% endfor %}
+{% else %}
+_(no Frame-Position-REP decisions for this frame)_
+{% endif %}
+
+### R2 → R4 position diff (Movie Coordination second-stage vote)
+
+{% set diffs = position_diffs_by_frame.get(frame_id, []) -%}
+{% if diffs %}
+{% for diff in diffs -%}
+- **{{ diff.cast_id }}** changed between R2 and R4:
+{% for ch in diff.changes -%}
+  - `{{ ch.field }}`: `{{ ch.r2 }}` → `{{ ch.r4 }}`
+{% endfor %}
+{% if diff.blocking_break %}
+  - **blocking_break declared:** consensus=`{{ diff.blocking_break.from_consensus or "?" }}` → actual=`{{ diff.blocking_break.to_actual or "?" }}`
+    {% if diff.blocking_break.narrative_cause %}_Narrative cause:_ {{ diff.blocking_break.narrative_cause }}{% endif %}
+{% endif %}
+{% endfor %}
+{% else %}
+_(no position changes between R2 and R4 — frame accepted the consensus)_
+{% endif %}
+
+### State variants active (State-Variant-REP)
+
+{% set sv_rows = state_variants_by_appearance.get(frame_id, []) -%}
+{% if sv_rows %}
+{% for row in sv_rows -%}
+- **{{ row.cast_id }}** · state_tag=`{{ row.state_tag }}` · phase=**{{ row.state_phase or "?" }}** — {{ row.description or "_(unfilled)_" }}
+{% endfor %}
+{% else %}
+_(no cast visible at this frame)_
+{% endif %}
+
+### Shot composition (Shot-Composition-REP)
+
+{% set comp = shot_composition_by_frame.get(frame_id) -%}
+{% if comp %}
+{% set composition = comp.get("composition") if comp.get is defined else (comp.composition if comp.composition is defined else None) %}
+{% if composition %}
+{% set depth = composition.depth if composition.depth is defined else {} %}
+- **Lens:** {{ composition.lens or "?" }}  •  **Distance:** {{ composition.distance or "?" }}  •  **Angle:** {{ composition.angle or "?" }}
+- **Motion:** {{ composition.motion or "?" }}  •  **Framing rule:** {{ composition.framing_rule or "?" }}  •  **Headroom:** {{ composition.headroom or "?" }}
+- **Depth — foreground:** {{ depth.foreground or "?" }}  •  **midground:** {{ depth.midground or "?" }}  •  **background:** {{ depth.background or "?" }}
+- **Camera motivation:** {{ composition.camera_motivation or "?" }}
+{% else %}
+_(LLM returned `shot_description` only — no structured `composition` block)_
+{% endif %}
+
+**shot_description (written to FrameNode):**
+
+> {{ comp.shot_description or frame.shot_description or "_(empty)_" }}
+{% else %}
+_(no Shot-Composition-REP decision for this frame; falling back to original FrameNode.shot_description)_
+> {{ frame.shot_description or "_(empty)_" }}
+{% endif %}
+
+### Continuity deltas (Cast-Continuity-REP)
+
+{% set cc_rows = continuity_by_frame.get(frame_id, []) -%}
+{% if cc_rows %}
+{% for row in cc_rows -%}
+- `{{ row.field_path }}`: `{{ row.current_value }}` → `{{ row.corrected_value }}`
+  _Rationale:_ {{ row.rationale }}
+{% endfor %}
+{% else %}
+_(no continuity corrections at this frame)_
+{% endif %}
+
+### Rational-Logic findings (Rational-Logic-REP, advisory only)
+
+{% set rl_rows = rational_logic_by_frame.get(frame_id, []) -%}
+{% if rl_rows %}
+{% for row in rl_rows -%}
+- **({{ row.severity }})** `{{ row.field_path }}` — {{ row.rationale }}
+  _Basis:_ {{ row.physical_basis }}  •  _Suggested re-writer:_ `{{ row.suggested_re_writer or "(none)" }}`
+{% endfor %}
+{% else %}
+_(no findings scoped to this frame)_
+{% endif %}
+
+### Sensitivities emitted for this frame
+
+{% set sensitivities = sensitivities_by_frame.get(frame_id, []) -%}
+{% if sensitivities %}
+| writer | field_path | counterfactual | predicted_delta | physical_basis | confidence |
+|--------|------------|----------------|-----------------|----------------|------------|
+{% for s in sensitivities -%}
+{{ render_sensitivity_row(s) }}
+{% endfor %}
+{% else %}
+_(no sensitivities emitted for this frame across rounds)_
+{% endif %}
+
+### Assembled rendering prompt (what Phase 4/5/6 would receive)
+
+```
+{{ assembled_prompt_by_frame.get(frame_id, "(unable to assemble — FramePromptPacket build failed; see logs)") }}
+```
+
+### Full FrameNode field coverage
+
+{% set fc = frame_coverage.get(frame_id) -%}
+{% if fc %}
+**Filled: {{ fc.filled_count }} / {{ fc.total_fields }} ({{ fc.fill_percent }}%)**
+
+| field | filled | value |
+|-------|:---:|-------|
+{% for r in fc.field_rows -%}
+| `{{ r.field }}` | {{ "✓" if r.filled else "·" }} | {% if r.value %}{{ (r.value | string)[:140] }}{% else %}_(empty)_{% endif %} |
+{% endfor %}
+
+### Per-cast frame state coverage
+
+{% for cs in fc.cast_state_table -%}
+**{{ cs.cast_id }}** (state_tag=`{{ cs.state_tag }}`) — Frame-Position fields filled: {{ cs.state_filled }}/{{ cs.state_total }}
+
+| field | filled | value |
+|-------|:---:|-------|
+{% for r in cs.state_fields -%}
+| `{{ r.field }}` | {{ "✓" if r.filled else "·" }} | {{ (r.value | string)[:80] if r.value not in (None, "") else "_(empty)_" }} |
+{% endfor %}
+
+{% endfor %}
+{% endif %}
+
+### Provenance footer
+
+- Last writer: `{{ frame.last_writer or "(unstamped in harness)" }}`
+- Round of last write: R{{ frame.last_round or "?" }}
+- Supersedes count: {{ frame.supersedes_count or 0 }}
+
+---
+{% endfor %}
+
+# Appendix — global sensitivities not tied to a frame
+
+{% set global_sens = sensitivities_by_frame.get("__global__", []) -%}
+{% if global_sens %}
+| writer | field_path | counterfactual | predicted_delta | physical_basis | confidence |
+|--------|------------|----------------|-----------------|----------------|------------|
+{% for s in global_sens -%}
+{{ render_sensitivity_row(s) }}
+{% endfor %}
+{% else %}
+_(none)_
+{% endif %}
 ```
 
 ## `pipeline/ripple_protocol/token_budget.py`
@@ -168840,6 +169791,67 @@ def load_phase2(project_dir: Path) -> dict:
     }
 
 
+def _record_get(record: Any, *keys: str, default: Any = None) -> Any:
+    """Read either a dict record or an object/Pydantic record."""
+    for key in keys:
+        if isinstance(record, dict):
+            if key in record:
+                return record.get(key)
+        else:
+            value = getattr(record, key, None)
+            if value is not None:
+                return value
+    return default
+
+
+def _record_to_dict(record: Any) -> dict[str, Any]:
+    if isinstance(record, dict):
+        return dict(record)
+    model_dump = getattr(record, "model_dump", None)
+    if callable(model_dump):
+        return dict(model_dump())
+    if hasattr(record, "__dict__"):
+        return dict(vars(record))
+    return {"value": record}
+
+
+def _dialogue_id(record: Any, fallback_index: int) -> str:
+    value = _record_get(
+        record,
+        "dialogue_id",
+        "dialogueId",
+        "text_coordinate",
+        "textCoordinate",
+        "id",
+    )
+    text = str(value or "").strip()
+    return text or f"dlg_report_{fallback_index:04d}"
+
+
+def _dialogue_text(record: Any) -> str:
+    value = _record_get(
+        record,
+        "line_text",
+        "lineText",
+        "text",
+        "dialogue_text",
+        "dialogueText",
+        "dialogue",
+        default="",
+    )
+    return str(value or "")
+
+
+def _dialogue_start_frame(record: Any) -> str:
+    value = _record_get(record, "start_frame", "startFrame", "frame_id", "frameId", default="")
+    return str(value or "")
+
+
+def _dialogue_end_frame(record: Any) -> str:
+    value = _record_get(record, "end_frame", "endFrame", "frame_id", "frameId", default="")
+    return str(value or "")
+
+
 def build_phase3(phase1: dict, phase2: dict, project_dir: Path) -> NarrativeGraph:
     """Build Phase 3 graph from Phase 1 + Phase 2 data."""
     # Load manifest for project metadata
@@ -168866,8 +169878,11 @@ def build_phase3(phase1: dict, phase2: dict, project_dir: Path) -> NarrativeGrap
         graph.scenes[scene.scene_id] = scene
     for frame in phase2["scenes"]["frames"]:
         graph.frames[frame.frame_id] = frame
-    for dlg in phase2["scenes"]["dialogue"]:
-        graph.dialogue[dlg.dialogue_id] = dlg
+    for index, dlg in enumerate(phase2["scenes"]["dialogue"], start=1):
+        dialogue_id = _dialogue_id(dlg, index)
+        payload = _record_to_dict(dlg)
+        payload.setdefault("dialogue_id", dialogue_id)
+        graph.dialogue[dialogue_id] = payload
     for cast_state in phase2["scenes"]["cast_states"]:
         frame = graph.frames.get(cast_state.frame_id)
         if frame is None:
@@ -169158,8 +170173,14 @@ def audit_dialogue_preservation(phase2: dict, graph: NarrativeGraph) -> list[dic
     phase2_dialogue = phase2["scenes"]["dialogue"]
     graph_dialogue = list(graph.dialogue.values())
 
-    p2_lines = {d.dialogue_id: d for d in phase2_dialogue}
-    g_lines = {d.dialogue_id: d for d in graph_dialogue}
+    p2_lines = {
+        _dialogue_id(d, index): d
+        for index, d in enumerate(phase2_dialogue, start=1)
+    }
+    g_lines = {
+        _dialogue_id(d, index): d
+        for index, d in enumerate(graph_dialogue, start=1)
+    }
 
     for did, dnode in p2_lines.items():
         if did not in g_lines:
@@ -169168,7 +170189,7 @@ def audit_dialogue_preservation(phase2: dict, graph: NarrativeGraph) -> list[dic
                 "category": "Dialogue",
                 "item": did,
                 "issue": "Dialogue line from Phase 2 missing in Phase 3 graph",
-                "phase2_value": dnode.line_text[:100] if dnode.line_text else "",
+                "phase2_value": _dialogue_text(dnode)[:100],
                 "phase3_value": None,
             })
 
@@ -169180,7 +170201,7 @@ def audit_dialogue_preservation(phase2: dict, graph: NarrativeGraph) -> list[dic
                 "item": did,
                 "issue": "Dialogue line in graph but not from Phase 2 parser",
                 "phase2_value": None,
-                "phase3_value": g_lines[did].line_text[:100] if g_lines[did].line_text else "",
+                "phase3_value": _dialogue_text(g_lines[did])[:100],
             })
 
     return findings
@@ -169378,7 +170399,11 @@ def generate_pdf(
         pdf.body_text(f"{scene.scene_id}: {len(scene_frames)} frames")
         for frm in scene_frames[:4]:
             cast_ids = [cs.cast_id for cs in frm.cast_visible]
-            dlg_ids = [d.dialogue_id for d in graph.dialogue.values() if d.start_frame == frm.frame_id or d.end_frame == frm.frame_id]
+            dlg_ids = [
+                _dialogue_id(d, index)
+                for index, d in enumerate(graph.dialogue.values(), start=1)
+                if _dialogue_start_frame(d) == frm.frame_id or _dialogue_end_frame(d) == frm.frame_id
+            ]
             pdf.body_text(
                 f"  • {frm.frame_id}: {frm.action_summary[:80] if frm.action_summary else '(no action)'}\n"
                 f"    Cast states: {cast_ids} | Dialogue: {len(dlg_ids)} lines"
@@ -179567,7 +180592,7 @@ def _write_image(path: Path) -> None:
 
 def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
-    _write_image(tmp_path / "cast/composites/cast_nova_ref.png")
+    _write_image(tmp_path / "cast/variants/cast_nova_alert.png")
 
     frame = graph.frames["f_001"]
     frame.cast_visible = [
@@ -179583,8 +180608,11 @@ def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: P
             movement="still except for a guarded glance",
             acting_cue="tense attention",
             interaction_document="watching the relay tower without touching the pager",
+            media_path="cast/variants/cast_nova_alert.png",
         )
     ]
+    if "f_001" in graph.frame_prompt_nodes:
+        graph.frame_prompt_nodes["f_001"].cast_media_paths = {"cast_nova": "cast/variants/cast_nova_alert.png"}
 
     prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
     generation_text = "\n".join(
@@ -179610,7 +180638,7 @@ def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: P
     assert "eye_direction: toward the relay tower" in prompt_data["prompt"]
     assert "body_facing: body_facing_toward_camera" in prompt_data["prompt"]
     assert "interaction_document: watching the relay tower" in prompt_data["prompt"]
-    assert "cast/composites/cast_nova_ref.png" in prompt_data["reference_images"]
+    assert "cast/variants/cast_nova_alert.png" in prompt_data["reference_images"]
 
     forbidden_cast_detail = [
         "lean woman",
@@ -179698,6 +180726,28 @@ def test_frame_prompt_direct_path_accepts_frame_node_without_prompt_node(tmp_pat
     assert prompt_data["assembled_from"] == "frame_prompt_node"
     assert prompt_data["frame_id"] == "f_001"
     assert "SHOT DESCRIPTION:" in prompt_data["prompt"]
+
+
+def test_frame_prompt_does_not_fallback_to_base_cast_composite(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "cast/composites/cast_nova_ref.png")
+    graph.cast["cast_nova"].composite_path = "cast/composites/cast_nova_ref.png"
+    graph.frame_prompt_nodes.pop("f_001", None)
+    frame = graph.frames["f_001"]
+    frame.cast_visible = [
+        FrameCastVisible(
+            cast_id="cast_nova",
+            position="frame_center",
+            depth="foreground",
+            state="base",
+            media_path=None,
+        )
+    ]
+
+    prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+
+    assert "cast/composites/cast_nova_ref.png" not in prompt_data["reference_images"]
+    assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
 
 
 def test_forward_cast_schema_excludes_legacy_derived_metrics(tmp_path: Path) -> None:
@@ -191609,6 +192659,61 @@ def test_run_phase_7_export_blocks_when_no_clips_normalize(tmp_path: Path) -> No
     assert not any(call[0] == "mark_complete" for call in calls)
 ```
 
+## `tests/test_phase_comparison_report.py`
+
+```python
+from __future__ import annotations
+
+from pipeline.graph.schema import BeatNode, CastNode, FrameNode, LocationNode
+from scripts.generate_phase_comparison_report import (
+    audit_dialogue_preservation,
+    build_phase3,
+)
+
+
+def test_phase_comparison_report_accepts_dict_dialogue(tmp_path) -> None:
+    phase1 = {
+        "entities": {
+            "cast": [CastNode(cast_id="cast_nova", name="Nova")],
+            "locations": [LocationNode(location_id="loc_rooftop", name="Rooftop")],
+            "props": [],
+        }
+    }
+    frame = FrameNode(
+        frame_id="f_001",
+        scene_id="scene_01",
+        sequence_index=1,
+        location_id="loc_rooftop",
+        cast_ids=["cast_nova"],
+        shot_description="medium close shot",
+    )
+    dialogue = {
+        "text_coordinate": "dlg_f_001_01",
+        "startFrame": "f_001",
+        "endFrame": "f_001",
+        "text": "Hold the signal steady.",
+    }
+    phase2 = {
+        "scenes": {
+            "scenes": {
+                "scene_01": BeatNode(
+                    beat_id="scene_01",
+                    primary_location="loc_rooftop",
+                    frame_ids=["f_001"],
+                )
+            },
+            "frames": [frame],
+            "dialogue": [dialogue],
+            "cast_states": [],
+        }
+    }
+
+    graph = build_phase3(phase1, phase2, tmp_path)
+
+    assert graph.dialogue["dlg_f_001_01"]["text"] == "Hold the signal steady."
+    assert audit_dialogue_preservation(phase2, graph) == []
+```
+
 ## `tests/test_phase_resume_reuse.py`
 
 ```python
@@ -193694,6 +194799,66 @@ def test_runtime_skips_when_graph_missing(tmp_path):
     # Should warn about missing graph and return without raising
     warn_msgs = [m for level, m in logs if level == "warn"]
     assert any("narrative_graph.json not found" in m for m in warn_msgs), warn_msgs
+
+
+def test_frame_report_renderer_lives_in_production(tmp_path):
+    from pipeline.ripple_protocol.frame_report import render_report
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "run_summary.json").write_text(
+        json.dumps(
+            {
+                "start_ts": "2026-01-01T00:00:00Z",
+                "end_ts": "2026-01-01T00:00:01Z",
+                "dry_run": True,
+                "rounds_completed": 1,
+                "workers_run": ["frame_position_rep"],
+                "total_decisions": 1,
+                "total_sensitivities": 0,
+                "total_findings": 0,
+                "budget": {"total": 0, "cap": 1, "remaining": 1},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_dir / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "project": {"project_id": "test_project", "title": "test"},
+                "cast": {"cast_alpha": {"cast_id": "cast_alpha", "name": "Alpha"}},
+                "frames": {
+                    "f_001": {
+                        "frame_id": "f_001",
+                        "scene_id": "scene_01",
+                        "sequence_index": 1,
+                        "location_id": "loc_room",
+                        "cast_visible": [
+                            {
+                                "cast_id": "cast_alpha",
+                                "position": "frame_left",
+                                "body_facing": "body_facing_forward",
+                                "eye_direction": "toward camera",
+                                "interaction_document": "waiting at the table",
+                                "media_path": "cast/variants/cast_alpha_base.png",
+                            }
+                        ],
+                        "shot_description": "medium shot at table height",
+                    }
+                },
+                "frame_order": ["f_001"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_dir / "theta_history.json").write_text(json.dumps([{"round_index": 1}]), encoding="utf-8")
+
+    out_path = render_report(run_dir, seed_dir=tmp_path)
+
+    assert out_path.exists()
+    report_text = (run_dir / "frame_report.md").read_text(encoding="utf-8")
+    assert "Frame `f_001`" in report_text
+    assert "body_facing_forward" in report_text
 
 
 def test_graph_writer_apply_entity_decision(seed_fixture):
@@ -199819,12 +200984,12 @@ def test_manifest_phase_helpers() -> None:
     # evidence (phase_complete callback) is no longer required.
     assert phase_ready_for_downstream(manifest, 1, phase_complete=_phase_complete(set()))
     assert not phase_ready_for_downstream(manifest, 2, phase_complete=_phase_complete({2}))
-    # phases_complete_through checks manifest for all phases 0..target.
-    # The test manifest only has phase_1 complete, so through-1 is False
-    # (phase_0 is not in the manifest).
-    assert not phases_complete_through(manifest, 1, phase_complete=_phase_complete({0, 1}))
+    # phases_complete_through tolerates legacy manifests without phase_0.
+    assert phases_complete_through(manifest, 1, phase_complete=_phase_complete({0, 1}))
     both_complete = _manifest_with_complete_phases(0, 1)
     assert phases_complete_through(both_complete, 1, phase_complete=_phase_complete(set()))
+    missing_phase0 = _manifest_with_complete_phases(1, 2, 3, 4, 5)
+    assert phases_complete_through(missing_phase0, 5, phase_complete=_phase_complete(set()))
 
 
 def test_next_pipeline_target_respects_blocked_phase(tmp_path: Path) -> None:
@@ -219311,6 +220476,21 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         # loops when storage pointers lagged the manifest on cold web pods.
         # Pre-asset gate keeps the legacy spawn behavior because that gate
         # signals the *start* of asset gen, not its completion.
+        if pre_asset_gate and phase4_manifest_complete:
+            approvals = dict(existing_approvals)
+            approvals.setdefault("preAssetsApprovedAt", datetime.now(timezone.utc).isoformat())
+            state["approvals"] = approvals
+            _save_workspace_state_file(state)
+            # Idempotent fast-forward: if Phase 4 already completed but the
+            # project row is still parked on pre_assets, do not re-run
+            # reference generation. Move the gate to references so the next
+            # user approval starts frame generation.
+            await _sync_checkpoint_state_to_supabase(
+                project_id,
+                approvals,
+                current_gate="references" if not approvals.get("referencesApprovedAt") else None,
+            )
+            return await _workspace_snapshot_async(project_id)
         if references_gate and existing_approvals.get("preAssetsApprovedAt") and phase4_manifest_complete:
             approvals = _apply_gate_approval(state, gate)
             await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
@@ -224047,7 +225227,12 @@ def phases_complete_through(
     # when composed-frame or clip counts lagged the manifest on cold
     # web pods.  The manifest is stamped by the worker at phase end
     # and is the authoritative record.
-    return all(manifest_phase_complete(manifest, phase_number) for phase_number in range(target_phase + 1))
+    phases = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
+    start_phase = 0 if "phase_0" in phases else 1
+    return all(
+        manifest_phase_complete(manifest, phase_number)
+        for phase_number in range(start_phase, target_phase + 1)
+    )
 
 
 def phase_blocked(manifest: dict[str, Any], phase_number: int) -> bool:

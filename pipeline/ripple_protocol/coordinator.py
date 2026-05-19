@@ -248,7 +248,8 @@ async def run_coordinator(
 
     # Render PDF report (best-effort — never fails the run)
     try:
-        from experimenting.report.frame_report import render_report
+        from pipeline.ripple_protocol.frame_report import render_report
+
         render_report(out_dir, seed_dir=seed_dir)
     except Exception as exc:  # noqa: BLE001
         logger.warning("frame_report render failed: %s: %s", type(exc).__name__, exc)

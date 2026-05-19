@@ -21,7 +21,7 @@ def _write_image(path: Path) -> None:
 
 def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
-    _write_image(tmp_path / "cast/composites/cast_nova_ref.png")
+    _write_image(tmp_path / "cast/variants/cast_nova_alert.png")
 
     frame = graph.frames["f_001"]
     frame.cast_visible = [
@@ -37,8 +37,11 @@ def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: P
             movement="still except for a guarded glance",
             acting_cue="tense attention",
             interaction_document="watching the relay tower without touching the pager",
+            media_path="cast/variants/cast_nova_alert.png",
         )
     ]
+    if "f_001" in graph.frame_prompt_nodes:
+        graph.frame_prompt_nodes["f_001"].cast_media_paths = {"cast_nova": "cast/variants/cast_nova_alert.png"}
 
     prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
     generation_text = "\n".join(
@@ -64,7 +67,7 @@ def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: P
     assert "eye_direction: toward the relay tower" in prompt_data["prompt"]
     assert "body_facing: body_facing_toward_camera" in prompt_data["prompt"]
     assert "interaction_document: watching the relay tower" in prompt_data["prompt"]
-    assert "cast/composites/cast_nova_ref.png" in prompt_data["reference_images"]
+    assert "cast/variants/cast_nova_alert.png" in prompt_data["reference_images"]
 
     forbidden_cast_detail = [
         "lean woman",
@@ -152,6 +155,28 @@ def test_frame_prompt_direct_path_accepts_frame_node_without_prompt_node(tmp_pat
     assert prompt_data["assembled_from"] == "frame_prompt_node"
     assert prompt_data["frame_id"] == "f_001"
     assert "SHOT DESCRIPTION:" in prompt_data["prompt"]
+
+
+def test_frame_prompt_does_not_fallback_to_base_cast_composite(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "cast/composites/cast_nova_ref.png")
+    graph.cast["cast_nova"].composite_path = "cast/composites/cast_nova_ref.png"
+    graph.frame_prompt_nodes.pop("f_001", None)
+    frame = graph.frames["f_001"]
+    frame.cast_visible = [
+        FrameCastVisible(
+            cast_id="cast_nova",
+            position="frame_center",
+            depth="foreground",
+            state="base",
+            media_path=None,
+        )
+    ]
+
+    prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+
+    assert "cast/composites/cast_nova_ref.png" not in prompt_data["reference_images"]
+    assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
 
 
 def test_forward_cast_schema_excludes_legacy_derived_metrics(tmp_path: Path) -> None:

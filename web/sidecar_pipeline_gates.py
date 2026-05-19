@@ -38,7 +38,12 @@ def phases_complete_through(
     # when composed-frame or clip counts lagged the manifest on cold
     # web pods.  The manifest is stamped by the worker at phase end
     # and is the authoritative record.
-    return all(manifest_phase_complete(manifest, phase_number) for phase_number in range(target_phase + 1))
+    phases = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
+    start_phase = 0 if "phase_0" in phases else 1
+    return all(
+        manifest_phase_complete(manifest, phase_number)
+        for phase_number in range(start_phase, target_phase + 1)
+    )
 
 
 def phase_blocked(manifest: dict[str, Any], phase_number: int) -> bool:
