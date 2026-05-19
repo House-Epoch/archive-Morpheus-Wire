@@ -41,6 +41,7 @@ def build_phase6_frame_worklist(
     clips_dir: Path,
     context: FrameWorklistContext,
     dry_run: bool,
+    force_regenerate_existing_clips: bool = False,
 ) -> FrameWorklistResult:
     frame_items: list[FrameWorkItem] = []
     image_paths_by_fid: dict[str, Path] = {}
@@ -95,6 +96,14 @@ def build_phase6_frame_worklist(
         extension_plan = context.first_dialogue_extension_plan(prompt_data)
         extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
         if out_path.exists() and out_path.stat().st_size > 5000:
+            if force_regenerate_existing_clips:
+                prompt_data["_force_regenerate_clip"] = True
+                frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids))
+                context.log(
+                    f"  [{i}/{total}] {fid}: clip exists ({out_path.stat().st_size:,}B) "
+                    "-- regenerating because phase 6 is dirty"
+                )
+                continue
             if extension_plan and not (extended_out_path.exists() and extended_out_path.stat().st_size > 5000):
                 frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids))
                 continue

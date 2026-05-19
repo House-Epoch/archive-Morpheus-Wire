@@ -71,6 +71,37 @@ def _strip_audio_dialogue_lines(prompt: str, dialogue_text: str) -> str:
     return "\n\n".join(chunk for chunk in rebuilt if chunk.strip())
 
 
+def _strip_dialogue_delivery_metadata(text: str) -> str:
+    lines: list[str] = []
+    for raw_line in str(text or "").splitlines():
+        line = re.sub(r"\s*\|\s*(?:delivery|tone_delivery)\s*:?.*$", "", raw_line.strip(), flags=re.IGNORECASE)
+        if line:
+            lines.append(line)
+    return "\n".join(lines).strip()
+
+
+def _dialogue_text_from_turns(turns: Any) -> str:
+    if not isinstance(turns, list):
+        return ""
+    seen: set[str] = set()
+    lines: list[str] = []
+    for turn in turns:
+        if hasattr(turn, "model_dump"):
+            turn = turn.model_dump(mode="json")
+        if not isinstance(turn, dict):
+            continue
+        text = str(turn.get("text") or "").strip()
+        if not text:
+            continue
+        speaker = str(turn.get("speaker_tag") or turn.get("speaker_id") or "").strip()
+        key = str(turn.get("text_coordinate") or f"{speaker}:{text}").strip().lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        lines.append(f'{speaker}: "{text}"' if speaker else text)
+    return "\n".join(lines).strip()
+
+
 def _extract_pose_signal(character: dict[str, Any], prefix: str) -> str:
     pose = character.get("pose") or {}
     for modifier in pose.get("modifiers") or []:
@@ -88,7 +119,8 @@ def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any
         video_prompt_node = {}
 
     dialogue_text = (
-        str(video_prompt_node.get("dialogue_text") or "").strip()
+        _dialogue_text_from_turns(video_prompt_node.get("dialogue_turns"))
+        or _strip_dialogue_delivery_metadata(str(video_prompt_node.get("dialogue_text") or "").strip())
         or str(prompt_data.get("dialogue_line") or "").strip()
     )
     rep_prompt = str(prompt_data.get("rep_video_prompt") or "").strip()

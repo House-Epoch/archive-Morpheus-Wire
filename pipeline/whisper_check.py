@@ -45,6 +45,12 @@ def clean_dialogue_for_tracking(text: str) -> str:
         line = raw_line.strip()
         if not line:
             continue
+        line = re.sub(
+            r"\s*\|\s*(?:delivery|tone_delivery)\s*:?.*$",
+            "",
+            line,
+            flags=re.IGNORECASE,
+        ).strip()
         line = re.sub(r"^\s*[A-Za-z][A-Za-z0-9 _.'-]{0,48}\s*:\s*", "", line).strip()
         if line:
             cleaned_lines.append(line)

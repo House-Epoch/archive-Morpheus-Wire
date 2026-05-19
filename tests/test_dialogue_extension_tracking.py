@@ -30,6 +30,15 @@ def test_clean_dialogue_for_tracking_removes_speaker_label() -> None:
     )
 
 
+def test_clean_dialogue_for_tracking_removes_delivery_metadata() -> None:
+    assert (
+        clean_dialogue_for_tracking(
+            "Madame Chou: \"A woman's words must be chosen, not many.\" | delivery: low and exact"
+        )
+        == "A woman's words must be chosen, not many."
+    )
+
+
 def test_remaining_dialogue_after_transcript_preserves_unsaid_suffix() -> None:
     original = 'Sarah: "Yeah ma, I just got off work, I will pick up the dry cleaning."'
     transcript = "Yeah ma I just got off work"
@@ -76,6 +85,19 @@ def test_dialogue_completion_accepts_ending_phrase_after_prefix_covered() -> Non
 
     assert result["is_green"] is True
     assert result["status"] == "green:full_dialogue"
+    assert result["remaining_dialogue"] == ""
+
+
+def test_dialogue_completion_ignores_delivery_metadata_in_authored_line() -> None:
+    result = dialogue_completion_after_transcript(
+        "Madame Chou: \"A woman's words must be chosen, not many.\" | delivery: low and exact",
+        "A woman's words must be chosen, not many.",
+        ending_phrase="not many",
+    )
+
+    assert result["is_green"] is True
+    assert result["status"] == "green:full_dialogue"
+    assert result["total_word_count"] == 8
     assert result["remaining_dialogue"] == ""
 
 

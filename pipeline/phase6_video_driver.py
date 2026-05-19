@@ -30,6 +30,7 @@ class Phase6VideoDriverContext:
     timer_factory: Callable[[], Any]
     graph_store_factory: Callable[..., Any]
     load_rep_manifest_context: Callable[..., str]
+    dirty_pipeline_phases: Callable[[Path], list[int]]
     build_phase6_frame_worklist: Callable[..., Any]
     run_phase6_refine_generate_queue: Callable[..., Any]
     finalize_phase6_video_generation: Callable[..., None]
@@ -113,6 +114,9 @@ def run_phase6_video_generation_pipeline(
 
     total = len(frame_ids)
     context.log(f"Pipelining {total} frames: REP video prompt -> generate (as each completes)")
+    force_regenerate_existing_clips = 6 in set(context.dirty_pipeline_phases(base))
+    if force_regenerate_existing_clips:
+        context.log_warn("Phase 6 is dirty -- existing video clips will be regenerated")
 
     rep_manifest_context = context.load_rep_manifest_context(
         context.manifest_path,
@@ -135,6 +139,7 @@ def run_phase6_video_generation_pipeline(
             log_warn=context.log_warn,
         ),
         dry_run=dry_run,
+        force_regenerate_existing_clips=force_regenerate_existing_clips,
     )
     video_updates: dict[str, str] = dict(worklist_result.video_updates)
 

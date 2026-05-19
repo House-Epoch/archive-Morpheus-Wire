@@ -47,6 +47,34 @@ def test_video_projection_prefers_rep_video_prompt():
     assert payload["motion_prompt"] == "Mei holds still in the current frame while rain taps softly outside."
 
 
+def test_video_projection_uses_spoken_dialogue_without_delivery_metadata():
+    payload = build_video_request_projection({
+        "frame_id": "f_016",
+        "prompt": (
+            "DIALOGUE:\n"
+            "- Madame Chou: \"A woman's words must be chosen, not many.\" | delivery low and exact\n\n"
+            "CAMERA:\nHold the desk angle."
+        ),
+        "dialogue_present": True,
+        "dialogue_line": "A woman's words must be chosen, not many.",
+        "video_prompt_node": {
+            "dialogue_text": "Madame Chou: \"A woman's words must be chosen, not many.\" | delivery: low and exact",
+            "dialogue_turns": [
+                {
+                    "speaker_tag": "Madame Chou",
+                    "text": "A woman's words must be chosen, not many.",
+                    "tone_delivery": "low and exact",
+                }
+            ],
+        },
+        "duration": 6,
+    })
+
+    assert payload["dialogue_text"] == 'Madame Chou: "A woman\'s words must be chosen, not many."'
+    assert "delivery" not in payload["dialogue_text"]
+    assert "delivery low and exact" not in payload["motion_prompt"]
+
+
 def test_rep_video_prompt_skip_missing_image(tmp_path, monkeypatch):
     monkeypatch.setattr(frame_prompt_refiner, "XAI_API_KEY", "")
     result = asyncio.run(refine_rep_video_prompt(

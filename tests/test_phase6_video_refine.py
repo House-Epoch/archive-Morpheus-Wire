@@ -157,6 +157,38 @@ def test_refine_phase6_video_item_handles_refiner_exception_as_failed(tmp_path) 
     ]
 
 
+def test_refine_phase6_video_item_removes_stale_clip_family_when_forced(tmp_path) -> None:
+    logs: list[str] = []
+    item = _item(
+        tmp_path,
+        {
+            "prompt": "fallback motion",
+            "duration": 5,
+            "_force_regenerate_clip": True,
+        },
+    )
+    out_path = item[5]
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    stale_paths = [
+        out_path,
+        out_path.with_name("f_001_extended.mp4"),
+        out_path.with_name("f_001_extended_seg01.concat.txt"),
+        out_path.parent / "transcripts" / "f_001_dialogue_extension.json",
+    ]
+    for path in stale_paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"stale")
+
+    refine_phase6_video_item(
+        item,
+        context=_context(tmp_path, log=logs.append),
+        total=1,
+    )
+
+    assert not any(path.exists() for path in stale_paths)
+    assert logs == ["  [1/1] f_001: removed 4 stale clip artifact(s) before regeneration"]
+
+
 def test_refine_phase6_video_item_dry_run_does_not_write_prompt_file(tmp_path) -> None:
     item = _item(tmp_path, {"prompt": "fallback motion", "duration": 5})
 

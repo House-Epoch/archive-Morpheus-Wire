@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-19T01:35:30.299254+00:00`
+- Generated at: `2026-05-19T02:30:04.837938+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `931`
 - Text files embedded: `894`
 - Binary files summarized: `37`
-- Total bytes scanned: `18743097`
+- Total bytes scanned: `18751958`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -141552,6 +141552,11 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
 
     dialogue_extension_context = _phase6_dialogue_extension_context()
 
+    def load_dirty_pipeline_phases(project_dir: Path) -> list[int]:
+        from web.workspace_api import dirty_pipeline_phases
+
+        return dirty_pipeline_phases(project_dir)
+
     def extend_dialogue_clip_from_remaining_text(
         frame_id: str,
         source_video_path: Path,
@@ -141592,6 +141597,7 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         timer_factory=Timer,
         graph_store_factory=GraphStore,
         load_rep_manifest_context=_phase6_video_driver.phase6_video_planning.load_rep_manifest_context,
+        dirty_pipeline_phases=load_dirty_pipeline_phases,
         build_phase6_frame_worklist=_phase6_video_driver.phase6_frame_worklist.build_phase6_frame_worklist,
         run_phase6_refine_generate_queue=_phase6_video_driver.phase6_video_queue.run_phase6_refine_generate_queue,
         finalize_phase6_video_generation=_phase6_video_driver.phase6_video_finalize.finalize_phase6_video_generation,
@@ -153326,6 +153332,7 @@ def build_phase6_frame_worklist(
     clips_dir: Path,
     context: FrameWorklistContext,
     dry_run: bool,
+    force_regenerate_existing_clips: bool = False,
 ) -> FrameWorklistResult:
     frame_items: list[FrameWorkItem] = []
     image_paths_by_fid: dict[str, Path] = {}
@@ -153380,6 +153387,14 @@ def build_phase6_frame_worklist(
         extension_plan = context.first_dialogue_extension_plan(prompt_data)
         extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
         if out_path.exists() and out_path.stat().st_size > 5000:
+            if force_regenerate_existing_clips:
+                prompt_data["_force_regenerate_clip"] = True
+                frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids))
+                context.log(
+                    f"  [{i}/{total}] {fid}: clip exists ({out_path.stat().st_size:,}B) "
+                    "-- regenerating because phase 6 is dirty"
+                )
+                continue
             if extension_plan and not (extended_out_path.exists() and extended_out_path.stat().st_size > 5000):
                 frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids))
                 continue
@@ -153586,6 +153601,7 @@ class Phase6VideoDriverContext:
     timer_factory: Callable[[], Any]
     graph_store_factory: Callable[..., Any]
     load_rep_manifest_context: Callable[..., str]
+    dirty_pipeline_phases: Callable[[Path], list[int]]
     build_phase6_frame_worklist: Callable[..., Any]
     run_phase6_refine_generate_queue: Callable[..., Any]
     finalize_phase6_video_generation: Callable[..., None]
@@ -153669,6 +153685,9 @@ def run_phase6_video_generation_pipeline(
 
     total = len(frame_ids)
     context.log(f"Pipelining {total} frames: REP video prompt -> generate (as each completes)")
+    force_regenerate_existing_clips = 6 in set(context.dirty_pipeline_phases(base))
+    if force_regenerate_existing_clips:
+        context.log_warn("Phase 6 is dirty -- existing video clips will be regenerated")
 
     rep_manifest_context = context.load_rep_manifest_context(
         context.manifest_path,
@@ -153691,6 +153710,7 @@ def run_phase6_video_generation_pipeline(
             log_warn=context.log_warn,
         ),
         dry_run=dry_run,
+        force_regenerate_existing_clips=force_regenerate_existing_clips,
     )
     video_updates: dict[str, str] = dict(worklist_result.video_updates)
 
@@ -154488,6 +154508,27 @@ class VideoRefineResult:
     rep_prompt_text: str
 
 
+def _remove_stale_clip_family(out_path: Path) -> int:
+    removed = 0
+    patterns = (
+        f"{out_path.stem}.*",
+        f"{out_path.stem}_*",
+    )
+    for pattern in patterns:
+        for path in out_path.parent.glob(pattern):
+            if path.is_file():
+                path.unlink()
+                removed += 1
+    transcripts_dir = out_path.parent / "transcripts"
+    if transcripts_dir.exists():
+        for pattern in patterns:
+            for path in transcripts_dir.glob(pattern):
+                if path.is_file():
+                    path.unlink()
+                    removed += 1
+    return removed
+
+
 def neighbor_frame_image(
     fid: str,
     offset: int,
@@ -154586,6 +154627,11 @@ def refine_phase6_video_item(
     dialogue_text = projected_payload.get("dialogue_text", "")
     rep_prompt_text = str(prompt_state.get("rep_video_prompt") or "").strip()
     dur = max(2, min(10, math.ceil(float(prompt_state.get("rep_duration") or prompt_state.get("duration", 5)))))
+    force_regenerate_clip = bool(prompt_state.pop("_force_regenerate_clip", False))
+    if force_regenerate_clip and not context.dry_run:
+        removed = _remove_stale_clip_family(out_path)
+        if removed:
+            context.log(f"  [{idx}/{total}] {fid}: removed {removed} stale clip artifact(s) before regeneration")
     prompt_state["duration"] = dur
     if not context.dry_run:
         video_prompt_file.write_text(
@@ -163787,6 +163833,37 @@ def _strip_audio_dialogue_lines(prompt: str, dialogue_text: str) -> str:
     return "\n\n".join(chunk for chunk in rebuilt if chunk.strip())
 
 
+def _strip_dialogue_delivery_metadata(text: str) -> str:
+    lines: list[str] = []
+    for raw_line in str(text or "").splitlines():
+        line = re.sub(r"\s*\|\s*(?:delivery|tone_delivery)\s*:?.*$", "", raw_line.strip(), flags=re.IGNORECASE)
+        if line:
+            lines.append(line)
+    return "\n".join(lines).strip()
+
+
+def _dialogue_text_from_turns(turns: Any) -> str:
+    if not isinstance(turns, list):
+        return ""
+    seen: set[str] = set()
+    lines: list[str] = []
+    for turn in turns:
+        if hasattr(turn, "model_dump"):
+            turn = turn.model_dump(mode="json")
+        if not isinstance(turn, dict):
+            continue
+        text = str(turn.get("text") or "").strip()
+        if not text:
+            continue
+        speaker = str(turn.get("speaker_tag") or turn.get("speaker_id") or "").strip()
+        key = str(turn.get("text_coordinate") or f"{speaker}:{text}").strip().lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        lines.append(f'{speaker}: "{text}"' if speaker else text)
+    return "\n".join(lines).strip()
+
+
 def _extract_pose_signal(character: dict[str, Any], prefix: str) -> str:
     pose = character.get("pose") or {}
     for modifier in pose.get("modifiers") or []:
@@ -163804,7 +163881,8 @@ def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any
         video_prompt_node = {}
 
     dialogue_text = (
-        str(video_prompt_node.get("dialogue_text") or "").strip()
+        _dialogue_text_from_turns(video_prompt_node.get("dialogue_turns"))
+        or _strip_dialogue_delivery_metadata(str(video_prompt_node.get("dialogue_text") or "").strip())
         or str(prompt_data.get("dialogue_line") or "").strip()
     )
     rep_prompt = str(prompt_data.get("rep_video_prompt") or "").strip()
@@ -164066,6 +164144,12 @@ def clean_dialogue_for_tracking(text: str) -> str:
         line = raw_line.strip()
         if not line:
             continue
+        line = re.sub(
+            r"\s*\|\s*(?:delivery|tone_delivery)\s*:?.*$",
+            "",
+            line,
+            flags=re.IGNORECASE,
+        ).strip()
         line = re.sub(r"^\s*[A-Za-z][A-Za-z0-9 _.'-]{0,48}\s*:\s*", "", line).strip()
         if line:
             cleaned_lines.append(line)
@@ -170002,6 +170086,33 @@ def _dialogue_end_frame(record: Any) -> str:
     return str(value or "")
 
 
+_LOCATION_DIRECTION_FIELDS = (
+    "northfacing",
+    "southfacing",
+    "eastfacing",
+    "westfacing",
+    "exterior_view",
+)
+
+
+def _non_empty(value: Any) -> bool:
+    return value is not None and value != "" and value != [] and value != {}
+
+
+def _location_direction_keys(location: Any) -> set[str]:
+    directions = _record_get(location, "directions")
+    if directions is not None:
+        direction_data = _record_to_dict(directions)
+        return {str(key) for key, value in direction_data.items() if _non_empty(value)}
+
+    location_data = _record_to_dict(location)
+    return {
+        field
+        for field in _LOCATION_DIRECTION_FIELDS
+        if _non_empty(location_data.get(field))
+    }
+
+
 def build_phase3(phase1: dict, phase2: dict, project_dir: Path) -> NarrativeGraph:
     """Build Phase 3 graph from Phase 1 + Phase 2 data."""
     # Load manifest for project metadata
@@ -170139,9 +170250,11 @@ def audit_location_translation(phase1: dict, graph: NarrativeGraph) -> list[dict
                     "phase1_value": lnode.name,
                     "phase3_value": gnode.name,
                 })
-            # Direction views check
-            skel_dirs = {k for k, v in lnode.directions.__dict__.items() if v is not None}
-            graph_dirs = {k for k, v in gnode.directions.__dict__.items() if v is not None}
+            # Direction views check. Older skeletons used a nested
+            # ``directions`` object; rebuilt graphs store the same intent on
+            # LocationNode direction fields.
+            skel_dirs = _location_direction_keys(lnode)
+            graph_dirs = _location_direction_keys(gnode)
             missing_dirs = skel_dirs - graph_dirs
             if missing_dirs:
                 findings.append({
@@ -170508,7 +170621,7 @@ def generate_pdf(
 
     pdf.section_title("2.2 Location Roster (///LOCATION + ///LOCATION_DIR tags)")
     for loc in phase1["entities"]["locations"]:
-        dirs = [k for k, v in loc.directions.__dict__.items() if v is not None]
+        dirs = sorted(_location_direction_keys(loc))
         pdf.body_text(f"• {loc.location_id}: {loc.name}\n  Directions: {dirs}")
 
     pdf.section_title("2.3 Prop Roster (///PROP tags)")
@@ -179644,6 +179757,15 @@ def test_clean_dialogue_for_tracking_removes_speaker_label() -> None:
     )
 
 
+def test_clean_dialogue_for_tracking_removes_delivery_metadata() -> None:
+    assert (
+        clean_dialogue_for_tracking(
+            "Madame Chou: \"A woman's words must be chosen, not many.\" | delivery: low and exact"
+        )
+        == "A woman's words must be chosen, not many."
+    )
+
+
 def test_remaining_dialogue_after_transcript_preserves_unsaid_suffix() -> None:
     original = 'Sarah: "Yeah ma, I just got off work, I will pick up the dry cleaning."'
     transcript = "Yeah ma I just got off work"
@@ -179690,6 +179812,19 @@ def test_dialogue_completion_accepts_ending_phrase_after_prefix_covered() -> Non
 
     assert result["is_green"] is True
     assert result["status"] == "green:full_dialogue"
+    assert result["remaining_dialogue"] == ""
+
+
+def test_dialogue_completion_ignores_delivery_metadata_in_authored_line() -> None:
+    result = dialogue_completion_after_transcript(
+        "Madame Chou: \"A woman's words must be chosen, not many.\" | delivery: low and exact",
+        "A woman's words must be chosen, not many.",
+        ending_phrase="not many",
+    )
+
+    assert result["is_green"] is True
+    assert result["status"] == "green:full_dialogue"
+    assert result["total_word_count"] == 8
     assert result["remaining_dialogue"] == ""
 
 
@@ -190244,6 +190379,36 @@ def test_build_worklist_reuses_existing_clip_and_records_video_update(tmp_path) 
     assert logs == ["  [1/1] f_001: clip exists (5,001B) -- skipping refinement/generation"]
 
 
+def test_build_worklist_regenerates_existing_clip_when_phase6_dirty(tmp_path) -> None:
+    image_path = tmp_path / "frames" / "f_001.png"
+    _write_image(image_path)
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    (prompt_dir / "f_001_video.json").write_text(
+        json.dumps({"input_image_path": "frames/f_001.png"}),
+        encoding="utf-8",
+    )
+    clip_path = tmp_path / "video" / "clips" / "f_001.mp4"
+    clip_path.parent.mkdir(parents=True)
+    clip_path.write_bytes(b"x" * 5001)
+
+    result = build_phase6_frame_worklist(
+        ["f_001"],
+        graph=None,
+        project_dir=tmp_path,
+        video_prompt_dir=prompt_dir,
+        clips_dir=clip_path.parent,
+        context=_context(),
+        dry_run=False,
+        force_regenerate_existing_clips=True,
+    )
+
+    assert result.existing_clip_skips == 0
+    assert result.video_updates == {}
+    assert len(result.frame_items) == 1
+    assert result.frame_items[0][3]["_force_regenerate_clip"] is True
+
+
 def test_build_worklist_marks_current_rep_prompt_checkpoint_with_graph(tmp_path) -> None:
     graph = FakeGraph()
     image_path = tmp_path / "frames" / "f_002.png"
@@ -190502,6 +190667,7 @@ def _context(tmp_path: Path, calls: list[Any], **overrides) -> Phase6VideoDriver
         "timer_factory": FakeTimer,
         "graph_store_factory": lambda *args, **kwargs: FakeStore(FakeGraph(["f_001"])),
         "load_rep_manifest_context": lambda *args, **kwargs: "manifest context",
+        "dirty_pipeline_phases": lambda project_dir: [],
         "build_phase6_frame_worklist": lambda *args, **kwargs: FrameWorklistResult(
             frame_items=[],
             image_paths_by_fid={},
@@ -191419,6 +191585,38 @@ def test_refine_phase6_video_item_handles_refiner_exception_as_failed(tmp_path) 
         "  [1/1] f_001: REP video prompt raised RuntimeError -- using graph prompt",
         "  [1/1] f_001: REP video prompt failed (RuntimeError) -- using graph prompt",
     ]
+
+
+def test_refine_phase6_video_item_removes_stale_clip_family_when_forced(tmp_path) -> None:
+    logs: list[str] = []
+    item = _item(
+        tmp_path,
+        {
+            "prompt": "fallback motion",
+            "duration": 5,
+            "_force_regenerate_clip": True,
+        },
+    )
+    out_path = item[5]
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    stale_paths = [
+        out_path,
+        out_path.with_name("f_001_extended.mp4"),
+        out_path.with_name("f_001_extended_seg01.concat.txt"),
+        out_path.parent / "transcripts" / "f_001_dialogue_extension.json",
+    ]
+    for path in stale_paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"stale")
+
+    refine_phase6_video_item(
+        item,
+        context=_context(tmp_path, log=logs.append),
+        total=1,
+    )
+
+    assert not any(path.exists() for path in stale_paths)
+    assert logs == ["  [1/1] f_001: removed 4 stale clip artifact(s) before regeneration"]
 
 
 def test_refine_phase6_video_item_dry_run_does_not_write_prompt_file(tmp_path) -> None:
@@ -192868,6 +193066,7 @@ from __future__ import annotations
 from pipeline.graph.schema import BeatNode, CastNode, FrameNode, LocationNode
 from scripts.generate_phase_comparison_report import (
     audit_dialogue_preservation,
+    audit_location_translation,
     build_phase3,
 )
 
@@ -192913,6 +193112,33 @@ def test_phase_comparison_report_accepts_dict_dialogue(tmp_path) -> None:
 
     assert graph.dialogue["dlg_f_001_01"]["text"] == "Hold the signal steady."
     assert audit_dialogue_preservation(phase2, graph) == []
+
+
+def test_phase_comparison_report_accepts_current_location_direction_fields(tmp_path) -> None:
+    location = LocationNode(
+        location_id="loc_rooftop",
+        name="Rooftop",
+        northfacing="a skyline edge with service antennas",
+    )
+    phase1 = {
+        "entities": {
+            "cast": [],
+            "locations": [location],
+            "props": [],
+        }
+    }
+    phase2 = {
+        "scenes": {
+            "scenes": {},
+            "frames": [],
+            "dialogue": [],
+            "cast_states": [],
+        }
+    }
+
+    graph = build_phase3(phase1, phase2, tmp_path)
+
+    assert audit_location_translation(phase1, graph) == []
 ```
 
 ## `tests/test_phase_resume_reuse.py`
@@ -194692,6 +194918,34 @@ def test_video_projection_prefers_rep_video_prompt():
 
     assert payload["prompt_source"] == "rep_video_prompt"
     assert payload["motion_prompt"] == "Mei holds still in the current frame while rain taps softly outside."
+
+
+def test_video_projection_uses_spoken_dialogue_without_delivery_metadata():
+    payload = build_video_request_projection({
+        "frame_id": "f_016",
+        "prompt": (
+            "DIALOGUE:\n"
+            "- Madame Chou: \"A woman's words must be chosen, not many.\" | delivery low and exact\n\n"
+            "CAMERA:\nHold the desk angle."
+        ),
+        "dialogue_present": True,
+        "dialogue_line": "A woman's words must be chosen, not many.",
+        "video_prompt_node": {
+            "dialogue_text": "Madame Chou: \"A woman's words must be chosen, not many.\" | delivery: low and exact",
+            "dialogue_turns": [
+                {
+                    "speaker_tag": "Madame Chou",
+                    "text": "A woman's words must be chosen, not many.",
+                    "tone_delivery": "low and exact",
+                }
+            ],
+        },
+        "duration": 6,
+    })
+
+    assert payload["dialogue_text"] == 'Madame Chou: "A woman\'s words must be chosen, not many."'
+    assert "delivery" not in payload["dialogue_text"]
+    assert "delivery low and exact" not in payload["motion_prompt"]
 
 
 def test_rep_video_prompt_skip_missing_image(tmp_path, monkeypatch):

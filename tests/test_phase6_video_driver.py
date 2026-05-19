@@ -51,6 +51,7 @@ def _context(tmp_path: Path, calls: list[Any], **overrides) -> Phase6VideoDriver
         "timer_factory": FakeTimer,
         "graph_store_factory": lambda *args, **kwargs: FakeStore(FakeGraph(["f_001"])),
         "load_rep_manifest_context": lambda *args, **kwargs: "manifest context",
+        "dirty_pipeline_phases": lambda project_dir: [],
         "build_phase6_frame_worklist": lambda *args, **kwargs: FrameWorklistResult(
             frame_items=[],
             image_paths_by_fid={},

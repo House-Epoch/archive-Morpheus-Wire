@@ -50,6 +50,27 @@ class VideoRefineResult:
     rep_prompt_text: str
 
 
+def _remove_stale_clip_family(out_path: Path) -> int:
+    removed = 0
+    patterns = (
+        f"{out_path.stem}.*",
+        f"{out_path.stem}_*",
+    )
+    for pattern in patterns:
+        for path in out_path.parent.glob(pattern):
+            if path.is_file():
+                path.unlink()
+                removed += 1
+    transcripts_dir = out_path.parent / "transcripts"
+    if transcripts_dir.exists():
+        for pattern in patterns:
+            for path in transcripts_dir.glob(pattern):
+                if path.is_file():
+                    path.unlink()
+                    removed += 1
+    return removed
+
+
 def neighbor_frame_image(
     fid: str,
     offset: int,
@@ -148,6 +169,11 @@ def refine_phase6_video_item(
     dialogue_text = projected_payload.get("dialogue_text", "")
     rep_prompt_text = str(prompt_state.get("rep_video_prompt") or "").strip()
     dur = max(2, min(10, math.ceil(float(prompt_state.get("rep_duration") or prompt_state.get("duration", 5)))))
+    force_regenerate_clip = bool(prompt_state.pop("_force_regenerate_clip", False))
+    if force_regenerate_clip and not context.dry_run:
+        removed = _remove_stale_clip_family(out_path)
+        if removed:
+            context.log(f"  [{idx}/{total}] {fid}: removed {removed} stale clip artifact(s) before regeneration")
     prompt_state["duration"] = dur
     if not context.dry_run:
         video_prompt_file.write_text(

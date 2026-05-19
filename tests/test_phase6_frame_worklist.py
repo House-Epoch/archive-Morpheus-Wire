@@ -79,6 +79,36 @@ def test_build_worklist_reuses_existing_clip_and_records_video_update(tmp_path) 
     assert logs == ["  [1/1] f_001: clip exists (5,001B) -- skipping refinement/generation"]
 
 
+def test_build_worklist_regenerates_existing_clip_when_phase6_dirty(tmp_path) -> None:
+    image_path = tmp_path / "frames" / "f_001.png"
+    _write_image(image_path)
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    (prompt_dir / "f_001_video.json").write_text(
+        json.dumps({"input_image_path": "frames/f_001.png"}),
+        encoding="utf-8",
+    )
+    clip_path = tmp_path / "video" / "clips" / "f_001.mp4"
+    clip_path.parent.mkdir(parents=True)
+    clip_path.write_bytes(b"x" * 5001)
+
+    result = build_phase6_frame_worklist(
+        ["f_001"],
+        graph=None,
+        project_dir=tmp_path,
+        video_prompt_dir=prompt_dir,
+        clips_dir=clip_path.parent,
+        context=_context(),
+        dry_run=False,
+        force_regenerate_existing_clips=True,
+    )
+
+    assert result.existing_clip_skips == 0
+    assert result.video_updates == {}
+    assert len(result.frame_items) == 1
+    assert result.frame_items[0][3]["_force_regenerate_clip"] is True
+
+
 def test_build_worklist_marks_current_rep_prompt_checkpoint_with_graph(tmp_path) -> None:
     graph = FakeGraph()
     image_path = tmp_path / "frames" / "f_002.png"

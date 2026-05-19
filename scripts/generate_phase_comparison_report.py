@@ -164,6 +164,33 @@ def _dialogue_end_frame(record: Any) -> str:
     return str(value or "")
 
 
+_LOCATION_DIRECTION_FIELDS = (
+    "northfacing",
+    "southfacing",
+    "eastfacing",
+    "westfacing",
+    "exterior_view",
+)
+
+
+def _non_empty(value: Any) -> bool:
+    return value is not None and value != "" and value != [] and value != {}
+
+
+def _location_direction_keys(location: Any) -> set[str]:
+    directions = _record_get(location, "directions")
+    if directions is not None:
+        direction_data = _record_to_dict(directions)
+        return {str(key) for key, value in direction_data.items() if _non_empty(value)}
+
+    location_data = _record_to_dict(location)
+    return {
+        field
+        for field in _LOCATION_DIRECTION_FIELDS
+        if _non_empty(location_data.get(field))
+    }
+
+
 def build_phase3(phase1: dict, phase2: dict, project_dir: Path) -> NarrativeGraph:
     """Build Phase 3 graph from Phase 1 + Phase 2 data."""
     # Load manifest for project metadata
@@ -301,9 +328,11 @@ def audit_location_translation(phase1: dict, graph: NarrativeGraph) -> list[dict
                     "phase1_value": lnode.name,
                     "phase3_value": gnode.name,
                 })
-            # Direction views check
-            skel_dirs = {k for k, v in lnode.directions.__dict__.items() if v is not None}
-            graph_dirs = {k for k, v in gnode.directions.__dict__.items() if v is not None}
+            # Direction views check. Older skeletons used a nested
+            # ``directions`` object; rebuilt graphs store the same intent on
+            # LocationNode direction fields.
+            skel_dirs = _location_direction_keys(lnode)
+            graph_dirs = _location_direction_keys(gnode)
             missing_dirs = skel_dirs - graph_dirs
             if missing_dirs:
                 findings.append({
@@ -670,7 +699,7 @@ def generate_pdf(
 
     pdf.section_title("2.2 Location Roster (///LOCATION + ///LOCATION_DIR tags)")
     for loc in phase1["entities"]["locations"]:
-        dirs = [k for k, v in loc.directions.__dict__.items() if v is not None]
+        dirs = sorted(_location_direction_keys(loc))
         pdf.body_text(f"• {loc.location_id}: {loc.name}\n  Directions: {dirs}")
 
     pdf.section_title("2.3 Prop Roster (///PROP tags)")

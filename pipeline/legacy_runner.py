@@ -4778,6 +4778,11 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
 
     dialogue_extension_context = _phase6_dialogue_extension_context()
 
+    def load_dirty_pipeline_phases(project_dir: Path) -> list[int]:
+        from web.workspace_api import dirty_pipeline_phases
+
+        return dirty_pipeline_phases(project_dir)
+
     def extend_dialogue_clip_from_remaining_text(
         frame_id: str,
         source_video_path: Path,
@@ -4818,6 +4823,7 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         timer_factory=Timer,
         graph_store_factory=GraphStore,
         load_rep_manifest_context=_phase6_video_driver.phase6_video_planning.load_rep_manifest_context,
+        dirty_pipeline_phases=load_dirty_pipeline_phases,
         build_phase6_frame_worklist=_phase6_video_driver.phase6_frame_worklist.build_phase6_frame_worklist,
         run_phase6_refine_generate_queue=_phase6_video_driver.phase6_video_queue.run_phase6_refine_generate_queue,
         finalize_phase6_video_generation=_phase6_video_driver.phase6_video_finalize.finalize_phase6_video_generation,

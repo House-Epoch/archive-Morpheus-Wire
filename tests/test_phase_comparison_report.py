@@ -3,6 +3,7 @@ from __future__ import annotations
 from pipeline.graph.schema import BeatNode, CastNode, FrameNode, LocationNode
 from scripts.generate_phase_comparison_report import (
     audit_dialogue_preservation,
+    audit_location_translation,
     build_phase3,
 )
 
@@ -48,3 +49,30 @@ def test_phase_comparison_report_accepts_dict_dialogue(tmp_path) -> None:
 
     assert graph.dialogue["dlg_f_001_01"]["text"] == "Hold the signal steady."
     assert audit_dialogue_preservation(phase2, graph) == []
+
+
+def test_phase_comparison_report_accepts_current_location_direction_fields(tmp_path) -> None:
+    location = LocationNode(
+        location_id="loc_rooftop",
+        name="Rooftop",
+        northfacing="a skyline edge with service antennas",
+    )
+    phase1 = {
+        "entities": {
+            "cast": [],
+            "locations": [location],
+            "props": [],
+        }
+    }
+    phase2 = {
+        "scenes": {
+            "scenes": {},
+            "frames": [],
+            "dialogue": [],
+            "cast_states": [],
+        }
+    }
+
+    graph = build_phase3(phase1, phase2, tmp_path)
+
+    assert audit_location_translation(phase1, graph) == []
