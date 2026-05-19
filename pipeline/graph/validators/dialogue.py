@@ -143,7 +143,7 @@ def validate_dialogue_project(project_dir: Path) -> dict[str, Any]:
                             frame_id=frame_id,
                             severity="ERROR",
                             problem="Frame has dialogue but video prompt marks dialogue_present=false.",
-                            suggested_fix="Rebuild the shot packet and video prompt so dialogue metadata is carried through.",
+                            suggested_fix="Rebuild the video prompt from FrameNode dialogue so dialogue metadata is carried through.",
                         )
                     )
 
@@ -207,7 +207,7 @@ def validate_dialogue_project(project_dir: Path) -> dict[str, Any]:
                         frame_id=frame_id,
                         severity="WARNING",
                         problem="Video prompt claims dialogue is present but the graph has no audible dialogue for this frame.",
-                        suggested_fix="Rebuild the shot packet and prompt after checking frame dialogue spans.",
+                        suggested_fix="Rebuild the video prompt after checking FrameNode dialogue spans.",
                     )
                 )
 

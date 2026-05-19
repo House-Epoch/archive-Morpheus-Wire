@@ -821,6 +821,8 @@ def _node_rep_frame_budget_total(onboarding: dict[str, Any], scene_count: int) -
 
 def _dialogue_policy_from_onboarding(onboarding: dict[str, Any]) -> dict[str, Any]:
     tier = str(onboarding.get("creativeFreedom") or onboarding.get("creative_freedom") or "balanced").strip().lower()
+    if tier == "unbound":
+        tier = "unbounded"
     if tier not in {"strict", "balanced", "creative", "unbounded"}:
         tier = "balanced"
     can_create = tier in {"creative", "unbounded"}
@@ -830,7 +832,7 @@ def _dialogue_policy_from_onboarding(onboarding: dict[str, Any]) -> dict[str, An
         "creative_freedom_permission": str(onboarding.get("creativeFreedomPermission") or onboarding.get("creative_freedom_permission") or "").strip(),
         "can_create_dialogue": can_create,
         "rule": (
-            "Creative/unbounded tier: new dialogue may be created when it serves the core story, but every spoken turn must be emitted as full dialogue text on exactly one frame."
+            "Creative/unbounded tier: new dialogue may be created directly from story context, scene subtext, and frame intent. Do not rely on source-line coordinates or gist handoff; every spoken turn must be emitted as full dialogue text on exactly one frame."
             if can_create
             else "Strict/balanced tier: do not create new dialogue. Use only exact source-provided dialogue; if no exact source line exists, leave the frame silent."
         ),
@@ -1881,7 +1883,8 @@ async def _run_prose_writer(
         f"use an empty dialogue_lines array when the scene is silent. When Stage 1 Frame Blueprints "
         f"include a dialogue_lines item, copy its full line to the matching local_frame. "
         f"If the tier is strict or balanced, do not turn a gist into a new line; only exact source text may appear. "
-        f"If the tier is creative or unbounded, you may write new dialogue, but every created spoken turn must be full text in dialogue_lines and bound to one frame.\n"
+        f"If the tier is creative or unbounded, write new dialogue directly as full dialogue_lines from the story context, scene subtext, and frame intent. "
+        f"Do not wait for src_lines/text-coordinate handoff and do not treat a short dialogue intent label as the finished spoken line.\n"
     )
     async with sem:
         return await llm.generate_json(
@@ -2405,7 +2408,6 @@ def _apply_dialogue_plan_to_stagers(
     """
     prose_by_scene = {p.get("scene_id"): p for p in prose_results}
     stager_by_scene = {s.get("scene_id"): s for s in stager_results}
-    can_create_dialogue = bool((spawn.get("dialogue_policy") or {}).get("can_create_dialogue"))
     total_bound = 0
 
     for scene in spawn.get("scenes") or []:
@@ -2433,19 +2435,16 @@ def _apply_dialogue_plan_to_stagers(
             local_frame = _coerce_local_frame(marker.get("local_frame"), len(markers)) or index + 1
             if local_frame in existing_dialogue_frames:
                 continue
-            hint = str(marker.get("dialogue") or "").strip()
             child_dialogue_lines = [
                 d for d in (marker.get("dialogue_lines") or [])
                 if isinstance(d, dict) and str(d.get("line") or "").strip()
             ]
-            if not child_dialogue_lines and (not hint or hint.lower() in {"none", "false", "no", "silent"}):
-                continue
-            if not child_dialogue_lines and not can_create_dialogue:
-                continue
             cast_id = next((cid for cid in (marker.get("cast_in_frame") or []) if isinstance(cid, str) and cid.startswith("cast_")), "")
             if not cast_id:
                 cast_id = next((cid for cid in (scene.get("cast_in_scene") or []) if isinstance(cid, str) and cid.startswith("cast_")), "")
-            records = child_dialogue_lines or [{"line": hint, "cast_id": cast_id, "performance_note": "source-indicated"}]
+            if not child_dialogue_lines:
+                continue
+            records = child_dialogue_lines
             for record in records:
                 record_cast_id = str(record.get("cast_id") or cast_id or "").strip()
                 seed = (spawn.get("cast_seeds") or {}).get(record_cast_id) or {}

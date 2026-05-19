@@ -226,7 +226,7 @@ export function ProjectWorkspace() {
     //
     // 75s ceiling: the sidecar's first workspace GET for a project runs
     // hydrate_project_tree which pulls every non-scaffold asset from
-    // Supabase Storage (graph JSONs, shot packets, composites, etc.).
+    // Supabase Storage (graph JSONs, prompt JSONs, composites, etc.).
     // On a mid-pipeline project with dozens of assets this legitimately
     // takes 30-45s on a cold Railway replica. The earlier 25s cap was
     // firing before the real response, so every retry timed out and the

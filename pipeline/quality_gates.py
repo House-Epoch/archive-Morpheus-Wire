@@ -101,7 +101,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
 
     try:
         from pipeline.graph.store import GraphStore
-        from pipeline.graph.api import build_shot_packet, get_frame_cast_records
+        from pipeline.graph.api import get_frame_cast_records
         from pipeline.graph.frame_dialogue import iter_frame_dialogue_records
 
         def _dialogue_requires_visible_primary_speaker(frame, dialogue_record, visible_cast_ids) -> bool:
@@ -175,10 +175,18 @@ def quality_gate_phase_3(base: Path) -> list[str]:
                 for cs in get_frame_cast_records(graph, frame_id)
                 if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
             })
-            try:
-                visible_cast_ids = sorted(set(build_shot_packet(graph, frame_id).visible_cast_ids or raw_visible_cast_ids))
-            except Exception:
-                visible_cast_ids = raw_visible_cast_ids
+            frame_prompt = (getattr(graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+            prompt_visible_cast_ids = list(getattr(frame_prompt, "visible_cast_ids", []) or [])
+            frame_visible_cast_ids = list(getattr(frame, "cast_ids", []) or [])
+            frame_visible_cast_ids.extend(
+                str(getattr(item, "cast_id", "") or "")
+                for item in getattr(frame, "cast_visible", []) or []
+            )
+            visible_cast_ids = sorted(set(
+                prompt_visible_cast_ids
+                or frame_visible_cast_ids
+                or raw_visible_cast_ids
+            ))
 
             beat = graph.beats.get(frame.beat_id)
             beat_cast_ids = set(getattr(beat, "cast_present", []) or [])

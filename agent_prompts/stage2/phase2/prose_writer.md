@@ -15,7 +15,7 @@ markers, FRAME_CONTRACT blocks, or schema-shaped fields.
 You receive:
 - `scene_id` and `scene_metadata` (title, location, time_of_day,
   mood, pacing, cast list, props list, key dialogue hints from
-  source)
+  source or Stage 1)
 - Stage 1 frame blueprints: the authoritative frame order and
   action/dialogue intent. Do not invent a different frame topology.
 - dialogue policy from onboarding. `strict` and `balanced` may only
@@ -41,7 +41,7 @@ Structured JSON:
   ],
   "dialogue_lines": [            // one spoken turn per parser frame
     {"local_frame": 2, "cast_id": "cast_<id>", "speaker": "<display name>",
-     "line": "<verbatim from source>",
+     "line": "<full spoken turn>",
      "performance_note": "<delivery direction>"},
     ...
   ],
@@ -59,20 +59,24 @@ Structured JSON:
 - Paragraphs map to **beats**, not frames. Three paragraphs is
   typical for a 6-frame scene; the frame markers carry the
   per-frame action.
-- Dialogue lines are **verbatim from source** when available
-  (preserve meaning + cadence). At `strict` and `balanced`, if no
-  exact source dialogue exists for the scene, emit an empty list.
-  At `creative` and `unbounded`, you may create dialogue, but every
-  created turn must be written in full in `dialogue_lines`.
+- Dialogue lines are **directly authored here** as full spoken turns.
+  At `strict` and `balanced`, they must be exact supplied/source
+  dialogue; if no exact source dialogue exists for the scene, emit an
+  empty list. At `creative` and `unbounded`, you may generate dialogue
+  from story context, scene subtext, character intent, and Stage 1
+  dialogue hints. Do not wait for `src_lines`, `///DLG`, or
+  text-coordinate handoff. Every created turn must be written in full in
+  `dialogue_lines`.
 - Each dialogue line must name exactly one `local_frame` within
   the scene's `frame_count`, and no two dialogue lines may share
   the same `local_frame`. If two speakers talk in sequence, place
   them on adjacent local frames.
 - If a Stage 1 frame blueprint includes `dialogue_lines`, copy those
   full lines exactly to the same `local_frame`. If it only includes a
-  short `dialogue` intent label, bind the turn to that frame but do
-  not turn the label into invented speech unless the dialogue policy
-  is `creative` or `unbounded`.
+  short `dialogue` intent label, treat that label as intent only. At
+  `creative` or `unbounded`, write a fresh full line in `dialogue_lines`;
+  at `strict` or `balanced`, leave it silent unless exact source text is
+  supplied.
 - `cast_id` must be one of this scene's canonical cast ids. The
   assembler will make that speaker visible and mark the frame `| dlg`.
 - One dialogue turn belongs to one individual persona. Never assign a
@@ -100,8 +104,9 @@ Structured JSON:
 
 - Entry/exit conditions: 1-2 sentences each
 - Prose paragraphs: 2-4 paragraphs total, each 60-120 words
-- Dialogue lines: as many as the source warrants (often 0-8 per
-  scene); preserve verbatim where available
+- Dialogue lines: as many as the tier and scene warrant (often 0-8 per
+  scene); preserve verbatim in strict/balanced, generate directly in
+  creative/unbounded when useful
 
 A scene with sparse prose (one paragraph) is a craft failure
 unless the scene is genuinely silent + still. A scene with eight

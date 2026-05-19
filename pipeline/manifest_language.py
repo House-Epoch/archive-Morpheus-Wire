@@ -1157,42 +1157,67 @@ def _manifest_remove_frame_blocks(text: str) -> str:
 def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
     """Extract hermetic skeleton beat spans for source slicing and stitching."""
     lines = (skeleton_text or "").splitlines()
-    starts = [
-        index
-        for index, line in enumerate(lines)
-        if re.match(r"^///\s*Beats?\b", line.strip(), flags=re.IGNORECASE)
-        or re.match(r"^/:beats?\b", line.strip(), flags=re.IGNORECASE)
-    ]
     beats: list[dict[str, Any]] = []
-    for order, start in enumerate(starts, start=1):
-        end = len(lines)
-        for candidate in starts:
-            if candidate > start:
-                end = candidate
-                break
+
+    in_beat_region = False
+    start: int | None = None
+    beat_id = ""
+    anchor = ""
+
+    def finish(end: int) -> None:
+        nonlocal start, beat_id, anchor
+        if start is None:
+            return
         block_lines = lines[start:end]
-        beat_id = ""
-        anchor = ""
-        for raw_line in block_lines:
-            line = raw_line.strip()
-            if not line.startswith("/:"):
-                continue
-            key, _tags, value = _manifest_gate_field(line)
-            if key == "id" and value and not beat_id:
-                beat_id = _manifest_gate_norm_key(value)
-            elif key == "source_anchor" and value and not anchor:
-                anchor = value.strip()
-        if not beat_id:
-            beat_id = f"scene_{order:02d}"
+        resolved_id = beat_id or f"scene_{len(beats) + 1:02d}"
         beats.append(
             {
-                "id": beat_id,
+                "id": resolved_id,
                 "source_anchor": anchor,
                 "start": start,
                 "end": end,
                 "header_text": "\n".join(block_lines).strip(),
             }
         )
+        start = None
+        beat_id = ""
+        anchor = ""
+
+    for index, raw_line in enumerate(lines):
+        line = raw_line.strip()
+        is_beat_marker = bool(
+            re.match(r"^///\s*Beats?\b", line, flags=re.IGNORECASE)
+            or re.match(r"^/:beats?\b", line, flags=re.IGNORECASE)
+        )
+        is_top_level_marker = line.startswith("///")
+        is_frame_section = bool(re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE))
+
+        if is_beat_marker:
+            finish(index)
+            in_beat_region = True
+            start = index
+            continue
+
+        if (is_top_level_marker or is_frame_section) and in_beat_region:
+            finish(index)
+            in_beat_region = False
+            continue
+
+        if not in_beat_region or not line.startswith("/:"):
+            continue
+
+        key, _tags, value = _manifest_gate_field(line)
+        if key == "id" and value:
+            if start is not None and beat_id:
+                finish(index)
+                start = index
+            elif start is None:
+                start = index
+            beat_id = _manifest_gate_norm_key(value)
+        elif key == "source_anchor" and value and not anchor:
+            anchor = value.strip()
+
+    finish(len(lines))
     return beats
 
 

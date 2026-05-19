@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 
 from pipeline.graph.api import (
-    build_shot_packet,
     check_dialogue_ordering,
     get_frame_context,
     prune_and_revert,
@@ -12,7 +11,7 @@ from pipeline.graph.api import (
     upsert_node,
 )
 from pipeline.graph.materializer import materialize_dialogue
-from pipeline.graph.prompt_assembler import _build_dialogue_coverage, _resolve_video_duration
+from pipeline.graph.prompt_assembler import assemble_video_prompt
 from pipeline.graph.schema import (
     BeatNode,
     FrameDialogueEnvironment,
@@ -247,24 +246,14 @@ def test_get_frame_context_resolves_dialogue_id_reaction_link() -> None:
 
 def test_prompt_assembler_reads_frame_owned_dialogue_extension_plan() -> None:
     graph = _frame_dialogue_graph()
-    context = get_frame_context(graph, "f_001")
-    packet = build_shot_packet(graph, "f_001")
+    graph.frames["f_001"].shot_description = "close dialogue frame"
 
-    coverage = _build_dialogue_coverage(graph, "f_001", context, packet)
-    duration = _resolve_video_duration(
-        graph,
-        "f_001",
-        context["frame"],
-        packet,
-        coverage,
-        primary_voice_tempo="",
-    )
+    video_prompt = assemble_video_prompt(graph, "f_001")
 
-    assert coverage[0]["dialogue_id"] == "dlg_f_001_01"
-    assert coverage[0]["video_extension_required"] is True
-    assert duration["dialogue_extension_required"] is True
-    assert duration["dialogue_extension_plans"][0]["dialogue_text"] == "They're early."
-    assert duration["dialogue_extension_plans"][0]["extension_count"] == 1
+    assert video_prompt["dialogue_coverage_roles"] == ["dlg_f_001_01"]
+    assert video_prompt["dialogue_extension_required"] is True
+    assert video_prompt["dialogue_extension_plans"][0]["dialogue_text"] == "They're early."
+    assert video_prompt["dialogue_extension_plans"][0]["extension_count"] == 1
 
 
 def test_dialogue_ordering_accepts_frame_owned_dialogue() -> None:

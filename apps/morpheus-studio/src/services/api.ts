@@ -1598,7 +1598,7 @@ export type WebSocketMessage =
   //   through normalizeWorkspace before store hydration.
   // - worker_* payloads are WorkerStatus summaries, not graph nodes.
   // - media/progress events carry scalar ids and URLs only.
-  // - no Studio component consumes raw StoryboardGrid/ShotPacket payloads from WS.
+  // - no Studio component consumes raw storyboard or packet payloads from WS.
   | { type: 'workspace_update'; data: WorkspaceSnapshot; seq?: number }
   | { type: 'worker_snapshot'; data: WorkerStatus[] }
   | { type: 'worker_update'; data: WorkerStatus }

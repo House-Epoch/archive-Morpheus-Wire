@@ -18,7 +18,7 @@ import json
 import logging
 from pathlib import Path
 
-from .api import build_shot_packet, get_frame_cast_records, get_frame_prop_records
+from .api import get_frame_cast_records, get_frame_prop_records
 from .frame_dialogue import iter_frame_dialogue_records
 from .reference_collector import ReferenceImageCollector, cast_bible_snapshot_for_frame
 from .schema import NarrativeGraph
@@ -452,15 +452,11 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
 
         cast_ids = [cs.cast_id for cs in cast_states
                     if cs.frame_role not in ("referenced",)]
-        try:
-            shot_packet = build_shot_packet(graph, fid)
-            if shot_packet.visible_cast_ids:
-                cast_ids = list(shot_packet.visible_cast_ids)
-        except Exception as _exc:
-            _logger.debug("build_shot_packet failed for %s: %s", fid, _exc, exc_info=True)
         prop_ids = [ps.prop_id for ps in prop_states]
         frame_prompt = graph.frame_prompt_nodes.get(fid)
         if frame_prompt:
+            if frame_prompt.visible_cast_ids:
+                cast_ids = list(frame_prompt.visible_cast_ids)
             if frame_prompt.visible_prop_ids:
                 prop_ids = list(frame_prompt.visible_prop_ids)
             if frame_prompt.location_id:
@@ -469,6 +465,10 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
                 location_id = frame.location_id
             prompt_text = frame_prompt.prompt_text
         else:
+            if not cast_ids:
+                cast_ids = list(frame.cast_ids or [])
+            if not prop_ids:
+                prop_ids = list(frame.prop_ids or [])
             location_id = frame.location_id
             prompt_text = frame.shot_description or frame.narrative_beat or frame.source_text
 

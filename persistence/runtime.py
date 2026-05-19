@@ -147,7 +147,7 @@ class SupabasePersistence(Alpha):
         # to hydrate the same project before the directory exists,
         # they each see `project_dir.exists() == False`, fall through
         # to the download loop, and each pulls every asset from Supabase
-        # Storage — so prod logs show the same shot_packet JSON being
+        # Storage — so prod logs show the same prompt/reference JSON being
         # fetched 20+ times in a <100ms window. Holding a per-project
         # asyncio.Lock around hydrate_project_tree collapses that
         # fan-out into a single download pass.

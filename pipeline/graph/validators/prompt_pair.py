@@ -7,7 +7,7 @@ for each frame, produced by prompt_assembler.
 
 Catches drift that can arise from:
   - separate assembly paths (image vs video prompts built independently)
-  - video prompt assembly omitting entities from the narrative
+  - video prompt assembly omitting FrameNode entities
   - dialogue sync metadata diverging between prompt types
   - missing restaging guards in video direction
 
@@ -18,7 +18,7 @@ and before asset generation.
 Checks:
     a. CONTINUITY_PARITY       — cast, prop, location metadata in sync
     b. DIALOGUE_FIT_CONSISTENCY — dialogue span coverage coherent between both
-    c. REFERENCE_LIST_PARITY   — ref image list coherent with shot packet data
+    c. REFERENCE_LIST_PARITY   — ref image list coherent with FrameNode data
     d. RESTAGING_GUARD         — "Do not restage" present for guarded dialogue roles
     e. SUBJECT_COUNT_CONSISTENCY — declared visible-subject count matches described action
 
@@ -40,9 +40,7 @@ from typing import Optional
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from pipeline.graph.schema import NarrativeGraph
-from pipeline.graph.api import build_shot_packet
-from pipeline.graph.frame_prompt_packet import FramePromptPacket
+from pipeline.graph.schema import FrameNode, NarrativeGraph
 
 
 # ─── Constants ─────────────────────────────────────────────────────────────────
@@ -200,7 +198,7 @@ def _has_restaging_guard(video_prompt_text: str) -> bool:
 
 
 def _labels_from_invariants(invariants: list[str]) -> list[str]:
-    """Extract entity labels from shot packet invariant lines.
+    """Extract entity labels from invariant-style lines.
 
     Invariant lines are formatted as "LABEL: description…".
     Returns the LABEL portion only (uppercased).
@@ -271,7 +269,94 @@ def _extract_entering_cast_count(continuity_deltas: list[str]) -> int:
     return count
 
 
-def _subject_visibility_evidence(shot_packet: FramePromptPacket) -> str:
+@dataclass
+class FramePromptEvidence:
+    frame_id: str
+    scene_id: str
+    location_id: str
+    subject_count: int
+    visible_cast_ids: list[str]
+    visible_prop_ids: list[str]
+    current_beat: str
+    video_optimized_prompt_block: str
+    shot_description: str
+    continuity_deltas: list[str]
+    dialogue_turn_count: int
+
+
+def _frame_beat_id(frame: FrameNode) -> str:
+    return str(getattr(frame, "beat_id", "") or getattr(frame, "parent_beat_id", "") or getattr(frame, "scene_id", "") or "")
+
+
+def _visible_cast_ids_from_frame(graph: NarrativeGraph, frame: FrameNode) -> list[str]:
+    prompt_node = (getattr(graph, "frame_prompt_nodes", {}) or {}).get(frame.frame_id)
+    ids: list[str] = []
+    if prompt_node is not None:
+        ids.extend(prompt_node.visible_cast_ids or [])
+    ids.extend(getattr(frame, "cast_ids", []) or [])
+    ids.extend(
+        str(getattr(item, "cast_id", "") or "")
+        for item in getattr(frame, "cast_visible", []) or []
+    )
+    return list(dict.fromkeys(cast_id for cast_id in ids if cast_id))
+
+
+def _visible_prop_ids_from_frame(graph: NarrativeGraph, frame: FrameNode) -> list[str]:
+    prompt_node = (getattr(graph, "frame_prompt_nodes", {}) or {}).get(frame.frame_id)
+    ids: list[str] = []
+    if prompt_node is not None:
+        ids.extend(prompt_node.visible_prop_ids or [])
+    ids.extend(getattr(frame, "prop_ids", []) or [])
+    ids.extend(
+        str(getattr(item, "prop_id", "") or "")
+        for item in getattr(frame, "prop_visible", []) or []
+    )
+    return list(dict.fromkeys(prop_id for prop_id in ids if prop_id))
+
+
+def _build_frame_prompt_evidence(graph: NarrativeGraph, frame_id: str) -> FramePromptEvidence:
+    frame = graph.frames[frame_id]
+    previous_frame = None
+    next_frame = None
+    order = list(getattr(graph, "frame_order", []) or [])
+    if frame_id in order:
+        idx = order.index(frame_id)
+        if idx > 0:
+            previous_frame = graph.frames.get(order[idx - 1])
+        if idx + 1 < len(order):
+            next_frame = graph.frames.get(order[idx + 1])
+
+    continuity_deltas: list[str] = []
+    if previous_frame is not None:
+        continuity_deltas.append("Previous frame: " + (
+            getattr(previous_frame, "shot_description", "")
+            or getattr(previous_frame, "background_visual_description", "")
+            or previous_frame.frame_id
+        ))
+    if next_frame is not None:
+        continuity_deltas.append("Next frame: " + (
+            getattr(next_frame, "shot_description", "")
+            or getattr(next_frame, "background_visual_description", "")
+            or next_frame.frame_id
+        ))
+
+    visible_cast_ids = _visible_cast_ids_from_frame(graph, frame)
+    return FramePromptEvidence(
+        frame_id=frame_id,
+        scene_id=_frame_beat_id(frame),
+        location_id=str(getattr(frame, "location_id", "") or ""),
+        subject_count=len(visible_cast_ids),
+        visible_cast_ids=visible_cast_ids,
+        visible_prop_ids=_visible_prop_ids_from_frame(graph, frame),
+        current_beat=getattr(frame, "shot_description", "") or getattr(frame, "narrative_beat", "") or getattr(frame, "source_text", ""),
+        video_optimized_prompt_block=getattr(frame, "video_optimized_prompt_block", ""),
+        shot_description=getattr(frame, "shot_description", ""),
+        continuity_deltas=continuity_deltas,
+        dialogue_turn_count=len(getattr(frame, "dialogue", []) or []),
+    )
+
+
+def _subject_visibility_evidence(frame_prompt: FramePromptEvidence) -> str:
     """Return only current-frame text that can legitimately imply visible subjects.
 
     We intentionally exclude previous/next beat prose and generic continuity
@@ -280,14 +365,14 @@ def _subject_visibility_evidence(shot_packet: FramePromptPacket) -> str:
     """
     parts: list[str] = []
     for part in (
-        shot_packet.current_beat,
-        shot_packet.video_optimized_prompt_block,
-        shot_packet.shot_description,
+        frame_prompt.current_beat,
+        frame_prompt.video_optimized_prompt_block,
+        frame_prompt.shot_description,
     ):
         if part:
             parts.append(part)
 
-    entering_count = _extract_entering_cast_count(shot_packet.continuity_deltas)
+    entering_count = _extract_entering_cast_count(frame_prompt.continuity_deltas)
     if entering_count > 0:
         parts.append(f"Cast entering frame count: {entering_count}")
     return "\n".join(parts)
@@ -305,7 +390,7 @@ class PromptPairValidator:
     Usage::
 
         validator = PromptPairValidator()
-        issues = validator.validate(image_prompt, video_prompt, shot_packet)
+        issues = validator.validate(image_prompt, video_prompt, frame_prompt)
         errors = [i for i in issues if i.severity == IssueSeverity.ERROR]
     """
 
@@ -313,24 +398,24 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: FramePromptPacket,
+        frame_prompt: FramePromptEvidence,
     ) -> list[PromptPairIssue]:
         """Run all five prompt-pair checks and return aggregated issues.
 
         Args:
             image_prompt: Dict from assemble_image_prompt for a frame.
             video_prompt: Dict from assemble_video_prompt for the same frame.
-            shot_packet:  frame prompt packet for the same frame (from build_shot_packet).
+            frame_prompt: Direct FrameNode evidence for the same frame.
 
         Returns:
             List of PromptPairIssue objects, ordered by check category.
         """
         issues: list[PromptPairIssue] = []
-        issues.extend(self._check_continuity_parity(image_prompt, video_prompt, shot_packet))
-        issues.extend(self._check_dialogue_fit_consistency(image_prompt, video_prompt, shot_packet))
-        issues.extend(self._check_reference_list_parity(image_prompt, video_prompt, shot_packet))
+        issues.extend(self._check_continuity_parity(image_prompt, video_prompt, frame_prompt))
+        issues.extend(self._check_dialogue_fit_consistency(image_prompt, video_prompt, frame_prompt))
+        issues.extend(self._check_reference_list_parity(image_prompt, video_prompt, frame_prompt))
         issues.extend(self._check_restaging_guard(image_prompt, video_prompt))
-        issues.extend(self._check_subject_count_consistency(image_prompt, video_prompt, shot_packet))
+        issues.extend(self._check_subject_count_consistency(image_prompt, video_prompt, frame_prompt))
         return issues
 
     # ── b. CONTINUITY_PARITY ───────────────────────────────────────────────
@@ -339,9 +424,9 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: FramePromptPacket,
+        frame_prompt: FramePromptEvidence,
     ) -> list[PromptPairIssue]:
-        """b. Key metadata fields must be identical across both prompts and shot_packet.
+        """b. Key metadata fields must be identical across both prompts and FrameNode evidence.
 
         Checks:
           - frame_id and scene_id match across all three objects
@@ -351,13 +436,13 @@ class PromptPairValidator:
           - Location label appears in image prompt text
         """
         issues: list[PromptPairIssue] = []
-        frame_id = shot_packet.frame_id
+        frame_id = frame_prompt.frame_id
 
         # frame_id and scene_id must be identical across all three sources
         for field_name in ("frame_id", "scene_id"):
             img_val = image_prompt.get(field_name)
             vid_val = video_prompt.get(field_name)
-            sp_val = getattr(shot_packet, field_name, None)
+            sp_val = getattr(frame_prompt, field_name, None)
             vals = {v for v in (img_val, vid_val, sp_val) if v is not None}
             if len(vals) > 1:
                 issues.append(PromptPairIssue(
@@ -366,12 +451,12 @@ class PromptPairValidator:
                     severity=IssueSeverity.ERROR,
                     description=(
                         f"{field_name} mismatch: image={img_val!r}, "
-                        f"video={vid_val!r}, shot_packet={sp_val!r}"
+                        f"video={vid_val!r}, frame={sp_val!r}"
                     ),
                     suggested_fix=(
                         "All three objects must reference the same frame. "
-                        "Pass the same frame_id to build_shot_packet, "
-                        "assemble_image_prompt, and assemble_video_prompt."
+                        "Pass the same FrameNode frame_id to assemble_image_prompt "
+                        "and assemble_video_prompt."
                     ),
                 ))
 
@@ -388,8 +473,8 @@ class PromptPairValidator:
                     f"image={img_roles} vs video={vid_roles}"
                 ),
                 suggested_fix=(
-                    "Both assemblers derive dialogue_coverage_roles from the same "
-                    "frame prompt packet audio turns. Re-run both from the same shot packet."
+                    "Both assemblers must derive dialogue_coverage_roles from the same "
+                    "FrameNode dialogue text_coordinate fields."
                 ),
             ))
 
@@ -411,11 +496,11 @@ class PromptPairValidator:
                 ),
             ))
 
-        # Focal cast (first subject_count entries from cast_invariants) must
+        # Focal cast (first subject_count visible cast ids) must
         # survive final video prompt assembly and appear in the video prompt text.
         vid_text = video_prompt.get("prompt", "")
-        cast_labels = _labels_from_invariants(shot_packet.cast_invariants)
-        focal_count = min(shot_packet.subject_count, len(cast_labels))
+        cast_labels = list(frame_prompt.visible_cast_ids)
+        focal_count = min(frame_prompt.subject_count, len(cast_labels))
         for label in cast_labels[:focal_count]:
             if label and vid_text and label.lower() not in vid_text.lower():
                 issues.append(PromptPairIssue(
@@ -438,20 +523,18 @@ class PromptPairValidator:
             str(image_prompt.get(key) or "")
             for key in ("prompt", "prompt_sheet_nodes_text")
         )
-        for loc_label in _labels_from_invariants(shot_packet.location_invariants):
-            if loc_label and img_text and loc_label.lower() not in img_text.lower():
-                issues.append(PromptPairIssue(
-                    category=PromptPairCategory.CONTINUITY_PARITY,
-                    frame_id=frame_id,
-                    severity=IssueSeverity.WARNING,
-                    description=(
-                        f"Location '{loc_label}' from shot_packet not found in image prompt text"
-                    ),
-                    suggested_fix=(
-                        "Check assemble_image_prompt. Location label should be present "
-                        "in the image prompt or prompt_sheet_nodes_text."
-                    ),
-                ))
+        loc_label = frame_prompt.location_id
+        if loc_label and img_text and loc_label.lower() not in img_text.lower():
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.CONTINUITY_PARITY,
+                frame_id=frame_id,
+                severity=IssueSeverity.WARNING,
+                description=f"Location '{loc_label}' from FrameNode not found in image prompt text",
+                suggested_fix=(
+                    "Check assemble_image_prompt. Location id should be present "
+                    "in the image prompt or prompt_sheet_nodes_text."
+                ),
+            ))
 
         return issues
 
@@ -461,21 +544,21 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: FramePromptPacket,
+        frame_prompt: FramePromptEvidence,
     ) -> list[PromptPairIssue]:
         """c. Dialogue span coverage must be coherent between image and video prompts.
 
         Rules when dialogue_present=True:
           - video dialogue_line must be non-empty
           - video dialogue_fit_status must be "fits" or "overflows"
-          - video dialogue_turn_count must equal shot_packet audio turn count
+          - video dialogue_turn_count must equal FrameNode dialogue turn count
           - image prompt text must not contain subtitle/caption markers
         Rules when dialogue_present=False:
           - video dialogue_fit_status must be "no_dialogue"
           - video dialogue_line must be absent/None
         """
         issues: list[PromptPairIssue] = []
-        frame_id = shot_packet.frame_id
+        frame_id = frame_prompt.frame_id
 
         img_dlg = image_prompt.get("dialogue_present", False)
         vid_dlg = video_prompt.get("dialogue_present", False)
@@ -490,8 +573,8 @@ class PromptPairValidator:
                     f"image={img_dlg}, video={vid_dlg}"
                 ),
                 suggested_fix=(
-                    "Both assemblers read dialogue_present from the same frame prompt packet. "
-                    "Re-run both from the same shot packet."
+                    "Both assemblers read dialogue_present from the same FrameNode. "
+                    "Re-run both from the same FrameNode."
                 ),
             ))
             # Cannot make further reliable checks without agreement on dialogue presence
@@ -511,7 +594,7 @@ class PromptPairValidator:
                     ),
                     suggested_fix=(
                         "assemble_video_prompt must populate dialogue_line from "
-                        "frame prompt packet audio turns."
+                        "FrameNode dialogue turns."
                     ),
                 ))
 
@@ -540,8 +623,8 @@ class PromptPairValidator:
                     ),
                 ))
 
-            # dialogue_turn_count must equal shot_packet audio turn count
-            expected_turns = len(shot_packet.audio.turns)
+            # dialogue_turn_count must equal FrameNode dialogue turn count.
+            expected_turns = frame_prompt.dialogue_turn_count
             actual_turns = video_prompt.get("dialogue_turn_count", 0)
             if actual_turns != expected_turns:
                 issues.append(PromptPairIssue(
@@ -550,12 +633,11 @@ class PromptPairValidator:
                     severity=IssueSeverity.WARNING,
                     description=(
                         f"dialogue_turn_count mismatch: video prompt has {actual_turns} "
-                        f"but shot_packet.audio has {expected_turns} turn(s)"
+                        f"but FrameNode has {expected_turns} dialogue turn(s)"
                     ),
                     suggested_fix=(
                         "video prompt dialogue_turn_count must equal "
-                        "len(shot_packet.audio.turns). Re-assemble from the current "
-                        "shot packet."
+                        "len(FrameNode.dialogue). Re-assemble from the current FrameNode."
                     ),
                 ))
         else:
@@ -596,22 +678,21 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: FramePromptPacket,
+        frame_prompt: FramePromptEvidence,
     ) -> list[PromptPairIssue]:
-        """d. Image ref list must be coherent with shot packet; video input must match image out.
+        """d. Image ref list must be coherent with FrameNode; video input must match image out.
 
         Checks:
           - image ref_images is non-empty
           - ref_images count does not exceed documented maximum (14)
           - If visible cast present, at least one cast composite ref is expected
           - video input_image_path filename matches image out_path filename
-          - shot_packet_path is the same in both prompt dicts
         """
         issues: list[PromptPairIssue] = []
-        frame_id = shot_packet.frame_id
+        frame_id = frame_prompt.frame_id
 
         ref_images: list[str] = image_prompt.get("ref_images") or []
-        visible_cast = shot_packet.visible_cast_ids or []
+        visible_cast = frame_prompt.visible_cast_ids or []
 
         # ref_images must not be empty
         if not ref_images:
@@ -654,7 +735,7 @@ class PromptPairValidator:
                     frame_id=frame_id,
                     severity=IssueSeverity.WARNING,
                     description=(
-                        f"Shot packet has {len(visible_cast)} visible cast member(s) "
+                        f"FrameNode has {len(visible_cast)} visible cast member(s) "
                         "but no cast composite ref images found in ref_images"
                     ),
                     suggested_fix=(
@@ -681,23 +762,6 @@ class PromptPairValidator:
                         "image file declared in image_prompt['out_path']."
                     ),
                 ))
-
-        # shot_packet_path must be consistent between both prompts
-        img_sp = (image_prompt.get("shot_packet_path") or "").strip()
-        vid_sp = (video_prompt.get("shot_packet_path") or "").strip()
-        if img_sp and vid_sp and img_sp != vid_sp:
-            issues.append(PromptPairIssue(
-                category=PromptPairCategory.REFERENCE_LIST_PARITY,
-                frame_id=frame_id,
-                severity=IssueSeverity.WARNING,
-                description=(
-                    f"shot_packet_path differs between prompts: "
-                    f"image={img_sp!r} vs video={vid_sp!r}"
-                ),
-                suggested_fix=(
-                    "Both assemblers must write the same shot_packet_path for a given frame."
-                ),
-            ))
 
         return issues
 
@@ -751,23 +815,23 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: FramePromptPacket,
+        frame_prompt: FramePromptEvidence,
     ) -> list[PromptPairIssue]:
         """f. Visible-subject declarations must agree with described visible activity.
 
         Catches cases where the prompt text describes a visible group or character
-        action but the shot packet / prompt sections still declare zero subjects.
+        action but FrameNode prompt sections still declare zero subjects.
         """
         issues: list[PromptPairIssue] = []
-        frame_id = shot_packet.frame_id
+        frame_id = frame_prompt.frame_id
         image_text = image_prompt.get("prompt", "")
         video_text = video_prompt.get("prompt", "")
-        joined_prompt_text = _subject_visibility_evidence(shot_packet)
+        joined_prompt_text = _subject_visibility_evidence(frame_prompt)
 
         implied_floor = max(
-            len(shot_packet.visible_cast_ids or []),
+            len(frame_prompt.visible_cast_ids or []),
             _implied_subject_floor_from_text(joined_prompt_text),
-            _extract_entering_cast_count(shot_packet.continuity_deltas),
+            _extract_entering_cast_count(frame_prompt.continuity_deltas),
         )
         if implied_floor <= 0:
             return issues
@@ -775,7 +839,7 @@ class PromptPairValidator:
         declared_limits = [
             limit
             for limit in (
-                shot_packet.subject_count,
+                frame_prompt.subject_count,
                 _extract_declared_subject_limit(image_text),
                 _extract_declared_subject_limit(video_text),
             )
@@ -794,7 +858,7 @@ class PromptPairValidator:
                 f"subject(s) but declared limit is {declared_limit}"
             ),
             suggested_fix=(
-                "Rebuild the shot packet / prompt sections so SUBJECT COUNT and NEGATIVE CONSTRAINTS "
+                "Rebuild the FrameNode prompt sections so SUBJECT COUNT and NEGATIVE CONSTRAINTS "
                 "match the described visible cast activity. Empty-room and pure-transition beats must "
                 "say so explicitly."
             ),
@@ -812,11 +876,11 @@ def validate_all_prompt_pairs(
     """Run PromptPairValidator across all frames that have both prompt dicts.
 
     Iterates over every frame_id present in both *image_prompts* and
-    *video_prompts* (in graph sequence order), builds the frame prompt packet for each,
+    *video_prompts* (in graph sequence order), builds direct FrameNode evidence for each,
     and collects all issues.
 
     Frames present in only one of the two dicts are silently skipped.
-    If a frame prompt packet cannot be built for a frame, a CONTINUITY_PARITY ERROR is
+    If direct FrameNode evidence cannot be built for a frame, a CONTINUITY_PARITY ERROR is
     emitted for that frame and iteration continues.
 
     Args:
@@ -846,22 +910,22 @@ def validate_all_prompt_pairs(
             continue
 
         try:
-            shot_packet = build_shot_packet(graph, frame_id)
+            frame_prompt = _build_frame_prompt_evidence(graph, frame_id)
         except Exception as exc:
             all_issues.append(PromptPairIssue(
                 category=PromptPairCategory.CONTINUITY_PARITY,
                 frame_id=frame_id,
                 severity=IssueSeverity.ERROR,
-                description=f"Could not build frame prompt packet: {exc}",
+                description=f"Could not build FrameNode prompt evidence: {exc}",
                 suggested_fix=(
-                    "Ensure the graph is fully enriched and all referenced nodes exist. "
+                    "Ensure the graph has a valid FrameNode and referenced prompt nodes. "
                     "Run the continuity validator first."
                 ),
             ))
             continue
 
         all_issues.extend(
-            validator.validate(image_prompts[frame_id], video_prompts[frame_id], shot_packet)
+            validator.validate(image_prompts[frame_id], video_prompts[frame_id], frame_prompt)
         )
 
     return all_issues

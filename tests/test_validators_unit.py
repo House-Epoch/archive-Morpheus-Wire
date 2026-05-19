@@ -139,6 +139,6 @@ def test_prompt_pair_validator_validate_minimal():
     validator = PromptPairValidator()
     image_prompt = {"prompt": "image test", "aspect_ratio": "16:9"}
     video_prompt = {"prompt": "video test", "duration": 5}
-    # validate() requires a shot_packet (FrameNode or similar)
+    # validate() requires direct FrameNode evidence.
     # We test instantiation and basic validation structure
     assert validator is not None

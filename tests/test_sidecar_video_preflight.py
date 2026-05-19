@@ -34,31 +34,31 @@ def test_video_generation_preflight_error_reports_graph_load_failure(tmp_path: P
     error = video_generation_preflight_error(
         tmp_path,
         graph_store_factory=lambda _project_dir: FakeGraphStore(None, load_error=RuntimeError("missing graph")),
-        build_shot_packet_fn=lambda _graph, _frame_id: SimpleNamespace(shot_description="ok"),
+        frame_payload_fn=lambda _graph, _frame_id: SimpleNamespace(shot_description="ok"),
     )
 
     assert error == "Video generation preflight failed while loading graph state: missing graph"
 
 
-def test_video_generation_preflight_error_reports_missing_shot_description(tmp_path: Path) -> None:
+def test_video_generation_preflight_error_reports_missing_frame_shot_description(tmp_path: Path) -> None:
     graph = SimpleNamespace(frame_order=["f_001"], frames={"f_001": object()})
 
     error = video_generation_preflight_error(
         tmp_path,
         graph_store_factory=lambda _project_dir: FakeGraphStore(graph),
-        build_shot_packet_fn=lambda _graph, _frame_id: SimpleNamespace(shot_description=""),
+        frame_payload_fn=lambda _graph, _frame_id: SimpleNamespace(shot_description=""),
     )
 
-    assert error == "f_001: incomplete shot packet for video prompt assembly; missing shot_description"
+    assert error == "f_001: incomplete FrameNode for video prompt assembly; missing shot_description"
 
 
-def test_video_generation_preflight_error_returns_none_when_packets_are_complete(tmp_path: Path) -> None:
+def test_video_generation_preflight_error_returns_none_when_frames_are_complete(tmp_path: Path) -> None:
     graph = SimpleNamespace(frame_order=["f_001"], frames={"f_001": object()})
 
     assert video_generation_preflight_error(
         tmp_path,
         graph_store_factory=lambda _project_dir: FakeGraphStore(graph),
-        build_shot_packet_fn=lambda _graph, _frame_id: SimpleNamespace(shot_description="A shot."),
+        frame_payload_fn=lambda _graph, _frame_id: SimpleNamespace(shot_description="A shot."),
     ) is None
 
 

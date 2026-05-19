@@ -41,12 +41,6 @@ from .schema import (
     BeatNode, FrameNode, FrameDialogueEnvironment, FrameDialogueTurn,
     GraphEdge, EdgeType, Provenance, canonical_edge_id,
 )
-from .frame_prompt_packet import (
-    FrameAudioBeat,
-    FrameAudioTurn,
-    FrameNeighborBeat,
-    FramePromptPacket,
-)
 from .frame_dialogue import (
     dialogue_records_by_id,
     frame_dialogue_id,
@@ -514,7 +508,7 @@ def _graph_index_signature(graph: NarrativeGraph) -> str:
     The old length-based signature returned identical tuples when a frame's
     direct cast/prop records were mutated in-place without changing counts.
     This caused _get_graph_indexes to serve stale cached data, which
-    propagated wrong visible_cast_ids into build_shot_packet and continuity
+    propagated wrong visible_cast_ids into prompt assembly and continuity
     checks.
 
     Fix: hash the raw model data so any field mutation invalidates the cache.
@@ -828,131 +822,6 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
 def _frame_shot_description_text(frame: FrameNode) -> str:
     """Return the canonical flat shot prose."""
     return str(getattr(frame, "shot_description", "") or "").strip()
-
-
-def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> FramePromptPacket:
-    """Build the canonical deterministic shot packet for a frame.
-
-    The packet consolidates neighboring beats, continuity deltas, invariants,
-    blocking, background, shot intent, and native-audio context into one
-    structured object for downstream prompt assembly.
-    """
-    ctx = get_frame_context(graph, frame_id)
-    frame = graph.frames.get(frame_id)
-    if frame is None:
-        raise KeyError(f"Frame {frame_id} not found in graph")
-    frame_prompt_node = (
-        getattr(graph, "frame_prompt_nodes", {}).get(frame_id)
-        if getattr(graph, "frame_prompt_nodes", None)
-        else None
-    )
-
-    prev_frame = graph.frames.get(frame.previous_frame_id) if frame.previous_frame_id else None
-    next_frame = graph.frames.get(frame.next_frame_id) if frame.next_frame_id else None
-    cast_states = get_frame_cast_records(graph, frame_id)
-    visible_cast_states = [
-        state for state in cast_states
-        if getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", None)) != "referenced"
-    ]
-    prop_states = get_frame_prop_records(graph, frame_id)
-    location_state = get_frame_location_state(graph, frame_id)
-    audio = _build_audio_beat(ctx)
-    if not audio.turns and getattr(frame, "dialogue", None):
-        audio = _build_audio_from_frame_dialogue(frame)
-
-    inferred_visible_cast_ids = _infer_visible_cast_ids(
-        graph,
-        frame=frame,
-        prev_frame=prev_frame,
-        next_frame=next_frame,
-        ctx=ctx,
-        audio=audio,
-        visible_cast_states=visible_cast_states,
-    )
-
-    prompt_visible_cast_ids = _dedupe_preserve_order(
-        list(getattr(frame_prompt_node, "visible_cast_ids", []) or [])
-        + list(getattr(frame, "cast_ids", []) or [])
-        + [item.cast_id for item in getattr(frame, "cast_visible", []) or [] if getattr(item, "cast_id", "")]
-    )
-    prompt_visible_prop_ids = _dedupe_preserve_order(
-        list(getattr(frame_prompt_node, "visible_prop_ids", []) or [])
-        + list(getattr(frame, "prop_ids", []) or [])
-        + [item.prop_id for item in getattr(frame, "prop_visible", []) or [] if getattr(item, "prop_id", "")]
-    )
-
-    if prompt_visible_cast_ids:
-        subject_count = len(prompt_visible_cast_ids)
-    else:
-        subject_count = _resolve_subject_count(
-            frame=frame,
-            ctx=ctx,
-            audio=audio,
-            visible_cast_states=visible_cast_states,
-            inferred_visible_cast_ids=inferred_visible_cast_ids,
-        )
-
-    explicit_visible_cast_ids = [state.cast_id for state in visible_cast_states]
-    if prompt_visible_cast_ids:
-        visible_cast_ids = prompt_visible_cast_ids
-    elif explicit_visible_cast_ids:
-        if (
-            inferred_visible_cast_ids
-            and subject_count < len(explicit_visible_cast_ids)
-            and len(inferred_visible_cast_ids) == subject_count
-        ):
-            visible_cast_ids = inferred_visible_cast_ids
-        elif (
-            len(inferred_visible_cast_ids) > len(explicit_visible_cast_ids)
-            and subject_count >= len(inferred_visible_cast_ids)
-        ):
-            visible_cast_ids = inferred_visible_cast_ids
-        else:
-            visible_cast_ids = explicit_visible_cast_ids
-    else:
-        visible_cast_ids = inferred_visible_cast_ids
-    visible_prop_ids = prompt_visible_prop_ids or [state.prop_id for state in prop_states]
-
-    continuity_deltas = _build_continuity_deltas(graph, frame, prev_frame, visible_cast_states, prop_states, location_state)
-    cast_invariants = _dedupe_preserve_order(
-        _build_prompt_cast_invariants(graph, visible_cast_ids)
-        + _build_cast_invariants(graph, visible_cast_states)
-    )
-    prop_invariants = _dedupe_preserve_order(
-        _build_prompt_prop_invariants(graph, visible_prop_ids)
-        + _build_prop_invariants(graph, prop_states)
-    )
-    location_invariants = _dedupe_preserve_order(
-        _build_prompt_location_invariants(graph, getattr(frame, "location_id", "") or "")
-        + _build_location_invariants(graph, frame, ctx, location_state)
-    )
-    blocking = _dedupe_preserve_order(
-        _build_frame_visible_blocking(graph, frame)
-        + _build_blocking_lines(graph, ctx, visible_cast_states, prop_states=prop_states)
-    )
-    background = _build_background_lines(frame, ctx)
-
-    return FramePromptPacket(
-        frame_id=frame.frame_id,
-        beat_id=frame.beat_id,
-        sequence_index=frame.sequence_index,
-        location_id=frame.location_id,
-        subject_count=subject_count,
-        visible_cast_ids=visible_cast_ids,
-        visible_prop_ids=visible_prop_ids,
-        previous_beat=_neighbor_beat(prev_frame),
-        current_beat=getattr(frame_prompt_node, "prompt_text", "") or frame.shot_description or frame.narrative_beat or frame.action_summary or frame.source_text,
-        video_optimized_prompt_block=frame.video_optimized_prompt_block or getattr(frame_prompt_node, "prompt_text", ""),
-        next_beat=_neighbor_beat(next_frame),
-        continuity_deltas=continuity_deltas,
-        cast_invariants=cast_invariants,
-        prop_invariants=prop_invariants,
-        location_invariants=location_invariants,
-        blocking=blocking,
-        background=background,
-        shot_description=_frame_shot_description_text(frame),
-        audio=audio,
-    )
 
 
 def _frame_subject_text(frame: FrameNode, ctx: dict[str, Any], audio: FrameAudioBeat) -> str:
@@ -1648,9 +1517,8 @@ def _build_blocking_lines(
     # Append per-prop blocking lines so the image model knows where
     # props sit in the frame even when no cast is gripping them — e.g.,
     # "workbench | at frame_center | held by Lyra, looked at by Kael".
-    # Caller passes prop_states when available (build_shot_packet has
-    # already fetched them); fall back to ctx so legacy callers still
-    # get a useful render.
+    # Caller passes prop_states when available; fall back to ctx for utility
+    # callers that only have frame context.
     if prop_states is None:
         ctx_frame = ctx.get("frame", {}) if isinstance(ctx, dict) else {}
         frame_id = ctx_frame.get("frame_id") or ""

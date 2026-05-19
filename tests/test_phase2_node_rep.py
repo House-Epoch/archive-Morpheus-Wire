@@ -9,6 +9,7 @@ from pipeline.graph.parser import (
 )
 from pipeline.graph.phase2_node_rep import (
     _apply_dialogue_plan_to_stagers,
+    _dialogue_policy_from_onboarding,
     _estimate_dialogue_required_duration,
     _frame_id_for,
     _parse_scene_blocks,
@@ -278,7 +279,7 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     assert graph.frames["f_002"].is_dialogue is True
     assert graph.dialogue == {}
     assert graph.frames["f_002"].dialogue[0].text == "Hold the wire."
-    assert graph.frames["f_002"].dialogue[0].text_coordinate == "dlg_001"
+    assert graph.frames["f_002"].dialogue[0].text_coordinate == "dlg_f_002_01"
     lyra_state = next(item for item in graph.frames["f_002"].cast_visible if item.cast_id == "cast_lyra")
     prop_state = next(item for item in graph.frames["f_001"].prop_visible if item.prop_id == "prop_coin")
     assert lyra_state.frame_role == CastFrameRole.SUBJECT
@@ -741,6 +742,37 @@ def test_dialogue_policy_prevents_strict_gist_synthesis_but_accepts_frame_lines(
     assert _apply_dialogue_plan_to_stagers(spawn, prose_results, stager_results) == 1
     assert prose_results[0]["dialogue_lines"][0]["line"] == "I choose my own price."
     assert stager_results[0]["markers"][0]["has_dialogue"] is True
+
+
+def test_dialogue_policy_unbound_alias_allows_direct_generation_without_gist_fallback() -> None:
+    policy = _dialogue_policy_from_onboarding({"creativeFreedom": "unbound"})
+    assert policy["creative_freedom"] == "unbounded"
+    assert policy["can_create_dialogue"] is True
+    assert "Do not rely on source-line coordinates or gist handoff" in policy["rule"]
+
+    spawn = {
+        "dialogue_policy": policy,
+        "scenes": [{"scene_id": "scene_01", "cast_in_scene": ["cast_mei"]}],
+        "cast_seeds": {"cast_mei": {"name": "Mei"}},
+    }
+    prose_results = [{"scene_id": "scene_01", "dialogue_lines": []}]
+    stager_results = [
+        {
+            "scene_id": "scene_01",
+            "markers": [
+                {
+                    "local_frame": 1,
+                    "cast_in_frame": ["cast_mei"],
+                    "has_dialogue": True,
+                    "dialogue": "Mei admits she wants freedom",
+                }
+            ],
+        }
+    ]
+
+    assert _apply_dialogue_plan_to_stagers(spawn, prose_results, stager_results) == 0
+    assert prose_results[0]["dialogue_lines"] == []
+    assert stager_results[0]["markers"][0]["has_dialogue"] is False
 
 
 def test_slash_outline_fields_and_embedded_records_parse_to_graph_nodes() -> None:

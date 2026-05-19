@@ -63,3 +63,9 @@ last three seconds of the current clip, and repeats until the line or ending
 phrase is complete, capped by `SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS`.
 If a generated continuation produces no new matched authored words, the loop
 stops instead of issuing the same remaining-dialogue prompt again.
+
+Rebuild architecture snapshot rule: `docs/AGENT_READ_HERE_FIRST/` is now the
+small first-read instruction surface aligned to the Morpheus redesign document
+and REP definition. Architecture reports should describe Phase 3 prompt
+assembly as direct `FrameNode` / prompt-node flow. Deleted packet/storyboard
+concepts must not be documented as active runtime architecture.

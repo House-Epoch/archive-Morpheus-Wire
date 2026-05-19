@@ -65,7 +65,6 @@ graph TD
     pipeline_graph_errors["pipeline.graph.errors"]
     pipeline_graph_field_provenance["pipeline.graph.field_provenance"]
     pipeline_graph_frame_dialogue["pipeline.graph.frame_dialogue"]
-    pipeline_graph_frame_prompt_packet["pipeline.graph.frame_prompt_packet"]
     pipeline_graph_frame_prompt_refiner["pipeline.graph.frame_prompt_refiner"]
     pipeline_graph_guiding_agents["pipeline.graph.guiding_agents"]
     pipeline_graph_manifest_parser_v3["pipeline.graph.manifest_parser_v3"]
@@ -185,6 +184,7 @@ graph TD
     scripts_build_architecture_reports["scripts.build_architecture_reports"]
     scripts_capture_app_screenshots["scripts.capture_app_screenshots"]
     scripts_create_project["scripts.create_project"]
+    scripts_generate_frame_prompt_pdf["scripts.generate_frame_prompt_pdf"]
     scripts_generate_monthly_expense_report["scripts.generate_monthly_expense_report"]
     scripts_generate_operational_risk_audit["scripts.generate_operational_risk_audit"]
     scripts_generate_phase_comparison_report["scripts.generate_phase_comparison_report"]
@@ -583,7 +583,6 @@ graph TD
     pipeline_graph_api --> pipeline_graph_errors
     pipeline_graph_api --> pipeline_graph_field_provenance
     pipeline_graph_api --> pipeline_graph_frame_dialogue
-    pipeline_graph_api --> pipeline_graph_frame_prompt_packet
     pipeline_graph_api --> pipeline_graph_schema
     pipeline_graph_api --> pipeline_graph_store
     pipeline_graph_bible_builder --> pipeline_graph_parser
@@ -617,7 +616,6 @@ graph TD
     pipeline_graph_prompt_assembler --> pipeline_graph_prompt_assembler_core
     pipeline_graph_prompt_assembler_core --> core_telemetry
     pipeline_graph_prompt_assembler_core --> media_paths
-    pipeline_graph_prompt_assembler_core --> pipeline_graph_api
     pipeline_graph_prompt_assembler_core --> pipeline_graph_frame_dialogue
     pipeline_graph_prompt_assembler_core --> pipeline_graph_reference_collector
     pipeline_graph_prompt_assembler_core --> pipeline_graph_schema
@@ -676,8 +674,6 @@ graph TD
     pipeline_graph_validators_dialogue --> pipeline_graph_api
     pipeline_graph_validators_dialogue --> pipeline_graph_frame_dialogue
     pipeline_graph_validators_dialogue --> pipeline_graph_store
-    pipeline_graph_validators_prompt_pair --> pipeline_graph_api
-    pipeline_graph_validators_prompt_pair --> pipeline_graph_frame_prompt_packet
     pipeline_graph_validators_prompt_pair --> pipeline_graph_schema
     pipeline_graph_validators_prompt_pair --> pipeline_graph_store
     pipeline_graph_video_prompt_node --> pipeline_graph_schema
@@ -819,7 +815,6 @@ graph TD
     pipeline_phase2_graph_healer --> pipeline
     pipeline_phase2_graph_healer --> pipeline_phase2_contract_healer
     pipeline_phase2_schema_auto_coerce --> pipeline_llm_project_tools
-    pipeline_phase3_postprocessing --> pipeline_graph_api
     pipeline_phase3_postprocessing --> pipeline_graph_store
     pipeline_phase3_simplified_contract --> pipeline_graph_schema
     pipeline_phase3_simplified_contract --> pipeline_graph_store
@@ -896,6 +891,8 @@ graph TD
     scripts_create_project --> core_project_paths
     scripts_create_project --> core_screenwire_contracts
     scripts_create_project --> persistence
+    scripts_generate_frame_prompt_pdf --> pipeline_graph_prompt_assembler
+    scripts_generate_frame_prompt_pdf --> pipeline_graph_schema
     scripts_generate_phase_comparison_report --> pipeline_graph_parser
     scripts_generate_phase_comparison_report --> pipeline_graph_prompt_assembler
     scripts_generate_phase_comparison_report --> pipeline_graph_schema
@@ -946,7 +943,6 @@ graph TD
     tests_test_frame_owned_dialogue --> pipeline_graph_materializer
     tests_test_frame_owned_dialogue --> pipeline_graph_prompt_assembler
     tests_test_frame_owned_dialogue --> pipeline_graph_schema
-    tests_test_frame_prompt_cast_contract --> pipeline_graph_api
     tests_test_frame_prompt_cast_contract --> pipeline_graph_prompt_assembler
     tests_test_frame_prompt_cast_contract --> pipeline_graph_schema
     tests_test_frame_prompt_cast_contract --> tests_test_pipeline_smoke_e2e
@@ -976,6 +972,7 @@ graph TD
     tests_test_manifest_language_parser --> pipeline_graph_materializer
     tests_test_manifest_language_parser --> pipeline_graph_parser
     tests_test_manifest_language_parser --> pipeline_graph_prompt_assembler
+    tests_test_manifest_language_parser --> pipeline_graph_reference_collector
     tests_test_manifest_language_parser --> pipeline_graph_schema
     tests_test_manifest_language_parser --> pipeline_graph_store
     tests_test_manifest_language_parser --> pipeline_manifest_language
@@ -1107,7 +1104,6 @@ graph TD
     tests_test_ripple_protocol --> pipeline_ripple_protocol_workers
     tests_test_run_pipeline_prerequisites --> pipeline_phase_reuse
     tests_test_schema_canonical_surface --> pipeline_graph_schema
-    tests_test_schema_roundtrip --> pipeline_graph_frame_prompt_packet
     tests_test_schema_roundtrip --> pipeline_graph_schema
     tests_test_schema_roundtrip --> pipeline_graph_store
     tests_test_server_phase_gate_routing --> persistence_runtime
@@ -1458,7 +1454,6 @@ graph TD
     web_sidecar_timeline_runtime --> web_workspace_state
     web_sidecar_upload_helpers --> media_paths
     web_sidecar_upload_helpers --> web_workspace_assets
-    web_sidecar_video_preflight --> pipeline_graph_api
     web_sidecar_video_preflight --> pipeline_graph_store
     web_sidecar_worker_runtime --> web
     web_sidecar_worker_runtime --> web_sidecar_job_sync

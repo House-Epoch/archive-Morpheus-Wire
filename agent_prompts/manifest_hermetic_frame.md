@@ -106,9 +106,11 @@ For numeric frame budgets, write exactly the target frame count supplied in the 
 
 Dialogue must be written in full inside `/:dialogue` fields.
 
+Frame-level `/:dialogue` is the graph source of truth. Do not emit or wait for `///DLG`, `src_lines`, or text-coordinate handoff in hermetic output.
+
 For strict or balanced projects, use exact supplied dialogue only. Do not invent, paraphrase, condense, or combine dialogue. If the source only summarizes speech without giving a direct quote, omit `/:dialogue`.
 
-For creative or unbounded projects, you may create dialogue only within the onboarding permission tier. Even then, every created line must be written fully in one `/:dialogue` field.
+For creative or unbounded projects, you may create dialogue directly from the source context, beat subtext, and character intent within the onboarding permission tier. If the source summarizes speech without direct quotation, you may convert that summary into concrete spoken dialogue only at these tiers. Every created line must be written fully in one `/:dialogue` field and bound to exactly one frame.
 
 One spoken cue per frame. If two speakers talk in sequence, split them into adjacent frames. If one speaker has two separated spoken blocks with action, parenthetical direction, slug, or interruption between them, split them into adjacent frames.
 
@@ -128,9 +130,9 @@ Two cues from the SAME speaker that are separated by ANY of the following are TW
 
 NEVER concatenate two spoken blocks into one quote. The stage direction between them is information — it tells the camera to cut. Put each spoken block in its own `//:Frames` with its own `/:dialogue::cast_id::delivery=full text` line.
 
-QUOTE VERBATIM character-for-character — punctuation, dashes, em-dashes, ellipses, capitalisation. Strip parenthetical directions like `(present day, dry)` from inside the quote (they belong in the delivery slot). Never paraphrase, condense, or extend the spoken text.
+For strict or balanced projects, quote verbatim character-for-character — punctuation, dashes, em-dashes, ellipses, capitalisation. Strip parenthetical directions like `(present day, dry)` from inside the quote (they belong in the delivery slot). Never paraphrase, condense, or extend the spoken text.
 
-If the source SUMMARISES speech ("She tells him she loves him") and gives no direct quote, OMIT the `/:dialogue` field entirely for that frame. Do not invent a direct quote.
+For strict or balanced projects, if the source SUMMARISES speech ("She tells him she loves him") and gives no direct quote, OMIT the `/:dialogue` field entirely for that frame. Do not invent a direct quote. For creative or unbounded projects, the onboarding tier may authorize invented dialogue from the summarized speech; write it as normal `/:dialogue`.
 
 Worked example. Source:
 

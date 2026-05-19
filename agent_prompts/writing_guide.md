@@ -12,6 +12,8 @@ Your prose tells a linear story of **motion, dialogue, reaction, action, weight,
 
 **For `strict` and `balanced`, dialogue is source-locked.** If the source scene contains spoken exchanges, your prose must carry those exchanges forward as dialogue rather than converting them into summary narration. Do not compress a dialogue-heavy script by trimming speech. Compress by trimming repeated atmosphere, redundant physical business, or silent connective tissue. Build the rest of the frames around the dialogue, not the other way around.
 
+**For `creative` and `unbounded`, dialogue is authored directly.** Create concrete spoken turns from the scene's conflict, subtext, and character intent when useful. Do not leave dialogue as a summary, gist, `src_lines`, or text-coordinate handoff; the generated line itself must be present where the frame/dialogue contract expects it.
+
 | Element | What it means | What it produces downstream |
 |---|---|---|
 | **Motion** | Something is always moving — a character, the camera, light, wind, background life. The frame is never still. | Gives the video agent movement to animate. Dead-still frames feel broken. |

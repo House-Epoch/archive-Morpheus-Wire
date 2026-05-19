@@ -4607,6 +4607,16 @@ def _dialogue_record(
     return record
 
 
+def _next_frame_dialogue_id(frame_id: str, counts_by_frame: dict[str, int]) -> str:
+    cleaned_frame_id = str(frame_id or "").strip()
+    if not cleaned_frame_id:
+        next_index = sum(counts_by_frame.values()) + 1
+        return f"dlg_{next_index:03d}"
+    next_index = counts_by_frame.get(cleaned_frame_id, 0) + 1
+    counts_by_frame[cleaned_frame_id] = next_index
+    return f"dlg_{cleaned_frame_id}_{next_index:02d}"
+
+
 def _apply_dialogue_record_to_frame(frame: FrameNode, record: dict[str, Any]) -> None:
     dialogue_id = str(record.get("dialogue_id") or "").strip()
     if not dialogue_id:
@@ -4805,6 +4815,7 @@ def extract_dialogue(
 
     dialogue_records: list[dict[str, Any]] = []
     dlg_counter = 0
+    dialogue_counts_by_frame: dict[str, int] = {}
 
     if not dialogue_tag_matches:
         for assoc_frame in dlg_frames:
@@ -4823,7 +4834,7 @@ def extract_dialogue(
 
             for block in inline_blocks:
                 dlg_counter += 1
-                dialogue_id = f"dlg_{dlg_counter:03d}"
+                dialogue_id = _next_frame_dialogue_id(assoc_frame.frame_id, dialogue_counts_by_frame)
                 estimated_duration = _estimate_dialogue_duration_sec(block["raw_line"])
                 authored_duration = float(
                     getattr(assoc_frame, "suggested_duration", None)
@@ -4944,7 +4955,7 @@ def extract_dialogue(
             end_frame_id = assoc_frame_id
 
             dlg_counter += 1
-            dialogue_id = f"dlg_{dlg_counter:03d}"
+            dialogue_id = _next_frame_dialogue_id(assoc_frame_id, dialogue_counts_by_frame)
 
             record = _dialogue_record(
                 dialogue_id=dialogue_id,
@@ -5019,7 +5030,7 @@ def extract_dialogue(
                 continue
 
             dlg_counter += 1
-            dialogue_id = f"dlg_{dlg_counter:03d}"
+            dialogue_id = _next_frame_dialogue_id(frame.frame_id, dialogue_counts_by_frame)
             estimated_duration = _estimate_dialogue_duration_sec(block["raw_line"])
             authored_duration = float(
                 getattr(frame, "suggested_duration", None)

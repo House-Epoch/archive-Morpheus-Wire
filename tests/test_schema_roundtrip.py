@@ -30,7 +30,6 @@ from pipeline.graph.schema import (
     Provenance,
     FieldProvenance,
 )
-from pipeline.graph.frame_prompt_packet import FramePromptPacket
 from pipeline.graph.store import GraphStore
 
 
@@ -248,28 +247,6 @@ def test_legacy_frame_wrappers_migrate_to_flat_frame_fields():
     assert "side_right" in frame.lighting
     assert frame.sfx_description == "alarm tone"
     assert "low pulse" in frame.atmospheric_sound_description
-
-
-def test_legacy_shot_intent_packet_migrates_to_shot_description():
-    packet = FramePromptPacket.model_validate({
-        "frame_id": "frame_1",
-        "scene_id": "beat_1",
-        "sequence_index": 0,
-        "shot_intent": {
-            "shot": "medium_shot",
-            "angle": "eye_level",
-            "movement": "slow_push",
-            "dramatic_purpose": "tighten the threat",
-            "beat_turn": "Nova realizes the team is early",
-        },
-    })
-
-    dumped = packet.model_dump()
-    assert dumped["beat_id"] == "beat_1"
-    assert dumped["shot_description"] == (
-        "medium_shot | eye_level | slow_push | tighten the threat | Nova realizes the team is early"
-    )
-    assert "shot_intent" not in dumped
 
 
 def test_beat_aliases_for_legacy_scene_fields():

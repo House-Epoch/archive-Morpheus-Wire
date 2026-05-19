@@ -4,11 +4,38 @@ from pipeline.cast_identity_quality import is_allowed_numbered_cast_name, suspic
 from pipeline.graph.parser import parse_cc_output
 from pipeline.graph.materializer import materialize_location_profiles, materialize_prop_profiles
 from pipeline.graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
+from pipeline.graph.reference_collector import ReferenceImageCollector
 from pipeline.graph.schema import ProjectNode
 from pipeline.graph.store import GraphStore
 from pipeline import manifest_language
 from pipeline.quality_gates import quality_gate_phase_3
 import web.workspace_api as workspace_api
+
+
+def test_manifest_beat_extractor_splits_single_beats_section_with_multiple_ids():
+    skeleton = "\n".join(
+        [
+            "///Project",
+            "/:project_id=test",
+            "///Beats",
+            "/:id=scene_01",
+            "/:title=Opening",
+            "/:source_anchor=opening source",
+            "/:cast_present::cast_a",
+            "/:id=scene_02",
+            "/:title=Second",
+            "/:source_anchor=second source",
+            "/:cast_present::cast_b",
+            "//:Frames",
+            "/:id=frame_001",
+        ]
+    )
+
+    beats = manifest_language._manifest_extract_beat_blocks(skeleton)
+
+    assert [beat["id"] for beat in beats] == ["scene_01", "scene_02"]
+    assert beats[0]["source_anchor"] == "opening source"
+    assert beats[1]["source_anchor"] == "second source"
 
 
 def test_manifest_language_parses_without_legacy_outputs(tmp_path):
@@ -136,6 +163,13 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert "loc_mall_lower_floor" in graph.sublocations
     assert "loc_mall_lower_floor" not in graph.locations
     assert graph.sublocations["loc_mall_lower_floor"].parent_location_id == "loc_mall"
+    refs = ReferenceImageCollector(graph, tmp_path).get_frame_references("f_001")
+    assert refs.location_primary == tmp_path / "locations" / "primary" / "loc_mall_lower_floor.png"
+    bible = ReferenceImageCollector(graph, tmp_path).build_cast_bible()
+    sublocation_bible = bible["locations"]["loc_mall_lower_floor"]
+    assert sublocation_bible["name"] == "Lower Floor"
+    assert sublocation_bible["description"] == "busy tiled floor with benches and mall kiosks"
+    assert "atmosphere" in sublocation_bible
     assert graph.locations["loc_mall"].northfacing == "escalators and upper-level railings"
     assert graph.locations["loc_mall"].southfacing == "fountain and seating"
     assert graph.locations["loc_mall"].eastfacing == "storefront corridor"
@@ -177,6 +211,8 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     dialogue = frame.dialogue[0]
     assert dialogue.cast_id == "cast_sarah"
     assert "dry cleaning" in dialogue.text
+    assert dialogue.text_coordinate == "dlg_f_001_01"
+    assert frame.dialogue_ids == ["dlg_f_001_01"]
     assert graph.dialogue == {}
     assert "cast_sarah" in graph.cast_prompt_nodes
     assert "loc_mall" in graph.location_prompt_nodes

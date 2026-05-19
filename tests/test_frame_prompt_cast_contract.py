@@ -4,10 +4,10 @@ from pathlib import Path
 
 from PIL import Image
 
-from pipeline.graph.api import build_shot_packet
 from pipeline.graph.prompt_assembler import (
     assemble_all_prompts,
     assemble_image_prompt,
+    assemble_video_prompt,
     frame_prompt_node_to_handler_prompt,
 )
 from pipeline.graph.schema import FrameCastVisible, FrameDialogueTurn, FramePromptNode
@@ -31,13 +31,14 @@ def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: P
             depth="foreground",
             head_facing="head_facing_right",
             body_facing="body_facing_toward_camera",
+            eye_direction="toward the relay tower",
             state="alert_state",
+            action="holding position beside the console",
+            movement="still except for a guarded glance",
+            acting_cue="tense attention",
             interaction_document="watching the relay tower without touching the pager",
         )
     ]
-
-    shot_packet = build_shot_packet(graph, "f_001")
-    assert shot_packet.cast_invariants == ["Nova | cast_id cast_nova"]
 
     prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
     generation_text = "\n".join(
@@ -53,8 +54,16 @@ def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: P
     assert "depth: foreground" in prompt_data["prompt_sheet_nodes_text"]
     assert "head_facing: head_facing_right" in prompt_data["prompt_sheet_nodes_text"]
     assert "body_facing: body_facing_toward_camera" in prompt_data["prompt_sheet_nodes_text"]
+    assert "eye_direction: toward the relay tower" in prompt_data["prompt_sheet_nodes_text"]
     assert "state: alert_state" in prompt_data["prompt_sheet_nodes_text"]
+    assert "action: holding position beside the console" in prompt_data["prompt_sheet_nodes_text"]
+    assert "movement: still except for a guarded glance" in prompt_data["prompt_sheet_nodes_text"]
+    assert "acting_cue: tense attention" in prompt_data["prompt_sheet_nodes_text"]
     assert "interaction_document: watching the relay tower" in prompt_data["prompt_sheet_nodes_text"]
+    assert "position: frame_left" in prompt_data["prompt"]
+    assert "eye_direction: toward the relay tower" in prompt_data["prompt"]
+    assert "body_facing: body_facing_toward_camera" in prompt_data["prompt"]
+    assert "interaction_document: watching the relay tower" in prompt_data["prompt"]
     assert "cast/composites/cast_nova_ref.png" in prompt_data["reference_images"]
 
     forbidden_cast_detail = [
@@ -129,18 +138,20 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
     assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
     assert "interaction_document: listening before answering" in prompt_data["prompt_sheet_nodes_text"]
     assert "This exact spoken line" not in prompt_data["prompt"]
-    assert "dlg_direct_001" in prompt_data["prompt"]
+    assert "dlg_direct_001" not in prompt_data["prompt"]
+    assert "soft relay hum" not in prompt_data["prompt"]
+    assert "quiet room tone" not in prompt_data["prompt"]
+    assert prompt_data["dialogue_coverage_roles"] == ["dlg_direct_001"]
 
 
-def test_frame_prompt_node_direct_path_rejects_legacy_graphs(tmp_path: Path) -> None:
+def test_frame_prompt_direct_path_accepts_frame_node_without_prompt_node(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
 
-    try:
-        frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=tmp_path)
-    except KeyError as exc:
-        assert "FramePromptNode missing for f_001" in str(exc)
-    else:
-        raise AssertionError("direct FramePromptNode path should reject missing prompt nodes")
+    prompt_data = frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=tmp_path)
+
+    assert prompt_data["assembled_from"] == "frame_prompt_node"
+    assert prompt_data["frame_id"] == "f_001"
+    assert "SHOT DESCRIPTION:" in prompt_data["prompt"]
 
 
 def test_forward_cast_schema_excludes_legacy_derived_metrics(tmp_path: Path) -> None:
@@ -170,7 +181,7 @@ def test_forward_cast_schema_excludes_legacy_derived_metrics(tmp_path: Path) -> 
         assert key not in dumped
 
 
-def test_shot_audio_beat_keeps_ambience_out_of_dialogue_packet(tmp_path: Path) -> None:
+def test_video_prompt_reads_frame_owned_dialogue_and_audio(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     frame = graph.frames["f_001"]
     frame.sfx_description = "relay hum"
@@ -188,33 +199,29 @@ def test_shot_audio_beat_keeps_ambience_out_of_dialogue_packet(tmp_path: Path) -
     graph.dialogue = {}
     graph.dialogue_order = []
 
-    packet = build_shot_packet(graph, "f_001")
+    video_prompt = assemble_video_prompt(graph, "f_001", project_dir=tmp_path)
 
-    assert packet.audio.dialogue_present is True
-    assert packet.audio.turns[0].line == "They're early."
-    assert packet.audio.ambient_layers == []
-    assert packet.audio.background_music is None
+    assert video_prompt["dialogue_present"] is True
+    assert video_prompt["dialogue_line"] == "They're early."
+    assert video_prompt["sfx_description"] == "relay hum"
+    assert video_prompt["atmospheric_sound_description"] == "wind in the antenna mast"
+    assert video_prompt["dialogue_coverage_roles"] == ["dlg_audio_001"]
 
 
-def test_shot_packet_reads_frame_owned_location_state_dict(tmp_path: Path) -> None:
+def test_frame_prompt_keeps_audio_fields_out_of_image_prompt(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
+    frame = graph.frames["f_002"]
+    frame.sfx_description = "unique relay audio click"
+    frame.atmospheric_sound_description = "unique low antenna wind"
 
-    packet = build_shot_packet(graph, "f_002")
+    image_prompt = assemble_image_prompt(graph, "f_002", project_dir=tmp_path)
 
-    assert (
-        "Location state: condition=fresh rain beads on the ledge; "
-        "atmosphere=colder and more compressed as the pager lights her face; "
-        "lighting=the pager glow adds a sharp green accent to the roofline"
-    ) in packet.continuity_deltas
-    assert "location modifiers fresh rain beads on the ledge" in packet.location_invariants
-    assert (
-        "location atmosphere colder and more compressed as the pager lights her face"
-        in packet.location_invariants
-    )
-    assert (
-        "location lighting the pager glow adds a sharp green accent to the roofline"
-        in packet.location_invariants
-    )
+    assert frame.sfx_description
+    assert frame.atmospheric_sound_description
+    assert frame.dialogue[0].text
+    assert frame.sfx_description not in image_prompt["prompt"]
+    assert frame.atmospheric_sound_description not in image_prompt["prompt"]
+    assert frame.dialogue[0].text not in image_prompt["prompt"]
 
 
 def test_assemble_all_prompts_does_not_emit_storyboard_prompts(tmp_path: Path) -> None:
@@ -223,4 +230,6 @@ def test_assemble_all_prompts_does_not_emit_storyboard_prompts(tmp_path: Path) -
     counts = assemble_all_prompts(graph, tmp_path)
 
     assert "storyboard_prompts" not in counts
+    assert "shot_packets" not in counts
     assert not (tmp_path / "frames" / "storyboard_prompts").exists()
+    assert not (tmp_path / "frames" / "shot_packets").exists()

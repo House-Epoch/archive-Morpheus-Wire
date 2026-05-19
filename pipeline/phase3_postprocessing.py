@@ -40,7 +40,7 @@ def run_phase_3_postprocessing(project_dir: Path, context: Phase3PostprocessingC
         label="graph_assemble_prompts",
     )
     if assemble_result.returncode != 0:
-        raise RuntimeError("Phase 3 prompt assembly failed. Fix graph shot-packet data before proceeding.")
+        raise RuntimeError("Phase 3 prompt assembly failed. Fix FrameNode / prompt-node data before proceeding.")
 
     context.run_project_report(project_dir)
 
@@ -169,14 +169,11 @@ def run_phase_3_postprocessing(project_dir: Path, context: Phase3PostprocessingC
 
 
 def reconcile_scene_cast_presence(project_dir: Path) -> None:
-    """Fold actual visible-cast usage back into scene.cast_present after enrichment."""
-    from pipeline.graph.api import build_shot_packet
+    """Fold FrameNode visible-cast usage back into beat.cast_present."""
     from pipeline.graph.store import GraphStore
 
     store = GraphStore(str(project_dir))
     graph = store.load()
-
-    shot_packet_dir = project_dir / "frames" / "shot_packets"
 
     beat_cast_usage: dict[str, set[str]] = {
         beat_id: set(beat.cast_present or [])
@@ -186,21 +183,15 @@ def reconcile_scene_cast_presence(project_dir: Path) -> None:
         frame = graph.frames.get(frame_id)
         if frame is None or frame.beat_id not in graph.beats:
             continue
-        visible_cast_ids: list[str] = []
-        packet_path = shot_packet_dir / f"{frame_id}.json"
-        if packet_path.exists():
-            try:
-                packet_data = json.loads(packet_path.read_text(encoding="utf-8"))
-                raw_ids = packet_data.get("visible_cast_ids") or []
-                if isinstance(raw_ids, list):
-                    visible_cast_ids = [cast_id for cast_id in raw_ids if isinstance(cast_id, str)]
-            except Exception:
-                visible_cast_ids = []
-        if not visible_cast_ids and not packet_path.exists():
-            try:
-                visible_cast_ids = build_shot_packet(graph, frame_id).visible_cast_ids or []
-            except Exception:
-                visible_cast_ids = []
+        frame_prompt = (getattr(graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+        visible_cast_ids = []
+        if frame_prompt is not None:
+            visible_cast_ids.extend(frame_prompt.visible_cast_ids or [])
+        visible_cast_ids.extend(frame.cast_ids or [])
+        visible_cast_ids.extend(
+            str(getattr(item, "cast_id", "") or "")
+            for item in frame.cast_visible or []
+        )
         beat_cast_usage.setdefault(frame.beat_id, set()).update(
             cast_id for cast_id in visible_cast_ids if cast_id in graph.cast
         )

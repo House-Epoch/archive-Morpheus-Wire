@@ -37,6 +37,11 @@ Rules:
   background action.
 - Add `| dlg` to the frame marker when the following paragraph contains
   spoken dialogue.
+- Dialogue authorship is tiered. At `strict` and `balanced`, only exact
+  supplied/source dialogue may appear as a spoken line. At `creative` and
+  `unbounded`, write generated dialogue directly in the scene draft when it
+  serves the scene; do not rely on `///DLG`, `src_lines`, or text-coordinate
+  handoff to create the line later.
 - Do not use numbered list labels such as `1.` or `[CAMERA NORTH]` as frame
   boundaries. Those are prose text, not parser markers.
 - Do not emit empty standalone `///DLG` lines in scene drafts. For dialogue,

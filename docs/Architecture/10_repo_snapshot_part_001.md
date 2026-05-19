@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-18T20:37:55.253287+00:00`
+- Generated at: `2026-05-19T00:14:43.064155+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `942`
-- Text files embedded: `905`
+- Included files: `928`
+- Text files embedded: `891`
 - Binary files summarized: `37`
-- Total bytes scanned: `18960107`
+- Total bytes scanned: `18687005`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -616,6 +616,8 @@ docs/*
 !docs/Architectural_Report.md
 !docs/Pipeline_Quality_Finding.md
 !docs/ripple_protocol.md
+!docs/AGENT_READ_HERE_FIRST/
+!docs/AGENT_READ_HERE_FIRST/*.md
 !docs/Architecture/
 docs/Architecture/*
 !docs/Architecture/00_architecture_summary.md
@@ -940,9 +942,9 @@ CMD ["/app/bin/start-service.sh"]
 
 ### Cluster 1 — Shot/Storyboard
 - [x] **3.27** Delete `ShotNeighborBeat`, `ShotAudioTurn`, `ShotAudioBeat`, `ShotPacket`, `ShotMatchGroup`, `StoryboardGrid`
-  - Frame-prompt assembly now uses transient `FramePromptPacket` structures outside the graph schema; retired storyboard-guidance batches remain raw compatibility payloads only, with no active storyboard prompt JSON or cell-extraction path in prompt assembly/run-pipeline.
+  - Frame-prompt assembly now reads `FrameNode` plus `FramePromptNode` directly. No shot-packet, frame-prompt-packet, storyboard prompt JSON, or cell-extraction path remains in prompt assembly or run-pipeline.
 - [x] **3.28** Delete `ShotIntent`; collapse 19 fields into `FrameNode.shot_description`
-  - `FramePromptPacket` now carries `shot_description`; prompt sections render `SHOT DESCRIPTION`; legacy shot-packet `shot_intent` payloads migrate into the flat description on load.
+  - `FrameNode.shot_description` leads image and video prompt composition; legacy shot-intent payloads migrate into flat frame fields on load only.
 
 ### Cluster 2 — Frame Sub-Object Wrappers
 - [x] **3.29** Delete `FrameLighting`, `FrameAtmosphere`, `FrameEnvironment`, `FrameBackground`, `FrameDirecting`, `FrameComposition`, `CinematicTag`
@@ -961,7 +963,7 @@ CMD ["/app/bin/start-service.sh"]
 - [x] **3.35** Frontend components re-routed (§6.9.4 cascade)
   - Studio frame-review compatibility still uses `storyboardFrames` / the `storyboard` tab id internally, but user-facing labels now present the surface as Frames. Scene outline/detail/staging views read frame-owned flat fields and outline frame placement, while reference review shows asset cards instead of storyboard guidance. Active storyboard composite/grid/cell generation, prompt payloads, handler registry entries, and CLI/server request channels were removed.
 - [x] **3.36** WebSocket payload audit complete
-  - `workspace_update` remains the only full workspace payload and is normalized before store hydration. Worker/media/video events carry scalar IDs, URLs, or worker summaries only; the legacy `storyboard_generated` runtime event was removed from server/frontend handling, and no raw graph nodes, storyboard grids, or shot-packet payloads are consumed over WS.
+  - `workspace_update` remains the only full workspace payload and is normalized before store hydration. Worker/media/video events carry scalar IDs, URLs, or worker summaries only; the legacy `storyboard_generated` runtime event was removed from server/frontend handling, and no raw graph nodes, storyboard grids, or packet payloads are consumed over WS.
 
 **Exit criteria:** §3.3 canonical schema in code; Whisper loop works; smoke run produces mp4.
 
@@ -1819,13 +1821,13 @@ Every named cast and location must be traceable to one of these quotes. If you c
 Read `dialogueWorkflow` from `onboarding_config.json` and follow it as the dialogue authority for this project.
 
 Treat dialogue handling as three explicit sub-modes:
-- `extraction_recovery` — recover every spoken line from source material and assembled prose, even if `///DLG` tags are incomplete.
+- `extraction_recovery` — recover every spoken line from source material and assembled prose, even if frame-owned dialogue records are incomplete.
 - `mapping_assignment` — assign recovered dialogue to the correct scene/frame while respecting the active `creativeFreedom` tier.
 - `confirmation_validation` — before prompt generation, confirm that assigned dialogue still complies with the tier rules and matches the recovered source inventory.
 
 Practical rules:
-- The recovery pass is universal. It must run on both tagged and untagged projects.
-- Never assume missing `///DLG` tags mean “no dialogue.”
+- The recovery pass is universal. It must run even when frame dialogue metadata is sparse.
+- Never assume missing frame-owned dialogue records mean "no dialogue."
 - At `strict` and `balanced`, dialogue fidelity failures are blocking defects, not style notes.
 - At `creative` and `unbounded`, additions are allowed only within the active dialogue policy.
 - At `strict` and `balanced`, treat the source dialogue inventory as locked. Recover every source-supported spoken exchange first, then build scene structure, visual beats, and frame density around that inventory. Do NOT solve compression by deleting or paraphrasing speech.
@@ -2207,7 +2209,7 @@ One tag per significant prop.
 
 **Embedded prop variant block.** Use `[//:variants ...]` under a `///PROP` only when the prop has a visually distinct state that matters to continuity: opened/closed, broken/intact, powered/unpowered, transformed, bloodied, burned, assembled/disassembled, held with a visible attachment, etc. Every variant must include `/:name`, `/:description`, `/:appearance`, and `/:operation`. Do not create variants for ordinary position changes; frame-level prop states handle holding, placement, and interaction.
 
-#### E. Per-Scene Construction Specs — `///BEAT`, `///BEAT_STAGING`, `///DLG` Tags
+#### E. Per-Scene Construction Specs — `///BEAT`, `///BEAT_STAGING`, Frame Dialogue Records
 
 For EACH scene, write a dispatchable spec using structured tags plus free-text beats.
 
@@ -2255,7 +2257,7 @@ Four-field model:
 2. **Reason across the scene, not one beat at a time.** Before writing start, imagine where each character will be at end and work backwards. The three beats are ONE choreographed trajectory per character, not three unrelated snapshots.
 3. **Screen positions must form a coherent path.** `start → mid → end` for any single cast should either hold (no movement) or walk the ladder `frame_left ↔ frame_left_third ↔ frame_center ↔ frame_right_third ↔ frame_right`. Jumps of more than two ladder steps across consecutive beats must be justified by a motivated move in the free-text beats below (e.g. beat #4 says "Mei crosses to the window").
 4. **Prop-driven blocking:** when two characters share a prop (table, object, vehicle), anchor their eyelines on it and stage them on opposite sides so the prop reads as a composition element.
-5. **Dialogue scenes:** when a character speaks, they usually look at the listener. Have `looking_at` honor the dialogue turn — during `///DLG` turns the frame enricher will override `looking_at` to the addressee anyway, but your beats should still model the steady state.
+5. **Dialogue scenes:** when a character speaks, they usually look at the listener. Have `looking_at` honor the spoken turn in the frame-owned dialogue record while still modeling the scene's steady blocking state.
 
 **Format:**
 ```
@@ -2342,7 +2344,7 @@ Every beat is now a parser-ready frame blueprint. Do **not** write legacy number
 
 **`///FRAME` count = frame estimate and Stage 2 frame topology.** Stage 2 uses these tags as the exact frame list for the scene, then preserves and enriches the Stage 1 frame-state seeds for background, movement, acting cues, emotion, voice quality, duration, and continuity. Distribute the available frame budget across the whole story, not just the opening scenes. If `frameBudget` is numeric, reduce frame density proportionally across all acts so the ending still lands on-screen. Over-specifying frames produces an over-long project.
 
-##### Frame Dialogue and `///DLG` Excerpt Pointers
+##### Frame Dialogue Authorship
 
 In the skeleton, include frame dialogue intent and full spoken turns when allowed:
 `MEI: (defiant) I'll wager everything I have against your money.`
@@ -2351,53 +2353,15 @@ In the skeleton, include frame dialogue intent and full spoken turns when allowe
 
 **At `strict` / `balanced`, preserve every source-supported spoken exchange that survives into the scene, but full frame dialogue must use exact supplied text only.** Do not summarize multiple lines into one vague exchange if the source has distinct turns. Preserve speaker turns and argumentative progression. The skeleton is allowed to compress atmosphere and staging, but not to erase dialogue structure.
 
-After Phase 2 assembly produces the final `creative_output.md`, the pipeline adds or verifies `///DLG` excerpt pointer tags in the skeleton for each dialogue block. These tags reference the verbatim dialogue text by line number in `creative_output.md`. **Do NOT copy dialogue text into the skeleton — point to it.**
+Do not create dialogue by `///DLG`, `src_lines`, or text-coordinate handoff. Full dialogue belongs in frame-owned `///DIALOGUE:` records here, and in the current hermetic path it belongs directly in frame-level `/:dialogue` fields. Coordinates are downstream ids only; they are not an authorship mechanism.
 
-**`///DLG` tag format:**
-```
-///DLG: speaker={name} | cast_id={cast_id} | src_start="{first_5_words}" | src_end="{last_3_words}" | src_lines={start}-{end}
-| perf={direction_tags} | env={location,distance,intensity}
-```
+**Dialogue-to-frame contract:**
 
-**Field reference:**
-
-| Field | Required | Description |
-|-------|----------|-------------|
-| `speaker` | YES | Display name of speaker |
-| `cast_id` | YES | Entity ID. e.g. `cast_mei_lin` |
-| `src_start` | YES | First 5 words of the dialogue line (for fuzzy validation) |
-| `src_end` | YES | Last 3 words of the dialogue line (for fuzzy validation) |
-| `src_lines` | YES | Line range in `creative_output.md` (1-indexed). e.g. `42-44` |
-| `perf` | NO | Performance direction tags, comma-separated. e.g. `defiant,rising` |
-| `env` | NO | ENV tags as CSV: `{location},{distance},{intensity}[,{medium}][,{atmosphere}]`. e.g. `indoor,close,normal` |
-
-**ENV tag positions:**
-1. `env_location`: indoor, outdoor, vehicle, etc.
-2. `env_distance`: intimate, close, medium, far
-3. `env_intensity`: whisper, quiet, normal, loud, shouting
-4. (optional) `env_medium`: radio, comms, phone, muffled
-5. (optional) `env_atmosphere`: additional context
-
-**Example:**
-```
-///DLG: speaker=Mei Lin | cast_id=cast_mei_lin | src_start="I'll wager everything I have" | src_end="against your money" | src_lines=42-44
-| perf=defiant,rising | env=indoor,close,normal
-
-///DLG: speaker=Min Zhu | cast_id=cast_min_zhu | src_start="You have nothing worth wagering" | src_end="little sparrow" | src_lines=48-50
-| perf=amused,condescending | env=indoor,close,quiet
-```
-
-**When to write `///DLG` tags:** After Phase 2 assembly produces the final `creative_output.md` with known line numbers. During Phase 1 skeleton drafting, use `dialogue=` on `///FRAME` as a short intent label and write full known/allowed spoken turns as immediate `///DIALOGUE:` child tags. After assembly, scan the final output and add `///DLG` tags to the skeleton referencing the exact `src_lines` in the assembled file.
-
-**Dialogue-to-frame contract (read before writing `///DLG` tags):**
-
-Each `///DLG` tag is consumed linearly — the parser maps DLG #1 → the scene's 1st `dlg`-flagged beat, DLG #2 → 2nd `dlg` beat, and so on. To keep dialogue distribution coherent:
-
-1. **One `///DLG` tag per spoken turn.** Don't collapse two speakers' turns into a single DLG; each spoken turn (even a one-word reply) gets its own tag. The parser will promote adjacent non-dialogue frames inside the scene to host them if the `dlg`-flagged beat count is short, but it's cleaner when the skeleton's `dlg` beat count already matches the DLG tag count.
-2. **A single spoken turn = a single frame in the frame budget.** When you lay out the scene's numbered beats, each speaker turn you intend to tag is one beat. Budget accordingly — N DLG tags ⇒ at least N `dlg`-flagged beats in that scene.
+1. **One full spoken turn per frame-owned dialogue record.** Don't collapse two speakers' turns into a single record; each spoken turn, even a one-word reply, gets its own adjacent frame when needed.
+2. **A single spoken turn = a single frame in the frame budget.** When you lay out the scene's numbered beats, each speaker turn you intend to tag is one beat. Budget accordingly — N frame-owned dialogue records require at least N `dlg`-flagged beats in that scene.
 3. **Long lines are OK.** Do not split one speaker's continuous thought into extra frames just because it is long. The line stays one DialogueNode, one primary speaker frame, one audio take. If it exceeds the initial clip duration, Phase 6 extends that speaker's video clip with `xai/grok-imagine-video-extension`.
-4. **Preserve speaker turns.** Do not merge a back-and-forth exchange into one DLG even if the characters are saying compatible things. Each turn is its own tag, anchored to its own beat.
-5. **Retention beats compression.** If you're tempted to drop a DLG because frames feel tight, don't — the parser will find space. Only drop dialogue when the source materially does not support it.
+4. **Preserve speaker turns.** Do not merge a back-and-forth exchange into one dialogue record even if the characters are saying compatible things. Each turn is its own record, anchored to its own beat.
+5. **Retention beats compression.** If you're tempted to drop a spoken turn because frames feel tight, don't — make space in the frame plan. At strict/balanced, only drop dialogue when the source materially does not support it; at creative/unbounded, generate dialogue when it serves the scene.
 
 ##### Exit Conditions
 
@@ -2634,7 +2598,7 @@ This is THE narrative document — the single authoritative creative work. All s
 
 **Token efficiency note:** Do not regenerate prose that is already good. Only fix continuity breaks, smooth transitions, and fill gaps. If all scenes read well in sequence, concatenation with minimal edits is acceptable.
 
-**Post-assembly: Add `///DLG` tags to the skeleton.** After assembling `creative_output.md` with final line numbers, scan for every dialogue block and add corresponding `///DLG` excerpt pointer tags to `creative_output/outline_skeleton.md`. Place each `///DLG` tag inside the relevant scene's construction spec section. Use the actual line numbers from the assembled file for `src_lines`.
+**Post-assembly: verify frame-owned dialogue.** After assembling `creative_output.md`, scan for every dialogue block and confirm the full spoken turn remains inside the owning dialogue frame. Do not add text-coordinate handoff tags or line-number pointers; downstream graph construction must receive the spoken line itself.
 
 Update state:
 
@@ -2680,7 +2644,7 @@ Before writing final state and exiting, you MUST evaluate your own output. This 
 - Does every scene have a `///BEAT` tag with all REQUIRED fields, especially `time_of_day`?
 - Does every scene have a `///BEAT_STAGING` tag with start/mid/end beats for every cast member?
 - Does every cast-visible `///` frame marker include `looking_at:{...}`, `facing_towards:{...}`, and `eye_direction:{...}` fields? Frames without these fields generate with no character blocking guidance. This is a CRITICAL quality failure.
-- Do all `///DLG` tags have valid `src_lines` that reference real line numbers in `creative_output.md`?
+- Does every spoken turn appear as full text inside exactly one owning dialogue frame?
 - Do all entity IDs cross-reference correctly? (e.g. `cast` field in `///BEAT` references IDs from `///CAST` tags, `location` references a `///LOCATION` id)
 - Do any scene or staging fields reference a cast ID not declared by a `///CAST` tag? If yes, either add the missing individual cast declaration or remove the reference as background-only. Never solve this by replacing a missing person with a group ID.
 
@@ -2766,7 +2730,7 @@ Your `creative_output.md` is the single authoritative creative work. Everything 
 
 **Your `///` frame markers are the frame manifest.** A deterministic Python parser reads your tags — the `///` count is the frame count. The cast lists, camera directions, dialogue flags, and cast state overrides you embed are pre-populated into the narrative graph. Downstream enrichment fills in composition, lighting, directing, and spatial detail — not decomposition.
 
-**Your `///TAG` blocks in the skeleton are the entity manifest.** The parser extracts `///CAST`, `///LOCATION`, `///LOCATION_DIR`, `///PROP`, `///BEAT`, `///BEAT_STAGING`, `///FRAME`, and `///DLG` tags to build the complete entity graph. Any missing or malformed tag means a missing entity downstream.
+**Your `///TAG` blocks in the skeleton are the entity manifest.** The parser extracts `///CAST`, `///LOCATION`, `///LOCATION_DIR`, `///PROP`, `///BEAT`, `///BEAT_STAGING`, and `///FRAME` tags to build the complete entity graph. Frame-owned dialogue supplies spoken lines directly. Any missing or malformed tag means a missing entity downstream.
 
 **For this to work, your output must:**
 - Have a `///CAST` tag for every character with all required fields
@@ -2775,7 +2739,7 @@ Your `creative_output.md` is the single authoritative creative work. Everything 
 - Have a `///PROP` tag for every significant prop
 - Have a `///BEAT` tag at the start of every scene in both skeleton and `creative_output.md`
 - Have a `///BEAT_STAGING` tag for every scene with start/mid/end positioning
-- Have `///DLG` excerpt pointer tags for every dialogue block (added post-assembly)
+- Have full frame-owned dialogue text for every dialogue block
 - Have exactly one `///` frame marker per visual paragraph — no unmarked paragraphs, no double-marked ones
 - Include `cam:{direction}` on every frame marker — this drives which background reference image is used
 - Flag every dialogue frame with `dlg` — the parser counts these to wire dialogue nodes
@@ -2851,7 +2815,7 @@ If you receive a directive with `"action": "revise"`:
 1. Read the `notes` field carefully — Director will specify exactly what needs fixing
 2. For **skeleton revisions**: update the affected `///TAG` blocks, scene specs (entry/exit conditions, beats, continuity chain). If a change cascades to other scenes' entry/exit conditions, update those specs too. Ensure all `///TAG` blocks remain well-formed.
 3. For **prose revisions**: rewrite the affected scene drafts using the (already-approved) skeleton specs as reference. Re-run assembly pass on the full sequence.
-4. For **assembly revisions**: fix the specific continuity or transition issues noted. Do not regenerate prose that wasn't flagged. Re-generate `///DLG` tags if line numbers shifted.
+4. For **assembly revisions**: fix the specific continuity or transition issues noted. Do not regenerate prose that wasn't flagged. Re-check that every spoken turn remains full text in exactly one owning dialogue frame.
 5. Update state to reflect the revised sub-phase completion. Do not use `"awaiting_review"` in the active headless runner.
 6. Update context.json with a decisions_log entry explaining what you changed and why
 ```
@@ -2898,6 +2862,11 @@ Rules:
   background action.
 - Add `| dlg` to the frame marker when the following paragraph contains
   spoken dialogue.
+- Dialogue authorship is tiered. At `strict` and `balanced`, only exact
+  supplied/source dialogue may appear as a spoken line. At `creative` and
+  `unbounded`, write generated dialogue directly in the scene draft when it
+  serves the scene; do not rely on `///DLG`, `src_lines`, or text-coordinate
+  handoff to create the line later.
 - Do not use numbered list labels such as `1.` or `[CAMERA NORTH]` as frame
   boundaries. Those are prose text, not parser markers.
 - Do not emit empty standalone `///DLG` lines in scene drafts. For dialogue,
@@ -3877,9 +3846,11 @@ For numeric frame budgets, write exactly the target frame count supplied in the 
 
 Dialogue must be written in full inside `/:dialogue` fields.
 
+Frame-level `/:dialogue` is the graph source of truth. Do not emit or wait for `///DLG`, `src_lines`, or text-coordinate handoff in hermetic output.
+
 For strict or balanced projects, use exact supplied dialogue only. Do not invent, paraphrase, condense, or combine dialogue. If the source only summarizes speech without giving a direct quote, omit `/:dialogue`.
 
-For creative or unbounded projects, you may create dialogue only within the onboarding permission tier. Even then, every created line must be written fully in one `/:dialogue` field.
+For creative or unbounded projects, you may create dialogue directly from the source context, beat subtext, and character intent within the onboarding permission tier. If the source summarizes speech without direct quotation, you may convert that summary into concrete spoken dialogue only at these tiers. Every created line must be written fully in one `/:dialogue` field and bound to exactly one frame.
 
 One spoken cue per frame. If two speakers talk in sequence, split them into adjacent frames. If one speaker has two separated spoken blocks with action, parenthetical direction, slug, or interruption between them, split them into adjacent frames.
 
@@ -3899,9 +3870,9 @@ Two cues from the SAME speaker that are separated by ANY of the following are TW
 
 NEVER concatenate two spoken blocks into one quote. The stage direction between them is information — it tells the camera to cut. Put each spoken block in its own `//:Frames` with its own `/:dialogue::cast_id::delivery=full text` line.
 
-QUOTE VERBATIM character-for-character — punctuation, dashes, em-dashes, ellipses, capitalisation. Strip parenthetical directions like `(present day, dry)` from inside the quote (they belong in the delivery slot). Never paraphrase, condense, or extend the spoken text.
+For strict or balanced projects, quote verbatim character-for-character — punctuation, dashes, em-dashes, ellipses, capitalisation. Strip parenthetical directions like `(present day, dry)` from inside the quote (they belong in the delivery slot). Never paraphrase, condense, or extend the spoken text.
 
-If the source SUMMARISES speech ("She tells him she loves him") and gives no direct quote, OMIT the `/:dialogue` field entirely for that frame. Do not invent a direct quote.
+For strict or balanced projects, if the source SUMMARISES speech ("She tells him she loves him") and gives no direct quote, OMIT the `/:dialogue` field entirely for that frame. Do not invent a direct quote. For creative or unbounded projects, the onboarding tier may authorize invented dialogue from the summarized speech; write it as normal `/:dialogue`.
 
 Worked example. Source:
 
@@ -4109,16 +4080,32 @@ Every `///Cast`:
 - `/:description=<brief role/story summary>`
 - `/:head::eyes=... ::hair=... ::face=...`
 - `/:build::skin=... ::stature=... ::upperbody=... ::lowerbody=...`
-- At least one `//:State`.
+- At least one `//:State` renderable appearance variant.
 
 Every cast `//:State`:
 
-- `/:id=<state tag, base minimum>`
+- `/:id=<state tag; use base for the default visible outfit/appearance when there is only one>`
 - `/:name=<display state name>`
-- `/:description=<what this state means in the story>`
+- `/:description=<what this outfit/appearance state means in the story>`
 - `/:clothing::top=... ::bottom=... ::headwear=... ::footwear=... ::accessory=... ::condition=...`
 
-Cast identity describes physiology and persona only. Clothing belongs in `//:State`.
+Cast identity describes permanent physiology and persona only: face, head, eyes,
+hair, skin, build, stature, body proportions, age, gender, ethnicity when
+knowable, source name, role, and story summary. Clothing, wardrobe, jewelry,
+armor, uniforms, disguises, hair damage/disarray, wounds, dirt, wetness, and
+other renderable appearance states belong only in cast `//:State` blocks.
+
+Every cast must have at least one `//:State`, even if the character only ever
+appears in one outfit. In that case, declare a full `//:State` with `/:id=base`
+and put the outfit/appearance there. `base` is still a CastStateVariant, not
+top-level cast identity.
+
+Frame rendering must resolve visible cast through a declared cast state variant.
+The cast base/identity image exists only as an identity lock for generating
+state variants; do not treat it as the frame-render reference image. A frame may
+use `::base` only when that cast has a declared `//:State /:id=base` with full
+clothing/appearance details.
+
 World era, culture, technology, and principles are inherited by cast prompt nodes automatically; do not repeat them as cast fields.
 
 Every `///Locations`:
@@ -4206,10 +4193,11 @@ The orchestrator strips `/:source_anchor` out of the final stitched manifest. It
 BEFORE you emit the first `///Beats`, do the following mental walk-through and EMIT every result:
 
 STEP 1. For every character that will appear in any beat, list every distinct visual STATE they will be in:
+  • the default visible outfit/appearance, even if it is the only state
   • costume changes (street clothes → uniform → pajamas)
   • condition changes (clean → bloodied → battered)
   • alter-ego / role pivots (civilian → vigilante)
-  For each, declare a `//:State` under that `///Cast` with the full `/:clothing` tag chain.
+  For each, declare a `//:State` under that `///Cast` with the full `/:clothing` tag chain. Do not put clothing or renderable appearance-state detail on the top-level `///Cast`.
 
 STEP 2. For every location that has named rooms / interior / exterior / floors, declare a `//:Sub_Locations` under that `///Locations` with its own `/:appearance`.
 
@@ -4225,7 +4213,11 @@ Before the first `///Beats`, declare every cast, location, sublocation, prop, ca
 
 One cast id equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2. Split named guards, parents, siblings, Rangers, and witnesses when they speak, act, hold props, or matter to continuity. Never create grouped cast ids such as `cast_reporters`, `cast_team`, `cast_all`, `cast_rangers`, `cast_crowd`, or `cast_guards`. True crowds belong in background descriptions later.
 
-Every non-base visual state that could appear in frames must be declared before beats. Ranger suits, disguises, wounds, alternate identities, powered forms, damaged armor, ceremonial outfits, and uploaded-reference outfits are cast states, not separate cast.
+Every visual state that could appear in frames must be declared before beats,
+including the default `base` state. Ranger suits, disguises, wounds, alternate
+identities, powered forms, damaged armor, ceremonial outfits, uploaded-reference
+outfits, and a character's only normal outfit are cast states, not separate cast
+and not top-level cast identity.
 
 Alias and alter-ego rule: if a character becomes known by another visual name,
 declare that name as a `//:State` on the same person unless the source makes it
@@ -4299,7 +4291,7 @@ For feature-length scripts (multiple INT./EXT. slugs, scene-numbered acts), expe
 Use onboarding dialogue policy as law:
 
 - `strict` and `balanced`: do not invent or rephrase dialogue. The later frame agents may only use exact supplied dialogue.
-- `creative` and `unbounded`: later frame agents may create dialogue within the tier permission, but it must still be written as full `/:dialogue` fields.
+- `creative` and `unbounded`: later frame agents may create dialogue directly from the source context, beat subtext, and character intent within the tier permission. Do not rely on `src_lines`, `///DLG`, or text-coordinate handoff for generated dialogue. Every created spoken turn must be written as a full frame-level `/:dialogue` field.
 
 ## Final Self-Check
 
@@ -4309,8 +4301,10 @@ Before output, silently verify:
 - No `//:Frames` blocks exist.
 - Every beat has exactly one `/:source_anchor`.
 - Every `/:cast_present`, `/:primary_location`, and `/:props_present` id is already declared.
-- Every cast has at least one `//:State`.
-- Every non-base cast state likely needed by the story is declared.
+- Every cast has at least one `//:State`; a one-outfit character still has a `base` state variant.
+- Every cast state likely needed by the story is declared before beats.
+- No top-level `///Cast` field contains clothing, wardrobe, armor, jewelry, damage, or temporary appearance-state detail.
+- Every frame-visible cast state resolves to a declared `//:State`; no frame relies on a bare cast identity/base image as its render reference.
 - No removed fields are present.
 
 Output only the skeleton document now.
@@ -8408,7 +8402,7 @@ markers, FRAME_CONTRACT blocks, or schema-shaped fields.
 You receive:
 - `scene_id` and `scene_metadata` (title, location, time_of_day,
   mood, pacing, cast list, props list, key dialogue hints from
-  source)
+  source or Stage 1)
 - Stage 1 frame blueprints: the authoritative frame order and
   action/dialogue intent. Do not invent a different frame topology.
 - dialogue policy from onboarding. `strict` and `balanced` may only
@@ -8434,7 +8428,7 @@ Structured JSON:
   ],
   "dialogue_lines": [            // one spoken turn per parser frame
     {"local_frame": 2, "cast_id": "cast_<id>", "speaker": "<display name>",
-     "line": "<verbatim from source>",
+     "line": "<full spoken turn>",
      "performance_note": "<delivery direction>"},
     ...
   ],
@@ -8452,20 +8446,24 @@ Structured JSON:
 - Paragraphs map to **beats**, not frames. Three paragraphs is
   typical for a 6-frame scene; the frame markers carry the
   per-frame action.
-- Dialogue lines are **verbatim from source** when available
-  (preserve meaning + cadence). At `strict` and `balanced`, if no
-  exact source dialogue exists for the scene, emit an empty list.
-  At `creative` and `unbounded`, you may create dialogue, but every
-  created turn must be written in full in `dialogue_lines`.
+- Dialogue lines are **directly authored here** as full spoken turns.
+  At `strict` and `balanced`, they must be exact supplied/source
+  dialogue; if no exact source dialogue exists for the scene, emit an
+  empty list. At `creative` and `unbounded`, you may generate dialogue
+  from story context, scene subtext, character intent, and Stage 1
+  dialogue hints. Do not wait for `src_lines`, `///DLG`, or
+  text-coordinate handoff. Every created turn must be written in full in
+  `dialogue_lines`.
 - Each dialogue line must name exactly one `local_frame` within
   the scene's `frame_count`, and no two dialogue lines may share
   the same `local_frame`. If two speakers talk in sequence, place
   them on adjacent local frames.
 - If a Stage 1 frame blueprint includes `dialogue_lines`, copy those
   full lines exactly to the same `local_frame`. If it only includes a
-  short `dialogue` intent label, bind the turn to that frame but do
-  not turn the label into invented speech unless the dialogue policy
-  is `creative` or `unbounded`.
+  short `dialogue` intent label, treat that label as intent only. At
+  `creative` or `unbounded`, write a fresh full line in `dialogue_lines`;
+  at `strict` or `balanced`, leave it silent unless exact source text is
+  supplied.
 - `cast_id` must be one of this scene's canonical cast ids. The
   assembler will make that speaker visible and mark the frame `| dlg`.
 - One dialogue turn belongs to one individual persona. Never assign a
@@ -8493,8 +8491,9 @@ Structured JSON:
 
 - Entry/exit conditions: 1-2 sentences each
 - Prose paragraphs: 2-4 paragraphs total, each 60-120 words
-- Dialogue lines: as many as the source warrants (often 0-8 per
-  scene); preserve verbatim where available
+- Dialogue lines: as many as the tier and scene warrant (often 0-8 per
+  scene); preserve verbatim in strict/balanced, generate directly in
+  creative/unbounded when useful
 
 A scene with sparse prose (one paragraph) is a craft failure
 unless the scene is genuinely silent + still. A scene with eight
@@ -8634,6 +8633,8 @@ Your prose tells a linear story of **motion, dialogue, reaction, action, weight,
 **Dialogue is the heartbeat of the story.** At `creative` and `unbounded`, dialogue should be one of the dominant elements in any scene with two or more characters. Characters who are together usually talk — about what's happening, what they feel, what they want. At `balanced`, preserve dialogue closely to the source and only smooth delivery lightly. At `strict`, never add dialogue that is not already explicit in the source.
 
 **For `strict` and `balanced`, dialogue is source-locked.** If the source scene contains spoken exchanges, your prose must carry those exchanges forward as dialogue rather than converting them into summary narration. Do not compress a dialogue-heavy script by trimming speech. Compress by trimming repeated atmosphere, redundant physical business, or silent connective tissue. Build the rest of the frames around the dialogue, not the other way around.
+
+**For `creative` and `unbounded`, dialogue is authored directly.** Create concrete spoken turns from the scene's conflict, subtext, and character intent when useful. Do not leave dialogue as a summary, gist, `src_lines`, or text-coordinate handoff; the generated line itself must be present where the frame/dialogue contract expects it.
 
 | Element | What it means | What it produces downstream |
 |---|---|---|
@@ -45882,7 +45883,7 @@ export function ProjectWorkspace() {
     //
     // 75s ceiling: the sidecar's first workspace GET for a project runs
     // hydrate_project_tree which pulls every non-scaffold asset from
-    // Supabase Storage (graph JSONs, shot packets, composites, etc.).
+    // Supabase Storage (graph JSONs, prompt JSONs, composites, etc.).
     // On a mid-pipeline project with dozens of assets this legitimately
     // takes 30-45s on a cold Railway replica. The earlier 25s cap was
     // firing before the real response, so every retry timed out and the
@@ -74988,7 +74989,7 @@ export type WebSocketMessage =
   //   through normalizeWorkspace before store hydration.
   // - worker_* payloads are WorkerStatus summaries, not graph nodes.
   // - media/progress events carry scalar ids and URLs only.
-  // - no Studio component consumes raw StoryboardGrid/ShotPacket payloads from WS.
+  // - no Studio component consumes raw storyboard or packet payloads from WS.
   | { type: 'workspace_update'; data: WorkspaceSnapshot; seq?: number }
   | { type: 'worker_snapshot'; data: WorkerStatus[] }
   | { type: 'worker_update'; data: WorkerStatus }
@@ -81739,3101 +81740,192 @@ def get_current_context() -> UsageContext:
     return CURRENT_CONTEXT.get()
 ```
 
-## `docs/AGENT_READ_HERE_FIRST/API_TOOL_REFERENCE.md`
+## `docs/AGENT_READ_HERE_FIRST/AGENT_OPERATING_RULES.md`
 
 ```md
-# API & Tool Reference
+# Agent Operating Rules
 
-> **Priority 0 — Agents read this FIRST.**
->
-> Source fragment for the generated repo-root `docs/API_REFERENCE.md`.
->
-> Keep API research notes under `docs/AGENT_READ_HERE_FIRST/` only. The aggregate
-> reference is built from `API_*.md`, `api_*.md`, and `replicate_*.md` files
-> in this directory via `python3 scripts/build_api_reference.py`.
->
-> Put shared API contract notes here. Put provider-specific model research in
-> sibling source fragments such as `replicate_*.md`.
+## Start Here
+
+Before changing code, read:
+
+1. `docs/Architectural_Report.md`
+2. `docs/AGENT_READ_HERE_FIRST/README.md`
+3. `docs/AGENT_READ_HERE_FIRST/CANONICAL_REBUILD_ARCHITECTURE.md`
+4. `docs/AGENT_READ_HERE_FIRST/REP_COORDINATION_PROTOCOL.md`
+
+For rebuild-specific architectural questions, use `/home/nikoles16/Dropbox/House Epoch/Morpheus-Wire/morpheus_redesign.md` as the detailed source.
+
+## No Legacy Fallbacks
+
+Do not add compatibility branches for deleted architecture. If a graph lacks the canonical node or field needed for a prompt, fix the parser/materializer/graph writer so the node is present.
+
+Do not reintroduce:
+
+- packet-first prompt assembly
+- storyboards as prompt sources
+- scene-node wrappers where `BeatNode` is the contract
+- dialogue sidecar nodes where `FrameNode.dialogue` owns the line
+- directorial intent wrappers where `FrameNode.shot_description` owns the composition
+
+## Prompt Assembly
+
+Frame image prompts are built from `FrameNode` visual fields and reference media. They must exclude dialogue/audio fields.
+
+Video prompts are built from `FrameNode` dialogue/audio/video fields and `VideoPromptNode` projection behavior.
+
+Validators should compare prompt dicts against direct `FrameNode` evidence, not packet artifacts.
+
+## Testing Expectations
+
+For Phase 3, frame-count validation must compare:
+
+- `len(graph.frame_order)`
+- `len(graph.frames)`
+- manifest frame count
+- `frames/prompts/*_image.json`
+- `video/prompts/*_video.json`
+
+A count of six is not acceptable unless the source project actually has six frames.
+
+## Documentation Maintenance
+
+Keep this folder small and operational. Do not restore the old documentation dump. API references, model cards, generated diagrams, screenshots, audits, and stale scratch notes belong outside `AGENT_READ_HERE_FIRST` unless they are required for first-pass agent onboarding.
 ```
 
-## `docs/AGENT_READ_HERE_FIRST/API_bytedance_seedream.txt`
+## `docs/AGENT_READ_HERE_FIRST/CANONICAL_REBUILD_ARCHITECTURE.md`
+
+```md
+# Canonical Rebuild Architecture
+
+## Core Rule
+
+Morpheus Wire is being rebuilt around direct graph nodes. The graph is not an enrichment scratchpad and prompt assembly is not allowed to construct legacy packet objects.
+
+Required flow:
 
 ```text
-API_bytedance/seedream-4.5
-
-– Full Replicate API Specification
-
-**Model**
-- **Owner / Name**: `bytedance/seedream-4.5`
-- **Latest Version Hash**: `be890c6ee7cc6e7e49db329916e7881400d53d32fd2cdc9cfbe43efaab72178a`
-- **Description**: Seedream 4.5 is ByteDance’s upgraded image generation model. It features cinematic aesthetics, stronger spatial understanding, precise instruction following, world knowledge, and native support for 4K (4096 px) output. Supports both text-to-image and image-to-image / multi-reference generation.
-
-**Stats (as of April 2026)**
-- Runs: ~7M+
-- Pricing: **$0.04 per output image**
-
----
-
-## How to Run (Replicate API)
-
-### 1. Python (recommended)
-```python
-import replicate
-
-output = replicate.run(
-    "bytedance/seedream-4.5",
-    input={
-        "prompt": "A warm, nostalgic film-style interior of a cozy café...",
-        "size": "4K",
-        "aspect_ratio": "16:9",
-        # other optional params below
-    }
-)
-
-# output is a list of image URLs (strings)
-print(output)
-2. Node.js / JavaScript
-JavaScriptconst Replicate = require("replicate");
-const replicate = new Replicate();
-
-const output = await replicate.run("bytedance/seedream-4.5", {
-  input: {
-    prompt: "Your prompt here",
-    size: "4K",
-    aspect_ratio: "16:9"
-  }
-});
-3. cURL (raw HTTP)
-Bashcurl -X POST \
-  -H "Authorization: Token $REPLICATE_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "version": "be890c6ee7cc6e7e49db329916e7881400d53d32fd2cdc9cfbe43efaab72178a",
-    "input": {
-      "prompt": "A cinematic shot of...",
-      "size": "2K"
-    }
-  }' \
-  https://api.replicate.com/v1/predictions
-
-Input Schema (Complete)
-All parameters are passed inside the input object.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-ParameterTypeDefaultRequiredDescription / Constraintspromptstring—YesText prompt for image generation. Supports detailed natural-language instructions.image_inputarray[file][]NoReference images (img2img or multi-reference). 1–14 images allowed.sizestring"2K"NoOutput resolution. Options: "2K" (2048 px), "4K" (4096 px), "custom". Note: 1K is not supported.widthinteger—No*Custom width (only when size="custom"). Range: 1024–4096.heightinteger—No*Custom height (only when size="custom"). Range: 1024–4096.aspect_ratiostring"match_input_image" (when images provided) or autoNoAspect ratio (used when size is not custom). Common values: "16:9", "9:16", "1:1", "match_input_image", etc.max_imagesinteger1NoNumber of images to generate. Range: 1–15.sequential_image_generationstring"disabled"NoControls sequential / multi-image consistency. Options: "disabled", "auto".
-*width and height are only used when size = "custom".
-Additional Notes on Inputs
-
-Total pixel limits apply for custom sizes (roughly 3.6 M – 16.7 M pixels depending on hardware).
-When using image_input, the model supports strong multi-reference consistency and style transfer.
-Current live schema note: `enhance_prompt` is rejected by the deployed Seedream 4.5 endpoint used by this pipeline and should not be sent.
-
-
-Output Schema
-
-Type: array[string]
-Description: List of URLs pointing to the generated PNG images (one URL per image).
-The number of URLs matches the max_images value (or 1 by default).
-Images are hosted on Replicate’s CDN and are publicly accessible for a limited time.
-
-Example output
-JSON[
-  "https://replicate.delivery/.../seedream-4.5-abc123.png",
-  "https://replicate.delivery/.../seedream-4.5-def456.png"
-]
-
-Full API Reference Links (Replicate)
-
-Model page: https://replicate.com/bytedance/seedream-4.5
-Live schema: https://replicate.com/bytedance/seedream-4.5/api/schema
-API examples: https://replicate.com/bytedance/seedream-4.5/api
-
-
-License & Usage
-Commercial use is permitted. Check the model card on Replicate for the latest license details.
-Let me know if you need a specific language SDK example, OpenAPI JSON export, or help integrating this into your code!
+Phase 1/2 authored delimiter output
+-> parser
+-> canonical graph nodes
+-> prompt nodes
+-> frame/video generation
 ```
 
-## `docs/AGENT_READ_HERE_FIRST/API_grok-4.20-spec-sheet.md`
-
-```md
-# Grok 4.20 — Full Specification Sheet
-
-**Provider:** xAI (SpaceX/xAI)
-**Release Date:** March 31, 2026 (Beta: February 17, 2026)
-**Model ID:** `grok-4.20-reasoning` / `grok-4.20-multi-agent-0309`
-**Knowledge Cutoff:** September 1, 2025 (November 2024 for Grok 3/4 base)
-**Status:** Generally Available via API, X Premium+, SuperGrok
-
----
-
-## Model Architecture
-
-| Attribute | Detail |
-|---|---|
-| **Architecture** | Proprietary multi-agent reasoning model |
-| **Multi-Agent System** | 4 built-in specialized agents (Grok, Harper, Benjamin, Lucas) |
-| **Agent Workflow** | Think → Debate → Verify → Synthesize consensus |
-| **Parameters** | ~500B confirmed ("small" variant); larger variants in training |
-| **Training Infrastructure** | Colossus supercluster (~200,000+ GPUs, scaling to 1M+) |
-| **Training Data** | Public internet, third-party datasets, synthetic data, X firehose (~68M English tweets/day) |
-| **Reasoning** | Native reasoning tokens (can be enabled/disabled via API parameter) |
-| **Hallucination Rate** | ~4.2% (65% reduction from Grok 4's ~12%) |
-
----
-
-## Context Window & Limits
-
-| Attribute | Detail |
-|---|---|
-| **Context Window** | **2,000,000 tokens** |
-| **Max Output Tokens** | 128,000 tokens |
-| **Image Input** | Supported — jpg/jpeg, png; max 20 MiB per image; no limit on count |
-| **Image Tokens** | 256–1,792 tokens per image (depends on resolution) |
-| **Video Input** | Supported (via X Video Understanding tool) |
-| **Text-to-First-Token Latency** | ~10–11 seconds (reasoning mode); 45–90s for uncached 2M token fills |
-| **Output Speed** | ~187–199 tokens/second |
-
----
-
-## Pricing (per 1M tokens, USD)
-
-| Token Type | Standard | Batch API (50% off) |
-|---|---|---|
-| **Input** | $2.00 | $1.00 |
-| **Cached Input** | Discounted (auto) | Discounted (auto) |
-| **Output** | $6.00 | $3.00 |
-| **Reasoning** | Billed as output ($6.00) | $3.00 |
-
-### Tool Invocation Costs (per 1,000 calls)
-
-| Tool | Cost | API Name |
-|---|---|---|
-| Web Search | $5.00 | `web_search` |
-| X Search | $5.00 | `x_search` |
-| Code Execution | $5.00 | `code_execution` / `code_interpreter` |
-| File Attachments | $10.00 | `attachment_search` |
-| Collections / RAG | $2.50 | `collections_search` / `file_search` |
-| Image Understanding | Token-based | `view_image` |
-| X Video Understanding | Token-based | `view_x_video` |
-| Remote MCP | Token-based | Per MCP server |
-
-### Other Pricing
-
-| Service | Cost |
-|---|---|
-| Voice Agent API | $0.05/min ($3.00/hr) |
-| Text-to-Speech | $4.20 / 1M characters |
-| Usage violation fee | $0.05 per flagged request |
-
----
-
-## Model Variants
-
-| Model ID | Input/M | Output/M | Context | Notes |
-|---|---|---|---|---|
-| `grok-4.20-reasoning` | $2.00 | $6.00 | 2M | Flagship — reasoning enabled |
-| `grok-4.20-multi-agent-0309` | $2.00 | $6.00 | 2M | 4-agent collaborative architecture |
-| `grok-4` (0709) | $3.00 | $15.00 | 256K | Previous flagship, always-reasoning |
-| `grok-4-fast-reasoning` | $0.20 | $0.50 | 2M | Budget reasoning model |
-| `grok-4-fast-non-reasoning` | $0.20 | $0.50 | 2M | Budget, no chain-of-thought |
-| `grok-code-fast-1` | $0.20 | $1.50 | 256K | Optimized for agentic coding |
-
----
-
-## Capabilities
-
-### Core
-
-- **Reasoning:** Native chain-of-thought; enable/disable via `reasoning.enabled` parameter
-- **Structured Outputs:** JSON mode with schema enforcement
-- **Function Calling:** Full support for custom tool definitions
-- **Streaming:** Server-sent events for real-time token delivery
-- **Prompt Caching:** Automatic — no configuration needed; use `x-grok-conv-id` header to improve cache hit rate
-
-### Built-in Server-Side Tools
-
-- **Web Search** — live internet search and page browsing
-- **X (Twitter) Search** — search posts, profiles, threads; real-time social data
-- **Code Execution** — sandboxed Python environment
-- **Collections Search (RAG)** — query uploaded document collections
-- **File Attachments** — search through attached files
-- **Image Understanding** — analyze images found via search tools
-- **X Video Understanding** — analyze videos from X posts
-- **Remote MCP Tools** — connect any Model Context Protocol server
-
-### Multimodal
-
-- **Input:** Text + Image (jpg/png, base64 or URL)
-- **Output:** Text (+ image generation via separate `grok-4` image endpoint)
-- **Image Generation:** Supported via dedicated endpoint ($0.02/image standard, $0.07/image high quality)
-- **Video Generation:** Grok Imagine Video ($0.05/second)
-
----
-
-## API Access
-
-### Endpoints
-
-| Protocol | URL |
-|---|---|
-| **REST API (Responses)** | `https://api.x.ai/v1/responses` |
-| **REST API (Chat Completions)** | `https://api.x.ai/v1/chat/completions` |
-| **gRPC** | See `xai-proto` public protobuf definitions |
-
-### Regional Endpoints
-
-| Region | Endpoint |
-|---|---|
-| US (us-east-1) | Default |
-| EU (eu-west-1) | Available — same models and pricing |
-
-### Authentication
-
-- API key via `Authorization: Bearer $XAI_API_KEY`
-- Keys created at `console.x.ai`
-- Environment variable: `XAI_API_KEY`
-
----
-
-## SDKs & Integration
-
-### Official SDKs
-
-| SDK | Install | Notes |
-|---|---|---|
-| **xAI Python SDK** | `pip install xai-sdk` | gRPC-based; sync (`Client`) + async (`AsyncClient`); Python 3.10+ |
-| **OpenAI Python SDK** | `pip install openai` | Compatible — set `base_url="https://api.x.ai/v1"` |
-| **Vercel AI SDK (JS)** | `npm install ai @ai-sdk/xai zod` | Official `@ai-sdk/xai` provider |
-| **OpenAI Node SDK** | `npm install openai` | Compatible — set `baseURL` to `https://api.x.ai/v1` |
-
-### API Compatibility
-
-- **OpenAI Responses API** — fully supported (recommended)
-- **OpenAI Chat Completions API** — supported
-- **gRPC API** — high-performance alternative; public protobuf definitions at `github.com/xai-org/xai-proto`
-
-### Code Editor Integrations
-
-- Cursor, Windsurf, VS Code (via API key configuration)
-- Codex CLI (set as custom provider)
-- Claude Code (configurable provider)
-
-### Third-Party Platforms
-
-- OpenRouter
-- Oracle Cloud Infrastructure (OCI) Generative AI
-- LangChain / LlamaIndex (community integrations)
-
----
-
-## Rate Limits
-
-Rate limits are tiered based on spend. Check current limits at `console.x.ai/team/default/rate-limits`.
-
-| Tier | Typical TPM | Typical RPM |
-|---|---|---|
-| **Default / Low** | 16K–200K tpm | 60–480 rpm |
-| **Grok 4 Fast** | Up to 4M tpm | 480 rpm |
-| **Grok 4.20** | Up to 10M tpm | 1,800 rpm |
-| **Enterprise** | Custom | Custom |
-
-- Exceeding limits returns HTTP `429`
-- Batch API requests do not count against rate limits
-- Request tier increases via xAI Console
-
----
-
-## Advanced Features
-
-### Batch API
-
-- 50% off all token types (input, output, cached, reasoning)
-- Asynchronous processing, typically within 24 hours
-- No rate limit impact
-- Text/language models only (image/video at standard rates)
-
-### Prompt Caching
-
-- Automatic — enabled for all requests, no configuration
-- Prefix-matching: identical prompt prefixes served from cache
-- Use `x-grok-conv-id` header with a constant UUID to increase cache hit rate
-- Cached tokens billed at reduced rate
-
-### Deferred Completions
-
-- Queue requests for later processing
-- Useful for non-urgent batch workloads
-
-### Provisioned Throughput
-
-- Reserved capacity for guaranteed performance
-- Enterprise feature
-
-### mTLS Authentication
-
-- Mutual TLS for enhanced security
-- Enterprise feature
-
----
-
-## Benchmarks (Preliminary)
-
-| Benchmark | Score | Notes |
-|---|---|---|
-| **Artificial Analysis Intelligence Index** | 49/100 | Well above median (31) for reasoning models in price tier |
-| **LMArena ELO** | ~1505–1535 (est.) | Potentially #1 overall once fully ranked |
-| **Alpha Arena (live trading)** | +12–34% returns | Only profitable AI model in competition |
-| **ForecastBench** | #2 globally | Outperformed GPT-5, Gemini 3 Pro, Claude Opus 4.5 |
-| **Hallucination Rate** | ~4.2% | Down from 12% (Grok 4); 65% reduction |
-| **Output Speed** | 199 t/s | Well above median (69 t/s) for price tier |
-
----
-
-## Limitations & Considerations
-
-- **No fine-tuning** — limited preview only; not generally available
-- **Stateless API** — no built-in conversation memory; developers must manage history
-- **Long-context latency** — 2M token uncached requests incur 45–90s prefill time
-- **Ecosystem maturity** — younger plugin/integration ecosystem vs. OpenAI/Anthropic
-- **No `logprobs`** — `logprobs` field is ignored on Grok 4.20
-- **No `presencePenalty` / `frequencyPenalty` / `stop`** — not supported on reasoning models
-- **No `reasoning_effort`** — not available for Grok 4 models (errors if provided)
-- **Image format** — only jpg/jpeg and png supported (no webp, gif, etc.)
-- **Knowledge cutoff** — September 2025; requires Web Search / X Search tools for real-time data
-
----
-
-## Quick Start
-
-```python
-# Using xAI native SDK
-import os
-from xai_sdk import Client
-from xai_sdk.chat import user, system
-
-client = Client(api_key=os.getenv("XAI_API_KEY"))
-chat = client.chat.create(model="grok-4.20-reasoning")
-chat.append(system("You are a helpful assistant."))
-chat.append(user("Explain quantum computing in simple terms."))
-response = chat.sample()
-print(response.content)
+Disallowed flow:
+
+```text
+FrameNode
+-> legacy adapter / packet / inferred wrapper
+-> prompt assembly
 ```
 
-```python
-# Using OpenAI SDK (compatible)
-from openai import OpenAI
+## Canonical Phase 3 Node Set
+
+The active graph shape is the schema described in the redesign document:
+
+- `ProjectNode`
+- `WorldContext`
+- `VisualDirection`
+- `CastNode`
+- `CastStateVariant`
+- `LocationNode`
+- `SubLocationNode`
+- `PropNode`
+- `PropStateVariant`
+- `BeatNode`
+- `FrameNode`
+- `CastPromptNode`
+- `LocationPromptNode`
+- `PropPromptNode`
+- `BeatPromptNode`
+- `FramePromptNode`
+- `VideoPromptNode`
+
+Anything outside this list is a deletion candidate unless it is runtime state, persistence infrastructure, or a narrow validator/helper around these nodes.
+
+## Frame Generation Contract
+
+Phase 5 frame generation is driven by `FrameNode` plus optional `FramePromptNode` reference media.
+
+Image prompts use visual fields only:
+
+- `shot_description`
+- `background_visual_description`
+- `lighting`
+- `emotion`
+- visible cast IDs and frame-visible placement fields
+- visible prop IDs and frame-visible placement fields
+- location ID and reference media
+
+Image prompts must not use:
+
+- `dialogue`
+- `speaker_tag`
+- `tone_delivery`
+- `text_coordinate`
+- `dialogue_environment`
+- `sfx_description`
+- `atmospheric_sound_description`
+- audio or dialogue-derived performance wrappers
+
+`shot_description` leads composition. Cast, prop, and location references supply visual truth; cast biography or appearance prose should not be copied into frame prompts when a media reference exists.
+
+## Cast Identity And State Variants
+
+`CastNode` is permanent cast identity only: face, head, eyes, hair, skin,
+build, stature, body proportions, age, gender, source name, role, and story
+summary.
+
+Outfits and appearance states belong to `CastStateVariant`, not `CastNode`.
+Every cast must have at least one state variant. If a character only appears in
+one outfit, that outfit is still a `base` state variant with full
+clothing/appearance details.
+
+Frame rendering must resolve visible cast through `FrameNode.cast_visible.state`
+and the matching `CastStateVariant` reference. The cast base/identity composite
+is an identity lock for generating state variants; it is not the frame-render
+reference image.
+
+## Video Generation Contract
+
+Phase 6 video generation is driven by `FrameNode` plus `VideoPromptNode`-compatible runtime state.
+
+Video prompts may use:
+
+- dialogue turns
+- speaker and tone fields
+- `dialogue_environment`
+- `sfx_description`
+- `atmospheric_sound_description`
+- `rep_video_prompt`
+- `shot_description`
+- visual continuity fields
+- visible cast/prop/location IDs
+
+`VideoPromptNode` remains the complex prompt node because it bundles and reshapes frame data for video generation. Its behavior can be preserved while deleting surrounding legacy scaffolding.
+
+## Deleted Concepts
+
+These are not active architecture:
+
+- `ShotPacket`
+- `ShotAudioTurn`
+- `ShotAudioBeat`
+- `ShotNeighborBeat`
+- `ShotMatchGroup`
+- `StoryboardGrid`
+- `ShotIntent`
+- nested frame wrapper classes for lighting, atmosphere, environment, background, directing, composition, or cinematic tags
+- `DialogueNode` as a separate graph node
+- frame-prompt packet construction
+- storyboard batches as generation drivers
+
+When a caller needs data, query `FrameNode`, the relevant prompt node, or the canonical entity node directly.
 
-client = OpenAI(
-    api_key="YOUR_XAI_API_KEY",
-    base_url="https://api.x.ai/v1",
-)
-response = client.responses.create(
-    model="grok-4.20-reasoning",
-    input=[
-        {"role": "system", "content": "You are a helpful assistant."},
-        {"role": "user", "content": "Explain quantum computing in simple terms."},
-    ],
-)
-print(response.output_text)
-```
+## Current Frame Count Rule
 
-```javascript
-// Using Vercel AI SDK
-import { createXai } from '@ai-sdk/xai';
-import { generateText } from 'ai';
-
-const xai = createXai({ apiKey: process.env.XAI_API_KEY });
-const { text } = await generateText({
-  model: xai.responses('grok-4.20-reasoning'),
-  system: "You are a helpful assistant.",
-  prompt: "Explain quantum computing in simple terms.",
-});
-console.log(text);
-```
-
----
-
-## Resources
-
-| Resource | URL |
-|---|---|
-| API Console | `https://console.x.ai` |
-| Documentation | `https://docs.x.ai` |
-| REST API Reference | `https://docs.x.ai/developers/rest-api-reference` |
-| gRPC API Reference | `https://docs.x.ai/developers/grpc-api-reference` |
-| Python SDK (GitHub) | `https://github.com/xai-org/xai-sdk-python` |
-| Protobuf Definitions | `https://github.com/xai-org/xai-proto` |
-| Cookbook & Examples | `https://github.com/xai-org/xai-cookbook` |
-| System Prompts | `https://github.com/xai-org/grok-prompts` |
-| Status Page | `https://status.x.ai` |
-
----
-
-*Sources: xAI official documentation (docs.x.ai), Artificial Analysis, OpenRouter, independent reviews. Specifications current as of April 2026. Verify at docs.x.ai for the latest.*
-```
-
-## `docs/AGENT_READ_HERE_FIRST/AUDIT_2026_05_02.md`
-
-```md
-# Morpheus Wire Fine-Tuning Audit — 2026-05-02
-
-Three projects audited:
-
-1. **flower** — `flowercourtesan15f1777685412_1777685412454` — Tang Dynasty courtesan; status `phase_6_blocked`; 4 of 15 video clips landed (`f_001`, `f_003`, `f_004`, `f_005`).
-2. **transfer** — `transferpoint_1777694895192` — Late-80s NYC subway; status `phase_5_complete`; 20 frames composed; **0 video clips** in `video/clips/` (despite user claim of "reference_review" — pipeline progressed past that).
-3. **orchid** — `the_orchids_gambit_test_1777680434459` — Earlier Tang Dynasty test; status `phase_4_complete`; **no composed frames, no video clips, no `worldGrounding`**, only Phase-3 `video_direction_fix` autoResolved entry. User's recollection of "completed full pipeline" is incorrect — orchid never composed a single frame.
-
-The bulk of evidence below is from `flower` and `transfer`. `orchid` is used for control: it shows what the pipeline produces when Phase 2 entity_enrichment is *never run* and `worldGrounding` is `null`.
-
----
-
-## 1. Misfit details — character/cast
-
-### 1a. The "silk kimono" leak survives Phase 2 enrichment (flower)
-
-**flower outline_skeleton.md, line 38** (cast_mei tag):
-```
-clothing=silk kimono,ribbon | clothing_style=elegant courtesan |
-clothing_fabric=silk | ... | wardrobe=Layered silk hanfu ruqun in soft blues
-and silvers brocaded with silver thread, ... | era=Tang Dynasty China,
-9th century, Chang'an pleasure district | cultural_grounding=...
-```
-
-Phase-2 enrichment **appended** `wardrobe=...`, `era=...`, `cultural_grounding=...` to the line but did **not** rewrite the legacy `clothing=silk kimono,ribbon` field. Same line, two contradictory truths. Japanese kimono vs Chinese hanfu inside one cast tag.
-
-**Downstream propagation in `graph/narrative_graph.json`:**
-```json
-"cast_mei": {
-  "identity": {
-    "clothing": ["silk kimono", "ribbon"],
-    "wardrobe_description": "Layered silk hanfu ruqun in soft blues..."
-  }
-}
-```
-Both fields persist. `era` and `cultural_grounding` from the outline did **not** get lifted onto the cast node at all — there is no `cast_mei.era` or `cast_mei.cultural_grounding` key. The structured cast node has lost the world-lock.
-
-**Per-frame propagation in `cast_frame_states`:** every Mei frame carries `clothing_current: ["silk kimono", "ribbon"]` (15/15 frames). The wardrobe leak rides through the whole project at this layer.
-
-**In `video/prompts/f_001_video.json`** the `prompt_sheet_video_text` block uses the *legacy* field:
-```
-Mei:
-  appearance: early 20s female, slender build, pale skin, black long flowing hair
-  wearing: silk kimono, ribbon
-```
-But the very next frame **`f_002_video.json`** uses the *enriched* field:
-```
-Mei:
-  wearing: Layered silk hanfu ruqun in soft blues and silvers brocaded ...
-```
-Two different templates inside the same scene. The video-prompt builder is **non-deterministic about which clothing field it picks**. (Possible cause: when `cast_present` count == 1, a different code path; when ==2, another. f_001 has 2 cast; f_002 has 1. The fewer-cast path uses wardrobe_description; the multi-cast path uses legacy `clothing`.)
-
-The **rendered cast composite** `cast/composites/cast_mei_ref.png` (797 KB) shows correct hanfu — so the composite generator pulled `wardrobe_description`. The composite is *right*; the per-frame text prompts that reference it are *wrong* in some frames.
-
-### 1b. The leak compounds in orchid because Phase 2 never ran
-
-orchid `narrative_graph.json` cast_mei:
-```
-"clothing": ["silk kimono", "ribbon"]
-"wardrobe_description": "Flowing silk kimono in deep jewel tones that
-                          accentuate her graceful slender frame, long
-                          black hair usually tied with an ornate ribbon..."
-```
-Here the wardrobe_description **also says kimono** (LLM-generated unanchored). `worldGrounding: null`, `autoResolved` only has a Phase-3 `video_direction_fix`, no Phase-2 entity_enrichment row. So orchid is a control showing: **without Phase 2, even the enriched field stays Japanese-coded**. Phase 2 fixes wardrobe_description but leaves legacy `clothing` alone — so flower has half-fixed; orchid has nothing fixed.
-
-### 1c. State variants ship empty `description`
-
-flower `cast_mei.state_variants`:
-```json
-"barefoot": { "image_path": "cast/variants/cast_mei_barefoot.png",
-              "description": "", "trigger_frame": "f_013" },
-"hair_untied": { "image_path": "cast/variants/cast_mei_hair_untied.png",
-                 "description": "", "trigger_frame": "f_007" }
-```
-`description` is empty for every state. The variant has an image but **no semantic description** of what's different. The source story says Mei runs to Lin "barefoot, hair blown in the wind wildly across her face" — the wind-blown hair is a visual delta but is not captured because `barefoot` and `hair_untied` are separate state_tags and the wind detail belongs to neither. Confirmed visually in `flower_f013` render: Mei is barefoot but hair is tied/calm, not wind-blown.
-
-### 1d. Boundary-frame state mis-attribution (f_007 hair-tied vs hair_untied)
-
-Mei's scene_03 cast_state is `hair_untied`. `f_007` is the first frame of scene_03 — the moment she **rises to untie**. The position-block token in `f_007_video.json` reads:
-```
-///castmei_hair-tied_variant-hair-tied_frame-right_face-three-quarter-left_...
-```
-But `cast_frame_states['cast_mei@f_007'].active_state_tag = "hair_untied"`. The token says `hair-tied`, the state graph says `hair_untied`. f_007 prompt acting body says "Mei...hair tied ribbon". But the reference image attached is `cast/variants/cast_mei_hair_untied.png`. So:
-
-- reference image: hair-untied variant
-- position block token: hair-tied
-- prompt prose: hair tied
-- state graph: hair_untied
-- rendered f_007 composite: **hair tied in updo** (image-prose ratio won)
-
-**This is a one-frame-off bug**: the un-tying *happens at* f_007, so the trigger should fire at f_008 in the strict-after sense, but the variant catalog says `trigger_frame: f_007`. Whichever convention is correct, the position-block emitter and the state graph **disagree at the trigger boundary**. This is a class of misfit, not a one-off.
-
-### 1e. cast_present omissions (flower f_002, f_004)
-
-Scene_01 has cast=`[cast_lin, cast_mei]` and frames `[f_001, f_002, f_003]`. But `cast_frame_states` for `f_002` has only Mei (no Lin entry). The LLM-extracted beat for f_002 is "Close on Mei's face" — so the parser dropped Lin from cast_present *because the beat focuses on Mei*. Same with `f_004` (scene_02 cast=`[cast_mei, cast_min_zhu]`, but f_004 cast_states only has Mei). Beat: "Mei prepares the room" — Min Zhu hasn't entered yet.
-
-This is **defensible behavior** (off-screen ≠ in-frame) but it's unmarked. The schema has no `cast_present_offscreen` distinction, so downstream (continuity_validator, video collector) cannot tell "Lin is dropped because not visible" from "Lin is dropped by mistake".
-
----
-
-## 2. Motion + character blocking — does it reflect in output?
-
-### 2a. cinematic_tag is mostly inert
-
-flower 15-frame cinematic_tag distribution:
-- `E01.det` (establishing): f_001, f_002, f_003, f_007 — including the **mid-Go-game seduction-rising** frame
-- `D01.det` (dialogue/dramatic): f_004, f_005, f_006, f_010, f_011, f_012, f_015
-- `A01.det` (action): f_008, f_013, f_014
-- `R01.det` (reaction): f_009
-
-`f_007` is "Mei realizes she is outmatched, rises with purpose" — a tense interior beat. Tagging it `E01.det` (establishing/environmental) is **wrong**. It should be `D` or `A`. The cinematic_tag classifier under-uses its taxonomy.
-
-### 2b. composition fields are sparsely populated
-
-Every flower frame has:
-```json
-"composition": {
-  "rule": null, "blocking": null, "grouping": null,
-  "placement": null, "transition": null,
-  "shot": "<set>", "angle": "<set>", "movement": "<set>"
-}
-```
-**5 of 8 composition keys are always null.** The schema has slots for blocking, grouping, placement that nothing populates. The downstream prompt has nothing to say about staging beyond "shot" + "angle" + "movement". The carefully authored `///BEAT_STAGING` block in the outline (lines 100–103, 123–126, 144–147) is **not loaded into the composition struct** — it lives only in `position_block_tokens` strings.
-
-### 2c. `directing` block is rich but loosely connected
-
-`directing.movement_path` for flower f_001: `"static — subject and camera held"` — matches the static composition. Good.
-
-But for `f_013` (scene_05): `directing.movement_path = "tracking — Lin advances left to center doorway, camera follows parallel, Mei closes from right distance"`. The composition says `movement: tracking`. ✓ aligned.
-
-Then `f_014` (continuation of same beat): `composition.movement = "slow_push"`, `directing.movement_path = "slow_push from outside threshold..."`. f_013 was tracking, f_014 is slow_push — that's **two camera moves on adjacent frames inside one scene**, which makes sense as a beat shift ("Mei arrives, then we push in") but it's not justified by the source — the source just says "Lin opens door to reveal Mei." So the directing layer **invents a multi-move sequence** without source anchoring.
-
-### 2d. Within-scene staging snaps incoherently
-
-flower `cast_min_zhu` across scene_03 (f_007–f_009):
-- f_007: `frame_left, three_quarter_right, looking_at: prop_go_board` (sitting at board, normal)
-- f_008: `frame_left, profile_right, looking_at: cast_mei` (Mei leans in, he turns to her — OK)
-- f_009: `frame_left, three_quarter_right, looking_at: distance` (Mei is winning the seduction; he should be either *at* board or fully on Mei — "looking at distance" is a fugue/dazed state)
-
-Defensible reading: he's "lost in fantasy". But **`looking_at: distance` is a generic null-target value** that the engine drops to whenever `looking_at` is unspecified. There's no way to tell "intentional dazed gaze" from "data-missing." The schema lacks a `gaze_intent` enum (focused / dazed / unfocused / averted).
-
-flower `cast_mei` scene_05 (f_013–f_015):
-- f_013: `frame_right, profile_left, looking_at: distance` (running toward door)
-- f_014: `frame_right, three_quarter_left, looking_at: cast_lin` (door opens, sees him)
-- f_015: `frame_right, toward_camera, looking_at: cast_lin, eye_direction: upward` (final smile up at Lin)
-
-f_013 → f_014 keeps her at frame_right, rotation profile_left → three_quarter_left → toward_camera. That's a 90° turn over 2 frames while she's "stopped at the door" — **semantically she walked up the threshold and stopped, but the schema only encodes facing_direction, not gait or arrival state**. The clip then has to invent the arrival motion.
-
-### 2e. The prompt-sheet block contradicts the directing block in ~40% of frames
-
-`f_002` prompt acting line ends with:
-> CAMERA: Shot: close_up | Motion: static
-> MOTION: Visual flow emphasis: weight
-> End the clip ready to cut into: Mei straightens at the railing... a spark of determination igniting in her eyes...
-
-This continuation cue is **the f_003 beat**, not f_002's. So the prompt is asking for a clip whose final pose IS f_003's opening. That's reasonable seam-continuity, but the seam logic is **author-prose dependent**: when source beat parsing produces unequal sentence lengths between adjacent frames, the seam degrades.
-
----
-
-## 3. Why some frames drop references
-
-### 3a. Independent ref-list divergence between graph and video JSON (transfer)
-
-Both `narrative_graph.json:frames[fid].refs_used` AND `video/prompts/<fid>_video.json:reference_images` are reference lists. They should agree. They don't:
-
-| frame | graph refs | video JSON refs | delta |
-|------|---:|---:|---|
-| transfer f_001 | 4 | 2 | dropped location + Walkman |
-| transfer f_002 | 4 | 2 | dropped location + Walkman |
-| transfer f_003 | 4 | 2 | same |
-| transfer f_004 | 4 | 2 | same |
-| transfer f_005 | 4 | 2 | same |
-| transfer f_006 | 4 | 2 | same |
-| transfer f_007 | 4 | 2 | same |
-| transfer f_008 | 4 | 2 | same |
-| transfer f_009 | 4 | **4** | match |
-| transfer f_010 | 4 | 2 | dropped again |
-| transfer f_011 | 4 | 4 | match |
-| transfer f_012 | 4 | 4 | match |
-| transfer f_013 | 5 | 5 | match |
-| transfer f_014 | 5 | 5 | match |
-| transfer f_015 | 5 | 5 | match |
-| transfer f_016 | 5 | 5 | match |
-| transfer f_017 | 4 | 4 | match (no Walkman in either) |
-| transfer f_018 | 4 | 4 | match |
-| transfer f_019 | 4 | 4 | match |
-| transfer f_020 | 4 | 4 | match |
-
-The graph is **complete**; the video JSON list is sometimes a subset. f_010 is especially damning — a single frame between two complete neighbors that drops to 2 refs. There is no narrative reason; it's a collector bug.
-
-flower's video JSONs **do match** their graph refs_used, frame-by-frame. So whatever changed in the video collector between flower (run 2026-05-02 02:48 UTC) and transfer (run 2026-05-02 ~04:25+ UTC) introduced this regression.
-
-### 3b. Walkman drops at scene_05 in transfer
-
-f_017–f_020 (transfer scene_05) have `prop_train_tickets` ref but **no `prop_sony_walkman` ref**, despite the wardrobe text describing the Walkman ("silver Sony Walkman cassette player clipped at hip with bright orange over-ear headphones..."). The wardrobe-string tells the renderer the Walkman exists; the ref-list says don't pin it. Possible intent: she "doesn't have it on" at Penn Station. But the wardrobe text says she does, and the prompt sheet has no `cast_state_override.props_removed` to communicate "she put it away." Mixed signal.
-
-### 3c. flower scene_03 tea_cup attached only at f_008
-
-scene_03 props=`prop_go_board,prop_tea_cup`. f_007 refs has only go_board (correct: she hasn't picked up the cup yet). f_008 has go_board + tea_cup (correct: pour scene). f_009 has only go_board (correct: cup released). The reference_collector handled this correctly via prop_frame_states `frame_role = active_held` only at f_008. **This case works.** Compare to the Walkman case where prop_frame_states for f_017–f_020 is missing — the Walkman has no entry in `prop_frame_states` for those frames, so the collector correctly omits it. The bug is upstream: the source narrative never *removed* the Walkman in narration, but the parser didn't carry it forward into the prop_frame_states for scene_05 either.
-
-### 3d. flower f_002 / f_004 ref list drops cast composite intentionally
-
-f_002: only Mei + location_north (no Lin). f_004: only Mei + location_west + props (no Min Zhu). Both intentional (single-character-focus beats). The graph correctly omits the absent cast. But `scene.cast_present` lists both. So we have:
-- `scene.cast_present = [A, B]`
-- `frame.refs_used` only includes A
-- `cast_frame_states` only has @frame entry for A
-
-There's no validator that says "scene declares cast B; frame f_X drops cast B; mark f_X.exit_for_B or f_X.offscreen_b". Without that, downstream cannot distinguish "intentional close-up" from "missing data".
-
----
-
-## 4. Why background views change
-
-### 4a. flower scene_01 morning rendered as night
-
-Outline scene_01: `time_of_day=morning`. Scene heading: `INT/EXT. BROTHEL PATIO — MORNING`. Per-frame `time_of_day=morning` for f_001/f_002/f_003. Per-frame `environment.lighting.color_temp=warm_golden`. The `prompt_sheet_video_text` for f_001 reads: `time_of_day: morning | lighting: top, soft, warm_golden, window`. So far consistent.
-
-But the LLM-rendered `prompt` text for f_001 says: **"Wide high-angle south view from brothel patio overlooking dark nighttime street ... warm golden lantern light from hanging red lanterns ... dark sky clear weather"**. The composed `f_001_gen.png` confirms: rendered as **night** (dark sky, lit red lanterns, blue twilight ambience).
-
-Cause chain:
-1. Outline anchors `time_of_day=morning` for scene_01 plot reasons.
-2. Location atmosphere for `loc_brothel_patio` is `lantern glow, distant city sounds, scent of night flowers` — the location was authored as a **night-coded place**.
-3. Phase 3 sets `color_temp=warm_golden` based on location atmosphere keywords ("lantern glow" → warm_golden).
-4. The LLM prompt-builder reads "warm_golden + lanterns + night flowers" and decides this is night, overriding `time_of_day: morning`.
-
-So **the location atmosphere keywords beat the scene's `time_of_day` field** in the LLM's interpretation. The schema treats them as parallel fields; the LLM treats one as evidence for the other. There's no enforced precedence.
-
-### 4b. flower scene_05 color_temp drops to null
-
-f_013/f_014/f_015 all show `color_temp: null` in the graph. `lighting.direction` is set (`side_raking`, `back`, `rim`) but the warmth is unspecified. The prompts compensate by saying "warm golden" in prose, but the structured field is missing. **Phase 3 lighting-emit failed silently for scene_05**. No validator catches "color_temp missing".
-
-### 4c. flower scene-internal lighting flips
-
-Within scene_02 (3 frames, single room):
-- f_004: `lt_quality=harsh, lt_dir=top, color=warm_golden`
-- f_005: `lt_quality=harsh, lt_dir=side_raking, color=warm_golden`
-- f_006: `lt_quality=diffused, lt_dir=top, color=warm_golden`
-
-`harsh → diffused` in 3 frames is a major lighting change with no narrative motivation (Min Zhu sat down between f_005 and f_006; nobody touched a curtain). Equivalent flips in scene_04:
-- f_010: `lt_quality=soft, dir=side_raking`
-- f_011: `lt_quality=volumetric, dir=side_left`
-- f_012: `lt_quality=diffused, dir=back`
-
-Each frame is a totally different lighting setup despite being "Lin sitting at the lantern reading a note." The `mood_keywords` for the scene are stable (`['revelatory', 'tender', 'emotional']`) but lighting churns frame-to-frame.
-
-### 4d. transfer scene_01 cycles all four cardinal directions in 4 frames
-
-The 4 frames of scene_01 face south, north, east, west — one-each. This is a **deterministic round-robin** by the location_variant collector, not a directorial choice. Same scene, same beat type ("dusk subway platform meet") and the camera teleports through a 360° cycle. Equivalent in scene_02 (south→east→west→east) and scene_03 (north→south→east→west).
-
-By contrast, flower scene_04 stays at `south,south,south` — proving the collector *can* hold a direction. So why doesn't it for transfer? Likely because flower scene_04 has 3 frames and transfer scenes have 4, and the collector's modulo-4 logic kicks in at 4. Pure speculation but the pattern is suspicious.
-
-### 4e. transfer scene_05 color_temp flips inside one scene
-
-f_017/f_018/f_019: `color=warm_amber` | f_020: `color=warm_golden`. Same scene. Same beat ("warm parting"). The Phase 3 emitter must have re-rolled on f_020 and got a different value. There's no continuity check that "if a scene's first frame is warm_amber, all frames stay warm_amber unless `directing.lighting_change=true`."
-
----
-
-## 5. Pattern + root cause analysis
-
-| # | Pattern | Likely cause | Why current validators missed it | Proposal |
-|---|--------|--------------|----------------------------------|---------|
-| **P1** | Wardrobe leak: `cast.identity.clothing=["silk kimono"]` persists alongside enriched `wardrobe_description="...hanfu..."` (flower f_001 cast_mei) | Phase 2 entity_enrichment is **additive**. It writes new fields (`era`, `cultural_grounding`, `wardrobe_description`) but does not rewrite legacy `clothing`. Schema has 4 redundant clothing-related keys that drift. | counterwave / continuity_validator only check whether each field is *present and parses*, not whether two fields are *consistent with each other*. There's no cross-field coherence rule. | **Schema deprecation:** mark `identity.clothing`, `identity.clothing_style`, `identity.clothing_fabric` as **deprecated, read-from-`wardrobe_description` only**. Add a `wardrobe_lock` field that Phase 2 sets and Phase 3+ refuse to override. Add validator: `wardrobe_lock_consistent` that fails if `clothing` legacy field's tokens disagree with `wardrobe_description` lemmas (e.g. "kimono" vs "hanfu"). |
-| **P2** | Missing era/cultural_grounding lift onto cast/location/prop nodes (flower); orchid has `worldGrounding: null` | Phase 2 writes era/grounding into outline_skeleton.md text but does not lift onto the structured node. Phase 4 asset_validation also doesn't lift. Orchid never ran Phase 2. | No validator checks `cast_node.era == project.worldGrounding.era`. The check would be trivial; it just doesn't exist. | New validator `world_lock_propagated`: for every cast / location / prop node, assert `node.era == manifest.worldGrounding.era`. Auto-fail if any is null when manifest has a worldGrounding. Run at end of Phase 2 and again at start of Phase 5. |
-| **P3** | Per-frame `clothing_current` carries legacy clothing list, propagating leak into 100% of frames (15/15 in flower) | `cast_frame_states[cast@frame].clothing_current` is initialized from `cast.identity.clothing` (legacy field), not from a stateful diff against `wardrobe_description`. | Continuity validator checks frame-to-frame change of clothing_current but not its initial source. So leak is "stable" → looks valid. | Replace `clothing_current: list[str]` with `clothing_overrides: dict[str, str]` that only logs deltas (e.g. `{ "outerwear_removed": true, "footwear": "barefoot" }`). The base wardrobe is always taken from `wardrobe_description`. |
-| **P4** | State variant boundary frame mismatch (f_007 hair-tied vs hair_untied) | `state_variants[tag].trigger_frame` is the frame *at which* the change happens. Position-block emitter uses `frame.previous_frame`'s state; cast_state graph uses `frame`'s post-state. Off-by-one between two emitters. | continuity_validator checks frame-to-frame state changes, not within-frame state-vs-pose-token consistency. | Add `state_phase: enum(pre|during|post)` to state_variants. The "during" frame can render with both refs blended. Add validator `state_token_aligned`: fail if `position_block_token` says hair-tied AND `cast_frame_states.active_state_tag = hair_untied` for same frame. |
-| **P5** | State variant `description: ""` empty (all flower variants) | Variant generator stores image but skips description. The trigger event (e.g. "ribbon untied during seduction", "barefoot when running") is in the source but never extracted into the state node. | No validator requires `description` to be non-empty. | Require non-empty `state_variants[*].description` at end of Phase 2. Have it be a short prose ("hair loose & flowing because ribbon untied" / "barefoot, hair wind-blown wildly across face"). Render-time prompts can then inject the description into the prompt. |
-| **P6** | Time-of-day vs lighting overrule (flower scene_01 morning rendered night) | Location atmosphere keywords ("lantern glow, scent of night flowers") describe a night-coded place but were authored to apply to *any* scene at that location. Phase 3 lighting emitter uses location atmosphere as input, ignoring scene `time_of_day`. | continuity_validator and counterwave do not verify cross-field semantic compatibility (lighting palette vs time_of_day). | Add `time_of_day_to_palette_map` (morning→`warm_morning_sun`, day→`daylight_neutral`, dusk→`warm_amber`, night→`warm_golden`/`cool_blue`). Add validator `palette_matches_tod`. Have Phase 3 derive color_temp from `time_of_day` first, location atmosphere second. |
-| **P7** | Lighting churn frame-to-frame within a single scene (flower scene_02 harsh→harsh→diffused; transfer scene_05 warm_amber→warm_golden) | Phase 3 emits lighting *per frame* without a scene-level lock. | No "scene_lighting_consistency" validator. | Add `scene.lighting_lock = { quality, color_temp }` set at first frame of scene; subsequent frames in the scene can only override if `directing.lighting_change_motivated=true`. Validator: `scene_lighting_locked`. |
-| **P8** | Background-direction round-robin (transfer scene_01 cycles S/N/E/W in 4 frames) | location_variant collector picks direction per-frame from a deterministic cycle when `directing.camera_motivation` doesn't specify. | No validator checks "scene background-direction stability." | Add `scene.camera_anchor_direction` (default "south" or scene-authored). Frame-level direction must be `anchor` or `anchor +/- 90°` unless explicit `directing.camera_swap=true`. Validator: `direction_within_scene_arc`. |
-| **P9** | Reference-list divergence between graph `refs_used` and video JSON `reference_images` (transfer f_001–f_010, intermittent) | Two collectors run independently: `graph/reference_collector.py` for graph; the video-prompt builder collects again from scratch using a different rule. | No validator compares the two lists. | Make video JSON consume `frame.refs_used` directly (or assert equality at write-time). Add `refs_used_equals_video_reference_images` validator at Phase 5. |
-| **P10** | cast_present semantically overloaded (intentional drop vs missing) | `cast_frame_states` only includes entries for cast actually rendered. Absence ≠ off-screen-by-design. | No way for downstream to tell. | Add `frame.cast_offscreen: list[cast_id]` populated when scene declares cast that frame's beat excludes. Then `cast_present == scene.cast - offscreen` is a validator check. |
-| **P11** | cinematic_tag under-utilized; many frames flatly E01.det even when D/A/R fits (f_007 in flower) | The classifier sees `cinematicTag.tag = "E01.det"` set by skeleton parser as a *floor* and Phase 3 doesn't upgrade it. | No validator on tag distribution. | Add `cinematic_tag_distribution_check`: if a scene has 3+ frames all with same family, assert `directing.beat_turn` justifies (e.g. all establishing). Otherwise flag for re-tagging. |
-| **P12** | composition fields `blocking`/`grouping`/`placement`/`rule` always null (15/15 flower frames) | Outline `///BEAT_STAGING` lines are parsed into `position_block_tokens` (string) only; structured composition fields stay empty. | No validator requires composition.blocking. | Parse `///BEAT_STAGING` into `composition.blocking={positions: [...], focal: ...}`. Validator: `composition_completeness`. |
-| **P13** | Orchid never composed any frames despite Phase 4 complete | Phase 4 sets `phase_4_complete` based on graph validation, not on rendered output. Orchid's `worldGrounding=null` would have failed P2 above; instead silent skip. | No "phase X requires P2" gating. | Hard-gate Phase 5 on `manifest.worldGrounding != null` (and P2 validator chain). |
-| **P14** | Wardrobe text describes an absent prop (transfer f_017 mentions Walkman but no Walkman ref/prop_state) | `wardrobe_description` is set once in Phase 2 and pasted verbatim into every frame's prompt sheet, even when the prop has been "put away" in narrative. | Wardrobe text and prop_frame_states are not cross-checked. | Add `wardrobe_description_template_with_slots` (jinja-style: "...silver Sony Walkman {{walkman_state|default:'clipped at hip'}}..."). Renderer fills slots from prop_frame_states. Validator: `wardrobe_props_resolve`. |
-| **P15** | flower Phase 6 blocked at f_002 (clip f_002 missing while f_001/f_003/f_004/f_005 succeeded) | Likely related to f_002's reduced refs (only Mei + 1 location, no second cast — single-cast frames may fail a min-cast precondition or trigger a different render path). The status `phase_6_blocked` and the gap pattern `[f_001, _, f_003, f_004, f_005, ... rest missing]` suggests the f_002 failure cascaded. | No "video skip → block downstream" hint; status is opaque. | Add `manifest.video_failures: [{frame_id, reason, retry_count}]`. Block status with explicit cause. |
-
----
-
-## Top 5 patterns to fix first
-
-Ranked by leverage (impact × ease).
-
-### #1 — **Cross-field wardrobe coherence (P1+P3+P14 combined)**
-The kimono leak is the single most prominent quality bug in flower. It survives Phase 2 because Phase 2 is additive, then propagates 15× into per-frame prompts because `clothing_current` is sourced from the legacy field. It also entangles the prop-removal problem (Walkman wardrobe text vs missing prop). **Fix:** deprecate the legacy `identity.clothing` field. Make `wardrobe_description` the only source of truth, parameterized with prop slots that the prop_frame_states fills in. One schema change, three bug classes fixed.
-
-### #2 — **World-lock propagation (P2+P13)**
-`worldGrounding` exists on the manifest and is the unambiguous source of truth for era. It is *not* lifted onto cast/location/prop nodes nor checked at phase boundaries. Orchid is the proof: no worldGrounding → null era → kimono in wardrobe. Add a `world_lock_propagated` validator at the end of Phase 2 and a Phase-5 hard-gate on it. Quick to implement, fully blocks the orchid-style failure mode.
-
-### #3 — **Scene-lock for lighting + background direction (P6+P7+P8)**
-The "background changes mid-scene" pain is three sub-bugs: (a) time_of_day overruled by atmosphere keywords; (b) lighting churns frame-to-frame; (c) location_variant directions round-robin. All three resolve with one schema addition: `scene.lock = { time_of_day, color_temp, lighting_quality, camera_anchor_direction }` set at scene start, frames must justify deviation via `directing.lock_break_reason`. Single new struct, four bug classes squashed.
-
-### #4 — **Reference-list unification (P9)**
-Two reference collectors with different output is a silent quality hazard. The graph's `refs_used` is correct; the video JSON's `reference_images` is sometimes a subset. Replace with: video JSON consumes `frame.refs_used` and asserts equality. ~20 lines of code, high-confidence fix.
-
-### #5 — **State-variant semantics (P4+P5)**
-`state_variants[*].description = ""` and the trigger-frame off-by-one mean the variant system is essentially a "rename + image swap" with no semantic content. Result: rendered f_007 has hair tied because the prompt text won; rendered f_013 has Mei barefoot but hair calm because "wind-blown" isn't a separate state. Two changes: (a) require non-empty `description`, (b) add `state_phase: pre|during|post` so emitters agree on boundary frames.
-
----
-
-## What I could not determine without running code or watching video
-
-- **Which exact module emits prompt_sheet_video_text** and why f_001 uses legacy `clothing` while f_002 uses `wardrobe_description`. I inferred a code-path split based on cast_count == 1 vs 2, but this needs a code read of the prompt-sheet builder.
-- **Why transfer's video JSON ref-list dropped location+prop refs for f_001–f_008 then started attaching from f_009**. There's a behavior change inside one project run; could be a subprocess race, a cache miss, or an explicit gate. Cannot tell from artifacts.
-- **The actual content of the 4 video clips** (f_001, f_003, f_004, f_005 in flower). I confirmed file presence and sizes (3.0–4.2 MB each, plausible) but did not play them — so I cannot judge whether the directing's authored "static / slow_push / tracking" actually matches the rendered motion.
-- **Why orchid stopped at Phase 4 with 0 composed frames**. The autoResolved log only has a Phase-3 video_direction_fix entry; no Phase 4 row. Some explicit gate failed silently; the cause is in pipeline logs (`logs/`) which I did not pull.
-- **Whether the retired storyboard grid path had caused flower to skip composed frame generation**. The current pipeline no longer generates storyboard grids.
-- **Whether the wardrobe-description Walkman reference renders the Walkman in transfer scene_05 frames** despite no prop ref attached. Without viewing the four MP4s and the f_017–f_020 PNGs I cannot say if visual consistency held by prose alone or if it broke.
-- **Whether `dialogue.json` entries match the `dialogue_line` field in video JSONs frame-by-frame.** I sampled `dlg_001` ("I will wager my freedom...") which appears tagged to scene_01 / end_frame f_003 — but flower scene_01 outline says "Dialogue gists: None in this scene." So this dialogue is **inserted** by the dialogue extractor against the source's stated "no dialogue." Without checking other dialogue entries against scene-declared "None," I cannot quantify the scope of dialogue hallucination.
-```
-
-## `docs/AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md`
-
-```md
-# Concurrency & Multi-User UX Roadmap
-
-> **Audit date:** 2026-04-21
-> **Scope:** How Morpheus Wire handles concurrent requests between users and
-> how that compares to industry-standard SaaS patterns (Linear, Figma,
-> Notion, Vercel, Stripe).
-> **Tracked in:** `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md` as `OBJ-014`..`OBJ-021`.
-
-This document is the single source of truth for the concurrency-hardening
-plan. Each initiative is a self-contained work item with its own `OBJ-###`
-id, target file paths, and acceptance criteria. Pick one up, implement it,
-and move its `OBJ` entry to "Recently shipped" when it lands.
-
-Read the **Audit** section for context before starting, then jump to the
-initiative you are working on.
-
----
-
-## Audit: current state vs industry standard
-
-### Backend (FastAPI `web_gateway.py` + per-project `server.py` sidecars)
-
-| Concern | Today | Industry standard | Severity |
-|---|---|---|---|
-| HTTP worker count | Single uvicorn process, no `--workers` ([web_gateway.py:2474](../web_gateway.py)) | Gunicorn + 2-4 uvicorn workers per CPU | HIGH |
-| DB connection pool | httpx → Supabase REST, `timeout=10`, no pool sizing | Supabase Pooler port 6543 or asyncpg pool (min=5/max=20) | HIGH |
-| Idempotency keys | None; only job table has `(project_id, job_key)` composite | Stripe-style `Idempotency-Key` header, 24h Redis window | HIGH |
-| Rate limiting | `core.quotas` on job *initiation* only; no per-endpoint / per-IP limits | `slowapi` token bucket per user + Cloudflare edge | HIGH |
-| Sidecar single-writer | Two sessions on same project share one sidecar with no locking ([web_gateway.py:932](../web_gateway.py)) | Session-bound writer lease; others read-only with "someone else is editing" banner | CRITICAL if multi-user |
-| Job queue | Supabase table polled every 2s by workers ([workers/supabase_pipeline_worker.py:33](../workers/supabase_pipeline_worker.py)) | Redis-backed BullMQ/ARQ with visibility timeout, DLQ, checkpoints | MEDIUM |
-| Worker job timeout | None; runaway subprocess blocks worker forever | Hard deadline (30 min) + heartbeat zombie kill | MEDIUM |
-| Circuit breakers | None (tenacity retries only) | `aiobreaker` half-open on xAI/Replicate outages | MEDIUM |
-| Response caching | None (no Redis) | Redis + ETag + `stale-while-revalidate` edge headers | MEDIUM |
-
-### Frontend (`apps/morpheus-studio/` — React 19 + Vite + Zustand)
-
-| Concern | Today | Industry standard | Severity |
-|---|---|---|---|
-| Data-fetching library | Raw `fetchApi()` wrappers ([apps/morpheus-studio/src/services/api.ts](../apps/morpheus-studio/src/services/api.ts)) | TanStack Query / SWR — auto dedup, SWR, retry, focus refetch | CRITICAL (biggest lever) |
-| In-flight dedup | Manual, media URLs only ([services/api.ts:68](../apps/morpheus-studio/src/services/api.ts)) | TanStack Query keys dedup all in-flight fetches | HIGH |
-| Stale-while-revalidate | None; hydrate overwrites wholesale | TanStack `staleTime` + `gcTime` | HIGH |
-| AbortController coverage | Initial workspace load only ([ProjectWorkspace.tsx:62](../apps/morpheus-studio/src/components/ProjectWorkspace.tsx)) | `signal` on every fetch, cancel on unmount/route | HIGH |
-| Optimistic updates | Eager state mutation, no rollback | `onMutate`/`onError` rollback (TanStack) | HIGH |
-| Double-submit | `isSending` flag exists but doesn't disable button ([AgentChat.tsx:95](../apps/morpheus-studio/src/components/AgentChat.tsx)) | `<button disabled={mutation.isPending}>` | HIGH (easy fix) |
-| Polling + WS | Both run concurrently, 2s/15s polling plus WS ([ProjectWorkspace.tsx:194](../apps/morpheus-studio/src/components/ProjectWorkspace.tsx)) | WS primary, polling only as focus fallback | MEDIUM |
-| Cross-tab sync | None; two tabs run independent polling + WS; no sign-out propagation | `BroadcastChannel` or shared WS | HIGH (related to tab-switch reload pain) |
-| Debounce / throttle | None (`API.chat.setFocus` fires every keystroke [AgentChat.tsx:57](../apps/morpheus-studio/src/components/AgentChat.tsx)) | `useDebouncedCallback` 250-500ms | MEDIUM |
-| CRDT / live collab | None | Liveblocks (managed) or Yjs | Only if multi-editor becomes a goal |
-| Supabase Realtime | Not used; all pushes through custom `/ws/:projectId` | `postgres_changes` subscription | MEDIUM |
-| Offline detection | None | `navigator.onLine` + retry queue | LOW for our use |
-
----
-
-## Initiatives
-
-Eight initiatives, ordered by impact × effort. Each one is also an
-`OBJ-###` entry in `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md`.
-
-### OBJ-014 — Gunicorn + multi-worker uvicorn on Railway
-**Why:** Single-process uvicorn means one slow request blocks every user.
-`2× CPU + 1` workers is the FastAPI docs default; Railway 1-CPU instance
-gets us to 2 workers cheaply.
-
-**Target:**
-- `Procfile` (or `railway.json` start command) runs
-  `gunicorn web_gateway:app -k uvicorn.workers.UvicornWorker -w 2 --timeout 120 --graceful-timeout 30`.
-- `RuntimeManager.backends` dict moves to a process-shared structure
-  (Redis key or per-worker sticky routing) because each worker now has
-  its own dict. Simplest first step: sticky routing via consistent hash
-  on `project_id` so the same project always lands on the same worker.
-- Add `/healthz` endpoint if not present (Railway requires one for
-  rolling deploys).
-
-**Acceptance:** Two simultaneous `POST /runtime/.../frame_regen` on
-different projects don't serialize. Deploy logs show 2 `uvicorn` workers
-booted. No regression in sidecar spawn (a project sticks to one worker).
-
-**Effort:** ~1 day (the sticky-routing piece is the subtle part).
-
----
-
-### OBJ-015 — Disable-submit-during-pending sweep
-**Why:** `isSending` / `isSubmitting` state exists in several places but
-the corresponding button has no `disabled={...}` binding. User can
-double-click Send, Create Project, Approve Gate, Regenerate Frame, etc.
-Cheapest win in the entire roadmap.
-
-**Target files (grep surface):**
-- `apps/morpheus-studio/src/components/AgentChat.tsx` — send button
-- `apps/morpheus-studio/src/components/DetailPanel.tsx` — save buttons
-- `apps/morpheus-studio/src/components/Navigation.tsx` — Continue/Export
-  (already partially covered via `continueDisabled`, audit the rest)
-- `apps/morpheus-studio/src/components/OnboardingWizard.tsx` — Next /
-  Submit buttons
-- `apps/morpheus-studio/src/components/HomeScreen.tsx` — Create project,
-  project-click (already has `selectProject` guard)
-- `apps/morpheus-studio/src/components/AccessPortal.tsx` — Sign In,
-  Sign Up, Forgot Password, Reset
-
-**Acceptance:** Every mutation button has `disabled={busy || isPending}`.
-Playwright test (if we add one) clicks button twice within 50ms and
-observes exactly one network request.
-
-**Effort:** ~2 hrs.
-
----
-
-### OBJ-016 — BroadcastChannel for cross-tab auth + sign-out
-**Why:** The ongoing "tab switch reloads the page" pain is partly fixed by
-gating bootstrap re-hydrate on user ID (commit `a9e55eb`), but a second
-tab is still its own island. Sign-out in tab A doesn't propagate to
-tab B; two tabs run duplicate WebSockets and polling loops; two tabs
-of the same project can emit concurrent mutations.
-
-**Target:**
-- New file `apps/morpheus-studio/src/lib/tabSync.ts` exporting
-  `getTabChannel()` → `BroadcastChannel('morpheus:app')`.
-- Events:
-  - `auth:signed_out` — sent by `resetAccessFlow()`, received by all
-    other tabs to clear session + route to `/lookup`.
-  - `project:selected` — when a tab opens a project, others (optionally)
-    show a "also open in another tab" banner.
-  - `workspace:updated` — on WS `workspace_update` in one tab, others
-    refresh their Zustand store without independently polling.
-- Zustand persist already shares localStorage across tabs; BroadcastChannel
-  gives us the push signal that's missing.
-
-**Acceptance:** Open two tabs, sign out in one, the other immediately
-routes to the lookup screen (no wait for token expiry). Open the same
-project in two tabs — both show the same state after a mutation, with
-only one backend poll cycle running.
-
-**Effort:** ~4 hrs.
-
----
-
-### OBJ-017 — TanStack Query migration
-**Why:** This is the biggest single lever. It collapses six other items
-on this list (dedup, SWR, retry, focus refetch, optimistic mutations
-with rollback, cache invalidation) into one library choice. Also kills
-most of the hand-rolled `useEffect`-fetch-setState race conditions.
-
-**Target:**
-- Add `@tanstack/react-query` + `@tanstack/react-query-devtools`.
-- Wrap `<App />` in a `QueryClientProvider` with config:
-  - `defaultOptions.queries.staleTime: 30_000`
-  - `refetchOnWindowFocus: true`
-  - `refetchOnReconnect: true`
-  - `retry: 2 with exponential backoff`
-- Port the following in order, one file per commit so we can roll back
-  cleanly:
-  1. `ProjectWorkspace.tsx` workspace + workers fetch → `useQuery(['workspace', projectId])` + `useQuery(['workers', projectId])`. Delete the retry-with-backoff state machine; TanStack handles it.
-  2. `HomeScreen.tsx` project list → `useQuery(['projects'])`.
-  3. `AgentChat.tsx` send message → `useMutation({ onMutate: optimisticAdd, onError: rollback, onSuccess: invalidate('workspace') })`.
-  4. `DetailPanel.tsx` entity updates → same mutation pattern.
-  5. Delete the 2s / 15s `setInterval` polling entirely — WS events call
-     `queryClient.invalidateQueries(['workspace', projectId])` which
-     TanStack resolves using dedup + SWR.
-
-**Acceptance:** Network tab shows single in-flight fetch per query key
-regardless of how many components subscribe. Tab-switch return shows
-cached data immediately and re-validates in the background (no loader).
-`setInterval` references in workspace-lifecycle code drop to zero.
-
-**Effort:** ~2 days (porting is the time sink; mechanical but tedious).
-
----
-
-### OBJ-018 — Idempotency-Key middleware on `/runtime/*` mutations
-**Why:** Right now a client retry on timeout creates duplicate frames,
-duplicate messages, duplicate Replicate spend. The only dedup we have is
-the `(project_id, job_key)` composite on the jobs table — which doesn't
-cover sidecar-scoped mutations.
-
-**Target:**
-- New FastAPI middleware in `web_gateway.py` that intercepts
-  `POST|PUT|PATCH|DELETE /runtime/**` and `/bridge/**` (mutating routes):
-  - Reads `Idempotency-Key` request header.
-  - Hashes `(user_id, route, key)` → Redis key `idempotency:{hash}`.
-  - If cache hit with completed response → return cached response.
-  - If cache hit with "in progress" sentinel → return `409 Conflict`
-    with `Retry-After`.
-  - Otherwise set sentinel, run handler, write response body + status
-    to cache with 24h TTL.
-- Client-side: `apps/morpheus-studio/src/services/api.ts` generates a
-  UUIDv4 key per mutation call, re-uses it on retry.
-- Redis: add to the stack (Railway Redis add-on). If we defer Redis,
-  interim version uses Supabase table `idempotency_cache(key, response_json, expires_at)`.
-
-**Acceptance:** Same mutation replayed within 24h returns byte-identical
-response without side effects. Load test of 10× concurrent identical
-POST creates 1 resource.
-
-**Effort:** ~1 day (Redis provisioning is the unknown).
-
----
-
-### OBJ-019 — Session-bound sidecar write lock
-**Why:** Two users opening the same project today share one sidecar with
-no concurrency control. Concurrent `create_graph_node` / `patch_graph_node`
-calls interleave on the same `workspace_state.json`; file writes aren't
-atomic, so the graph can corrupt. The Team Console product direction
-makes multi-user access more likely (team members collaborating on one
-project), so this stops being theoretical.
-
-**Target:**
-- Introduce a `writer_lease` on the sidecar: first session to open the
-  project gets the lease; others get read-only responses with header
-  `X-Writer-Lease: <owner_user_id>`.
-- Lease TTL: 60s, auto-renewed on any mutation from the holder.
-- Frontend: on receiving `X-Writer-Lease` not-owned, show "Read-only —
-  `{owner}` is editing" banner; all mutation buttons disabled.
-- Takeover: `POST /runtime/{project}/lease/claim` forces transfer with
-  an audit log row.
-- Implementation option A (simpler): lease stored in sidecar memory (one
-  sidecar = one lease). Works because one project = one sidecar already.
-- Implementation option B (robust): lease in Supabase `project_write_lease`
-  table so it survives sidecar restarts.
-
-**Acceptance:** Two users open the same project. The second sees a
-banner. First user closes / times out → second gets `writer_lease`
-notification and banner disappears. Concurrent writes from the same
-session still work (no self-lockout).
-
-**Effort:** ~1 day (option A) or 1.5 days (option B).
-
----
-
-### OBJ-020 — WS-primary + focus-refetch, retire polling
-**Why:** Today WebSocket `workspace_update` plus 2s/15s polling *both*
-hit the sidecar. Wasted bandwidth, duplicated Zustand hydrates, and
-timing races where polling overwrites a fresh WS update with a stale
-snapshot. Becomes trivial after OBJ-017 lands.
-
-**Target:**
-- Delete the `setInterval` in [ProjectWorkspace.tsx:194](../apps/morpheus-studio/src/components/ProjectWorkspace.tsx).
-- Rely on:
-  - WS `workspace_update` → `queryClient.invalidateQueries`.
-  - TanStack `refetchOnWindowFocus` → fresh data when user returns.
-  - TanStack `refetchOnReconnect` → fresh data after flaky network.
-- Fallback: if WS has been disconnected > 15s, re-enable a 10s polling
-  loop that auto-stops on WS reconnect.
-- Server side: WS `workspace_update` carries a content hash so the
-  client skips the refetch if the hash matches the last seen state.
-
-**Acceptance:** Backend logs show `<1` poll-driven `GET /workspace`
-per minute per project under steady-state. Active generation still
-streams updates at near-real-time because WS is the happy path.
-
-**Effort:** ~4 hrs (blocked by OBJ-017).
-
----
-
-### OBJ-021 — Circuit breakers + per-job worker timeout
-**Why:** When xAI or Replicate is having a bad day, tenacity retries
-currently amplify the outage — every worker hammers the failing service
-in lockstep. A circuit breaker opens the circuit after N failures in
-window, fails fast for M seconds, then half-opens to probe.
-
-**Target:**
-- Add `aiobreaker` (or equivalent) around:
-  - `server.py` xAI calls (wrap `_gateway_retry` compositions in a
-    breaker first, retries second).
-  - `server.py` Replicate prediction creation.
-  - `web_gateway.py` Supabase REST bulk list fetches.
-- Config: 10 failures in 60s → open for 30s → half-open 1 probe.
-- Per-job timeout on `run_claimed_job` (workers/supabase_pipeline_worker.py):
-  - Wrap the subprocess in `asyncio.wait_for(..., timeout=1800)` (30 min).
-  - On timeout: `cancel_requested=true`, sigterm, mark job as `error`
-    with reason `"worker_timeout"`.
-- Telemetry: emit `breaker_opened` / `breaker_closed` events to
-  `pipeline_events` so OBSERVABILITY.md has a trace.
-
-**Acceptance:** Forced xAI outage (point to invalid endpoint for 2 min)
-does not drive worker CPU to 100% with retries. Job that genuinely hangs
-gets killed at 30 min instead of blocking the worker forever.
-
-**Effort:** ~1 day.
-
----
-
-### OBJ-022 — Phase-3 loop guardrails (shipped 2026-04-24)
-**Why:** On 2026-04-24, three live projects (`interknotted_*`,
-`e2e_test_*`, `test_spa*`) entered an infinite dead-letter / re-queue
-loop on Phase 3. Root cause was three reinforcing bugs across the
-queue, worker, and runtime layers — not a concurrency issue per se,
-but the failure mode lived in the same claim-RPC + reclaim-policy
-surface `OBJ-014`..`OBJ-017` hardened.
-
-**Shipped (follow-on to M5 Reclaim Hardening, migration
-`20260424014518_pipeline_job_reclaim_hardening.sql`):**
-
-- **Fix A** — `server._spawn_pipeline_phase_job` now (i) refuses to
-  re-queue rows where `payload.dead_lettered=true` with a 409 pointing
-  operators at `POST /clear-failure`, and (ii) resets
-  `attempt_count=0` + `next_eligible_at=null` on every fresh enqueue.
-  New `POST /api/projects/{id}/workers/{worker_id}/clear-failure`
-  endpoint is the required path back to runnable.
-- **Fix B** — `run_pipeline.block_phase()` writes a partial checkpoint
-  (`manifest.phases.phase_N.status='blocked'` + `blockedReason` +
-  `blockedDetails`) instead of raising `RuntimeError`. Pipeline exits
-  42 → worker classifies as `failure_cause='phase_3_references_blocked'`.
-  `server._next_pipeline_target()` treats blocked phases as terminal so
-  catch-up does not re-queue.
-- **Fix C** — Phase 2 completion heuristic in `workspace_api` now
-  requires every frame to carry a non-empty `cinematic_tag.tag` (was
-  previously "any graph content"). Prevents premature Phase-3 spawn
-  against unenriched frames.
-- **Fix D** — `persistence.assets.Assets.hydrate_project_tree` asserts
-  required scaffolds and retries via logical_path before emitting
-  `worker_hydrate_incomplete`. Worker pre-flight surfaces
-  `failure_cause='worker_hydrate_incomplete'` on the `status='error'`
-  payload so the dead-letter path is deterministic.
-- **Fix E** — `bin/local-dev.sh` mirrors Railway's 3-role split
-  (sidecar + worker + gateway) so developers exercise the queue/claim
-  code paths locally. Previously `python3 -m web.sidecar_app` alone ran
-  `worker_role=web` and never hit the surface this loop lived in.
-- **Migration** — `20260424093054_phase3_claim_rpc_dead_lettered_guard.sql`
-  hardens the claim RPC to skip rows where
-  `payload->>'dead_lettered' = 'true'` and enforces the attempt-count
-  cap on `status='queued'` rows (not just the reclaim branch).
-
-**Docs:** `docs/AGENT_READ_HERE_FIRST/README.md` §"Phase-3 Loop & Dead-letter
-Recovery" + `OBSERVABILITY.md` §1.2.
-
----
-
-## Implementation sequence
-
-Suggested order to maximize incremental value:
-
-1. **OBJ-014** (workers, 1 day) — infra resilience, no user-facing risk.
-2. **OBJ-015** (submit-disable sweep, 2 hrs) — immediate UX wins.
-3. **OBJ-016** (BroadcastChannel, 4 hrs) — kills the tab-switch pain class.
-4. **OBJ-017** (TanStack Query, 2 days) — unlocks 020 + 021's frontend
-   halves and makes the rest of the frontend work cheap.
-5. **OBJ-018** (Idempotency-Key, 1 day) — safety against retry storms
-   and double-charge incidents.
-6. **OBJ-019** (writer lease, 1-1.5 days) — only urgent if we turn on
-   true multi-editor; OK to defer.
-7. **OBJ-020** (retire polling, 4 hrs post-017) — cleanup after 017.
-8. **OBJ-021** (circuit breakers + job timeout, 1 day) — resilience
-   against provider outages.
-
-Total: ~7.5 engineer-days for the full set. Items 1-4 (3.5 days) cover
-80% of the user-visible smoothness gap with Linear/Figma-class SaaS.
-
-## Verifying a change
-
-Run the concurrency smoke test before calling any of the above "done":
-
-1. Open the same project in two browser tabs.
-2. Sign out in one — the other should route to `/lookup` within 2s
-   without reload. (OBJ-016)
-3. Click "Send" on the chat 5× in rapid succession — exactly one
-   request in network tab. (OBJ-015, OBJ-017, OBJ-018)
-4. Switch to another tab for 30s, return — data is current, no
-   `AccessLoadingScreen` flash. (already shipped in `a9e55eb`, OBJ-017
-   reinforces)
-5. Force offline for 10s, come back online — workspace refreshes
-   without manual reload. (OBJ-017)
-6. Start a frame generation, kill the worker process — job moves to
-   `error` state within 60s, not stuck in `running` forever. (OBJ-021)
-```
-
-## `docs/AGENT_READ_HERE_FIRST/MEDIA_DELIVERY.md`
-
-```md
-# Media Delivery — architecture, performance, Railway volume retirement
-
-Priority 0 reference. Read before touching asset-serving, thumbnail, or
-rehydration code, and before debating whether the Railway volume should
-stay mounted.
-
----
-
-## Operational Halt Policy
-
-The pipeline applies a cost-aware boundary policy that halts on unresolved
-correctness issues. This replaced the previous "never halt permanently" rule
-(DEPRECATED as of 2026-04-23; see ADR-001-cost-aware-halt-policy.md for
-architectural context).
-
-### Policy Summary
-
-**Hard halt on ERROR-severity validation issues (exit 87).** If Phase 2C
-continuity validation detects any unresolved ERROR-severity issue after all
-re-enrichment passes, the pipeline:
-
-1. Writes an alert to `screenwire_usage_alerts` with `alert_kind='continuity_halt'`
-   and `severity='critical'`, capturing the top 10 unresolved issues.
-2. Exits with code 87 (`EXIT_CODE_CONTINUITY_HALTED`). This signals to
-   orchestrators and CI that a continuity gate failed, not a generic crash.
-3. The operator sees the quarantine alert in `#morpheus-ops` (via `core/alerts.py`
-   webhook) and follows the runbook at `docs/runbooks/phase_2c_halt_response.md`.
-
-**Rationale.** The media-generation pipeline (Replicate frames + xAI Grok video)
-was burning ~$200/week on broken graphs: frames with missing cast/location
-references, dialogue off-timeline, staging consistency gaps. ERROR-severity
-validation catches these *before* expensive model calls. The halt forces
-engineering to acknowledge and fix the graph, rather than generating bad
-video and burning compute on post-hoc re-renders.
-
-### Continuity Score Gate (exit 88)
-
-Before Phase 3, the pipeline checks the project's continuity score (stored in
-`screenwire_projects.continuity_score`, updated by Phase 2C validator).
-
-- **Below threshold (default `MORPHEUSWIRE_CONTINUITY_SCORE_THRESHOLD=95.0`):**
-  Pipeline writes a `continuity_score_below_threshold` alert and exits 88
-  (`EXIT_CODE_PREFLIGHT_FAILURE`), blocking Phase 3 (composition), Phase 4
-  (video assembly), and Phase 5 (final export).
-- **Above threshold:** Proceeds normally.
-- **Rationale.** Continuity score measures spatial/temporal consistency,
-  dialogue coverage, and staging compliance as percentages. A score below 95
-  means >5% of the graph has non-ERROR issues (warnings: position drift,
-  dialogue spillage, etc.). The pipeline doesn't halt on warnings, but a low
-  score flags projects that will need re-review before final export.
-
-### Alert Routing & Operator Dashboard
-
-Both `continuity_halt` and `continuity_score_below_threshold` alerts are
-visible in:
-
-- `screenwire_usage_alerts` table (queryable via SQL)
-- Slack `#morpheus-ops` (via the `core/alerts.py` webhook, triggered on
-  `severity >= 'critical'`)
-- Operator dashboard (`apps/morpheus-studio/src/pages/OpsConsole.tsx`)
-  showing alert severity, project_id, timestamp, and issue summary.
-
-### Soft Fallback Path (Backwards-Compat for Legacy Tests)
-
-Set `MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR=soft` to suppress the hard halt.
-The pipeline logs a WARNING and continues into Phase 3. **Use this ONLY for:**
-
-- Recovery runs where data quality is known to be degraded.
-- Legacy test fixtures that haven't been updated to graph schema v2.
-- Demo environments where broken graphs are acceptable.
-
-**Never set this in production.** Hard halt is the policy.
-
-### Implementation Details
-
-The Phase 2C hard halt is implemented in `graph/continuity_quarantine.py`.
-The Phase 3 preflight gate is implemented in `graph/preflight_gate.py`.
-Exit codes are defined in `run_pipeline.py`:
-
-| Exit Code | Constant | Meaning |
-|---|---|---|
-| 87 | `EXIT_CODE_CONTINUITY_HALTED` | ERROR-severity issues unresolved after all re-enrichment passes (Phase 2C hard halt) |
-| 88 | `EXIT_CODE_PREFLIGHT_BLOCKED` | Continuity score below `MORPHEUSWIRE_CONTINUITY_SCORE_THRESHOLD` before Phase 3 |
-
-**No external API calls (Replicate / xAI) are made when the preflight gate
-fires.** The gate runs entirely in Python before `advance_phase(2, 3)` is
-called.  Exit code 88 fires and the process terminates before any generation
-work begins.
-
-### Preflight Gate — Modules
-
-| Module | Role |
-|---|---|
-| `graph/continuity_scorer.py` | Computes 0–100 score from validation issues (pure Python, no I/O) |
-| `graph/cost_estimator.py` | Walks the graph to estimate Phase 3/4/5 USD cost (pure Python, no I/O) |
-| `graph/preflight_gate.py` | Orchestrates scorer + estimator, fires alerts, returns `PreflightResult` |
-
-### Preflight Gate — Env Vars
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `MORPHEUSWIRE_CONTINUITY_SCORE_THRESHOLD` | `95.0` | Score floor for Phase 3 entry.  Scores below this value block the pipeline (exit 88). |
-| `MORPHEUSWIRE_COST_PER_UNIT_JSON` | see defaults below | JSON object overriding per-unit costs for the cost estimator. |
-| `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` | `""` | Slack/Discord webhook URL read by `core.alerts.dispatch_alert`.  No channel is hardcoded. |
-
-Default per-unit costs (USD):
-
-| Unit type | Default cost |
-|---|---|
-| `frame_image` | $0.006 |
-| `video_clip` | $0.040 |
-| `cast_asset` | $0.012 |
-| `location_asset` | $0.012 |
-| `prop_asset` | $0.012 |
-
-### Preflight Gate — Alert Kinds (Migration)
-
-`supabase/migrations/20260424080000_continuity_gate_schema.sql` widens the
-`screenwire_usage_alerts.alert_kind` CHECK constraint with:
-- `'continuity_halt'`
-- `'continuity_score_below_threshold'` — fired when the preflight gate blocks
-- `'preflight_estimate'` — fired when the preflight gate passes (cost estimate)
-- `'pipeline_stall'` — fired when pipeline heartbeat/stall detection trips
-
-Apply that migration before deploying any code that uses the circuit breaker,
-preflight gate, or stall alerts.
-
----
-
-## Phase 2C — Self-Recovering Continuity Validation Circuit Breaker
-
-### What happens
-
-After each of the `MAX_FIX_PASSES` (currently 2) re-enrichment loops in
-Step 2C, the validator re-checks all frames.  If **any unresolved
-`ERROR`-severity issue** remains after all passes, the pipeline enters the
-circuit-breaker path instead of proceeding to Phase 3.
-
-### Hard halt (default)
-
-By default (`MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR` not set, or set to any
-value other than `soft`):
-
-1. `graph/continuity_quarantine.quarantine_job()` is called.  It writes a row
-   to `screenwire_usage_alerts` with:
-   - `alert_kind = 'continuity_halt'`
-   - `severity   = 'critical'`
-   - `details.phase = '2C'`
-   - `details.issues` — top 10 unresolved issues (truncated for JSONB safety)
-2. `sys.exit(87)` is called.
-
-**Exit code 87** (`EXIT_CODE_CONTINUITY_HALTED` in `run_pipeline.py`) is
-distinct from the generic failure code `1` so orchestrators and CI pipelines
-can identify continuity-validation halts without parsing stdout.
-
-### Soft mode (backwards-compat escape hatch)
-
-Set `MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR=soft` to suppress the hard halt.
-The pipeline logs warnings and continues into Phase 3.  Use this only for
-demo / recovery runs where data quality is known to be degraded.  **Never
-set this in production.**
-
-### Env var summary
-
-| Variable | Default | Behaviour |
-|---|---|---|
-| `MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR` | `hard` | `hard` → quarantine + exit 87; `soft` → log warn and continue |
-| `MORPHEUSWIRE_TEAM_ID` | `""` | UUID written to `screenwire_usage_alerts.team_id` |
-
-### Schema dependency
-
-The `continuity_halt` value is added to the `screenwire_usage_alerts.alert_kind`
-CHECK constraint by
-`supabase/migrations/20260424080000_continuity_gate_schema.sql`.
-Apply that migration before deploying any code that uses the circuit breaker.
-
----
-
-The short version: **Supabase Storage + its image transformation gateway
-is the source of truth and the CDN. The Railway `/data` volume is a
-legacy cache that should be retired.** The bulk of the infrastructure to
-get there already exists; this doc is the map from here to zero-volume.
-
----
-
-## 0. Framing: one system, one cleanup rule
-
-Before the section-by-section mechanics, read the system the way it's
-actually designed: **web and worker are one system with one rule,
-applied twice.** Treating them as two independent services is the
-single biggest source of drift between what's documented and what ships.
-
-### The restaurant analogy
-
-- **Web service = Front of House.** Greets the customer (auth,
-  bridge/API, UI delivery). Takes orders (create project, dispatch
-  job). Plates the result (signed URLs, thumbnails, streamed video).
-  Never cooks the food.
-- **Worker service = Back of House.** The kitchen. Runs the pipeline,
-  composes frames, generates video, writes to Supabase. The customer
-  never sees the counters, the prep surfaces, or the temporary scratch
-  space.
-- **Shared cleanup protocols = Ephemeral storage discipline.** Both
-  sides of the house follow the same rule: *stage work on the local
-  counter, push the finished dish to the shared pantry (Supabase
-  Storage + Postgres), then wipe the counter.* The moment the shared
-  pantry has the authoritative copy, the local scratch becomes a
-  liability.
-
-### Side-by-side comparison (web vs. worker)
-
-| Dimension | Web Service (Front of House) | Worker Service (Back of House) |
-|---|---|---|
-| **Role** | Gateway: auth, API requests, user-facing delivery | Heavy-lifter: pipeline runs, video generation, asset composition |
-| **Storage Threat** | Massive temp files fill disk → container crash | Massive temp files fill disk → container crash |
-| **Ephemeral Strategy** | Move `/data` to the ephemeral overlay (retire persistent volume) | `unlink()` each local file immediately after Supabase Storage write confirms |
-| **Bounded Local Usage** | **Detach Railway volume on web** (see §6 Step 4) | **Delete-after-sync worker mechanism** (see §6 Step 3) |
-| **Network Dependency** | Supabase + Cloudflare CDN brings assets back on demand | Supabase + Cloudflare CDN brings assets back on demand |
-| **Authoritative Store** | Supabase Storage + Postgres | Supabase Storage + Postgres |
-
-### Shared engineering philosophy
-
-> **One rule applied in two different contexts.**
->
-> *Local disk is a staging counter, never a pantry.* Durable state
-> lives in Supabase (Storage for bytes, Postgres for structure). Local
-> copies exist only as long as a job needs them. The moment the
-> authoritative write lands, the local copy is a liability.
->
-> Web applies this rule by retiring its persistent volume. Worker
-> applies it by unlinking after sync. **Different mechanism, same
-> philosophy.** A change to one side's storage model is a change to the
-> whole system's storage model — design reviews for `/data` changes
-> must cover both services.
-
-See also: [`docs/Architecture/00_architecture_summary.md`](../docs/Architecture/00_architecture_summary.md)
-for the repo-wide framing and [`OBSERVABILITY.md §0`](OBSERVABILITY.md)
-for how the shared pantry applies to logs too.
-
----
-
-## 1. Current state of the two services
-
-| Service | `RAILWAY_VOLUME_MOUNT_PATH` | `/data` is | Today's usage |
-|---|---|---|---|
-| `web` | `/data` | **Persistent 4.6 GB ext4 volume** (`/dev/zd11328`) | **3.4 G used · 76% full** |
-| `worker` | *unset* | Ephemeral overlay, wiped on deploy | 2.6 G — doesn't count against any quota |
-
-`worker` writes every pipeline-generated byte to an ephemeral disk, mirrors
-to Supabase via `sync_project_tree`, and the bytes vanish on next deploy.
-This works correctly.
-
-`web` historically hydrates full project trees into its volume
-(`hydrate_project_tree`, `download_project_tree`) and never evicts. Three
-projects for one user currently occupy 3.4 GB.
-
----
-
-## 2. What we already have (inventory)
-
-### 2.0 Canonical media path registry
-
-`media_paths.py` is the source of truth for project-relative media layout:
-cast composites and variants, location primaries, prop images, frame images,
-clips, exports, and the project cover. New writers and readers should import
-its helpers instead of hardcoding strings such as
-`cast/composites/{id}_ref.png` or `frames/composed/{id}_gen.png`.
-
-The registry also returns candidate paths for signed-URL lookups. This matters
-for assets whose browser request uses only `kind + filename`, especially cast
-state variants under `cast/variants/`, which must resolve alongside base cast
-composites.
-
-### 2.1 Signed URLs + Supabase image transforms
-
-`media_mirror.create_signed_url(object_key, ...)` ([media_mirror.py:228](../media_mirror.py)):
-
-- Default TTL 1 hour (configurable via `SUPABASE_SIGNED_URL_TTL_SECONDS`).
-- Storage calls share a pooled `httpx.AsyncClient` per event loop; do not add
-  per-call `async with httpx.AsyncClient(...)` blocks for uploads, downloads,
-  listings, or signing.
-- If `width`/`height` are passed, signs against
-  `https://{project}.supabase.co/storage/v1/render/image/sign/{bucket}/{key}`
-  so the browser pulls a resized WebP/JPEG straight from Supabase's CDN.
-  **Transform params are baked into the signed token** — can't be changed
-  after issuance (per Supabase docs). A new URL means a new cache entry
-  on the edge.
-- Falls back to `/storage/v1/object/sign/{bucket}/{key}` for non-image
-  types (mp4, webm, mov) — Supabase Storage serves those with **HTTP
-  range request support**, so `<video>` scrubbing works directly against
-  the CDN.
-
-Bridge endpoint `GET /bridge/projects/{project_id}/media/signed-url`
-([web_gateway.py:1793](../web_gateway.py)) exposes this to the browser
-and backfills the `screenwire_project_assets` row on first hit.
-
-### 2.2 Supabase image transformation gateway
-
-From docs: `https://{project_id}.supabase.co/storage/v1/render/image/sign/{bucket}/{key}?width=…&height=…&resize=…&quality=…&format=…`
-
-- Resize modes: `cover` (default), `contain`, `fill`. Width/height 1–2500.
-- Quality 20–100 (default 80).
-- Output formats: PNG, JPEG, **WebP auto-negotiated**, AVIF arriving.
-- Hard constraint: **input ≤ 25 MB, ≤ 50 MP**. Our 4K nano-banana-pro
-  PNGs (~19 MB at 3840×2160 ≈ 8.3 MP) are inside both limits.
-- Smart CDN (Pro+) auto-invalidates when the origin file changes. ~60 s
-  global propagation.
-- **Transforms preserve the signed token** — the URL is cacheable.
-
-### 2.3 Frontend media URL path (two lanes)
-
-`apps/morpheus-studio/src/services/api.ts` holds two parallel URL
-builders:
-
-**Lane A — modern (CDN-direct)**: `ensureMediaSignedUrl(...)` with
-`MEDIA_THUMBNAIL_TRANSFORM` / `MEDIA_PREVIEW_TRANSFORM`
-([api.ts:322](../apps/morpheus-studio/src/services/api.ts),
-[api.ts:365](../apps/morpheus-studio/src/services/api.ts)).
-
-- Thumbnail: 320×320 WebP q70
-- Preview: 960 wide WebP q80
-- URL cache in-memory for the TTL (`mediaUrlCache`)
-- In-flight dedup (`mediaUrlInFlight`) so concurrent requests share one fetch.
-- **Browser fetches direct from Supabase CDN — the web service never sees the bytes.**
-
-**Lane B — legacy (server-proxied)**: `buildThumbnailUrl(...)` →
-`/api/projects/{id}/thumbnail/{path}` on the server.py sidecar
-([api.ts:530](../apps/morpheus-studio/src/services/api.ts),
-[server.py:3296](../server.py)).
-
-- Sidecar renders a WebP in-process.
-- Serves with `Cache-Control: public, max-age=31536000, immutable`
-  ([server.py:1576](../server.py)) — browser caches aggressively.
-- **Requires the source file in the runtime artifact mirror.** If missing,
-  falls back to `mirror_remote_asset_to_cache` which downloads into
-  `.cache/supabase_mirror/`. That cache is small, per-asset, TTL-able —
-  not the same as the full project hydration.
-- This is the path keeping the volume alive today.
-
-Callers of Lane B today: frame strip thumbnails, entity cards, timeline
-tiles, storyboard detail preview. All would work against Lane A.
-
-### 2.4 Cache-Control posture
-
-| Source | Header |
-|---|---|
-| `server.py:1576` project thumbnail | `public, max-age=31536000, immutable` ✅ |
-| `server.py:1443` signed-url redirect | `no-store, no-cache, max-age=0, must-revalidate` (intentional — signed URLs change) |
-| Supabase CDN (object path) | Honors the `cacheControl` set at upload time, default 1 hour |
-| Supabase CDN (transform path) | Default 1 hour browser TTL; CDN caches indefinitely until origin mutates |
-
-### 2.5 Storage-layer invariants
-
-- Authoritative: Supabase Storage bucket `user-media/{owner_id}/{project_id}/_fs/` mirrors every file under the project tree.
-- Indexed: `screenwire_project_assets` (+ `screenwire_project_exports`) tracks every mirrored asset so `hydrate_project_tree` and `mirror_remote_asset_to_cache` can translate `{project_id, rel_path}` → `{bucket, object_path}` without a list call.
-- Graph authoritative: `screenwire_project_graph_snapshots` — the narrative graph JSON is in Postgres, not only in the runtime artifact mirror.
-
----
-
-## 3. Research findings — Supabase performance knobs
-
-Sourced from [docs.supabase.com/storage/cdn/fundamentals](https://supabase.com/docs/guides/storage/cdn/fundamentals),
-[/storage/cdn/smart-cdn](https://supabase.com/docs/guides/storage/cdn/smart-cdn),
-[/storage/serving/image-transformations](https://supabase.com/docs/guides/storage/serving/image-transformations),
-and [/reference/javascript/storage-from-createsignedurl](https://supabase.com/docs/reference/javascript/storage-from-createsignedurl).
-Cross-check once a year; pricing and limits drift.
-
-| Knob | Behaviour | Practical note |
-|---|---|---|
-| **Smart CDN (Pro+)** | Detects file mutation at origin, invalidates edge cache within ~60 s globally. Standard CDN does not. | Our bucket should confirm it's on the Smart CDN tier (dashboard → Storage → settings). If not, mutating assets require path rotation or short TTLs. |
-| **`cf-cache-status`** header | `HIT`, `MISS`, or `REVALIDATED`. | Add to a dev-tools check — if frames are `MISS`-ing consistently, the public/private distinction is hurting. |
-| **Public vs private buckets** | Public = one cache entry per object globally. Private = per-user authorization check, worse hit rate. | `user-media` is private because of RLS. Acceptable trade-off, but means signed URLs are the right delivery vehicle. |
-| **`cacheControl` at upload** | Overrides CDN default TTL. | We don't set it today. Setting it to `31536000` for immutable artifacts (frames, video clips) lets the CDN hold them longer. |
-| **Image transform quota** | Pro+: 100 transformations / mo included, then billed per 1000 origin images. | A transform is billed once per distinct `{origin, transform_params}` pair — cached afterward. Keep the transform presets narrow (2–3 sizes max) so we don't explode the bill. |
-| **Signed-URL TTL** | Any duration via `expiresIn`; no hard upper bound documented. | 1 h default is fine; bump to 24 h for thumbnails that rarely change, keep 1 h for full-res previews. |
-| **`createSignedUrls` (plural)** | One round trip for N URLs. | We don't use it today — the gateway fetches one at a time. Batching on project-open would collapse 100 requests to 1. |
-| **Range requests** | Supabase Storage honors `Range:` headers for video. | `<video src="signed-url">` will seek/scrub without downloading the full clip. Don't proxy video through the server. |
-| **HTTP/3** | Supabase Storage is behind Cloudflare, so HTTP/3 is negotiated automatically. | No action. Browsers get it for free. |
-
----
-
-## 4. Performance techniques catalog
-
-Prioritised by `(impact × ease)`. Items marked ✅ are already in place.
-
-### Tier 1 — should-be-obvious wins
-
-1. **✅ Serve images via Supabase image transforms, not full-res PNGs**
-   — a 19 MB 4K PNG becomes a ~30 KB 320×320 WebP. Already wired for the
-   signed-URL path.
-2. **✅ `Cache-Control: public, max-age=31536000, immutable` on
-   thumbnails.** Browser reuses forever. Already set on `server.py:1576`.
-   Also set it on Supabase uploads (`cacheControl` param) so the
-   CDN-direct path enjoys it too.
-3. **✅ WebP by default, JPEG fallback.** Already the thumbnail preset.
-4. **Use `createSignedUrls` (plural) on project open.** We currently
-   hit `/bridge/projects/{id}/media/signed-url` N times; batching cuts
-   N round-trips to 1. Small frontend change.
-5. **Retire the per-project-sidecar thumbnail endpoint where possible.**
-   Migrate remaining `buildThumbnailUrl` callers to
-   `ensureMediaSignedUrl`. This kills the last reason the web service
-   needs `/data`.
-
-### Tier 2 — bigger structural gains
-
-6. **Detach the Railway volume on web.** `/data` becomes ephemeral
-   (matches worker). Cold starts re-fetch only what's needed. Section 6
-   spells out the prerequisite steps.
-7. **Drop full-tree hydration on project open.** Replace the
-   `download_project_tree` call in `/bridge/projects/{id}/select`
-   ([web_gateway.py:1738](../web_gateway.py)) with a selective hydrate of
-   only the scaffold files the backend actually reads:
-   - `project_manifest.json`
-   - `source_files/onboarding_config.json`
-   - `graph/narrative_graph.json` (load from
-     `screenwire_project_graph_snapshots` instead — already in
-     Postgres!)
-   - `logs/workspace/*.json` if needed
-   Typical scaffold < 500 KB per project vs. current multi-GB pull.
-8. **Delete-after-upload in `sync_project_tree`.** Once the worker has
-   mirrored an asset to Supabase, `unlink()` the local copy. Turns
-   `/data` into a strict staging area. Pairs with (6) and (7).
-9. **Stream video with range requests, not server proxy.** Every
-   `<video>` tag should point at a Supabase signed URL, not
-   `/api/projects/.../file/...`. Scrubbing already works without
-   downloading the whole clip.
-10. **Preload the next 2 frames when the user is on frame N.** Browser
-    preload (`<link rel="preload" as="image">`) over the existing
-    thumbnail URLs is free.
-
-### Tier 3 — worth doing for polish
-
-11. **Use `<img loading="lazy">` for off-screen frames.** Native browser
-    lazy loading.
-12. **Intersection Observer-based full-res swap.** Show the thumbnail
-    first, swap to the 960-wide preview only when the frame is on-screen
-    > 300 ms. Cuts first-paint bandwidth dramatically on the timeline.
-13. **Progressive image decoding (blurhash / LQIP).** Store an 8×8 base64
-    blurhash in `screenwire_project_assets.metadata`. Render it while
-    the real thumbnail loads.
-14. **Short-TTL in-memory cache of signed URLs on the server.** The
-    bridge endpoint re-signs on every request; caching the response
-    for 30 s in an `lru_cache` (or Redis if multi-pod) avoids burning
-    Supabase capacity on hot reloads.
-15. **Asset versioning via `updated_at` suffix.** Signed URLs invalidate
-    on TTL, but `<img src>` in a client's existing DOM tree might hold
-    an old URL. Appending `?v={updated_at_epoch}` to the signed URL
-    gives the browser an immediate cache-bust when the file changes —
-    aligns the browser cache lifetime with the artifact lifetime.
-16. **Service worker asset cache.** For the studio experience, a
-    service worker that caches thumbnail WebPs keyed by `{object_key,
-    transform_hash}` eliminates the second-visit signed-URL fetch entirely.
-    Medium effort, only worth it if we go PWA.
-
-### Tier 4 — don't do these
-
-17. ~~Run our own CDN on top of Supabase~~ — Supabase already sits behind
-    Cloudflare; fronting it with another layer costs money without
-    benefit.
-18. ~~Move Storage to S3 + CloudFront~~ — plausible for enterprise but a
-    giant migration for a single-tenant beta. Revisit if we hit egress
-    limits.
-19. ~~Client-side image resizing~~ — we already have server-side
-    transforms with an LRU cache on the CDN. The browser doing it burns
-    user device CPU for nothing.
-
----
-
-## 5. The bottlenecks keeping `/data` alive today
-
-If any of these still depend on on-disk files, the volume can't be
-retired without breaking them. Audit before detaching.
-
-| Dependency | Source | What it reads from `/data` | Can it stop? |
-|---|---|---|---|
-| Legacy thumbnail proxy | [server.py:3296](../server.py) | full-res asset under `project_dir` | **Yes** — migrate `buildThumbnailUrl` callers to `ensureMediaSignedUrl` (Tier 1 item 5). |
-| `/runtime/{id}/api/projects/.../file/{path}` | server.py | any file in the project tree | **Yes** — the bridge endpoint redirects to a signed URL when Supabase is configured ([server.py:1422](../server.py)). Verify all callers use the redirect path. |
-| `_workspace_snapshot_async` | server.py | `project_manifest.json`, graph snapshot, per-frame JSONs | Partial — graph is in Postgres already. Manifest + workspace state can rehydrate into `.cache` on demand. |
-| `ensure_runtime_backend` bootstrap | web_gateway.py | scaffold files before runtime starts | **Yes** — replace full-tree download with scaffold-only hydrate (Tier 2 item 7). |
-| Pipeline subprocess | run_pipeline.py | everything under `project_dir` | **N/A** — runs on worker, which already has no volume. |
-
----
-
-## 6. Path to zero-volume
-
-Ordered by risk (low → high). Each step ships on its own.
-
-### Step 0 — immediate disk reclaim (no code)
-```bash
-railway ssh --service web "rm -rf /data/projects/*"
-```
-Reclaims ~3 G. Next user action rehydrates on demand. No data loss —
-Supabase is authoritative.
-
-### Step 1 — migrate remaining thumbnail callers (frontend only)
-Replace every `buildThumbnailUrl(…)` call in `apps/morpheus-studio/src/`
-with `ensureMediaSignedUrl(…, MEDIA_THUMBNAIL_TRANSFORM)`. Caller list
-is short: frame strip, entity cards, timeline tiles, detail preview
-(all in `services/api.ts`).
-
-Verify in browser dev-tools: zero requests to
-`/api/projects/.../thumbnail/…`, all thumbnail requests go to
-`{supabase_project}.supabase.co/storage/v1/render/image/sign/…` with
-`cf-cache-status: HIT` after the first load.
-
-### Step 2 — slim the project-open hydrate
-Change [`/bridge/projects/{id}/select`](../web_gateway.py#L1724) and the
-`_hydrate_project_assets_for_replica` helper so they fetch only:
-- `project_manifest.json`
-- `source_files/onboarding_config.json`
-- `logs/workspace/*.json` (small)
-
-Load `graph/narrative_graph.json` from
-`screenwire_project_graph_snapshots` row instead of disk.
-
-All other files load on demand via `mirror_remote_asset_to_cache` (→
-`.cache/supabase_mirror/`) when a server endpoint actually needs the
-bytes. The `.cache` subdir is small enough to live on the ephemeral
-overlay.
-
-### Steps 3 + 4 — Symmetric bounded local usage *(one rule, both services)*
-
-Steps 3 and 4 are intentionally presented together: they are **the same
-engineering rule applied to the two sides of the house.** Do not ship
-one without the other — the asymmetry is what made the volume grow to
-76% in the first place.
-
-**The shared rule:** the runtime filesystem is a staging counter, not a pantry.
-Once Supabase Storage has the authoritative copy, the mirrored file is a
-liability. Web and worker just implement the rule with different
-mechanisms.
-
-#### Step 3 (Back of House) — delete-after-sync on the worker
-In `persistence.assets.Assets.sync_project_tree`, track successful uploads
-and `unlink()` the local file after the Supabase Storage write
-confirms. Keeps the worker ephemeral usage bounded during a long
-pipeline run (phase 5 video writes can briefly hit 1 GB).
-
-- **Mechanism:** explicit `unlink()` after the Storage `.upload()`
-  response returns 200/201 and the `screenwire_project_assets` row is
-  indexed.
-- **Invariant:** at any point in a pipeline run, the worker holds only
-  the files actively being read/written *right now*. Everything else
-  lives in Supabase.
-- **Failure mode:** if Supabase write fails, **do not** unlink — the
-  local file is the only surviving copy until the next retry succeeds.
-
-#### Step 4 (Front of House) — detach the Railway volume on `web`
-Once Steps 1–3 are in prod and the volume is no longer growing, retire
-the persistent volume. Web now follows the same cleanup discipline as
-worker — stage in the ephemeral overlay, fetch from Supabase on
-demand, never accumulate.
-
-- Railway dashboard → `web` service → Volumes → detach.
-- Remove `RAILWAY_VOLUME_MOUNT_PATH` env var.
-- `/data` now resolves to the ephemeral overlay (matches worker behavior).
-- First cold deploy pulls scaffolds on demand.
-- `.cache/supabase_mirror/` continues to hold on-demand fetches, but
-  it's small (per-asset, TTL-able) and wiped on deploy.
-
-#### Why they belong together
-
-| Symptom if you ship only Step 4 | Symptom if you ship only Step 3 |
-|---|---|
-| Web volume detached, but worker still accumulates 1 GB/run on its ephemeral overlay — risk of mid-run OOM during phase 5 video composition | Worker cleans up nicely, but the web volume still fills to 76% because project hydrations never shrink the persistent disk |
-| Shipped half the system | Shipped half the system |
-
-Ship 3 and 4 as a matched pair (behind a feature flag if you want a
-rollback path). After both land, **web and worker have symmetric
-storage lifecycles**: stage → sync → purge. Different house, same
-cleanup.
-
-### Step 5 — optional: add transform-aware Cache-Control on uploads
-In `media_mirror.mirror_project_tree` (the upload path), pass
-`cacheControl: "31536000, immutable"` for filename patterns that never
-change once written:
-- `frames/composed/f_*_gen.png`
-- `video/clips/f_*.mp4`
-- `cast/composites/*_ref.png`
-- `locations/grids/*/*.png`
-
-This extends the Supabase CDN cache window to a year for immutable
-artifacts. Mutating files (graph, manifest) stay at default 1h.
-
----
-
-## 7. Measurement plan
-
-Before Step 4, run these three checks. If all green, detach the volume.
-
-1. **Dev-tools network tab**: open a 100-frame project → every thumbnail
-   request goes to `supabase.co/storage/v1/render/image/sign/…`. Zero
-   hits to `/api/projects/*/thumbnail/*`.
-2. **Volume growth**: after a pipeline run, `railway ssh --service web
-   "du -sh /data"` should *not* grow proportionally to the number of new
-   frames. If it does, something still hydrates full-res.
-3. **Supabase egress**: dashboard → Reports → Storage egress. Compare
-   week-over-week. Expect a rise (moving traffic from web volume
-   serving to CDN serving) but the numbers should be small — thumbnails
-   are ~30 KB, not 19 MB.
-
----
-
-## 8. CDN Asset Delivery — Fallback Paths & Edge Cases
-
-Implements Pillar 1.2 of `docs/operational_symmetry_and_observability_plan.md`.
-The earlier sections describe the happy path (CF cache HIT, signed URL
-resolves, image transform served). This section codifies what the
-system does when that happy path *doesn't* hold.
-
-### Asset lifecycle with failure branches (at a glance)
-
-```
-┌────────────────────────────────────────────────────────────┐
-│ Client asks for an asset by logical path (frame / cast …)  │
-└────────────────────────────────────────────────────────────┘
-                │
-                ▼
-     ┌─────────────────────────┐
-     │ Signed URL available?   │── no ──▶ 8.1 Cache-Control
-     └─────────────────────────┘          failure fallback
-                │ yes                     (origin fetch, never halt)
-                ▼
-     ┌─────────────────────────┐
-     │ CDN / origin responds?  │── 404 ─▶ 8.2 Universal 404
-     └─────────────────────────┘          placeholder standard
-                │ 200                     (serve_missing_asset_placeholder)
-                ▼
-     ┌──────────────────────────┐
-     │ Bytes arrive intact?     │── no ─▶ 8.3 Corrupted-partial
-     └──────────────────────────┘         handling (wipe + retry +
-                │ yes                     AssetCacheCorruption)
-                ▼
-       serve to pipeline / UI
-```
-
-Every branch logs a structured event. The Wave 2 logging shadow
-auto-stamps `correlation_id` onto each record so operators can jump
-from a UI breadcrumb straight to the Railway stdout trace —
-`grep <correlation_id> <railway_stdout_log>`. See
-[`OBSERVABILITY.md §1.3`](OBSERVABILITY.md) for the correlation-id
-operator drill.
-
-### 8.1 Cache-Control failure behavior
-
-Uploads (`media_mirror.mirror_project_tree`) pass
-`cacheControl="31536000, immutable"` for artifacts that never change
-once written (frames, video clips, cast composites, location grids —
-see §6 Step 5). If Supabase Storage **fails to apply the header** —
-for example, because a new `cacheControl` keyword hasn't shipped yet,
-or the SDK silently drops the parameter on an upgrade — the CDN falls
-back to its default 1-hour browser TTL.
-
-**The system does not halt.** We fall back to origin fetching: every
-browser hit past the 1-hour mark round-trips to Supabase Storage
-instead of being served from the edge. The artifact is still
-correct; the delivery is just more expensive.
-
-**Expected metric signal.** The early-warning indicator is an
-unexpected spike in Supabase egress for a specific asset pattern.
-Dashboard → Reports → Storage egress, broken down by object prefix:
-
-| Prefix | Expected egress pattern | Alarm if |
-|---|---|---|
-| `frames/composed/` | Near-zero after first load (immutable) | Repeat egress for the same path within 24 h — header didn't stick |
-| `video/clips/` | Near-zero after first load (immutable) | Same |
-| `cast/composites/` | Near-zero after first load (immutable) | Same |
-| `locations/grids/` | Near-zero after first load (immutable) | Same |
-
-**Fallback decision block:**
-
-```
-1. cacheControl upload failure detected (or suspected via egress)
-2. Immutable artifacts continue to serve correctly (content-stable)
-3. Browser TTL defaults to 1h instead of 1y — more origin hits
-4. Operator action: re-upload affected prefix with correct header,
-   OR extend the origin cache at Supabase default; DO NOT halt the
-   pipeline.
-```
-
-No application-level guard fires for a cache-control miss — it is a
-performance regression, not a correctness failure. Correctness is
-guarded by §8.3's checksum layer.
-
-### 8.2 Universal 404 placeholder standard
-
-The original 404 handler (`GET /bridge/projects/{id}/cover` in
-[`web_gateway.py:3335`](../web_gateway.py)) falls back to a signed-URL
-redirect on the home-screen project-cover path, and only raises a
-genuine 404 after that fails. This behavior is now the **universal
-standard** for every asset type loaded on demand via
-`mirror_remote_asset_to_cache`.
-
-**Helper:** `handlers/_placeholders.py`.
-
-```python
-from pipeline.handlers._placeholders import serve_missing_asset_placeholder
-
-@app.get("/api/.../thumbnail/{path:path}")
-async def thumbnail(...):
-    try:
-        ...  # normal fetch
-    except FileNotFoundError:
-        return serve_missing_asset_placeholder(
-            "thumbnail",
-            extra_meta={"project_id": project_id, "path": path},
-            reason="supabase_404",
-        )
-```
-
-**Helper surfaces:**
-
-| Function | Use when | Returns |
-|---|---|---|
-| `serve_missing_asset_placeholder(asset_type, ...)` | HTTP endpoint hits 404 on asset fetch | FastAPI `Response` (always 200) |
-| `ensure_local_placeholder_asset(asset_type, path, ...)` | Worker-side handler needs an on-disk stand-in (generator expects a file path) | `Path` — placeholder file written via temp+rename |
-| `log_missing_reference(asset_type, path, ...)` | Handler is safely **dropping** a ref rather than substituting (placeholders would confuse the generator) | None — structured log only |
-| `render_placeholder_png_bytes(asset_type, ...)` | Raw bytes (tests, alternate surfaces) | `bytes` — deterministic PNG |
-
-**Which handlers participate today:**
-
-| Handler / endpoint | Integration |
-|---|---|
-| `GET /bridge/projects/{id}/cover` | Existing signed-URL-redirect fallback; upgrade path is to route the final 404 through `serve_missing_asset_placeholder("project_cover")` |
-| `handlers/frame.py` | Missing storyboard / reference images routed through `log_missing_reference`; final generation failure optionally writes `ensure_local_placeholder_asset("frame", output_path)` when caller opts in via `emit_placeholder_on_failure` |
-| `handlers/reference_pack.py` | Missing storyboard / references structurally logged; deliberately **not** substituted (a placeholder image inside a reference pack would pollute the generator's visual priors) |
-| Thumbnail / preview endpoints in `server.py` | Opt-in: wrap existing 404 branches in `serve_missing_asset_placeholder("thumbnail")` as part of the Pillar 2 rollout |
-
-**Response-header contract (enforced by the helper):**
-
-| Header | Value | Purpose |
-|---|---|---|
-| `Content-Type` | `image/png` | Browsers render the placeholder even if the tag expected WebP / JPEG |
-| `x-morpheuswire-asset-status` | `missing_placeholder` | UI hook — cards can render a "placeholder" badge / re-fetch timer |
-| `x-morpheuswire-asset-type` | `frame` / `cast` / `thumbnail` / … | UI telemetry — which asset family hit a 404 |
-| `Cache-Control` | `private, max-age=60` | Short TTL — next real asset shows up within ~1 minute |
-
-The placeholder helper **never bubbles a 5xx** for a missing asset.
-Fail-safe for the HTTP layer is the rule: every missing-asset code
-path returns a 200 with a distinct visual + header, so the UI is
-never broken by an operational gap.
-
-Each placeholder served logs a structured `missing_asset_placeholder_served`
-event at INFO. The correlation_id is auto-stamped by the Wave 2
-`core.logging.log_event` shadow — grep the event in the pipeline
-event stream to count placeholder serves per project.
-
-### 8.3 Corrupted partial download handling
-
-**Scenario (from the plan):** the worker composes a 19 MB 4K frame.
-The Supabase mirror cache fetches it on demand. A packet drops at
-18 MB. Without guards, the truncated PNG lands in
-`.cache/supabase_mirror/frames/composed/f_023_gen.png` and gets piped
-into the video compositor, which produces garbled output the UI never
-flags.
-
-**Guard — implemented in `SupabasePersistence.mirror_remote_asset_to_cache`
-([`persistence/runtime.py`](../persistence/runtime.py)):**
-
-1. **Atomic writes.** Downloads land at `<path>.partial`, then
-   `os.replace()` promotes them to the final cache path. A crash
-   before the rename leaves a `.partial` file behind — the next read
-   detects it and treats the entry as corrupted.
-2. **sha256 sidecar.** Every cached file has a sibling `.sha256` file
-   with the hex-encoded digest of the bytes as written. Sidecar
-   writes are also temp-then-rename.
-3. **Read-path validation.** Before serving a cached file the mirror
-   recomputes sha256 and compares against the sidecar. Mismatch →
-   wipe + refetch.
-4. **In-flight validation.** When the remote asset row carries a
-   `checksum_sha256`, the downloaded bytes are validated before they
-   ever touch disk. Mismatch → wipe + retry.
-5. **Single retry with exponential backoff.** Base 1 s, max 10 s
-   (the current config uses 1 s with a bounded ceiling for forward
-   compatibility). Total attempts = 2.
-6. **Structured escalation.** A second failure raises
-   `persistence.assets.AssetCacheCorruption`, carrying
-   `rel_path`, `expected_sha`, `actual_sha`, `attempts`, and the
-   underlying network exception if any. The worker's caller classifies
-   the failure (Pillar 2.4) and surfaces it to the pipeline event
-   stream — it **never** hands the poisoned bytes to the compositor.
-
-**Events emitted:**
-
-| Event | Level | Fields |
-|---|---|---|
-| `asset_cache_corruption_detected` | WARNING | `rel_path`, `cache_path`, `expected_sha`, `actual_sha`, `detection` (`sidecar_mismatch` / `in_flight_mismatch`), `attempt` |
-| `asset_cache_entry_wiped` | WARNING | `rel_path`, `cache_path`, `reason` (`orphan_partial_file` / `missing_sidecar` / `sidecar_checksum_mismatch` / `in_flight_checksum_mismatch` / `cache_read_error` / `cache_write_error`) |
-| `asset_cache_fetch_failed` | WARNING | `rel_path`, `cache_path`, `attempt`, `error_type`, `error` |
-| `asset_cache_read_failed` | WARNING | `rel_path`, `cache_path`, `error_type`, `error` |
-| `asset_cache_write_failed` | WARNING | `rel_path`, `cache_path`, `error_type`, `error` |
-
-All events carry the auto-stamped `correlation_id`. The operator
-playbook is the same as every other Pillar 2 event:
-
-```
-grep <correlation_id> <railway_stdout_log>
-```
-
-See [`OBSERVABILITY.md §1.3`](OBSERVABILITY.md) for the full
-correlation-id ops drill.
-
-**Invariant:** the worker cache never serves bytes whose checksum
-doesn't match the sidecar. Placeholders are an HTTP-layer concern
-only — the worker layer escalates via `AssetCacheCorruption` so the
-caller explicitly chooses whether to fail the job or degrade.
-
-### 8.4 Summary — one-page operator matrix
-
-| Edge case | Who guards | Fail-open? | Signal |
-|---|---|---|---|
-| Signed URL expires mid-session | Browser refetches from `/bridge/.../signed-url`; server re-signs | Yes | Normal; 401 on stale URL → client retries |
-| cacheControl header doesn't stick on upload | None application-side | Yes (correctness intact, cost ↑) | Supabase egress spike for immutable prefix |
-| Asset missing on Supabase (404) | `serve_missing_asset_placeholder` | Yes — always 200 with placeholder | `missing_asset_placeholder_served` event |
-| Cached file corrupted in the runtime mirror | Sidecar check in `mirror_remote_asset_to_cache` | Partial — wipes + retries once, then raises | `asset_cache_corruption_detected` event |
-| Download truncated in flight | Remote-checksum validation pre-write | Partial — wipes + retries once, then raises | `asset_cache_corruption_detected` event |
-| Worker crashes mid-write | `.partial` orphan + missing sidecar detection on next read | Yes — refetches | `asset_cache_entry_wiped` event |
-| Generation fully fails | Opt-in `ensure_local_placeholder_asset("frame", …)` | Yes when opted-in | `missing_asset_placeholder_written` event |
-
----
-
-## 9. Related references
-
-- [OBSERVABILITY.md](OBSERVABILITY.md) — where to read the logs when one
-  of these endpoints misbehaves.
-- [replicate_nano-banana-pro.md](replicate_nano-banana-pro.md) — why
-  frames are 19 MB at 4K (`resolution=4K` → $0.30 + large PNG).
-- [API_grok-4.20-spec-sheet.md](API_grok-4.20-spec-sheet.md) — video clip
-  size depends on duration; `xai/grok-imagine-video` produces 720p MP4s.
-
----
-
-## 10. OS-level background cleanup daemon
-
-**Added 2026-04-24.** Resolves the primary ephemeral-file leak identified
-in ground-truth recon: `handlers/video_clip.py` writes JPEG conditioning
-images to `projects/*/video/_inputs/*.jpg` before each Grok video call and
-never cleans them up after the call completes.
-
-### What it sweeps
-
-| Pattern | Leak source | Notes |
-|---|---|---|
-| `projects/*/video/_inputs/*.jpg` | `VideoClipHandler._prepare_video_input_frame` | Primary leak. Files grow at ~120 KB/frame; a 100-frame project = ~12 MB that persists indefinitely. |
-| `projects/**/*.tmp` | Any handler using a `.tmp` suffix during generation | Secondary sweep, catches any future orphan writes. |
-
-### Architecture decision: external daemon, NOT in-process
-
-The daemon runs as a **separate OS process** — systemd oneshot, Railway
-cron container, or `python3 scripts/cleanup_daemon.py`. It is deliberately
-decoupled from the in-process asyncio loop in `web_gateway.py` (which
-already has a stalled-sweep alert loop at lines 1906-1932) because:
-
-1. **Crash isolation** — a bug in the cleanup loop cannot take down the
-   application worker.
-2. **Zero coupling** — the daemon has no import dependency on any handler,
-   `persistence/runtime.py`, or `run_pipeline.py`. It only imports
-   `core/logging.py` from the project.
-3. **Deployability** — Railway cron, systemd, and Docker are all supported
-   with the same `--once` flag. The in-process asyncio scheduler is not
-   accessible from all deployment environments.
-
-### No `os.unlink()` needed in application code
-
-The application layer (`handlers/video_clip.py`, `persistence/runtime.py`,
-etc.) does **not** need to call `os.unlink()` for `_inputs/` files. The
-daemon handles reclamation externally. The `_UNLINK_AFTER_SYNC_KINDS`
-mechanism in `persistence/runtime.py` (lines 1003-1011, 1219-1222)
-handles pipeline output sync; it does not and should not touch `_inputs/`.
-
-### Files
-
-| File | Purpose |
-|---|---|
-| `scripts/cleanup_daemon.py` | Main daemon — standalone Python entry point |
-| `scripts/cleanup_daemon_cron.sh` | Shell wrapper for Railway/cron environments |
-| `deploy/systemd/morpheuswire-cleanup.service` | Systemd `Type=oneshot` service unit |
-| `deploy/systemd/morpheuswire-cleanup.timer` | Systemd timer (`OnUnitInactiveSec=300s`) |
-| `deploy/cleanup-daemon.Dockerfile` | Slim Python image for Docker-based scheduling |
-| `tests/test_cleanup_daemon.py` | Pytest suite — 22 tests, all green |
-
-### Environment variables
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `MORPHEUSWIRE_CLEANUP_INTERVAL_SEC` | `300` | Seconds between sweeps in daemon loop mode |
-| `MORPHEUSWIRE_CLEANUP_MAX_AGE_SEC` | `3600` | Files older than this are eligible for deletion |
-| `MORPHEUSWIRE_PROJECT_ROOT` | Auto-detected (script parent dir) | Override repo root |
-| `MORPHEUSWIRE_DRY_RUN` | `0` | Set to `1` in cron wrapper for dry-run mode |
-| `SCREENWIRE_LOG_JSON` | `1` | Inherited from stack — structured JSON output |
-| `SCREENWIRE_LOG_LEVEL` | `INFO` | Inherited from stack |
-
-### Quick-start
-
-```bash
-# Dry-run single sweep (safe to run any time)
-python3 scripts/cleanup_daemon.py --dry-run --once
-
-# Production single sweep (for cron / systemd oneshot)
-python3 scripts/cleanup_daemon.py --once
-
-# Continuous daemon loop (5-minute interval, 1-hour max age)
-python3 scripts/cleanup_daemon.py
-
-# Systemd deployment
-sudo cp deploy/systemd/morpheuswire-cleanup.{service,timer} /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now morpheuswire-cleanup.timer
-
-# Railway cron (add to railway.json "cron" key)
-# "cron": "*/5 * * * * bash /app/scripts/cleanup_daemon_cron.sh"
-```
-
-### Log events emitted
-
-All events are structured JSON via `core.logging.log_event`:
-
-| Event key | Level | Meaning |
-|---|---|---|
-| `cleanup.startup` | INFO | Daemon started — logs config |
-| `cleanup.cycle_complete` | INFO | Sweep finished — logs scanned/deleted counts |
-| `cleanup.deleted` | INFO | File removed |
-| `cleanup.dry_run_would_delete` | INFO | File would be removed (dry-run) |
-| `cleanup.skip_young` | DEBUG | File below age threshold |
-| `cleanup.skip_non_file` | WARNING | Glob matched a non-regular file |
-| `cleanup.stat_error` | WARNING | `OSError` on stat — skipped |
-| `cleanup.delete_error` | WARNING | `OSError` on unlink — skipped |
-| `cleanup.file_vanished` | DEBUG | File disappeared between glob and stat (race) |
-| `cleanup.sweep_error` | ERROR | Unexpected exception in sweep — daemon continues |
-| `cleanup.shutdown` | INFO | Clean shutdown on SIGTERM/SIGINT |
-
----
-
-*Keep this doc honest — if you wire a new asset-serving path, update
-sections 2 and 5. If Supabase publishes new pricing or limits, update
-section 3.*
-```
-
-## `docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md`
-
-```md
-# Observability — where to read live errors & usage
-
-Priority 0 reference for any agent debugging a live (Railway) incident.
-Three independent log surfaces exist. Pick the right one first; don't
-chase a tail in `railway logs` when the answer is already in Supabase.
-
----
-
-## 0. Framing: web and worker share one observability surface
-
-This doc covers logs, health, and usage for **one system**, not two.
-The same "one rule, two contexts" discipline that governs storage (see
-[`MEDIA_DELIVERY.md §0`](MEDIA_DELIVERY.md) and
-[`docs/Architecture/00_architecture_summary.md`](../docs/Architecture/00_architecture_summary.md))
-applies to observability.
-
-### Restaurant analogy, extended
-
-- **Web (Front of House)** emits gateway events: auth, bridge/API
-  requests, circuit-breaker trips, CDN proxy errors.
-- **Worker (Back of House)** emits kitchen events: `worker_job_claimed`,
-  `worker_pipeline_stdout`, handler-level Replicate/xAI errors, per-phase
-  composition progress.
-- **Shared cleanup protocol = one pantry for logs, same as assets.**
-  Both services drain WARNING+ events through
-  `install_pipeline_event_sink` (`persistence/runtime.py:904`) into the
-  **same Supabase table** — `screenwire_pipeline_events`. The UI polls
-  one table; on-call reads one table; SQL queries hit one table.
-
-### Side-by-side observability comparison
-
-| Dimension | Web Service (Front of House) | Worker Service (Back of House) |
-|---|---|---|
-| **Role** | Gateway: auth, API, user-facing delivery | Heavy-lifter: pipeline runs, video generation |
-| **Primary emitter** | `server.py`, `web_gateway.py`, `workspace_api.py` | `workers/supabase_pipeline_worker.py`, `run_pipeline.py`, `handlers/*` |
-| **Boot-stage logs** | Railway stdout (`web` service) | Railway stdout (`worker` service) — `bin/start-service.sh` emits `worker_sidecar_spawn` / `worker_main_spawn` markers |
-| **Structured sink** | `screenwire_pipeline_events` (shared) | `screenwire_pipeline_events` (shared) |
-| **Pre-sink fallback** | `events.jsonl` in the runtime artifact mirror until sink online | `events.jsonl` in the runtime artifact mirror until sink online |
-| **Health endpoint** | `GET /health` on `web` | sidecar `GET /health` on `worker` |
-
-### Shared engineering philosophy (observability edition)
-
-> **One rule applied in two different contexts.**
->
-> *Every WARNING+ event, from either service, lands in the same
-> Supabase table with the same schema.* That's the whole observability
-> contract. Operators don't ask "is this a web problem or a worker
-> problem?" — they query one table, filter by `project_id`, and let the
-> rows tell them which side of the house tripped.
->
-> This mirrors the storage model: different service, same sink.
-
-Everything below is the mechanics of that contract — how to query the
-shared sink, where to escape to raw logs when the sink isn't online
-(boot failures, crash loops), and how to correlate across services.
-
----
-
-## Decision tree
-
-1. **"Did a specific project phase fail?"** → Supabase `screenwire_pipeline_events` (filter by `project_id` + `level`).
-2. **"Did a worker crash / did the container fail to boot?"** → Railway stdout (the sink isn't online yet if the crash is during import).
-3. **"Why is this team's billing / quota blocked?"** → Supabase `screenwire_usage_alerts` + `screenwire_team_usage_mtd` RPC.
-4. **"What did this frame actually produce in the runtime artifact mirror?"** → `/data/projects/{project_id}/logs/...` on the Railway volume (shell in only when the SQL rows don't have the file path you need).
-
----
-
-## 1. Supabase `screenwire_pipeline_events` — primary error surface
-
-Structured append-only log. Populated by `core.logging.log_event` /
-`log_exception` at **WARNING+** from `server.py`, `web_gateway.py`,
-`handlers/*`, and `workers/supabase_pipeline_worker.py`. The drain is
-installed by `install_pipeline_event_sink` in
-`persistence/runtime.py:904` at each service's startup.
-
-### Quick SQL (Supabase SQL editor)
-
-```sql
--- Last 100 warnings/errors across all projects
-select created_at, project_id, event, level, message, error_type, details
-from screenwire_pipeline_events
-where level in ('warning', 'error', 'critical')
-order by created_at desc
-limit 100;
-
--- Recent failures for one project
-select created_at, event, level, message, details
-from screenwire_pipeline_events
-where project_id = '<project_id>'
-  and level in ('error', 'critical')
-order by created_at desc
-limit 50;
-
--- Frequency of a specific failure event
-select event, level, count(*) as hits, max(created_at) as last_seen
-from screenwire_pipeline_events
-where created_at >= now() - interval '24 hours'
-group by event, level
-order by hits desc;
-```
-
-### REST (gateway-authenticated)
-
-```
-GET /api/projects/{project_id}/events?level=error&limit=50
-```
-
-Implemented in `server.py:4024` (`list_pipeline_events`).
-
-### UI surface
-
-`apps/morpheus-studio/src/components/WorkerOverlay.tsx:30` polls
-`/api/projects/{id}/events?level=warning` and renders "Recent Failures"
-inside the project workspace. Operators usually check that first.
-
-### Retention
-
-Table is bounded to **2000 rows per project** by the
-`trim_screenwire_pipeline_events` trigger (migration
-`20260418060000_screenwire_pipeline_events.sql:48`). Older rows are
-discarded on insert — don't assume a week-old error is still queryable.
-
-### Gotchas
-
-- `level` must be one of `debug | info | warning | error | critical`; a
-  table-check constraint rejects typos.
-- `details` is JSONB capped at **4000 chars** in the writer
-  (`persistence/pipeline_events.py:_PIPELINE_EVENTS_MAX_DETAILS_LEN`).
-  Truncated entries show `_truncated: true`.
-- If the migration hasn't run yet the sink cools down for 5 minutes per
-  `_PIPELINE_EVENTS_DISABLED_UNTIL`; you'll see `events.jsonl` on the
-  volume but nothing in SQL. Self-heals after the migration lands.
-
----
-
-## 1.2 Phase-3 loop + dead-letter recovery vocabulary (2026-04-24)
-
-Dedicated failure-cause + event vocabulary was added to close the
-infinite-loop class of bug observed on `interknotted_*` between 08:59
-and 09:11 UTC on 2026-04-24. When triaging a "Phase 3 stuck / restart
-loop" ticket, grep these events first:
-
-| Event | Emitted by | Meaning |
-|---|---|---|
-| `worker_job_dead_lettered` | `supabase_pipeline_worker._enforce_reclaim_policy_on_claim` | Worker's reclaim cap fired (`attempt_count >= WORKER_MAX_ATTEMPTS=5`). The job row now carries `payload.dead_lettered=true` and `payload.failure_cause='attempts_exhausted'`. |
-| `worker_repeated_failure_detected` | `supabase_pipeline_worker._run_claimed_job_body` | The same stderr/stdout signature repeated before the breaker cap. Treat this as an early warning that the next retry is likely to quarantine or dead-letter unless the underlying traceback is fixed. |
-| `worker_stale_revision_claim_released` | `supabase_pipeline_worker._release_stale_revision_claim` | A worker claimed a row dispatched by a different build revision and immediately requeued it. This protects live jobs from stale local/rolling-deploy workers; inspect `details.worker_revision` vs `details.dispatch_revision`. |
-| `worker_phase_blocked` (via `details.failure_cause='phase_3_references_blocked'`) | `run_pipeline.block_phase` → worker classifier | Phase 3's reference-asset gate partial-checkpointed the run. `manifest.phases.phase_3.status='blocked'` with a `blockedReason` + `blockedDetails.reference_ready`/`reference_expected`. **UI must not auto-retry.** |
-| `worker_hydrate_incomplete` | `persistence.assets.Assets.hydrate_project_tree` + `supabase_pipeline_worker` pre-flight | Required scaffold (`project_manifest.json`, `source_files/onboarding_config.json`) failed to download, survived a logical-path retry, and was surfaced before the subprocess launched. The job is marked `status='error'` with `payload.failure_cause='worker_hydrate_incomplete'`. |
-| `worker_job_failure_cleared` | `server.clear_worker_failure` endpoint | Operator called `POST /clear-failure`. Row now has `attempt_count=0`, `payload.dead_lettered` removed, and `payload.prior_failure_cause` stamped for audit. `/retry` is unblocked. |
-
-### Failure-cause vocabulary — closed set
-
-`payload.failure_cause` is a classified, closed vocabulary (see
-`workers/supabase_pipeline_worker._classify_failure_cause`). Anything
-outside this set should be treated as a bug:
-
-- `attempts_exhausted` — reclaim-cap dead-letter (baseline).
-- `phase_3_references_blocked` — Phase-3 partial checkpoint (exit 42).
-- `worker_hydrate_incomplete` — pre-subprocess scaffold hydrate failed.
-- `worker_exception` — supervisor-level crash (fallback bucket).
-- `replicate_api`, `xai_api`, `pydantic_validation`, `subprocess_timeout`, `unknown` — pre-existing subprocess classifiers.
-
-### Quick SQL for a Phase-3 loop incident
-
-```sql
--- All Phase-3-loop-related events for a project, last 24h
-select created_at, event, level, details->>'failure_cause' as failure_cause, message
-from screenwire_pipeline_events
-where project_id = '<project_id>'
-  and created_at >= now() - interval '24 hours'
-  and (
-    event in ('worker_job_dead_lettered', 'worker_hydrate_incomplete', 'worker_job_failure_cleared')
-    or (details->>'failure_cause') in (
-      'phase_3_references_blocked',
-      'worker_hydrate_incomplete',
-      'attempts_exhausted'
-    )
-  )
-order by created_at asc;
-
--- Is this project currently blocked (needs /clear-failure)?
-select job_key, status, attempt_count,
-       payload->>'dead_lettered' as dead_lettered,
-       payload->>'failure_cause' as failure_cause,
-       payload->>'dead_lettered_at' as dead_lettered_at
-from screenwire_pipeline_jobs
-where project_id = '<project_id>'
-order by updated_at desc;
-```
-
-### Operator recovery path
-
-See `docs/AGENT_READ_HERE_FIRST/README.md` §"Phase-3 Loop & Dead-letter
-Recovery" for the inspect → `POST /clear-failure` → `POST /retry`
-sequence. The claim-RPC migration
-`supabase/migrations/20260424093054_phase3_claim_rpc_dead_lettered_guard.sql`
-enforces the `payload.dead_lettered=true` guard at the database so a
-buggy client cannot re-claim a dead-lettered row by flipping status
-alone.
-
----
-
-## 1.3 Cross-Service Tracing Protocol (Pillar 1.3)
-
-> **The database row is an index card, not the full novel.** Every
-> truncated 4000-char JSONB entry must be usable as a jump-off point
-> into raw Railway stdout. The mechanism: a single `correlation_id`
-> (UUID4 hex) threads from the browser request, through the gateway,
-> into the pipeline_events table, across the web→worker boundary, and
-> into every worker stdout line prefixed with `[cid=<id>]`.
-
-### Why the limits exist — and why they don't matter if you have the ID
-
-| Limit | Where | Why it exists |
-|---|---|---|
-| **2000 rows per project** | `trim_screenwire_pipeline_events` trigger (migration `20260418060000_screenwire_pipeline_events.sql:48`) | UI polling (`WorkerOverlay` queries the last N events on a 2s cadence). An unbounded table turns the polling query into a full scan and the UI into a stuttering mess. 2000 rows is ~1 week of WARNING+ traffic on an active project, which the UI can page in one SELECT. |
-| **4000-char `details` JSONB cap** | `_PIPELINE_EVENTS_MAX_DETAILS_LEN` in `persistence/runtime.py` | Prevents a single runaway stack trace (pydantic ValidationError over a 500-frame project, Replicate error payloads, full tracebacks with 80-frame stack) from bloating the row to hundreds of KB. One bad row could push the table past its partition size budget and starve the trim trigger. 4000 chars is enough for a summary + the correlation_id — the full story lives in Railway stdout, which has no such cap. |
-
-**Consequence:** the database row cannot and will not tell the whole
-story. You must be able to pivot from a truncated row into the raw
-logs without a search party. That pivot is the correlation_id.
-
-### The mandatory trace bundle
-
-Every pipeline_events row written after 2026-04-23 carries these three
-keys inside the JSONB `details` column:
-
-| Key | Source | Example |
-|---|---|---|
-| `correlation_id` | UUID4 hex, minted at request entry in `server.py::ui_route_audit_middleware` or adopted from the `x-correlation-id` / `x-screenwire-correlation-id` header | `a1b2c3d4e5f6...` |
-| `service_origin` | `"web"` when the row is emitted by `server.py` / `web_gateway.py`; `"worker"` when emitted by `workers/supabase_pipeline_worker.py` or downstream `run_pipeline.py` subprocess | `"web"` or `"worker"` |
-| `timestamp_utc` | `datetime.now(timezone.utc).isoformat()` at the moment the log event was built (NOT the DB insert time — rows may be buffered by the sink) | `"2026-04-23T18:05:22.874913+00:00"` |
-
-These are injected automatically:
-
-- **Web side** — `server.py::_inject_trace_fields` wraps `log_event` /
-  `log_exception` and `log()` / `log_exception_with_context()` to stamp
-  every call. Caller-supplied values win.
-- **Worker side** — `workers/supabase_pipeline_worker.py::_inject_worker_trace_fields`
-  shadows the imported `log_event` / `log_exception` symbols with the
-  same idempotent injection, reading the ContextVar bound inside
-  `run_claimed_job()` when the worker picks up a job.
-- **ContextVar infrastructure** — `graph/api.py` defines
-  `correlation_id_var`, `service_origin_var`, `bind_correlation_id()`,
-  `reset_correlation_id()`, `current_correlation_id()`, `trace_fields()`,
-  and `CorrelationLogFilter`. Both services import from here so the
-  vocabulary is single-sourced. No migration was required — the
-  `details` JSONB column is append-friendly.
-
-### The web→worker boundary
-
-When `server.py` queues a job it stamps the correlation_id into the
-job's `payload` JSONB:
-
-```python
-payload={
-    "phaseNumbers": phases,
-    "cancelRequested": False,
-    "correlation_id": current_correlation_id(),   # <-- the handoff
-}
-```
-
-When the worker claims the job (`run_claimed_job()` in
-`workers/supabase_pipeline_worker.py`) it reads the ID back off
-`job["payload"]["correlation_id"]` and calls `bind_correlation_id(...)`
-so every subsequent log line emitted from that async task inherits the
-same ID. The subprocess that runs the actual pipeline
-(`run_pipeline.py`) receives the ID via the `SCREENWIRE_CORRELATION_ID`
-environment variable so its stdout carries the same `[cid=...]` prefix.
-
-```
-browser ──(x-correlation-id header)──▶ gateway
-gateway ──(bind_correlation_id / ContextVar)──▶ server.py
-server.py ──(payload.correlation_id)──▶ screenwire_pipeline_jobs
-screenwire_pipeline_jobs ──(claim_pipeline_job)──▶ worker
-worker ──(bind_correlation_id / ContextVar)──▶ log_event → pipeline_events.details.correlation_id
-worker ──(SCREENWIRE_CORRELATION_ID env)──▶ run_pipeline.py subprocess ──▶ stdout [cid=...]
-```
-
-### One-click debugging workflow — 15 seconds to root cause
-
-Wave 2 shipped server-owned correlation IDs, W3C traceparent
-propagation, and the Worker Overlay deep-link. The new drill:
-
-1. **Click the failure card in the Worker Overlay UI.** Recent Failures
-   strip (`WorkerOverlay.tsx`) shows live pipeline_events rows. Each row
-   has a `correlation_id` badge with a deep-link to Grafana or Datadog.
-   No manual ID hunting — click the badge.
-
-2. **Auto-filtered dashboard opens (correlation_id + trace_id).** The
-   badge link is a scoped Grafana/Datadog dashboard query that filters
-   logs to your specific correlation_id (server-owned) AND the active
-   OTel trace_id (from `CorrelationLogFilter`). Both services' events
-   appear in one view with unified timestamps.
-
-3. **For cross-service trace, click "View Trace".** If the `service_origin`
-   is `web` but the failure signature (job hung, subprocess return code
-   non-zero) points at the worker, the dashboard highlights the traced
-   span chain. Click "View Trace" → Jaeger/Tempo jumps to the full
-   distributed trace using the `traceparent` (W3C propagation):
-   ```
-   web [correlation_id X, trace_id A, span_id A1]
-     ↓ payload.correlation_id + OTEL_TRACE_PARENT
-   worker [correlation_id X, trace_id A, span_id A2]
-   ```
-   All three spans linked by the same trace_id. No timestamp guessing.
-
-4. **If the trace is missing (pre-OTel job), fallback to SQL.** Some jobs
-   were queued before the OTel wiring landed. The dashboard falls back
-   to a Supabase query keyed on `correlation_id` alone:
-   ```sql
-   select created_at, event, level, error_type, message,
-          details->>'correlation_id' as cid,
-          details->>'service_origin'  as origin,
-          details->>'timestamp_utc'   as when_utc
-     from screenwire_pipeline_events
-    where project_id = '<project_id>'
-      and level in ('error','critical')
-    order by created_at desc
-    limit 5;
-   ```
-   The `cid` value is now server-owned and stable across the entire
-   session lifecycle (browser → gateway → job payload → worker → subprocess env).
-
-**Target time budget:** 15 seconds from "I see a failure card in the UI"
-to "I'm reading the exact line of Python that raised it" via the trace
-visualization. The trace walks the exact call stack across services.
-
-### DEPRECATED-2026-04-23: Manual grep operator guide (replaced by OTel workflow)
-
-The pre-Wave-2 five-step grep drill is archived below for historical
-reference. **SSH + grep is no longer the canonical path** — use the
-one-click workflow and Grafana/Datadog dashboard instead. The old
-method still works for boot-stage failures where the trace sink isn't
-online yet, but for normal pipeline errors the OTel trace is faster and
-more reliable.
-
-**Old drill (60-second target, now obsolete):**
-
-1. Pull the `correlation_id` from the SQL query (same as step 4 above).
-2. Pick the Railway service by `origin` (`web` or `worker`).
-3. Grep the raw logs using the CID:
-   ```bash
-   railway logs -s web    | grep <cid>
-   railway logs -s worker | grep <cid>
-   ```
-4. Cross-service correlation: grep both services with the same ID.
-5. Narrow to the exception line:
-   ```bash
-   railway logs -s worker -n 5000 | grep <cid> | \
-     jq -r 'select(.exception) | .exception'
-   ```
-
-**When to still use this:** Boot-stage failures, container crash loops,
-pre-sink import errors. The structured sink isn't online yet, so raw
-Railway logs are the only source. The trace sink comes up after imports
-complete; if your error happens during `import observability`, the
-correlation_id is stamped into the JSON but OTel isn't initialized yet.
-SSH + grep for those edge cases; everywhere else, use the UI badge link.
-
-### Retry hygiene — keep the trace intact
-
-When the frontend retries a failed request, it should echo the
-`x-correlation-id` header from the original response so the retry,
-the original failure, and any worker job that was already dispatched
-all share the same ID. The middleware already writes the ID to
-`response.headers["x-correlation-id"]` on every request; clients
-should cache it per user action and forward it on retry.
-
-### Verification checklist
-
-- [ ] A fresh WARNING+ `pipeline_events` row's `details` JSONB contains
-      `correlation_id`, `service_origin`, and `timestamp_utc`.
-- [ ] Same row's `correlation_id` appears at least once in Railway
-      stdout for the matching service (`grep <id>` returns ≥ 1 line).
-- [ ] A failed job queued via `server.py` produces events from both
-      `service_origin: "web"` and `service_origin: "worker"` — all
-      sharing one `correlation_id` value.
-- [ ] Worker stdout lines during an active job are prefixed with
-      `[cid=<id>] …`; lines during idle poll are NOT (ContextVar is
-      empty between jobs — that's deliberate, not a bug).
-
----
-
-## 1.3.1 Server-owned trace IDs (Pillar 3.1)
-
-> **Trust boundary, formalised.** Before 2026-04-24 a non-empty client
-> `X-Correlation-ID` header was used verbatim as the authoritative trace
-> ID. That made the header a trust boundary — a buggy or malicious
-> client could collide IDs with a privileged session, smuggle arbitrary
-> strings into the JSONB `details` column, or poison logs. The new
-> contract: **the gateway owns the trace ID; the client header is a
-> claim, never the source of truth.**
-
-### What changed
-
-| Surface | Before | After (Pillar 3.1) |
-|---|---|---|
-| `bind_correlation_id(client_value, "gateway")` | Used `client_value` verbatim if non-empty | Always mints a fresh server-side UUID4. Client value is recorded in `client_cid_claim_var` for debugging only. |
-| `web_gateway.py` middleware | Read `x-correlation-id` header → bound it as authoritative cid | Reads header → passes as CLAIM to `bind_correlation_id`; the helper mints a server-owned UUID4 and ignores the claim. |
-| `trace_fields()` | 3 keys: `correlation_id`, `service_origin`, `timestamp_utc` | Adds `traceparent` (W3C) and `client_cid_claim` (the original header value, never used as authoritative). |
-| `CorrelationLogFilter` | Stamped `record.correlation_id` only | Also stamps `record.trace_id` and `record.span_id` from the active OpenTelemetry span. |
-| Worker re-bind from job payload | `bind_correlation_id(payload_cid, "worker")` (would now be rejected!) | `bind_correlation_id(payload_cid, "worker", trusted=True)` — the kwarg is the server-internal escape hatch documenting that the value originated from a trusted Supabase write. |
-| Subprocess env propagation | `SCREENWIRE_CORRELATION_ID` only | Also forwards `OTEL_TRACE_PARENT` so `run_pipeline.py` can rejoin the OTel trace tree. |
-
-### OpenTelemetry plumbing
-
-- `observability/otel_setup.py` exposes `configure_otel(service_name,
-  service_version)` and `get_traceparent()`. Both are import-safe even
-  when the optional `opentelemetry-*` packages are missing — the
-  configure call returns `False` and the rest of the codebase keeps
-  working with empty traceparent values.
-- `web_gateway.py` calls `configure_otel("morpheuswire-gateway",
-  RAILWAY_GIT_COMMIT_SHA or "dev")` immediately after `configure_logging`
-  and before `install_correlation_log_filter`, so log records emitted
-  during the very first request already carry trace_id / span_id.
-- The FastAPI app is wrapped via `FastAPIInstrumentor.instrument_app(app)`
-  so every route inherits an OTel span for the duration of the request.
-- The exporter target follows the standard env var
-  `OTEL_EXPORTER_OTLP_ENDPOINT`. When unset we still install the
-  TracerProvider so the in-process trace context exists for log
-  stamping; spans simply don't ship anywhere.
-
-### Legacy-test escape hatch
-
-Set `MORPHEUSWIRE_TRUST_CLIENT_CORRELATION_ID=1` in the environment to
-re-enable the pre-3.1 "trust the client header" behaviour. This is for
-end-to-end test fixtures only; it must NEVER be set in production.
-The constant `graph.api.TRUST_CLIENT_CORRELATION_ID` reflects the env
-flag at module import time.
-
-### Propagation chain (server-owned)
-
-```
-browser ──(x-correlation-id header = CLAIM only)──▶ gateway
-gateway ──(bind_correlation_id) mints UUID4 ──▶ correlation_id_var
-                                            ─▶ client_cid_claim_var (for logging)
-gateway ──(FastAPIInstrumentor span)──▶ active OTel span ──▶ traceparent
-gateway ──(payload.correlation_id = server-owned)──▶ screenwire_pipeline_jobs
-worker  ──(bind_correlation_id(..., trusted=True))──▶ ContextVar re-bound
-worker  ──(SCREENWIRE_CORRELATION_ID + OTEL_TRACE_PARENT env)──▶ run_pipeline.py subprocess
-```
-
-### Phase-1 session-trace cache
-
-`core/trace_cache.py` ships the session-trace cache stub
-(`session_id → trace_id, traceparent`).
-Public API: `record_session_trace`, `lookup_session_trace`,
-`purge_session`, `purge_expired`. **Best-effort only** — never gate a
-critical path on a hit. Session-scoped TTL defaults to 1 hour.
-
-### Phase-2 Redis upgrade path
-
-The session-trace cache and the OTel span exporter both have shared-state
-ambitions that SQLite cannot serve once we run multiple gateway replicas.
-The follow-up infra ticket will:
-
-1. Provision Redis (Railway add-on or external) and expose
-   `MORPHEUSWIRE_REDIS_URL`.
-2. Swap `core/trace_cache.py`'s stub implementation for a
-   `redis-py` client. The public API
-   (`record_session_trace` / `lookup_session_trace` / etc.) stays
-   identical so callers don't change.
-3. Stand up an OTel collector that the gateway and worker both export
-   to via `OTEL_EXPORTER_OTLP_ENDPOINT`. Once it's live, the existing
-   exporter wiring in `observability.otel_setup` will start shipping
-   spans automatically — no code change required.
-
-Until that ticket lands, in-process spans + the local SQLite cache are
-sufficient for single-instance Railway deployments and for the operator
-drill described in §1.3.
-
----
-
-## 1.4 Application-level webhook alerts (Pillar 2.2B)
-
-Critical events reach the team within seconds by posting directly from
-the Python runtime to a Slack/Discord/PagerDuty webhook — no email
-digest, no Railway dashboard poll, no Gmail filter delay. The alert
-pipeline is a **parallel** signal to the structured `pipeline_events`
-sink: every alert-firing site still writes its normal event row (for
-SQL post-mortems), and **additionally** posts a one-line Slack-style
-message so on-call sees the incident in real time.
-
-### The dispatcher — `core.alerts.dispatch_alert`
-
-```python
-from core.alerts import dispatch_alert
-
-await dispatch_alert(
-    "ERROR",                       # level: CRITICAL / ERROR / WARNING / INFO
-    "circuit_breaker_open",        # alert_type — stable machine identifier
-    service_origin="web",          # or "worker"
-    breaker_name="xai.chat",
-    message="xAI returning 5xx at 12 req/min",
-    dedupe_key="circuit_breaker_open:xai.chat",
-)
-```
-
-**Fail-open at every layer** (mirrors `bin/start-service.sh`):
-
-| Failure mode | Behaviour |
-|---|---|
-| `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` unset | silent skip, DEBUG log |
-| DNS failure / TCP reset | WARNING log, swallowed |
-| 5s timeout | WARNING log, swallowed |
-| Non-2xx response | WARNING log with status + body prefix |
-| Generic exception in format / dedupe | WARNING log, swallowed |
-
-A broken alert path **MUST NEVER** break the code path that fired it.
-Every caller (circuit breaker listener, tierguard, stalled-project
-sweep, worker failure hook) can `await dispatch_alert(...)` without a
-`try/except` and trust the contract.
-
-### Auto-stamped fields on every alert
-
-| Field | Source |
-|---|---|
-| `correlation_id` | `graph.api.current_correlation_id()` — the active ContextVar |
-| `service_origin` | kwarg, default `"web"` |
-| `timestamp_utc` | ISO 8601 UTC at dispatch time |
-| `host` | `socket.gethostname()` — which Railway replica fired |
-| `level` / `alert_type` | caller args |
-
-Operators jumping from a Slack ping back to the full trace follow the
-§1.3 drill: grep Railway stdout for the `correlation_id` value shown
-in the alert.
-
-### Dedupe contract
-
-`(alert_type, dedupe_key)` is cached in-process with a TTL of
-`MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC` (default **900s / 15 minutes**).
-Within that window, a second call with the same key is suppressed; a
-new key (different team, different project, different breaker) always
-fires. Pass `dedupe_key=None` to skip dedupe entirely (used by
-`worker_job_failed` where every distinct failure should be visible).
-
-Cross-replica: dedupe is **per-process**. Two Railway workers firing
-the same alert within the same window will both post. That's
-intentional — a split-brain dedupe needs shared storage and the cost
-isn't worth the noise reduction for this signal.
-
-### Env knobs
-
-```bash
-MORPHEUSWIRE_ALERTS_WEBHOOK_URL=https://hooks.slack.com/services/T.../B.../...
-MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC=900
-MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC=300
-MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN=10
-SCREENWIRE_WORKER_STALE_RUNNING_REQUEUE_SECONDS=600
-SCREENWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS=600
-SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES=4,5,6
-```
-
-Hot-swap: the URL is re-read on every `dispatch_alert` call, so a
-deploy-time env change takes effect without a restart.
-
-### Integration sites
-
-| Site | File | Alert type | Level |
-|---|---|---|---|
-| Gateway circuit-breaker `on_open` | `web_gateway.py` startup hook attaches `register_circuit_breaker_alerts` to every breaker in the process-wide registry | `circuit_breaker_open` | ERROR |
-| Quota block | `core/quotas.py:check_team_quota` — when `allowed=False` | `tierguard_trip` | ERROR |
-| Quota threshold crossing | `core/quotas.py:_maybe_emit_threshold_alert` — when usage ≥ `alert_threshold_percent` | `tierguard_threshold_crossed` | WARNING / ERROR |
-| Stalled-project sweep | `web_gateway.py:_run_stalled_project_sweep_once` — running jobs > threshold_min with latest event level=error | `stalled_project` | ERROR |
-| Worker job failed (wave 4) | `workers/supabase_pipeline_worker.py` — same event shape as the pipeline_events emit | `worker_job_failed` | ERROR |
-
-### Pillar 2.4C — stalled-project sweep (Fix 5)
-
-Background task launched from `web_gateway.py` startup. Every
-`MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC` seconds (default 300):
-
-1. Query `screenwire_pipeline_jobs` for rows with
-   `status='running'` and `updated_at` older than
-   `MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN` (default 10 min).
-2. For each, read the latest `screenwire_pipeline_events` row for the
-   project. If `level='error'`, the pipeline is stuck after failing
-   and will not self-recover → fire `stalled_project` alert.
-3. Dedupe by `stalled:{project_id}:{job_key}` with the default 15-min
-   TTL so the same stuck project does not alert every sweep.
-
-Failure modes are all fail-open: Supabase unreachable → WARNING log,
-next pass proceeds on cadence. The loop lives until the FastAPI
-shutdown hook cancels `app.state.stalled_sweep_task`.
-
-Worker recovery is separate from alerting. The queue worker requeues
-orphaned `running` rows after
-`SCREENWIRE_WORKER_STALE_RUNNING_REQUEUE_SECONDS` when the claiming
-worker heartbeat is gone. It also watches semantic progress for phases in
-`SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES`; if progress, message, current
-activity, and checkpoint counters are unchanged for
-`SCREENWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS`, the owning worker
-terminates the child subprocess, syncs checkpoints, and requeues the job
-so the next claim can hydrate and resume missing work.
-
-### Verification checklist
-
-- [ ] With `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` unset, a forced circuit
-      breaker open produces no webhook call and no exception.
-- [ ] With the URL pointed at Slack, a forced breaker open posts a
-      `circuit_breaker_open` message within 5 seconds.
-- [ ] Two tierguard trips for the same `(team_id, reason)` within 15
-      minutes produce one Slack post, not two.
-- [ ] A stalled job (status=running, updated_at > 10 min ago, last
-      event level=error) produces exactly one `stalled_project` alert
-      per 15 minutes until it resolves.
-- [ ] The alert's `correlation_id` field matches a value present in
-      Railway stdout for the same time window.
-
-### Adding a new alert site
-
-1. `from core.alerts import dispatch_alert` at module top.
-2. At the trip site, `await dispatch_alert(level, alert_type, ...)` —
-   **do not** wrap in `try/except`; the dispatcher is fail-open by
-   contract.
-3. Pick a stable `alert_type` string (machine-readable, snake_case).
-4. Pick a `dedupe_key` that identifies the specific incident (team id,
-   project id, breaker name — not the timestamp).
-5. Add the site to the **Integration sites** table above.
-
----
-
-## 2. Railway stdout — raw process logs
-
-Use when the structured sink isn't online yet (boot crash, hook failure,
-segfault) or when you need subprocess stdout from `run_pipeline.py`
-running under the worker.
-
-### Dashboard
-
-1. Railway project → pick the service (`web` or `worker`).
-2. **Deployments** tab → latest active deploy → **View Logs**.
-3. Time range selector in the top-right; `railway.app` keeps logs for
-   the retention window of your plan (typically 30 days).
-
-### CLI
-
-```bash
-railway logs -s web          # gateway + sidecar
-railway logs -s worker       # pipeline worker + its server sidecar
-railway logs -s web --tail   # follow
-railway logs -s worker -n 500
-```
-
-### What each service prints
-
-| Service | Command | Typical events |
-|---|---|---|
-| `web` | `python3 -m web.gateway` | `gateway_*`, auth, `/api/projects/*`, CORS errors |
-| `worker` | `bin/start-service.sh` → spawns `server.py` sidecar + `workers/supabase_pipeline_worker.py` | `worker_job_claimed`, `worker_pipeline_stdout`, `handler_replicate_prediction_created`, pipeline subprocess output |
-
-`bin/start-service.sh` emits one-line JSON markers (`start-service` event)
-during boot so you can grep for boot order: `worker_sidecar_spawn`,
-`worker_main_spawn`.
-
----
-
-## 3. Railway `/data` volume — per-project JSONL
-
-Persistent volume mounted at `/data` inside both services. Only reachable
-via `railway ssh` / `railway run bash`. Most answers live in Supabase —
-reach for the volume only when you need a file the SQL row references.
-
-| Path | Contents |
-|---|---|
-| `/data/projects/{project_id}/logs/telemetry/events.jsonl` | Full (INFO-level included) `emit_event` stream for that project (`core/telemetry.py`) |
-| `/data/projects/{project_id}/logs/pipeline/ui_events.jsonl` | UI-side worker events (`workspace_api.py:542`) |
-| `/data/projects/{project_id}/logs/{agent_id}/events.jsonl` | Per-phase agent events (`run_pipeline.py:1498`) |
-| `/data/projects/{project_id}/logs/production_coordinator/composition_ledger.jsonl` | Phase 4 frame composition ledger (`server.py:5600`) |
-| `/data/logs/` | Service-level `core.logging` output (`core/logging.py`) |
-| `/data/tmp/` | ffmpeg scratch + Replicate download staging |
-
-None of these files auto-rotate. The `/bridge/projects/cleanup-orphans`
-endpoint (`web_gateway.py:2108`) is the manual reclaim hook.
-
----
-
-## 4. Team Console — usage / quota / cost alerts
-
-Added in migration `20260421220000_team_console_usage.sql`.
-
-| Table | Purpose |
-|---|---|
-| `screenwire_usage_jobs` | One row per billable pipeline phase / generate_* call |
-| `screenwire_token_usage` | One row per LLM call with provider/model/input/output/reasoning/cached breakdown and cost |
-| `screenwire_usage_alerts` | Open quota / cost-spike alerts (fired by `core.quotas.check_team_quota`) |
-| `screenwire_project_usage_daily` | Rollup powering the dashboard trends chart |
-| `screenwire_model_pricing` | Time-versioned rate card; trigger `compute_screenwire_token_cost` uses it to reprice on insert |
-
-### Dashboards
-
-- **Frontend**: Team Console → "Usage & cost" tab (`TeamConsoleWorkspace.tsx`
-  → `components/team-console/UsageHub.tsx`).
-- **REST**: `/api/team/{team_id}/overview | jobs | tokens | trends |
-  quota | alerts | pricing | export.csv` (`team_console_api.py`).
-- **RPC**: `screenwire_team_usage_mtd(target_team_id)` for MTD snapshot.
-
-### Common SQL
-
-```sql
--- Most expensive projects in the last 30 days
-select project_id, sum(total_cost_usd) as cost_usd, sum(jobs_count) as jobs
-from screenwire_project_usage_daily
-where day >= current_date - interval '30 days'
-group by project_id
-order by cost_usd desc
-limit 20;
-
--- Where money went by model
-select provider, model, count(*) as calls,
-       sum(estimated_cost_usd)::numeric(12,4) as cost_usd
-from screenwire_token_usage
-where created_at >= now() - interval '7 days'
-group by provider, model
-order by cost_usd desc;
-
--- Open alerts
-select team_id, alert_kind, severity, percent_used, message, created_at
-from screenwire_usage_alerts
-where acknowledged_at is null
-order by created_at desc;
-```
-
----
-
-## 5. Health endpoints (pre-log triage)
-
-Before digging into logs, cheap readiness checks:
-
-| URL | Returns |
-|---|---|
-| `GET /health` | Gateway liveness (`railway.json` healthcheckPath) |
-| `GET /api/projects/{id}/workers` | Current queue state for a project (includes in-flight phase + last error message without hitting the events table) |
-| `POST /api/projects/{id}/workers/cancel` | Kill a runaway job — always try this before restarting the worker service |
-
----
-
-## 6. Cheat sheet
-
-| Symptom | First stop |
-|---|---|
-| "My frame just failed with X error" | `/api/projects/{id}/events?level=error` (UI: Recent Failures strip) |
-| "The whole pipeline seems stuck" | `/api/projects/{id}/workers` — check `cancel_requested` + `updated_at` |
-| "Cost in Team Console looks off" | `screenwire_token_usage` filtered by `project_id` + `created_at` |
-| "Worker service keeps restarting" | Railway logs for `worker` (boot-stage errors don't reach the sink) |
-| "Auth fails before anything renders" | Railway logs for `web` (`auth_*` events) + `/auth/telemetry` table |
-| "Quota blocking new runs" | `screenwire_usage_alerts` + `resolve_screenwire_team_quota` RPC |
-| "Which build is live right now?" | `GET https://app.morpheuswire.io/version` (returns `{commit, builtAt}`); the frontend also stamps `data-app-commit` on a hidden footer `<div>`. |
-| "Which user triggered this job/cancel?" | `screenwire_pipeline_jobs.owner_email` (added in migration `20260422040000_pipeline_owner_attribution.sql`). Null = worker-initiated, non-null = sidecar request from that user. |
-| "Did Replicate or xAI just break?" | Search recent `pipeline_events` for `error_type` containing `CircuitBreakerOpenError` — means the breaker tripped 10 failures in 60s and is failing fast. Auto-recovers via half-open probe at 30s. |
-
----
-
-## 7. Deploy-fail email routing (E2 of CONCURRENCY_ROADMAP)
-
-Railway sends a "Build failed for {service}" email to the project owner
-on every red build. Today this lands silently in one Gmail inbox; the
-fix is to fan it to a Slack/Discord channel so the team sees it without
-the owner being online.
-
-### Recommended setup (Slack)
-
-1. Slack: **Apps → Email → Add to Slack**. Slack issues a unique
-   `slack-...@inbound.slack.com` address pinned to a channel
-   (e.g. `#morpheus-deploys`).
-2. Gmail (the inbox that owns the Railway project): **Settings →
-   Filters and Blocked Addresses → Create new filter**:
-   - From: `notify@railway.app` OR `team@railway.com`
-   - Subject contains: `Build failed for morpheuse-wire`
-3. Filter action: **Forward it to** the Slack channel address from step 1
-   (Gmail will require you to verify the destination address once via
-   the standard confirmation flow Slack handles).
-4. Optional: also tick **Mark as read / Apply label "deploy-fail"** so
-   the owner's inbox doesn't accumulate them.
-
-### Recommended setup (Discord) — faster if you don't have Slack
-
-1. Discord channel → **Edit channel → Integrations → Webhooks → New
-   webhook**. Copy the URL.
-2. Pipe Gmail → webhook via a free relay (e.g. zapier.com free tier:
-   "New email matching search" → "Discord webhook"). Search query:
-   `from:notify@railway.app subject:"Build failed"`.
-
-### Verification
-Force a build failure (intentionally break a TS type), wait for
-Railway's email, confirm the Slack/Discord channel pings within 60s.
-
-### Why not a Railway webhook directly?
-Railway doesn't expose a deploy-status webhook on the team plan as
-of this writing. Email + Gmail filter is the lowest-friction path.
-
----
-
-## 8. Pipeline error event coverage (E1 follow-up audit)
-
-`install_pipeline_event_sink` in `persistence/runtime.py:904` already
-routes every WARNING+ `core.logging.log_event` call to
-`screenwire_pipeline_events`. Spot-check guidance for new code:
-
-- **Always pair `except Exception`** with either `log_exception(...)` or
-  `log_event(LOGGER, logging.ERROR, "<event>", ...)` so the sink picks
-  it up. A bare `except: pass` (or just `print(...)`) doesn't.
-- The 80+ `except Exception` blocks across `run_pipeline.py` /
-  `handlers/*.py` / `graph/*.py` were spot-checked — phase entry /
-  exit / critical asset writes all log via `log_exception`. The
-  remaining bare-`pass` swallows are intentional (defensive cleanup
-  after a primary error has already been logged).
-- New checks: `git grep -n "except Exception:" -A 3` and ensure either
-  `log_exception` or `log_event` appears in the next 3 lines, OR a
-  comment justifies the silent swallow.
-
----
-
----
-
-## 9. Centralized log aggregation (Task 3.2 — Pillar 3.2)
-
-> **SSH + `grep` is now DEPRECATED for correlation-ID pivots.**  The
-> deep-link badge in the Worker Overlay (see §9.3) takes operators
-> directly to the right log line in under 5 seconds.  Use the badge
-> first; fall back to `railway logs | grep <cid>` only when the
-> aggregator is not yet configured.
-
-### 9.1 MORPHEUSWIRE_LOG_AGGREGATOR env var
-
-Set this in Railway (or locally in `.env`) to route structured JSON log
-records to an external aggregator alongside the Railway stdout stream.
-Supported values:
-
-| Value | Behaviour |
-|---|---|
-| `stdout` (default / unset) | No-op passthrough.  Records reach Railway stdout via the existing `StreamHandler`; nothing additional is shipped. |
-| `loki` | Batch-ships JSON log lines (every 2 s, up to 100 per batch) to the Loki HTTP push endpoint.  Reads `LOKI_PUSH_URL`; falls back to `OTEL_EXPORTER_OTLP_ENDPOINT` when unset. |
-| `datadog` | Batch-ships JSON log objects to `DATADOG_INGEST_URL` with `DD-API-KEY` header from `DD_API_KEY`. |
-
-Implementation: `observability/log_shipper.py` — `configure_log_shipping()`.
-Wired into `core.logging.configure_logging()` automatically when the env
-var is set; no other call sites needed.
-
-**Fail-open guarantee**: If the aggregator endpoint is unreachable, times
-out, or returns an error, the batch is discarded silently.  The worker
-**never crashes** due to a shipper failure.  Railway stdout already holds
-a copy of every record.
-
-### 9.2 Correlation ID promotion in StructuredFormatter
-
-`core.logging.StructuredFormatter` (Task 3.2) now promotes three
-attributes stamped by `CorrelationLogFilter` (`graph/api.py`) to **top-level
-JSON keys** in every log line:
-
-| Key | Source | Example |
-|---|---|---|
-| `correlation_id` | `record.correlation_id` (set by `CorrelationLogFilter`) | `"a1b2c3d4…"` |
-| `trace_id` | `record.trace_id` (OTel span, set by `CorrelationLogFilter`) | `"0a1b2c…"` |
-| `span_id` | `record.span_id` (OTel span, set by `CorrelationLogFilter`) | `"f0e1d2…"` |
-
-These keys are **NOT** inside the `fields` dict.  Log aggregators (Loki
-label matchers, Datadog facets, Grafana Explore) can index them directly
-without JSON path queries.
-
-To verify from Railway stdout:
-```bash
-railway logs -s worker -n 1000 | grep '"correlation_id"' | head -5 | jq '.correlation_id'
-```
-
-### 9.3 Worker Overlay deep-link badge
-
-Every failure row in the **Recent Failures** panel
-(`WorkerOverlay.tsx:RecentFailuresPanel`) now renders:
-
-- **CID badge** — clickable `cid:<first-8-chars>` link.  Opens a new tab
-  to the configured log aggregator URL with `{cid}` substituted by the
-  full `correlation_id`.
-- **trace pill** — non-clickable `trace:<first-8-chars>` label shown when
-  `trace_id` is present.
-
-The deep-link URL template is set at build time via the Vite define:
-
-```bash
-MORPHEUSWIRE_LOG_DEEPLINK_TEMPLATE='https://grafana.internal/explore?cid={cid}'
-```
-
-Set this in Railway build env (not runtime env — it is stamped at build
-time).  Default fallback: `https://grafana.internal/explore?cid={cid}`.
-
-The server also promotes `correlation_id` and `trace_id` to **top-level
-fields** in the `/api/projects/{id}/events` response (pulled from
-`details` JSONB) so the UI can render the badge without parsing nested JSON.
-
-### 9.4 getEventDetail API
-
-`WorkersAPI.getEventDetail(projectId, eventId)` in `services/api.ts` fetches
-`GET /api/projects/{project_id}/events/{event_id}` — returns the full event
-row including the untruncated `details` JSONB.  Use this when the failure
-card summary is insufficient and you need the complete trace bundle.
-
-### 9.5 What SSH + grep still covers (edge cases)
-
-- Boot-stage crashes before the structured sink is online.
-- Raw `run_pipeline.py` subprocess stdout that predates OTel instrumentation.
-- Situations where the aggregator is not yet configured.
-
-In all other cases, the CID badge + Grafana Explore is faster.
-
----
-
-*Update this doc when a new observability surface lands (new table,
-new dashboard tab, new log sink). Agents read this to decide where to
-look before they touch production.*
-```
-
-## `docs/AGENT_READ_HERE_FIRST/PROTOCOL_AND_SCHEMA_CHANGES.md`
-
-```md
-# Protocol & Schema Changes
-
-> **Priority 0 — Agents read this FIRST.**
->
-> Tracks changes to protocols, schemas, external tool behaviors, CLI interfaces,
-> and any other external dependency that behaves differently from what agents
-> might expect based on training data.
-
-## 2026-05-02 — All nano-banana generations now run at `resolution: "1K"`
-
-**What changed.** Every Replicate call to `google/nano-banana-2` and
-`google/nano-banana-pro` now passes `resolution: "1K"` in the input
-dict. Previously: storyboard / location at 2K, frame at 4K.
-
-**Why.** A 4K nano-banana frame returns ~5504×3072 PNG (≈18 MB). When
-that frame is forwarded to `xai/grok-imagine-r2v` as a conditioning
-image, the gRPC payload bumps against Replicate's message size cap
-and the model returns "Director: unexpected error handling
-prediction (E9243)". 1K (≈1280×720 at 16:9, ≈1024×1024 at 1:1) is
-plenty of resolution for r2v conditioning, storyboard preview, and
-location reference. Frame compositing/upscaling can still bump
-quality post-hoc when needed.
-
-**Where the change lives.**
-- `handlers/models.py:RESOLUTION_SPECS` — frame / storyboard /
-  location_grid set to `"1K"`.
-- `server.py:/internal/edit-image` and `/internal/fresh-generation` —
-  hard-coded `"resolution": "4K"` flipped to `"1K"`.
-- `server.py:_build_pro_capacity_rescue_input` — rescue path also
-  stays at `"1K"` instead of downshifting from 4K → 2K.
-- `cast_image` (prunaai/p-image, NOT nano-banana) is unaffected —
-  it uses `target_megapixels` not the nano-banana `resolution`
-  enum. Bumped from 2.0 MP → 1.0 MP for parity.
-
-**API param shape (both nano-banana models).** Per
-`docs/AGENT_READ_HERE_FIRST/replicate_nano-banana-{2,pro}.md`:
-
-| Param | Type | Accepted values |
-|---|---|---|
-| `resolution` | enum string | `"1K"`, `"2K"`, `"4K"` (n-b-2 also accepts `"512"`) |
-| `image_input` | array[URI] | up to 14 reference image URLs |
-| `aspect_ratio` | enum string | `"1:1"`, `"16:9"`, `"9:16"`, etc. |
-| `output_format` | enum | `"jpg"` (default) or `"png"` |
-
-**Verification.** After deploy, check that frames in
-`screenwire_project_assets` are roughly 1280×720 instead of 5504×3072.
-E9243 incidence on Phase 6 video generation should drop materially.
+The graph frame count is the count of `graph.frame_order` and `graph.frames`. Any UI, manifest, prompt assembly, or generation surface that only sees six frames is reading the wrong surface. Six-frame storyboard batches are not the source of truth.
 ```
 
 ## `docs/AGENT_READ_HERE_FIRST/README.md`
@@ -84841,2185 +81933,100 @@ E9243 incidence on Phase 6 video generation should drop materially.
 ```md
 # AGENT_READ_HERE_FIRST
 
-Priority 0 onboarding for agents working on the Morpheus Wire web-deployed pipeline.
-
-## Required Snapshot Refresh
-
-After major code changes or architectural decisions, refresh the mandatory repo snapshot entrypoint by running `docs\Architecture\run_architecture_reports.bat` on Windows or `bash docs/Architecture/run_architecture_reports.sh` on Linux/macOS. The generated stable entrypoint is `docs/Architectural_Report.md`.
-The snapshot must include representative codebase and instruction material while excluding secrets, generated runtime artifacts such as `.test-artifacts/`, generated media, and local project outputs.
-Ignored experimentation trees such as `experimenting/` and local service temp directories such as `supabase/.temp/` are excluded from the generated snapshot.
+This folder is the priority onboarding surface for agents working in Morpheus Wire.
+It replaces the prior accumulated notes with the current rebuild contract.
 
 ## Read Order
-1. **REMEMBER.md** — Architectural decisions, lessons learned, critical context
-2. **Build spec** — `docs/build_specs/cc_first_deterministic_spec.md` (1072 lines, the active implementation spec)
-3. **Project status** — `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md` for current work items
-4. **OBSERVABILITY.md** — where to read live error logs, Team Console usage tables, Railway stdout, and `/data` volume JSONL (read before debugging a production incident)
-5. **MEDIA_DELIVERY.md** — how images/videos are served, Supabase Storage CDN + transform knobs, performance technique catalog, and the path to retiring the Railway volume (read before touching asset-serving code or the volume mount)
-6. **CONCURRENCY_ROADMAP.md** — multi-user / concurrent-request hardening plan. Audit of current posture vs industry standard, eight tracked initiatives `OBJ-014`..`OBJ-021` (gunicorn workers, submit-disable sweep, BroadcastChannel, TanStack Query, Idempotency-Key, writer lease, retire polling, circuit breakers). Read before working on anything in the concurrency / UX-smoothness bucket.
 
-## Phase-3 Loop & Dead-letter Recovery (2026-04-24)
+1. `CANONICAL_REBUILD_ARCHITECTURE.md`
+2. `REP_COORDINATION_PROTOCOL.md`
+3. `AGENT_OPERATING_RULES.md`
 
-Three code paths reinforce each other to form the previously-observed
-"Phase 3 refuses to end and restarts in a loop" symptom. **Fix is live as
-of 2026-04-24** — if you see a project stuck with repeated
-`worker_job_dead_lettered` events, the operator recovery is:
+## Source Of Truth
 
-1. **Inspect**: Read the most recent `screenwire_pipeline_jobs` row for
-   the project.
-   - `payload.dead_lettered = true` with `failure_cause = 'attempts_exhausted'`
-     ⇒ the reclaim cap was hit (WORKER_MAX_ATTEMPTS=5).
-   - `payload.failure_cause = 'phase_3_references_blocked'` ⇒ the new
-     Phase-3 partial checkpoint fired (`manifest.phase_3.status = 'blocked'`
-     in the project artifact mirror + Supabase Storage). Reference assets
-     are incomplete and need to be healed **before** retrying.
-   - `payload.failure_cause = 'worker_hydrate_incomplete'` ⇒ the
-     pre-flight hydrate check found `project_manifest.json` or
-     `source_files/onboarding_config.json` missing after the retry pass.
-     The logical-path rehydrate in `persistence.assets.Assets.hydrate_project_tree`
-     could not recover — verify `screenwire_project_assets` has valid
-     rows for both paths.
+- Rebuild design: `/home/nikoles16/Dropbox/House Epoch/Morpheus-Wire/morpheus_redesign.md`
+- REP definition: `/home/nikoles16/Downloads/REP.pdf`
+- Stable repo snapshot: `docs/Architectural_Report.md`
 
-2. **Clear**: `POST /api/projects/{project_id}/workers/{worker_id}/clear-failure`.
-   This is a mandatory explicit step — the old behavior where /retry
-   silently re-queued dead-lettered rows is **blocked by a 409** now.
-   Clear-failure resets `attempt_count=0`, wipes `payload.dead_lettered`,
-   stamps `payload.prior_failure_cause` for audit, and logs a
-   `worker_job_failure_cleared` pipeline event.
+## Required Architecture Refresh
 
-3. **Retry**: `POST /api/projects/{project_id}/workers/{worker_id}/retry`.
-   With the row cleared, the spawn path now runs the normal enqueue
-   upsert with `attempt_count=0` + `next_eligible_at=null`, and the
-   hardened claim RPC (migration `20260424093054_phase3_claim_rpc_dead_lettered_guard.sql`)
-   enforces the cap on queued rows in addition to the reclaim branch.
-
-**Manifest schema note**: `manifest.phases.phase_N.status` now has a
-fourth value `'blocked'` (alongside `queued`, `ready`, `running`,
-`complete`). A blocked phase is terminal-but-not-advanceable — see
-`server._phase_blocked()` / `_next_pipeline_target()` — and stores a
-`blockedReason` + `blockedDetails` dict for UI display. `advance_phase`
-clears these keys on healed re-run.
-
-## Web-Deploy Parity (bin/local-dev.sh)
-
-Railway runs two services from the same Dockerfile, differentiated by
-`SCREENWIRE_SERVICE_ROLE={web,worker}`. Running `python3 -m web.sidecar_app`
-alone locally bypasses the queue/claim-RPC/reclaim code paths — the
-exact surface the Phase-3 loop lived in. Local usage is deprecated as a
-product runtime; use `bin/local-dev.sh` only as a deployment-parity harness:
+After substantial code changes or architecture decisions, refresh the repo snapshot:
 
 ```bash
-bin/local-dev.sh              # sidecar + worker + gateway (mirrors Railway)
-bin/local-dev.sh web          # web.sidecar_app sidecar only (:8000)
-bin/local-dev.sh worker       # supabase_pipeline_worker.py only
-bin/local-dev.sh gateway      # web.gateway only (:3000)
+bash docs/Architecture/run_architecture_reports.sh
 ```
 
-`/data` scaffolding is created automatically, with a `$HOME`-based
-fallback if `/data` is root-owned. Supabase credentials are loaded from
-`.env.local` if present. Local-dev does not claim configured Supabase queue
-jobs unless explicitly enabled. When enabled, local claims are stamped with
-`SCREENWIRE_WORKER_NAME=local-...` and `SCREENWIRE_WORKER_ORIGIN=local-dev`
-so operators can separate local and deployed workers in job rows/logs. Set
-`SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1` only when you intentionally want live
-deploy-parity claims. See `bin/local-dev.sh` for the full contract. Direct
-non-hosted worker starts are also passive by default; set
-`SCREENWIRE_ALLOW_QUEUE_CLAIMS=1` only for an intentional queue-consuming
-worker outside Railway.
+The generated entrypoint is `docs/Architectural_Report.md`. The snapshot must include codebase and instruction material, including this folder, while excluding secrets, generated runtime artifacts, generated media, local projects, and other non-representative outputs.
 
-Do not reintroduce cloud-to-local permissive fallbacks on authenticated
-project routes. If Supabase project ownership lookup, project row listing, or
-queue enqueue fails, the local host must fail the same way a cold Railway web
-pod fails. Local disk is only a cache after cloud authorization succeeds, not
-an authority for tests. The old flat local project layout and read-side local
-asset/media backfills are no longer supported. Normal generation paths must
-upload explicitly, then serve through Supabase rows/signed URLs.
+## Active Rebuild Principle
 
-## Active Pipeline (high level)
-
-```
-Phase 0  Onboard                         pipeline.orchestrator -> pipeline.legacy_runner.phase_0_verify
-Phase 1  Hermetic Manifest               Grok 4.2 skeleton pass + per-beat frame waves → creative_output/manifest.md
-Phase 2  Manifest Reuse Gate             validate the single manifest document; no enrichment rewrite
-Phase 3  Graphing                        cc_parser → deterministic manifest tokens/tags → validators → prompt_assembler
-Phase 4  Reference Image Populate        cast composites, location grids, props, cover art
-Phase 5  Frame Generation                per-frame nano-banana-pro composition
-Phase 6  Video Generation                REP visual-push bundles -> grok-imagine-video clips/extensions
-Phase 7  Video Export                    ffmpeg stitch  →  video/export/*_final.mp4
+Phase 3 graph data must be extracted directly from the authored delimiter contract, stored directly in canonical nodes, and used directly for prompts. Do not add intermediate adapter objects, renamed field layers, legacy prompt packets, or fallback construction paths.
 ```
 
-Server and worker subprocesses enter through `pipeline/orchestrator.py`.
-The root `run_pipeline.py` entrypoint is deleted; the remaining compatibility
-surface lives in `pipeline/legacy_runner.py` while the phase split finishes.
-
-REMEMBER.md notes the architecture decisions behind each phase.
-
-All normal-path LLM interpretation happens in the Phase 1 hermetic manifest
-writer before Phase 3 graph construction. The retired outline/prose path
-(`outline_skeleton.md`, `scene_packs/`, `creative_output.md`) is compatibility
-only and must not be treated as the active runtime contract. Phase 2 is now a
-manifest reuse/quality gate, not a second enrichment writer. Creative/narrative
-edits are text-first against `creative_output/manifest.md`.
-Morpheus Agent QA is the existing
-`intent == "chat"` tier; Morpheus Agent Action is the existing
-`intent == "execute"` tier. Action tools edit `creative_output/` text
-documents and mark Phase 3+ dirty so the graph rehydrates deterministically
-from manifest language. Do not mutate graph JSON directly for story changes.
-
-## Phase-6 Video Bundle Contract
-
-Video generation is no longer strictly one output per frame. Phase 6 now plans
-deterministic `video/bundles/vpb_*.json` records from `frame_order`, dialogue
-spans, continuity markers, and REP visual-push decisions over the rendered
-frame images. Dialogue is the hard boundary rule: continuous frames sharing the
-same dialogue can be bundled, but different dialogue sets split the push.
-
-For multi-frame pushes, Phase 6 generates one clip at
-`video/clips/bundles/{bundle_id}.mp4` and assigns that path back to every frame
-in the bundle. Phase 7 reads `manifest.frames[].videoPath` first and de-dupes
-adjacent identical paths so a shared push is stitched once. The current frame
-image remains the primary video input; bundle reference images include bounded
-neighbor frame refs plus one cast grid/composite instead of a long list of cast
-images.
-
-Workspace timeline data carries the same non-1:1 contract through
-`videoPush*` fields. Image/prompt timeline views remain frame-indexed; video
-view is clip-indexed and groups adjacent frames that share one generated clip
-into a single visible segment.
-
-Dialogue clips are Whisper-verified when transcription credentials are
-available. Phase 6 defaults to Replicate
-`vaibhavs10/incredibly-fast-whisper` via `REPLICATE_API_TOKEN`; set
-`SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER=openai` to use OpenAI
-Whisper instead. It extracts audio, transcribes it, subtracts the spoken prefix
-from the authored dialogue, and extends from the last three seconds of the
-current clip using only the remaining unsaid words. The loop continues until
-the full line or configured ending phrase is green, bounded by
-`SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS`.
-
-## Replicate Model References
-
-These fragment files are the source inputs for the generated
-`docs/API_REFERENCE.md`. Rebuild with `python3 scripts/build_api_reference.py`
-or run `python3 scripts/build_api_reference.py --watch` while editing files in
-this directory.
-
-| Document | Model | Type | Cost |
-|----------|-------|------|------|
-| [replicate_p-image.md](replicate_p-image.md) | PrunaAI P-Image | Text-to-image | $0.005/image |
-| [replicate_p-image-upscale.md](replicate_p-image-upscale.md) | PrunaAI P-Image-Upscale | Image upscaling | $0.005–$0.01/image |
-| [replicate_nano-banana-2.md](replicate_nano-banana-2.md) | Google Nano Banana 2 (Gemini 3.1 Flash) | Text-to-image / Editing | See doc |
-| [replicate_nano-banana-pro.md](replicate_nano-banana-pro.md) | Google Nano Banana Pro (Gemini 3 Pro) | Text-to-image / Editing | $0.15–$0.30/image |
-| [replicate_grok-imagine-video.md](replicate_grok-imagine-video.md) | xAI Grok Imagine Video | Image-to-video | See doc |
-
-## External APIs
-- **xAI (Grok)** — Creative Coordinator reasoning, REP parallel prose workers, optional repair-only frame enrichment, and vision refinement
-- **Replicate** — Image generation (p-image, nano-banana), video generation (grok-imagine-video)
-
-Historical note: older docs may still mention legacy Phase 1 or frame-enrichment providers. That is not the active runtime path.
-```
-
-## `docs/AGENT_READ_HERE_FIRST/REMEMBER.md`
+## `docs/AGENT_READ_HERE_FIRST/REP_COORDINATION_PROTOCOL.md`
 
 ```md
-# Remember
+# Ripple Effect Protocol
 
-> **Priority 0 — Agents read this FIRST.**
->
-> Persistent project-level notes that every agent should be aware of.
-> These are lessons learned, gotchas, critical context, and decisions
-> that affect how work should be done on this project.
+This project uses the REP definition from `/home/nikoles16/Downloads/REP.pdf`.
 
----
+## Definition
 
-## ARCHITECTURAL DECISION: 8-Phase Pipeline + REP Prose Coordination (2026-04-28)
+Ripple Effect Protocol is a coordination layer for agent populations. It is not just agent-to-agent messaging. REP agents share decisions plus lightweight sensitivities: signals describing how their decision would change if relevant conditions changed.
 
-**Status:** APPROVED — Implementation ACTIVE. Consolidated plan:
-`docs/pipeline_redesign.md`. REP protocol spec:
-`docs/build_specs/rep_prose_coordination_spec.md`.
+The protocol separates responsibilities:
 
-**Decision:** Split the old narrative phase into two first-class phases and
-renumber the pipeline to `0-7`:
+- Agents think: each agent uses its own reasoning or policy to choose a local decision and produce sensitivities.
+- Protocols coordinate: REP exchanges, aggregates, and optionally converges those sensitivities into coordination state.
 
-```
-0 Onboard
-1 Creative Outline
-2 Creative Writer Parallel (REP)
-3 Graphing
-4 Reference Image Populate
-5 Frame Generation
-6 Video Generation
-7 Video Export
+This matters for Morpheus because multiple LLM passes can otherwise behave like isolated agents: each pass may be locally reasonable while the group drifts, loops, duplicates work, or fails to converge.
+
+## REP Round Model
+
+The practical loop is:
+
+```text
+receive neighbor decisions and sensitivities
+generate local decision and sensitivity
+aggregate neighbor sensitivities into local coordination state
+optionally apply consensus
+broadcast updated decision and sensitivity
 ```
 
-Phase 1 now uses the Stage 1 Grok 4.2 reasoning model
-(`grok-4.20-reasoning`) for the scene mapper and Creative Coordinator outline
-pass, then produces `creative_output/outline_skeleton.md`, deterministic Bible
-artifacts under `bible/`, and per-scene Scene Packs under `scene_packs/`.
-Phase 2 writes scene drafts through a prose REP loop using
-`grok-4-1-fast-reasoning` workers and assembles `creative_output/creative_output.md`.
-Phase 2 also runs the graph-rule/schema counterwave against the assembled text
-and re-runs affected writers until frame contracts, canonical IDs, controlled
-enums, and visible-cast contract bundles are resolved. Phase 3 is the
-deterministic graph projection from that already-parsable text: parser,
-deterministic token/tag passes, validators, prompt assembly, and materialization.
+REP can aggregate numeric or textual sensitivities. For Morpheus, textual sensitivity is the important form: agents should report what would change their output, what constraints are tight, what assumptions they are relying on, and what downstream surfaces are affected.
 
-**Morpheus Agent rule:** the graph is a derived artifact. The existing
-MorpheusAgent QA tier is `intent == "chat"` and the Action tier is
-`intent == "execute"`. Action tools edit Phase 2 text documents
-(`outline_skeleton.md`, `creative_output/scenes/scene_NN_draft.md`,
-`creative_output.md`), reassemble if needed, and call dirty marking so Phase 3+
-rehydrates. Do not edit `graph/narrative_graph.json` directly for creative or
-narrative changes.
+## Morpheus Interpretation
 
-**Position blocks:** deterministic graph projection emits
-`position_block_token` fields from writer-provided cast, prop, and location
-frame states. Prompt assembly includes those tokens so image/video prompts
-receive stable blocking anchors.
+Use REP as the coordination definition for multi-agent or multi-pass work:
 
-**Database note:** phase columns were already unconstrained integers. Migration
-`20260428000000_pipeline_8_phases.sql` adds the Phase 1 creative-outline
-approval timestamp and the `rep_coordination_stall` alert kind.
+- Decision: the concrete output an agent proposes.
+- Sensitivity: the conditions that would make that output change.
+- Coordination variables: shared project constraints such as canonical schema, frame budget, dialogue policy, prompt-node contracts, media availability, phase status, and validation failures.
+- Aggregation: synthesizing sensitivities across agents or passes before changing architecture.
+- Consensus: the final chosen plan when multiple outputs must converge.
 
----
+## Required Agent Behavior
 
-## ARCHITECTURAL DECISION: CC-First Deterministic Graph Construction (2026-04-11)
+Agents working on Morpheus must include sensitivity information when coordinating substantial work:
 
-**Status:** APPROVED — superseded by the 2026-04-28 Phase 2 REP counterwave
-where it previously assigned LLM frame enrichment to graphing. Full spec at
-`docs/build_specs/cc_first_deterministic_spec.md`.
+- What node or phase owns the data?
+- What upstream delimiter or graph field is the source of truth?
+- What downstream prompt, manifest, UI, or generation behavior changes?
+- What validation proves convergence?
+- What would make the conclusion wrong?
 
-**Decision:** Eliminate LLM-based entity seeding, frame parsing, dialogue
-wiring, and graph-time composition. Phase 2 writers now author the frame
-contract fields directly; Phase 3 deterministically parses and validates them.
+Do not treat free-form chat between agents as REP. REP requires structured coordination signals, not only decisions or summaries.
 
-### Architecture
-```
-CC (Grok reasoning) → outline_skeleton.md  (///CAST, ///LOCATION, ///PROP, ///BEAT, ///BEAT_STAGING, ///DLG)
-REP prose writers   → creative_output.md   (/// frame markers + ///FRAME_CONTRACT + ///CONTRACT + ///SENSITIVITY)
-                 ↓
-Step 3a: Python parser (pipeline/graph/parser/core.py) — deterministic, <5 seconds
-  → CastNodes, LocationNodes, PropNodes, SceneNodes (with staging_plan)
-  → FrameNodes with sequence linking + base cast states
-  → DialogueNodes via ///DLG excerpt pointers (verbatim source text, never copied)
-  → All edges (FOLLOWS, APPEARS_IN, AT_LOCATION, DIALOGUE_SPANS, etc.)
-                 ↓
-Step 3b: Apply writer frame contracts + deterministic position tokens
-  → CastFrameState, PropFrameState, LocationFrameState from Phase 2 text
-  → FrameComposition, FrameEnvironment, FrameDirecting from ///FRAME_CONTRACT
-  → Legacy frame-enrichment module removed; contract data lands directly
-                 ↓
-Step 3b.5: Legacy deterministic cinematic-tag path removed pending schema collapse
-                 ↓
-Step 3c: Continuity validator (pipeline/graph/validators/continuity.py) — audit-only
-  → Spatial consistency, staging plan compliance, cast state deltas, dialogue coverage
-                 ↓
-Step 3d: Prompt assembly + materialization (existing code, unchanged)
-```
+## REP And The Rebuild
 
-### Key Design Decisions
-- **Entity rosters** use schema-ready `///CAST`, `///LOCATION`, `///LOCATION_DIR`, `///PROP` tags mapping directly to schema fields
-- **Dialogue** uses `///DLG` excerpt pointers (src_start/src_end/src_lines) — parser extracts verbatim from creative_output.md, CC never copies text
-- **Scene staging** uses `///BEAT_STAGING` with start/mid/end beats defining `screen_position`, `looking_at`, `facing_direction`, and `eye_direction` per character. Body facing is torso orientation, looking_at is the semantic attention target, and eye_direction is the rendered gaze relative to the face.
-- **Frame markers** are lean: `cast`, `cam`, `dlg`, `cast_states`, `looking_at`, `facing_towards`, `eye_direction` — NO tag, shot, angle, movement, or duration. `looking_at`, `facing_towards`, and `eye_direction` are REQUIRED whenever cast are visible.
-- **Cinematic tags** assigned by deterministic graph logic, not by a separate LLM tagger agent. Tag definitions are textual composition directives injected into prompts
-- **visible_description REMOVED** from legacy frame-enricher output — redundant with location.directions[camera_facing] (api.py fallback handles it)
-- **Duration** computed downstream by prompt_assembler from tag characteristics + dialogue timing
-- **FormulaTag enum (F01-F18) REPLACED** by CinematicTag model with full taxonomy fields
+The rebuild architecture uses REP to prevent architectural drift:
 
-### What's Eliminated
-| Old | New | Cost Impact |
-|-----|-----|-------------|
-| Agent 1 (Entity Seeder) | Python parser | $0 |
-| Agent 2 (Frame Parser) | Python parser | $0 |
-| Agent 3 (Dialogue Wirer) | Python parser | $0 |
-| Agent 4 (Compositor) | Phase 2 writer frame contracts + schema counterwave | normal path $0 after writing |
-| Agent 5 (Continuity) | Python validator | $0 |
-| F01-F18 formula tags | Deterministic cinematic tag assignment | $0 |
+- Parser work reports delimiter-contract sensitivities.
+- Prompt work reports node-field and generation-output sensitivities.
+- Validator work reports blocking conditions and repairable drift.
+- UI/manifest work reports surfaces that might disagree with graph truth.
 
-### Implementation Order
-1. `graph/schema.py` — Add StagingBeat, CinematicTag; replace FormulaTag enum
-2. `pipeline/graph/parser/core.py` — Python parser (new)
-3. `graph/prose_schema_counterwave.py` — Phase 2 schema repair signals
-4. Legacy frame-enrichment module — removed during redesign cleanup
-5. `pipeline/graph/validators/continuity.py` — Rule-based validation (new)
-6. `pipeline/graph/prompt_assembler/core.py` — Replace FORMULA_SHOT/FORMULA_VIDEO with CinematicTag.ai_prompt_language
-7. `agent_prompts/creative_coordinator.md` — Add ///TAG format spec, remove dur/tag/shot fields
-8. `run_pipeline.py` — Graphing runs as Steps 3a → 3b → 3b.5 → 3c → 3d
-9. Archive Morpheus Agent 1-4 prompts
-
----
-
-## Handler Layer (2026-04-11)
-
-- **`handlers/` directory** is the media generation abstraction layer. All 5 handlers share `BaseHandler` (base.py) for Replicate API calls, retry, polling, fallback chains, and error classification.
-- **p-image ALWAYS outputs JPG** — there is no `output_format` param. The upscaler (`p-image-upscale`) converts to PNG when `output_format="png"` is set. Non-upscaled cast images are raw JPG saved with `.png` extension.
-- **nano-banana-2 vs nano-banana-pro** have different input schemas. `_adapt_input_for_model()` in base.py strips unsupported params per model. Do NOT pass `safety_filter_level` to nano-banana-2 or `google_search` to nano-banana-pro.
-- **4K capacity rescue** in the frame handler downgrades to 2K + `allow_fallback_model=true` on nano-banana-pro. The `downshifted` flag in `FrameOutput` signals this happened.
-- **Grok video duration** is clamped 2-15s (pipeline constraint). Model supports 1-15s but <2s is unreliable.
-- **Location grid handler** has NO fallback chain — it goes direct to nano-banana-pro per design spec.
-- **Storyboard composite/cell extraction is retired** — final frames are generated one frame at a time from prompt text plus cast/location/prop/previous-frame references.
-
-## Batch Concurrency (2026-04-11)
-
-- **`BaseHandler.generate_batch(inputs, max_concurrent=10)`** runs up to 10 `generate()` calls concurrently via `asyncio.Semaphore(10) + asyncio.gather()`. Returns a `BatchResult` with per-item results + total/succeeded/failed counters.
-- **Individual failures are graceful** — each handler overrides `_make_error_output(inp, exc)` to return a typed error output (preserves ID fields like cast_id, frame_id, etc.). One failure does NOT kill the batch.
-- **4 batch endpoints** added to server.py: `POST /internal/batch-generate-{image,frame,video,location-grid}`. Each accepts `{"items": [...], "max_concurrent": 1-10}` and returns `{"results": [...], "total": N, "succeeded": N, "failed": N}`.
-- **Shared http_client** — all concurrent requests in a batch share the same `http_client` instance from the handler constructor. The handler is created once, runs the batch, then closed.
-- **max_concurrent is clamped 1-10** by Pydantic `Field(ge=1, le=10)` on the batch request models.
-
-## Handler Wiring (2026-04-11)
-
-- **3 endpoints rewritten** to delegate to handlers: `/internal/generate-image` → `cast_image`, `/internal/generate-frame` → `frame`, `/internal/generate-video` → `video_clip`. All pass `http_client` and `REPLICATE_API_TOKEN` from server globals.
-- **Location endpoint added**: `/internal/generate-location-grid` (LocationGridHandler). Storyboard composite generation endpoints were removed when the pipeline stopped generating multiple frames in one image.
-- **Handler output paths differ from endpoint output paths** — every rewritten endpoint uses `shutil.move()` to relocate the handler's output to the caller's requested `output_path`. The handler writes to its own directory structure (e.g. `frames/composed/`), then the endpoint moves the file.
-- **Shared helpers NOT deleted**: `_generate_with_fallback`, `_upload_to_replicate`, `_replicate_predict`, `_poll_replicate_prediction`, `_download_file`, `_classify_replicate_error`, `_log_composition`, `_build_prediction_error` are all still in server.py — used by `/internal/edit-image` and `/internal/fresh-generation`.
-- **Storyboard grid generation scripts/handler were removed** — there is no active grid guide, composite output, or cell-splitting path.
-- **Backward compat**: All new request model fields (cast_id, media_style, frame_id, dialogue_text) are Optional with defaults. Existing callers need no changes.
-- **generate-video now requires image_path** — the VideoClipHandler needs a frame image. Prompt-only video generation is no longer supported via this endpoint (was never used in practice).
-
-## Location Type Threading (2026-04-11)
-
-- **`LocationNode.location_type`** controls which 2×2 grid template the location grid handler uses. Valid values: `"interior"`, `"exterior"` (default `"exterior"`).
-- **The CC parser** sets `location_type` on every `LocationNode` based on INT/EXT from scene headings. Interior rooms/enclosed spaces → `"interior"`. Open areas/streets/gardens → `"exterior"`.
-- **Prompt assembler** (`assemble_location_prompt`) maps `loc.location_type` → `template_type` in the output dict. Falls back to `"exterior"` if value is None or unrecognized.
-- **Asset generator** (`graph_generate_assets`) reads `template_type` from the prompt JSON and passes it to `/internal/generate-location-grid`.
-- **Full thread**: graph schema → entity seeder → prompt assembler → prompt JSON → asset generator → server endpoint → handler.
-
----
-
-## Scene Mapper Pre-Pass (Phase 1.5) (2026-04-20)
-
-**File:** `pipeline/graph/scene_map/mapper.py`. Runs in `run_pipeline.phase_1_narrative` BEFORE the creative_coordinator agent.
-
-- Direct xAI call (not an agent — no tool belt) over the concatenated source text.
-- Produces `source_files/scene_map.json` with an ordered list of scenes (title, line range, cast/location hints, arc position, summary).
-- Cache key: `build_prompt_cache_key("scene-mapper", project_id, sha256(source)[:16])`.
-- The CC's prompt now opens with a "Scene Map Contract" — the agent reads this map to pre-allocate frameBudget across the entire arc instead of front-loading the opening.
-- Scene-coverage gate in `quality_gate_phase_1`: counts `///BEAT:` blocks in `creative_output.md` vs `scene_map.scenes.length`. <80% fails the gate. Prevents the "story stops mid-arc because the budget was eaten by the opening" failure.
-- Skipped on resume or when `XAI_API_KEY` isn't set.
-
-## Hydration Debounce (per-project) (2026-04-20)
-
-**File:** `web_gateway.py`, `_hydrate_project_assets_for_replica`.
-
-- 30s TTL via module-level `_hydrate_last_run: dict[str, float]`.
-- Every `/runtime/*` HTTP call, `/workers` poll, and WS reconnect previously re-hydrated `screenwire_project_assets`. For mid-pipeline projects with 200+ asset rows, the sidecar's event loop saturated → 45-50s response times → uploads queued behind the backlog.
-- Use `force_hydrate=True` only when first-render correctness depends on it (e.g., `bridge_select`). All other callers piggyback on the cache.
-- Use explicit `None` sentinel on the cache lookup so a fresh-process `monotonic()` value (small at startup) doesn't accidentally short-circuit the first hydrate.
-
-## Inline Image Tagging on Upload (2026-04-20)
-
-**File:** `server.py::upload_entity_image`, `image_tagger.py::tag_image`.
-
-- Uploaded entity images get the overlay label IN-LINE before `_sync_project_asset_if_needed`. The Sentinel watcher is too racy (watchdog fires on a background thread after a 0.5s debounce) — if sync wins the race, the remote Supabase copy goes up untagged and the worker pulls a label-less reference. nano-banana-pro then has no visual cue to associate the upload with the cast name in the prompt.
-- Label source: `entity["name"]` from the workspace snapshot — same string the UI card renders. NOT `resolve_label`'s filename inference, which can drift from the display name.
-- `tag_image` now accepts `force: bool = False`. When True, drops the stale manifest entry so re-uploads at the same canonical path get re-tagged. Required because the manifest's "already tagged" check otherwise short-circuits.
-- Filenames stay stable at `{entity_id}_ref{ext}` — that's the path `reference_collector` resolves via `graph.cast[cast_id].composite_path`. The overlay carries the human name, the filename carries the stable id.
-
-## Prop Blocking + Cast↔Prop Relations (2026-04-20)
-
-**Schema:** `graph/schema.py`.
-
-- New `PropRelation` enum: 26 verbs covering manual contact (holding, grasping, placing, passing), body contact (sitting_on, leaning_on, wearing), and visual/implied (looking_at, examining, behind, near). Lowercase snake_case so prompt_assembler can drop them into sentence fragments.
-- `PropFrameState` gained `screen_position` (same 5-step ladder as cast: frame_left … frame_right), `size_hint`, and `interacting_cast: dict[cast_id, PropRelation.value]`.
-- `CastFrameState` gained `prop_relations: dict[prop_id, PropRelation.value]` — mirror of `PropFrameState.interacting_cast`.
-- `StagingBeat` gained `prop_positions` and `prop_cast_relations` so the CC parser can pin scene-level prop blocking.
-
-**Mirror invariant** (parser/loader contract):
-- `CastFrameState.prop_relations[prop_id] == PropFrameState.interacting_cast[cast_id]` for every (cast, prop) pair.
-- The loader fills in whichever side the writer output omitted so a reader pulling from either entity gets the same answer. Don't read one side without the other being kept in sync.
-
-**Parser input:** `props_in_scene` carries previous-frame state per prop so deterministic propagation can preserve relations such as "Lyra holding needle" instead of reinventing them each frame.
-
-**Prompt assembler** (`graph/api._build_blocking_lines`): renders cast lines with verb-grouped relations (`"holding needle | leaning on workbench"`) AND emits per-prop blocking lines (`"needle | at frame_center | held by Lyra, looked at by Kael"`). `_PROP_VERB_PASSIVE` flips active verbs to passive voice for the prop-anchored render.
-
-## Dialogue Is a Single Speaker Frame (2026-04-26)
-
-**File:** `pipeline/graph/parser/core.py`.
-
-The mental model: one spoken speaker turn consumes one primary `dlg` frame in the frame budget. Estimated speaking time is still tracked at ~2.5 words/sec, but long lines do not spill into adjacent reaction/listener frames. If a line needs more runtime than the primary clip can cover, Phase 5 records and uses video-extension metadata for that same frame.
-
-- **Frame budget rule**: `N` speaker turns ⇒ `N` dialogue frames. Do not add reaction frames solely to host overflow captions.
-- **Extension decision**: `_estimate_dialogue_duration_sec` decides whether `DialogueNode.video_extension_required` is needed. Overflow uses `xai/grok-imagine-video-extension` seeded from the last 3 seconds of the primary frame's generated clip; Phase 5 trims the returned overlap and stitches only the new continuation after the original clip.
-- **Legacy splitter**: `_split_dialogue_line_across_frames` remains for older graph snapshots, but new `///DLG` parsing leaves `frame_segments=[]` and keeps `start_frame == end_frame == primary_visual_frame`.
-- **`_estimate_dialogue_duration_sec`** uses `_DIALOGUE_WORDS_PER_SECOND = 2.5`.
-
-**UI invariant** (`TimelineBar`, `MainStage`, `MobileTimelineTray`, `TimelinePanel`): new dialogue blocks should link to the primary frame only. The sequence-range check (`startFrame ≤ frame.sequence ≤ endFrame`) is a last-resort fallback for legacy snapshots only.
-
-**Caption invariant**: captions render on the primary dialogue frame. Reaction/listener frames are not dialogue overflow targets in new parses.
-
-## Server-Exposed `dialogueIds` (Plural) Per Frame (2026-04-20)
-
-**File:** `workspace_api.py` timeline frame builder.
-
-- Frames now carry `dialogueIds: string[]` (every linked DLG), not just the legacy single `dialogueId` (first DLG only).
-- `TimelineFrame.dialogueIds?: string[]` in `apps/morpheus-studio/src/types/index.ts`.
-- The legacy `dialogueId` stays for back-compat; UI filters check both, but `dialogueIds` is authoritative.
-
-## Preview / Export / Clip Surface Separation (2026-04-20)
-
-Three distinct UI surfaces that were previously confusingly overlapping:
-
-1. **`MainStage.FullVideoPreview`** (rendered for status `complete` / `generating_video`) — plays the FULL assembled program via `<video src={reports.finalExport}>` with native controls. Selecting a frame in the timeline seeks the playhead to that clip's start (`selectedFrameOffset = Σ frame[0..N-1].duration`). Pending seeks are queued on `pendingSeekRef` and drained on `loadedmetadata` so seeks land even when the user clicks before the video has loaded. Has its own "Export final video" CTA.
-2. **`VideoExportWizard`** — full video only. The clip option was removed entirely (and its `selectedFrame` plumbing). Empty state explicitly says the final assembled video isn't ready yet.
-3. **`TimelineBar` clip modal** (`activeClipFrame` + `createPortal`) — the ONLY surface that previews a single clip. Click a clip → portal pop-up autoplays its `videoUrl` with prev/next chrome.
-
-## `mediaStylePrefix` Sync Invariant (2026-04-20)
-
-**File:** `server.py::set_project_concept`.
-
-When `payload["mediaStyle"]` (the slug) changes, `onboarding["mediaStylePrefix"]` MUST be refreshed from `pipeline.graph.prompt_assembler.MEDIA_STYLE_PREFIX[slug]`. Otherwise the prefix string handed to image generation drifts from the slug — the prefix is what nano-banana-pro actually reads, the slug is just a key.
-
-`MEDIA_STYLE_PREFIX` is duplicated between `create_project.py` and `pipeline/graph/prompt_assembler/core.py`. Source of truth is `pipeline/graph/prompt_assembler/core.py` — `server.py` imports from there.
-
-## Cache-Key Helper (2026-04-20)
-
-**File:** `pipeline/llm/xai_client.py::build_prompt_cache_key(namespace, *parts) -> str`.
-
-All Grok calls that benefit from prompt cache reuse (scene mapper, frame enricher, project tools) share this helper for `x-grok-conv-id` header generation. Conventions:
-
-- First arg is a stable namespace string (`"scene-mapper"`, `"frame-enricher"`, `"project-tools"`).
-- Subsequent args are stable inputs (project_id, content hash, taxonomy text). The output is `sha256(namespace + parts).hexdigest()[:32]`.
-- Same inputs ⇒ same cache key ⇒ Grok prompt cache hit. Use sparingly for per-frame variants (the cache key should bucket calls that genuinely share long prompt prefixes).
-
-## Phase 2C Hard Halt Policy (2026-04-23)
-
-Pipeline exits 87 on any unresolved ERROR-severity validation issue in Phase 2C. This is NOT a soft warning—it blocks Phase 3+ until the graph is fixed. **Never set `MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR=soft` in production.** Soft mode exists only for legacy tests and degraded-data recovery runs. Operator runbook: `docs/runbooks/observability_debugging.md` (section: Phase 2C Continuity Halt).
-
-## Observability & Operator Debugging (2026-04-23)
-
-**Canonical reference:** `docs/runbooks/observability_debugging.md` — comprehensive operator guide for live incident debugging.
-
-**New OTel-based workflow (Wave 2):**
-- **Server-owned correlation IDs** — no longer trust `x-correlation-id` client headers. Gateway mints a fresh UUID4 at request entry.
-- **W3C traceparent propagation** — trace IDs and span IDs flow across the web → worker boundary via environment variables and job payloads.
-- **Worker Overlay UI badge** — every failure card's `correlation_id` badge is a deep-link to Grafana/Datadog, auto-filtering by `correlation_id + trace_id`.
-- **Distributed trace view** — click "View Trace" to jump to Jaeger/Tempo and see the full span chain across services.
-- **Target time-to-root-cause: 15 seconds** (down from 60 with the old grep drill).
-
-**Deprecated (as of 2026-04-23):**
-- **SSH + `railway logs | grep <cid>`** is no longer canonical for normal pipeline errors. Only use the grep drill for boot-stage failures (container crash loops, import errors during startup). When the structured sink is online, use the OTel workflow and UI badge.
-
-**Six failure scenarios in the runbook:**
-1. Replicate 429 rate limit — handler retry + backoff, check Replicate quota
-2. xAI timeout — circuit breaker trip, auto-recover in 30s, check xAI status page
-3. Phase 2C continuity halt (exit 87) — design validation failure, fix the input, don't retry
-4. Preflight score block (exit 88) — input quality gate, escalate if threshold is wrong
-5. FFmpeg concat failure — frame codec/duration mismatch, check individual frame generation
-6. Supabase upload stall — network/rate limit, increase timeout or reduce concurrency
-
-**On-call operators:** Read the runbook before your shift and complete the three tabletop exercises (5 min each) to practice the workflow.
-
-## Phase-3 Loop, Partial Checkpoints, and Clear-Failure Workflow (2026-04-24)
-
-**Context:** On 2026-04-24 multiple projects (`interknotted_*`, `e2e_test_*`, `test_spa*`) entered an infinite dead-letter → re-queue → dead-letter loop on Phase 3. Root cause was three independent bugs reinforcing each other across the queue, worker, and runtime layers. The Phase-3 loop guardrails bundle ships a canonical fix:
-
-- **New manifest status value: `'blocked'`.** Phase partial-checkpoints a state that is terminal (pipeline does NOT auto-advance) but NOT complete (catch-up does NOT re-queue). Used today for Phase 3's reference-asset gate and pattern-ready for any future phase that needs "pause, operator, fix this, then `/clear-failure` + `/retry`" semantics. Do NOT treat `status='blocked'` like `status='error'` — it is a structured checkpoint, not a crash.
-- **Dead-letter rows are terminal without `POST /clear-failure`.** The old flow where `/retry` silently flipped `status='error'` → `'queued'` on a dead-lettered row is now a **409**. Always: (1) inspect `payload.failure_cause`, (2) heal the underlying condition, (3) `POST /clear-failure` to reset `attempt_count=0` + wipe `dead_lettered`, (4) `POST /retry`. The claim-RPC migration `20260424093054_phase3_claim_rpc_dead_lettered_guard.sql` enforces this at the database so a buggy client cannot bypass it.
-- **Phase 2 completion requires enrichment, not just frames.** `workspace_api.phase_completion_state()` now requires every frame in `narrative_graph.json` to carry a non-empty `cinematic_tag.tag`. Previously the phase flipped complete as soon as the parser wrote frames, before Phase 2d enrichment — causing UI/worker to leap to Phase 3 against unenriched frames.
-- **Pre-flight hydrate asserts required scaffolds.** `persistence.assets.Assets.hydrate_project_tree` now asserts `project_manifest.json` + `source_files/onboarding_config.json` landed, retries any missing file by `logical_path`, and emits `worker_hydrate_incomplete` if still absent. The worker pre-flight raises a classified `failure_cause='worker_hydrate_incomplete'` error before the subprocess launches — no more "Phase 3 dying at a downstream step from a silently-missing config".
-- **Use `bin/local-dev.sh` to reproduce queue/claim bugs locally.** Running `python3 -m web.sidecar_app` alone does NOT exercise the worker's claim-RPC / reclaim / dead-letter surface. The script mirrors Railway's 3-role split (sidecar + worker + gateway) so local testing gives the same coverage as the deployed environment.
-- **Local/non-hosted workers are passive unless explicitly allowed.** Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1` for `bin/local-dev.sh` or `SCREENWIRE_ALLOW_QUEUE_CLAIMS=1` for a direct non-hosted worker only when intentionally consuming Supabase queue rows from localhost; otherwise the process publishes health but does not claim jobs.
-
-**Operator recovery playbook:** `docs/AGENT_READ_HERE_FIRST/README.md` §"Phase-3 Loop & Dead-letter Recovery". SQL + event vocabulary: `docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md` §1.2. Roadmap cross-reference: `CONCURRENCY_ROADMAP.md` `OBJ-022`.
-```
-
-## `docs/AGENT_READ_HERE_FIRST/RESEARCHED_KNOWLEDGE_GAPS.md`
-
-```md
-# Researched Knowledge Gaps
-
-> **Priority 0 — Agents read this FIRST.**
->
-> This file logs researched knowledge, corrections to outdated information,
-> and external tool/API/protocol changes discovered during agent sessions.
-> If you discover something that contradicts your training data or find
-> updated information about an external dependency, LOG IT HERE.
-
-## Categories
-- `api` — API endpoint changes, new versions, deprecations
-- `tool` — External tool updates, CLI flag changes, new features
-- `protocol` — Protocol or schema changes (REST, GraphQL, WebSocket, etc.)
-- `schema` — Data schema changes, new fields, type changes
-- `cli` — CLI tool updates, new commands, changed flags
-- `ssh` — SSH/auth/credential changes
-- `webinfo` — Web resource changes, URL changes, documentation updates
-- `external` — Any other external dependency change
-- `correction` — Correcting known outdated knowledge from training data
-
----
-
-## 2026-05-02 — Ripple Effect Protocol (REP) — authoritative source + our drift
-
-**Category:** `correction` + `protocol`
-
-**Source.** *Ripple Effect Protocol: Coordinating Agent Populations* —
-Chopra, Sharma, Ahmad, Muscariello, Pandey, Raskar (MIT Media Lab,
-Project Iceberg, Cisco). October 2025.
-- PDF: https://iceberg.mit.edu/protocol.pdf
-- arXiv: https://arxiv.org/abs/2510.16572 · HTML mirror: https://arxiv.org/html/2510.16572v1
-- Reference SDK: https://github.com/AgentTorch/rep
-- Retrieved 2026-05-02 from the arXiv HTML mirror because the PDF
-  served from `iceberg.mit.edu/protocol.pdf` only returns compressed
-  binary streams; `iceberg.mit.edu/protocol.html` is 404.
-
-**What REP actually is.** A coordination protocol that sits *above*
-agent-messaging substrates (A2A, ACP, SLIM). The premise: most
-multi-agent stacks emphasise *communication* over *coordination*, so
-populations of individually-smart LLM agents land on poor group
-outcomes. REP fixes this by having every agent broadcast not just a
-**decision** but also a **sensitivity** — a lightweight signal
-(usually natural-language text) describing how that decision would
-change if key environment variables shifted. Sensitivities propagate
-through the local neighbour graph, "rippling" until the population
-aligns. The paper formalises a required **message schema**, leaves
-the **aggregation function φ** explicitly optional and pluggable, and
-reports 41–100% improvement over A2A on Beer Game / Movie Scheduling /
-Fishbanks benchmarks.
-
-**The core loop.** Synchronous rounds (paper uses 20). Each round, each
-agent i:
-  1. **Receives** `{(d_j, s_j)}` from neighbours j ∈ N_i.
-  2. **Generates** its own decision `d_i` and sensitivity `s_i` via
-     internal policy π_i (LLM or rule-based).
-  3. **Aggregates** neighbour sensitivities into a coordination variable
-     `θ_i` via φ.
-  4. **(Optional) consensus** via deterministic rules (e.g. coordinate-
-     wise median, or an LLM-judge pass).
-
-Termination is **domain-dependent** — fixed round budget, θ-stability,
-or a consensus threshold (e.g. 70% agreement). The paper provides no
-closed-form stopping theorem; convergence is empirical.
-
-**Key constraint we must respect.** REP "assumes cooperative,
-non-malicious agents and synchronous interactions, which simplifies
-reasoning but limits applicability to fully open, decentralized
-networks." Byzantine-robust + asynchronous extensions are listed as
-future work. Our worker pool is cooperative + synchronous-per-round
-already, so we're inside the spec's safe envelope.
-
-### How our codebase maps to the spec
-
-We implement REP with a few Morpheus-Wire extensions. Names matter —
-future agents reading our code should know which terms come from the
-MIT paper and which we coined.
-
-| Module | Status |
-|---|---|
-| `graph/coordinator.py` | **On-spec.** Phase 2 prose coordination helpers. `ProseDecision` + `ProseSensitivity` map directly to MIT's `(d_i, s_i)` message schema; `run_pipeline.py` owns worker fan-out. |
-| `graph/schema_keeper_sensitivities.py` | **On-spec extension.** Schema keepers are deterministic agents whose π is rule-based and whose sensitivity is an invariant violation. The MIT spec permits non-LLM agents; the **name** "schema keeper" is ours, not MIT's. |
-| `graph/prose_schema_counterwave.py` | **Naming drift.** "Counter-wave" is not in the MIT paper. REP has rounds + sensitivities, no wave/counter-wave duality. The implementation is fine engineering but the name implies authority it does not have. Treat as a Morpheus-Wire-specific class of deterministic sensitivity emitter. |
-| `graph/guiding_agents.py` | **Naming drift.** Functionally these are content-aware sensitivity emitters that diff seed-expectation vs. current graph state — perfectly valid REP agents. The name "guiding agent" is ours. Future rename candidate: `content_sensitivity_agents.py`. |
-
-**Net.** Our coordinator is on-spec. Our surrounding agents are useful
-and inside the spec's permitted policy types — they just wear borrowed
-labels. We are NOT off-spec; we are extended-and-mislabelled. When
-explaining REP to a new agent or contributor, attribute the **core
-loop, message schema, and round-based aggregation** to MIT, and flag
-**schema-keepers / counter-waves / guiding-agents** as our additions.
-
-### Model assignment — codified, repo-wide
-
-The MIT spec leaves φ pluggable; we pin two models with strict
-non-overlapping roles for **every REP loop in this codebase**.
-
-**`grok-4-1-fast-reasoning` — primary model for ALL REP operations
-EXCEPT the judge.** This is the writer/specialist/sensitivity-emitter
-seat. Every parallel writer, every content-aware sensitivity agent,
-every per-axis specialist (world, cast, scenes, frames, prose, frame
-enricher) runs on `grok-4-1-fast-reasoning`. Its strengths — parallel
-JSON-schema-strict output, low latency, low cost, ~256k context —
-match exactly what the REP swarm needs at scale, and pinning a single
-writer model keeps the round-by-round comparison apples-to-apples
-inside the loop.
-
-**`grok-4.20-multi-agent-0309` — judge ONLY.** φ = one pass per round
-acting as the LLM-judge across the round's collected sensitivities.
-This is the *only* place in any REP loop that grok-4.20 should appear.
-Rationale:
-
-- The multi-agent variants of grok-4.20 are designed for exactly this
-  arbitration role — surveying parallel agent outputs and emitting a
-  reconciled decision with a justification.
-- Pinning `0309` (not the floating `multi-agent` alias) keeps the
-  judge call replay-deterministic and shows up as a distinct line in
-  cost tracking.
-- Putting grok-4.20 in a writer seat overpays the call; putting
-  grok-4-1-fast in the judge seat under-serves the arbitration. The
-  separation is load-bearing.
-
-**Cost tracking.** The existing pricing table tags both models
-distinctly:
-- `xai/grok-4-1-fast-reasoning` at $0.20/$0.50/M input/output tokens
-- `xai/grok-4.20-multi-agent-0309` at $2.0/$6.0/M input/output tokens
-
-Resolution-tier metadata is stamped on every Replicate row already; we
-should add a `rep_role` metadata field (`"writer"` / `"judge"`) to
-xAI rows so Team Console can split REP spend by role too.
-
-**Override path.** If a future workload needs a different model in
-either seat, set it via env (`MORPHEUSWIRE_REP_WRITER_MODEL` /
-`MORPHEUSWIRE_REP_JUDGE_MODEL`) — but do not bake alternates into
-module code. The defaults above are the standing repo-wide
-convention.
-
-### Implications for Phase 1 outline redesign
-
-**Goal of the redesign — narrow and specific.** This is not "make
-outlines better" in the abstract. The REP loop in Phase 1 exists to
-**keep story alignment + fine detail consistent across all axes of
-the skeleton in a single pass**, so continuity errors get caught and
-healed *before* the outline is handed to Phase 2. Today's single-agent
-`creative_coordinator` writes the outline once, top-to-bottom, and any
-contradiction it commits (a cast member's age changing between scene 1
-and scene 4, a prop appearing without an introduction, a location's
-time-of-day flipping mid-act) survives into Phase 2 and downstream.
-Phase 2 prose REP can mask some of these, but it cannot retro-fix
-contradictions baked into the skeleton's tags.
-
-REP applied at Phase 1 is the right surgical fix: parallel writers
-each emit a section, neighbours read each other's sensitivities every
-round, and the φ judge reconciles cross-section contradictions in one
-coordinated arbitration. The win is **continuity-error healing in one
-pass**, not faster generation.
-
-The MIT spec licenses replacing single-agent `creative_coordinator`
-with N parallel writer-agents (one per outline axis: world, cast,
-scenes, frame seeds), each emitting `(d_i, s_i)` per round, neighbours
-defined by the cross-axis dependency graph (cast neighbours world,
-scenes neighbour both, etc.).
-
-For any candidate architecture (A/B/C/D from the prior planning
-memo), the MIT-compliant minimum specification must name:
-
-  1. The **agent set** + neighbour graph topology
-  2. The **message schema** — decision + sensitivity per round
-  3. The **aggregation function φ** — defaulted to a grok-4.20-multi-
-     agent-0309 judge pass per the section above
-  4. The **termination criterion** — fixed rounds, θ-stability, or a
-     consensus threshold
-  5. Which Morpheus-Wire extensions ride alongside (schema-keepers,
-     content-aware sensitivities) and what role they play
-
-With `grok-4-1-fast-reasoning` as the writer policy and grok-4.20-multi-
-agent-0309 as φ, the natural fit is **3–5 parallel writers, 5–10
-rounds, textual sensitivities, LLM-judge aggregation per round**.
-Diminishing returns past ~4 reconcile rounds and ~3 parallel writers
-per axis-cluster.
-
-### Direct quotes from the source (for verification)
-
-> "agents share not only their decisions but also lightweight
-> sensitivities — signals expressing how their choices would change
-> if key environmental variables shifted."
-
-> "These sensitivities ripple through local networks, enabling groups
-> to align faster and more stably than with agent-centric
-> communication alone."
-
-> "We formalize REP's protocol specification, separating required
-> message schemas from optional aggregation rules."
-
-> "Agents think: Each agent uses its internal reasoning (LLM or
-> rule-based) to decide on domain actions and generate sensitivities."
-
-> "REP improves coordination accuracy and efficiency over A2A by 41 to
-> 100%, while flexibly handling multimodal sensitivity signals from
-> LLMs."
-```
-
-## `docs/AGENT_READ_HERE_FIRST/drawio_xml_reference.md`
-
-```md
----
-
-# draw.io XML Format — Complete Programmatic Reference
-
-## 1. Document Structure
-
-Every `.drawio` file is XML. The outer wrapper for multi-page files is `<mxfile>`, but you can embed just the inner `<mxGraphModel>` directly.
-
-```xml
-<mxfile version="21.0.0">
-  <diagram name="Page-1" id="page1">
-    <mxGraphModel dx="1422" dy="762" grid="1" gridSize="10"
-                  guides="1" tooltips="1" connect="1" arrows="1"
-                  fold="1" page="1" pageScale="1"
-                  pageWidth="1169" pageHeight="827"
-                  math="0" shadow="0">
-      <root>
-        <mxCell id="0" />                          <!-- required root -->
-        <mxCell id="1" parent="0" />               <!-- required default layer -->
-        <!-- all user cells go here, parent="1" by default -->
-      </root>
-    </mxGraphModel>
-  </diagram>
-</mxfile>
-```
-
-### mxGraphModel Attributes
-
-| Attribute | Type | Meaning |
-|---|---|---|
-| `dx`, `dy` | int | Viewport translation offset |
-| `grid` | 0/1 | Show grid |
-| `gridSize` | int | Grid spacing in px (default 10) |
-| `pageWidth`, `pageHeight` | int | Canvas dimensions in px (A4: 1169×827) |
-| `math` | 0/1 | Enable MathJax rendering |
-| `shadow` | 0/1 | Global drop shadows |
-
----
-
-## 2. mxCell — The Fundamental Building Block
-
-```xml
-<mxCell id="2" value="Label Text" style="STYLE_STRING"
-        vertex="1" parent="1">
-  <mxGeometry x="100" y="80" width="120" height="60" as="geometry"/>
-</mxCell>
-```
-
-### Core Attributes
-
-| Attribute | Required | Notes |
-|---|---|---|
-| `id` | Yes | Unique string; "0" and "1" are reserved |
-| `value` | No | Label; supports HTML when `html=1` |
-| `style` | No | Semicolon-delimited style string |
-| `vertex` | Shapes | Set to `"1"` |
-| `edge` | Connections | Set to `"1"` |
-| `parent` | Yes | Parent cell ID (default `"1"`) |
-| `source` | Edges | Source vertex ID |
-| `target` | Edges | Target vertex ID |
-
-### ID Conventions
-
-- `"0"` — root (no parent, always present)
-- `"1"` — default layer (parent="0", always present)
-- `"2"+` — user cells; use sequential integers or UUIDs
-- For programmatic generation: use integers starting at 2, incrementing by 1
-- For multi-layer: layer cells get IDs like `"layer-2"`, `"layer-3"` etc.
-
----
-
-## 3. mxGeometry
-
-### For vertices (shapes):
-```xml
-<mxGeometry x="200" y="150" width="160" height="80" as="geometry"/>
-```
-
-### For edges (connections):
-```xml
-<!-- Minimal — required even if empty -->
-<mxGeometry relative="1" as="geometry"/>
-
-<!-- With explicit waypoints -->
-<mxGeometry relative="1" as="geometry">
-  <Array as="points">
-    <mxPoint x="300" y="100"/>
-    <mxPoint x="300" y="200"/>
-  </Array>
-</mxGeometry>
-
-<!-- With floating source/target anchors -->
-<mxGeometry relative="1" as="geometry">
-  <mxPoint x="100" y="100" as="sourcePoint"/>
-  <mxPoint x="400" y="100" as="targetPoint"/>
-</mxGeometry>
-```
-
-> **Critical**: Every edge cell MUST have `<mxGeometry relative="1" as="geometry"/>` as a child — even if it has source/target. A self-closing `<mxCell ... />` edge will not render.
-
----
-
-## 4. Style String Reference
-
-Styles are semicolon-delimited `key=value;` pairs. Order doesn't matter. The first token without `=` is often a shape type keyword (e.g., `ellipse;`, `swimlane;`).
-
-### 4a. General Shape Properties
-
-| Property | Values | Description |
-|---|---|---|
-| `rounded` | `0` / `1` | Rounded corners |
-| `whiteSpace` | `wrap` / `nowrap` | Text wrapping |
-| `html` | `0` / `1` | Enable HTML in label |
-| `aspect` | `fixed` | Lock aspect ratio |
-| `rotation` | degrees | Shape rotation |
-| `opacity` | `0`–`100` | Transparency |
-| `shadow` | `0` / `1` | Drop shadow |
-| `glass` | `0` / `1` | Glass overlay effect |
-
-### 4b. Color & Fill
-
-| Property | Values | Description |
-|---|---|---|
-| `fillColor` | `#rrggbb` / `none` | Background fill |
-| `strokeColor` | `#rrggbb` / `none` | Border color |
-| `strokeWidth` | integer | Border thickness in px |
-| `dashed` | `0` / `1` | Dashed border |
-| `dashPattern` | e.g. `8 8` | Custom dash pattern |
-| `gradientColor` | `#rrggbb` | Second color for gradient |
-| `gradientDirection` | `south` / `north` / `east` / `west` | Gradient direction |
-
-### 4c. Font & Text
-
-| Property | Values | Description |
-|---|---|---|
-| `fontColor` | `#rrggbb` | Text color |
-| `fontSize` | integer | Size in pts (default 11) |
-| `fontFamily` | `Helvetica`, `Arial`, etc. | Typeface |
-| `fontStyle` | `0`=normal, `1`=bold, `2`=italic, `4`=underline | Combinable (e.g., `3`=bold+italic) |
-| `align` | `left` / `center` / `right` | Horizontal alignment |
-| `verticalAlign` | `top` / `middle` / `bottom` | Vertical alignment |
-| `labelPosition` | `left` / `center` / `right` | Label outside shape |
-| `verticalLabelPosition` | `top` / `bottom` | Label above/below |
-| `labelBackgroundColor` | `#rrggbb` / `none` | Label background |
-| `spacingLeft/Right/Top/Bottom` | integer | Internal padding |
-
-### 4d. Shape Types
-
-**Basic shapes** — use as leading keyword or `shape=` property:
-
-| Style | Shape |
-|---|---|
-| *(default / no keyword)* | Rectangle |
-| `rounded=1;` | Rounded rectangle |
-| `ellipse;` | Ellipse / circle |
-| `rhombus;` | Diamond (decision) |
-| `triangle;` | Triangle |
-| `hexagon;` | Hexagon |
-| `parallelogram;` | Parallelogram |
-| `shape=cylinder3;` | Cylinder (database) |
-| `shape=mxgraph.flowchart.document;` | Document shape |
-| `shape=mxgraph.flowchart.terminator;` | Rounded ends |
-| `shape=mxgraph.flowchart.manual_input;` | Manual input |
-| `shape=note;` | Sticky note (folded corner) |
-| `shape=mxgraph.basic.rect;` | Basic rect (for stencils) |
-
-**Cloud/infra shapes** (stencil libraries):
-
-| Style | Shape |
-|---|---|
-| `shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambda` | AWS Lambda |
-| `shape=mxgraph.kubernetes.pod;` | Kubernetes pod |
-| `shape=mxgraph.gcp2.cloud_functions;` | GCP function |
-
----
-
-## 5. Edge / Connection Styles
-
-### Edge routing styles
-
-| `edgeStyle` value | Description |
-|---|---|
-| *(none)* | Direct straight line |
-| `orthogonalEdgeStyle` | Right-angle (L-shape) routing |
-| `elbowEdgeStyle` | Single elbow with configurable direction |
-| `entityRelationEdgeStyle` | ER-diagram style (exits sides) |
-| `segmentEdgeStyle` | Manually segmented |
-| `isometricEdgeStyle` | Isometric diagram routing |
-
-### Arrow tips
-
-| Property | Common values |
-|---|---|
-| `startArrow` / `endArrow` | `none`, `classic`, `block`, `open`, `oval`, `diamond`, `ERmany`, `ERone`, `ERmandOne` |
-| `startFill` / `endFill` | `0` (outline) / `1` (filled) |
-
-### Edge label positioning
-```xml
-<!-- Inline label on edge (set value on the edge mxCell) -->
-<mxCell ... edge="1" value="calls" ...>
-
-<!-- For edge label with background -->
-style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];"
-```
-
-### Full edge example
-```xml
-<mxCell id="e1" value="sends request" edge="1"
-        source="node-a" target="node-b"
-        style="edgeStyle=orthogonalEdgeStyle;rounded=1;
-               orthogonalLoop=1;jettySize=auto;
-               exitX=1;exitY=0.5;entryX=0;entryY=0.5;
-               strokeColor=#666666;strokeWidth=2;
-               startArrow=none;endArrow=block;endFill=1;"
-        parent="1">
-  <mxGeometry relative="1" as="geometry"/>
-</mxCell>
-```
-
----
-
-## 6. Swimlanes & Containers
-
-### 6a. Simple container (invisible group)
-
-```xml
-<mxCell id="group1" value="" style="group;" vertex="1" parent="1">
-  <mxGeometry x="50" y="50" width="400" height="300" as="geometry"/>
-</mxCell>
-<!-- Children use coordinates RELATIVE to group origin -->
-<mxCell id="child1" value="Box A" style="rounded=1;whiteSpace=wrap;"
-        vertex="1" parent="group1">
-  <mxGeometry x="20" y="30" width="120" height="60" as="geometry"/>
-</mxCell>
-```
-
-### 6b. Swimlane (labeled container with header)
-
-```xml
-<mxCell id="pool1" value="Phase 1: Ingestion"
-        style="swimlane;startSize=30;fillColor=#dae8fc;
-               strokeColor=#6c8ebf;fontStyle=1;fontSize=13;"
-        vertex="1" parent="1">
-  <mxGeometry x="60" y="60" width="900" height="200" as="geometry"/>
-</mxCell>
-
-<!-- Children parented to pool1, coords relative to pool1 -->
-<mxCell id="step1" value="Fetch Data"
-        style="rounded=1;whiteSpace=wrap;fillColor=#fff2cc;strokeColor=#d6b656;"
-        vertex="1" parent="pool1">
-  <mxGeometry x="40" y="70" width="140" height="60" as="geometry"/>
-</mxCell>
-```
-
-### 6c. Horizontal swimlane (pool + lanes)
-
-```xml
-<!-- Outer pool -->
-<mxCell id="pool" value="Pipeline"
-        style="shape=pool;startSize=20;horizontal=1;"
-        vertex="1" parent="1">
-  <mxGeometry x="80" y="100" width="800" height="400" as="geometry"/>
-</mxCell>
-
-<!-- Lane 1 — child of pool -->
-<mxCell id="lane1" value="Input Layer"
-        style="swimlane;startSize=30;fillColor=#f5f5f5;strokeColor=#666666;"
-        vertex="1" parent="pool">
-  <mxGeometry y="0" width="800" height="130" as="geometry"/>
-</mxCell>
-
-<!-- Lane 2 — child of pool -->
-<mxCell id="lane2" value="Processing Layer"
-        style="swimlane;startSize=30;fillColor=#e1d5e7;strokeColor=#9673a6;"
-        vertex="1" parent="pool">
-  <mxGeometry y="130" width="800" height="130" as="geometry"/>
-</mxCell>
-```
-
-**Key swimlane style properties:**
-
-| Property | Meaning |
-|---|---|
-| `startSize=30` | Header height (or width if vertical) |
-| `horizontal=0` | Vertical swimlane (lanes stack left-right) |
-| `childLayout=stackLayout` | Auto-stack children |
-| `collapsible=0` | Disable collapse toggle |
-| `swimlaneLine=1` | Show divider line between header and body |
-
----
-
-## 7. Layers
-
-Layers are `mxCell` elements with `parent="0"` (root). Shapes reference a layer's ID as their parent.
-
-```xml
-<root>
-  <mxCell id="0"/>
-  <mxCell id="1" parent="0"/>              <!-- default layer -->
-  <mxCell id="layer-schema" value="Schema Layer" parent="0" visible="1"/>
-  <mxCell id="layer-api"    value="API Layer"    parent="0" visible="1"/>
-
-  <!-- shapes on schema layer -->
-  <mxCell id="s1" value="Users Table" ... parent="layer-schema" vertex="1">
-    <mxGeometry x="100" y="100" width="160" height="60" as="geometry"/>
-  </mxCell>
-
-  <!-- shapes on api layer -->
-  <mxCell id="a1" value="POST /users" ... parent="layer-api" vertex="1">
-    <mxGeometry x="400" y="100" width="160" height="60" as="geometry"/>
-  </mxCell>
-</root>
-```
-
----
-
-## 8. Color Palette Recommendations
-
-### Semantic color themes (fillColor → strokeColor pairs)
-
-| Zone | Fill | Stroke | Use for |
-|---|---|---|---|
-| Blue (info) | `#dae8fc` | `#6c8ebf` | Input, data sources |
-| Yellow (process) | `#fff2cc` | `#d6b656` | Computation, transform |
-| Green (success) | `#d5e8d4` | `#82b366` | Output, success state |
-| Purple (external) | `#e1d5e7` | `#9673a6` | External services, APIs |
-| Red (error/alert) | `#f8cecc` | `#b85450` | Errors, alerts |
-| Grey (infra) | `#f5f5f5` | `#666666` | Infrastructure, background |
-| Dark header | `#1e1e2e` | `#1e1e2e` | Dark zone headers |
-
----
-
-## 9. Complete Working Example
-
-A small pipeline diagram with containers, shapes, edges, and a legend:
-
-```xml
-<mxfile version="21.0.0">
-  <diagram name="Pipeline" id="main">
-    <mxGraphModel dx="1422" dy="762" grid="1" gridSize="10"
-                  pageWidth="1169" pageHeight="827">
-      <root>
-        <mxCell id="0"/>
-        <mxCell id="1" parent="0"/>
-
-        <!-- ═══ PHASE 1 SWIMLANE ═══ -->
-        <mxCell id="phase1" value="Phase 1 — Ingestion"
-                style="swimlane;startSize=32;fillColor=#dae8fc;
-                       strokeColor=#6c8ebf;fontStyle=1;fontSize=13;
-                       fontColor=#0050a0;"
-                vertex="1" parent="1">
-          <mxGeometry x="60" y="60" width="500" height="160" as="geometry"/>
-        </mxCell>
-
-        <!-- Nodes inside Phase 1 (coords relative to swimlane) -->
-        <mxCell id="n1" value="API Source"
-                style="rounded=1;whiteSpace=wrap;html=1;
-                       fillColor=#fff2cc;strokeColor=#d6b656;"
-                vertex="1" parent="phase1">
-          <mxGeometry x="30" y="60" width="120" height="60" as="geometry"/>
-        </mxCell>
-
-        <mxCell id="n2" value="Queue"
-                style="shape=mxgraph.flowchart.sequential_data;
-                       whiteSpace=wrap;html=1;
-                       fillColor=#fff2cc;strokeColor=#d6b656;"
-                vertex="1" parent="phase1">
-          <mxGeometry x="200" y="60" width="120" height="60" as="geometry"/>
-        </mxCell>
-
-        <mxCell id="n3" value="Parser"
-                style="rounded=1;whiteSpace=wrap;html=1;
-                       fillColor=#fff2cc;strokeColor=#d6b656;"
-                vertex="1" parent="phase1">
-          <mxGeometry x="360" y="60" width="100" height="60" as="geometry"/>
-        </mxCell>
-
-        <!-- Edge inside Phase 1 -->
-        <mxCell id="e1" value="" edge="1" source="n1" target="n2"
-                style="edgeStyle=orthogonalEdgeStyle;rounded=0;
-                       strokeColor=#6c8ebf;strokeWidth=2;
-                       endArrow=block;endFill=1;"
-                parent="phase1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="e2" value="" edge="1" source="n2" target="n3"
-                style="edgeStyle=orthogonalEdgeStyle;rounded=0;
-                       strokeColor=#6c8ebf;strokeWidth=2;
-                       endArrow=block;endFill=1;"
-                parent="phase1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- ═══ PHASE 2 SWIMLANE ═══ -->
-        <mxCell id="phase2" value="Phase 2 — Processing"
-                style="swimlane;startSize=32;fillColor=#d5e8d4;
-                       strokeColor=#82b366;fontStyle=1;fontSize=13;
-                       fontColor=#3a6b35;"
-                vertex="1" parent="1">
-          <mxGeometry x="60" y="270" width="500" height="160" as="geometry"/>
-        </mxCell>
-
-        <mxCell id="n4" value="Transform"
-                style="rounded=1;whiteSpace=wrap;html=1;
-                       fillColor=#d5e8d4;strokeColor=#82b366;"
-                vertex="1" parent="phase2">
-          <mxGeometry x="60" y="60" width="140" height="60" as="geometry"/>
-        </mxCell>
-
-        <mxCell id="n5" value="Validate"
-                style="rhombus;whiteSpace=wrap;html=1;
-                       fillColor=#fff2cc;strokeColor=#d6b656;"
-                vertex="1" parent="phase2">
-          <mxGeometry x="270" y="45" width="140" height="80" as="geometry"/>
-        </mxCell>
-
-        <mxCell id="e3" value="" edge="1" source="n4" target="n5"
-                style="edgeStyle=orthogonalEdgeStyle;strokeColor=#82b366;
-                       strokeWidth=2;endArrow=block;endFill=1;"
-                parent="phase2">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- ═══ CROSS-PHASE EDGE (parent="1") ═══ -->
-        <!-- When connecting nodes across containers, parent must be "1"
-             and source/target IDs must be globally unique -->
-        <mxCell id="cross1" value="parsed records" edge="1"
-                source="n3" target="n4"
-                style="edgeStyle=orthogonalEdgeStyle;curved=1;
-                       strokeColor=#666;strokeWidth=2;dashed=1;
-                       dashPattern=8 4;endArrow=open;endFill=0;"
-                parent="1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- ═══ LEGEND (invisible group container) ═══ -->
-        <mxCell id="legend" value="" style="group;" vertex="1" parent="1">
-          <mxGeometry x="620" y="60" width="200" height="180" as="geometry"/>
-        </mxCell>
-
-        <mxCell id="leg-title" value="Legend"
-                style="text;html=1;fontStyle=1;fontSize=13;align=center;
-                       verticalAlign=middle;"
-                vertex="1" parent="legend">
-          <mxGeometry x="0" y="0" width="200" height="30" as="geometry"/>
-        </mxCell>
-
-        <mxCell id="leg-1" value=""
-                style="rounded=1;fillColor=#fff2cc;strokeColor=#d6b656;"
-                vertex="1" parent="legend">
-          <mxGeometry x="10" y="40" width="30" height="20" as="geometry"/>
-        </mxCell>
-        <mxCell id="leg-1t" value="Processing Step"
-                style="text;html=1;align=left;verticalAlign=middle;"
-                vertex="1" parent="legend">
-          <mxGeometry x="50" y="40" width="140" height="20" as="geometry"/>
-        </mxCell>
-
-        <mxCell id="leg-2" value=""
-                style="rhombus;fillColor=#fff2cc;strokeColor=#d6b656;"
-                vertex="1" parent="legend">
-          <mxGeometry x="10" y="70" width="30" height="25" as="geometry"/>
-        </mxCell>
-        <mxCell id="leg-2t" value="Decision"
-                style="text;html=1;align=left;verticalAlign=middle;"
-                vertex="1" parent="legend">
-          <mxGeometry x="50" y="70" width="140" height="25" as="geometry"/>
-        </mxCell>
-
-      </root>
-    </mxGraphModel>
-  </diagram>
-</mxfile>
-```
-
----
-
-## 10. Cross-Container Edges — Critical Rule
-
-When an edge connects nodes in **different** containers, the edge's `parent` must be `"1"` (the canvas layer), **not** either container. The `source` and `target` still reference the global cell IDs.
-
-```xml
-<!-- n3 is inside phase1, n4 is inside phase2 -->
-<mxCell id="cross" edge="1" source="n3" target="n4"
-        parent="1"     <!-- ← must be "1", not phase1 or phase2 -->
-        style="edgeStyle=orthogonalEdgeStyle;...">
-  <mxGeometry relative="1" as="geometry"/>
-</mxCell>
-```
-
----
-
-## 11. Tips for Generating Large Diagrams Programmatically
-
-### Layout strategy
-- **Grid your zones**: allocate rectangular regions (e.g., 900px wide per zone column)
-- **Phase rows**: stack swimlanes vertically with `y` offset = cumulative heights + gap (e.g., 20px)
-- **Node spacing**: minimum 60px between nodes; 200px horizontal preferred
-- **Swimlane `startSize`**: account for it — content starts at `y = startSize` within the swimlane
-
-### ID generation
-```python
-# Simple counter approach
-cell_id = 2
-def next_id():
-    global cell_id
-    cell_id += 1
-    return str(cell_id)
-```
-
-### Geometry helper
-```python
-def node(id, label, x, y, w=140, h=60, style="rounded=1;whiteSpace=wrap;html=1;", parent="1"):
-    return f'<mxCell id="{id}" value="{label}" style="{style}" vertex="1" parent="{parent}">' \
-           f'<mxGeometry x="{x}" y="{y}" width="{w}" height="{h}" as="geometry"/>' \
-           f'</mxCell>'
-
-def edge(id, src, tgt, label="", style="edgeStyle=orthogonalEdgeStyle;", parent="1"):
-    return f'<mxCell id="{id}" value="{label}" edge="1" source="{src}" target="{tgt}" ' \
-           f'style="{style}" parent="{parent}">' \
-           f'<mxGeometry relative="1" as="geometry"/>' \
-           f'</mxCell>'
-```
-
-### Multi-section diagram pattern
-```
-Canvas layout:
-┌──────────────────────────────────────────────────────────┐
-│  [Zone A Swimlane]   [Zone B Swimlane]   [Legend group]  │
-│  y=60, x=60          y=60, x=620         y=60, x=1000   │
-│                                                          │
-│  [Zone C Swimlane spanning full width]                   │
-│  y=300, x=60, width=950                                  │
-└──────────────────────────────────────────────────────────┘
-```
-
-### Character escaping in labels
-- `&` → `&amp;`
-- `<` → `&lt;`
-- `>` → `&gt;`
-- `"` in style strings → avoid; use single-quoted values or omit quotes
-
-### HTML labels
-With `html=1;` in style, `value` can contain HTML:
-```xml
-value="&lt;b&gt;Title&lt;/b&gt;&lt;br/&gt;subtitle"
-```
-
-### Gradient syntax
-```
-fillColor=#dae8fc;gradientColor=#6c8ebf;gradientDirection=south;
-```
-
----
-
-## 12. Quick Shape Style Cheatsheet
-
-```
-Rectangle (default):    whiteSpace=wrap;html=1;
-Rounded rect:           rounded=1;arcSize=10;whiteSpace=wrap;html=1;
-Circle:                 ellipse;whiteSpace=wrap;html=1;aspect=fixed;
-Diamond:                rhombus;whiteSpace=wrap;html=1;
-Cylinder/DB:            shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;
-Document:               shape=mxgraph.flowchart.document;whiteSpace=wrap;html=1;
-Swimlane:               swimlane;startSize=30;
-Invisible container:    group;
-Text only:              text;html=1;align=center;verticalAlign=middle;resizable=0;
-Image:                  shape=image;verticalLabelPosition=bottom;aspect=fixed;image=...;
-```
-
----
-
-`★ Insight ─────────────────────────────────────`
-- The **two-cell bootstrap** (`id="0"` and `id="1"`) is mandatory — draw.io will silently fail or crash on import without them.
-- Children of swimlanes use **local coordinates** — a node at `x=40,y=70` inside a swimlane that sits at `x=60,y=300` on the canvas will render at canvas position `(100, 362)` (accounting for `startSize=32`).
-- Cross-container edges must be parented to `"1"` — if you parent them to a container, they disappear when the container moves.
-`─────────────────────────────────────────────────`
-
----
-
-**Sources:**
-- [File Format Reference — DeepWiki/jgraph drawio-diagrams](https://deepwiki.com/jgraph/drawio-diagrams/10-file-format-reference)
-- [draw.io Style Reference for AI File Generation](https://www.drawio.com/doc/faq/drawio-style-reference)
-- [drawio-mcp XML Reference — jgraph/drawio-mcp GitHub](https://github.com/jgraph/drawio-mcp/blob/main/shared/xml-reference.md)
-- [Working with Swimlanes in draw.io](https://drawio-app.com/blog/working-with-swimlanes-in-draw-io/)
-- [Manually edit the XML source — draw.io docs](https://www.drawio.com/doc/faq/diagram-source-edit)
-```
-
-## `docs/AGENT_READ_HERE_FIRST/replicate_grok-imagine-video.md`
-
-```md
-# Replicate: Grok Imagine Video (xAI)
-
-> **Purpose**: Image-to-video model that animates still images into short videos with synchronized audio.
-
-## Links
-
-- **Replicate Model**: https://replicate.com/xai/grok-imagine-video
-
-## Specs
-
-| Property | Value |
-|----------|-------|
-| Type | Image-to-video / Text-to-video / Video editing |
-| Architecture | Autoregressive mixture-of-experts (Aurora) |
-| Video Duration | 1–15 seconds for initial generation; extension model adds 2–10 seconds |
-| Resolutions | 480p, 720p |
-| Aspect Ratios | 16:9, 9:16, 1:1, 4:3, 3:4, 3:2, 2:3 |
-| Audio | Native generation, auto-synchronized |
-| Video Extension Input | MP4, H.264/H.265/AV1, 2–15 seconds |
-
-## Pricing
-
-Pricing is usage-based on Replicate. Exact per-run cost not published on the model page — check Replicate billing for current rates. Video models are typically priced per second of output.
-
-## Generation Modes
-
-| Mode | Description |
-|------|-------------|
-| **Normal** | Balanced, professional results |
-| **Fun** | Dynamic, playful interpretations |
-| **Custom** | Precise control over generation |
-
-## Input Parameters
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `prompt` | string | *required* | Text description of desired video content |
-| `image` | URI | — | Input image to animate (image-to-video mode) |
-| `video` | URI | — | Input video to edit (video editing mode, max 8.7s) |
-| `mode` | string | `"normal"` | `normal`, `fun`, or `custom` |
-| `duration` | integer | — | Video length in seconds (1–15) |
-| `resolution` | string | `"720p"` | `480p` or `720p` |
-| `aspect_ratio` | string | `"16:9"` | 16:9, 9:16, 1:1, 4:3, 3:4, 3:2, 2:3 |
-
-*Note: Full parameter schema not published on Replicate — above is inferred from documentation. Check the API tab for definitive schema.*
-
-## Output
-
-Returns a video file URL (MP4) with synchronized audio.
-
-## Model Notes
-
-- **Three modes**: text-to-video, image-to-video, and video editing
-- **Extension workflow**: Phase 5 seeds extension from the last 3 seconds of the prior clip, then stitches only the generated continuation after the original clip so the overlap is not duplicated.
-- Native audio generation — background music, sound effects, and ambient audio are generated and synced automatically
-- Supports character animation with potential lip-sync capabilities
-- Prompt structure recommendation: "Subject + Action + Setting + Camera + Lighting/Mood" in natural sentences
-- Good for: product showcases, portrait animation, creative content, social media clips
-- Video editing mode accepts input videos up to 8.7 seconds
-- Uses xAI's Aurora autoregressive mixture-of-experts architecture
-```
-
-## `docs/AGENT_READ_HERE_FIRST/replicate_nano-banana-2.md`
-
-```md
-# Replicate: Nano Banana 2 (Google)
-
-> **Purpose**: Fast, high-quality image generation with multi-image reference support, conversational editing, and 14 aspect ratios. Powered by Gemini 3.1 Flash Image.
-
-## Links
-
-- **Replicate Model**: https://replicate.com/google/nano-banana-2
-- **Google API Docs**: https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-image-preview
-
-## Specs
-
-| Property | Value |
-|----------|-------|
-| Type | Text-to-image / Image editing |
-| Underlying Model | Gemini 3.1 Flash Image |
-| Output Formats | JPG (default), PNG |
-| Resolutions | 512px, 1K, 2K, 4K |
-| Max Reference Images | 14 |
-| Aspect Ratios | 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 1:4, 4:1, 1:8, 8:1 |
-
-## Pricing
-
-Pricing is usage-based on Replicate. Exact per-image cost not published on the model page — check Replicate billing for current rates. Expected to be comparable to nano-banana-pro (see that doc for reference pricing).
-
-## Input Parameters
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `prompt` | string | *required* | Text description of the desired image |
-| `image_input` | array[URI] | `[]` | Up to 14 reference images for style transfer, editing, or multi-image fusion |
-| `aspect_ratio` | string | `"1:1"` | One of 14 presets or `match_input_image` |
-| `resolution` | string | `"2K"` | `512`, `1K`, `2K`, or `4K` |
-| `output_format` | string | `"jpg"` | `jpg` or `png` |
-| `match_input_image` | boolean | `false` | Auto-match aspect ratio to input image |
-
-## Output
-
-Returns a single image URL.
-
-## Model Notes
-
-- **Flash variant** — optimized for speed over the Pro model
-- Strong text rendering with multilingual support
-- Conversational editing: send an image + text prompt to modify it
-- Multi-image fusion: blend up to 14 reference images in one composition
-- Ultra-wide aspect ratios (1:8, 8:1) unique to this model
-- Higher fidelity and stronger instruction following vs original Nano Banana
-- Good for: rapid prototyping, product mockups, illustrations with text, batch generation
-```
-
-## `docs/AGENT_READ_HERE_FIRST/replicate_nano-banana-pro.md`
-
-```md
-# Replicate: Nano Banana Pro (Google)
-
-> **Purpose**: Google's state-of-the-art image generation and editing model. Powered by Gemini 3 Pro Image.
-
-## Links
-
-- **Replicate Model**: https://replicate.com/google/nano-banana-pro
-
-## Specs
-
-| Property | Value |
-|----------|-------|
-| Type | Text-to-image / Image editing |
-| Underlying Model | Gemini 3 Pro Image |
-| Output Formats | JPG (default), PNG |
-| Resolutions | 1K, 2K, 4K |
-| Max Reference Images | 14 |
-| Max People Consistency | 5 people |
-| Aspect Ratios | 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9 |
-| Watermark | SynthID (Google's digital watermark) |
-| Total Runs | 20.7M+ |
-
-## Pricing
-
-| Resolution | Cost Per Image | Volume per $10 |
-|------------|----------------|----------------|
-| 1K | **$0.15** | ~66 images |
-| 2K | **$0.15** | ~66 images |
-| 4K | **$0.30** | ~33 images |
-| Fallback model | **$0.035** | ~285 images |
-
-## Input Parameters
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `prompt` | string | *required* | Text description of the desired image |
-| `image_input` | array[URI] | `[]` | Up to 14 reference images for editing, style transfer, or multi-image fusion |
-| `aspect_ratio` | enum | `match_input_image` | 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9 |
-| `resolution` | enum | `"2K"` | `1K`, `2K`, or `4K` |
-| `output_format` | enum | `"jpg"` | `jpg` or `png` |
-| `safety_filter_level` | enum | `"block_only_high"` | `block_low_and_above` (strictest), `block_medium_and_above`, `block_only_high` (most permissive) |
-| `allow_fallback_model` | boolean | `false` | Routes to bytedance/seedream-5 if at capacity |
-
-## Output
-
-Returns a single image URL (string, URI format).
-
-## Model Notes
-
-- **Pro variant** — higher quality than Nano Banana 2 (Flash) but slower and more expensive
-- Generates accurate, legible text in multiple languages
-- Uses Gemini 3 Pro's reasoning for context-rich, detailed visuals
-- Can blend up to 14 images while maintaining consistency
-- Maintains resemblance of up to 5 people across compositions
-- Can access Google Search for real-time information integration
-- Professional editing: camera angles, lighting, color grading, depth of field
-- SynthID watermarking on all outputs
-- `allow_fallback_model` routes to bytedance/seedream-5 when at capacity ($0.035/image)(do not default on please)
-- Known limitations: occasional inaccuracies, text quality varies by language, visual artifacts with advanced features, character consistency not perfect, capacity constraints possible
-```
-
-## `docs/AGENT_READ_HERE_FIRST/replicate_p-image-upscale.md`
-
-```md
-# Replicate: P-Image-Upscale (PrunaAI)
-
-> **Purpose**: Fast AI image upscaler supporting outputs up to 8 megapixels.
-
-## Links
-
-- **Replicate Model**: https://replicate.com/prunaai/p-image-upscale
-- **Pruna API Docs**: https://docs.api.pruna.ai/guides/models/p-image-upscale
-
-## Specs
-
-| Property | Value |
-|----------|-------|
-| Type | Image upscaling |
-| Speed | Under 1 second for 4 MP output |
-| Max Output | 8 megapixels |
-| Output Formats | JPEG, PNG, WebP |
-
-## Pricing
-
-| Resolution Range | Cost Per Image |
-|------------------|----------------|
-| 1–4 MP | **$0.005** |
-| 5–8 MP | **$0.01** |
-
-## Input Parameters
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `image` | URI | *required* | Input image to upscale |
-| `mode` | string | `"target"` | `"target"` (set megapixels) or `"factor"` (set multiplier) |
-| `target_megapixels` | number | — | Desired output in MP (1–8), target mode only |
-| `factor` | number | — | Scale multiplier (1–8x), factor mode; output capped at 8 MP |
-| `enhance_realism` | boolean | `true` | Improves realism, especially for AI-generated images |
-| `enhance_details` | boolean | `false` | Sharpens textures and fine details |
-| `output_format` | string | `"jpeg"` | `"jpeg"`, `"png"`, or `"webp"` |
-| `quality` | integer | `80` | JPEG/WebP quality 0–100 |
-
-## Output
-
-Returns a single upscaled image URL in the specified format.
-
-## Model Notes
-
-- Two operational modes: target (set desired MP) vs factor (set multiplier)
-- `enhance_realism` is on by default — particularly effective on AI-generated images
-- `enhance_details` adds sharpening for textures and contrast
-- Extremely cost-effective for pipeline upscaling workflows
-- Ideal pairing: generate with p-image at low res → upscale with p-image-upscale to 4K+
-```
-
-## `docs/AGENT_READ_HERE_FIRST/replicate_p-image.md`
-
-```md
-# Replicate: P-Image (PrunaAI)
-
-> **Purpose**: Sub-1-second text-to-image generation built for production use cases.
-
-## Links
-
-- **Replicate Model**: https://replicate.com/prunaai/p-image
-- **Pruna Docs**: https://docs.pruna.ai/en/docs-add-performance-pages/docs%5Fpruna%5Fendpoints/performance%5Fmodels/p-image.html
-- **Prompting Guide**: https://docs.pruna.ai/en/docs-add-performance-pages/docs%5Fpruna%5Fendpoints/image%5Fgeneration/advanced.html
-
-## Specs
-
-| Property | Value |
-|----------|-------|
-| Type | Text-to-image |
-| Speed | Sub-1 second per image |
-| Output Format | JPG |
-| Resolution | 256–1440px per dimension (multiples of 16) |
-| Preset Aspect Ratios | 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, custom |
-
-## Pricing
-
-| Metric | Cost |
-|--------|------|
-| Per image | **$0.005** |
-
-## Input Parameters
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `prompt` | string | *required* | Text description for image generation |
-| `aspect_ratio` | string | `"16:9"` | Preset ratio or `"custom"` for explicit w/h |
-| `width` | integer | — | 256–1440px, multiples of 16 (custom mode only) |
-| `height` | integer | — | 256–1440px, multiples of 16 (custom mode only) |
-| `seed` | integer | random | Reproducible generation seed |
-| `disable_safety_checker` | boolean | `false` | Toggle safety filtering |
-
-## Output
-
-Returns a single JPG image URL.
-
-## Model Notes
-
-- Strongest selling points: speed, prompt adherence, and text rendering quality
-- Built for production workloads — high throughput, low cost
-- Pruna also offers a direct API at `https://api.pruna.ai/v1/predictions` (separate from Replicate)
-- Supports async (polling) and sync (`Try-Sync: true` header) generation modes via Pruna's own API
-- Good for: retail product shots, gaming assets, advertising creatives, concept art
-```
-
-## `docs/AGENT_READ_HERE_FIRST/screenwire_architecture.drawio.xml`
-
-```xml
-<mxfile version="21.0.0">
-  <diagram name="ScreenWire Architecture" id="main">
-    <mxGraphModel dx="100" dy="100" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2400" pageHeight="1800" math="0" shadow="0">
-      <root>
-        <mxCell id="0"/>
-        <mxCell id="1" parent="0"/>
-
-        <!-- ═══════════════════════════════════════════════════════════════ -->
-        <!-- ZONE 1 — PIPELINE PHASES (top, full width swimlane)           -->
-        <!-- ═══════════════════════════════════════════════════════════════ -->
-        <mxCell id="z1" value="&lt;b&gt;SCREENWIRE PIPELINE PHASES&lt;/b&gt;" style="swimlane;startSize=30;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;fontSize=14;fontColor=#0050a0;html=1;collapsible=0;swimlaneLine=1;rounded=1;arcSize=4;" vertex="1" parent="1">
-          <mxGeometry x="20" y="20" width="1900" height="250" as="geometry"/>
-        </mxCell>
-
-        <!-- Phase 0 -->
-        <mxCell id="p0" value="&lt;b&gt;Phase 0&lt;/b&gt;&lt;br&gt;&lt;i&gt;Project Scaffold&lt;/i&gt;&lt;hr size=&quot;1&quot;/&gt;&lt;font style=&quot;font-size:9px&quot;&gt;Verify manifest JSON&lt;br&gt;Check folder structure&lt;br&gt;Validate phase_0 status&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;verticalAlign=top;spacingTop=5;arcSize=8;" vertex="1" parent="z1">
-          <mxGeometry x="20" y="45" width="175" height="130" as="geometry"/>
-        </mxCell>
-        <mxCell id="qg01" value="" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=8;" vertex="1" parent="z1">
-          <mxGeometry x="213" y="87" width="32" height="32" as="geometry"/>
-        </mxCell>
-        <!-- Phase 1 -->
-        <mxCell id="p1" value="&lt;b&gt;Phase 1&lt;/b&gt;&lt;br&gt;&lt;i&gt;Narrative&lt;/i&gt;&lt;hr size=&quot;1&quot;/&gt;&lt;font style=&quot;font-size:9px&quot;&gt;CC writes skeleton&lt;br&gt;Parallel Grok prose&lt;br&gt;CC assembles output&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;verticalAlign=top;spacingTop=5;arcSize=8;" vertex="1" parent="z1">
-          <mxGeometry x="263" y="45" width="175" height="130" as="geometry"/>
-        </mxCell>
-        <mxCell id="qg12" value="" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="z1">
-          <mxGeometry x="456" y="87" width="32" height="32" as="geometry"/>
-        </mxCell>
-        <!-- Phase 2 -->
-        <mxCell id="p2" value="&lt;b&gt;Phase 3&lt;/b&gt;&lt;br&gt;&lt;i&gt;Graphing&lt;/i&gt;&lt;hr size=&quot;1&quot;/&gt;&lt;font style=&quot;font-size:9px&quot;&gt;CC parser + writer contracts&lt;br&gt;deterministic tokens + validators&lt;br&gt;Prompt assembly + materialize&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;verticalAlign=top;spacingTop=5;arcSize=8;" vertex="1" parent="z1">
-          <mxGeometry x="506" y="45" width="175" height="130" as="geometry"/>
-        </mxCell>
-        <mxCell id="qg23" value="" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="z1">
-          <mxGeometry x="699" y="87" width="32" height="32" as="geometry"/>
-        </mxCell>
-        <!-- Phase 3 -->
-        <mxCell id="p3" value="&lt;b&gt;Phase 3&lt;/b&gt;&lt;br&gt;&lt;i&gt;Visual Assets&lt;/i&gt;&lt;hr size=&quot;1&quot;/&gt;&lt;font style=&quot;font-size:9px&quot;&gt;Cast/Loc/Prop refs&lt;br&gt;Storyboard grids&lt;br&gt;Asset quality gate&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;verticalAlign=top;spacingTop=5;arcSize=8;" vertex="1" parent="z1">
-          <mxGeometry x="749" y="45" width="175" height="130" as="geometry"/>
-        </mxCell>
-        <mxCell id="qg34" value="" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="z1">
-          <mxGeometry x="942" y="87" width="32" height="32" as="geometry"/>
-        </mxCell>
-        <!-- Phase 4 -->
-        <mxCell id="p4" value="&lt;b&gt;Phase 4&lt;/b&gt;&lt;br&gt;&lt;i&gt;Composition&lt;/i&gt;&lt;hr size=&quot;1&quot;/&gt;&lt;font style=&quot;font-size:9px&quot;&gt;Sequential frame gen&lt;br&gt;ShotPacket prompts&lt;br&gt;Ref image injection&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;verticalAlign=top;spacingTop=5;arcSize=8;" vertex="1" parent="z1">
-          <mxGeometry x="992" y="45" width="175" height="130" as="geometry"/>
-        </mxCell>
-        <mxCell id="qg45" value="" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="z1">
-          <mxGeometry x="1185" y="87" width="32" height="32" as="geometry"/>
-        </mxCell>
-        <!-- Phase 5 -->
-        <mxCell id="p5" value="&lt;b&gt;Phase 5&lt;/b&gt;&lt;br&gt;&lt;i&gt;Video Gen&lt;/i&gt;&lt;hr size=&quot;1&quot;/&gt;&lt;font style=&quot;font-size:9px&quot;&gt;Grok vision refine&lt;br&gt;Pipelined clip gen&lt;br&gt;Native audio prompts&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;verticalAlign=top;spacingTop=5;arcSize=8;" vertex="1" parent="z1">
-          <mxGeometry x="1235" y="45" width="175" height="130" as="geometry"/>
-        </mxCell>
-        <mxCell id="qg56" value="" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="z1">
-          <mxGeometry x="1428" y="87" width="32" height="32" as="geometry"/>
-        </mxCell>
-        <!-- Phase 6 -->
-        <mxCell id="p6" value="&lt;b&gt;Phase 6&lt;/b&gt;&lt;br&gt;&lt;i&gt;Export&lt;/i&gt;&lt;hr size=&quot;1&quot;/&gt;&lt;font style=&quot;font-size:9px&quot;&gt;ffmpeg normalize&lt;br&gt;Concat + loudnorm&lt;br&gt;ffprobe verify&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;verticalAlign=top;spacingTop=5;arcSize=8;" vertex="1" parent="z1">
-          <mxGeometry x="1478" y="45" width="175" height="130" as="geometry"/>
-        </mxCell>
-
-        <!-- Pipeline flow edges (within z1) -->
-        <mxCell id="pe0q" value="" edge="1" source="p0" target="qg01" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#6c8ebf;strokeWidth=2;endArrow=block;endFill=1;" parent="z1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="peq1" value="" edge="1" source="qg01" target="p1" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#6c8ebf;strokeWidth=2;endArrow=block;endFill=1;" parent="z1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="pe1q" value="" edge="1" source="p1" target="qg12" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#6c8ebf;strokeWidth=2;endArrow=block;endFill=1;" parent="z1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="peq2" value="" edge="1" source="qg12" target="p2" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#6c8ebf;strokeWidth=2;endArrow=block;endFill=1;" parent="z1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="pe2q" value="" edge="1" source="p2" target="qg23" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#6c8ebf;strokeWidth=2;endArrow=block;endFill=1;" parent="z1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="peq3" value="" edge="1" source="qg23" target="p3" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#6c8ebf;strokeWidth=2;endArrow=block;endFill=1;" parent="z1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="pe3q" value="" edge="1" source="p3" target="qg34" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#6c8ebf;strokeWidth=2;endArrow=block;endFill=1;" parent="z1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="peq4" value="" edge="1" source="qg34" target="p4" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#6c8ebf;strokeWidth=2;endArrow=block;endFill=1;" parent="z1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="pe4q" value="" edge="1" source="p4" target="qg45" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#6c8ebf;strokeWidth=2;endArrow=block;endFill=1;" parent="z1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="peq5" value="" edge="1" source="qg45" target="p5" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#6c8ebf;strokeWidth=2;endArrow=block;endFill=1;" parent="z1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="pe5q" value="" edge="1" source="p5" target="qg56" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#6c8ebf;strokeWidth=2;endArrow=block;endFill=1;" parent="z1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="peq6" value="" edge="1" source="qg56" target="p6" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#6c8ebf;strokeWidth=2;endArrow=block;endFill=1;" parent="z1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <!-- Quality gate labels -->
-        <mxCell id="qg01_lbl" value="QG" style="text;html=1;fontSize=7;fontColor=#d6b656;align=center;verticalAlign=middle;" vertex="1" parent="z1">
-          <mxGeometry x="213" y="90" width="32" height="26" as="geometry"/>
-        </mxCell>
-        <mxCell id="qg12_lbl" value="QG" style="text;html=1;fontSize=7;fontColor=#d6b656;align=center;verticalAlign=middle;" vertex="1" parent="z1">
-          <mxGeometry x="456" y="90" width="32" height="26" as="geometry"/>
-        </mxCell>
-        <mxCell id="qg23_lbl" value="QG" style="text;html=1;fontSize=7;fontColor=#d6b656;align=center;verticalAlign=middle;" vertex="1" parent="z1">
-          <mxGeometry x="699" y="90" width="32" height="26" as="geometry"/>
-        </mxCell>
-        <mxCell id="qg34_lbl" value="QG" style="text;html=1;fontSize=7;fontColor=#d6b656;align=center;verticalAlign=middle;" vertex="1" parent="z1">
-          <mxGeometry x="942" y="90" width="32" height="26" as="geometry"/>
-        </mxCell>
-        <mxCell id="qg45_lbl" value="QG" style="text;html=1;fontSize=7;fontColor=#d6b656;align=center;verticalAlign=middle;" vertex="1" parent="z1">
-          <mxGeometry x="1185" y="90" width="32" height="26" as="geometry"/>
-        </mxCell>
-        <mxCell id="qg56_lbl" value="QG" style="text;html=1;fontSize=7;fontColor=#d6b656;align=center;verticalAlign=middle;" vertex="1" parent="z1">
-          <mxGeometry x="1428" y="90" width="32" height="26" as="geometry"/>
-        </mxCell>
-        <!-- Phase sub-labels -->
-        <mxCell id="p0_sub" value="&lt;font style=&quot;font-size:8px&quot;&gt;run_pipeline.py&lt;/font&gt;" style="text;html=1;fontSize=8;fontColor=#6c8ebf;align=center;" vertex="1" parent="z1">
-          <mxGeometry x="20" y="178" width="175" height="18" as="geometry"/>
-        </mxCell>
-        <mxCell id="p1_sub" value="&lt;font style=&quot;font-size:8px&quot;&gt;creative_coordinator.md&lt;/font&gt;" style="text;html=1;fontSize=8;fontColor=#6c8ebf;align=center;" vertex="1" parent="z1">
-          <mxGeometry x="263" y="178" width="175" height="18" as="geometry"/>
-        </mxCell>
-        <mxCell id="p2_sub" value="&lt;font style=&quot;font-size:8px&quot;&gt;cc_parser → contracts → validators&lt;/font&gt;" style="text;html=1;fontSize=8;fontColor=#6c8ebf;align=center;" vertex="1" parent="z1">
-          <mxGeometry x="506" y="178" width="175" height="18" as="geometry"/>
-        </mxCell>
-        <mxCell id="p3_sub" value="&lt;font style=&quot;font-size:8px&quot;&gt;programmatic generation&lt;/font&gt;" style="text;html=1;fontSize=8;fontColor=#6c8ebf;align=center;" vertex="1" parent="z1">
-          <mxGeometry x="749" y="178" width="175" height="18" as="geometry"/>
-        </mxCell>
-        <mxCell id="p5_sub" value="&lt;font style=&quot;font-size:8px&quot;&gt;Grok native-audio video&lt;/font&gt;" style="text;html=1;fontSize=8;fontColor=#6c8ebf;align=center;" vertex="1" parent="z1">
-          <mxGeometry x="1235" y="178" width="175" height="18" as="geometry"/>
-        </mxCell>
-        <mxCell id="p6_sub" value="&lt;font style=&quot;font-size:8px&quot;&gt;ffmpeg deterministic&lt;/font&gt;" style="text;html=1;fontSize=8;fontColor=#6c8ebf;align=center;" vertex="1" parent="z1">
-          <mxGeometry x="1478" y="178" width="175" height="18" as="geometry"/>
-        </mxCell>
-
-        <!-- ═══════════════════════════════════════════════════════════════ -->
-        <!-- ZONE 6 — LEGEND (top right corner)                            -->
-        <!-- ═══════════════════════════════════════════════════════════════ -->
-        <mxCell id="z6" value="&lt;b&gt;LEGEND&lt;/b&gt;" style="swimlane;startSize=25;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;fontSize=12;fontColor=#333333;html=1;collapsible=0;rounded=1;arcSize=6;" vertex="1" parent="1">
-          <mxGeometry x="1940" y="20" width="440" height="300" as="geometry"/>
-        </mxCell>
-        <!-- Legend: Pipeline Phase -->
-        <mxCell id="leg_pp" value="" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="z6">
-          <mxGeometry x="15" y="35" width="30" height="20" as="geometry"/>
-        </mxCell>
-        <mxCell id="leg_pp_t" value="Pipeline Phase" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;" vertex="1" parent="z6">
-          <mxGeometry x="55" y="35" width="150" height="20" as="geometry"/>
-        </mxCell>
-        <!-- Legend: deterministic graph worker -->
-        <mxCell id="leg_ma" value="" style="rounded=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="z6">
-          <mxGeometry x="15" y="65" width="30" height="20" as="geometry"/>
-        </mxCell>
-        <mxCell id="leg_ma_t" value="Graph Worker / Validator" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;" vertex="1" parent="z6">
-          <mxGeometry x="55" y="65" width="150" height="20" as="geometry"/>
-        </mxCell>
-        <!-- Legend: Schema Model -->
-        <mxCell id="leg_sm" value="" style="rounded=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="z6">
-          <mxGeometry x="15" y="95" width="30" height="20" as="geometry"/>
-        </mxCell>
-        <mxCell id="leg_sm_t" value="Schema Model (Pydantic)" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;" vertex="1" parent="z6">
-          <mxGeometry x="55" y="95" width="170" height="20" as="geometry"/>
-        </mxCell>
-        <!-- Legend: API Endpoint -->
-        <mxCell id="leg_ae" value="" style="rounded=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="z6">
-          <mxGeometry x="15" y="125" width="30" height="20" as="geometry"/>
-        </mxCell>
-        <mxCell id="leg_ae_t" value="API Endpoint" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;" vertex="1" parent="z6">
-          <mxGeometry x="55" y="125" width="150" height="20" as="geometry"/>
-        </mxCell>
-        <!-- Legend: External Service -->
-        <mxCell id="leg_es" value="" style="rounded=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="z6">
-          <mxGeometry x="15" y="155" width="30" height="20" as="geometry"/>
-        </mxCell>
-        <mxCell id="leg_es_t" value="External Service (Replicate / xAI)" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;" vertex="1" parent="z6">
-          <mxGeometry x="55" y="155" width="220" height="20" as="geometry"/>
-        </mxCell>
-        <!-- Legend: Quality Gate -->
-        <mxCell id="leg_qg" value="" style="rhombus;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="z6">
-          <mxGeometry x="15" y="185" width="25" height="25" as="geometry"/>
-        </mxCell>
-        <mxCell id="leg_qg_t" value="Quality Gate" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;" vertex="1" parent="z6">
-          <mxGeometry x="55" y="185" width="150" height="25" as="geometry"/>
-        </mxCell>
-        <!-- Legend: Data Flow -->
-        <mxCell id="leg_df_src" value="" style="rounded=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="z6">
-          <mxGeometry x="15" y="222" width="10" height="10" as="geometry"/>
-        </mxCell>
-        <mxCell id="leg_df_tgt" value="" style="rounded=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="z6">
-          <mxGeometry x="35" y="222" width="10" height="10" as="geometry"/>
-        </mxCell>
-        <mxCell id="leg_df_e" value="" edge="1" source="leg_df_src" target="leg_df_tgt" style="strokeColor=#666666;strokeWidth=2;endArrow=block;endFill=1;" parent="z6">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="leg_df_t" value="Data Flow" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;" vertex="1" parent="z6">
-          <mxGeometry x="55" y="217" width="150" height="20" as="geometry"/>
-        </mxCell>
-        <!-- Legend: Function/Process -->
-        <mxCell id="leg_fn" value="" style="rounded=0;fillColor=#fff2cc;strokeColor=#d6b656;dashed=1;" vertex="1" parent="z6">
-          <mxGeometry x="15" y="250" width="30" height="20" as="geometry"/>
-        </mxCell>
-        <mxCell id="leg_fn_t" value="Function / Process Step" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;" vertex="1" parent="z6">
-          <mxGeometry x="55" y="250" width="170" height="20" as="geometry"/>
-        </mxCell>
-
-        <!-- ═══════════════════════════════════════════════════════════════ -->
-        <!-- ZONE 2 — MORPHEUS SWARM (below pipeline, left half)           -->
-        <!-- ═══════════════════════════════════════════════════════════════ -->
-        <mxCell id="z2" value="&lt;b&gt;MORPHEUS SWARM — Phase 2 Graph Construction&lt;/b&gt;" style="swimlane;startSize=30;fillColor=#ffe6cc;strokeColor=#d79b00;fontStyle=1;fontSize=13;fontColor=#7a5700;html=1;collapsible=0;rounded=1;arcSize=4;" vertex="1" parent="1">
-          <mxGeometry x="20" y="300" width="1080" height="530" as="geometry"/>
-        </mxCell>
-        <!-- M1 Entity Seeder -->
-        <mxCell id="m1" value="&lt;b&gt;M1 — Entity Seeder&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;Produces: Cast, Locations, Props,&lt;br&gt;Scenes, World Context, Edges&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;verticalAlign=middle;" vertex="1" parent="z2">
-          <mxGeometry x="370" y="45" width="320" height="70" as="geometry"/>
-        </mxCell>
-        <!-- M2 Frame Parser -->
-        <mxCell id="m2" value="&lt;b&gt;M2 — Frame Parser&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;Produces: FrameNodes,&lt;br&gt;CastFrameState, PropFrameState, LocationFrameState&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;verticalAlign=middle;" vertex="1" parent="z2">
-          <mxGeometry x="370" y="155" width="320" height="70" as="geometry"/>
-        </mxCell>
-        <!-- M3 Dialogue Wirer -->
-        <mxCell id="m3" value="&lt;b&gt;M3 — Dialogue Wirer&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;Produces: DialogueNodes,&lt;br&gt;Dialogue-Frame Edges,&lt;br&gt;Performance Cues&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;verticalAlign=middle;" vertex="1" parent="z2">
-          <mxGeometry x="80" y="290" width="300" height="75" as="geometry"/>
-        </mxCell>
-        <!-- M4 Compositor -->
-        <mxCell id="m4" value="&lt;b&gt;M4 — Compositor&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;Produces: FrameEnvironment,&lt;br&gt;Composition, Blocking,&lt;br&gt;Camera Direction&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;verticalAlign=middle;" vertex="1" parent="z2">
-          <mxGeometry x="680" y="290" width="300" height="75" as="geometry"/>
-        </mxCell>
-        <!-- Parallel annotation -->
-        <mxCell id="m_par" value="&lt;b&gt;PARALLEL&lt;/b&gt;" style="text;html=1;fontSize=11;fontColor=#d79b00;align=center;verticalAlign=middle;fontStyle=1;" vertex="1" parent="z2">
-          <mxGeometry x="430" y="307" width="200" height="25" as="geometry"/>
-        </mxCell>
-        <mxCell id="m_par_line" value="" style="shape=curlyBracket;whiteSpace=wrap;html=1;rounded=1;flipH=0;strokeColor=#d79b00;size=0.5;direction=south;" vertex="1" parent="z2">
-          <mxGeometry x="380" y="272" width="300" height="18" as="geometry"/>
-        </mxCell>
-        <!-- M5 Continuity Wirer -->
-        <mxCell id="m5" value="&lt;b&gt;M5 — Continuity Wirer&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;Produces: Merged Overlays, Continuity Edges,&lt;br&gt;Validation, graph_assemble_prompts, graph_materialize&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;verticalAlign=middle;" vertex="1" parent="z2">
-          <mxGeometry x="340" y="420" width="380" height="75" as="geometry"/>
-        </mxCell>
-
-        <!-- Graph-construction flow edges -->
-        <mxCell id="me12" value="" edge="1" source="m1" target="m2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#d79b00;strokeWidth=2;endArrow=block;endFill=1;" parent="z2">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="me23" value="" edge="1" source="m2" target="m3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#d79b00;strokeWidth=2;endArrow=block;endFill=1;" parent="z2">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="me24" value="" edge="1" source="m2" target="m4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#d79b00;strokeWidth=2;endArrow=block;endFill=1;" parent="z2">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="me35" value="overlay merge" edge="1" source="m3" target="m5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#d79b00;strokeWidth=2;endArrow=block;endFill=1;fontSize=9;fontColor=#7a5700;" parent="z2">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="me45" value="overlay merge" edge="1" source="m4" target="m5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#d79b00;strokeWidth=2;endArrow=block;endFill=1;fontSize=9;fontColor=#7a5700;" parent="z2">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- Context seed annotation -->
-        <mxCell id="m_ctx" value="&lt;font style=&quot;font-size:9px&quot;&gt;All agents share cached &lt;b&gt;Context Seed&lt;/b&gt;&lt;br&gt;(manifest + config + skeleton + prose)&lt;br&gt;~90% input cache discount on Agents 2-5&lt;/font&gt;" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=9;align=left;spacingLeft=8;size=14;" vertex="1" parent="z2">
-          <mxGeometry x="20" y="140" width="280" height="65" as="geometry"/>
-        </mxCell>
-
-        <!-- Completion signals annotation -->
-        <mxCell id="m_sig" value="&lt;font style=&quot;font-size:9px&quot;&gt;&lt;b&gt;Completion Signals&lt;/b&gt;&lt;br&gt;logs/morpheus/*_complete.json&lt;br&gt;Each agent writes signal before next starts&lt;/font&gt;" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=9;align=left;spacingLeft=8;size=14;" vertex="1" parent="z2">
-          <mxGeometry x="770" y="420" width="280" height="55" as="geometry"/>
-        </mxCell>
-
-        <!-- ═══════════════════════════════════════════════════════════════ -->
-        <!-- ZONE 3 — SCHEMA MODEL GRAPH (below pipeline, right half)      -->
-        <!-- ═══════════════════════════════════════════════════════════════ -->
-        <mxCell id="z3" value="&lt;b&gt;SCHEMA MODEL GRAPH — graph/schema.py&lt;/b&gt;" style="swimlane;startSize=30;fillColor=#e1d5e7;strokeColor=#9673a6;fontStyle=1;fontSize=13;fontColor=#5b3a70;html=1;collapsible=0;rounded=1;arcSize=4;" vertex="1" parent="1">
-          <mxGeometry x="1120" y="300" width="1260" height="530" as="geometry"/>
-        </mxCell>
-
-        <!-- NarrativeGraph (root) -->
-        <mxCell id="s_ng" value="&lt;b&gt;NarrativeGraph&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;(root container)&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;fontStyle=0;strokeWidth=2;" vertex="1" parent="z3">
-          <mxGeometry x="480" y="40" width="220" height="45" as="geometry"/>
-        </mxCell>
-
-        <!-- Entity nodes row -->
-        <mxCell id="s_cn" value="&lt;b&gt;CastNode&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" vertex="1" parent="z3">
-          <mxGeometry x="30" y="135" width="150" height="40" as="geometry"/>
-        </mxCell>
-        <mxCell id="s_ln" value="&lt;b&gt;LocationNode&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" vertex="1" parent="z3">
-          <mxGeometry x="210" y="135" width="150" height="40" as="geometry"/>
-        </mxCell>
-        <mxCell id="s_pn" value="&lt;b&gt;PropNode&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" vertex="1" parent="z3">
-          <mxGeometry x="390" y="135" width="150" height="40" as="geometry"/>
-        </mxCell>
-        <mxCell id="s_sn" value="&lt;b&gt;SceneNode&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" vertex="1" parent="z3">
-          <mxGeometry x="570" y="135" width="150" height="40" as="geometry"/>
-        </mxCell>
-        <mxCell id="s_fn" value="&lt;b&gt;FrameNode&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;strokeWidth=2;" vertex="1" parent="z3">
-          <mxGeometry x="750" y="135" width="150" height="40" as="geometry"/>
-        </mxCell>
-        <mxCell id="s_dn" value="&lt;b&gt;DialogueNode&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" vertex="1" parent="z3">
-          <mxGeometry x="930" y="135" width="150" height="40" as="geometry"/>
-        </mxCell>
-
-        <!-- NarrativeGraph → contains → entity nodes -->
-        <mxCell id="se_ng_cn" value="contains" edge="1" source="s_ng" target="s_cn" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;fontSize=8;fontColor=#9673a6;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="se_ng_ln" value="contains" edge="1" source="s_ng" target="s_ln" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;fontSize=8;fontColor=#9673a6;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="se_ng_pn" value="contains" edge="1" source="s_ng" target="s_pn" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;fontSize=8;fontColor=#9673a6;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="se_ng_sn" value="contains" edge="1" source="s_ng" target="s_sn" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;fontSize=8;fontColor=#9673a6;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="se_ng_fn" value="contains" edge="1" source="s_ng" target="s_fn" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;fontSize=8;fontColor=#9673a6;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="se_ng_dn" value="contains" edge="1" source="s_ng" target="s_dn" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;fontSize=8;fontColor=#9673a6;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- CastNode children -->
-        <mxCell id="s_ci" value="CastIdentity" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;fontStyle=2;" vertex="1" parent="z3">
-          <mxGeometry x="30" y="230" width="130" height="35" as="geometry"/>
-        </mxCell>
-        <mxCell id="s_cv" value="CastVoice" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;fontStyle=2;" vertex="1" parent="z3">
-          <mxGeometry x="30" y="280" width="130" height="35" as="geometry"/>
-        </mxCell>
-        <mxCell id="se_cn_ci" value="has" edge="1" source="s_cn" target="s_ci" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;fontSize=8;fontColor=#9673a6;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="se_cn_cv" value="has" edge="1" source="s_cn" target="s_cv" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;fontSize=8;fontColor=#9673a6;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- FrameNode children (state snapshots) -->
-        <mxCell id="s_cfs" value="CastFrameState" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;fontStyle=2;" vertex="1" parent="z3">
-          <mxGeometry x="700" y="230" width="140" height="35" as="geometry"/>
-        </mxCell>
-        <mxCell id="s_pfs" value="PropFrameState" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;fontStyle=2;" vertex="1" parent="z3">
-          <mxGeometry x="860" y="230" width="140" height="35" as="geometry"/>
-        </mxCell>
-        <mxCell id="s_lfs" value="LocationFrameState" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;fontStyle=2;" vertex="1" parent="z3">
-          <mxGeometry x="1020" y="230" width="150" height="35" as="geometry"/>
-        </mxCell>
-        <mxCell id="se_fn_cfs" value="has" edge="1" source="s_fn" target="s_cfs" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;fontSize=8;fontColor=#9673a6;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="se_fn_pfs" value="has" edge="1" source="s_fn" target="s_pfs" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;fontSize=8;fontColor=#9673a6;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="se_fn_lfs" value="has" edge="1" source="s_fn" target="s_lfs" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;fontSize=8;fontColor=#9673a6;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- State snapshot annotation -->
-        <mxCell id="s_snap_note" value="&lt;font style=&quot;font-size:8px&quot;&gt;States are &lt;b&gt;absolute snapshots&lt;/b&gt;,&lt;br&gt;not deltas. Full state per frame.&lt;/font&gt;" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=8;align=left;spacingLeft=6;size=12;" vertex="1" parent="z3">
-          <mxGeometry x="700" y="280" width="200" height="40" as="geometry"/>
-        </mxCell>
-
-        <!-- ShotPacket (assembled from multiple nodes) -->
-        <mxCell id="s_sp" value="&lt;b&gt;ShotPacket&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;Assembled per-frame from FrameNode + CastNode&lt;br&gt;+ LocationNode + PropNode + DialogueNode&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;strokeWidth=2;" vertex="1" parent="z3">
-          <mxGeometry x="330" y="395" width="520" height="55" as="geometry"/>
-        </mxCell>
-
-        <!-- Assembly edges into ShotPacket (dashed) -->
-        <mxCell id="se_fn_sp" value="primary" edge="1" source="s_fn" target="s_sp" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1.5;endArrow=block;endFill=1;dashed=1;dashPattern=6 3;fontSize=8;fontColor=#9673a6;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="se_cn_sp" value="" edge="1" source="s_cn" target="s_sp" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;dashed=1;dashPattern=6 3;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="se_ln_sp" value="" edge="1" source="s_ln" target="s_sp" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;dashed=1;dashPattern=6 3;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="se_pn_sp" value="" edge="1" source="s_pn" target="s_sp" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;dashed=1;dashPattern=6 3;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="se_dn_sp" value="" edge="1" source="s_dn" target="s_sp" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;dashed=1;dashPattern=6 3;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- Additional schema models -->
-        <mxCell id="s_edge" value="&lt;b&gt;GraphEdge&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:8px&quot;&gt;source/target/type/provenance&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" vertex="1" parent="z3">
-          <mxGeometry x="1070" y="135" width="160" height="40" as="geometry"/>
-        </mxCell>
-        <mxCell id="s_prov" value="&lt;b&gt;Provenance&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:8px&quot;&gt;source_prose_chunk&lt;br&gt;generated_by / confidence&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" vertex="1" parent="z3">
-          <mxGeometry x="1070" y="280" width="160" height="50" as="geometry"/>
-        </mxCell>
-        <mxCell id="se_edge_prov" value="carries" edge="1" source="s_edge" target="s_prov" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;endArrow=open;endFill=0;fontSize=8;fontColor=#9673a6;" parent="z3">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- Enums annotation -->
-        <mxCell id="s_enums" value="&lt;font style=&quot;font-size:8px&quot;&gt;&lt;b&gt;Key Enums:&lt;/b&gt; FormulaTag, ShotSize,&lt;br&gt;CameraAngle, CameraMotion,&lt;br&gt;LightingDirection, EmotionalArc,&lt;br&gt;Posture, EdgeType&lt;/font&gt;" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=8;align=left;spacingLeft=6;size=12;" vertex="1" parent="z3">
-          <mxGeometry x="210" y="260" width="210" height="60" as="geometry"/>
-        </mxCell>
-
-        <!-- ═══════════════════════════════════════════════════════════════ -->
-        <!-- ZONE 4 — PROMPT ASSEMBLY FLOW (below schema, right)           -->
-        <!-- ═══════════════════════════════════════════════════════════════ -->
-        <mxCell id="z4" value="&lt;b&gt;PROMPT ASSEMBLY FLOW — pipeline/graph/prompt_assembler/core.py&lt;/b&gt;" style="swimlane;startSize=30;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;fontSize=13;fontColor=#333333;html=1;collapsible=0;rounded=1;arcSize=4;" vertex="1" parent="1">
-          <mxGeometry x="1120" y="860" width="1260" height="430" as="geometry"/>
-        </mxCell>
-
-        <!-- Graph Nodes source -->
-        <mxCell id="pa_gn" value="&lt;b&gt;Graph Nodes&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;FrameNode +&lt;br&gt;entity states&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" vertex="1" parent="z4">
-          <mxGeometry x="25" y="55" width="140" height="65" as="geometry"/>
-        </mxCell>
-        <!-- build_shot_packet() -->
-        <mxCell id="pa_bsp" value="&lt;b&gt;build_shot_packet()&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;graph/api.py&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;dashed=1;" vertex="1" parent="z4">
-          <mxGeometry x="215" y="55" width="175" height="55" as="geometry"/>
-        </mxCell>
-        <!-- ShotPacket result -->
-        <mxCell id="pa_sp" value="&lt;b&gt;ShotPacket&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;Per-frame data&lt;br&gt;bundle&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;strokeWidth=2;" vertex="1" parent="z4">
-          <mxGeometry x="440" y="45" width="150" height="130" as="geometry"/>
-        </mxCell>
-        <!-- assemble_image_prompt() -->
-        <mxCell id="pa_aip" value="&lt;b&gt;assemble_image_prompt()&lt;/b&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;dashed=1;" vertex="1" parent="z4">
-          <mxGeometry x="640" y="50" width="210" height="45" as="geometry"/>
-        </mxCell>
-        <!-- Image Prompt output -->
-        <mxCell id="pa_ip" value="&lt;b&gt;Image Prompt&lt;/b&gt;&lt;hr size=&quot;1&quot;/&gt;&lt;font style=&quot;font-size:9px&quot;&gt;SHOT INTENT&lt;br&gt;CONTINUITY ANCHORS&lt;br&gt;BLOCKING &amp;amp; STAGING&lt;br&gt;ENVIRONMENT&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;verticalAlign=top;spacingTop=3;" vertex="1" parent="z4">
-          <mxGeometry x="900" y="40" width="230" height="130" as="geometry"/>
-        </mxCell>
-        <!-- assemble_video_prompt() -->
-        <mxCell id="pa_avp" value="&lt;b&gt;assemble_video_prompt()&lt;/b&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;dashed=1;" vertex="1" parent="z4">
-          <mxGeometry x="640" y="135" width="210" height="45" as="geometry"/>
-        </mxCell>
-        <!-- Video Prompt output -->
-        <mxCell id="pa_vp" value="&lt;b&gt;Video Prompt&lt;/b&gt;&lt;hr size=&quot;1&quot;/&gt;&lt;font style=&quot;font-size:9px&quot;&gt;CAMERA MOTION&lt;br&gt;SHOT DYNAMICS&lt;br&gt;CONTINUITY&lt;br&gt;&lt;b&gt;AUDIO:&lt;/b&gt;&lt;br&gt;- Native spoken dialogue&lt;br&gt;- Ambient layers&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;verticalAlign=top;spacingTop=3;" vertex="1" parent="z4">
-          <mxGeometry x="900" y="185" width="230" height="140" as="geometry"/>
-        </mxCell>
-
-        <!-- Formula system -->
-        <mxCell id="pa_fs" value="&lt;b&gt;Formula System&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;FormulaTag enum&lt;br&gt;(CU, MCU, MS, WS...)&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;" vertex="1" parent="z4">
-          <mxGeometry x="300" y="250" width="200" height="55" as="geometry"/>
-        </mxCell>
-        <!-- Duration calculation -->
-        <mxCell id="pa_dc" value="&lt;b&gt;Duration Calc&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;base_duration_for_formula()&lt;br&gt;+ dialogue_duration_s&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;" vertex="1" parent="z4">
-          <mxGeometry x="560" y="250" width="220" height="55" as="geometry"/>
-        </mxCell>
-        <!-- Media style prefix -->
-        <mxCell id="pa_ms" value="&lt;b&gt;Media Style Prefix&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;MEDIA_STYLE_PREFIX lookup&lt;br&gt;(anime, live retro, etc.)&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;" vertex="1" parent="z4">
-          <mxGeometry x="300" y="330" width="200" height="55" as="geometry"/>
-        </mxCell>
-
-        <!-- Prompt assembly edges -->
-        <mxCell id="pae_gn_bsp" value="" edge="1" source="pa_gn" target="pa_bsp" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#666666;strokeWidth=2;endArrow=block;endFill=1;" parent="z4">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="pae_bsp_sp" value="" edge="1" source="pa_bsp" target="pa_sp" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#666666;strokeWidth=2;endArrow=block;endFill=1;" parent="z4">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="pae_sp_aip" value="" edge="1" source="pa_sp" target="pa_aip" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#666666;strokeWidth=2;endArrow=block;endFill=1;exitX=1;exitY=0.25;exitDx=0;exitDy=0;" parent="z4">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="pae_aip_ip" value="" edge="1" source="pa_aip" target="pa_ip" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#666666;strokeWidth=2;endArrow=block;endFill=1;" parent="z4">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="pae_sp_avp" value="" edge="1" source="pa_sp" target="pa_avp" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#666666;strokeWidth=2;endArrow=block;endFill=1;exitX=1;exitY=0.75;exitDx=0;exitDy=0;" parent="z4">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="pae_avp_vp" value="" edge="1" source="pa_avp" target="pa_vp" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#666666;strokeWidth=2;endArrow=block;endFill=1;" parent="z4">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="pae_fs_dc" value="feeds" edge="1" source="pa_fs" target="pa_dc" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#d6b656;strokeWidth=1.5;endArrow=block;endFill=1;fontSize=8;fontColor=#d6b656;" parent="z4">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="pae_dc_vp" value="duration" edge="1" source="pa_dc" target="pa_vp" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#d6b656;strokeWidth=1.5;endArrow=block;endFill=1;dashed=1;dashPattern=6 3;fontSize=8;fontColor=#d6b656;" parent="z4">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="pae_ms_ip" value="style prefix" edge="1" source="pa_ms" target="pa_ip" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#d6b656;strokeWidth=1.5;endArrow=block;endFill=1;dashed=1;dashPattern=6 3;fontSize=8;fontColor=#d6b656;" parent="z4">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- ═══════════════════════════════════════════════════════════════ -->
-        <!-- ZONE 5 — API INTEGRATIONS (bottom left)                       -->
-        <!-- ═══════════════════════════════════════════════════════════════ -->
-        <mxCell id="z5" value="&lt;b&gt;API INTEGRATIONS — server.py&lt;/b&gt;" style="swimlane;startSize=30;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;fontSize=13;fontColor=#3a6b35;html=1;collapsible=0;rounded=1;arcSize=4;" vertex="1" parent="1">
-          <mxGeometry x="20" y="860" width="1080" height="430" as="geometry"/>
-        </mxCell>
-
-        <!-- FastAPI Server -->
-        <mxCell id="api_srv" value="&lt;b&gt;FastAPI Server&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9px&quot;&gt;localhost:8000&lt;br&gt;server.py&lt;br&gt;&lt;br&gt;Manifest reconciler&lt;br&gt;File sentinel watcher&lt;br&gt;Agent process mgmt&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;verticalAlign=top;spacingTop=5;" vertex="1" parent="z5">
-          <mxGeometry x="20" y="50" width="170" height="160" as="geometry"/>
-        </mxCell>
-
-        <!-- Endpoints -->
-        <mxCell id="api_ep1" value="&lt;b&gt;POST /internal/generate-image&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;" vertex="1" parent="z5">
-          <mxGeometry x="250" y="50" width="270" height="40" as="geometry"/>
-        </mxCell>
-        <mxCell id="api_ep2" value="&lt;b&gt;POST /internal/generate-frame&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;" vertex="1" parent="z5">
-          <mxGeometry x="250" y="110" width="270" height="40" as="geometry"/>
-        </mxCell>
-        <mxCell id="api_ep3" value="&lt;b&gt;POST /internal/generate-video&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;" vertex="1" parent="z5">
-          <mxGeometry x="250" y="170" width="270" height="40" as="geometry"/>
-        </mxCell>
-        <mxCell id="api_ep4" value="&lt;b&gt;POST /internal/refine-video-prompts&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;" vertex="1" parent="z5">
-          <mxGeometry x="250" y="230" width="270" height="40" as="geometry"/>
-        </mxCell>
-
-        <!-- External services -->
-        <mxCell id="api_ext1" value="&lt;b&gt;prunaai/p-image&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:8px&quot;&gt;Replicate API&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;" vertex="1" parent="z5">
-          <mxGeometry x="600" y="45" width="200" height="45" as="geometry"/>
-        </mxCell>
-        <mxCell id="api_ext3" value="&lt;b&gt;xai/grok-imagine-video&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:8px&quot;&gt;Replicate API&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;" vertex="1" parent="z5">
-          <mxGeometry x="600" y="165" width="200" height="45" as="geometry"/>
-        </mxCell>
-        <mxCell id="api_ext4" value="&lt;b&gt;Grok Vision&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:8px&quot;&gt;xAI API (XAI_API_KEY)&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;" vertex="1" parent="z5">
-          <mxGeometry x="600" y="225" width="200" height="45" as="geometry"/>
-        </mxCell>
-
-        <!-- Phase trigger labels -->
-        <mxCell id="api_ph3" value="&lt;font style=&quot;font-size:9px;color:#6c8ebf&quot;&gt;&lt;b&gt;Phase 3&lt;/b&gt;&lt;/font&gt;" style="text;html=1;align=center;verticalAlign=middle;" vertex="1" parent="z5">
-          <mxGeometry x="860" y="52" width="70" height="30" as="geometry"/>
-        </mxCell>
-        <mxCell id="api_ph4" value="&lt;font style=&quot;font-size:9px;color:#6c8ebf&quot;&gt;&lt;b&gt;Phase 4&lt;/b&gt;&lt;/font&gt;" style="text;html=1;align=center;verticalAlign=middle;" vertex="1" parent="z5">
-          <mxGeometry x="860" y="112" width="70" height="30" as="geometry"/>
-        </mxCell>
-        <mxCell id="api_ph5a" value="&lt;font style=&quot;font-size:9px;color:#6c8ebf&quot;&gt;&lt;b&gt;Phase 5&lt;/b&gt;&lt;/font&gt;" style="text;html=1;align=center;verticalAlign=middle;" vertex="1" parent="z5">
-          <mxGeometry x="860" y="172" width="70" height="30" as="geometry"/>
-        </mxCell>
-        <mxCell id="api_ph5b" value="&lt;font style=&quot;font-size:9px;color:#6c8ebf&quot;&gt;&lt;b&gt;Phase 5&lt;/b&gt;&lt;/font&gt;" style="text;html=1;align=center;verticalAlign=middle;" vertex="1" parent="z5">
-          <mxGeometry x="860" y="232" width="70" height="30" as="geometry"/>
-        </mxCell>
-
-        <!-- API internal edges -->
-        <mxCell id="apie_srv1" value="" edge="1" source="api_srv" target="api_ep1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#82b366;strokeWidth=1.5;endArrow=block;endFill=1;" parent="z5">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="apie_srv2" value="" edge="1" source="api_srv" target="api_ep2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#82b366;strokeWidth=1.5;endArrow=block;endFill=1;" parent="z5">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="apie_srv3" value="" edge="1" source="api_srv" target="api_ep3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#82b366;strokeWidth=1.5;endArrow=block;endFill=1;" parent="z5">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="apie_srv4" value="" edge="1" source="api_srv" target="api_ep4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#82b366;strokeWidth=1.5;endArrow=block;endFill=1;" parent="z5">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="apie_ep1_ext1" value="" edge="1" source="api_ep1" target="api_ext1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#b85450;strokeWidth=1.5;endArrow=block;endFill=1;" parent="z5">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="apie_ep3_ext3" value="" edge="1" source="api_ep3" target="api_ext3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#b85450;strokeWidth=1.5;endArrow=block;endFill=1;" parent="z5">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="apie_ep4_ext4" value="" edge="1" source="api_ep4" target="api_ext4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#b85450;strokeWidth=1.5;endArrow=block;endFill=1;" parent="z5">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- Auth annotation -->
-        <mxCell id="api_auth" value="&lt;font style=&quot;font-size:9px&quot;&gt;&lt;b&gt;Auth Keys:&lt;/b&gt;&lt;br&gt;REPLICATE_API_TOKEN (Replicate)&lt;br&gt;XAI_API_KEY (Grok Vision)&lt;/font&gt;" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=9;align=left;spacingLeft=6;size=14;" vertex="1" parent="z5">
-          <mxGeometry x="250" y="305" width="250" height="55" as="geometry"/>
-        </mxCell>
-
-        <!-- Skills annotation -->
-        <mxCell id="api_skills" value="&lt;font style=&quot;font-size:9px&quot;&gt;&lt;b&gt;CLI Skills:&lt;/b&gt;&lt;br&gt;sw_generate_image&lt;br&gt;sw_generate_video&lt;br&gt;sw_generate_frame (via generate-frame endpoint)&lt;/font&gt;" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=9;align=left;spacingLeft=6;size=14;" vertex="1" parent="z5">
-          <mxGeometry x="600" y="295" width="290" height="65" as="geometry"/>
-        </mxCell>
-
-        <!-- ═══════════════════════════════════════════════════════════════ -->
-        <!-- CROSS-ZONE EDGES (parent="1" — connect across containers)     -->
-        <!-- ═══════════════════════════════════════════════════════════════ -->
-
-        <!-- Phase 2 → deterministic graph-construction zone -->
-        <mxCell id="x_p2_morph" value="triggers" edge="1" source="p2" target="m1" style="edgeStyle=orthogonalEdgeStyle;curved=1;strokeColor=#666666;strokeWidth=2;dashed=1;dashPattern=8 4;endArrow=open;endFill=0;fontSize=9;fontColor=#666666;" parent="1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- Continuity validator → Schema NarrativeGraph -->
-        <mxCell id="x_m5_schema" value="populates graph" edge="1" source="m5" target="s_ng" style="edgeStyle=orthogonalEdgeStyle;curved=1;strokeColor=#666666;strokeWidth=2;dashed=1;dashPattern=8 4;endArrow=open;endFill=0;fontSize=9;fontColor=#666666;" parent="1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- Schema ShotPacket → Prompt Assembly -->
-        <mxCell id="x_sp_prompt" value="feeds into" edge="1" source="s_sp" target="pa_gn" style="edgeStyle=orthogonalEdgeStyle;curved=1;strokeColor=#666666;strokeWidth=2;dashed=1;dashPattern=8 4;endArrow=open;endFill=0;fontSize=9;fontColor=#666666;" parent="1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- Prompt Assembly Image Prompt → API generate-frame -->
-        <mxCell id="x_ip_api" value="image prompt" edge="1" source="pa_ip" target="api_ep2" style="edgeStyle=orthogonalEdgeStyle;curved=1;strokeColor=#666666;strokeWidth=1.5;dashed=1;dashPattern=8 4;endArrow=open;endFill=0;fontSize=8;fontColor=#666666;" parent="1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- Prompt Assembly Video Prompt → API generate-video -->
-        <mxCell id="x_vp_api" value="video prompt" edge="1" source="pa_vp" target="api_ep3" style="edgeStyle=orthogonalEdgeStyle;curved=1;strokeColor=#666666;strokeWidth=1.5;dashed=1;dashPattern=8 4;endArrow=open;endFill=0;fontSize=8;fontColor=#666666;" parent="1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- Phase 3 → API generate-image -->
-        <mxCell id="x_p3_api" value="" edge="1" source="p3" target="api_ep1" style="edgeStyle=orthogonalEdgeStyle;curved=1;strokeColor=#82b366;strokeWidth=1.5;dashed=1;dashPattern=6 3;endArrow=open;endFill=0;" parent="1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- Phase 4 → API generate-frame -->
-        <mxCell id="x_p4_api" value="" edge="1" source="p4" target="api_ep2" style="edgeStyle=orthogonalEdgeStyle;curved=1;strokeColor=#82b366;strokeWidth=1.5;dashed=1;dashPattern=6 3;endArrow=open;endFill=0;" parent="1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-        <!-- Phase 5 → API generate-video + refine -->
-        <mxCell id="x_p5_api3" value="" edge="1" source="p5" target="api_ep3" style="edgeStyle=orthogonalEdgeStyle;curved=1;strokeColor=#82b366;strokeWidth=1.5;dashed=1;dashPattern=6 3;endArrow=open;endFill=0;" parent="1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="x_p5_api4" value="" edge="1" source="p5" target="api_ep4" style="edgeStyle=orthogonalEdgeStyle;curved=1;strokeColor=#82b366;strokeWidth=1.5;dashed=1;dashPattern=6 3;endArrow=open;endFill=0;" parent="1">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-
-      </root>
-    </mxGraphModel>
-  </diagram>
-</mxfile>
+When outputs disagree, the canonical graph node wins unless the redesign document explicitly says another node owns that behavior.
 ```
 
 ## `docs/API_REFERENCE.md`
@@ -97103,7 +92110,7 @@ def guess_asset_kind(rel_path: str | Path) -> str:
         return "cast_asset"
     if rel.startswith("frames/prompts/"):
         return "frame_prompt"
-    if rel.startswith("frames/shot_packets/") or rel.startswith("frames/ref_packs/"):
+    if rel.startswith("frames/ref_packs/"):
         return "frame_prompt"
     if rel.startswith(f"{video_clips_dir()}/"):
         return "video_clip"
@@ -99997,7 +95004,7 @@ class SupabasePersistence(Alpha):
         # to hydrate the same project before the directory exists,
         # they each see `project_dir.exists() == False`, fall through
         # to the download loop, and each pulls every asset from Supabase
-        # Storage — so prod logs show the same shot_packet JSON being
+        # Storage — so prod logs show the same prompt/reference JSON being
         # fetched 20+ times in a <100ms window. Holding a per-project
         # asyncio.Lock around hydrate_project_tree collapses that
         # fan-out into a single download pass.
@@ -103149,7 +98156,7 @@ from pathlib import Path
 # Add project root to path for graph imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 from pipeline.graph.store import GraphStore
-from screenwire_contracts import (
+from core.screenwire_contracts import (
     derive_frame_range_from_budget,
     derive_output_size_from_frame_budget,
     derive_output_size_label_from_frame_budget,
@@ -106964,12 +101971,6 @@ from .schema import (
     BeatNode, FrameNode, FrameDialogueEnvironment, FrameDialogueTurn,
     GraphEdge, EdgeType, Provenance, canonical_edge_id,
 )
-from .frame_prompt_packet import (
-    FrameAudioBeat,
-    FrameAudioTurn,
-    FrameNeighborBeat,
-    FramePromptPacket,
-)
 from .frame_dialogue import (
     dialogue_records_by_id,
     frame_dialogue_id,
@@ -107437,7 +102438,7 @@ def _graph_index_signature(graph: NarrativeGraph) -> str:
     The old length-based signature returned identical tuples when a frame's
     direct cast/prop records were mutated in-place without changing counts.
     This caused _get_graph_indexes to serve stale cached data, which
-    propagated wrong visible_cast_ids into build_shot_packet and continuity
+    propagated wrong visible_cast_ids into prompt assembly and continuity
     checks.
 
     Fix: hash the raw model data so any field mutation invalidates the cache.
@@ -107751,131 +102752,6 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
 def _frame_shot_description_text(frame: FrameNode) -> str:
     """Return the canonical flat shot prose."""
     return str(getattr(frame, "shot_description", "") or "").strip()
-
-
-def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> FramePromptPacket:
-    """Build the canonical deterministic shot packet for a frame.
-
-    The packet consolidates neighboring beats, continuity deltas, invariants,
-    blocking, background, shot intent, and native-audio context into one
-    structured object for downstream prompt assembly.
-    """
-    ctx = get_frame_context(graph, frame_id)
-    frame = graph.frames.get(frame_id)
-    if frame is None:
-        raise KeyError(f"Frame {frame_id} not found in graph")
-    frame_prompt_node = (
-        getattr(graph, "frame_prompt_nodes", {}).get(frame_id)
-        if getattr(graph, "frame_prompt_nodes", None)
-        else None
-    )
-
-    prev_frame = graph.frames.get(frame.previous_frame_id) if frame.previous_frame_id else None
-    next_frame = graph.frames.get(frame.next_frame_id) if frame.next_frame_id else None
-    cast_states = get_frame_cast_records(graph, frame_id)
-    visible_cast_states = [
-        state for state in cast_states
-        if getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", None)) != "referenced"
-    ]
-    prop_states = get_frame_prop_records(graph, frame_id)
-    location_state = get_frame_location_state(graph, frame_id)
-    audio = _build_audio_beat(ctx)
-    if not audio.turns and getattr(frame, "dialogue", None):
-        audio = _build_audio_from_frame_dialogue(frame)
-
-    inferred_visible_cast_ids = _infer_visible_cast_ids(
-        graph,
-        frame=frame,
-        prev_frame=prev_frame,
-        next_frame=next_frame,
-        ctx=ctx,
-        audio=audio,
-        visible_cast_states=visible_cast_states,
-    )
-
-    prompt_visible_cast_ids = _dedupe_preserve_order(
-        list(getattr(frame_prompt_node, "visible_cast_ids", []) or [])
-        + list(getattr(frame, "cast_ids", []) or [])
-        + [item.cast_id for item in getattr(frame, "cast_visible", []) or [] if getattr(item, "cast_id", "")]
-    )
-    prompt_visible_prop_ids = _dedupe_preserve_order(
-        list(getattr(frame_prompt_node, "visible_prop_ids", []) or [])
-        + list(getattr(frame, "prop_ids", []) or [])
-        + [item.prop_id for item in getattr(frame, "prop_visible", []) or [] if getattr(item, "prop_id", "")]
-    )
-
-    if prompt_visible_cast_ids:
-        subject_count = len(prompt_visible_cast_ids)
-    else:
-        subject_count = _resolve_subject_count(
-            frame=frame,
-            ctx=ctx,
-            audio=audio,
-            visible_cast_states=visible_cast_states,
-            inferred_visible_cast_ids=inferred_visible_cast_ids,
-        )
-
-    explicit_visible_cast_ids = [state.cast_id for state in visible_cast_states]
-    if prompt_visible_cast_ids:
-        visible_cast_ids = prompt_visible_cast_ids
-    elif explicit_visible_cast_ids:
-        if (
-            inferred_visible_cast_ids
-            and subject_count < len(explicit_visible_cast_ids)
-            and len(inferred_visible_cast_ids) == subject_count
-        ):
-            visible_cast_ids = inferred_visible_cast_ids
-        elif (
-            len(inferred_visible_cast_ids) > len(explicit_visible_cast_ids)
-            and subject_count >= len(inferred_visible_cast_ids)
-        ):
-            visible_cast_ids = inferred_visible_cast_ids
-        else:
-            visible_cast_ids = explicit_visible_cast_ids
-    else:
-        visible_cast_ids = inferred_visible_cast_ids
-    visible_prop_ids = prompt_visible_prop_ids or [state.prop_id for state in prop_states]
-
-    continuity_deltas = _build_continuity_deltas(graph, frame, prev_frame, visible_cast_states, prop_states, location_state)
-    cast_invariants = _dedupe_preserve_order(
-        _build_prompt_cast_invariants(graph, visible_cast_ids)
-        + _build_cast_invariants(graph, visible_cast_states)
-    )
-    prop_invariants = _dedupe_preserve_order(
-        _build_prompt_prop_invariants(graph, visible_prop_ids)
-        + _build_prop_invariants(graph, prop_states)
-    )
-    location_invariants = _dedupe_preserve_order(
-        _build_prompt_location_invariants(graph, getattr(frame, "location_id", "") or "")
-        + _build_location_invariants(graph, frame, ctx, location_state)
-    )
-    blocking = _dedupe_preserve_order(
-        _build_frame_visible_blocking(graph, frame)
-        + _build_blocking_lines(graph, ctx, visible_cast_states, prop_states=prop_states)
-    )
-    background = _build_background_lines(frame, ctx)
-
-    return FramePromptPacket(
-        frame_id=frame.frame_id,
-        beat_id=frame.beat_id,
-        sequence_index=frame.sequence_index,
-        location_id=frame.location_id,
-        subject_count=subject_count,
-        visible_cast_ids=visible_cast_ids,
-        visible_prop_ids=visible_prop_ids,
-        previous_beat=_neighbor_beat(prev_frame),
-        current_beat=getattr(frame_prompt_node, "prompt_text", "") or frame.shot_description or frame.narrative_beat or frame.action_summary or frame.source_text,
-        video_optimized_prompt_block=frame.video_optimized_prompt_block or getattr(frame_prompt_node, "prompt_text", ""),
-        next_beat=_neighbor_beat(next_frame),
-        continuity_deltas=continuity_deltas,
-        cast_invariants=cast_invariants,
-        prop_invariants=prop_invariants,
-        location_invariants=location_invariants,
-        blocking=blocking,
-        background=background,
-        shot_description=_frame_shot_description_text(frame),
-        audio=audio,
-    )
 
 
 def _frame_subject_text(frame: FrameNode, ctx: dict[str, Any], audio: FrameAudioBeat) -> str:
@@ -108571,9 +103447,8 @@ def _build_blocking_lines(
     # Append per-prop blocking lines so the image model knows where
     # props sit in the frame even when no cast is gripping them — e.g.,
     # "workbench | at frame_center | held by Lyra, looked at by Kael".
-    # Caller passes prop_states when available (build_shot_packet has
-    # already fetched them); fall back to ctx so legacy callers still
-    # get a useful render.
+    # Caller passes prop_states when available; fall back to ctx for utility
+    # callers that only have frame context.
     if prop_states is None:
         ctx_frame = ctx.get("frame", {}) if isinstance(ctx, dict) else {}
         frame_id = ctx_frame.get("frame_id") or ""
@@ -112381,159 +107256,6 @@ def dialogue_records_by_id(graph: NarrativeGraph) -> dict[str, dict[str, Any]]:
     }
 ```
 
-## `pipeline/graph/frame_prompt_packet.py`
-
-```python
-"""Runtime prompt packet structures derived from FrameNode data.
-
-These are not graph schema nodes. They are transient assembly objects used by
-prompt builders and validators while the prompt layer moves toward direct
-FramePromptNode usage.
-"""
-
-from __future__ import annotations
-
-from typing import Optional
-
-from pydantic import BaseModel, Field, model_validator
-
-
-_LEGACY_SHOT_INTENT_FIELDS = (
-    "formula_tag",
-    "shot",
-    "angle",
-    "movement",
-    "focus",
-    "placement",
-    "grouping",
-    "transition",
-    "rule",
-    "dramatic_purpose",
-    "beat_turn",
-    "pov_owner",
-    "viewer_knowledge_delta",
-    "power_dynamic",
-    "tension_source",
-    "camera_motivation",
-    "movement_motivation",
-    "movement_path",
-    "reaction_target",
-)
-
-
-def _legacy_shot_description(value: object) -> str:
-    if not value:
-        return ""
-    if isinstance(value, dict):
-        parts = [str(value.get(field) or "").strip() for field in _LEGACY_SHOT_INTENT_FIELDS]
-    else:
-        parts = [str(getattr(value, field, "") or "").strip() for field in _LEGACY_SHOT_INTENT_FIELDS]
-    seen: set[str] = set()
-    unique = []
-    for part in parts:
-        if not part or part in seen:
-            continue
-        seen.add(part)
-        unique.append(part)
-    return " | ".join(unique)
-
-
-class FrameNeighborBeat(BaseModel):
-    """Previous/next frame context used when assembling continuity-aware prompts."""
-
-    frame_id: Optional[str] = None
-    narrative_beat: str = ""
-    action_summary: str = ""
-    formula_tag: Optional[str] = None
-    beat_id: Optional[str] = None
-    is_dialogue: bool = False
-
-    @model_validator(mode="before")
-    @classmethod
-    def _migrate_scene_payload(cls, data):
-        if not isinstance(data, dict):
-            return data
-        migrated = dict(data)
-        if not migrated.get("beat_id") and "scene_id" in migrated:
-            migrated["beat_id"] = migrated.get("scene_id")
-        return migrated
-
-    @property
-    def scene_id(self) -> Optional[str]:
-        return self.beat_id
-
-    @scene_id.setter
-    def scene_id(self, value: Optional[str]) -> None:
-        self.beat_id = value or None
-
-
-class FrameAudioTurn(BaseModel):
-    """A single audible dialogue turn during the frame."""
-
-    dialogue_id: str = ""
-    cast_id: str = ""
-    speaker: str = ""
-    line: str = ""
-    performance_direction: str = ""
-    env_intensity: Optional[str] = None
-    env_distance: Optional[str] = None
-    env_medium: Optional[str] = None
-    env_atmosphere: list[str] = Field(default_factory=list)
-
-
-class FrameAudioBeat(BaseModel):
-    """Native-audio context passed into image/video prompt assembly."""
-
-    dialogue_present: bool = False
-    turns: list[FrameAudioTurn] = Field(default_factory=list)
-    ambient_layers: list[str] = Field(default_factory=list)
-    background_music: Optional[str] = None
-
-
-class FramePromptPacket(BaseModel):
-    """Transient per-frame prompt packet derived from canonical graph nodes."""
-
-    frame_id: str
-    beat_id: str
-    sequence_index: int
-    location_id: Optional[str] = None
-    subject_count: int = 0
-    visible_cast_ids: list[str] = Field(default_factory=list)
-    visible_prop_ids: list[str] = Field(default_factory=list)
-    previous_beat: Optional[FrameNeighborBeat] = None
-    current_beat: str = ""
-    video_optimized_prompt_block: str = ""
-    next_beat: Optional[FrameNeighborBeat] = None
-    continuity_deltas: list[str] = Field(default_factory=list)
-    cast_invariants: list[str] = Field(default_factory=list)
-    prop_invariants: list[str] = Field(default_factory=list)
-    location_invariants: list[str] = Field(default_factory=list)
-    blocking: list[str] = Field(default_factory=list)
-    background: list[str] = Field(default_factory=list)
-    shot_description: str = ""
-    audio: FrameAudioBeat = Field(default_factory=FrameAudioBeat)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _migrate_scene_payload(cls, data):
-        if not isinstance(data, dict):
-            return data
-        migrated = dict(data)
-        if not migrated.get("beat_id") and "scene_id" in migrated:
-            migrated["beat_id"] = migrated.get("scene_id")
-        if not migrated.get("shot_description") and migrated.get("shot_intent"):
-            migrated["shot_description"] = _legacy_shot_description(migrated.get("shot_intent"))
-        return migrated
-
-    @property
-    def scene_id(self) -> str:
-        return self.beat_id
-
-    @scene_id.setter
-    def scene_id(self, value: str) -> None:
-        self.beat_id = value or ""
-```
-
 ## `pipeline/graph/frame_prompt_refiner.py`
 
 ```python
@@ -113362,7 +108084,7 @@ import json
 import logging
 from pathlib import Path
 
-from .api import build_shot_packet, get_frame_cast_records, get_frame_prop_records
+from .api import get_frame_cast_records, get_frame_prop_records
 from .frame_dialogue import iter_frame_dialogue_records
 from .reference_collector import ReferenceImageCollector, cast_bible_snapshot_for_frame
 from .schema import NarrativeGraph
@@ -113796,15 +108518,11 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
 
         cast_ids = [cs.cast_id for cs in cast_states
                     if cs.frame_role not in ("referenced",)]
-        try:
-            shot_packet = build_shot_packet(graph, fid)
-            if shot_packet.visible_cast_ids:
-                cast_ids = list(shot_packet.visible_cast_ids)
-        except Exception as _exc:
-            _logger.debug("build_shot_packet failed for %s: %s", fid, _exc, exc_info=True)
         prop_ids = [ps.prop_id for ps in prop_states]
         frame_prompt = graph.frame_prompt_nodes.get(fid)
         if frame_prompt:
+            if frame_prompt.visible_cast_ids:
+                cast_ids = list(frame_prompt.visible_cast_ids)
             if frame_prompt.visible_prop_ids:
                 prop_ids = list(frame_prompt.visible_prop_ids)
             if frame_prompt.location_id:
@@ -113813,6 +108531,10 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
                 location_id = frame.location_id
             prompt_text = frame_prompt.prompt_text
         else:
+            if not cast_ids:
+                cast_ids = list(frame.cast_ids or [])
+            if not prop_ids:
+                prop_ids = list(frame.prop_ids or [])
             location_id = frame.location_id
             prompt_text = frame.shot_description or frame.narrative_beat or frame.source_text
 
@@ -118704,6 +113426,16 @@ def _dialogue_record(
     return record
 
 
+def _next_frame_dialogue_id(frame_id: str, counts_by_frame: dict[str, int]) -> str:
+    cleaned_frame_id = str(frame_id or "").strip()
+    if not cleaned_frame_id:
+        next_index = sum(counts_by_frame.values()) + 1
+        return f"dlg_{next_index:03d}"
+    next_index = counts_by_frame.get(cleaned_frame_id, 0) + 1
+    counts_by_frame[cleaned_frame_id] = next_index
+    return f"dlg_{cleaned_frame_id}_{next_index:02d}"
+
+
 def _apply_dialogue_record_to_frame(frame: FrameNode, record: dict[str, Any]) -> None:
     dialogue_id = str(record.get("dialogue_id") or "").strip()
     if not dialogue_id:
@@ -118902,6 +113634,7 @@ def extract_dialogue(
 
     dialogue_records: list[dict[str, Any]] = []
     dlg_counter = 0
+    dialogue_counts_by_frame: dict[str, int] = {}
 
     if not dialogue_tag_matches:
         for assoc_frame in dlg_frames:
@@ -118920,7 +113653,7 @@ def extract_dialogue(
 
             for block in inline_blocks:
                 dlg_counter += 1
-                dialogue_id = f"dlg_{dlg_counter:03d}"
+                dialogue_id = _next_frame_dialogue_id(assoc_frame.frame_id, dialogue_counts_by_frame)
                 estimated_duration = _estimate_dialogue_duration_sec(block["raw_line"])
                 authored_duration = float(
                     getattr(assoc_frame, "suggested_duration", None)
@@ -119041,7 +113774,7 @@ def extract_dialogue(
             end_frame_id = assoc_frame_id
 
             dlg_counter += 1
-            dialogue_id = f"dlg_{dlg_counter:03d}"
+            dialogue_id = _next_frame_dialogue_id(assoc_frame_id, dialogue_counts_by_frame)
 
             record = _dialogue_record(
                 dialogue_id=dialogue_id,
@@ -119116,7 +113849,7 @@ def extract_dialogue(
                 continue
 
             dlg_counter += 1
-            dialogue_id = f"dlg_{dlg_counter:03d}"
+            dialogue_id = _next_frame_dialogue_id(frame.frame_id, dialogue_counts_by_frame)
             estimated_duration = _estimate_dialogue_duration_sec(block["raw_line"])
             authored_duration = float(
                 getattr(frame, "suggested_duration", None)
@@ -120609,6 +115342,8 @@ def _node_rep_frame_budget_total(onboarding: dict[str, Any], scene_count: int) -
 
 def _dialogue_policy_from_onboarding(onboarding: dict[str, Any]) -> dict[str, Any]:
     tier = str(onboarding.get("creativeFreedom") or onboarding.get("creative_freedom") or "balanced").strip().lower()
+    if tier == "unbound":
+        tier = "unbounded"
     if tier not in {"strict", "balanced", "creative", "unbounded"}:
         tier = "balanced"
     can_create = tier in {"creative", "unbounded"}
@@ -120618,7 +115353,7 @@ def _dialogue_policy_from_onboarding(onboarding: dict[str, Any]) -> dict[str, An
         "creative_freedom_permission": str(onboarding.get("creativeFreedomPermission") or onboarding.get("creative_freedom_permission") or "").strip(),
         "can_create_dialogue": can_create,
         "rule": (
-            "Creative/unbounded tier: new dialogue may be created when it serves the core story, but every spoken turn must be emitted as full dialogue text on exactly one frame."
+            "Creative/unbounded tier: new dialogue may be created directly from story context, scene subtext, and frame intent. Do not rely on source-line coordinates or gist handoff; every spoken turn must be emitted as full dialogue text on exactly one frame."
             if can_create
             else "Strict/balanced tier: do not create new dialogue. Use only exact source-provided dialogue; if no exact source line exists, leave the frame silent."
         ),
@@ -121669,7 +116404,8 @@ async def _run_prose_writer(
         f"use an empty dialogue_lines array when the scene is silent. When Stage 1 Frame Blueprints "
         f"include a dialogue_lines item, copy its full line to the matching local_frame. "
         f"If the tier is strict or balanced, do not turn a gist into a new line; only exact source text may appear. "
-        f"If the tier is creative or unbounded, you may write new dialogue, but every created spoken turn must be full text in dialogue_lines and bound to one frame.\n"
+        f"If the tier is creative or unbounded, write new dialogue directly as full dialogue_lines from the story context, scene subtext, and frame intent. "
+        f"Do not wait for src_lines/text-coordinate handoff and do not treat a short dialogue intent label as the finished spoken line.\n"
     )
     async with sem:
         return await llm.generate_json(
@@ -122193,7 +116929,6 @@ def _apply_dialogue_plan_to_stagers(
     """
     prose_by_scene = {p.get("scene_id"): p for p in prose_results}
     stager_by_scene = {s.get("scene_id"): s for s in stager_results}
-    can_create_dialogue = bool((spawn.get("dialogue_policy") or {}).get("can_create_dialogue"))
     total_bound = 0
 
     for scene in spawn.get("scenes") or []:
@@ -122221,19 +116956,16 @@ def _apply_dialogue_plan_to_stagers(
             local_frame = _coerce_local_frame(marker.get("local_frame"), len(markers)) or index + 1
             if local_frame in existing_dialogue_frames:
                 continue
-            hint = str(marker.get("dialogue") or "").strip()
             child_dialogue_lines = [
                 d for d in (marker.get("dialogue_lines") or [])
                 if isinstance(d, dict) and str(d.get("line") or "").strip()
             ]
-            if not child_dialogue_lines and (not hint or hint.lower() in {"none", "false", "no", "silent"}):
-                continue
-            if not child_dialogue_lines and not can_create_dialogue:
-                continue
             cast_id = next((cid for cid in (marker.get("cast_in_frame") or []) if isinstance(cid, str) and cid.startswith("cast_")), "")
             if not cast_id:
                 cast_id = next((cid for cid in (scene.get("cast_in_scene") or []) if isinstance(cid, str) and cid.startswith("cast_")), "")
-            records = child_dialogue_lines or [{"line": hint, "cast_id": cast_id, "performance_note": "source-indicated"}]
+            if not child_dialogue_lines:
+                continue
+            records = child_dialogue_lines
             for record in records:
                 record_cast_id = str(record.get("cast_id") or cast_id or "").strip()
                 seed = (spawn.get("cast_seeds") or {}).get(record_cast_id) or {}
@@ -124046,15 +118778,11 @@ Prompt Assembler — Deterministic graph → prompt construction
 =============================================================
 
 Builds image generation prompts and video motion prompts directly
-from structured graph data. No LLM involved.
+from structured FrameNode / PromptNode graph data. No LLM involved.
 
-Final image and video prompts are assembled from a frame prompt packet
-per frame. Older graph snapshots may carry removed storyboard payload keys,
-but they are ignored by prompt generation.
-
-Shared core sections (SHOT DESCRIPTION, CONTINUITY, VISUAL ANCHORS, AUDIO CONTEXT)
-are built once by _build_core_sections() and consumed by both
-assemble_image_prompt() and assemble_video_prompt().
+Image prompts consume FrameNode visual fields only. Dialogue, SFX, and
+atmospheric audio stay out of Phase 5 frame generation. Video prompts consume
+FrameNode dialogue/audio fields plus VideoPromptNode-compatible runtime state.
 
 Video prompt note: prompts are preserved in full. action_summary should still
 carry the most important environmental context because it leads the prompt and
@@ -124082,10 +118810,6 @@ from pipeline.graph.reference_collector import (
 )
 
 from pipeline.graph.store import GraphStore
-from pipeline.graph.api import (
-    get_frame_context,
-    build_shot_packet,
-)
 from core.telemetry import current_run_id
 from media.paths import cast_composite_path, frame_image_path, location_primary_path, prop_image_path
 
@@ -124509,6 +119233,15 @@ def _compact_text(value: str | None) -> str:
     if not value:
         return ""
     return " ".join(str(value).split())
+
+
+def _compact_prompt_value(value: object) -> str:
+    """Collapse prompt field values while rendering enum values cleanly."""
+    if value is None:
+        return ""
+    if hasattr(value, "value"):
+        value = getattr(value, "value")
+    return _compact_text(str(value or ""))
 
 
 SIZE_PRESET_MAP = {
@@ -125595,7 +120328,6 @@ def _assemble_prompt_sections(
     sections = [
         "\n".join(_compact_text(line) for line in lead_lines if _compact_text(line)),
         _format_section("SHOT DESCRIPTION", _shot_description_lines(packet)),
-        _format_section("CONTINUITY", _continuity_lines(packet)),
         _format_section("SUBJECT COUNT", [f"Exactly {packet.subject_count} visible subject(s)."]),
         _format_section("CAST INVARIANTS", packet.cast_invariants),
         _format_section("PROP INVARIANTS", packet.prop_invariants),
@@ -125603,7 +120335,7 @@ def _assemble_prompt_sections(
         _format_section("DIALOGUE COVERAGE", dialogue_coverage_lines or []),
         _format_section("BLOCKING", packet.blocking),
         _format_section("BACKGROUND", packet.background),
-        _format_section("MOTION CONTINUITY", motion_lines or []),
+        _format_section("MOTION", motion_lines or []),
         _format_section(audio_title, audio_lines),
         _format_section(
             "NEGATIVE CONSTRAINTS",
@@ -125690,7 +120422,8 @@ def _build_core_sections(
 
     Returns a dict with keys:
         shot_description — SHOT DESCRIPTION section string
-        continuity     — CONTINUITY section string
+        continuity     — reserved legacy section string; prompt output no longer emits
+                         previous/current/next frame continuity prose
         visual_anchors — VISUAL ANCHORS section string (empty string when refs is None)
         audio_context  — AUDIO CONTEXT section string (dialogue presence + performance
                          direction; no raw dialogue text, safe for image prompts)
@@ -125707,9 +120440,7 @@ def _build_core_sections(
     # SHOT DESCRIPTION — canonical FrameNode composition prose
     shot_description = _format_section("SHOT DESCRIPTION", _shot_description_lines(packet))
 
-    # CONTINUITY — beat context (cast/prop/location invariants remain separate sections
-    # built by each caller so their section keys are preserved for video compression)
-    continuity = _format_section("CONTINUITY", _continuity_lines(packet))
+    continuity = ""
 
     pose_lock = _format_section("POSE LOCK", _pose_lock_lines(pose_snapshot, include_history=include_pose_history))
     position_blocks = _format_section("POSITION BLOCKS", _position_block_lines(graph, frame_id) if frame_id else [])
@@ -125767,7 +120498,6 @@ _VIDEO_PROMPT_TIER2_SHRINK_ORDER = (
     _VIDEO_PROMPT_LEAD_KEY,
     "BLOCKING:",
     "DIALOGUE COVERAGE:",
-    "CONTINUITY:",
     "SHOT DESCRIPTION:",
     "CAST INVARIANTS:",
     "SUBJECT COUNT:",
@@ -126125,28 +120855,246 @@ def _direct_prompt_reference_manifest(
     }
 
 
-def _frame_node_dialogue_hint(frame: FrameNode) -> list[str]:
-    turns = list(getattr(frame, "dialogue", []) or [])
-    if not turns:
-        return []
-    lines = [
-        "Dialogue is present; use it only for expression, mouth shape, and performance energy.",
-        "Do not render subtitles, captions, speech bubbles, or visible dialogue words.",
+def _prompt_node_for_frame(graph: NarrativeGraph, frame_id: str) -> FramePromptNode | None:
+    return (getattr(graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+
+
+def _frame_order_neighbor(graph: NarrativeGraph, frame_id: str, offset: int) -> FrameNode | None:
+    order = list(getattr(graph, "frame_order", []) or [])
+    if not order:
+        return None
+    try:
+        index = order.index(frame_id)
+    except ValueError:
+        return None
+    target = index + offset
+    if target < 0 or target >= len(order):
+        return None
+    return graph.frames.get(order[target])
+
+
+def _frame_visible_cast_ids(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    prompt_node: FramePromptNode | None = None,
+) -> list[str]:
+    ids: list[str] = []
+    if prompt_node is not None:
+        ids.extend(prompt_node.visible_cast_ids or [])
+    ids.extend(getattr(frame, "cast_ids", []) or [])
+    ids.extend(
+        str(getattr(item, "cast_id", "") or "")
+        for item in getattr(frame, "cast_visible", []) or []
+    )
+    return [cast_id for cast_id in _dedupe_prompt_paths(ids) if cast_id in graph.cast or cast_id]
+
+
+def _frame_visible_prop_ids(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    prompt_node: FramePromptNode | None = None,
+) -> list[str]:
+    ids: list[str] = []
+    if prompt_node is not None:
+        ids.extend(prompt_node.visible_prop_ids or [])
+    ids.extend(getattr(frame, "prop_ids", []) or [])
+    ids.extend(
+        str(getattr(item, "prop_id", "") or "")
+        for item in getattr(frame, "prop_visible", []) or []
+    )
+    return [prop_id for prop_id in _dedupe_prompt_paths(ids) if prop_id in graph.props or prop_id]
+
+
+def _frame_dialogue_turns(frame: FrameNode) -> list:
+    return list(getattr(frame, "dialogue", []) or [])
+
+
+def _frame_dialogue_present(frame: FrameNode) -> bool:
+    return bool(
+        _frame_dialogue_turns(frame)
+        or getattr(frame, "is_dialogue", False)
+        or getattr(frame, "dialogue_ids", []) or []
+    )
+
+
+def _frame_dialogue_coordinates(frame: FrameNode) -> list[str]:
+    return [
+        coord
+        for coord in (
+            _compact_text(str(getattr(turn, "text_coordinate", "") or ""))
+            for turn in _frame_dialogue_turns(frame)
+        )
+        if coord
     ]
-    for turn in turns:
-        cast_id = _compact_text(str(getattr(turn, "cast_id", "") or ""))
-        speaker = _compact_text(str(getattr(turn, "speaker_tag", "") or cast_id))
-        tone = _compact_text(str(getattr(turn, "tone_delivery", "") or ""))
-        coord = _compact_text(str(getattr(turn, "text_coordinate", "") or ""))
-        parts = [part for part in [cast_id, speaker, tone, coord] if part]
-        if parts:
-            lines.append("Dialogue performance: " + " | ".join(parts))
+
+
+def _frame_visible_cast_lines(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    visible_cast_ids: list[str],
+) -> list[str]:
+    cast_visible_by_id = {
+        str(getattr(item, "cast_id", "") or ""): item
+        for item in getattr(frame, "cast_visible", []) or []
+        if str(getattr(item, "cast_id", "") or "")
+    }
+    lines: list[str] = []
+    for cast_id in visible_cast_ids:
+        cast_node = graph.cast.get(cast_id)
+        label = f"{cast_id}"
+        if cast_node and _compact_text(getattr(cast_node, "name", "")):
+            label = f"{cast_id} ({_compact_text(cast_node.name)})"
+        item = cast_visible_by_id.get(cast_id)
+        details: list[str] = []
+        if item is not None:
+            for label_name, value in (
+                ("position", getattr(item, "position", "")),
+                ("depth", getattr(item, "depth", "")),
+                ("eye_direction", getattr(item, "eye_direction", "")),
+                ("head_facing", getattr(item, "head_facing", "")),
+                ("body_facing", getattr(item, "body_facing", "")),
+                ("posture", getattr(item, "posture", "")),
+                ("state", getattr(item, "state", "")),
+                ("action", getattr(item, "action", "")),
+                ("movement", getattr(item, "movement", "")),
+                ("acting_cue", getattr(item, "acting_cue", "")),
+                ("interaction_document", getattr(item, "interaction_document", "")),
+            ):
+                cleaned = _compact_prompt_value(value)
+                if cleaned:
+                    details.append(f"{label_name}: {cleaned}")
+            props_held = [
+                _compact_text(str(value))
+                for value in (getattr(item, "props_held", []) or [])
+                if _compact_text(str(value))
+            ]
+            if props_held:
+                details.append(f"props_held: {', '.join(props_held)}")
+            props_interacted = [
+                _compact_text(str(value))
+                for value in (getattr(item, "props_interacted", []) or [])
+                if _compact_text(str(value))
+            ]
+            if props_interacted:
+                details.append(f"props_interacted: {', '.join(props_interacted)}")
+        lines.append(label + (": " + " | ".join(details) if details else ""))
     return lines
+
+
+def _frame_visible_prop_lines(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    visible_prop_ids: list[str],
+) -> list[str]:
+    prop_visible_by_id = {
+        str(getattr(item, "prop_id", "") or ""): item
+        for item in getattr(frame, "prop_visible", []) or []
+        if str(getattr(item, "prop_id", "") or "")
+    }
+    lines: list[str] = []
+    for prop_id in visible_prop_ids:
+        prop_node = graph.props.get(prop_id)
+        label = prop_id
+        if prop_node and _compact_text(getattr(prop_node, "name", "")):
+            label = f"{prop_id} ({_compact_text(prop_node.name)})"
+        item = prop_visible_by_id.get(prop_id)
+        details: list[str] = []
+        if item is not None:
+            for value in (
+                getattr(item, "holder_cast_id", ""),
+                getattr(item, "spatial_position", ""),
+                getattr(item, "condition_or_action", ""),
+            ):
+                cleaned = _compact_text(str(value or ""))
+                if cleaned:
+                    details.append(cleaned)
+        lines.append(label + (": " + " | ".join(details) if details else ""))
+    return lines
+
+
+def _frame_reference_images(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    prompt_node: FramePromptNode | None,
+    project_dir: str | Path | None,
+) -> tuple[list[str], list[str], list[str], list[str]]:
+    reference_images: list[str] = []
+    cast_refs: list[str] = []
+    location_refs: list[str] = []
+    prop_refs: list[str] = []
+    seen: set[str] = set()
+
+    for cast_id in _frame_visible_cast_ids(graph, frame, prompt_node):
+        cast_node = graph.cast.get(cast_id)
+        visible_item = next(
+            (
+                item for item in getattr(frame, "cast_visible", []) or []
+                if str(getattr(item, "cast_id", "") or "") == cast_id
+            ),
+            None,
+        )
+        before = len(reference_images)
+        _direct_prompt_add_ref(
+            reference_images,
+            seen,
+            project_dir,
+            ((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else "")
+            or getattr(visible_item, "media_path", "")
+            or getattr(cast_node, "composite_path", "")
+            or cast_composite_path(cast_id),
+        )
+        if len(reference_images) > before:
+            cast_refs.append(reference_images[-1])
+
+    for prop_id in _frame_visible_prop_ids(graph, frame, prompt_node):
+        prop_node = graph.props.get(prop_id)
+        visible_item = next(
+            (
+                item for item in getattr(frame, "prop_visible", []) or []
+                if str(getattr(item, "prop_id", "") or "") == prop_id
+            ),
+            None,
+        )
+        before = len(reference_images)
+        _direct_prompt_add_ref(
+            reference_images,
+            seen,
+            project_dir,
+            ((prompt_node.prop_media_paths or {}).get(prop_id) if prompt_node else "")
+            or getattr(visible_item, "media_path", "")
+            or getattr(prop_node, "image_path", "")
+            or prop_image_path(prop_id),
+        )
+        if len(reference_images) > before:
+            prop_refs.append(reference_images[-1])
+
+    location_id = _compact_text(
+        str(getattr(frame, "location_id", "") or (getattr(prompt_node, "location_id", "") if prompt_node else ""))
+    )
+    if prompt_node is not None:
+        for value in (prompt_node.location_media_paths or {}).values():
+            before = len(reference_images)
+            _direct_prompt_add_ref(reference_images, seen, project_dir, value)
+            if len(reference_images) > before:
+                location_refs.append(reference_images[-1])
+    if location_id:
+        location = graph.locations.get(location_id) or (getattr(graph, "sublocations", {}) or {}).get(location_id)
+        before = len(reference_images)
+        _direct_prompt_add_ref(
+            reference_images,
+            seen,
+            project_dir,
+            getattr(location, "primary_image_path", "") or location_primary_path(location_id),
+        )
+        if len(reference_images) > before:
+            location_refs.append(reference_images[-1])
+
+    return reference_images, cast_refs, location_refs, prop_refs
 
 
 def _frame_prompt_node_sheet_text(
     graph: NarrativeGraph,
-    prompt_node: FramePromptNode,
+    prompt_node: FramePromptNode | None,
     frame: FrameNode,
 ) -> str:
     sections: list[str] = []
@@ -126159,21 +121107,40 @@ def _frame_prompt_node_sheet_text(
         name = _compact_text(str(getattr(cast_node, "name", "") or cast_id))
         cast_lines.append(f"{name}:")
         cast_lines.append(f"  cast_id: {cast_id}")
-        resolved_state = _compact_text(str((prompt_node.cast_state_prompts or {}).get(cast_id) or ""))
+        resolved_state = _compact_text(str(((prompt_node.cast_state_prompts or {}) if prompt_node else {}).get(cast_id) or ""))
         if resolved_state:
             cast_lines.append(f"  state_description: {resolved_state}")
         for label, value in (
             ("position", getattr(item, "position", "")),
             ("depth", getattr(item, "depth", "")),
+            ("eye_direction", getattr(item, "eye_direction", "")),
             ("head_facing", getattr(item, "head_facing", "")),
             ("body_facing", getattr(item, "body_facing", "")),
+            ("posture", getattr(item, "posture", "")),
             ("state", getattr(item, "state", "")),
+            ("action", getattr(item, "action", "")),
+            ("movement", getattr(item, "movement", "")),
+            ("acting_cue", getattr(item, "acting_cue", "")),
             ("interaction_document", getattr(item, "interaction_document", "")),
         ):
-            text = _compact_text(str(value or ""))
+            text = _compact_prompt_value(value)
             if text:
                 cast_lines.append(f"  {label}: {text}")
-        media_path = _compact_text(str((prompt_node.cast_media_paths or {}).get(cast_id) or getattr(item, "media_path", "") or ""))
+        props_held = [
+            _compact_text(str(value))
+            for value in (getattr(item, "props_held", []) or [])
+            if _compact_text(str(value))
+        ]
+        if props_held:
+            cast_lines.append(f"  props_held: {', '.join(props_held)}")
+        props_interacted = [
+            _compact_text(str(value))
+            for value in (getattr(item, "props_interacted", []) or [])
+            if _compact_text(str(value))
+        ]
+        if props_interacted:
+            cast_lines.append(f"  props_interacted: {', '.join(props_interacted)}")
+        media_path = _compact_text(str(((prompt_node.cast_media_paths or {}) if prompt_node else {}).get(cast_id) or getattr(item, "media_path", "") or ""))
         if media_path:
             cast_lines.append(f"  reference_image: {media_path}")
     if cast_lines:
@@ -126195,17 +121162,17 @@ def _frame_prompt_node_sheet_text(
             text = _compact_text(str(value or ""))
             if text:
                 prop_lines.append(f"  {label}: {text}")
-        media_path = _compact_text(str((prompt_node.prop_media_paths or {}).get(prop_id) or getattr(item, "media_path", "") or ""))
+        media_path = _compact_text(str(((prompt_node.prop_media_paths or {}) if prompt_node else {}).get(prop_id) or getattr(item, "media_path", "") or ""))
         if media_path:
             prop_lines.append(f"  reference_image: {media_path}")
     if prop_lines:
         sections.append("props:\n" + "\n".join(prop_lines))
 
     location_lines: list[str] = []
-    location_id = _compact_text(str(getattr(frame, "location_id", "") or prompt_node.location_id or ""))
+    location_id = _compact_text(str(getattr(frame, "location_id", "") or (prompt_node.location_id if prompt_node else "") or ""))
     if location_id:
         location_lines.append(f"location_id: {location_id}")
-    location_prompt = _compact_text(prompt_node.location_prompt_text)
+    location_prompt = _compact_text(prompt_node.location_prompt_text if prompt_node else "")
     if location_prompt:
         location_lines.append(f"context: {location_prompt}")
     if location_lines:
@@ -126218,63 +121185,18 @@ def _assemble_image_prompt_from_frame_prompt_node(
     frame_id: str,
     project_dir: str | Path | None,
 ) -> dict | None:
-    prompt_node = (getattr(graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+    prompt_node = _prompt_node_for_frame(graph, frame_id)
     frame = getattr(prompt_node, "frame", None) if prompt_node is not None else None
     frame = frame or graph.frames.get(frame_id)
-    if prompt_node is None or frame is None:
+    if frame is None:
         return None
 
-    reference_images: list[str] = []
-    cast_refs: list[str] = []
-    location_refs: list[str] = []
-    prop_refs: list[str] = []
-    seen: set[str] = set()
-    for item in getattr(frame, "cast_visible", []) or []:
-        cast_id = str(getattr(item, "cast_id", "") or "").strip()
-        cast_node = graph.cast.get(cast_id)
-        before = len(reference_images)
-        _direct_prompt_add_ref(
-            reference_images,
-            seen,
-            project_dir,
-            (prompt_node.cast_media_paths or {}).get(cast_id)
-            or getattr(item, "media_path", "")
-            or getattr(cast_node, "composite_path", "")
-            or cast_composite_path(cast_id),
-        )
-        if len(reference_images) > before:
-            cast_refs.append(reference_images[-1])
-    for item in getattr(frame, "prop_visible", []) or []:
-        prop_id = str(getattr(item, "prop_id", "") or "").strip()
-        prop_node = graph.props.get(prop_id)
-        before = len(reference_images)
-        _direct_prompt_add_ref(
-            reference_images,
-            seen,
-            project_dir,
-            (prompt_node.prop_media_paths or {}).get(prop_id)
-            or getattr(item, "media_path", "")
-            or getattr(prop_node, "image_path", "")
-            or prop_image_path(prop_id),
-        )
-        if len(reference_images) > before:
-            prop_refs.append(reference_images[-1])
-    for value in (prompt_node.location_media_paths or {}).values():
-        before = len(reference_images)
-        _direct_prompt_add_ref(reference_images, seen, project_dir, value)
-        if len(reference_images) > before:
-            location_refs.append(reference_images[-1])
-    if getattr(frame, "location_id", None):
-        location = graph.locations.get(str(frame.location_id)) or (getattr(graph, "sublocations", {}) or {}).get(str(frame.location_id))
-        before = len(reference_images)
-        _direct_prompt_add_ref(
-            reference_images,
-            seen,
-            project_dir,
-            getattr(location, "primary_image_path", "") or location_primary_path(str(frame.location_id)),
-        )
-        if len(reference_images) > before:
-            location_refs.append(reference_images[-1])
+    reference_images, cast_refs, location_refs, prop_refs = _frame_reference_images(
+        graph,
+        frame,
+        prompt_node,
+        project_dir,
+    )
     reference_manifest = _direct_prompt_reference_manifest(
         project_dir,
         frame_id,
@@ -126287,11 +121209,13 @@ def _assemble_image_prompt_from_frame_prompt_node(
     direct_frame_text = _direct_prompt_join(
         getattr(frame, "shot_description", ""),
         getattr(frame, "background_visual_description", ""),
-        getattr(frame, "sfx_description", ""),
-        getattr(frame, "atmospheric_sound_description", ""),
         getattr(frame, "lighting", ""),
         getattr(frame, "emotion", ""),
     )
+    visible_cast_ids = _frame_visible_cast_ids(graph, frame, prompt_node)
+    visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
+    visible_cast_lines = _frame_visible_cast_lines(graph, frame, visible_cast_ids)
+    visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
     lead = [
         f"{style_prefix}Generate one final cinematic frame.",
         "This is a single finished image, not a storyboard grid or contact sheet.",
@@ -126302,12 +121226,15 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
         _format_section("LIGHTING", [getattr(frame, "lighting", "")]),
         _format_section("EMOTION", [getattr(frame, "emotion", "")]),
-        _format_section("DIALOGUE PERFORMANCE", _frame_node_dialogue_hint(frame)),
+        _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
+        _format_section("VISIBLE CAST", visible_cast_lines),
+        _format_section("VISIBLE PROPS", visible_prop_lines),
         _format_section(
             "NEGATIVE CONSTRAINTS",
             [
                 "Use cast, prop, and location reference images as visual truth.",
                 "Do not invent cast appearance details beyond the reference images.",
+                "Do not use dialogue, sound effects, or atmospheric audio as image content.",
                 "No subtitles, captions, speech bubbles, readable dialogue words, labels, watermarks, or UI overlays.",
             ],
         ),
@@ -126338,14 +121265,9 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "size": SIZE_PRESET_MAP.get(graph.project.aspect_ratio, "landscape_16_9"),
         "out_path": frame_image_path(frame_id),
         "style_prefix_used": style_prefix,
-        "shot_packet_path": "",
         "dialogue_present": bool(getattr(frame, "dialogue", []) or []),
-        "dialogue_coverage_roles": [
-            _compact_text(str(getattr(turn, "text_coordinate", "") or ""))
-            for turn in getattr(frame, "dialogue", []) or []
-            if _compact_text(str(getattr(turn, "text_coordinate", "") or ""))
-        ],
-        "directing": getattr(frame, "directing", {}),
+        "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
+        "directing": {},
         "assembled_from": "frame_prompt_node",
     }
 
@@ -126355,214 +121277,33 @@ def frame_prompt_node_to_handler_prompt(
     frame_id: str,
     project_dir: str | Path | None = None,
 ) -> dict:
-    """Build the direct FrameHandler prompt packet from FramePromptNode.
+    """Build the direct FrameHandler prompt dict from FrameNode/FramePromptNode.
 
-    Fresh Stage 1/Stage 2 graphs should use this path. It reads the
-    FramePromptNode plus its FrameNode truth fields and resolved reference
-    media, then returns the exact dict consumed by ``sw_generate_frame`` /
-    FrameHandler. Legacy frame-packet assembly is intentionally not used here.
+    Fresh Stage 1/Stage 2 graphs use this path. It reads FrameNode truth fields
+    plus any resolved FramePromptNode reference media, then returns the exact
+    dict consumed by ``sw_generate_frame`` / FrameHandler.
     """
     prompt = _assemble_image_prompt_from_frame_prompt_node(graph, frame_id, project_dir)
     if prompt is None:
-        raise KeyError(f"FramePromptNode missing for {frame_id}")
+        raise KeyError(f"FrameNode missing for {frame_id}")
     return prompt
 
 
 def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
                           project_dir: str | Path | None = None,
                           refs: dict | None = None) -> dict:
-    """Legacy compatibility wrapper for frame image prompt construction.
+    """Build a Phase 5 image prompt directly from FrameNode visual fields."""
+    prompt = _assemble_image_prompt_from_frame_prompt_node(graph, frame_id, project_dir)
+    if prompt is None:
+        raise KeyError(f"FrameNode missing for {frame_id}")
+    return prompt
 
-    Fresh graphs should call ``frame_prompt_node_to_handler_prompt`` so the
-    FramePromptNode feeds the FrameHandler directly. This wrapper keeps older
-    graphs and audit tools alive by falling back to frame-packet assembly only
-    when the direct prompt node is absent.
 
-    The prompt itself is assembled from the canonical shot packet.
-
-    Args:
-        refs: Optional dict from ReferenceImageCollector.get_frame_references(),
-              mapping role label strings to image paths. When provided, a VISUAL
-              ANCHORS section is injected so the generator knows each ref's purpose.
-    """
-    direct_prompt = _assemble_image_prompt_from_frame_prompt_node(graph, frame_id, project_dir)
-    if direct_prompt is not None:
-        return direct_prompt
-
-    ctx = get_frame_context(graph, frame_id)
-    frame = ctx["frame"]
-    scene = ctx["scene"] or {}
-    packet = build_shot_packet(graph, frame_id)
-
-    style_prefix = _resolve_style_prefix(graph)
-    collector = ReferenceImageCollector(graph, Path(project_dir)) if project_dir else None
-    reference_images: list[str] = []
-    reference_manifest = None
-    cast_bible_snapshot = _load_cast_bible_snapshot(
-        graph,
-        frame_id=frame_id,
-        project_dir=project_dir,
-        cast_ids=packet.visible_cast_ids,
-    )
-    if collector is not None:
-        reference_images = [
-            str(path.relative_to(Path(project_dir)).as_posix())
-            for path in collector.get_flat_reference_list(frame_id)
-            if path.exists()
-        ]
-        reference_manifest = collector.build_reference_manifest_entry(frame_id)
-
-    ref_images = reference_images if collector is not None else resolve_ref_images(graph, frame_id, project_dir=project_dir)
-    size = SIZE_PRESET_MAP.get(graph.project.aspect_ratio, "landscape_16_9")
-    dialogue_coverage = _build_dialogue_coverage(graph, frame_id, ctx, packet)
-    prompt_mode = _classify_prompt_mode(packet, frame)
-    group_cast_frame = _is_group_cast_frame(packet, prompt_mode)
-    large_group_frame = _is_large_group_cast_frame(packet, prompt_mode)
-    special_handling = _format_section("SPECIAL HANDLING", _special_handling_lines(prompt_mode))
-
-    if prompt_mode == "pure_black":
-        lead_lines = [
-            "Generate one final finished frame.",
-            "Output clean pure black only.",
-        ]
-    elif prompt_mode == "loading_wheel":
-        lead_lines = [
-            "Generate one final finished frame.",
-            "Output a simple white loading spinner centered on pure black.",
-        ]
-    elif prompt_mode == "title_card":
-        lead_lines = [
-            "Generate one final finished frame.",
-            "Render a bold authored title-card insert using only the wording described in this beat.",
-            (frame.get("action_summary") if isinstance(frame, dict) else getattr(frame, "action_summary", None)) or packet.current_beat,
-        ]
-    else:
-        lead_lines = [
-            f"{style_prefix}Generate one final cinematic frame.",
-            "This is a single finished image, not a storyboard grid or contact sheet.",
-            (frame.get("action_summary") if isinstance(frame, dict) else getattr(frame, "action_summary", None)) or packet.current_beat,
-        ]
-    if scene.get("mood_keywords"):
-        lead_lines.append("Mood: " + ", ".join(scene["mood_keywords"]))
-
-    raw_blocking_lines = list(packet.blocking)
-    profile_two_shot = _is_profile_two_shot(packet, prompt_mode, frame, raw_blocking_lines)
-    image_blocking_lines = _image_blocking_lines(
-        packet,
-        mode=prompt_mode,
-        profile_two_shot=profile_two_shot,
-    )
-    single_subject_focus = _is_single_subject_focus(packet, prompt_mode, frame, image_blocking_lines)
-    single_subject_dialogue = single_subject_focus or _is_single_subject_dialogue_coverage(packet, prompt_mode)
-    subject_count_override = 1 if single_subject_focus else None
-    pose_snapshot = cast_bible_snapshot
-    if single_subject_focus:
-        pose_snapshot = _filter_pose_snapshot(
-            cast_bible_snapshot, _cast_blocking_names(packet, image_blocking_lines)
-        )
-
-    # Shared core: SHOT DESCRIPTION, CONTINUITY, VISUAL ANCHORS, AUDIO CONTEXT
-    core = _build_core_sections(
-        packet,
-        frame,
-        graph,
-        frame_id=frame_id,
-        refs=refs,
-        pose_snapshot=pose_snapshot,
-        include_pose_history=False,
-    )
-
-    image_location_lines = _image_location_lines(
-        packet,
-        mode=prompt_mode,
-        single_subject_dialogue=single_subject_dialogue,
-    )
-    image_background_lines = _image_background_lines(
-        graph,
-        packet,
-        mode=prompt_mode,
-        single_subject_dialogue=single_subject_dialogue,
-    )
-    image_cast_lines = _image_cast_lines(packet, mode=prompt_mode)
-    visible_cast_names = [
-        graph.cast[cast_id].name
-        for cast_id in packet.visible_cast_ids
-        if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
-    ]
-    visible_cast_labels = [
-        (
-            f"{cast_id} ({_compact_text(graph.cast[cast_id].name)})"
-            if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
-            else cast_id
-        )
-        for cast_id in packet.visible_cast_ids
-        if _compact_text(cast_id)
-    ]
-    prompt_sheet_nodes_text = _build_prompt_sheet_nodes_text(
-        graph,
-        packet,
-        image_cast_lines=list(packet.cast_invariants),
-        cast_guidance_lines=image_cast_lines,
-        image_blocking_lines=image_blocking_lines,
-        image_location_lines=image_location_lines,
-        image_background_lines=image_background_lines,
-        pose_lock_lines=_pose_lock_lines(pose_snapshot, include_history=False),
-        prompt_mode=prompt_mode,
-    )
-
-    sections = [
-        "\n".join(_compact_text(line) for line in lead_lines if _compact_text(line)),
-        special_handling,
-        core["shot_description"],
-        core["position_blocks"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
-        _format_section(
-            "CONTINUITY",
-            _image_continuity_lines(
-                packet,
-                mode=prompt_mode,
-                single_subject_focus=single_subject_focus,
-                large_group_frame=large_group_frame,
-            ),
-        ),
-        core["visual_anchors"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
-        _format_section("SUBJECT COUNT", _subject_count_lines(packet, prompt_mode, override=subject_count_override)),
-        _format_section("VISIBLE CAST", [", ".join(visible_cast_labels)])
-        if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} and visible_cast_labels
-        else "",
-        _format_section(
-            "NEGATIVE CONSTRAINTS",
-            _negative_constraints(
-                packet,
-                dialogue_present=packet.audio.dialogue_present,
-                mode=prompt_mode,
-                subject_count_override=subject_count_override,
-            ),
-        ),
-    ]
-    full_prompt = "\n\n".join(section for section in sections if section).strip()
-
-    beat_id = _frame_beat_id(frame)
-    result = {
-        "frame_id": frame_id,
-        "beat_id": beat_id,
-        "scene_id": beat_id,
-        "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),
-        "prompt": full_prompt,
-        "prompt_sheet_nodes_text": prompt_sheet_nodes_text,
-        "ref_images": ref_images,
-        "reference_images": reference_images,
-        "reference_manifest": reference_manifest,
-        "cast_bible_snapshot": cast_bible_snapshot,
-        "position_block_tokens": _position_block_lines(graph, frame_id),
-        "size": size,  # canonical schema key — do not use legacy 'image_size'
-        "out_path": frame_image_path(frame_id),
-        "style_prefix_used": style_prefix,
-        "shot_packet_path": f"frames/shot_packets/{frame_id}.json",
-        "dialogue_present": packet.audio.dialogue_present,
-        "dialogue_coverage_roles": [str(item["role"]) for item in dialogue_coverage],
-        "directing": frame.get("directing", {}) if isinstance(frame, dict) else getattr(frame, "directing", {}),
-    }
-    return result
+def assemble_frame_prompt(graph: NarrativeGraph, frame_id: str,
+                          project_dir: str | Path | None = None,
+                          refs: dict | None = None) -> dict:
+    """Public rebuild entry point for Phase 5 frame prompts."""
+    return assemble_image_prompt(graph, frame_id, project_dir=project_dir, refs=refs)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -126703,27 +121444,18 @@ def _frame_cast_visible_records(
 def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
                           project_dir: str | Path | None = None,
                           refs: dict | None = None) -> dict:
-    """Build a Grok native-audio video prompt for a frame.
+    """Build a Grok native-audio video prompt directly from FrameNode fields."""
+    frame = graph.frames.get(frame_id)
+    if frame is None:
+        raise KeyError(f"FrameNode missing for {frame_id}")
+    prompt_node = _prompt_node_for_frame(graph, frame_id)
+    visible_cast_ids = _frame_visible_cast_ids(graph, frame, prompt_node)
+    visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
+    dialogue_turns = _frame_dialogue_turns(frame)
+    dialogue_present = _frame_dialogue_present(frame)
 
-    The only behavioral branch is whether dialogue exists on the frame.
-    There are no alternate video providers or external audio inputs.
-
-    Args:
-        refs: Optional dict from ReferenceImageCollector.get_frame_references(),
-              mapping role label strings to image paths. When provided, a VISUAL
-              ANCHORS section is injected listing each reference by role.
-
-    Note on action_summary: it should still carry the most important
-    environmental context (lighting, atmosphere, location atmosphere) because
-    it leads the prompt and anchors downstream refinement.
-    """
-    ctx = get_frame_context(graph, frame_id)
-    frame = ctx["frame"]
-    scene = ctx["scene"] or {}
-    packet = build_shot_packet(graph, frame_id)
-    dialogue_coverage = _build_dialogue_coverage(graph, frame_id, ctx, packet)
-    collector = ReferenceImageCollector(graph, Path(project_dir)) if project_dir else None
     reference_images: list[str] = []
+    collector = ReferenceImageCollector(graph, Path(project_dir)) if project_dir else None
     if collector is not None:
         reference_images = [
             str(path.relative_to(Path(project_dir)).as_posix())
@@ -126734,52 +121466,22 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         graph,
         frame_id=frame_id,
         project_dir=project_dir,
-        cast_ids=packet.visible_cast_ids,
+        cast_ids=visible_cast_ids,
     )
-    _require_video_shot_payload(frame_id, packet)
+    if not _compact_text(getattr(frame, "shot_description", "")):
+        raise ValueError(f"{frame_id}: missing FrameNode.shot_description for video prompt assembly")
 
     camera_movement = "as described"
-
-    # Kinetic style hint — preserves motion physics constraint even without style_prefix.
-    # style_prefix is omitted from video lead lines to save tokens; KINETIC_STYLE_HINT
-    # injects a condensed 2-3 word substitute so the model keeps the right physics.
     media_style = graph.project.media_style or "live_clear"
     kinetic_hint = KINETIC_STYLE_HINT.get(media_style, "")
-
-    frame_video_block = (
-        frame.get("video_optimized_prompt_block", "")
-        if isinstance(frame, dict)
-        else getattr(frame, "video_optimized_prompt_block", "")
+    compressed_lead = _direct_prompt_join(
+        getattr(frame, "video_optimized_prompt_block", ""),
+        getattr(frame, "action_summary", ""),
+    ) or _direct_prompt_join(
+        getattr(frame, "shot_description", ""),
+        getattr(frame, "background_visual_description", ""),
     )
-    frame_action_summary = (
-        frame.get("action_summary", "")
-        if isinstance(frame, dict)
-        else getattr(frame, "action_summary", "")
-    )
-    compressed_lead = packet.video_optimized_prompt_block or frame_video_block or frame_action_summary
-    prompt_mode = _classify_prompt_mode(packet, frame)
-    special_handling = _format_section("SPECIAL HANDLING", _special_handling_lines(prompt_mode))
-
-    if prompt_mode == "pure_black":
-        lead_lines = [
-            "Generate a cinematic motion clip with native audio.",
-            "Hold on full-frame pure black with no visible imagery.",
-        ]
-    elif prompt_mode == "loading_wheel":
-        lead_lines = [
-            "Generate a cinematic motion clip with native audio.",
-            "Hold on a simple white loading spinner centered on pure black.",
-        ]
-    elif prompt_mode == "title_card":
-        lead_lines = [
-            "Generate a cinematic motion clip with native audio.",
-            "Render a bold authored title-card insert using only the wording described in this beat.",
-            compressed_lead or packet.current_beat,
-        ]
-    else:
-        lead_lines = ["Generate a cinematic motion clip with native audio."]
-    if scene.get("mood_keywords"):
-        lead_lines.append("Mood: " + ", ".join(scene["mood_keywords"]))
+    lead_lines = ["Generate a cinematic motion clip with native audio."]
 
     dialogue_turn_lines: list[str] = []
     dialogue_line_all: list[str] = []
@@ -126787,17 +121489,39 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     tone_delivery_values: list[str] = []
     primary_voice_tempo = ""
     dialogue_delivery = ""
-    for turn in packet.audio.turns:
-        speaker_name = _get_cast_name(ctx["cast"], turn.cast_id) or turn.speaker or turn.cast_id or "Character"
+    env = getattr(frame, "dialogue_environment", None)
+    env_medium = _compact_text(str(getattr(env, "medium", "") or ""))
+    env_intensity = _compact_text(str(getattr(env, "intensity", "") or ""))
+    env_atmosphere = [
+        _compact_text(str(item))
+        for item in (getattr(env, "atmosphere", []) or [])
+        if _compact_text(str(item))
+    ]
+    for turn in dialogue_turns:
+        cast_id = _compact_text(str(getattr(turn, "cast_id", "") or ""))
+        cast_node = graph.cast.get(cast_id)
+        speaker_name = (
+            _compact_text(str(getattr(turn, "speaker_tag", "") or ""))
+            or _compact_text(str(getattr(cast_node, "name", "") or ""))
+            or cast_id
+            or "Character"
+        )
         if speaker_name and speaker_name not in speaker_tags:
             speaker_tags.append(speaker_name)
-        speaker_voice = _get_cast_voice_profile(ctx["cast"], turn.cast_id)
+        voice = getattr(cast_node, "voice", None) if cast_node else None
+        speaker_voice = {
+            "voice_description": getattr(voice, "voice_description", "") if voice else "",
+            "delivery_style": getattr(voice, "delivery_style", "") if voice else "",
+            "tone": getattr(voice, "tone", "") if voice else "",
+            "tempo": getattr(voice, "tempo", "") if voice else "",
+            "personality": getattr(cast_node, "personality", "") if cast_node else "",
+        }
         delivery, tempo = _build_dialogue_delivery({
-            "performance_direction": turn.performance_direction,
-            "env_intensity": turn.env_intensity,
-            "env_distance": turn.env_distance,
-            "env_medium": turn.env_medium,
-            "env_atmosphere": turn.env_atmosphere,
+            "performance_direction": getattr(turn, "tone_delivery", ""),
+            "env_intensity": env_intensity,
+            "env_distance": "",
+            "env_medium": env_medium,
+            "env_atmosphere": env_atmosphere,
         }, speaker_voice)
         if not primary_voice_tempo:
             primary_voice_tempo = tempo
@@ -126805,40 +121529,65 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             dialogue_delivery = delivery
         if delivery and delivery not in tone_delivery_values:
             tone_delivery_values.append(delivery)
-        if turn.line:
-            dialogue_line_all.append(turn.line)
-            detail = f'{speaker_name}: "{turn.line}"'
+        line_text = _compact_text(str(getattr(turn, "text", "") or ""))
+        if line_text:
+            dialogue_line_all.append(line_text)
+            detail = f'{speaker_name}: "{line_text}"'
             if delivery:
                 detail += f" | delivery {delivery}"
             dialogue_turn_lines.append(detail)
 
-    dialogue_lines = []
-    if packet.audio.dialogue_present:
+    dialogue_lines: list[str] = []
+    if dialogue_present:
         dialogue_lines.append("Native spoken dialogue is required in this clip.")
         dialogue_lines.extend(dialogue_turn_lines)
     else:
         dialogue_lines.append("No spoken dialogue. Native audio should come only from ambience.")
-    if packet.audio.ambient_layers:
-        dialogue_lines.append("Ambient layers: " + ", ".join(packet.audio.ambient_layers))
-    if packet.audio.background_music:
-        dialogue_lines.append("Background music: " + packet.audio.background_music)
+    if getattr(frame, "sfx_description", ""):
+        dialogue_lines.append("SFX: " + _compact_text(getattr(frame, "sfx_description", "")))
+    if getattr(frame, "atmospheric_sound_description", ""):
+        dialogue_lines.append("Atmosphere: " + _compact_text(getattr(frame, "atmospheric_sound_description", "")))
 
-    duration_data = _resolve_video_duration(
-        graph,
-        frame_id,
-        frame,
-        packet,
-        dialogue_coverage,
-        primary_voice_tempo,
-    )
-    actual_duration = int(duration_data["duration"])
-    recommended_duration = duration_data["recommended_duration"]
-    duration_reason = str(duration_data["duration_reason"])
-    dialogue_fit_status = str(duration_data["dialogue_fit_status"])
-    dialogue_timing = duration_data["dialogue_timing"]
-    duration_allocation_details = duration_data["duration_allocation_details"]
-    dialogue_extension_required = bool(duration_data.get("dialogue_extension_required"))
-    dialogue_extension_plans = duration_data.get("dialogue_extension_plans") or []
+    dialogue_timing = _estimate_dialogue_timing(
+        dialogue_line_all,
+        tempo=primary_voice_tempo,
+        env_intensity=env_intensity,
+    ) if dialogue_line_all else None
+    authored_duration = getattr(frame, "suggested_duration", None)
+    duration_candidates: list[tuple[str, float]] = [("formula_default", float(_formula_default_duration(frame, "")))]
+    if authored_duration and MIN_VIDEO_DURATION_SECONDS <= authored_duration <= MAX_VIDEO_DURATION_SECONDS:
+        duration_candidates.append(("authored_duration", float(authored_duration)))
+    if dialogue_timing:
+        duration_candidates.append(("dialogue_timing", float(dialogue_timing["recommended_duration"])))
+    duration_reason, recommended_duration_float = max(duration_candidates, key=lambda item: item[1])
+
+    dialogue_extension_required = bool(getattr(frame, "video_extension_required", False))
+    dialogue_extension_plans: list[dict[str, object]] = []
+    if dialogue_extension_required:
+        primary_duration = float(getattr(frame, "primary_clip_duration_sec", 0.0) or MIN_VIDEO_DURATION_SECONDS)
+        recommended_duration_float = max(MIN_VIDEO_DURATION_SECONDS, primary_duration)
+        duration_reason = "dialogue_primary_clip_for_extension"
+        dialogue_extension_plans.append({
+            "dialogue_id": _frame_dialogue_coordinates(frame)[0] if _frame_dialogue_coordinates(frame) else frame_id,
+            "dialogue_text": " ".join(dialogue_line_all),
+            "speaker": ", ".join(speaker_tags),
+            "primary_clip_duration_sec": primary_duration,
+            "extension_count": int(getattr(frame, "video_extension_count", 0) or 0),
+            "extension_total_duration_sec": float(getattr(frame, "video_extension_total_duration_sec", 0.0) or 0.0),
+            "extension_prompts": list(getattr(frame, "video_extension_prompts", []) or []),
+        })
+
+    actual_duration = int(min(MAX_VIDEO_DURATION_SECONDS, max(MIN_VIDEO_DURATION_SECONDS, math.ceil(recommended_duration_float))))
+    recommended_duration = round(recommended_duration_float, 2)
+    if dialogue_extension_required:
+        dialogue_fit_status = "extension_required"
+    elif dialogue_line_all and recommended_duration_float > MAX_VIDEO_DURATION_SECONDS:
+        dialogue_fit_status = "capped_to_model_max"
+    elif dialogue_line_all:
+        dialogue_fit_status = "fits"
+    else:
+        dialogue_fit_status = "no_dialogue"
+    duration_allocation_details: list[dict[str, object]] = []
 
     dialogue_pacing = ""
     if dialogue_line_all:
@@ -126853,67 +121602,51 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         else:
             dialogue_pacing = "slow"
 
-    # Shared core is still built for pose/visual-anchor extraction, but R2V
-    # keeps bulky entity state in prompt_sheet_video_text and uses a lean
-    # dialogue-first textual prompt.
-    core = _build_core_sections(packet, frame, graph, frame_id=frame_id, refs=refs, pose_snapshot=cast_bible_snapshot)
-    video_location_lines = list(packet.location_invariants)
-    video_background_lines = list(packet.background)
-    dialogue_coverage_lines = _dialogue_coverage_lines(dialogue_coverage, for_video=True)
-    dialogue_guard_lines = _dialogue_prompt_guard_lines(dialogue_coverage)
-    frame_scalar = (
-        (lambda key: str(frame.get(key, "") or "").strip())
-        if isinstance(frame, dict)
-        else (lambda key: str(getattr(frame, key, "") or "").strip())
-    )
-    sfx_text = frame_scalar("sfx_description")
-    if not sfx_text:
-        sfx_text = "; ".join(_normalize_ws(layer) for layer in packet.audio.ambient_layers if _normalize_ws(layer))
-    ambient_sound_text = "; ".join(
-        _normalize_ws(layer) for layer in packet.audio.ambient_layers if _normalize_ws(layer)
-    ) or frame_scalar("ambient_sound")
-    background_music_text = packet.audio.background_music or ""
-    prompt_sheet_video_text = _build_prompt_sheet_video_text(
-        graph,
-        packet,
-        image_location_lines=video_location_lines,
-        image_background_lines=video_background_lines,
-        pose_lock_lines=_pose_lock_lines(cast_bible_snapshot, include_history=True),
-        dialogue_coverage_lines=dialogue_coverage_lines,
-        prompt_mode=prompt_mode,
-        ambient_sound=ambient_sound_text or background_music_text,
-        background_visual_description=frame_scalar("background_visual_description"),
-        sfx_description=sfx_text,
-        atmospheric_sound_description=frame_scalar("atmospheric_sound_description"),
-        shot_description=frame_scalar("shot_description") or packet.shot_description,
-        lighting=frame_scalar("lighting"),
-        emotion=frame_scalar("emotion"),
+    frame_scalar = lambda key: str(getattr(frame, key, "") or "").strip()
+    prompt_sheet_video_text = "\n\n".join(
+        section for section in [
+            _frame_prompt_node_sheet_text(graph, prompt_node, frame),
+            _format_section("VISIBLE CAST", _frame_visible_cast_lines(graph, frame, visible_cast_ids)),
+            _format_section("VISIBLE PROPS", _frame_visible_prop_lines(graph, frame, visible_prop_ids)),
+            _format_section("LOCATION", [frame_scalar("location_id")]),
+            _format_section("FRAME VISUAL", [
+                frame_scalar("shot_description"),
+                frame_scalar("background_visual_description"),
+                frame_scalar("lighting"),
+                frame_scalar("emotion"),
+            ]),
+            _format_section("FRAME AUDIO", [
+                frame_scalar("sfx_description"),
+                frame_scalar("atmospheric_sound_description"),
+            ]),
+        ]
+        if section
     )
 
     acting_lines = [
-        compressed_lead or packet.current_beat,
-        *packet.blocking,
+        compressed_lead,
+        *_frame_visible_cast_lines(graph, frame, visible_cast_ids),
     ]
     camera_lines = [
-        f"Shot description: {packet.shot_description}",
+        f"Shot description: {frame_scalar('shot_description')}",
         f"Motion: {camera_movement}",
         kinetic_hint,
     ]
-    motion_lines = _motion_continuity_lines(frame, packet)
-    if not motion_lines:
-        motion_lines = ["Maintain physically continuous motion from the target frame."]
+    motion_lines = ["Maintain physically continuous motion from the target frame."]
     negative_lines = [
         "No subtitles, captions, speech bubbles, lyric text, labels, watermarks, or UI overlays.",
         "Keep identities, wardrobe, blocking, and location consistent with the reference images and prompt-sheet-video.",
     ]
+    dialogue_guard_lines = []
+    if dialogue_present:
+        dialogue_guard_lines.append(
+            "Do not restage the room. Preserve cast positions, eyelines, prop geography, and blocking; use only expression, breath, posture, crop, angle, or a gentle push for dialogue motion."
+        )
 
     sections = [
         "\n".join(_compact_text(line) for line in lead_lines if _compact_text(line)),
         _format_section("DIALOGUE", dialogue_lines),
         _format_section("DIALOGUE COVERAGE", dialogue_guard_lines),
-        special_handling,
-        core["visual_anchors"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
-        core["position_blocks"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
         _format_section("ACTING", acting_lines),
         _format_section("CAMERA", camera_lines),
         _format_section("MOTION", motion_lines),
@@ -126930,7 +121663,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "frame_id": frame_id,
         "beat_id": beat_id,
         "scene_id": beat_id,
-        "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),
+        "sequence_index": getattr(frame, "sequence_index", 0),
         "prompt": full_prompt,
         "rep_video_prompt": frame_scalar("rep_video_prompt"),
         "prompt_sheet_video_text": prompt_sheet_video_text,
@@ -126948,9 +121681,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "speaker_tag": speaker_tag_text,
         "tone_delivery": tone_delivery_text,
         "background_visual_description": frame_scalar("background_visual_description"),
-        "sfx_description": sfx_text,
+        "sfx_description": frame_scalar("sfx_description"),
         "atmospheric_sound_description": frame_scalar("atmospheric_sound_description"),
-        "shot_description": frame_scalar("shot_description") or packet.shot_description,
+        "shot_description": frame_scalar("shot_description"),
         "lighting": frame_scalar("lighting"),
         "emotion": frame_scalar("emotion"),
         "voice_delivery": dialogue_delivery,
@@ -126961,19 +121694,18 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "dialogue_word_count": dialogue_timing["word_count"] if dialogue_timing else 0,
         "dialogue_turn_count": dialogue_timing["turn_count"] if dialogue_timing else 0,
         "dialogue_exceeds_model_max": bool(dialogue_timing["exceeds_model_max"]) if dialogue_timing else False,
-        "action_summary": frame.get("action_summary", "") if isinstance(frame, dict) else getattr(frame, "action_summary", ""),
-        "video_optimized_prompt_block": packet.video_optimized_prompt_block,
+        "action_summary": frame_scalar("action_summary"),
+        "video_optimized_prompt_block": frame_scalar("video_optimized_prompt_block"),
         "cast_bible_snapshot": cast_bible_snapshot,
         "position_block_tokens": _position_block_lines(graph, frame_id),
-        "shot_type": packet.shot_description,
+        "shot_type": frame_scalar("shot_description"),
         "camera_motion": camera_movement,
-        "shot_packet_path": f"frames/shot_packets/{frame_id}.json",
-        "dialogue_present": packet.audio.dialogue_present,
-        "dialogue_coverage_roles": [str(item["role"]) for item in dialogue_coverage],
+        "dialogue_present": dialogue_present,
+        "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
         "duration_allocation_details": duration_allocation_details,
         "duration_model_min_seconds": MIN_VIDEO_DURATION_SECONDS,
         "duration_model_max_seconds": MAX_VIDEO_DURATION_SECONDS,
-        "directing": frame.get("directing", {}) if isinstance(frame, dict) else getattr(frame, "directing", {}),
+        "directing": {},
     }
     from pipeline.graph.video_prompt_node import dump_video_prompt_node
     result["video_prompt_node"] = dump_video_prompt_node(result)
@@ -127276,7 +122008,6 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
 
     Writes:
         frames/prompts/{frame_id}_image.json
-        frames/shot_packets/{frame_id}.json
         video/prompts/{frame_id}_video.json
         cast/prompts/{cast_id}_composite.json
         locations/prompts/{location_id}_location.json
@@ -127286,18 +122017,16 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
     """
     project_dir = Path(project_dir)
     frame_prompt_dir = project_dir / "frames" / "prompts"
-    shot_packet_dir = project_dir / "frames" / "shot_packets"
     video_prompt_dir = project_dir / "video" / "prompts"
     cast_prompt_dir = project_dir / "cast" / "prompts"
     loc_prompt_dir = project_dir / "locations" / "prompts"
     prop_prompt_dir = project_dir / "props" / "prompts"
 
-    for d in [frame_prompt_dir, shot_packet_dir, video_prompt_dir, cast_prompt_dir, loc_prompt_dir, prop_prompt_dir]:
+    for d in [frame_prompt_dir, video_prompt_dir, cast_prompt_dir, loc_prompt_dir, prop_prompt_dir]:
         d.mkdir(parents=True, exist_ok=True)
 
     stale_prompt_patterns = {
         frame_prompt_dir: "*_image.json",
-        shot_packet_dir: "*.json",
         video_prompt_dir: "*_video.json",
         cast_prompt_dir: "*_composite.json",
         loc_prompt_dir: "*_location.json",
@@ -127307,7 +122036,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
         for existing in directory.glob(pattern):
             existing.unlink()
 
-    counts = {"image_prompts": 0, "shot_packets": 0, "video_prompts": 0, "composite_prompts": 0,
+    counts = {"image_prompts": 0, "video_prompts": 0, "composite_prompts": 0,
               "location_prompts": 0, "prop_prompts": 0}
 
     try:
@@ -127319,21 +122048,8 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
         print(f"WARNING: Failed to sync cast bible before prompt assembly: {exc}")
 
     # Frame prompts — each sub-step runs in its own try-block so a failure
-    # in one stage (e.g. PIL OSError while loading a truncated reference
-    # image during image-prompt assembly) doesn't silently skip the
-    # downstream video prompt. Previously a single failure left the frame
-    # with dialogue + shot packet but no video prompt JSON, which later
-    # made graph_validate_dialogue reject the frame and block frame-gen.
+    # in image-prompt assembly doesn't silently skip the downstream video prompt.
     for frame_id in graph.frame_order:
-        try:
-            packet = build_shot_packet(graph, frame_id)
-            (shot_packet_dir / f"{frame_id}.json").write_text(
-                json.dumps(packet.model_dump(), indent=2, ensure_ascii=False), encoding="utf-8"
-            )
-            counts["shot_packets"] += 1
-        except Exception as e:
-            print(f"WARNING: Failed to build shot packet for {frame_id}: {e}")
-
         try:
             img = assemble_image_prompt(graph, frame_id, project_dir=project_dir)
             (frame_prompt_dir / f"{frame_id}_image.json").write_text(
@@ -128320,7 +123036,7 @@ async def refine_all_video_prompts(
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from pipeline.graph.validators import prompt_pair as _prompt_pair
 
 if __name__ == "__main__":
@@ -130653,7 +125369,6 @@ from typing import Any, Optional
 from PIL import Image, ImageOps
 
 from .api import (
-    build_shot_packet,
     get_frame_cast_records,
     get_frame_prop_records,
 )
@@ -131153,12 +125868,7 @@ class ReferenceImageCollector:
         )
 
         for location in self.graph.locations.values():
-            bible.setdefault("locations", {})[location.location_id] = {
-                "name": location.name,
-                "description": location.description,
-                "atmosphere": location.atmosphere,
-                "primary_image_path": location.primary_image_path,
-            }
+            bible.setdefault("locations", {})[location.location_id] = self._location_bible_entry(location)
 
         for cast in self.graph.cast.values():
             bible.setdefault("characters", {})[cast.cast_id] = _new_character_sheet(
@@ -131185,6 +125895,29 @@ class ReferenceImageCollector:
             )
 
         return bible
+
+    def _location_bible_entry(self, location: Any) -> dict[str, Any]:
+        parent = None
+        parent_location_id = str(getattr(location, "parent_location_id", "") or "").strip()
+        if parent_location_id:
+            parent = self.graph.locations.get(parent_location_id)
+
+        description = (
+            str(getattr(location, "description", "") or "").strip()
+            or str(getattr(location, "appearance", "") or "").strip()
+            or (str(getattr(parent, "description", "") or "").strip() if parent is not None else "")
+        )
+        primary_image_path = (
+            getattr(location, "primary_image_path", None)
+            or getattr(location, "media_path", None)
+            or (getattr(parent, "primary_image_path", None) if parent is not None else None)
+        )
+        return {
+            "name": getattr(location, "name", "") or getattr(location, "location_id", ""),
+            "description": description,
+            "atmosphere": getattr(location, "atmosphere", "") or (getattr(parent, "atmosphere", "") if parent is not None else ""),
+            "primary_image_path": primary_image_path,
+        }
 
     def sync_cast_bible(
         self,
@@ -131226,14 +125959,13 @@ class ReferenceImageCollector:
             sequence_id=resolved_sequence_id,
         ) or _new_cast_bible(run_id=resolved_run_id, sequence_id=resolved_sequence_id)
 
-        if frame.location_id and frame.location_id in self.graph.locations:
-            location = self.graph.locations[frame.location_id]
-            working.setdefault("locations", {})[frame.location_id] = {
-                "name": location.name,
-                "description": location.description,
-                "atmosphere": location.atmosphere,
-                "primary_image_path": location.primary_image_path,
-            }
+        location_lookup = {
+            **(self.graph.locations or {}),
+            **(getattr(self.graph, "sublocations", {}) or {}),
+        }
+        if frame.location_id and frame.location_id in location_lookup:
+            location = location_lookup[frame.location_id]
+            working.setdefault("locations", {})[frame.location_id] = self._location_bible_entry(location)
 
         characters = working.setdefault("characters", {})
         for cast_state in get_frame_cast_records(self.graph, frame_id):
@@ -131340,11 +126072,18 @@ class ReferenceImageCollector:
         cast_states = get_frame_cast_records(self.graph, frame_id)
         visible = [cs for cs in cast_states if cs.frame_role != "referenced"]
         if not visible:
-            try:
-                packet = build_shot_packet(self.graph, frame_id)
-            except Exception:
-                packet = None
-            inferred_cast_ids = list(getattr(packet, "visible_cast_ids", []) or [])
+            frame = self.graph.frames.get(frame_id)
+            prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+            inferred_cast_ids: list[str] = []
+            if prompt_node is not None:
+                inferred_cast_ids.extend(prompt_node.visible_cast_ids or [])
+            if frame is not None:
+                inferred_cast_ids.extend(getattr(frame, "cast_ids", []) or [])
+                inferred_cast_ids.extend(
+                    str(getattr(item, "cast_id", "") or "")
+                    for item in getattr(frame, "cast_visible", []) or []
+                )
+            inferred_cast_ids = list(dict.fromkeys(cast_id for cast_id in inferred_cast_ids if cast_id))
             visible = [
                 FrameCastVisible(
                     cast_id=cast_id,
@@ -131462,7 +126201,10 @@ class ReferenceImageCollector:
         if not frame or not frame.location_id:
             return None
 
-        loc = self.graph.locations.get(frame.location_id)
+        loc = (
+            self.graph.locations.get(frame.location_id)
+            or (getattr(self.graph, "sublocations", {}) or {}).get(frame.location_id)
+        )
         if not loc:
             logger.warning(
                 "Location '%s' in frame '%s' not found in graph",
@@ -136952,7 +131694,7 @@ def validate_dialogue_project(project_dir: Path) -> dict[str, Any]:
                             frame_id=frame_id,
                             severity="ERROR",
                             problem="Frame has dialogue but video prompt marks dialogue_present=false.",
-                            suggested_fix="Rebuild the shot packet and video prompt so dialogue metadata is carried through.",
+                            suggested_fix="Rebuild the video prompt from FrameNode dialogue so dialogue metadata is carried through.",
                         )
                     )
 
@@ -137016,7 +131758,7 @@ def validate_dialogue_project(project_dir: Path) -> dict[str, Any]:
                         frame_id=frame_id,
                         severity="WARNING",
                         problem="Video prompt claims dialogue is present but the graph has no audible dialogue for this frame.",
-                        suggested_fix="Rebuild the shot packet and prompt after checking frame dialogue spans.",
+                        suggested_fix="Rebuild the video prompt after checking FrameNode dialogue spans.",
                     )
                 )
 
@@ -137070,7 +131812,7 @@ for each frame, produced by prompt_assembler.
 
 Catches drift that can arise from:
   - separate assembly paths (image vs video prompts built independently)
-  - video prompt assembly omitting entities from the narrative
+  - video prompt assembly omitting FrameNode entities
   - dialogue sync metadata diverging between prompt types
   - missing restaging guards in video direction
 
@@ -137081,7 +131823,7 @@ and before asset generation.
 Checks:
     a. CONTINUITY_PARITY       — cast, prop, location metadata in sync
     b. DIALOGUE_FIT_CONSISTENCY — dialogue span coverage coherent between both
-    c. REFERENCE_LIST_PARITY   — ref image list coherent with shot packet data
+    c. REFERENCE_LIST_PARITY   — ref image list coherent with FrameNode data
     d. RESTAGING_GUARD         — "Do not restage" present for guarded dialogue roles
     e. SUBJECT_COUNT_CONSISTENCY — declared visible-subject count matches described action
 
@@ -137103,9 +131845,7 @@ from typing import Optional
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from pipeline.graph.schema import NarrativeGraph
-from pipeline.graph.api import build_shot_packet
-from pipeline.graph.frame_prompt_packet import FramePromptPacket
+from pipeline.graph.schema import FrameNode, NarrativeGraph
 
 
 # ─── Constants ─────────────────────────────────────────────────────────────────
@@ -137263,7 +132003,7 @@ def _has_restaging_guard(video_prompt_text: str) -> bool:
 
 
 def _labels_from_invariants(invariants: list[str]) -> list[str]:
-    """Extract entity labels from shot packet invariant lines.
+    """Extract entity labels from invariant-style lines.
 
     Invariant lines are formatted as "LABEL: description…".
     Returns the LABEL portion only (uppercased).
@@ -137334,7 +132074,94 @@ def _extract_entering_cast_count(continuity_deltas: list[str]) -> int:
     return count
 
 
-def _subject_visibility_evidence(shot_packet: FramePromptPacket) -> str:
+@dataclass
+class FramePromptEvidence:
+    frame_id: str
+    scene_id: str
+    location_id: str
+    subject_count: int
+    visible_cast_ids: list[str]
+    visible_prop_ids: list[str]
+    current_beat: str
+    video_optimized_prompt_block: str
+    shot_description: str
+    continuity_deltas: list[str]
+    dialogue_turn_count: int
+
+
+def _frame_beat_id(frame: FrameNode) -> str:
+    return str(getattr(frame, "beat_id", "") or getattr(frame, "parent_beat_id", "") or getattr(frame, "scene_id", "") or "")
+
+
+def _visible_cast_ids_from_frame(graph: NarrativeGraph, frame: FrameNode) -> list[str]:
+    prompt_node = (getattr(graph, "frame_prompt_nodes", {}) or {}).get(frame.frame_id)
+    ids: list[str] = []
+    if prompt_node is not None:
+        ids.extend(prompt_node.visible_cast_ids or [])
+    ids.extend(getattr(frame, "cast_ids", []) or [])
+    ids.extend(
+        str(getattr(item, "cast_id", "") or "")
+        for item in getattr(frame, "cast_visible", []) or []
+    )
+    return list(dict.fromkeys(cast_id for cast_id in ids if cast_id))
+
+
+def _visible_prop_ids_from_frame(graph: NarrativeGraph, frame: FrameNode) -> list[str]:
+    prompt_node = (getattr(graph, "frame_prompt_nodes", {}) or {}).get(frame.frame_id)
+    ids: list[str] = []
+    if prompt_node is not None:
+        ids.extend(prompt_node.visible_prop_ids or [])
+    ids.extend(getattr(frame, "prop_ids", []) or [])
+    ids.extend(
+        str(getattr(item, "prop_id", "") or "")
+        for item in getattr(frame, "prop_visible", []) or []
+    )
+    return list(dict.fromkeys(prop_id for prop_id in ids if prop_id))
+
+
+def _build_frame_prompt_evidence(graph: NarrativeGraph, frame_id: str) -> FramePromptEvidence:
+    frame = graph.frames[frame_id]
+    previous_frame = None
+    next_frame = None
+    order = list(getattr(graph, "frame_order", []) or [])
+    if frame_id in order:
+        idx = order.index(frame_id)
+        if idx > 0:
+            previous_frame = graph.frames.get(order[idx - 1])
+        if idx + 1 < len(order):
+            next_frame = graph.frames.get(order[idx + 1])
+
+    continuity_deltas: list[str] = []
+    if previous_frame is not None:
+        continuity_deltas.append("Previous frame: " + (
+            getattr(previous_frame, "shot_description", "")
+            or getattr(previous_frame, "background_visual_description", "")
+            or previous_frame.frame_id
+        ))
+    if next_frame is not None:
+        continuity_deltas.append("Next frame: " + (
+            getattr(next_frame, "shot_description", "")
+            or getattr(next_frame, "background_visual_description", "")
+            or next_frame.frame_id
+        ))
+
+    visible_cast_ids = _visible_cast_ids_from_frame(graph, frame)
+    return FramePromptEvidence(
+        frame_id=frame_id,
+        scene_id=_frame_beat_id(frame),
+        location_id=str(getattr(frame, "location_id", "") or ""),
+        subject_count=len(visible_cast_ids),
+        visible_cast_ids=visible_cast_ids,
+        visible_prop_ids=_visible_prop_ids_from_frame(graph, frame),
+        current_beat=getattr(frame, "shot_description", "") or getattr(frame, "narrative_beat", "") or getattr(frame, "source_text", ""),
+        video_optimized_prompt_block=getattr(frame, "video_optimized_prompt_block", ""),
+        shot_description=getattr(frame, "shot_description", ""),
+        continuity_deltas=continuity_deltas,
+        dialogue_turn_count=len(getattr(frame, "dialogue", []) or []),
+    )
+
+
+def _subject_visibility_evidence(frame_prompt: FramePromptEvidence) -> str:
     """Return only current-frame text that can legitimately imply visible subjects.
 
     We intentionally exclude previous/next beat prose and generic continuity
@@ -137343,14 +132170,14 @@ def _subject_visibility_evidence(shot_packet: FramePromptPacket) -> str:
     """
     parts: list[str] = []
     for part in (
-        shot_packet.current_beat,
-        shot_packet.video_optimized_prompt_block,
-        shot_packet.shot_description,
+        frame_prompt.current_beat,
+        frame_prompt.video_optimized_prompt_block,
+        frame_prompt.shot_description,
     ):
         if part:
             parts.append(part)
 
-    entering_count = _extract_entering_cast_count(shot_packet.continuity_deltas)
+    entering_count = _extract_entering_cast_count(frame_prompt.continuity_deltas)
     if entering_count > 0:
         parts.append(f"Cast entering frame count: {entering_count}")
     return "\n".join(parts)
@@ -137368,7 +132195,7 @@ class PromptPairValidator:
     Usage::
 
         validator = PromptPairValidator()
-        issues = validator.validate(image_prompt, video_prompt, shot_packet)
+        issues = validator.validate(image_prompt, video_prompt, frame_prompt)
         errors = [i for i in issues if i.severity == IssueSeverity.ERROR]
     """
 
@@ -137376,24 +132203,24 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: FramePromptPacket,
+        frame_prompt: FramePromptEvidence,
     ) -> list[PromptPairIssue]:
         """Run all five prompt-pair checks and return aggregated issues.
 
         Args:
             image_prompt: Dict from assemble_image_prompt for a frame.
             video_prompt: Dict from assemble_video_prompt for the same frame.
-            shot_packet:  frame prompt packet for the same frame (from build_shot_packet).
+            frame_prompt: Direct FrameNode evidence for the same frame.
 
         Returns:
             List of PromptPairIssue objects, ordered by check category.
         """
         issues: list[PromptPairIssue] = []
-        issues.extend(self._check_continuity_parity(image_prompt, video_prompt, shot_packet))
-        issues.extend(self._check_dialogue_fit_consistency(image_prompt, video_prompt, shot_packet))
-        issues.extend(self._check_reference_list_parity(image_prompt, video_prompt, shot_packet))
+        issues.extend(self._check_continuity_parity(image_prompt, video_prompt, frame_prompt))
+        issues.extend(self._check_dialogue_fit_consistency(image_prompt, video_prompt, frame_prompt))
+        issues.extend(self._check_reference_list_parity(image_prompt, video_prompt, frame_prompt))
         issues.extend(self._check_restaging_guard(image_prompt, video_prompt))
-        issues.extend(self._check_subject_count_consistency(image_prompt, video_prompt, shot_packet))
+        issues.extend(self._check_subject_count_consistency(image_prompt, video_prompt, frame_prompt))
         return issues
 
     # ── b. CONTINUITY_PARITY ───────────────────────────────────────────────
@@ -137402,9 +132229,9 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: FramePromptPacket,
+        frame_prompt: FramePromptEvidence,
     ) -> list[PromptPairIssue]:
-        """b. Key metadata fields must be identical across both prompts and shot_packet.
+        """b. Key metadata fields must be identical across both prompts and FrameNode evidence.
 
         Checks:
           - frame_id and scene_id match across all three objects
@@ -137414,13 +132241,13 @@ class PromptPairValidator:
           - Location label appears in image prompt text
         """
         issues: list[PromptPairIssue] = []
-        frame_id = shot_packet.frame_id
+        frame_id = frame_prompt.frame_id
 
         # frame_id and scene_id must be identical across all three sources
         for field_name in ("frame_id", "scene_id"):
             img_val = image_prompt.get(field_name)
             vid_val = video_prompt.get(field_name)
-            sp_val = getattr(shot_packet, field_name, None)
+            sp_val = getattr(frame_prompt, field_name, None)
             vals = {v for v in (img_val, vid_val, sp_val) if v is not None}
             if len(vals) > 1:
                 issues.append(PromptPairIssue(
@@ -137429,12 +132256,12 @@ class PromptPairValidator:
                     severity=IssueSeverity.ERROR,
                     description=(
                         f"{field_name} mismatch: image={img_val!r}, "
-                        f"video={vid_val!r}, shot_packet={sp_val!r}"
+                        f"video={vid_val!r}, frame={sp_val!r}"
                     ),
                     suggested_fix=(
                         "All three objects must reference the same frame. "
-                        "Pass the same frame_id to build_shot_packet, "
-                        "assemble_image_prompt, and assemble_video_prompt."
+                        "Pass the same FrameNode frame_id to assemble_image_prompt "
+                        "and assemble_video_prompt."
                     ),
                 ))
 
@@ -137451,8 +132278,8 @@ class PromptPairValidator:
                     f"image={img_roles} vs video={vid_roles}"
                 ),
                 suggested_fix=(
-                    "Both assemblers derive dialogue_coverage_roles from the same "
-                    "frame prompt packet audio turns. Re-run both from the same shot packet."
+                    "Both assemblers must derive dialogue_coverage_roles from the same "
+                    "FrameNode dialogue text_coordinate fields."
                 ),
             ))
 
@@ -137474,11 +132301,11 @@ class PromptPairValidator:
                 ),
             ))
 
-        # Focal cast (first subject_count entries from cast_invariants) must
+        # Focal cast (first subject_count visible cast ids) must
         # survive final video prompt assembly and appear in the video prompt text.
         vid_text = video_prompt.get("prompt", "")
-        cast_labels = _labels_from_invariants(shot_packet.cast_invariants)
-        focal_count = min(shot_packet.subject_count, len(cast_labels))
+        cast_labels = list(frame_prompt.visible_cast_ids)
+        focal_count = min(frame_prompt.subject_count, len(cast_labels))
         for label in cast_labels[:focal_count]:
             if label and vid_text and label.lower() not in vid_text.lower():
                 issues.append(PromptPairIssue(
@@ -137501,20 +132328,18 @@ class PromptPairValidator:
             str(image_prompt.get(key) or "")
             for key in ("prompt", "prompt_sheet_nodes_text")
         )
-        for loc_label in _labels_from_invariants(shot_packet.location_invariants):
-            if loc_label and img_text and loc_label.lower() not in img_text.lower():
-                issues.append(PromptPairIssue(
-                    category=PromptPairCategory.CONTINUITY_PARITY,
-                    frame_id=frame_id,
-                    severity=IssueSeverity.WARNING,
-                    description=(
-                        f"Location '{loc_label}' from shot_packet not found in image prompt text"
-                    ),
-                    suggested_fix=(
-                        "Check assemble_image_prompt. Location label should be present "
-                        "in the image prompt or prompt_sheet_nodes_text."
-                    ),
-                ))
+        loc_label = frame_prompt.location_id
+        if loc_label and img_text and loc_label.lower() not in img_text.lower():
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.CONTINUITY_PARITY,
+                frame_id=frame_id,
+                severity=IssueSeverity.WARNING,
+                description=f"Location '{loc_label}' from FrameNode not found in image prompt text",
+                suggested_fix=(
+                    "Check assemble_image_prompt. Location id should be present "
+                    "in the image prompt or prompt_sheet_nodes_text."
+                ),
+            ))
 
         return issues
 
@@ -137524,21 +132349,21 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: FramePromptPacket,
+        frame_prompt: FramePromptEvidence,
     ) -> list[PromptPairIssue]:
         """c. Dialogue span coverage must be coherent between image and video prompts.
 
         Rules when dialogue_present=True:
           - video dialogue_line must be non-empty
           - video dialogue_fit_status must be "fits" or "overflows"
-          - video dialogue_turn_count must equal shot_packet audio turn count
+          - video dialogue_turn_count must equal FrameNode dialogue turn count
           - image prompt text must not contain subtitle/caption markers
         Rules when dialogue_present=False:
           - video dialogue_fit_status must be "no_dialogue"
           - video dialogue_line must be absent/None
         """
         issues: list[PromptPairIssue] = []
-        frame_id = shot_packet.frame_id
+        frame_id = frame_prompt.frame_id
 
         img_dlg = image_prompt.get("dialogue_present", False)
         vid_dlg = video_prompt.get("dialogue_present", False)
@@ -137553,8 +132378,8 @@ class PromptPairValidator:
                     f"image={img_dlg}, video={vid_dlg}"
                 ),
                 suggested_fix=(
-                    "Both assemblers read dialogue_present from the same frame prompt packet. "
-                    "Re-run both from the same shot packet."
+                    "Both assemblers read dialogue_present from the same FrameNode. "
+                    "Re-run both from the same FrameNode."
                 ),
             ))
             # Cannot make further reliable checks without agreement on dialogue presence
@@ -137574,7 +132399,7 @@ class PromptPairValidator:
                     ),
                     suggested_fix=(
                         "assemble_video_prompt must populate dialogue_line from "
-                        "frame prompt packet audio turns."
+                        "FrameNode dialogue turns."
                     ),
                 ))
 
@@ -137603,8 +132428,8 @@ class PromptPairValidator:
                     ),
                 ))
 
-            # dialogue_turn_count must equal shot_packet audio turn count
-            expected_turns = len(shot_packet.audio.turns)
+            # dialogue_turn_count must equal FrameNode dialogue turn count.
+            expected_turns = frame_prompt.dialogue_turn_count
             actual_turns = video_prompt.get("dialogue_turn_count", 0)
             if actual_turns != expected_turns:
                 issues.append(PromptPairIssue(
@@ -137613,12 +132438,11 @@ class PromptPairValidator:
                     severity=IssueSeverity.WARNING,
                     description=(
                         f"dialogue_turn_count mismatch: video prompt has {actual_turns} "
-                        f"but shot_packet.audio has {expected_turns} turn(s)"
+                        f"but FrameNode has {expected_turns} dialogue turn(s)"
                     ),
                     suggested_fix=(
                         "video prompt dialogue_turn_count must equal "
-                        "len(shot_packet.audio.turns). Re-assemble from the current "
-                        "shot packet."
+                        "len(FrameNode.dialogue). Re-assemble from the current FrameNode."
                     ),
                 ))
         else:
@@ -137659,22 +132483,21 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: FramePromptPacket,
+        frame_prompt: FramePromptEvidence,
     ) -> list[PromptPairIssue]:
-        """d. Image ref list must be coherent with shot packet; video input must match image out.
+        """d. Image ref list must be coherent with FrameNode; video input must match image out.
 
         Checks:
           - image ref_images is non-empty
           - ref_images count does not exceed documented maximum (14)
           - If visible cast present, at least one cast composite ref is expected
           - video input_image_path filename matches image out_path filename
-          - shot_packet_path is the same in both prompt dicts
         """
         issues: list[PromptPairIssue] = []
-        frame_id = shot_packet.frame_id
+        frame_id = frame_prompt.frame_id
 
         ref_images: list[str] = image_prompt.get("ref_images") or []
-        visible_cast = shot_packet.visible_cast_ids or []
+        visible_cast = frame_prompt.visible_cast_ids or []
 
         # ref_images must not be empty
         if not ref_images:
@@ -137717,7 +132540,7 @@ class PromptPairValidator:
                     frame_id=frame_id,
                     severity=IssueSeverity.WARNING,
                     description=(
-                        f"Shot packet has {len(visible_cast)} visible cast member(s) "
+                        f"FrameNode has {len(visible_cast)} visible cast member(s) "
                         "but no cast composite ref images found in ref_images"
                     ),
                     suggested_fix=(
@@ -137744,23 +132567,6 @@ class PromptPairValidator:
                         "image file declared in image_prompt['out_path']."
                     ),
                 ))
-
-        # shot_packet_path must be consistent between both prompts
-        img_sp = (image_prompt.get("shot_packet_path") or "").strip()
-        vid_sp = (video_prompt.get("shot_packet_path") or "").strip()
-        if img_sp and vid_sp and img_sp != vid_sp:
-            issues.append(PromptPairIssue(
-                category=PromptPairCategory.REFERENCE_LIST_PARITY,
-                frame_id=frame_id,
-                severity=IssueSeverity.WARNING,
-                description=(
-                    f"shot_packet_path differs between prompts: "
-                    f"image={img_sp!r} vs video={vid_sp!r}"
-                ),
-                suggested_fix=(
-                    "Both assemblers must write the same shot_packet_path for a given frame."
-                ),
-            ))
 
         return issues
 
@@ -137814,23 +132620,23 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: FramePromptPacket,
+        frame_prompt: FramePromptEvidence,
     ) -> list[PromptPairIssue]:
         """f. Visible-subject declarations must agree with described visible activity.
 
         Catches cases where the prompt text describes a visible group or character
-        action but the shot packet / prompt sections still declare zero subjects.
+        action but FrameNode prompt sections still declare zero subjects.
         """
         issues: list[PromptPairIssue] = []
-        frame_id = shot_packet.frame_id
+        frame_id = frame_prompt.frame_id
         image_text = image_prompt.get("prompt", "")
         video_text = video_prompt.get("prompt", "")
-        joined_prompt_text = _subject_visibility_evidence(shot_packet)
+        joined_prompt_text = _subject_visibility_evidence(frame_prompt)
 
         implied_floor = max(
-            len(shot_packet.visible_cast_ids or []),
+            len(frame_prompt.visible_cast_ids or []),
             _implied_subject_floor_from_text(joined_prompt_text),
-            _extract_entering_cast_count(shot_packet.continuity_deltas),
+            _extract_entering_cast_count(frame_prompt.continuity_deltas),
         )
         if implied_floor <= 0:
             return issues
@@ -137838,7 +132644,7 @@ class PromptPairValidator:
         declared_limits = [
             limit
             for limit in (
-                shot_packet.subject_count,
+                frame_prompt.subject_count,
                 _extract_declared_subject_limit(image_text),
                 _extract_declared_subject_limit(video_text),
             )
@@ -137857,7 +132663,7 @@ class PromptPairValidator:
                 f"subject(s) but declared limit is {declared_limit}"
             ),
             suggested_fix=(
-                "Rebuild the shot packet / prompt sections so SUBJECT COUNT and NEGATIVE CONSTRAINTS "
+                "Rebuild the FrameNode prompt sections so SUBJECT COUNT and NEGATIVE CONSTRAINTS "
                 "match the described visible cast activity. Empty-room and pure-transition beats must "
                 "say so explicitly."
             ),
@@ -137875,11 +132681,11 @@ def validate_all_prompt_pairs(
     """Run PromptPairValidator across all frames that have both prompt dicts.
 
     Iterates over every frame_id present in both *image_prompts* and
-    *video_prompts* (in graph sequence order), builds the frame prompt packet for each,
+    *video_prompts* (in graph sequence order), builds direct FrameNode evidence for each,
     and collects all issues.
 
     Frames present in only one of the two dicts are silently skipped.
-    If a frame prompt packet cannot be built for a frame, a CONTINUITY_PARITY ERROR is
+    If direct FrameNode evidence cannot be built for a frame, a CONTINUITY_PARITY ERROR is
     emitted for that frame and iteration continues.
 
     Args:
@@ -137909,22 +132715,22 @@ def validate_all_prompt_pairs(
             continue
 
         try:
-            shot_packet = build_shot_packet(graph, frame_id)
+            frame_prompt = _build_frame_prompt_evidence(graph, frame_id)
         except Exception as exc:
             all_issues.append(PromptPairIssue(
                 category=PromptPairCategory.CONTINUITY_PARITY,
                 frame_id=frame_id,
                 severity=IssueSeverity.ERROR,
-                description=f"Could not build frame prompt packet: {exc}",
+                description=f"Could not build FrameNode prompt evidence: {exc}",
                 suggested_fix=(
-                    "Ensure the graph is fully enriched and all referenced nodes exist. "
+                    "Ensure the graph has a valid FrameNode and referenced prompt nodes. "
                     "Run the continuity validator first."
                 ),
             ))
             continue
 
         all_issues.extend(
-            validator.validate(image_prompts[frame_id], video_prompts[frame_id], shot_packet)
+            validator.validate(image_prompts[frame_id], video_prompts[frame_id], frame_prompt)
         )
 
     return all_issues
@@ -153138,42 +147944,67 @@ def _manifest_remove_frame_blocks(text: str) -> str:
 def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
     """Extract hermetic skeleton beat spans for source slicing and stitching."""
     lines = (skeleton_text or "").splitlines()
-    starts = [
-        index
-        for index, line in enumerate(lines)
-        if re.match(r"^///\s*Beats?\b", line.strip(), flags=re.IGNORECASE)
-        or re.match(r"^/:beats?\b", line.strip(), flags=re.IGNORECASE)
-    ]
     beats: list[dict[str, Any]] = []
-    for order, start in enumerate(starts, start=1):
-        end = len(lines)
-        for candidate in starts:
-            if candidate > start:
-                end = candidate
-                break
+
+    in_beat_region = False
+    start: int | None = None
+    beat_id = ""
+    anchor = ""
+
+    def finish(end: int) -> None:
+        nonlocal start, beat_id, anchor
+        if start is None:
+            return
         block_lines = lines[start:end]
-        beat_id = ""
-        anchor = ""
-        for raw_line in block_lines:
-            line = raw_line.strip()
-            if not line.startswith("/:"):
-                continue
-            key, _tags, value = _manifest_gate_field(line)
-            if key == "id" and value and not beat_id:
-                beat_id = _manifest_gate_norm_key(value)
-            elif key == "source_anchor" and value and not anchor:
-                anchor = value.strip()
-        if not beat_id:
-            beat_id = f"scene_{order:02d}"
+        resolved_id = beat_id or f"scene_{len(beats) + 1:02d}"
         beats.append(
             {
-                "id": beat_id,
+                "id": resolved_id,
                 "source_anchor": anchor,
                 "start": start,
                 "end": end,
                 "header_text": "\n".join(block_lines).strip(),
             }
         )
+        start = None
+        beat_id = ""
+        anchor = ""
+
+    for index, raw_line in enumerate(lines):
+        line = raw_line.strip()
+        is_beat_marker = bool(
+            re.match(r"^///\s*Beats?\b", line, flags=re.IGNORECASE)
+            or re.match(r"^/:beats?\b", line, flags=re.IGNORECASE)
+        )
+        is_top_level_marker = line.startswith("///")
+        is_frame_section = bool(re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE))
+
+        if is_beat_marker:
+            finish(index)
+            in_beat_region = True
+            start = index
+            continue
+
+        if (is_top_level_marker or is_frame_section) and in_beat_region:
+            finish(index)
+            in_beat_region = False
+            continue
+
+        if not in_beat_region or not line.startswith("/:"):
+            continue
+
+        key, _tags, value = _manifest_gate_field(line)
+        if key == "id" and value:
+            if start is not None and beat_id:
+                finish(index)
+                start = index
+            elif start is None:
+                start = index
+            beat_id = _manifest_gate_norm_key(value)
+        elif key == "source_anchor" and value and not anchor:
+            anchor = value.strip()
+
+    finish(len(lines))
     return beats
 
 
@@ -157270,7 +152101,7 @@ def run_phase_3_postprocessing(project_dir: Path, context: Phase3PostprocessingC
         label="graph_assemble_prompts",
     )
     if assemble_result.returncode != 0:
-        raise RuntimeError("Phase 3 prompt assembly failed. Fix graph shot-packet data before proceeding.")
+        raise RuntimeError("Phase 3 prompt assembly failed. Fix FrameNode / prompt-node data before proceeding.")
 
     context.run_project_report(project_dir)
 
@@ -157399,14 +152230,11 @@ def run_phase_3_postprocessing(project_dir: Path, context: Phase3PostprocessingC
 
 
 def reconcile_scene_cast_presence(project_dir: Path) -> None:
-    """Fold actual visible-cast usage back into scene.cast_present after enrichment."""
-    from pipeline.graph.api import build_shot_packet
+    """Fold FrameNode visible-cast usage back into beat.cast_present."""
     from pipeline.graph.store import GraphStore
 
     store = GraphStore(str(project_dir))
     graph = store.load()
-
-    shot_packet_dir = project_dir / "frames" / "shot_packets"
 
     beat_cast_usage: dict[str, set[str]] = {
         beat_id: set(beat.cast_present or [])
@@ -157416,21 +152244,15 @@ def reconcile_scene_cast_presence(project_dir: Path) -> None:
         frame = graph.frames.get(frame_id)
         if frame is None or frame.beat_id not in graph.beats:
             continue
-        visible_cast_ids: list[str] = []
-        packet_path = shot_packet_dir / f"{frame_id}.json"
-        if packet_path.exists():
-            try:
-                packet_data = json.loads(packet_path.read_text(encoding="utf-8"))
-                raw_ids = packet_data.get("visible_cast_ids") or []
-                if isinstance(raw_ids, list):
-                    visible_cast_ids = [cast_id for cast_id in raw_ids if isinstance(cast_id, str)]
-            except Exception:
-                visible_cast_ids = []
-        if not visible_cast_ids and not packet_path.exists():
-            try:
-                visible_cast_ids = build_shot_packet(graph, frame_id).visible_cast_ids or []
-            except Exception:
-                visible_cast_ids = []
+        frame_prompt = (getattr(graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+        visible_cast_ids = []
+        if frame_prompt is not None:
+            visible_cast_ids.extend(frame_prompt.visible_cast_ids or [])
+        visible_cast_ids.extend(frame.cast_ids or [])
+        visible_cast_ids.extend(
+            str(getattr(item, "cast_id", "") or "")
+            for item in frame.cast_visible or []
+        )
         beat_cast_usage.setdefault(frame.beat_id, set()).update(
             cast_id for cast_id in visible_cast_ids if cast_id in graph.cast
         )
@@ -162743,7 +157565,6 @@ INCLUDE_PATHS = [
     "locations",
     "props",
     "frames/prompts",
-    "frames/shot_packets",
     "video/prompts",
     "logs/pipeline",
     "scripts",
@@ -163717,7 +158538,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
 
     try:
         from pipeline.graph.store import GraphStore
-        from pipeline.graph.api import build_shot_packet, get_frame_cast_records
+        from pipeline.graph.api import get_frame_cast_records
         from pipeline.graph.frame_dialogue import iter_frame_dialogue_records
 
         def _dialogue_requires_visible_primary_speaker(frame, dialogue_record, visible_cast_ids) -> bool:
@@ -163791,10 +158612,18 @@ def quality_gate_phase_3(base: Path) -> list[str]:
                 for cs in get_frame_cast_records(graph, frame_id)
                 if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
             })
-            try:
-                visible_cast_ids = sorted(set(build_shot_packet(graph, frame_id).visible_cast_ids or raw_visible_cast_ids))
-            except Exception:
-                visible_cast_ids = raw_visible_cast_ids
+            frame_prompt = (getattr(graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+            prompt_visible_cast_ids = list(getattr(frame_prompt, "visible_cast_ids", []) or [])
+            frame_visible_cast_ids = list(getattr(frame, "cast_ids", []) or [])
+            frame_visible_cast_ids.extend(
+                str(getattr(item, "cast_id", "") or "")
+                for item in getattr(frame, "cast_visible", []) or []
+            )
+            visible_cast_ids = sorted(set(
+                prompt_visible_cast_ids
+                or frame_visible_cast_ids
+                or raw_visible_cast_ids
+            ))
 
             beat = graph.beats.get(frame.beat_id)
             beat_cast_ids = set(getattr(beat, "cast_present", []) or [])
@@ -172703,6 +167532,431 @@ def main():
         media_style=args.media_style,
         pipeline_type=args.pipeline_type,
     )
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `scripts/generate_frame_prompt_pdf.py`
+
+```python
+#!/usr/bin/env python3
+"""Generate a mechanical PDF of per-frame prompts for a project.
+
+The report is intentionally literal: it loads the canonical graph, runs the
+current prompt assembler for each FrameNode, and prints the fields that drive
+the image prompt plus the exact prompt text handed to the frame renderer.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import textwrap
+from datetime import datetime
+from html import escape
+from pathlib import Path
+from typing import Any
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import inch
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import (
+    PageBreak,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from pipeline.graph.prompt_assembler import assemble_frame_prompt, assemble_video_prompt
+from pipeline.graph.schema import NarrativeGraph
+
+
+DEJAVU = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+DEJAVU_MONO = Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf")
+
+
+def _register_fonts() -> tuple[str, str]:
+    body = "Helvetica"
+    mono = "Courier"
+    if DEJAVU.exists():
+        pdfmetrics.registerFont(TTFont("DejaVuSans", str(DEJAVU)))
+        body = "DejaVuSans"
+    if DEJAVU_MONO.exists():
+        pdfmetrics.registerFont(TTFont("DejaVuSansMono", str(DEJAVU_MONO)))
+        mono = "DejaVuSansMono"
+    return body, mono
+
+
+BODY_FONT, MONO_FONT = _register_fonts()
+
+
+def _load_graph(project_dir: Path) -> NarrativeGraph:
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    if not graph_path.exists():
+        raise FileNotFoundError(f"Missing graph file: {graph_path}")
+    return NarrativeGraph.model_validate_json(graph_path.read_text(encoding="utf-8"))
+
+
+def _clean(value: Any) -> str:
+    if value is None:
+        return ""
+    if hasattr(value, "value"):
+        value = getattr(value, "value")
+    if isinstance(value, (list, tuple, set)):
+        return ", ".join(_clean(item) for item in value if _clean(item))
+    text = str(value).replace("\r\n", "\n").replace("\r", "\n")
+    return "\n".join(line.strip() for line in text.splitlines()).strip()
+
+
+def _join_ids(values: list[Any]) -> str:
+    cleaned = [_clean(value) for value in values if _clean(value)]
+    return ", ".join(cleaned) if cleaned else "(none)"
+
+
+def _dialogue_summary(frame: Any) -> str:
+    turns = getattr(frame, "dialogue", []) or []
+    if not turns:
+        return "none"
+    lines: list[str] = []
+    for turn in turns:
+        speaker = _clean(getattr(turn, "speaker_tag", "")) or _clean(getattr(turn, "cast_id", "")) or "speaker"
+        text = _clean(getattr(turn, "text", ""))
+        tone = _clean(getattr(turn, "tone_delivery", ""))
+        suffix = f" [{tone}]" if tone else ""
+        lines.append(f"{speaker}: {text}{suffix}")
+    return "\n".join(lines)
+
+
+def _visible_cast_summary(graph: NarrativeGraph, frame: Any) -> str:
+    rows: list[str] = []
+    for item in getattr(frame, "cast_visible", []) or []:
+        cast_id = _clean(getattr(item, "cast_id", ""))
+        node = graph.cast.get(cast_id)
+        name = _clean(getattr(node, "name", "")) or _clean(getattr(node, "display_name", ""))
+        label = f"{cast_id}"
+        if name:
+            label += f" ({name})"
+        details = []
+        for field_name in (
+            "position",
+            "depth",
+            "eye_direction",
+            "head_facing",
+            "body_facing",
+            "posture",
+            "state",
+            "action",
+            "movement",
+            "acting_cue",
+            "interaction_document",
+        ):
+            value = _clean(getattr(item, field_name, ""))
+            if value:
+                details.append(f"{field_name}: {value}")
+        props_held = _clean(getattr(item, "props_held", []))
+        if props_held:
+            details.append(f"props_held: {props_held}")
+        props_interacted = _clean(getattr(item, "props_interacted", []))
+        if props_interacted:
+            details.append(f"props_interacted: {props_interacted}")
+        details_text = "; ".join(details)
+        rows.append(f"{label}: {details_text}" if details_text else label)
+    return "\n".join(rows) if rows else "(none)"
+
+
+def _visible_prop_summary(frame: Any) -> str:
+    rows: list[str] = []
+    for item in getattr(frame, "prop_visible", []) or []:
+        prop_id = _clean(getattr(item, "prop_id", ""))
+        action = _clean(getattr(item, "interaction_document", "")) or _clean(getattr(item, "state", ""))
+        rows.append(f"{prop_id}: {action}" if action else prop_id)
+    return "\n".join(rows) if rows else "(none)"
+
+
+def _paragraph(text: str, style: ParagraphStyle) -> Paragraph:
+    escaped = escape(text or "")
+    escaped = escaped.replace("\n", "<br/>")
+    return Paragraph(escaped, style)
+
+
+def _wrapped_lines(text: str, width: int = 118) -> list[str]:
+    lines: list[str] = []
+    for raw_line in (text or "").splitlines() or [""]:
+        if not raw_line:
+            lines.append("")
+            continue
+        wrapped = textwrap.wrap(
+            raw_line,
+            width=width,
+            replace_whitespace=False,
+            drop_whitespace=False,
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
+        if not wrapped:
+            wrapped = textwrap.wrap(raw_line, width=width, break_long_words=True)
+        lines.extend(wrapped or [""])
+    return lines
+
+
+def _add_code_block(story: list[Any], text: str, style: ParagraphStyle, lines_per_block: int = 42) -> None:
+    lines = _wrapped_lines(text)
+    for start in range(0, len(lines), lines_per_block):
+        chunk = "\n".join(lines[start : start + lines_per_block])
+        story.append(_paragraph(chunk, style))
+        story.append(Spacer(1, 0.06 * inch))
+
+
+def _field_table(rows: list[tuple[str, str]], styles: dict[str, ParagraphStyle]) -> Table:
+    table_data = [
+        [_paragraph(label, styles["table_label"]), _paragraph(value or "(none)", styles["table_body"])]
+        for label, value in rows
+    ]
+    table = Table(table_data, colWidths=[1.55 * inch, 5.25 * inch], hAlign="LEFT")
+    table.setStyle(
+        TableStyle(
+            [
+                ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#c8c8c8")),
+                ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f0f0f0")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]
+        )
+    )
+    return table
+
+
+def _saved_prompt_match(project_dir: Path, frame_id: str, assembled: dict[str, Any]) -> str:
+    saved_path = project_dir / "frames" / "prompts" / f"{frame_id}_image.json"
+    if not saved_path.exists():
+        return "no saved image prompt file"
+    try:
+        saved = json.loads(saved_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return f"saved prompt JSON error: {exc}"
+    return "yes" if saved.get("prompt") == assembled.get("prompt") else "no"
+
+
+def _page_footer(canvas: Any, doc: SimpleDocTemplate) -> None:
+    canvas.saveState()
+    canvas.setFont(BODY_FONT, 7)
+    canvas.setFillColor(colors.HexColor("#666666"))
+    canvas.drawRightString(
+        doc.pagesize[0] - doc.rightMargin,
+        0.35 * inch,
+        f"Frame Prompt Mechanical Report - page {doc.page}",
+    )
+    canvas.restoreState()
+
+
+def build_pdf(project_dir: Path, output_path: Path, include_video: bool = False) -> None:
+    graph = _load_graph(project_dir)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    doc = SimpleDocTemplate(
+        str(output_path),
+        pagesize=letter,
+        rightMargin=0.55 * inch,
+        leftMargin=0.55 * inch,
+        topMargin=0.55 * inch,
+        bottomMargin=0.55 * inch,
+        title="Frame Prompt Mechanical Report",
+    )
+    base_styles = getSampleStyleSheet()
+    styles = {
+        "title": ParagraphStyle(
+            "MechanicalTitle",
+            parent=base_styles["Title"],
+            fontName=BODY_FONT,
+            fontSize=18,
+            leading=22,
+            alignment=TA_CENTER,
+            spaceAfter=10,
+        ),
+        "h1": ParagraphStyle(
+            "MechanicalHeading",
+            parent=base_styles["Heading1"],
+            fontName=BODY_FONT,
+            fontSize=12,
+            leading=15,
+            spaceBefore=8,
+            spaceAfter=5,
+        ),
+        "h2": ParagraphStyle(
+            "MechanicalSubheading",
+            parent=base_styles["Heading2"],
+            fontName=BODY_FONT,
+            fontSize=9.5,
+            leading=12,
+            spaceBefore=7,
+            spaceAfter=4,
+        ),
+        "body": ParagraphStyle(
+            "MechanicalBody",
+            parent=base_styles["BodyText"],
+            fontName=BODY_FONT,
+            fontSize=8.5,
+            leading=11,
+            spaceAfter=5,
+        ),
+        "table_label": ParagraphStyle(
+            "MechanicalTableLabel",
+            parent=base_styles["BodyText"],
+            fontName=BODY_FONT,
+            fontSize=7.5,
+            leading=9,
+        ),
+        "table_body": ParagraphStyle(
+            "MechanicalTableBody",
+            parent=base_styles["BodyText"],
+            fontName=BODY_FONT,
+            fontSize=7.5,
+            leading=9,
+        ),
+        "code": ParagraphStyle(
+            "MechanicalCode",
+            parent=base_styles["Code"],
+            fontName=MONO_FONT,
+            fontSize=6.25,
+            leading=7.5,
+            borderColor=colors.HexColor("#d7d7d7"),
+            borderWidth=0.25,
+            borderPadding=4,
+            backColor=colors.HexColor("#fbfbfb"),
+            spaceAfter=3,
+        ),
+    }
+
+    frame_ids = list(graph.frame_order) or sorted(graph.frames)
+    story: list[Any] = []
+    story.append(_paragraph("Frame Prompt Mechanical Report", styles["title"]))
+    summary_rows = [
+        ("Project", f"{graph.project.project_id} - {graph.project.title or '(untitled)'}"),
+        ("Project dir", project_dir.as_posix()),
+        ("Generated", datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+        ("Graph frames", str(len(graph.frames))),
+        ("Frame order", str(len(frame_ids))),
+        ("Prompt source", "assemble_frame_prompt(graph, frame_id, project_dir)"),
+        ("Assembler contract", "FrameNode plus FramePromptNode. Dialogue and audio fields are excluded from image prompt generation."),
+        ("Video included", "yes" if include_video else "no"),
+    ]
+    story.append(_field_table(summary_rows, styles))
+    story.append(Spacer(1, 0.12 * inch))
+
+    index_rows = [["Frame", "Beat", "Visible cast", "Dialogue", "Saved prompt match"]]
+    assembled_prompts: dict[str, dict[str, Any]] = {}
+    for frame_id in frame_ids:
+        frame = graph.frames.get(frame_id)
+        if frame is None:
+            continue
+        assembled = assemble_frame_prompt(graph, frame_id, project_dir=project_dir)
+        assembled_prompts[frame_id] = assembled
+        index_rows.append(
+            [
+                frame_id,
+                _clean(getattr(frame, "parent_beat_id", "")) or _clean(getattr(frame, "scene_id", "")),
+                _join_ids(list(getattr(frame, "cast_ids", []) or [])),
+                "yes" if getattr(frame, "dialogue", []) else "no",
+                _saved_prompt_match(project_dir, frame_id, assembled),
+            ]
+        )
+
+    index_table = Table(index_rows, colWidths=[0.75 * inch, 2.15 * inch, 2.25 * inch, 0.7 * inch, 0.95 * inch])
+    index_table.setStyle(
+        TableStyle(
+            [
+                ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#cccccc")),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e9e9e9")),
+                ("FONTNAME", (0, 0), (-1, 0), BODY_FONT),
+                ("FONTSIZE", (0, 0), (-1, -1), 6.5),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 3),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+                ("TOPPADDING", (0, 0), (-1, -1), 3),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+            ]
+        )
+    )
+    story.append(_paragraph("Frame Index", styles["h1"]))
+    story.append(index_table)
+    story.append(PageBreak())
+
+    for offset, frame_id in enumerate(frame_ids, start=1):
+        frame = graph.frames.get(frame_id)
+        if frame is None:
+            continue
+        assembled = assembled_prompts.get(frame_id) or assemble_frame_prompt(graph, frame_id, project_dir=project_dir)
+        prompt_text = _clean(assembled.get("prompt", ""))
+        story.append(_paragraph(f"{offset:03d}. {frame_id}", styles["h1"]))
+        story.append(
+            _field_table(
+                [
+                    ("Beat", _clean(getattr(frame, "parent_beat_id", "")) or _clean(getattr(frame, "scene_id", ""))),
+                    ("Sequence", str(getattr(frame, "sequence_index", ""))),
+                    ("Location", _clean(getattr(frame, "location_id", ""))),
+                    ("Visible cast", _visible_cast_summary(graph, frame)),
+                    ("Visible props", _visible_prop_summary(frame)),
+                    ("Dialogue on frame", _dialogue_summary(frame)),
+                    ("Image size", _clean(assembled.get("size", ""))),
+                    ("Output path", _clean(assembled.get("out_path", ""))),
+                    ("Reference images", _join_ids(list(assembled.get("reference_images", []) or []))),
+                    ("Saved prompt match", _saved_prompt_match(project_dir, frame_id, assembled)),
+                ],
+                styles,
+            )
+        )
+        story.append(_paragraph("FrameNode Visual Source Fields", styles["h2"]))
+        story.append(
+            _field_table(
+                [
+                    ("shot_description", _clean(getattr(frame, "shot_description", ""))),
+                    ("background_visual_description", _clean(getattr(frame, "background_visual_description", ""))),
+                    ("lighting", _clean(getattr(frame, "lighting", ""))),
+                    ("emotion", _clean(getattr(frame, "emotion", ""))),
+                ],
+                styles,
+            )
+        )
+        story.append(_paragraph("Exact Image Frame Prompt", styles["h2"]))
+        _add_code_block(story, prompt_text, styles["code"])
+
+        if include_video:
+            video_prompt = assemble_video_prompt(graph, frame_id, project_dir=project_dir)
+            story.append(_paragraph("Paired Video Prompt", styles["h2"]))
+            _add_code_block(story, _clean(video_prompt.get("prompt", "")), styles["code"])
+
+        if offset != len(frame_ids):
+            story.append(PageBreak())
+
+    doc.build(story, onFirstPage=_page_footer, onLaterPages=_page_footer)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate a mechanical PDF of assembled frame prompts.")
+    parser.add_argument("--project-dir", required=True, type=Path, help="Project directory containing graph/narrative_graph.json")
+    parser.add_argument("--output", type=Path, help="Output PDF path. Defaults to project reports/frame_prompts_mechanical.pdf")
+    parser.add_argument("--include-video", action="store_true", help="Also include paired per-frame video prompts")
+    args = parser.parse_args()
+
+    project_dir = args.project_dir.resolve()
+    output = args.output or (project_dir / "reports" / "frame_prompts_mechanical.pdf")
+    build_pdf(project_dir, output.resolve(), include_video=args.include_video)
+    print(output.resolve())
 
 
 if __name__ == "__main__":
@@ -184028,7 +179282,6 @@ from __future__ import annotations
 import json
 
 from pipeline.graph.api import (
-    build_shot_packet,
     check_dialogue_ordering,
     get_frame_context,
     prune_and_revert,
@@ -184037,7 +179290,7 @@ from pipeline.graph.api import (
     upsert_node,
 )
 from pipeline.graph.materializer import materialize_dialogue
-from pipeline.graph.prompt_assembler import _build_dialogue_coverage, _resolve_video_duration
+from pipeline.graph.prompt_assembler import assemble_video_prompt
 from pipeline.graph.schema import (
     BeatNode,
     FrameDialogueEnvironment,
@@ -184272,24 +179525,14 @@ def test_get_frame_context_resolves_dialogue_id_reaction_link() -> None:
 
 def test_prompt_assembler_reads_frame_owned_dialogue_extension_plan() -> None:
     graph = _frame_dialogue_graph()
-    context = get_frame_context(graph, "f_001")
-    packet = build_shot_packet(graph, "f_001")
+    graph.frames["f_001"].shot_description = "close dialogue frame"
 
-    coverage = _build_dialogue_coverage(graph, "f_001", context, packet)
-    duration = _resolve_video_duration(
-        graph,
-        "f_001",
-        context["frame"],
-        packet,
-        coverage,
-        primary_voice_tempo="",
-    )
+    video_prompt = assemble_video_prompt(graph, "f_001")
 
-    assert coverage[0]["dialogue_id"] == "dlg_f_001_01"
-    assert coverage[0]["video_extension_required"] is True
-    assert duration["dialogue_extension_required"] is True
-    assert duration["dialogue_extension_plans"][0]["dialogue_text"] == "They're early."
-    assert duration["dialogue_extension_plans"][0]["extension_count"] == 1
+    assert video_prompt["dialogue_coverage_roles"] == ["dlg_f_001_01"]
+    assert video_prompt["dialogue_extension_required"] is True
+    assert video_prompt["dialogue_extension_plans"][0]["dialogue_text"] == "They're early."
+    assert video_prompt["dialogue_extension_plans"][0]["extension_count"] == 1
 
 
 def test_dialogue_ordering_accepts_frame_owned_dialogue() -> None:
@@ -184307,10 +179550,10 @@ from pathlib import Path
 
 from PIL import Image
 
-from pipeline.graph.api import build_shot_packet
 from pipeline.graph.prompt_assembler import (
     assemble_all_prompts,
     assemble_image_prompt,
+    assemble_video_prompt,
     frame_prompt_node_to_handler_prompt,
 )
 from pipeline.graph.schema import FrameCastVisible, FrameDialogueTurn, FramePromptNode
@@ -184334,13 +179577,14 @@ def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: P
             depth="foreground",
             head_facing="head_facing_right",
             body_facing="body_facing_toward_camera",
+            eye_direction="toward the relay tower",
             state="alert_state",
+            action="holding position beside the console",
+            movement="still except for a guarded glance",
+            acting_cue="tense attention",
             interaction_document="watching the relay tower without touching the pager",
         )
     ]
-
-    shot_packet = build_shot_packet(graph, "f_001")
-    assert shot_packet.cast_invariants == ["Nova | cast_id cast_nova"]
 
     prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
     generation_text = "\n".join(
@@ -184356,8 +179600,16 @@ def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: P
     assert "depth: foreground" in prompt_data["prompt_sheet_nodes_text"]
     assert "head_facing: head_facing_right" in prompt_data["prompt_sheet_nodes_text"]
     assert "body_facing: body_facing_toward_camera" in prompt_data["prompt_sheet_nodes_text"]
+    assert "eye_direction: toward the relay tower" in prompt_data["prompt_sheet_nodes_text"]
     assert "state: alert_state" in prompt_data["prompt_sheet_nodes_text"]
+    assert "action: holding position beside the console" in prompt_data["prompt_sheet_nodes_text"]
+    assert "movement: still except for a guarded glance" in prompt_data["prompt_sheet_nodes_text"]
+    assert "acting_cue: tense attention" in prompt_data["prompt_sheet_nodes_text"]
     assert "interaction_document: watching the relay tower" in prompt_data["prompt_sheet_nodes_text"]
+    assert "position: frame_left" in prompt_data["prompt"]
+    assert "eye_direction: toward the relay tower" in prompt_data["prompt"]
+    assert "body_facing: body_facing_toward_camera" in prompt_data["prompt"]
+    assert "interaction_document: watching the relay tower" in prompt_data["prompt"]
     assert "cast/composites/cast_nova_ref.png" in prompt_data["reference_images"]
 
     forbidden_cast_detail = [
@@ -184432,18 +179684,20 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
     assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
     assert "interaction_document: listening before answering" in prompt_data["prompt_sheet_nodes_text"]
     assert "This exact spoken line" not in prompt_data["prompt"]
-    assert "dlg_direct_001" in prompt_data["prompt"]
+    assert "dlg_direct_001" not in prompt_data["prompt"]
+    assert "soft relay hum" not in prompt_data["prompt"]
+    assert "quiet room tone" not in prompt_data["prompt"]
+    assert prompt_data["dialogue_coverage_roles"] == ["dlg_direct_001"]
 
 
-def test_frame_prompt_node_direct_path_rejects_legacy_graphs(tmp_path: Path) -> None:
+def test_frame_prompt_direct_path_accepts_frame_node_without_prompt_node(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
 
-    try:
-        frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=tmp_path)
-    except KeyError as exc:
-        assert "FramePromptNode missing for f_001" in str(exc)
-    else:
-        raise AssertionError("direct FramePromptNode path should reject missing prompt nodes")
+    prompt_data = frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=tmp_path)
+
+    assert prompt_data["assembled_from"] == "frame_prompt_node"
+    assert prompt_data["frame_id"] == "f_001"
+    assert "SHOT DESCRIPTION:" in prompt_data["prompt"]
 
 
 def test_forward_cast_schema_excludes_legacy_derived_metrics(tmp_path: Path) -> None:
@@ -184473,7 +179727,7 @@ def test_forward_cast_schema_excludes_legacy_derived_metrics(tmp_path: Path) -> 
         assert key not in dumped
 
 
-def test_shot_audio_beat_keeps_ambience_out_of_dialogue_packet(tmp_path: Path) -> None:
+def test_video_prompt_reads_frame_owned_dialogue_and_audio(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     frame = graph.frames["f_001"]
     frame.sfx_description = "relay hum"
@@ -184491,33 +179745,29 @@ def test_shot_audio_beat_keeps_ambience_out_of_dialogue_packet(tmp_path: Path) -
     graph.dialogue = {}
     graph.dialogue_order = []
 
-    packet = build_shot_packet(graph, "f_001")
+    video_prompt = assemble_video_prompt(graph, "f_001", project_dir=tmp_path)
 
-    assert packet.audio.dialogue_present is True
-    assert packet.audio.turns[0].line == "They're early."
-    assert packet.audio.ambient_layers == []
-    assert packet.audio.background_music is None
+    assert video_prompt["dialogue_present"] is True
+    assert video_prompt["dialogue_line"] == "They're early."
+    assert video_prompt["sfx_description"] == "relay hum"
+    assert video_prompt["atmospheric_sound_description"] == "wind in the antenna mast"
+    assert video_prompt["dialogue_coverage_roles"] == ["dlg_audio_001"]
 
 
-def test_shot_packet_reads_frame_owned_location_state_dict(tmp_path: Path) -> None:
+def test_frame_prompt_keeps_audio_fields_out_of_image_prompt(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
+    frame = graph.frames["f_002"]
+    frame.sfx_description = "unique relay audio click"
+    frame.atmospheric_sound_description = "unique low antenna wind"
 
-    packet = build_shot_packet(graph, "f_002")
+    image_prompt = assemble_image_prompt(graph, "f_002", project_dir=tmp_path)
 
-    assert (
-        "Location state: condition=fresh rain beads on the ledge; "
-        "atmosphere=colder and more compressed as the pager lights her face; "
-        "lighting=the pager glow adds a sharp green accent to the roofline"
-    ) in packet.continuity_deltas
-    assert "location modifiers fresh rain beads on the ledge" in packet.location_invariants
-    assert (
-        "location atmosphere colder and more compressed as the pager lights her face"
-        in packet.location_invariants
-    )
-    assert (
-        "location lighting the pager glow adds a sharp green accent to the roofline"
-        in packet.location_invariants
-    )
+    assert frame.sfx_description
+    assert frame.atmospheric_sound_description
+    assert frame.dialogue[0].text
+    assert frame.sfx_description not in image_prompt["prompt"]
+    assert frame.atmospheric_sound_description not in image_prompt["prompt"]
+    assert frame.dialogue[0].text not in image_prompt["prompt"]
 
 
 def test_assemble_all_prompts_does_not_emit_storyboard_prompts(tmp_path: Path) -> None:
@@ -184526,7 +179776,9 @@ def test_assemble_all_prompts_does_not_emit_storyboard_prompts(tmp_path: Path) -
     counts = assemble_all_prompts(graph, tmp_path)
 
     assert "storyboard_prompts" not in counts
+    assert "shot_packets" not in counts
     assert not (tmp_path / "frames" / "storyboard_prompts").exists()
+    assert not (tmp_path / "frames" / "shot_packets").exists()
 ```
 
 ## `tests/test_gateway_auth_middleware.py`
@@ -186005,11 +181257,38 @@ from pipeline.cast_identity_quality import is_allowed_numbered_cast_name, suspic
 from pipeline.graph.parser import parse_cc_output
 from pipeline.graph.materializer import materialize_location_profiles, materialize_prop_profiles
 from pipeline.graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
+from pipeline.graph.reference_collector import ReferenceImageCollector
 from pipeline.graph.schema import ProjectNode
 from pipeline.graph.store import GraphStore
 from pipeline import manifest_language
 from pipeline.quality_gates import quality_gate_phase_3
 import web.workspace_api as workspace_api
+
+
+def test_manifest_beat_extractor_splits_single_beats_section_with_multiple_ids():
+    skeleton = "\n".join(
+        [
+            "///Project",
+            "/:project_id=test",
+            "///Beats",
+            "/:id=scene_01",
+            "/:title=Opening",
+            "/:source_anchor=opening source",
+            "/:cast_present::cast_a",
+            "/:id=scene_02",
+            "/:title=Second",
+            "/:source_anchor=second source",
+            "/:cast_present::cast_b",
+            "//:Frames",
+            "/:id=frame_001",
+        ]
+    )
+
+    beats = manifest_language._manifest_extract_beat_blocks(skeleton)
+
+    assert [beat["id"] for beat in beats] == ["scene_01", "scene_02"]
+    assert beats[0]["source_anchor"] == "opening source"
+    assert beats[1]["source_anchor"] == "second source"
 
 
 def test_manifest_language_parses_without_legacy_outputs(tmp_path):
@@ -186137,6 +181416,13 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert "loc_mall_lower_floor" in graph.sublocations
     assert "loc_mall_lower_floor" not in graph.locations
     assert graph.sublocations["loc_mall_lower_floor"].parent_location_id == "loc_mall"
+    refs = ReferenceImageCollector(graph, tmp_path).get_frame_references("f_001")
+    assert refs.location_primary == tmp_path / "locations" / "primary" / "loc_mall_lower_floor.png"
+    bible = ReferenceImageCollector(graph, tmp_path).build_cast_bible()
+    sublocation_bible = bible["locations"]["loc_mall_lower_floor"]
+    assert sublocation_bible["name"] == "Lower Floor"
+    assert sublocation_bible["description"] == "busy tiled floor with benches and mall kiosks"
+    assert "atmosphere" in sublocation_bible
     assert graph.locations["loc_mall"].northfacing == "escalators and upper-level railings"
     assert graph.locations["loc_mall"].southfacing == "fountain and seating"
     assert graph.locations["loc_mall"].eastfacing == "storefront corridor"
@@ -186178,6 +181464,8 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     dialogue = frame.dialogue[0]
     assert dialogue.cast_id == "cast_sarah"
     assert "dry cleaning" in dialogue.text
+    assert dialogue.text_coordinate == "dlg_f_001_01"
+    assert frame.dialogue_ids == ["dlg_f_001_01"]
     assert graph.dialogue == {}
     assert "cast_sarah" in graph.cast_prompt_nodes
     assert "loc_mall" in graph.location_prompt_nodes
@@ -191404,6 +186692,7 @@ from pipeline.graph.parser import (
 )
 from pipeline.graph.phase2_node_rep import (
     _apply_dialogue_plan_to_stagers,
+    _dialogue_policy_from_onboarding,
     _estimate_dialogue_required_duration,
     _frame_id_for,
     _parse_scene_blocks,
@@ -191673,7 +186962,7 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     assert graph.frames["f_002"].is_dialogue is True
     assert graph.dialogue == {}
     assert graph.frames["f_002"].dialogue[0].text == "Hold the wire."
-    assert graph.frames["f_002"].dialogue[0].text_coordinate == "dlg_001"
+    assert graph.frames["f_002"].dialogue[0].text_coordinate == "dlg_f_002_01"
     lyra_state = next(item for item in graph.frames["f_002"].cast_visible if item.cast_id == "cast_lyra")
     prop_state = next(item for item in graph.frames["f_001"].prop_visible if item.prop_id == "prop_coin")
     assert lyra_state.frame_role == CastFrameRole.SUBJECT
@@ -192136,6 +187425,37 @@ def test_dialogue_policy_prevents_strict_gist_synthesis_but_accepts_frame_lines(
     assert _apply_dialogue_plan_to_stagers(spawn, prose_results, stager_results) == 1
     assert prose_results[0]["dialogue_lines"][0]["line"] == "I choose my own price."
     assert stager_results[0]["markers"][0]["has_dialogue"] is True
+
+
+def test_dialogue_policy_unbound_alias_allows_direct_generation_without_gist_fallback() -> None:
+    policy = _dialogue_policy_from_onboarding({"creativeFreedom": "unbound"})
+    assert policy["creative_freedom"] == "unbounded"
+    assert policy["can_create_dialogue"] is True
+    assert "Do not rely on source-line coordinates or gist handoff" in policy["rule"]
+
+    spawn = {
+        "dialogue_policy": policy,
+        "scenes": [{"scene_id": "scene_01", "cast_in_scene": ["cast_mei"]}],
+        "cast_seeds": {"cast_mei": {"name": "Mei"}},
+    }
+    prose_results = [{"scene_id": "scene_01", "dialogue_lines": []}]
+    stager_results = [
+        {
+            "scene_id": "scene_01",
+            "markers": [
+                {
+                    "local_frame": 1,
+                    "cast_in_frame": ["cast_mei"],
+                    "has_dialogue": True,
+                    "dialogue": "Mei admits she wants freedom",
+                }
+            ],
+        }
+    ]
+
+    assert _apply_dialogue_plan_to_stagers(spawn, prose_results, stager_results) == 0
+    assert prose_results[0]["dialogue_lines"] == []
+    assert stager_results[0]["markers"][0]["has_dialogue"] is False
 
 
 def test_slash_outline_fields_and_embedded_records_parse_to_graph_nodes() -> None:
@@ -197139,7 +192459,7 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             "the pager glow adds a sharp green accent to the roofline",
         )
 
-        self.assertEqual(
+        self.assertCountEqual(
             image_prompt["ref_images"],
             [
                 "cast/composites/cast_nova_ref.png",
@@ -197148,7 +192468,7 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             ],
         )
         self.assertIn("SHOT DESCRIPTION:", image_prompt["prompt"])
-        self.assertIn("CONTINUITY:", image_prompt["prompt"])
+        self.assertNotIn("CONTINUITY:", image_prompt["prompt"])
         self.assertIn("reading the vibrating pager", image_prompt["prompt"])
         self.assertIn("pivot from surveillance into immediate threat", image_prompt["prompt"])
 
@@ -197771,6 +193091,37 @@ def test_prompt_and_live_docs_use_beat_tags() -> None:
         "do not reintroduce obsolete ///SCENE tags.\n"
         + "\n".join(violations)
     )
+
+
+def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() -> None:
+    text = (ROOT / "agent_prompts" / "manifest_hermetic_skeleton.md").read_text(encoding="utf-8")
+
+    assert "Cast identity describes permanent physiology and persona only" in text
+    assert "Every cast must have at least one `//:State`" in text
+    assert "`base` is still a CastStateVariant" in text
+    assert "do not treat it as the frame-render reference image" in text
+    assert "No top-level `///Cast` field contains clothing" in text
+    assert "Do not rely on `src_lines`, `///DLG`, or text-coordinate handoff" in text
+
+
+def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers() -> None:
+    text = (ROOT / "agent_prompts" / "manifest_hermetic_frame.md").read_text(encoding="utf-8")
+
+    assert "For strict or balanced projects, use exact supplied dialogue only" in text
+    assert "For creative or unbounded projects, you may create dialogue directly" in text
+    assert "convert that summary into concrete spoken dialogue only at these tiers" in text
+    assert "Do not emit or wait for `///DLG`, `src_lines`, or text-coordinate handoff" in text
+    assert "For strict or balanced projects, if the source SUMMARISES speech" in text
+    assert "For creative or unbounded projects, the onboarding tier may authorize invented dialogue" in text
+
+
+def test_stage2_prose_prompt_authors_creative_dialogue_directly() -> None:
+    text = (ROOT / "agent_prompts" / "stage2" / "phase2" / "prose_writer.md").read_text(encoding="utf-8")
+
+    assert "At `strict` and `balanced`, they must be exact supplied/source" in text
+    assert "At `creative` and `unbounded`, you may generate dialogue" in text
+    assert "Do not wait for `src_lines`, `///DLG`, or" in text
+    assert "short `dialogue` intent label, treat that label as intent only" in text
 ```
 
 ## `tests/test_quality_gates.py`
@@ -198904,7 +194255,6 @@ from pipeline.graph.schema import (
     Provenance,
     FieldProvenance,
 )
-from pipeline.graph.frame_prompt_packet import FramePromptPacket
 from pipeline.graph.store import GraphStore
 
 
@@ -199122,28 +194472,6 @@ def test_legacy_frame_wrappers_migrate_to_flat_frame_fields():
     assert "side_right" in frame.lighting
     assert frame.sfx_description == "alarm tone"
     assert "low pulse" in frame.atmospheric_sound_description
-
-
-def test_legacy_shot_intent_packet_migrates_to_shot_description():
-    packet = FramePromptPacket.model_validate({
-        "frame_id": "frame_1",
-        "scene_id": "beat_1",
-        "sequence_index": 0,
-        "shot_intent": {
-            "shot": "medium_shot",
-            "angle": "eye_level",
-            "movement": "slow_push",
-            "dramatic_purpose": "tighten the threat",
-            "beat_turn": "Nova realizes the team is early",
-        },
-    })
-
-    dumped = packet.model_dump()
-    assert dumped["beat_id"] == "beat_1"
-    assert dumped["shot_description"] == (
-        "medium_shot | eye_level | slow_push | tighten the threat | Nova realizes the team is early"
-    )
-    assert "shot_intent" not in dumped
 
 
 def test_beat_aliases_for_legacy_scene_fields():
@@ -207663,31 +202991,31 @@ def test_video_generation_preflight_error_reports_graph_load_failure(tmp_path: P
     error = video_generation_preflight_error(
         tmp_path,
         graph_store_factory=lambda _project_dir: FakeGraphStore(None, load_error=RuntimeError("missing graph")),
-        build_shot_packet_fn=lambda _graph, _frame_id: SimpleNamespace(shot_description="ok"),
+        frame_payload_fn=lambda _graph, _frame_id: SimpleNamespace(shot_description="ok"),
     )
 
     assert error == "Video generation preflight failed while loading graph state: missing graph"
 
 
-def test_video_generation_preflight_error_reports_missing_shot_description(tmp_path: Path) -> None:
+def test_video_generation_preflight_error_reports_missing_frame_shot_description(tmp_path: Path) -> None:
     graph = SimpleNamespace(frame_order=["f_001"], frames={"f_001": object()})
 
     error = video_generation_preflight_error(
         tmp_path,
         graph_store_factory=lambda _project_dir: FakeGraphStore(graph),
-        build_shot_packet_fn=lambda _graph, _frame_id: SimpleNamespace(shot_description=""),
+        frame_payload_fn=lambda _graph, _frame_id: SimpleNamespace(shot_description=""),
     )
 
-    assert error == "f_001: incomplete shot packet for video prompt assembly; missing shot_description"
+    assert error == "f_001: incomplete FrameNode for video prompt assembly; missing shot_description"
 
 
-def test_video_generation_preflight_error_returns_none_when_packets_are_complete(tmp_path: Path) -> None:
+def test_video_generation_preflight_error_returns_none_when_frames_are_complete(tmp_path: Path) -> None:
     graph = SimpleNamespace(frame_order=["f_001"], frames={"f_001": object()})
 
     assert video_generation_preflight_error(
         tmp_path,
         graph_store_factory=lambda _project_dir: FakeGraphStore(graph),
-        build_shot_packet_fn=lambda _graph, _frame_id: SimpleNamespace(shot_description="A shot."),
+        frame_payload_fn=lambda _graph, _frame_id: SimpleNamespace(shot_description="A shot."),
     ) is None
 
 
@@ -209117,7 +204445,7 @@ def test_prompt_pair_validator_validate_minimal():
     validator = PromptPairValidator()
     image_prompt = {"prompt": "image test", "aspect_ratio": "16:9"}
     video_prompt = {"prompt": "video test", "duration": 5}
-    # validate() requires a shot_packet (FrameNode or similar)
+    # validate() requires direct FrameNode evidence.
     # We test instantiation and basic validation structure
     assert validator is not None
 ```
@@ -232064,17 +227392,13 @@ def video_generation_preflight_error(
     project_dir: Path,
     *,
     graph_store_factory: Callable[[Path], Any] | None = None,
-    build_shot_packet_fn: Callable[[Any, str], Any] | None = None,
+    frame_payload_fn: Callable[[Any, str], Any] | None = None,
 ) -> str | None:
     try:
         if graph_store_factory is None:
             from pipeline.graph.store import GraphStore
 
             graph_store_factory = GraphStore
-        if build_shot_packet_fn is None:
-            from pipeline.graph.api import build_shot_packet
-
-            build_shot_packet_fn = build_shot_packet
         graph = graph_store_factory(project_dir).load()
     except Exception as exc:
         return f"Video generation preflight failed while loading graph state: {exc}"
@@ -232082,15 +227406,17 @@ def video_generation_preflight_error(
     frame_ids = list(getattr(graph, "frame_order", None) or list(getattr(graph, "frames", {}).keys()))
     for frame_id in frame_ids:
         try:
-            packet = build_shot_packet_fn(graph, frame_id)
+            frame = frame_payload_fn(graph, frame_id) if frame_payload_fn is not None else getattr(graph, "frames", {}).get(frame_id)
         except Exception as exc:
             return f"Video generation preflight failed for {frame_id}: {exc}"
 
         missing: list[str] = []
-        if not str(getattr(packet, "shot_description", "") or "").strip():
+        if frame is None:
+            missing.append("frame")
+        elif not str(getattr(frame, "shot_description", "") or "").strip():
             missing.append("shot_description")
         if missing:
-            return f"{frame_id}: incomplete shot packet for video prompt assembly; missing {', '.join(missing)}"
+            return f"{frame_id}: incomplete FrameNode for video prompt assembly; missing {', '.join(missing)}"
     return None
 
 

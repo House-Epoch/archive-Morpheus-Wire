@@ -25,7 +25,6 @@ from typing import Any, Optional
 from PIL import Image, ImageOps
 
 from .api import (
-    build_shot_packet,
     get_frame_cast_records,
     get_frame_prop_records,
 )
@@ -525,12 +524,7 @@ class ReferenceImageCollector:
         )
 
         for location in self.graph.locations.values():
-            bible.setdefault("locations", {})[location.location_id] = {
-                "name": location.name,
-                "description": location.description,
-                "atmosphere": location.atmosphere,
-                "primary_image_path": location.primary_image_path,
-            }
+            bible.setdefault("locations", {})[location.location_id] = self._location_bible_entry(location)
 
         for cast in self.graph.cast.values():
             bible.setdefault("characters", {})[cast.cast_id] = _new_character_sheet(
@@ -557,6 +551,29 @@ class ReferenceImageCollector:
             )
 
         return bible
+
+    def _location_bible_entry(self, location: Any) -> dict[str, Any]:
+        parent = None
+        parent_location_id = str(getattr(location, "parent_location_id", "") or "").strip()
+        if parent_location_id:
+            parent = self.graph.locations.get(parent_location_id)
+
+        description = (
+            str(getattr(location, "description", "") or "").strip()
+            or str(getattr(location, "appearance", "") or "").strip()
+            or (str(getattr(parent, "description", "") or "").strip() if parent is not None else "")
+        )
+        primary_image_path = (
+            getattr(location, "primary_image_path", None)
+            or getattr(location, "media_path", None)
+            or (getattr(parent, "primary_image_path", None) if parent is not None else None)
+        )
+        return {
+            "name": getattr(location, "name", "") or getattr(location, "location_id", ""),
+            "description": description,
+            "atmosphere": getattr(location, "atmosphere", "") or (getattr(parent, "atmosphere", "") if parent is not None else ""),
+            "primary_image_path": primary_image_path,
+        }
 
     def sync_cast_bible(
         self,
@@ -598,14 +615,13 @@ class ReferenceImageCollector:
             sequence_id=resolved_sequence_id,
         ) or _new_cast_bible(run_id=resolved_run_id, sequence_id=resolved_sequence_id)
 
-        if frame.location_id and frame.location_id in self.graph.locations:
-            location = self.graph.locations[frame.location_id]
-            working.setdefault("locations", {})[frame.location_id] = {
-                "name": location.name,
-                "description": location.description,
-                "atmosphere": location.atmosphere,
-                "primary_image_path": location.primary_image_path,
-            }
+        location_lookup = {
+            **(self.graph.locations or {}),
+            **(getattr(self.graph, "sublocations", {}) or {}),
+        }
+        if frame.location_id and frame.location_id in location_lookup:
+            location = location_lookup[frame.location_id]
+            working.setdefault("locations", {})[frame.location_id] = self._location_bible_entry(location)
 
         characters = working.setdefault("characters", {})
         for cast_state in get_frame_cast_records(self.graph, frame_id):
@@ -712,11 +728,18 @@ class ReferenceImageCollector:
         cast_states = get_frame_cast_records(self.graph, frame_id)
         visible = [cs for cs in cast_states if cs.frame_role != "referenced"]
         if not visible:
-            try:
-                packet = build_shot_packet(self.graph, frame_id)
-            except Exception:
-                packet = None
-            inferred_cast_ids = list(getattr(packet, "visible_cast_ids", []) or [])
+            frame = self.graph.frames.get(frame_id)
+            prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+            inferred_cast_ids: list[str] = []
+            if prompt_node is not None:
+                inferred_cast_ids.extend(prompt_node.visible_cast_ids or [])
+            if frame is not None:
+                inferred_cast_ids.extend(getattr(frame, "cast_ids", []) or [])
+                inferred_cast_ids.extend(
+                    str(getattr(item, "cast_id", "") or "")
+                    for item in getattr(frame, "cast_visible", []) or []
+                )
+            inferred_cast_ids = list(dict.fromkeys(cast_id for cast_id in inferred_cast_ids if cast_id))
             visible = [
                 FrameCastVisible(
                     cast_id=cast_id,
@@ -834,7 +857,10 @@ class ReferenceImageCollector:
         if not frame or not frame.location_id:
             return None
 
-        loc = self.graph.locations.get(frame.location_id)
+        loc = (
+            self.graph.locations.get(frame.location_id)
+            or (getattr(self.graph, "sublocations", {}) or {}).get(frame.location_id)
+        )
         if not loc:
             logger.warning(
                 "Location '%s' in frame '%s' not found in graph",

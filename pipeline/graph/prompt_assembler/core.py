@@ -3,15 +3,11 @@ Prompt Assembler — Deterministic graph → prompt construction
 =============================================================
 
 Builds image generation prompts and video motion prompts directly
-from structured graph data. No LLM involved.
+from structured FrameNode / PromptNode graph data. No LLM involved.
 
-Final image and video prompts are assembled from a frame prompt packet
-per frame. Older graph snapshots may carry removed storyboard payload keys,
-but they are ignored by prompt generation.
-
-Shared core sections (SHOT DESCRIPTION, CONTINUITY, VISUAL ANCHORS, AUDIO CONTEXT)
-are built once by _build_core_sections() and consumed by both
-assemble_image_prompt() and assemble_video_prompt().
+Image prompts consume FrameNode visual fields only. Dialogue, SFX, and
+atmospheric audio stay out of Phase 5 frame generation. Video prompts consume
+FrameNode dialogue/audio fields plus VideoPromptNode-compatible runtime state.
 
 Video prompt note: prompts are preserved in full. action_summary should still
 carry the most important environmental context because it leads the prompt and
@@ -39,10 +35,6 @@ from pipeline.graph.reference_collector import (
 )
 
 from pipeline.graph.store import GraphStore
-from pipeline.graph.api import (
-    get_frame_context,
-    build_shot_packet,
-)
 from core.telemetry import current_run_id
 from media.paths import cast_composite_path, frame_image_path, location_primary_path, prop_image_path
 
@@ -466,6 +458,15 @@ def _compact_text(value: str | None) -> str:
     if not value:
         return ""
     return " ".join(str(value).split())
+
+
+def _compact_prompt_value(value: object) -> str:
+    """Collapse prompt field values while rendering enum values cleanly."""
+    if value is None:
+        return ""
+    if hasattr(value, "value"):
+        value = getattr(value, "value")
+    return _compact_text(str(value or ""))
 
 
 SIZE_PRESET_MAP = {
@@ -1552,7 +1553,6 @@ def _assemble_prompt_sections(
     sections = [
         "\n".join(_compact_text(line) for line in lead_lines if _compact_text(line)),
         _format_section("SHOT DESCRIPTION", _shot_description_lines(packet)),
-        _format_section("CONTINUITY", _continuity_lines(packet)),
         _format_section("SUBJECT COUNT", [f"Exactly {packet.subject_count} visible subject(s)."]),
         _format_section("CAST INVARIANTS", packet.cast_invariants),
         _format_section("PROP INVARIANTS", packet.prop_invariants),
@@ -1560,7 +1560,7 @@ def _assemble_prompt_sections(
         _format_section("DIALOGUE COVERAGE", dialogue_coverage_lines or []),
         _format_section("BLOCKING", packet.blocking),
         _format_section("BACKGROUND", packet.background),
-        _format_section("MOTION CONTINUITY", motion_lines or []),
+        _format_section("MOTION", motion_lines or []),
         _format_section(audio_title, audio_lines),
         _format_section(
             "NEGATIVE CONSTRAINTS",
@@ -1647,7 +1647,8 @@ def _build_core_sections(
 
     Returns a dict with keys:
         shot_description — SHOT DESCRIPTION section string
-        continuity     — CONTINUITY section string
+        continuity     — reserved legacy section string; prompt output no longer emits
+                         previous/current/next frame continuity prose
         visual_anchors — VISUAL ANCHORS section string (empty string when refs is None)
         audio_context  — AUDIO CONTEXT section string (dialogue presence + performance
                          direction; no raw dialogue text, safe for image prompts)
@@ -1664,9 +1665,7 @@ def _build_core_sections(
     # SHOT DESCRIPTION — canonical FrameNode composition prose
     shot_description = _format_section("SHOT DESCRIPTION", _shot_description_lines(packet))
 
-    # CONTINUITY — beat context (cast/prop/location invariants remain separate sections
-    # built by each caller so their section keys are preserved for video compression)
-    continuity = _format_section("CONTINUITY", _continuity_lines(packet))
+    continuity = ""
 
     pose_lock = _format_section("POSE LOCK", _pose_lock_lines(pose_snapshot, include_history=include_pose_history))
     position_blocks = _format_section("POSITION BLOCKS", _position_block_lines(graph, frame_id) if frame_id else [])
@@ -1713,7 +1712,7 @@ def _build_core_sections(
 
 
 _VIDEO_PROMPT_LEAD_KEY = "__LEAD__"
-_VIDEO_PROMPT_TIER1_KEYS = {"AUDIO:", "MOTION CONTINUITY:"}
+_VIDEO_PROMPT_TIER1_KEYS = {"AUDIO:", "MOTION:"}
 _VIDEO_PROMPT_TIER3_DROP_ORDER = (
     "VISUAL ANCHORS:",
     "BACKGROUND:",
@@ -1724,7 +1723,6 @@ _VIDEO_PROMPT_TIER2_SHRINK_ORDER = (
     _VIDEO_PROMPT_LEAD_KEY,
     "BLOCKING:",
     "DIALOGUE COVERAGE:",
-    "CONTINUITY:",
     "SHOT DESCRIPTION:",
     "CAST INVARIANTS:",
     "SUBJECT COUNT:",
@@ -2082,28 +2080,246 @@ def _direct_prompt_reference_manifest(
     }
 
 
-def _frame_node_dialogue_hint(frame: FrameNode) -> list[str]:
-    turns = list(getattr(frame, "dialogue", []) or [])
-    if not turns:
-        return []
-    lines = [
-        "Dialogue is present; use it only for expression, mouth shape, and performance energy.",
-        "Do not render subtitles, captions, speech bubbles, or visible dialogue words.",
+def _prompt_node_for_frame(graph: NarrativeGraph, frame_id: str) -> FramePromptNode | None:
+    return (getattr(graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+
+
+def _frame_order_neighbor(graph: NarrativeGraph, frame_id: str, offset: int) -> FrameNode | None:
+    order = list(getattr(graph, "frame_order", []) or [])
+    if not order:
+        return None
+    try:
+        index = order.index(frame_id)
+    except ValueError:
+        return None
+    target = index + offset
+    if target < 0 or target >= len(order):
+        return None
+    return graph.frames.get(order[target])
+
+
+def _frame_visible_cast_ids(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    prompt_node: FramePromptNode | None = None,
+) -> list[str]:
+    ids: list[str] = []
+    if prompt_node is not None:
+        ids.extend(prompt_node.visible_cast_ids or [])
+    ids.extend(getattr(frame, "cast_ids", []) or [])
+    ids.extend(
+        str(getattr(item, "cast_id", "") or "")
+        for item in getattr(frame, "cast_visible", []) or []
+    )
+    return [cast_id for cast_id in _dedupe_prompt_paths(ids) if cast_id in graph.cast or cast_id]
+
+
+def _frame_visible_prop_ids(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    prompt_node: FramePromptNode | None = None,
+) -> list[str]:
+    ids: list[str] = []
+    if prompt_node is not None:
+        ids.extend(prompt_node.visible_prop_ids or [])
+    ids.extend(getattr(frame, "prop_ids", []) or [])
+    ids.extend(
+        str(getattr(item, "prop_id", "") or "")
+        for item in getattr(frame, "prop_visible", []) or []
+    )
+    return [prop_id for prop_id in _dedupe_prompt_paths(ids) if prop_id in graph.props or prop_id]
+
+
+def _frame_dialogue_turns(frame: FrameNode) -> list:
+    return list(getattr(frame, "dialogue", []) or [])
+
+
+def _frame_dialogue_present(frame: FrameNode) -> bool:
+    return bool(
+        _frame_dialogue_turns(frame)
+        or getattr(frame, "is_dialogue", False)
+        or getattr(frame, "dialogue_ids", []) or []
+    )
+
+
+def _frame_dialogue_coordinates(frame: FrameNode) -> list[str]:
+    return [
+        coord
+        for coord in (
+            _compact_text(str(getattr(turn, "text_coordinate", "") or ""))
+            for turn in _frame_dialogue_turns(frame)
+        )
+        if coord
     ]
-    for turn in turns:
-        cast_id = _compact_text(str(getattr(turn, "cast_id", "") or ""))
-        speaker = _compact_text(str(getattr(turn, "speaker_tag", "") or cast_id))
-        tone = _compact_text(str(getattr(turn, "tone_delivery", "") or ""))
-        coord = _compact_text(str(getattr(turn, "text_coordinate", "") or ""))
-        parts = [part for part in [cast_id, speaker, tone, coord] if part]
-        if parts:
-            lines.append("Dialogue performance: " + " | ".join(parts))
+
+
+def _frame_visible_cast_lines(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    visible_cast_ids: list[str],
+) -> list[str]:
+    cast_visible_by_id = {
+        str(getattr(item, "cast_id", "") or ""): item
+        for item in getattr(frame, "cast_visible", []) or []
+        if str(getattr(item, "cast_id", "") or "")
+    }
+    lines: list[str] = []
+    for cast_id in visible_cast_ids:
+        cast_node = graph.cast.get(cast_id)
+        label = f"{cast_id}"
+        if cast_node and _compact_text(getattr(cast_node, "name", "")):
+            label = f"{cast_id} ({_compact_text(cast_node.name)})"
+        item = cast_visible_by_id.get(cast_id)
+        details: list[str] = []
+        if item is not None:
+            for label_name, value in (
+                ("position", getattr(item, "position", "")),
+                ("depth", getattr(item, "depth", "")),
+                ("eye_direction", getattr(item, "eye_direction", "")),
+                ("head_facing", getattr(item, "head_facing", "")),
+                ("body_facing", getattr(item, "body_facing", "")),
+                ("posture", getattr(item, "posture", "")),
+                ("state", getattr(item, "state", "")),
+                ("action", getattr(item, "action", "")),
+                ("movement", getattr(item, "movement", "")),
+                ("acting_cue", getattr(item, "acting_cue", "")),
+                ("interaction_document", getattr(item, "interaction_document", "")),
+            ):
+                cleaned = _compact_prompt_value(value)
+                if cleaned:
+                    details.append(f"{label_name}: {cleaned}")
+            props_held = [
+                _compact_text(str(value))
+                for value in (getattr(item, "props_held", []) or [])
+                if _compact_text(str(value))
+            ]
+            if props_held:
+                details.append(f"props_held: {', '.join(props_held)}")
+            props_interacted = [
+                _compact_text(str(value))
+                for value in (getattr(item, "props_interacted", []) or [])
+                if _compact_text(str(value))
+            ]
+            if props_interacted:
+                details.append(f"props_interacted: {', '.join(props_interacted)}")
+        lines.append(label + (": " + " | ".join(details) if details else ""))
     return lines
+
+
+def _frame_visible_prop_lines(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    visible_prop_ids: list[str],
+) -> list[str]:
+    prop_visible_by_id = {
+        str(getattr(item, "prop_id", "") or ""): item
+        for item in getattr(frame, "prop_visible", []) or []
+        if str(getattr(item, "prop_id", "") or "")
+    }
+    lines: list[str] = []
+    for prop_id in visible_prop_ids:
+        prop_node = graph.props.get(prop_id)
+        label = prop_id
+        if prop_node and _compact_text(getattr(prop_node, "name", "")):
+            label = f"{prop_id} ({_compact_text(prop_node.name)})"
+        item = prop_visible_by_id.get(prop_id)
+        details: list[str] = []
+        if item is not None:
+            for value in (
+                getattr(item, "holder_cast_id", ""),
+                getattr(item, "spatial_position", ""),
+                getattr(item, "condition_or_action", ""),
+            ):
+                cleaned = _compact_text(str(value or ""))
+                if cleaned:
+                    details.append(cleaned)
+        lines.append(label + (": " + " | ".join(details) if details else ""))
+    return lines
+
+
+def _frame_reference_images(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    prompt_node: FramePromptNode | None,
+    project_dir: str | Path | None,
+) -> tuple[list[str], list[str], list[str], list[str]]:
+    reference_images: list[str] = []
+    cast_refs: list[str] = []
+    location_refs: list[str] = []
+    prop_refs: list[str] = []
+    seen: set[str] = set()
+
+    for cast_id in _frame_visible_cast_ids(graph, frame, prompt_node):
+        cast_node = graph.cast.get(cast_id)
+        visible_item = next(
+            (
+                item for item in getattr(frame, "cast_visible", []) or []
+                if str(getattr(item, "cast_id", "") or "") == cast_id
+            ),
+            None,
+        )
+        before = len(reference_images)
+        _direct_prompt_add_ref(
+            reference_images,
+            seen,
+            project_dir,
+            ((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else "")
+            or getattr(visible_item, "media_path", "")
+            or getattr(cast_node, "composite_path", "")
+            or cast_composite_path(cast_id),
+        )
+        if len(reference_images) > before:
+            cast_refs.append(reference_images[-1])
+
+    for prop_id in _frame_visible_prop_ids(graph, frame, prompt_node):
+        prop_node = graph.props.get(prop_id)
+        visible_item = next(
+            (
+                item for item in getattr(frame, "prop_visible", []) or []
+                if str(getattr(item, "prop_id", "") or "") == prop_id
+            ),
+            None,
+        )
+        before = len(reference_images)
+        _direct_prompt_add_ref(
+            reference_images,
+            seen,
+            project_dir,
+            ((prompt_node.prop_media_paths or {}).get(prop_id) if prompt_node else "")
+            or getattr(visible_item, "media_path", "")
+            or getattr(prop_node, "image_path", "")
+            or prop_image_path(prop_id),
+        )
+        if len(reference_images) > before:
+            prop_refs.append(reference_images[-1])
+
+    location_id = _compact_text(
+        str(getattr(frame, "location_id", "") or (getattr(prompt_node, "location_id", "") if prompt_node else ""))
+    )
+    if prompt_node is not None:
+        for value in (prompt_node.location_media_paths or {}).values():
+            before = len(reference_images)
+            _direct_prompt_add_ref(reference_images, seen, project_dir, value)
+            if len(reference_images) > before:
+                location_refs.append(reference_images[-1])
+    if location_id:
+        location = graph.locations.get(location_id) or (getattr(graph, "sublocations", {}) or {}).get(location_id)
+        before = len(reference_images)
+        _direct_prompt_add_ref(
+            reference_images,
+            seen,
+            project_dir,
+            getattr(location, "primary_image_path", "") or location_primary_path(location_id),
+        )
+        if len(reference_images) > before:
+            location_refs.append(reference_images[-1])
+
+    return reference_images, cast_refs, location_refs, prop_refs
 
 
 def _frame_prompt_node_sheet_text(
     graph: NarrativeGraph,
-    prompt_node: FramePromptNode,
+    prompt_node: FramePromptNode | None,
     frame: FrameNode,
 ) -> str:
     sections: list[str] = []
@@ -2116,21 +2332,40 @@ def _frame_prompt_node_sheet_text(
         name = _compact_text(str(getattr(cast_node, "name", "") or cast_id))
         cast_lines.append(f"{name}:")
         cast_lines.append(f"  cast_id: {cast_id}")
-        resolved_state = _compact_text(str((prompt_node.cast_state_prompts or {}).get(cast_id) or ""))
+        resolved_state = _compact_text(str(((prompt_node.cast_state_prompts or {}) if prompt_node else {}).get(cast_id) or ""))
         if resolved_state:
             cast_lines.append(f"  state_description: {resolved_state}")
         for label, value in (
             ("position", getattr(item, "position", "")),
             ("depth", getattr(item, "depth", "")),
+            ("eye_direction", getattr(item, "eye_direction", "")),
             ("head_facing", getattr(item, "head_facing", "")),
             ("body_facing", getattr(item, "body_facing", "")),
+            ("posture", getattr(item, "posture", "")),
             ("state", getattr(item, "state", "")),
+            ("action", getattr(item, "action", "")),
+            ("movement", getattr(item, "movement", "")),
+            ("acting_cue", getattr(item, "acting_cue", "")),
             ("interaction_document", getattr(item, "interaction_document", "")),
         ):
-            text = _compact_text(str(value or ""))
+            text = _compact_prompt_value(value)
             if text:
                 cast_lines.append(f"  {label}: {text}")
-        media_path = _compact_text(str((prompt_node.cast_media_paths or {}).get(cast_id) or getattr(item, "media_path", "") or ""))
+        props_held = [
+            _compact_text(str(value))
+            for value in (getattr(item, "props_held", []) or [])
+            if _compact_text(str(value))
+        ]
+        if props_held:
+            cast_lines.append(f"  props_held: {', '.join(props_held)}")
+        props_interacted = [
+            _compact_text(str(value))
+            for value in (getattr(item, "props_interacted", []) or [])
+            if _compact_text(str(value))
+        ]
+        if props_interacted:
+            cast_lines.append(f"  props_interacted: {', '.join(props_interacted)}")
+        media_path = _compact_text(str(((prompt_node.cast_media_paths or {}) if prompt_node else {}).get(cast_id) or getattr(item, "media_path", "") or ""))
         if media_path:
             cast_lines.append(f"  reference_image: {media_path}")
     if cast_lines:
@@ -2152,17 +2387,17 @@ def _frame_prompt_node_sheet_text(
             text = _compact_text(str(value or ""))
             if text:
                 prop_lines.append(f"  {label}: {text}")
-        media_path = _compact_text(str((prompt_node.prop_media_paths or {}).get(prop_id) or getattr(item, "media_path", "") or ""))
+        media_path = _compact_text(str(((prompt_node.prop_media_paths or {}) if prompt_node else {}).get(prop_id) or getattr(item, "media_path", "") or ""))
         if media_path:
             prop_lines.append(f"  reference_image: {media_path}")
     if prop_lines:
         sections.append("props:\n" + "\n".join(prop_lines))
 
     location_lines: list[str] = []
-    location_id = _compact_text(str(getattr(frame, "location_id", "") or prompt_node.location_id or ""))
+    location_id = _compact_text(str(getattr(frame, "location_id", "") or (prompt_node.location_id if prompt_node else "") or ""))
     if location_id:
         location_lines.append(f"location_id: {location_id}")
-    location_prompt = _compact_text(prompt_node.location_prompt_text)
+    location_prompt = _compact_text(prompt_node.location_prompt_text if prompt_node else "")
     if location_prompt:
         location_lines.append(f"context: {location_prompt}")
     if location_lines:
@@ -2175,63 +2410,18 @@ def _assemble_image_prompt_from_frame_prompt_node(
     frame_id: str,
     project_dir: str | Path | None,
 ) -> dict | None:
-    prompt_node = (getattr(graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+    prompt_node = _prompt_node_for_frame(graph, frame_id)
     frame = getattr(prompt_node, "frame", None) if prompt_node is not None else None
     frame = frame or graph.frames.get(frame_id)
-    if prompt_node is None or frame is None:
+    if frame is None:
         return None
 
-    reference_images: list[str] = []
-    cast_refs: list[str] = []
-    location_refs: list[str] = []
-    prop_refs: list[str] = []
-    seen: set[str] = set()
-    for item in getattr(frame, "cast_visible", []) or []:
-        cast_id = str(getattr(item, "cast_id", "") or "").strip()
-        cast_node = graph.cast.get(cast_id)
-        before = len(reference_images)
-        _direct_prompt_add_ref(
-            reference_images,
-            seen,
-            project_dir,
-            (prompt_node.cast_media_paths or {}).get(cast_id)
-            or getattr(item, "media_path", "")
-            or getattr(cast_node, "composite_path", "")
-            or cast_composite_path(cast_id),
-        )
-        if len(reference_images) > before:
-            cast_refs.append(reference_images[-1])
-    for item in getattr(frame, "prop_visible", []) or []:
-        prop_id = str(getattr(item, "prop_id", "") or "").strip()
-        prop_node = graph.props.get(prop_id)
-        before = len(reference_images)
-        _direct_prompt_add_ref(
-            reference_images,
-            seen,
-            project_dir,
-            (prompt_node.prop_media_paths or {}).get(prop_id)
-            or getattr(item, "media_path", "")
-            or getattr(prop_node, "image_path", "")
-            or prop_image_path(prop_id),
-        )
-        if len(reference_images) > before:
-            prop_refs.append(reference_images[-1])
-    for value in (prompt_node.location_media_paths or {}).values():
-        before = len(reference_images)
-        _direct_prompt_add_ref(reference_images, seen, project_dir, value)
-        if len(reference_images) > before:
-            location_refs.append(reference_images[-1])
-    if getattr(frame, "location_id", None):
-        location = graph.locations.get(str(frame.location_id)) or (getattr(graph, "sublocations", {}) or {}).get(str(frame.location_id))
-        before = len(reference_images)
-        _direct_prompt_add_ref(
-            reference_images,
-            seen,
-            project_dir,
-            getattr(location, "primary_image_path", "") or location_primary_path(str(frame.location_id)),
-        )
-        if len(reference_images) > before:
-            location_refs.append(reference_images[-1])
+    reference_images, cast_refs, location_refs, prop_refs = _frame_reference_images(
+        graph,
+        frame,
+        prompt_node,
+        project_dir,
+    )
     reference_manifest = _direct_prompt_reference_manifest(
         project_dir,
         frame_id,
@@ -2244,11 +2434,13 @@ def _assemble_image_prompt_from_frame_prompt_node(
     direct_frame_text = _direct_prompt_join(
         getattr(frame, "shot_description", ""),
         getattr(frame, "background_visual_description", ""),
-        getattr(frame, "sfx_description", ""),
-        getattr(frame, "atmospheric_sound_description", ""),
         getattr(frame, "lighting", ""),
         getattr(frame, "emotion", ""),
     )
+    visible_cast_ids = _frame_visible_cast_ids(graph, frame, prompt_node)
+    visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
+    visible_cast_lines = _frame_visible_cast_lines(graph, frame, visible_cast_ids)
+    visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
     lead = [
         f"{style_prefix}Generate one final cinematic frame.",
         "This is a single finished image, not a storyboard grid or contact sheet.",
@@ -2259,12 +2451,15 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
         _format_section("LIGHTING", [getattr(frame, "lighting", "")]),
         _format_section("EMOTION", [getattr(frame, "emotion", "")]),
-        _format_section("DIALOGUE PERFORMANCE", _frame_node_dialogue_hint(frame)),
+        _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
+        _format_section("VISIBLE CAST", visible_cast_lines),
+        _format_section("VISIBLE PROPS", visible_prop_lines),
         _format_section(
             "NEGATIVE CONSTRAINTS",
             [
                 "Use cast, prop, and location reference images as visual truth.",
                 "Do not invent cast appearance details beyond the reference images.",
+                "Do not use dialogue, sound effects, or atmospheric audio as image content.",
                 "No subtitles, captions, speech bubbles, readable dialogue words, labels, watermarks, or UI overlays.",
             ],
         ),
@@ -2295,14 +2490,9 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "size": SIZE_PRESET_MAP.get(graph.project.aspect_ratio, "landscape_16_9"),
         "out_path": frame_image_path(frame_id),
         "style_prefix_used": style_prefix,
-        "shot_packet_path": "",
         "dialogue_present": bool(getattr(frame, "dialogue", []) or []),
-        "dialogue_coverage_roles": [
-            _compact_text(str(getattr(turn, "text_coordinate", "") or ""))
-            for turn in getattr(frame, "dialogue", []) or []
-            if _compact_text(str(getattr(turn, "text_coordinate", "") or ""))
-        ],
-        "directing": getattr(frame, "directing", {}),
+        "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
+        "directing": {},
         "assembled_from": "frame_prompt_node",
     }
 
@@ -2312,214 +2502,33 @@ def frame_prompt_node_to_handler_prompt(
     frame_id: str,
     project_dir: str | Path | None = None,
 ) -> dict:
-    """Build the direct FrameHandler prompt packet from FramePromptNode.
+    """Build the direct FrameHandler prompt dict from FrameNode/FramePromptNode.
 
-    Fresh Stage 1/Stage 2 graphs should use this path. It reads the
-    FramePromptNode plus its FrameNode truth fields and resolved reference
-    media, then returns the exact dict consumed by ``sw_generate_frame`` /
-    FrameHandler. Legacy frame-packet assembly is intentionally not used here.
+    Fresh Stage 1/Stage 2 graphs use this path. It reads FrameNode truth fields
+    plus any resolved FramePromptNode reference media, then returns the exact
+    dict consumed by ``sw_generate_frame`` / FrameHandler.
     """
     prompt = _assemble_image_prompt_from_frame_prompt_node(graph, frame_id, project_dir)
     if prompt is None:
-        raise KeyError(f"FramePromptNode missing for {frame_id}")
+        raise KeyError(f"FrameNode missing for {frame_id}")
     return prompt
 
 
 def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
                           project_dir: str | Path | None = None,
                           refs: dict | None = None) -> dict:
-    """Legacy compatibility wrapper for frame image prompt construction.
+    """Build a Phase 5 image prompt directly from FrameNode visual fields."""
+    prompt = _assemble_image_prompt_from_frame_prompt_node(graph, frame_id, project_dir)
+    if prompt is None:
+        raise KeyError(f"FrameNode missing for {frame_id}")
+    return prompt
 
-    Fresh graphs should call ``frame_prompt_node_to_handler_prompt`` so the
-    FramePromptNode feeds the FrameHandler directly. This wrapper keeps older
-    graphs and audit tools alive by falling back to frame-packet assembly only
-    when the direct prompt node is absent.
 
-    The prompt itself is assembled from the canonical shot packet.
-
-    Args:
-        refs: Optional dict from ReferenceImageCollector.get_frame_references(),
-              mapping role label strings to image paths. When provided, a VISUAL
-              ANCHORS section is injected so the generator knows each ref's purpose.
-    """
-    direct_prompt = _assemble_image_prompt_from_frame_prompt_node(graph, frame_id, project_dir)
-    if direct_prompt is not None:
-        return direct_prompt
-
-    ctx = get_frame_context(graph, frame_id)
-    frame = ctx["frame"]
-    scene = ctx["scene"] or {}
-    packet = build_shot_packet(graph, frame_id)
-
-    style_prefix = _resolve_style_prefix(graph)
-    collector = ReferenceImageCollector(graph, Path(project_dir)) if project_dir else None
-    reference_images: list[str] = []
-    reference_manifest = None
-    cast_bible_snapshot = _load_cast_bible_snapshot(
-        graph,
-        frame_id=frame_id,
-        project_dir=project_dir,
-        cast_ids=packet.visible_cast_ids,
-    )
-    if collector is not None:
-        reference_images = [
-            str(path.relative_to(Path(project_dir)).as_posix())
-            for path in collector.get_flat_reference_list(frame_id)
-            if path.exists()
-        ]
-        reference_manifest = collector.build_reference_manifest_entry(frame_id)
-
-    ref_images = reference_images if collector is not None else resolve_ref_images(graph, frame_id, project_dir=project_dir)
-    size = SIZE_PRESET_MAP.get(graph.project.aspect_ratio, "landscape_16_9")
-    dialogue_coverage = _build_dialogue_coverage(graph, frame_id, ctx, packet)
-    prompt_mode = _classify_prompt_mode(packet, frame)
-    group_cast_frame = _is_group_cast_frame(packet, prompt_mode)
-    large_group_frame = _is_large_group_cast_frame(packet, prompt_mode)
-    special_handling = _format_section("SPECIAL HANDLING", _special_handling_lines(prompt_mode))
-
-    if prompt_mode == "pure_black":
-        lead_lines = [
-            "Generate one final finished frame.",
-            "Output clean pure black only.",
-        ]
-    elif prompt_mode == "loading_wheel":
-        lead_lines = [
-            "Generate one final finished frame.",
-            "Output a simple white loading spinner centered on pure black.",
-        ]
-    elif prompt_mode == "title_card":
-        lead_lines = [
-            "Generate one final finished frame.",
-            "Render a bold authored title-card insert using only the wording described in this beat.",
-            (frame.get("action_summary") if isinstance(frame, dict) else getattr(frame, "action_summary", None)) or packet.current_beat,
-        ]
-    else:
-        lead_lines = [
-            f"{style_prefix}Generate one final cinematic frame.",
-            "This is a single finished image, not a storyboard grid or contact sheet.",
-            (frame.get("action_summary") if isinstance(frame, dict) else getattr(frame, "action_summary", None)) or packet.current_beat,
-        ]
-    if scene.get("mood_keywords"):
-        lead_lines.append("Mood: " + ", ".join(scene["mood_keywords"]))
-
-    raw_blocking_lines = list(packet.blocking)
-    profile_two_shot = _is_profile_two_shot(packet, prompt_mode, frame, raw_blocking_lines)
-    image_blocking_lines = _image_blocking_lines(
-        packet,
-        mode=prompt_mode,
-        profile_two_shot=profile_two_shot,
-    )
-    single_subject_focus = _is_single_subject_focus(packet, prompt_mode, frame, image_blocking_lines)
-    single_subject_dialogue = single_subject_focus or _is_single_subject_dialogue_coverage(packet, prompt_mode)
-    subject_count_override = 1 if single_subject_focus else None
-    pose_snapshot = cast_bible_snapshot
-    if single_subject_focus:
-        pose_snapshot = _filter_pose_snapshot(
-            cast_bible_snapshot, _cast_blocking_names(packet, image_blocking_lines)
-        )
-
-    # Shared core: SHOT DESCRIPTION, CONTINUITY, VISUAL ANCHORS, AUDIO CONTEXT
-    core = _build_core_sections(
-        packet,
-        frame,
-        graph,
-        frame_id=frame_id,
-        refs=refs,
-        pose_snapshot=pose_snapshot,
-        include_pose_history=False,
-    )
-
-    image_location_lines = _image_location_lines(
-        packet,
-        mode=prompt_mode,
-        single_subject_dialogue=single_subject_dialogue,
-    )
-    image_background_lines = _image_background_lines(
-        graph,
-        packet,
-        mode=prompt_mode,
-        single_subject_dialogue=single_subject_dialogue,
-    )
-    image_cast_lines = _image_cast_lines(packet, mode=prompt_mode)
-    visible_cast_names = [
-        graph.cast[cast_id].name
-        for cast_id in packet.visible_cast_ids
-        if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
-    ]
-    visible_cast_labels = [
-        (
-            f"{cast_id} ({_compact_text(graph.cast[cast_id].name)})"
-            if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
-            else cast_id
-        )
-        for cast_id in packet.visible_cast_ids
-        if _compact_text(cast_id)
-    ]
-    prompt_sheet_nodes_text = _build_prompt_sheet_nodes_text(
-        graph,
-        packet,
-        image_cast_lines=list(packet.cast_invariants),
-        cast_guidance_lines=image_cast_lines,
-        image_blocking_lines=image_blocking_lines,
-        image_location_lines=image_location_lines,
-        image_background_lines=image_background_lines,
-        pose_lock_lines=_pose_lock_lines(pose_snapshot, include_history=False),
-        prompt_mode=prompt_mode,
-    )
-
-    sections = [
-        "\n".join(_compact_text(line) for line in lead_lines if _compact_text(line)),
-        special_handling,
-        core["shot_description"],
-        core["position_blocks"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
-        _format_section(
-            "CONTINUITY",
-            _image_continuity_lines(
-                packet,
-                mode=prompt_mode,
-                single_subject_focus=single_subject_focus,
-                large_group_frame=large_group_frame,
-            ),
-        ),
-        core["visual_anchors"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
-        _format_section("SUBJECT COUNT", _subject_count_lines(packet, prompt_mode, override=subject_count_override)),
-        _format_section("VISIBLE CAST", [", ".join(visible_cast_labels)])
-        if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} and visible_cast_labels
-        else "",
-        _format_section(
-            "NEGATIVE CONSTRAINTS",
-            _negative_constraints(
-                packet,
-                dialogue_present=packet.audio.dialogue_present,
-                mode=prompt_mode,
-                subject_count_override=subject_count_override,
-            ),
-        ),
-    ]
-    full_prompt = "\n\n".join(section for section in sections if section).strip()
-
-    beat_id = _frame_beat_id(frame)
-    result = {
-        "frame_id": frame_id,
-        "beat_id": beat_id,
-        "scene_id": beat_id,
-        "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),
-        "prompt": full_prompt,
-        "prompt_sheet_nodes_text": prompt_sheet_nodes_text,
-        "ref_images": ref_images,
-        "reference_images": reference_images,
-        "reference_manifest": reference_manifest,
-        "cast_bible_snapshot": cast_bible_snapshot,
-        "position_block_tokens": _position_block_lines(graph, frame_id),
-        "size": size,  # canonical schema key — do not use legacy 'image_size'
-        "out_path": frame_image_path(frame_id),
-        "style_prefix_used": style_prefix,
-        "shot_packet_path": f"frames/shot_packets/{frame_id}.json",
-        "dialogue_present": packet.audio.dialogue_present,
-        "dialogue_coverage_roles": [str(item["role"]) for item in dialogue_coverage],
-        "directing": frame.get("directing", {}) if isinstance(frame, dict) else getattr(frame, "directing", {}),
-    }
-    return result
+def assemble_frame_prompt(graph: NarrativeGraph, frame_id: str,
+                          project_dir: str | Path | None = None,
+                          refs: dict | None = None) -> dict:
+    """Public rebuild entry point for Phase 5 frame prompts."""
+    return assemble_image_prompt(graph, frame_id, project_dir=project_dir, refs=refs)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -2660,27 +2669,18 @@ def _frame_cast_visible_records(
 def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
                           project_dir: str | Path | None = None,
                           refs: dict | None = None) -> dict:
-    """Build a Grok native-audio video prompt for a frame.
+    """Build a Grok native-audio video prompt directly from FrameNode fields."""
+    frame = graph.frames.get(frame_id)
+    if frame is None:
+        raise KeyError(f"FrameNode missing for {frame_id}")
+    prompt_node = _prompt_node_for_frame(graph, frame_id)
+    visible_cast_ids = _frame_visible_cast_ids(graph, frame, prompt_node)
+    visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
+    dialogue_turns = _frame_dialogue_turns(frame)
+    dialogue_present = _frame_dialogue_present(frame)
 
-    The only behavioral branch is whether dialogue exists on the frame.
-    There are no alternate video providers or external audio inputs.
-
-    Args:
-        refs: Optional dict from ReferenceImageCollector.get_frame_references(),
-              mapping role label strings to image paths. When provided, a VISUAL
-              ANCHORS section is injected listing each reference by role.
-
-    Note on action_summary: it should still carry the most important
-    environmental context (lighting, atmosphere, location atmosphere) because
-    it leads the prompt and anchors downstream refinement.
-    """
-    ctx = get_frame_context(graph, frame_id)
-    frame = ctx["frame"]
-    scene = ctx["scene"] or {}
-    packet = build_shot_packet(graph, frame_id)
-    dialogue_coverage = _build_dialogue_coverage(graph, frame_id, ctx, packet)
-    collector = ReferenceImageCollector(graph, Path(project_dir)) if project_dir else None
     reference_images: list[str] = []
+    collector = ReferenceImageCollector(graph, Path(project_dir)) if project_dir else None
     if collector is not None:
         reference_images = [
             str(path.relative_to(Path(project_dir)).as_posix())
@@ -2691,52 +2691,22 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         graph,
         frame_id=frame_id,
         project_dir=project_dir,
-        cast_ids=packet.visible_cast_ids,
+        cast_ids=visible_cast_ids,
     )
-    _require_video_shot_payload(frame_id, packet)
+    if not _compact_text(getattr(frame, "shot_description", "")):
+        raise ValueError(f"{frame_id}: missing FrameNode.shot_description for video prompt assembly")
 
     camera_movement = "as described"
-
-    # Kinetic style hint — preserves motion physics constraint even without style_prefix.
-    # style_prefix is omitted from video lead lines to save tokens; KINETIC_STYLE_HINT
-    # injects a condensed 2-3 word substitute so the model keeps the right physics.
     media_style = graph.project.media_style or "live_clear"
     kinetic_hint = KINETIC_STYLE_HINT.get(media_style, "")
-
-    frame_video_block = (
-        frame.get("video_optimized_prompt_block", "")
-        if isinstance(frame, dict)
-        else getattr(frame, "video_optimized_prompt_block", "")
+    compressed_lead = _direct_prompt_join(
+        getattr(frame, "video_optimized_prompt_block", ""),
+        getattr(frame, "action_summary", ""),
+    ) or _direct_prompt_join(
+        getattr(frame, "shot_description", ""),
+        getattr(frame, "background_visual_description", ""),
     )
-    frame_action_summary = (
-        frame.get("action_summary", "")
-        if isinstance(frame, dict)
-        else getattr(frame, "action_summary", "")
-    )
-    compressed_lead = packet.video_optimized_prompt_block or frame_video_block or frame_action_summary
-    prompt_mode = _classify_prompt_mode(packet, frame)
-    special_handling = _format_section("SPECIAL HANDLING", _special_handling_lines(prompt_mode))
-
-    if prompt_mode == "pure_black":
-        lead_lines = [
-            "Generate a cinematic motion clip with native audio.",
-            "Hold on full-frame pure black with no visible imagery.",
-        ]
-    elif prompt_mode == "loading_wheel":
-        lead_lines = [
-            "Generate a cinematic motion clip with native audio.",
-            "Hold on a simple white loading spinner centered on pure black.",
-        ]
-    elif prompt_mode == "title_card":
-        lead_lines = [
-            "Generate a cinematic motion clip with native audio.",
-            "Render a bold authored title-card insert using only the wording described in this beat.",
-            compressed_lead or packet.current_beat,
-        ]
-    else:
-        lead_lines = ["Generate a cinematic motion clip with native audio."]
-    if scene.get("mood_keywords"):
-        lead_lines.append("Mood: " + ", ".join(scene["mood_keywords"]))
+    lead_lines = ["Generate a cinematic motion clip with native audio."]
 
     dialogue_turn_lines: list[str] = []
     dialogue_line_all: list[str] = []
@@ -2744,17 +2714,39 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     tone_delivery_values: list[str] = []
     primary_voice_tempo = ""
     dialogue_delivery = ""
-    for turn in packet.audio.turns:
-        speaker_name = _get_cast_name(ctx["cast"], turn.cast_id) or turn.speaker or turn.cast_id or "Character"
+    env = getattr(frame, "dialogue_environment", None)
+    env_medium = _compact_text(str(getattr(env, "medium", "") or ""))
+    env_intensity = _compact_text(str(getattr(env, "intensity", "") or ""))
+    env_atmosphere = [
+        _compact_text(str(item))
+        for item in (getattr(env, "atmosphere", []) or [])
+        if _compact_text(str(item))
+    ]
+    for turn in dialogue_turns:
+        cast_id = _compact_text(str(getattr(turn, "cast_id", "") or ""))
+        cast_node = graph.cast.get(cast_id)
+        speaker_name = (
+            _compact_text(str(getattr(turn, "speaker_tag", "") or ""))
+            or _compact_text(str(getattr(cast_node, "name", "") or ""))
+            or cast_id
+            or "Character"
+        )
         if speaker_name and speaker_name not in speaker_tags:
             speaker_tags.append(speaker_name)
-        speaker_voice = _get_cast_voice_profile(ctx["cast"], turn.cast_id)
+        voice = getattr(cast_node, "voice", None) if cast_node else None
+        speaker_voice = {
+            "voice_description": getattr(voice, "voice_description", "") if voice else "",
+            "delivery_style": getattr(voice, "delivery_style", "") if voice else "",
+            "tone": getattr(voice, "tone", "") if voice else "",
+            "tempo": getattr(voice, "tempo", "") if voice else "",
+            "personality": getattr(cast_node, "personality", "") if cast_node else "",
+        }
         delivery, tempo = _build_dialogue_delivery({
-            "performance_direction": turn.performance_direction,
-            "env_intensity": turn.env_intensity,
-            "env_distance": turn.env_distance,
-            "env_medium": turn.env_medium,
-            "env_atmosphere": turn.env_atmosphere,
+            "performance_direction": getattr(turn, "tone_delivery", ""),
+            "env_intensity": env_intensity,
+            "env_distance": "",
+            "env_medium": env_medium,
+            "env_atmosphere": env_atmosphere,
         }, speaker_voice)
         if not primary_voice_tempo:
             primary_voice_tempo = tempo
@@ -2762,40 +2754,65 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             dialogue_delivery = delivery
         if delivery and delivery not in tone_delivery_values:
             tone_delivery_values.append(delivery)
-        if turn.line:
-            dialogue_line_all.append(turn.line)
-            detail = f'{speaker_name}: "{turn.line}"'
+        line_text = _compact_text(str(getattr(turn, "text", "") or ""))
+        if line_text:
+            dialogue_line_all.append(line_text)
+            detail = f'{speaker_name}: "{line_text}"'
             if delivery:
                 detail += f" | delivery {delivery}"
             dialogue_turn_lines.append(detail)
 
-    dialogue_lines = []
-    if packet.audio.dialogue_present:
+    dialogue_lines: list[str] = []
+    if dialogue_present:
         dialogue_lines.append("Native spoken dialogue is required in this clip.")
         dialogue_lines.extend(dialogue_turn_lines)
     else:
         dialogue_lines.append("No spoken dialogue. Native audio should come only from ambience.")
-    if packet.audio.ambient_layers:
-        dialogue_lines.append("Ambient layers: " + ", ".join(packet.audio.ambient_layers))
-    if packet.audio.background_music:
-        dialogue_lines.append("Background music: " + packet.audio.background_music)
+    if getattr(frame, "sfx_description", ""):
+        dialogue_lines.append("SFX: " + _compact_text(getattr(frame, "sfx_description", "")))
+    if getattr(frame, "atmospheric_sound_description", ""):
+        dialogue_lines.append("Atmosphere: " + _compact_text(getattr(frame, "atmospheric_sound_description", "")))
 
-    duration_data = _resolve_video_duration(
-        graph,
-        frame_id,
-        frame,
-        packet,
-        dialogue_coverage,
-        primary_voice_tempo,
-    )
-    actual_duration = int(duration_data["duration"])
-    recommended_duration = duration_data["recommended_duration"]
-    duration_reason = str(duration_data["duration_reason"])
-    dialogue_fit_status = str(duration_data["dialogue_fit_status"])
-    dialogue_timing = duration_data["dialogue_timing"]
-    duration_allocation_details = duration_data["duration_allocation_details"]
-    dialogue_extension_required = bool(duration_data.get("dialogue_extension_required"))
-    dialogue_extension_plans = duration_data.get("dialogue_extension_plans") or []
+    dialogue_timing = _estimate_dialogue_timing(
+        dialogue_line_all,
+        tempo=primary_voice_tempo,
+        env_intensity=env_intensity,
+    ) if dialogue_line_all else None
+    authored_duration = getattr(frame, "suggested_duration", None)
+    duration_candidates: list[tuple[str, float]] = [("formula_default", float(_formula_default_duration(frame, "")))]
+    if authored_duration and MIN_VIDEO_DURATION_SECONDS <= authored_duration <= MAX_VIDEO_DURATION_SECONDS:
+        duration_candidates.append(("authored_duration", float(authored_duration)))
+    if dialogue_timing:
+        duration_candidates.append(("dialogue_timing", float(dialogue_timing["recommended_duration"])))
+    duration_reason, recommended_duration_float = max(duration_candidates, key=lambda item: item[1])
+
+    dialogue_extension_required = bool(getattr(frame, "video_extension_required", False))
+    dialogue_extension_plans: list[dict[str, object]] = []
+    if dialogue_extension_required:
+        primary_duration = float(getattr(frame, "primary_clip_duration_sec", 0.0) or MIN_VIDEO_DURATION_SECONDS)
+        recommended_duration_float = max(MIN_VIDEO_DURATION_SECONDS, primary_duration)
+        duration_reason = "dialogue_primary_clip_for_extension"
+        dialogue_extension_plans.append({
+            "dialogue_id": _frame_dialogue_coordinates(frame)[0] if _frame_dialogue_coordinates(frame) else frame_id,
+            "dialogue_text": " ".join(dialogue_line_all),
+            "speaker": ", ".join(speaker_tags),
+            "primary_clip_duration_sec": primary_duration,
+            "extension_count": int(getattr(frame, "video_extension_count", 0) or 0),
+            "extension_total_duration_sec": float(getattr(frame, "video_extension_total_duration_sec", 0.0) or 0.0),
+            "extension_prompts": list(getattr(frame, "video_extension_prompts", []) or []),
+        })
+
+    actual_duration = int(min(MAX_VIDEO_DURATION_SECONDS, max(MIN_VIDEO_DURATION_SECONDS, math.ceil(recommended_duration_float))))
+    recommended_duration = round(recommended_duration_float, 2)
+    if dialogue_extension_required:
+        dialogue_fit_status = "extension_required"
+    elif dialogue_line_all and recommended_duration_float > MAX_VIDEO_DURATION_SECONDS:
+        dialogue_fit_status = "capped_to_model_max"
+    elif dialogue_line_all:
+        dialogue_fit_status = "fits"
+    else:
+        dialogue_fit_status = "no_dialogue"
+    duration_allocation_details: list[dict[str, object]] = []
 
     dialogue_pacing = ""
     if dialogue_line_all:
@@ -2810,67 +2827,51 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         else:
             dialogue_pacing = "slow"
 
-    # Shared core is still built for pose/visual-anchor extraction, but R2V
-    # keeps bulky entity state in prompt_sheet_video_text and uses a lean
-    # dialogue-first textual prompt.
-    core = _build_core_sections(packet, frame, graph, frame_id=frame_id, refs=refs, pose_snapshot=cast_bible_snapshot)
-    video_location_lines = list(packet.location_invariants)
-    video_background_lines = list(packet.background)
-    dialogue_coverage_lines = _dialogue_coverage_lines(dialogue_coverage, for_video=True)
-    dialogue_guard_lines = _dialogue_prompt_guard_lines(dialogue_coverage)
-    frame_scalar = (
-        (lambda key: str(frame.get(key, "") or "").strip())
-        if isinstance(frame, dict)
-        else (lambda key: str(getattr(frame, key, "") or "").strip())
-    )
-    sfx_text = frame_scalar("sfx_description")
-    if not sfx_text:
-        sfx_text = "; ".join(_normalize_ws(layer) for layer in packet.audio.ambient_layers if _normalize_ws(layer))
-    ambient_sound_text = "; ".join(
-        _normalize_ws(layer) for layer in packet.audio.ambient_layers if _normalize_ws(layer)
-    ) or frame_scalar("ambient_sound")
-    background_music_text = packet.audio.background_music or ""
-    prompt_sheet_video_text = _build_prompt_sheet_video_text(
-        graph,
-        packet,
-        image_location_lines=video_location_lines,
-        image_background_lines=video_background_lines,
-        pose_lock_lines=_pose_lock_lines(cast_bible_snapshot, include_history=True),
-        dialogue_coverage_lines=dialogue_coverage_lines,
-        prompt_mode=prompt_mode,
-        ambient_sound=ambient_sound_text or background_music_text,
-        background_visual_description=frame_scalar("background_visual_description"),
-        sfx_description=sfx_text,
-        atmospheric_sound_description=frame_scalar("atmospheric_sound_description"),
-        shot_description=frame_scalar("shot_description") or packet.shot_description,
-        lighting=frame_scalar("lighting"),
-        emotion=frame_scalar("emotion"),
+    frame_scalar = lambda key: str(getattr(frame, key, "") or "").strip()
+    prompt_sheet_video_text = "\n\n".join(
+        section for section in [
+            _frame_prompt_node_sheet_text(graph, prompt_node, frame),
+            _format_section("VISIBLE CAST", _frame_visible_cast_lines(graph, frame, visible_cast_ids)),
+            _format_section("VISIBLE PROPS", _frame_visible_prop_lines(graph, frame, visible_prop_ids)),
+            _format_section("LOCATION", [frame_scalar("location_id")]),
+            _format_section("FRAME VISUAL", [
+                frame_scalar("shot_description"),
+                frame_scalar("background_visual_description"),
+                frame_scalar("lighting"),
+                frame_scalar("emotion"),
+            ]),
+            _format_section("FRAME AUDIO", [
+                frame_scalar("sfx_description"),
+                frame_scalar("atmospheric_sound_description"),
+            ]),
+        ]
+        if section
     )
 
     acting_lines = [
-        compressed_lead or packet.current_beat,
-        *packet.blocking,
+        compressed_lead,
+        *_frame_visible_cast_lines(graph, frame, visible_cast_ids),
     ]
     camera_lines = [
-        f"Shot description: {packet.shot_description}",
+        f"Shot description: {frame_scalar('shot_description')}",
         f"Motion: {camera_movement}",
         kinetic_hint,
     ]
-    motion_lines = _motion_continuity_lines(frame, packet)
-    if not motion_lines:
-        motion_lines = ["Maintain physically continuous motion from the target frame."]
+    motion_lines = ["Maintain physically continuous motion from the target frame."]
     negative_lines = [
         "No subtitles, captions, speech bubbles, lyric text, labels, watermarks, or UI overlays.",
         "Keep identities, wardrobe, blocking, and location consistent with the reference images and prompt-sheet-video.",
     ]
+    dialogue_guard_lines = []
+    if dialogue_present:
+        dialogue_guard_lines.append(
+            "Do not restage the room. Preserve cast positions, eyelines, prop geography, and blocking; use only expression, breath, posture, crop, angle, or a gentle push for dialogue motion."
+        )
 
     sections = [
         "\n".join(_compact_text(line) for line in lead_lines if _compact_text(line)),
         _format_section("DIALOGUE", dialogue_lines),
         _format_section("DIALOGUE COVERAGE", dialogue_guard_lines),
-        special_handling,
-        core["visual_anchors"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
-        core["position_blocks"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
         _format_section("ACTING", acting_lines),
         _format_section("CAMERA", camera_lines),
         _format_section("MOTION", motion_lines),
@@ -2887,7 +2888,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "frame_id": frame_id,
         "beat_id": beat_id,
         "scene_id": beat_id,
-        "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),
+        "sequence_index": getattr(frame, "sequence_index", 0),
         "prompt": full_prompt,
         "rep_video_prompt": frame_scalar("rep_video_prompt"),
         "prompt_sheet_video_text": prompt_sheet_video_text,
@@ -2905,9 +2906,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "speaker_tag": speaker_tag_text,
         "tone_delivery": tone_delivery_text,
         "background_visual_description": frame_scalar("background_visual_description"),
-        "sfx_description": sfx_text,
+        "sfx_description": frame_scalar("sfx_description"),
         "atmospheric_sound_description": frame_scalar("atmospheric_sound_description"),
-        "shot_description": frame_scalar("shot_description") or packet.shot_description,
+        "shot_description": frame_scalar("shot_description"),
         "lighting": frame_scalar("lighting"),
         "emotion": frame_scalar("emotion"),
         "voice_delivery": dialogue_delivery,
@@ -2918,19 +2919,18 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "dialogue_word_count": dialogue_timing["word_count"] if dialogue_timing else 0,
         "dialogue_turn_count": dialogue_timing["turn_count"] if dialogue_timing else 0,
         "dialogue_exceeds_model_max": bool(dialogue_timing["exceeds_model_max"]) if dialogue_timing else False,
-        "action_summary": frame.get("action_summary", "") if isinstance(frame, dict) else getattr(frame, "action_summary", ""),
-        "video_optimized_prompt_block": packet.video_optimized_prompt_block,
+        "action_summary": frame_scalar("action_summary"),
+        "video_optimized_prompt_block": frame_scalar("video_optimized_prompt_block"),
         "cast_bible_snapshot": cast_bible_snapshot,
         "position_block_tokens": _position_block_lines(graph, frame_id),
-        "shot_type": packet.shot_description,
+        "shot_type": frame_scalar("shot_description"),
         "camera_motion": camera_movement,
-        "shot_packet_path": f"frames/shot_packets/{frame_id}.json",
-        "dialogue_present": packet.audio.dialogue_present,
-        "dialogue_coverage_roles": [str(item["role"]) for item in dialogue_coverage],
+        "dialogue_present": dialogue_present,
+        "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
         "duration_allocation_details": duration_allocation_details,
         "duration_model_min_seconds": MIN_VIDEO_DURATION_SECONDS,
         "duration_model_max_seconds": MAX_VIDEO_DURATION_SECONDS,
-        "directing": frame.get("directing", {}) if isinstance(frame, dict) else getattr(frame, "directing", {}),
+        "directing": {},
     }
     from pipeline.graph.video_prompt_node import dump_video_prompt_node
     result["video_prompt_node"] = dump_video_prompt_node(result)
@@ -3233,7 +3233,6 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
 
     Writes:
         frames/prompts/{frame_id}_image.json
-        frames/shot_packets/{frame_id}.json
         video/prompts/{frame_id}_video.json
         cast/prompts/{cast_id}_composite.json
         locations/prompts/{location_id}_location.json
@@ -3243,18 +3242,16 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
     """
     project_dir = Path(project_dir)
     frame_prompt_dir = project_dir / "frames" / "prompts"
-    shot_packet_dir = project_dir / "frames" / "shot_packets"
     video_prompt_dir = project_dir / "video" / "prompts"
     cast_prompt_dir = project_dir / "cast" / "prompts"
     loc_prompt_dir = project_dir / "locations" / "prompts"
     prop_prompt_dir = project_dir / "props" / "prompts"
 
-    for d in [frame_prompt_dir, shot_packet_dir, video_prompt_dir, cast_prompt_dir, loc_prompt_dir, prop_prompt_dir]:
+    for d in [frame_prompt_dir, video_prompt_dir, cast_prompt_dir, loc_prompt_dir, prop_prompt_dir]:
         d.mkdir(parents=True, exist_ok=True)
 
     stale_prompt_patterns = {
         frame_prompt_dir: "*_image.json",
-        shot_packet_dir: "*.json",
         video_prompt_dir: "*_video.json",
         cast_prompt_dir: "*_composite.json",
         loc_prompt_dir: "*_location.json",
@@ -3264,7 +3261,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
         for existing in directory.glob(pattern):
             existing.unlink()
 
-    counts = {"image_prompts": 0, "shot_packets": 0, "video_prompts": 0, "composite_prompts": 0,
+    counts = {"image_prompts": 0, "video_prompts": 0, "composite_prompts": 0,
               "location_prompts": 0, "prop_prompts": 0}
 
     try:
@@ -3276,21 +3273,8 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
         print(f"WARNING: Failed to sync cast bible before prompt assembly: {exc}")
 
     # Frame prompts — each sub-step runs in its own try-block so a failure
-    # in one stage (e.g. PIL OSError while loading a truncated reference
-    # image during image-prompt assembly) doesn't silently skip the
-    # downstream video prompt. Previously a single failure left the frame
-    # with dialogue + shot packet but no video prompt JSON, which later
-    # made graph_validate_dialogue reject the frame and block frame-gen.
+    # in image-prompt assembly doesn't silently skip the downstream video prompt.
     for frame_id in graph.frame_order:
-        try:
-            packet = build_shot_packet(graph, frame_id)
-            (shot_packet_dir / f"{frame_id}.json").write_text(
-                json.dumps(packet.model_dump(), indent=2, ensure_ascii=False), encoding="utf-8"
-            )
-            counts["shot_packets"] += 1
-        except Exception as e:
-            print(f"WARNING: Failed to build shot packet for {frame_id}: {e}")
-
         try:
             img = assemble_image_prompt(graph, frame_id, project_dir=project_dir)
             (frame_prompt_dir / f"{frame_id}_image.json").write_text(

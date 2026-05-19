@@ -27,17 +27,13 @@ def video_generation_preflight_error(
     project_dir: Path,
     *,
     graph_store_factory: Callable[[Path], Any] | None = None,
-    build_shot_packet_fn: Callable[[Any, str], Any] | None = None,
+    frame_payload_fn: Callable[[Any, str], Any] | None = None,
 ) -> str | None:
     try:
         if graph_store_factory is None:
             from pipeline.graph.store import GraphStore
 
             graph_store_factory = GraphStore
-        if build_shot_packet_fn is None:
-            from pipeline.graph.api import build_shot_packet
-
-            build_shot_packet_fn = build_shot_packet
         graph = graph_store_factory(project_dir).load()
     except Exception as exc:
         return f"Video generation preflight failed while loading graph state: {exc}"
@@ -45,15 +41,17 @@ def video_generation_preflight_error(
     frame_ids = list(getattr(graph, "frame_order", None) or list(getattr(graph, "frames", {}).keys()))
     for frame_id in frame_ids:
         try:
-            packet = build_shot_packet_fn(graph, frame_id)
+            frame = frame_payload_fn(graph, frame_id) if frame_payload_fn is not None else getattr(graph, "frames", {}).get(frame_id)
         except Exception as exc:
             return f"Video generation preflight failed for {frame_id}: {exc}"
 
         missing: list[str] = []
-        if not str(getattr(packet, "shot_description", "") or "").strip():
+        if frame is None:
+            missing.append("frame")
+        elif not str(getattr(frame, "shot_description", "") or "").strip():
             missing.append("shot_description")
         if missing:
-            return f"{frame_id}: incomplete shot packet for video prompt assembly; missing {', '.join(missing)}"
+            return f"{frame_id}: incomplete FrameNode for video prompt assembly; missing {', '.join(missing)}"
     return None
 
 

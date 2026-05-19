@@ -135,7 +135,7 @@ def guess_asset_kind(rel_path: str | Path) -> str:
         return "cast_asset"
     if rel.startswith("frames/prompts/"):
         return "frame_prompt"
-    if rel.startswith("frames/shot_packets/") or rel.startswith("frames/ref_packs/"):
+    if rel.startswith("frames/ref_packs/"):
         return "frame_prompt"
     if rel.startswith(f"{video_clips_dir()}/"):
         return "video_clip"
