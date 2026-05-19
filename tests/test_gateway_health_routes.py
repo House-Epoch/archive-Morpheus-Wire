@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from web.routes.gateway_health import GatewayHealthDependencies, register_gateway_health_routes
+from web.routes.gateway_health import (
+    GatewayHealthDependencies,
+    probe_supabase_readiness,
+    register_gateway_health_routes,
+)
 
 
 def _client_for(deps: GatewayHealthDependencies) -> TestClient:
@@ -46,6 +51,30 @@ def test_gateway_health_and_version_routes() -> None:
     assert health["activeProjectId"] == "project-a"
     assert ready.status_code == 503
     assert ready.json()["supabaseStatus"] == "initializing"
+
+
+def test_supabase_readiness_reports_auth_errors_as_unready() -> None:
+    class Response:
+        status_code = 401
+
+    class Client:
+        async def get(self, *_args, **_kwargs):
+            return Response()
+
+    deps = GatewayHealthDependencies(
+        version_commit="abc123",
+        version_built_at="deploy-1",
+        api_version="1",
+        supabase_url="https://example.supabase.co",
+        supabase_service_role_key="bad-key",
+        get_http_client=lambda: Client(),  # type: ignore[return-value]
+        gateway_log=lambda *_args, **_kwargs: None,
+        runtime_running_count=lambda: 0,
+        runtime_current_project_id=lambda: None,
+        logger=logging.getLogger("test"),
+    )
+
+    assert asyncio.run(probe_supabase_readiness(deps)) == "error:401"
 
 
 def test_client_error_ingest_uses_injected_writer() -> None:

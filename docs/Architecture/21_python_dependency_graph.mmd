@@ -227,6 +227,7 @@ graph TD
     tests_test_gateway_proxy_split["tests.test_gateway_proxy_split"]
     tests_test_gateway_public_routes["tests.test_gateway_public_routes"]
     tests_test_gateway_sidecar_launch["tests.test_gateway_sidecar_launch"]
+    tests_test_gateway_static_routes["tests.test_gateway_static_routes"]
     tests_test_gateway_write_leases["tests.test_gateway_write_leases"]
     tests_test_graph_validate_video_direction["tests.test_graph_validate_video_direction"]
     tests_test_image_tagger_paths["tests.test_image_tagger_paths"]
@@ -963,6 +964,7 @@ graph TD
     tests_test_gateway_proxy_split --> web_proxy
     tests_test_gateway_public_routes --> web_routes_gateway_public
     tests_test_gateway_sidecar_launch --> web_gateway_app
+    tests_test_gateway_static_routes --> web_routes_gateway_static
     tests_test_gateway_write_leases --> web
     tests_test_gateway_write_leases --> web_gateway_app
     tests_test_gateway_write_leases --> web_gateway_write_leases

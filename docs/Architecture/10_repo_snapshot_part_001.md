@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-19T03:24:24.975512+00:00`
+- Generated at: `2026-05-19T03:51:41.775027+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `931`
-- Text files embedded: `894`
+- Included files: `932`
+- Text files embedded: `895`
 - Binary files summarized: `37`
-- Total bytes scanned: `18764341`
+- Total bytes scanned: `18767998`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -181748,6 +181748,38 @@ class _MediaMirror:
         return False
 
 
+class _AvailableMediaMirror:
+    def is_available(self) -> bool:
+        return True
+
+
+class _StorageResponse:
+    def __init__(self, status_code: int, payload: list[dict[str, Any]] | None = None) -> None:
+        self.status_code = status_code
+        self._payload = payload or []
+
+    def json(self) -> list[dict[str, Any]]:
+        return self._payload
+
+
+class _StorageClient:
+    def __init__(self, pages: dict[tuple[str, str, int], list[dict[str, Any]]]) -> None:
+        self.pages = pages
+        self.list_calls: list[tuple[str, str, int]] = []
+        self.deleted: list[str] = []
+
+    async def post(self, url: str, *, json: dict[str, Any], **_kwargs: Any) -> _StorageResponse:
+        bucket = url.rsplit("/", 1)[-1]
+        prefix = str(json.get("prefix") or "")
+        offset = int(json.get("offset") or 0)
+        self.list_calls.append((bucket, prefix, offset))
+        return _StorageResponse(200, self.pages.get((bucket, prefix, offset), []))
+
+    async def request(self, _method: str, _url: str, *, json: dict[str, Any], **_kwargs: Any) -> _StorageResponse:
+        self.deleted.extend(str(item) for item in (json.get("prefixes") or []))
+        return _StorageResponse(200)
+
+
 def _deps(
     tmp_path: Path,
     calls: dict[str, Any],
@@ -181765,6 +181797,7 @@ def _deps(
     should_force_cloud_scaffold=None,
     media_mirror=None,
     upsert_user_project_row=None,
+    http_client=None,
 ) -> gateway_bridge_projects.GatewayBridgeProjectDependencies:
     async def default_require_authenticated_user(_request):
         return {"id": "owner_1", "email": "owner@example.com"}
@@ -181817,7 +181850,7 @@ def _deps(
         supabase_rest_select=supabase_rest_select or default_supabase_rest_select,
         runtime_stop_project=runtime_stop_project or default_runtime_stop_project,
         media_mirror=media_mirror or _MediaMirror(),
-        get_http_client=lambda: object(),
+        get_http_client=lambda: http_client or object(),
         supabase_url="https://example.supabase.co",
         supabase_service_role_key="service-role",
         should_force_cloud_scaffold=should_force_cloud_scaffold or (lambda: False),
@@ -181960,6 +181993,72 @@ def test_bridge_delete_project_cascades_when_project_row_missing(tmp_path: Path)
     assert result["user_projects_deleted"] is True
     assert calls["runtime_stops"] == ["project_1"]
     assert calls["deleted_user_rows"] == [("owner_1", "project_1")]
+
+
+def test_cascade_delete_project_state_recursively_deletes_storage_objects(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    storage = _StorageClient(
+        {
+            (
+                "project-assets",
+                "project_1/",
+                0,
+            ): [
+                {"name": "root.png", "id": "object-root"},
+                {"name": "video", "id": None},
+            ],
+            (
+                "project-assets",
+                "project_1/video/",
+                0,
+            ): [
+                {"name": "clips", "id": None},
+            ],
+            (
+                "project-assets",
+                "project_1/video/clips/",
+                0,
+            ): [
+                {"name": "f_001.mp4", "id": "object-clip"},
+            ],
+        }
+    )
+    deps = _deps(
+        tmp_path,
+        calls,
+        media_mirror=_AvailableMediaMirror(),
+        http_client=storage,
+    )
+
+    result = asyncio.run(
+        gateway_bridge_projects.cascade_delete_project_state(
+            "owner_1",
+            "project_1",
+            None,
+            deps=deps,
+        )
+    )
+
+    assert "project_1/video/clips/f_001.mp4" in storage.deleted
+    assert "project_1/root.png" in storage.deleted
+    assert result["storage_objects_cleared"]["project-assets"] == 2
+
+
+def test_cascade_delete_project_state_skips_user_row_delete_without_owner(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    deps = _deps(tmp_path, calls)
+
+    result = asyncio.run(
+        gateway_bridge_projects.cascade_delete_project_state(
+            "",
+            "orphan_project",
+            None,
+            deps=deps,
+        )
+    )
+
+    assert result["user_projects_deleted"] is False
+    assert "deleted_user_rows" not in calls
 ```
 
 ## `tests/test_gateway_bridge_state_routes.py`
@@ -182117,12 +182216,17 @@ def test_web_gateway_registers_split_auth_routes() -> None:
 ```python
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from web.routes.gateway_health import GatewayHealthDependencies, register_gateway_health_routes
+from web.routes.gateway_health import (
+    GatewayHealthDependencies,
+    probe_supabase_readiness,
+    register_gateway_health_routes,
+)
 
 
 def _client_for(deps: GatewayHealthDependencies) -> TestClient:
@@ -182163,6 +182267,30 @@ def test_gateway_health_and_version_routes() -> None:
     assert health["activeProjectId"] == "project-a"
     assert ready.status_code == 503
     assert ready.json()["supabaseStatus"] == "initializing"
+
+
+def test_supabase_readiness_reports_auth_errors_as_unready() -> None:
+    class Response:
+        status_code = 401
+
+    class Client:
+        async def get(self, *_args, **_kwargs):
+            return Response()
+
+    deps = GatewayHealthDependencies(
+        version_commit="abc123",
+        version_built_at="deploy-1",
+        api_version="1",
+        supabase_url="https://example.supabase.co",
+        supabase_service_role_key="bad-key",
+        get_http_client=lambda: Client(),  # type: ignore[return-value]
+        gateway_log=lambda *_args, **_kwargs: None,
+        runtime_running_count=lambda: 0,
+        runtime_current_project_id=lambda: None,
+        logger=logging.getLogger("test"),
+    )
+
+    assert asyncio.run(probe_supabase_readiness(deps)) == "error:401"
 
 
 def test_client_error_ingest_uses_injected_writer() -> None:
@@ -182436,6 +182564,46 @@ def test_sidecar_launch_command_uses_module_entrypoint(monkeypatch) -> None:
         "--port",
         "4567",
     ]
+```
+
+## `tests/test_gateway_static_routes.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+from web.routes.gateway_static import GatewayStaticDependencies, frontend
+
+
+def test_frontend_rejects_prefix_matched_sibling_directory(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    sibling = tmp_path / "dist2"
+    dist.mkdir()
+    sibling.mkdir()
+    (dist / "index.html").write_text("index", encoding="utf-8")
+    (sibling / "secret.txt").write_text("secret", encoding="utf-8")
+
+    response = asyncio.run(
+        frontend("../dist2/secret.txt", deps=GatewayStaticDependencies(frontend_dist=dist))
+    )
+
+    assert Path(response.path) == dist / "index.html"
+
+
+def test_frontend_serves_file_inside_dist(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    assets = dist / "assets"
+    assets.mkdir(parents=True)
+    target = assets / "app.js"
+    target.write_text("console.log('ok')", encoding="utf-8")
+
+    response = asyncio.run(
+        frontend("assets/app.js", deps=GatewayStaticDependencies(frontend_dist=dist))
+    )
+
+    assert Path(response.path) == target
 ```
 
 ## `tests/test_gateway_write_leases.py`
@@ -215914,6 +216082,59 @@ class GatewayBridgeProjectDependencies:
     gateway_log: Callable[..., None]
 
 
+def _storage_headers(deps: GatewayBridgeProjectDependencies) -> dict[str, str]:
+    return {
+        "apikey": deps.supabase_service_role_key,
+        "Authorization": f"Bearer {deps.supabase_service_role_key}",
+        "Content-Type": "application/json",
+    }
+
+
+async def _list_storage_object_keys(
+    client: Any,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+    bucket: str,
+    root_prefix: str,
+) -> list[str]:
+    keys: list[str] = []
+    visited: set[str] = set()
+
+    async def visit(prefix: str) -> None:
+        if prefix in visited:
+            return
+        visited.add(prefix)
+        offset = 0
+        while True:
+            resp = await client.post(
+                f"{deps.supabase_url}/storage/v1/object/list/{bucket}",
+                headers=_storage_headers(deps),
+                json={"prefix": prefix, "limit": 1000, "offset": offset},
+                timeout=30.0,
+            )
+            if resp.status_code >= 400:
+                break
+            page = resp.json() or []
+            if not isinstance(page, list) or not page:
+                break
+            for item in page:
+                if not isinstance(item, dict) or not item.get("name"):
+                    continue
+                name = str(item["name"]).strip("/")
+                if not name:
+                    continue
+                if item.get("id") is None:
+                    await visit(f"{prefix}{name}/")
+                else:
+                    keys.append(f"{prefix}{name}")
+            if len(page) < 1000:
+                break
+            offset += 1000
+
+    await visit(root_prefix)
+    return keys
+
+
 def summary_from_row(
     row: dict[str, Any],
     *,
@@ -216445,6 +216666,7 @@ async def cascade_delete_project_state(
         "local_dir_removed": False,
         "jobs_cancelled": {},
         "backend_stopped": False,
+        "user_projects_deleted": False,
     }
 
     result["jobs_cancelled"] = await cancel_and_drain_project_jobs(project_id, deps=deps)
@@ -216466,69 +216688,18 @@ async def cascade_delete_project_state(
 
     if deps.media_mirror.is_available():
         client = deps.get_http_client()
+        storage_prefixes = [f"{project_id}/"]
+        if owner_user_id:
+            storage_prefixes.insert(0, f"{owner_user_id}/{project_id}/")
         for bucket in ("user-media", "project-assets"):
-            for prefix in (
-                f"{owner_user_id}/{project_id}/",
-                f"{project_id}/",
-            ):
-                keys: list[str] = []
-                offset = 0
+            for prefix in storage_prefixes:
                 try:
-                    while True:
-                        resp = await client.post(
-                            f"{deps.supabase_url}/storage/v1/object/list/{bucket}",
-                            headers={
-                                "apikey": deps.supabase_service_role_key,
-                                "Authorization": f"Bearer {deps.supabase_service_role_key}",
-                                "Content-Type": "application/json",
-                            },
-                            json={"prefix": prefix, "limit": 1000, "offset": offset},
-                            timeout=30.0,
-                        )
-                        if resp.status_code >= 400:
-                            break
-                        page = resp.json() or []
-                        if not isinstance(page, list) or not page:
-                            break
-                        keys.extend(
-                            f"{prefix}{item['name']}"
-                            for item in page
-                            if isinstance(item, dict) and item.get("name") and item.get("id") is not None
-                        )
-                        subfolders = [
-                            item["name"]
-                            for item in page
-                            if isinstance(item, dict) and item.get("id") is None and item.get("name")
-                        ]
-                        for sub in subfolders:
-                            sub_offset = 0
-                            while True:
-                                sub_resp = await client.post(
-                                    f"{deps.supabase_url}/storage/v1/object/list/{bucket}",
-                                    headers={
-                                        "apikey": deps.supabase_service_role_key,
-                                        "Authorization": f"Bearer {deps.supabase_service_role_key}",
-                                        "Content-Type": "application/json",
-                                    },
-                                    json={"prefix": f"{prefix}{sub}/", "limit": 1000, "offset": sub_offset},
-                                    timeout=30.0,
-                                )
-                                if sub_resp.status_code >= 400:
-                                    break
-                                sub_page = sub_resp.json() or []
-                                if not isinstance(sub_page, list) or not sub_page:
-                                    break
-                                keys.extend(
-                                    f"{prefix}{sub}/{item['name']}"
-                                    for item in sub_page
-                                    if isinstance(item, dict) and item.get("name") and item.get("id") is not None
-                                )
-                                if len(sub_page) < 1000:
-                                    break
-                                sub_offset += 1000
-                        if len(page) < 1000:
-                            break
-                        offset += 1000
+                    keys = await _list_storage_object_keys(
+                        client,
+                        deps=deps,
+                        bucket=bucket,
+                        root_prefix=prefix,
+                    )
                 except Exception as exc:
                     deps.gateway_log(
                         logging.WARNING,
@@ -216551,11 +216722,7 @@ async def cascade_delete_project_state(
                         del_resp = await client.request(
                             "DELETE",
                             f"{deps.supabase_url}/storage/v1/object/{bucket}",
-                            headers={
-                                "apikey": deps.supabase_service_role_key,
-                                "Authorization": f"Bearer {deps.supabase_service_role_key}",
-                                "Content-Type": "application/json",
-                            },
+                            headers=_storage_headers(deps),
                             json={"prefixes": chunk},
                             timeout=30.0,
                         )
@@ -216607,8 +216774,9 @@ async def cascade_delete_project_state(
                 )
                 result["rows_cleared"][table] = None
 
-    await deps.delete_user_project_row(owner_user_id, project_id)
-    result["user_projects_deleted"] = True
+    if owner_user_id:
+        await deps.delete_user_project_row(owner_user_id, project_id)
+        result["user_projects_deleted"] = True
 
     deps.gateway_log(
         logging.INFO,
@@ -216929,9 +217097,9 @@ async def probe_supabase_readiness(deps: GatewayHealthDependencies) -> str:
             params={"select": "id", "limit": "1"},
             timeout=4.0,
         )
-        if probe.status_code >= 500:
-            return f"error:{probe.status_code}"
-        return "ok"
+        if 200 <= probe.status_code < 300:
+            return "ok"
+        return f"error:{probe.status_code}"
     except Exception as exc:
         deps.gateway_log(
             logging.DEBUG,
@@ -217128,9 +217296,16 @@ async def frontend(
             content={"detail": "Frontend build not found. Build apps/morpheus-studio before starting the gateway."},
         )
 
+    frontend_root = deps.frontend_dist.resolve()
     relative_path = full_path or "index.html"
-    target = (deps.frontend_dist / relative_path).resolve()
-    if str(target).startswith(str(deps.frontend_dist.resolve())) and target.exists() and target.is_file():
+    target = (frontend_root / relative_path).resolve()
+    try:
+        target.relative_to(frontend_root)
+    except ValueError:
+        target_is_safe = False
+    else:
+        target_is_safe = True
+    if target_is_safe and target.exists() and target.is_file():
         return FileResponse(target)
 
     index_path = deps.frontend_dist / "index.html"

@@ -24,9 +24,16 @@ async def frontend(
             content={"detail": "Frontend build not found. Build apps/morpheus-studio before starting the gateway."},
         )
 
+    frontend_root = deps.frontend_dist.resolve()
     relative_path = full_path or "index.html"
-    target = (deps.frontend_dist / relative_path).resolve()
-    if str(target).startswith(str(deps.frontend_dist.resolve())) and target.exists() and target.is_file():
+    target = (frontend_root / relative_path).resolve()
+    try:
+        target.relative_to(frontend_root)
+    except ValueError:
+        target_is_safe = False
+    else:
+        target_is_safe = True
+    if target_is_safe and target.exists() and target.is_file():
         return FileResponse(target)
 
     index_path = deps.frontend_dist / "index.html"

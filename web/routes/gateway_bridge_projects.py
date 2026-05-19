@@ -62,6 +62,59 @@ class GatewayBridgeProjectDependencies:
     gateway_log: Callable[..., None]
 
 
+def _storage_headers(deps: GatewayBridgeProjectDependencies) -> dict[str, str]:
+    return {
+        "apikey": deps.supabase_service_role_key,
+        "Authorization": f"Bearer {deps.supabase_service_role_key}",
+        "Content-Type": "application/json",
+    }
+
+
+async def _list_storage_object_keys(
+    client: Any,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+    bucket: str,
+    root_prefix: str,
+) -> list[str]:
+    keys: list[str] = []
+    visited: set[str] = set()
+
+    async def visit(prefix: str) -> None:
+        if prefix in visited:
+            return
+        visited.add(prefix)
+        offset = 0
+        while True:
+            resp = await client.post(
+                f"{deps.supabase_url}/storage/v1/object/list/{bucket}",
+                headers=_storage_headers(deps),
+                json={"prefix": prefix, "limit": 1000, "offset": offset},
+                timeout=30.0,
+            )
+            if resp.status_code >= 400:
+                break
+            page = resp.json() or []
+            if not isinstance(page, list) or not page:
+                break
+            for item in page:
+                if not isinstance(item, dict) or not item.get("name"):
+                    continue
+                name = str(item["name"]).strip("/")
+                if not name:
+                    continue
+                if item.get("id") is None:
+                    await visit(f"{prefix}{name}/")
+                else:
+                    keys.append(f"{prefix}{name}")
+            if len(page) < 1000:
+                break
+            offset += 1000
+
+    await visit(root_prefix)
+    return keys
+
+
 def summary_from_row(
     row: dict[str, Any],
     *,
@@ -593,6 +646,7 @@ async def cascade_delete_project_state(
         "local_dir_removed": False,
         "jobs_cancelled": {},
         "backend_stopped": False,
+        "user_projects_deleted": False,
     }
 
     result["jobs_cancelled"] = await cancel_and_drain_project_jobs(project_id, deps=deps)
@@ -614,69 +668,18 @@ async def cascade_delete_project_state(
 
     if deps.media_mirror.is_available():
         client = deps.get_http_client()
+        storage_prefixes = [f"{project_id}/"]
+        if owner_user_id:
+            storage_prefixes.insert(0, f"{owner_user_id}/{project_id}/")
         for bucket in ("user-media", "project-assets"):
-            for prefix in (
-                f"{owner_user_id}/{project_id}/",
-                f"{project_id}/",
-            ):
-                keys: list[str] = []
-                offset = 0
+            for prefix in storage_prefixes:
                 try:
-                    while True:
-                        resp = await client.post(
-                            f"{deps.supabase_url}/storage/v1/object/list/{bucket}",
-                            headers={
-                                "apikey": deps.supabase_service_role_key,
-                                "Authorization": f"Bearer {deps.supabase_service_role_key}",
-                                "Content-Type": "application/json",
-                            },
-                            json={"prefix": prefix, "limit": 1000, "offset": offset},
-                            timeout=30.0,
-                        )
-                        if resp.status_code >= 400:
-                            break
-                        page = resp.json() or []
-                        if not isinstance(page, list) or not page:
-                            break
-                        keys.extend(
-                            f"{prefix}{item['name']}"
-                            for item in page
-                            if isinstance(item, dict) and item.get("name") and item.get("id") is not None
-                        )
-                        subfolders = [
-                            item["name"]
-                            for item in page
-                            if isinstance(item, dict) and item.get("id") is None and item.get("name")
-                        ]
-                        for sub in subfolders:
-                            sub_offset = 0
-                            while True:
-                                sub_resp = await client.post(
-                                    f"{deps.supabase_url}/storage/v1/object/list/{bucket}",
-                                    headers={
-                                        "apikey": deps.supabase_service_role_key,
-                                        "Authorization": f"Bearer {deps.supabase_service_role_key}",
-                                        "Content-Type": "application/json",
-                                    },
-                                    json={"prefix": f"{prefix}{sub}/", "limit": 1000, "offset": sub_offset},
-                                    timeout=30.0,
-                                )
-                                if sub_resp.status_code >= 400:
-                                    break
-                                sub_page = sub_resp.json() or []
-                                if not isinstance(sub_page, list) or not sub_page:
-                                    break
-                                keys.extend(
-                                    f"{prefix}{sub}/{item['name']}"
-                                    for item in sub_page
-                                    if isinstance(item, dict) and item.get("name") and item.get("id") is not None
-                                )
-                                if len(sub_page) < 1000:
-                                    break
-                                sub_offset += 1000
-                        if len(page) < 1000:
-                            break
-                        offset += 1000
+                    keys = await _list_storage_object_keys(
+                        client,
+                        deps=deps,
+                        bucket=bucket,
+                        root_prefix=prefix,
+                    )
                 except Exception as exc:
                     deps.gateway_log(
                         logging.WARNING,
@@ -699,11 +702,7 @@ async def cascade_delete_project_state(
                         del_resp = await client.request(
                             "DELETE",
                             f"{deps.supabase_url}/storage/v1/object/{bucket}",
-                            headers={
-                                "apikey": deps.supabase_service_role_key,
-                                "Authorization": f"Bearer {deps.supabase_service_role_key}",
-                                "Content-Type": "application/json",
-                            },
+                            headers=_storage_headers(deps),
                             json={"prefixes": chunk},
                             timeout=30.0,
                         )
@@ -755,8 +754,9 @@ async def cascade_delete_project_state(
                 )
                 result["rows_cleared"][table] = None
 
-    await deps.delete_user_project_row(owner_user_id, project_id)
-    result["user_projects_deleted"] = True
+    if owner_user_id:
+        await deps.delete_user_project_row(owner_user_id, project_id)
+        result["user_projects_deleted"] = True
 
     deps.gateway_log(
         logging.INFO,

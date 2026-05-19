@@ -14,6 +14,38 @@ class _MediaMirror:
         return False
 
 
+class _AvailableMediaMirror:
+    def is_available(self) -> bool:
+        return True
+
+
+class _StorageResponse:
+    def __init__(self, status_code: int, payload: list[dict[str, Any]] | None = None) -> None:
+        self.status_code = status_code
+        self._payload = payload or []
+
+    def json(self) -> list[dict[str, Any]]:
+        return self._payload
+
+
+class _StorageClient:
+    def __init__(self, pages: dict[tuple[str, str, int], list[dict[str, Any]]]) -> None:
+        self.pages = pages
+        self.list_calls: list[tuple[str, str, int]] = []
+        self.deleted: list[str] = []
+
+    async def post(self, url: str, *, json: dict[str, Any], **_kwargs: Any) -> _StorageResponse:
+        bucket = url.rsplit("/", 1)[-1]
+        prefix = str(json.get("prefix") or "")
+        offset = int(json.get("offset") or 0)
+        self.list_calls.append((bucket, prefix, offset))
+        return _StorageResponse(200, self.pages.get((bucket, prefix, offset), []))
+
+    async def request(self, _method: str, _url: str, *, json: dict[str, Any], **_kwargs: Any) -> _StorageResponse:
+        self.deleted.extend(str(item) for item in (json.get("prefixes") or []))
+        return _StorageResponse(200)
+
+
 def _deps(
     tmp_path: Path,
     calls: dict[str, Any],
@@ -31,6 +63,7 @@ def _deps(
     should_force_cloud_scaffold=None,
     media_mirror=None,
     upsert_user_project_row=None,
+    http_client=None,
 ) -> gateway_bridge_projects.GatewayBridgeProjectDependencies:
     async def default_require_authenticated_user(_request):
         return {"id": "owner_1", "email": "owner@example.com"}
@@ -83,7 +116,7 @@ def _deps(
         supabase_rest_select=supabase_rest_select or default_supabase_rest_select,
         runtime_stop_project=runtime_stop_project or default_runtime_stop_project,
         media_mirror=media_mirror or _MediaMirror(),
-        get_http_client=lambda: object(),
+        get_http_client=lambda: http_client or object(),
         supabase_url="https://example.supabase.co",
         supabase_service_role_key="service-role",
         should_force_cloud_scaffold=should_force_cloud_scaffold or (lambda: False),
@@ -226,3 +259,69 @@ def test_bridge_delete_project_cascades_when_project_row_missing(tmp_path: Path)
     assert result["user_projects_deleted"] is True
     assert calls["runtime_stops"] == ["project_1"]
     assert calls["deleted_user_rows"] == [("owner_1", "project_1")]
+
+
+def test_cascade_delete_project_state_recursively_deletes_storage_objects(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    storage = _StorageClient(
+        {
+            (
+                "project-assets",
+                "project_1/",
+                0,
+            ): [
+                {"name": "root.png", "id": "object-root"},
+                {"name": "video", "id": None},
+            ],
+            (
+                "project-assets",
+                "project_1/video/",
+                0,
+            ): [
+                {"name": "clips", "id": None},
+            ],
+            (
+                "project-assets",
+                "project_1/video/clips/",
+                0,
+            ): [
+                {"name": "f_001.mp4", "id": "object-clip"},
+            ],
+        }
+    )
+    deps = _deps(
+        tmp_path,
+        calls,
+        media_mirror=_AvailableMediaMirror(),
+        http_client=storage,
+    )
+
+    result = asyncio.run(
+        gateway_bridge_projects.cascade_delete_project_state(
+            "owner_1",
+            "project_1",
+            None,
+            deps=deps,
+        )
+    )
+
+    assert "project_1/video/clips/f_001.mp4" in storage.deleted
+    assert "project_1/root.png" in storage.deleted
+    assert result["storage_objects_cleared"]["project-assets"] == 2
+
+
+def test_cascade_delete_project_state_skips_user_row_delete_without_owner(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    deps = _deps(tmp_path, calls)
+
+    result = asyncio.run(
+        gateway_bridge_projects.cascade_delete_project_state(
+            "",
+            "orphan_project",
+            None,
+            deps=deps,
+        )
+    )
+
+    assert result["user_projects_deleted"] is False
+    assert "deleted_user_rows" not in calls

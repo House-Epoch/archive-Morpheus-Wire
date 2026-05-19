@@ -68,9 +68,9 @@ async def probe_supabase_readiness(deps: GatewayHealthDependencies) -> str:
             params={"select": "id", "limit": "1"},
             timeout=4.0,
         )
-        if probe.status_code >= 500:
-            return f"error:{probe.status_code}"
-        return "ok"
+        if 200 <= probe.status_code < 300:
+            return "ok"
+        return f"error:{probe.status_code}"
     except Exception as exc:
         deps.gateway_log(
             logging.DEBUG,

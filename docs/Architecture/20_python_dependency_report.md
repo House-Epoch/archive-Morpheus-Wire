@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-19T03:24:25.017865+00:00`
+- Generated at: `2026-05-19T03:51:41.819225+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `524`
-- Internal dependency edges: `1063`
+- Python modules indexed: `525`
+- Internal dependency edges: `1064`
 - Standard-library modules referenced: `54`
 - Third-party packages referenced: `24`
 
@@ -18,21 +18,21 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.gateway_app` -> `42` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `19` internal imports
+- `tests.test_team_console_split` -> `14` internal imports
 - `web.workspace_snapshot` -> `14` internal imports
 - `tests.test_ripple_protocol` -> `14` internal imports
-- `tests.test_team_console_split` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
-- `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
+- `persistence` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
-- `tests.test_entity_media_canonicalization` -> `10` internal imports
 - `pipeline.handlers.base` -> `10` internal imports
+- `tests.test_entity_media_canonicalization` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
 - `pipeline.quality_gates` -> `8` internal imports
-- `pipeline.graph.validators.continuity` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
+- `pipeline.graph.validators.continuity` -> `7` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `7` internal imports
-- `web.workspace_phase_status` -> `6` internal imports
+- `pipeline.project_cover` -> `6` internal imports
 
 ## Highest Fan-In Modules
 
@@ -49,25 +49,25 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.api` <- `14` internal dependents
 - `core.project_paths` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
+- `web.workspace_utils` <- `11` internal dependents
 - `web.gateway_app` <- `11` internal dependents
 - `core.logging` <- `11` internal dependents
-- `web.workspace_utils` <- `11` internal dependents
-- `persistence.runtime` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
+- `persistence.runtime` <- `10` internal dependents
 - `core.screenwire_contracts` <- `10` internal dependents
 - `web.workspace_assets` <- `9` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `461` time(s)
+- `__future__` referenced `462` time(s)
 - `typing` referenced `326` time(s)
-- `pathlib` referenced `325` time(s)
+- `pathlib` referenced `326` time(s)
 - `json` referenced `152` time(s)
 - `dataclasses` referenced `127` time(s)
 - `logging` referenced `102` time(s)
 - `os` referenced `102` time(s)
+- `asyncio` referenced `95` time(s)
 - `datetime` referenced `94` time(s)
-- `asyncio` referenced `93` time(s)
 - `collections` referenced `80` time(s)
 - `re` referenced `79` time(s)
 - `sys` referenced `58` time(s)
@@ -357,6 +357,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_gateway_proxy_split` -> `tests/test_gateway_proxy_split.py`
 - `tests.test_gateway_public_routes` -> `tests/test_gateway_public_routes.py`
 - `tests.test_gateway_sidecar_launch` -> `tests/test_gateway_sidecar_launch.py`
+- `tests.test_gateway_static_routes` -> `tests/test_gateway_static_routes.py`
 - `tests.test_gateway_write_leases` -> `tests/test_gateway_write_leases.py`
 - `tests.test_graph_validate_video_direction` -> `tests/test_graph_validate_video_direction.py`
 - `tests.test_image_tagger_paths` -> `tests/test_image_tagger_paths.py`
@@ -1096,6 +1097,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_gateway_proxy_split` -> `web.proxy`
 - `tests.test_gateway_public_routes` -> `web.routes.gateway_public`
 - `tests.test_gateway_sidecar_launch` -> `web.gateway_app`
+- `tests.test_gateway_static_routes` -> `web.routes.gateway_static`
 - `tests.test_gateway_write_leases` -> `web`
 - `tests.test_gateway_write_leases` -> `web.gateway_app`
 - `tests.test_gateway_write_leases` -> `web.gateway_write_leases`
