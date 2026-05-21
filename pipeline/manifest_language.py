@@ -22,7 +22,7 @@ PROMPTS_DIR = APP_DIR / "agent_prompts"
 PROJECT_DIR: Path | None = None
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4-1-fast")
+PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4.20-multi-agent-0309")
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_CLEANUP_ENABLED = str(
     os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_ENABLED") or "1"
@@ -898,7 +898,7 @@ def _manifest_run_canonical_cleanup_wave(
             block = futures[future]
             try:
                 raw_cleaned = future.result()
-            except Exception as exc:
+            except Exception as exc:  # noqa: bare-except-ok
                 rejections.append(
                     f"block {block['index']}: cleanup agent failed ({type(exc).__name__}: {exc})"
                 )

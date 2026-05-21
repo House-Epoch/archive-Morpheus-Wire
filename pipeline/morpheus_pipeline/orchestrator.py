@@ -145,13 +145,13 @@ class MorpheusJob:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 MODEL_CONFIG: dict[str, str] = {
-    "outline_agent": "grok-4.2-multiagent-reasoning",
-    "story_agent": "grok-4.2-multiagent-reasoning",
-    "beat_writer": "grok-4.2-multiagent-non-reasoning",
-    "state_manager": "grok-4.2-multiagent-reasoning",
-    "location_tracker": "grok-4.2-multiagent-reasoning",
-    "shot_description": "grok-4.2-multiagent-non-reasoning",
-    "blocking_agent": "grok-4.2-multiagent-non-reasoning",
+    "outline_agent": "grok-4.20-multi-agent-0309",
+    "story_agent": "grok-4.20-multi-agent-0309",
+    "beat_writer": "grok-4.20-multi-agent-0309",
+    "state_manager": "grok-4.20-multi-agent-0309",
+    "location_tracker": "grok-4.20-multi-agent-0309",
+    "shot_description": "grok-4.20-multi-agent-0309",
+    "blocking_agent": "grok-4.20-multi-agent-0309",
 }
 
 

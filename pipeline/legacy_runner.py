@@ -204,7 +204,7 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 PHASE_1_OUTLINE_MODEL = DEFAULT_STAGE1_REASONING_MODEL
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4-1-fast")
+PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4.20-multi-agent-0309")
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS = int(
     os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "24000")
@@ -5032,7 +5032,7 @@ def parse_args() -> argparse.Namespace:
         "--model",
         type=str,
         default=None,
-        help="Override default model for all agents (e.g., grok-4-1-fast-reasoning)",
+        help="Override default model for all agents (e.g., grok-4.20-multi-agent-0309)",
     )
     parser.add_argument(
         "--parallel-phase4",

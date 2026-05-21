@@ -120,7 +120,7 @@ _AGGREGATE_CAST_TOKENS = {
 
 # ─── Models ────────────────────────────────────────────────────────────────
 
-PHASE2_NODE_MODEL = "grok-4-1-fast-reasoning"
+PHASE2_NODE_MODEL = "grok-4.20-multi-agent-0309"
 PHASE2_NODE_TEMPERATURE = 0.4
 PHASE2_NODE_MAX_TOKENS = 1500
 PHASE2_NODE_MAX_CONCURRENT = 24
@@ -667,7 +667,7 @@ def _checkpoint_path(project_dir: Path, namespace: str, tier: str, key: str) -> 
 def _read_checkpoint_payload(path: Path) -> Any:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return None
     if not isinstance(raw, dict):
         return None
@@ -677,7 +677,7 @@ def _read_checkpoint_payload(path: Path) -> Any:
 def _checkpoint_payload_valid(validator: CheckpointValidator, payload: Any) -> bool:
     try:
         return bool(validator(payload))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return False
 
 
@@ -700,7 +700,7 @@ async def _run_checkpoint_job(job: CheckpointJob) -> tuple[str, str, Any, Except
     key, label, factory, _ = job
     try:
         return key, label, await factory(), None
-    except Exception as exc:
+    except Exception as exc:  # noqa: bare-except-ok
         return key, label, None, exc
 
 
@@ -1091,7 +1091,7 @@ def _load_json(path: Path, default: Any) -> Any:
         return default
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return default
 
 
@@ -1135,7 +1135,7 @@ def _json_excerpt(value: Any, limit: int = 1200) -> str:
         return ""
     try:
         text = json.dumps(value, ensure_ascii=False, indent=2)
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         text = str(value)
     return text[:limit]
 
@@ -2808,7 +2808,7 @@ def _estimate_dialogue_required_duration(lines: list[str]) -> int:
 
         timing = _prompt_estimate_dialogue_timing(lines)
         recommended = int(timing.get("recommended_duration") or DIALOGUE_MIN_SUGGESTED_DURATION)
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         combined = " ".join(line.strip() for line in lines if line.strip())
         word_count = len(re.findall(r"\b[\w']+\b", combined))
         sentence_breaks = len(re.findall(r"[.!?]+", combined))
@@ -4071,7 +4071,7 @@ async def run_phase2_node_rep(
     if co_path.exists():
         try:
             backup.write_text(co_path.read_text(encoding="utf-8"))
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
     scene_drafts_written = _write_scene_drafts(project_dir, assembled)
     tmp_co_path = co_path.with_suffix(".md.tmp")

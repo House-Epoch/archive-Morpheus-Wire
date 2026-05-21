@@ -593,7 +593,7 @@ async def _live_call(ctx: WorkerContext, system_prompt: str) -> WorkerResult:
     if not api_key:
         raise RuntimeError("MORPHEUSWIRE_XAI_API_KEY (or XAI_API_KEY) is not set")
 
-    model = os.environ.get("MORPHEUSWIRE_REP_OVERLAY_MODEL", "grok-4-1-fast-reasoning")
+    model = os.environ.get("MORPHEUSWIRE_REP_OVERLAY_MODEL", "grok-4.20-multi-agent-0309")
     max_tokens = int(os.environ.get("MORPHEUSWIRE_REP_OVERLAY_MAX_TOKENS", "4000"))
 
     client = XAIClient(api_key=api_key)

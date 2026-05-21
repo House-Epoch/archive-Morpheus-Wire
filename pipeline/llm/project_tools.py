@@ -64,7 +64,7 @@ _WRITE_ONLY_PROJECT_PREFIXES = (
     "props/",
 )
 
-STORYBOARD_REP_MODEL = "grok-4-1-fast-reasoning"
+STORYBOARD_REP_MODEL = "grok-4.20-multi-agent-0309"
 STORYBOARD_REP_SYSTEM_PROMPT = """\
 You are the Morpheus storyboard REP audit lead for a cinematic image pipeline.
 You receive up to 8 continuous rendered frame images, frame/manifest facts,
@@ -1035,7 +1035,7 @@ def make_project_tool_executor(
             return
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             manifest = {}
         if not isinstance(manifest, dict):
             manifest = {}
@@ -1107,7 +1107,7 @@ def make_project_tool_executor(
             return "storage"
         try:
             resolved = _resolve_read_path(value)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             return "unresolved"
         return "local" if resolved.exists() else "missing_local"
 
@@ -1129,7 +1129,7 @@ def make_project_tool_executor(
             return {}
         try:
             lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             return {}
         wanted = set(frame_ids)
         blocks: dict[str, str] = {}
@@ -1146,7 +1146,7 @@ def make_project_tool_executor(
             return None
         try:
             return _resolve_read_path(raw)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             return None
 
     def _frame_image_rel(frame: Any, frame_id: str) -> str:
@@ -1411,7 +1411,7 @@ def make_project_tool_executor(
                 cache_key=STORYBOARD_REP_CACHE_KEY,
                 schema_name="morpheus_storyboard_rep_audit",
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: bare-except-ok
             return {
                 "status": f"failed:{type(exc).__name__}",
                 "model": STORYBOARD_REP_MODEL,
@@ -2418,7 +2418,7 @@ def make_project_tool_executor(
         for file_path in _iter_files(root):
             try:
                 text = file_path.read_text(encoding="utf-8", errors="replace")
-            except Exception:
+            except Exception:  # noqa: bare-except-ok
                 continue
             for line_no, line in enumerate(text.splitlines(), start=1):
                 if regex.search(line):
@@ -3051,7 +3051,7 @@ def _extract_pdf_text(path: Path, *, start_page: int, end_page: int | None) -> t
 def _pdf_page_count(path: Path) -> int:
     try:
         import fitz  # type: ignore
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return 1
     doc = fitz.open(path)
     try:

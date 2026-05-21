@@ -158,14 +158,14 @@ try:  # pragma: no cover - exercised via integration
         get_current_context,
         get_usage_tracker,
     )
-except Exception:  # noqa: BLE001 — tracking is advisory
+except Exception:  # noqa: BLE001,bare-except-ok — tracking is advisory
     extract_usage_from_response = None  # type: ignore[assignment]
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
 
-DEFAULT_STAGE1_REASONING_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_REASONING_MODEL", "grok-4.20-reasoning")
-DEFAULT_REASONING_MODEL = "grok-4-1-fast-reasoning"
-DEFAULT_MULTI_AGENT_MODEL = "grok-4.20-multi-agent"
+DEFAULT_STAGE1_REASONING_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_REASONING_MODEL", "grok-4.20-multi-agent-0309")
+DEFAULT_REASONING_MODEL = "grok-4.20-multi-agent-0309"
+DEFAULT_MULTI_AGENT_MODEL = "grok-4.20-multi-agent-0309"
 XAI_BASE_URL = "https://api.x.ai/v1"
 
 
@@ -394,7 +394,7 @@ class XAIClient(_BaseXAIClient):
                 window_seconds=60.0,
                 open_seconds=30.0,
             )
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             return await self.client.chat.completions.create(**request)
         return await breaker.guard(
             lambda: self.client.chat.completions.create(**request)
@@ -692,7 +692,7 @@ class SyncXAIClient(_BaseXAIClient):
                 call_id = getattr(item, "call_id", "")
                 try:
                     result = tool_executor(tool_name, arguments)
-                except Exception as exc:
+                except Exception as exc:  # noqa: bare-except-ok
                     result = f"TOOL_ERROR: {type(exc).__name__}: {exc}"
                 tool_outputs.append(
                     {

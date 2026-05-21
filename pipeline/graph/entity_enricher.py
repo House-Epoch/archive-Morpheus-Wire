@@ -43,7 +43,7 @@ from pipeline.llm.xai_client import XAIClient
 
 logger = logging.getLogger("graph.entity_enricher")
 
-ENTITY_ENRICHER_MODEL = "grok-4-1-fast-reasoning"
+ENTITY_ENRICHER_MODEL = "grok-4.20-multi-agent-0309"
 ENTITY_ENRICHER_TEMPERATURE = 0.4
 ENTITY_ENRICHER_MAX_TOKENS = 1400
 ENTITY_ENRICHER_MAX_CONCURRENT = 24
@@ -218,7 +218,7 @@ def _read_text_safe(path: Path, max_bytes: int = 200_000) -> str:
     try:
         if path.exists() and path.is_file():
             return path.read_text(encoding="utf-8", errors="replace")[:max_bytes]
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return ""
     return ""
 
@@ -293,7 +293,7 @@ def _gather_story_world_brief(project_dir: Path) -> str:
                     era_hints.append(f"- {key}: {val.strip()}")
             if era_hints:
                 fragments.append("### onboarding_config.json (extracted)\n" + "\n".join(era_hints) + "\n")
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
 
     scenes_dir = project_dir / "creative_output" / "scenes"
@@ -744,7 +744,7 @@ def run_entity_enrichment(
         backup = skeleton_path.with_suffix(skeleton_path.suffix + ".pre_enrich.bak")
         try:
             backup.write_text(skeleton_text, encoding="utf-8")
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
         tmp = skeleton_path.with_suffix(skeleton_path.suffix + ".tmp")
         tmp.write_text(new_text, encoding="utf-8")

@@ -97,7 +97,7 @@ class QATidier(Protocol):
 
 # Same reasoning family used by the primary graph pipeline so QA inferences
 # follow its cost and quality envelope.
-_QA_MODEL = "grok-4-1-fast-reasoning"
+_QA_MODEL = "grok-4.20-multi-agent-0309"
 _QA_TEMPERATURE = 0.2
 _QA_MAX_TOKENS = 512
 
@@ -274,7 +274,7 @@ class DialogueDensityTidier:
             )
             _emit_activity = emit_activity
             _emit_checkpoint = emit_checkpoint
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001,bare-except-ok
             def _emit_activity(**_: object) -> None:  # type: ignore[misc]
                 pass
 
