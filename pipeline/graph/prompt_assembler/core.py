@@ -2452,7 +2452,7 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "reference images filename f_xxx_gen.PNG, as the sequential last points in story "
         "before N1F, and then the cast images are textually tagged to identify cast "
         "visually by name. You are to bring their likeness and appearance preserving "
-        "identities while freely manipulating them, . The location of the N1F is "
+        "identities while freely manipulating them. The location of the N1F is "
         "visually provided in context by the location image, this provides full "
         "directional context of the environment you are free to manipulate maintaining "
         "relational awareness continuity, all textual content of relational data is to "

@@ -46,6 +46,13 @@ def test_first_dialogue_extension_plan_returns_first_positive_plan() -> None:
     second = {"extension_count": "2", "dialogue_text": "line"}
 
     assert first_dialogue_extension_plan({"dialogue_extension_plans": [first, second]}) is second
+    assert first_dialogue_extension_plan({
+        "dialogue_extension_required": True,
+        "dialogue_extension_plans": [
+            {"extension_count": 0, "dialogue_text": "legacy fallback"},
+            second,
+        ],
+    }) is second
     assert first_dialogue_extension_plan({"dialogue_extension_plans": [first]}) is None
     legacy_required = first_dialogue_extension_plan({
         "dialogue_extension_required": True,
@@ -334,7 +341,7 @@ def test_extend_dialogue_clip_continues_scheduled_chunks_despite_prefix_gap(tmp_
     transcripts = {
         "source.mp4": "",
         "final_seg01_continuation_only.mp4": "seven eight nine ten eleven twelve",
-        "final.mp4_continuation_only": "thirteen fourteen fifteen sixteen seventeen eighteen",
+        "final_continuation_only.mp4": "thirteen fourteen fifteen sixteen seventeen eighteen",
     }
 
     def transcribe_video_audio(frame_id, source_path, *, dry_run):

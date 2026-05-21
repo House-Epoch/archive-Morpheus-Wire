@@ -272,6 +272,7 @@ def first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any
     plans = prompt_state.get("dialogue_extension_plans") or []
     if not isinstance(plans, list):
         return None
+    legacy_fallback: dict[str, Any] | None = None
     for plan in plans:
         if not isinstance(plan, dict):
             continue
@@ -281,8 +282,12 @@ def first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any
             extension_count = 0
         if extension_count > 0:
             return plan
-        if prompt_state.get("dialogue_extension_required") and str(plan.get("dialogue_text") or "").strip():
+        if (
+            legacy_fallback is None
+            and prompt_state.get("dialogue_extension_required")
+            and str(plan.get("dialogue_text") or "").strip()
+        ):
             normalized = dict(plan)
             normalized["extension_count"] = 1
-            return normalized
-    return None
+            legacy_fallback = normalized
+    return legacy_fallback

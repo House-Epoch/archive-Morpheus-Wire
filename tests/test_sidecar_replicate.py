@@ -165,6 +165,7 @@ def test_generate_with_fallback_returns_first_success(tmp_path: Path) -> None:
             "16:9",
             time.monotonic(),
             deps=deps,
+            model_chain=[" google/nano-banana-2 ", " "],
         )
     )
 

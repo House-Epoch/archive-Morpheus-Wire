@@ -96,6 +96,7 @@ def dialogue_extension_family_count(
     extension_cap = whisper_check.dialogue_single_turn_extension_segment_cap(
         primary_clip_seconds=primary,
         segment_seconds=segment,
+        max_total_seconds=extension_plan.get("single_turn_max_duration_sec"),
     )
     family_chunk_capacity = max(1, extension_cap + 1)
     return max(1, math.ceil(total_chunk_count / family_chunk_capacity))

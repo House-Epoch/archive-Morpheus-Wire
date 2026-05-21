@@ -333,6 +333,7 @@ alter table public.api_rate_limits enable row level security;
 alter table public.user_feature_guides enable row level security;
 
 revoke all on table public.api_rate_limits from anon, authenticated;
+revoke execute on function public.consume_rate_limit(text, text, integer, integer) from anon, authenticated;
 
 drop policy if exists "admins can read all grants" on public.access_grants;
 create policy "admins can read all grants"

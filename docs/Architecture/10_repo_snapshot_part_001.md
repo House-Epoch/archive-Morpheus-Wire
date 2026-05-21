@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-21T05:54:16.702429+00:00`
+- Generated at: `2026-05-21T08:12:05.168907+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `936`
 - Text files embedded: `899`
 - Binary files summarized: `37`
-- Total bytes scanned: `18888982`
+- Total bytes scanned: `18891790`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -121473,9 +121473,34 @@ def _assemble_image_prompt_from_frame_prompt_node(
     visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
     visible_cast_lines = _frame_visible_cast_lines(graph, frame, visible_cast_ids)
     visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
+    hidden_instruction = (
+        "{All text inside this bracket is hidden instructional context. Your output is "
+        "to be a newly generated image creating a new image entirely we will identify as "
+        "N1F to contextual unique token. The context provided in reference images are "
+        "purely visual context instruction for the entities and last temporal event in "
+        "story before N1F. You are to continue the story with a new image N1F, "
+        "completely new generated from your creation based on the prompted textual "
+        "context of next event provided by text existing outside this hidden message "
+        "bracket. You are to use your sensibilities in logic possible realistic physics, "
+        "optimal cinematic composition, and stylistic defining of the image to purely "
+        "display the next happening of the story N1F. You are to use your provided "
+        "reference images filename f_xxx_gen.PNG, as the sequential last points in story "
+        "before N1F, and then the cast images are textually tagged to identify cast "
+        "visually by name. You are to bring their likeness and appearance preserving "
+        "identities while freely manipulating them. The location of the N1F is "
+        "visually provided in context by the location image, this provides full "
+        "directional context of the environment you are free to manipulate maintaining "
+        "relational awareness continuity, all textual content of relational data is to "
+        "be achieved semantically in visual output. Things that are to never be "
+        "generated are: text from prompt_sheet.png, reference image name tags, "
+        "subtitles, broken physics. You are allowed to override all context to provide "
+        "better world sensitive image output and superior visual professional appeal "
+        "and contextual value in full display, all context is guidance for last known "
+        "truths.}"
+    )
     lead = [
-        f"{style_prefix}Generate one final cinematic frame.",
-        "This is a single finished image, not a storyboard grid or contact sheet.",
+        hidden_instruction,
+        _compact_text(style_prefix),
         _compact_text(direct_frame_text),
     ]
     frame_fields = [
@@ -121486,15 +121511,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
         _format_section("VISIBLE CAST", visible_cast_lines),
         _format_section("VISIBLE PROPS", visible_prop_lines),
-        _format_section(
-            "NEGATIVE CONSTRAINTS",
-            [
-                "Use cast, prop, and location reference images as visual truth.",
-                "Do not invent cast appearance details beyond the reference images.",
-                "Do not use dialogue, sound effects, or atmospheric audio as image content.",
-                "No subtitles, captions, speech bubbles, readable dialogue words, labels, watermarks, or UI overlays.",
-            ],
-        ),
     ]
     prompt = "\n\n".join(
         section
@@ -153597,6 +153613,7 @@ def first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any
     plans = prompt_state.get("dialogue_extension_plans") or []
     if not isinstance(plans, list):
         return None
+    legacy_fallback: dict[str, Any] | None = None
     for plan in plans:
         if not isinstance(plan, dict):
             continue
@@ -153606,11 +153623,15 @@ def first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any
             extension_count = 0
         if extension_count > 0:
             return plan
-        if prompt_state.get("dialogue_extension_required") and str(plan.get("dialogue_text") or "").strip():
+        if (
+            legacy_fallback is None
+            and prompt_state.get("dialogue_extension_required")
+            and str(plan.get("dialogue_text") or "").strip()
+        ):
             normalized = dict(plan)
             normalized["extension_count"] = 1
-            return normalized
-    return None
+            legacy_fallback = normalized
+    return legacy_fallback
 ```
 
 ## `pipeline/phase6_frame_worklist.py`
@@ -154315,6 +154336,7 @@ def dialogue_extension_family_count(
     extension_cap = whisper_check.dialogue_single_turn_extension_segment_cap(
         primary_clip_seconds=primary,
         segment_seconds=segment,
+        max_total_seconds=extension_plan.get("single_turn_max_duration_sec"),
     )
     family_chunk_capacity = max(1, extension_cap + 1)
     return max(1, math.ceil(total_chunk_count / family_chunk_capacity))
@@ -174319,27 +174341,27 @@ sender_name = "Morpheus Wire"
 
 [auth.email.template.invite]
 subject = "You have been invited to Morpheus Wire"
-content_path = "./supabase/templates/invite.html"
+content_path = "./templates/invite.html"
 
 [auth.email.template.confirmation]
 subject = "Confirm your Morpheus Wire account"
-content_path = "./supabase/templates/confirmation.html"
+content_path = "./templates/confirmation.html"
 
 [auth.email.template.recovery]
 subject = "Reset your Morpheus Wire password"
-content_path = "./supabase/templates/recovery.html"
+content_path = "./templates/recovery.html"
 
 [auth.email.template.magic_link]
 subject = "Sign in to Morpheus Wire"
-content_path = "./supabase/templates/magic_link.html"
+content_path = "./templates/magic_link.html"
 
 [auth.email.template.email_change]
 subject = "Confirm your Morpheus Wire email change"
-content_path = "./supabase/templates/email_change.html"
+content_path = "./templates/email_change.html"
 
 [auth.email.template.reauthentication]
 subject = "Confirm your Morpheus Wire reauthentication"
-content_path = "./supabase/templates/reauthentication.html"
+content_path = "./templates/reauthentication.html"
 
 [auth.email.notification.password_changed]
 enabled = true
@@ -179838,6 +179860,7 @@ alter table public.screenwire_pipeline_events
 alter table public.api_rate_limits enable row level security;
 
 revoke all on table public.api_rate_limits from anon, authenticated;
+revoke execute on function public.consume_rate_limit(text, text, integer, integer) from anon, authenticated;
 
 alter function public.consume_rate_limit(text, text, integer, integer)
   set search_path = public;
@@ -180184,6 +180207,7 @@ alter table public.api_rate_limits enable row level security;
 alter table public.user_feature_guides enable row level security;
 
 revoke all on table public.api_rate_limits from anon, authenticated;
+revoke execute on function public.consume_rate_limit(text, text, integer, integer) from anon, authenticated;
 
 drop policy if exists "admins can read all grants" on public.access_grants;
 create policy "admins can read all grants"
@@ -192350,6 +192374,13 @@ def test_first_dialogue_extension_plan_returns_first_positive_plan() -> None:
     second = {"extension_count": "2", "dialogue_text": "line"}
 
     assert first_dialogue_extension_plan({"dialogue_extension_plans": [first, second]}) is second
+    assert first_dialogue_extension_plan({
+        "dialogue_extension_required": True,
+        "dialogue_extension_plans": [
+            {"extension_count": 0, "dialogue_text": "legacy fallback"},
+            second,
+        ],
+    }) is second
     assert first_dialogue_extension_plan({"dialogue_extension_plans": [first]}) is None
     legacy_required = first_dialogue_extension_plan({
         "dialogue_extension_required": True,
@@ -192638,7 +192669,7 @@ def test_extend_dialogue_clip_continues_scheduled_chunks_despite_prefix_gap(tmp_
     transcripts = {
         "source.mp4": "",
         "final_seg01_continuation_only.mp4": "seven eight nine ten eleven twelve",
-        "final.mp4_continuation_only": "thirteen fourteen fifteen sixteen seventeen eighteen",
+        "final_continuation_only.mp4": "thirteen fourteen fifteen sixteen seventeen eighteen",
     }
 
     def transcribe_video_audio(frame_id, source_path, *, dry_run):
@@ -193516,6 +193547,7 @@ from pathlib import Path
 from pipeline import legacy_runner
 from pipeline.phase6_video_extension import (
     build_transcript_dialogue_extension_plan,
+    dialogue_extension_family_count,
     final_dialogue_extension_clip_path,
 )
 
@@ -193560,6 +193592,24 @@ def test_final_dialogue_extension_clip_path_uses_frame_extended_for_overflow_fam
         plan,
         primary_clip_seconds=6,
     ) == Path("video/clips/f_001_frame_extended.mp4")
+
+
+def test_dialogue_extension_family_count_honors_single_turn_cap_override() -> None:
+    dialogue = "Carmen: " + " ".join(f"word{i}" for i in range(1, 77))
+    plan = {
+        "dialogue_text": dialogue,
+        "extension_count": 5,
+        "extension_dialogue_chunk_word_count": 15,
+        "extension_segment_duration_sec": 7,
+        "single_turn_max_duration_sec": 100,
+    }
+
+    assert dialogue_extension_family_count(plan, primary_clip_seconds=6) == 1
+    assert final_dialogue_extension_clip_path(
+        Path("video/clips/f_001.mp4"),
+        plan,
+        primary_clip_seconds=6,
+    ) == Path("video/clips/f_001_extended.mp4")
 ```
 
 ## `tests/test_phase6_video_finalize.py`
@@ -205903,6 +205953,7 @@ def test_generate_with_fallback_returns_first_success(tmp_path: Path) -> None:
             "16:9",
             time.monotonic(),
             deps=deps,
+            model_chain=[" google/nano-banana-2 ", " "],
         )
     )
 
@@ -230379,7 +230430,11 @@ async def generate_with_fallback(
     max_retries = 3
     last_error: Any = None
     last_error_status: int | None = None
-    chain = [model for model in (model_chain or IMAGE_MODEL_CHAIN) if str(model or "").strip()]
+    chain = [
+        str(model).strip()
+        for model in (model_chain or IMAGE_MODEL_CHAIN)
+        if str(model or "").strip()
+    ]
     if not chain:
         chain = IMAGE_MODEL_CHAIN
 

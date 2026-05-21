@@ -5,6 +5,7 @@ from pathlib import Path
 from pipeline import legacy_runner
 from pipeline.phase6_video_extension import (
     build_transcript_dialogue_extension_plan,
+    dialogue_extension_family_count,
     final_dialogue_extension_clip_path,
 )
 
@@ -49,3 +50,21 @@ def test_final_dialogue_extension_clip_path_uses_frame_extended_for_overflow_fam
         plan,
         primary_clip_seconds=6,
     ) == Path("video/clips/f_001_frame_extended.mp4")
+
+
+def test_dialogue_extension_family_count_honors_single_turn_cap_override() -> None:
+    dialogue = "Carmen: " + " ".join(f"word{i}" for i in range(1, 77))
+    plan = {
+        "dialogue_text": dialogue,
+        "extension_count": 5,
+        "extension_dialogue_chunk_word_count": 15,
+        "extension_segment_duration_sec": 7,
+        "single_turn_max_duration_sec": 100,
+    }
+
+    assert dialogue_extension_family_count(plan, primary_clip_seconds=6) == 1
+    assert final_dialogue_extension_clip_path(
+        Path("video/clips/f_001.mp4"),
+        plan,
+        primary_clip_seconds=6,
+    ) == Path("video/clips/f_001_extended.mp4")

@@ -205,7 +205,11 @@ async def generate_with_fallback(
     max_retries = 3
     last_error: Any = None
     last_error_status: int | None = None
-    chain = [model for model in (model_chain or IMAGE_MODEL_CHAIN) if str(model or "").strip()]
+    chain = [
+        str(model).strip()
+        for model in (model_chain or IMAGE_MODEL_CHAIN)
+        if str(model or "").strip()
+    ]
     if not chain:
         chain = IMAGE_MODEL_CHAIN
 
