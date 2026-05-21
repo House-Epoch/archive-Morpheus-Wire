@@ -24,9 +24,12 @@ from pathlib import Path
 
 from PIL import Image
 
+from pipeline.whisper_check import quote_dialogue_for_video_request
+from pipeline.video_api_audit import file_metadata, write_video_api_input_audit
+
 from media.paths import frame_video_path, video_input_frame_path
 
-from .base import BaseHandler, classify_replicate_error
+from .base import BaseHandler, REPLICATE_API_BASE, classify_replicate_error
 from .models import (
     MODEL_ROUTES,
     VideoClipInput,
@@ -67,7 +70,7 @@ import re as _re
 _SECTION_RE = _re.compile(r"(?m)^([A-Z][A-Z /_-]+):\n")
 
 
-def _slim_motion_prompt(prompt: str) -> str:
+def _slim_motion_prompt(prompt: str, *, drop_dialogue: bool = False) -> str:
     """Drop sections already rendered onto prompt_sheet_video.png.
 
     Keeps the lead paragraph (mood/intent) and any sections NOT in
@@ -93,11 +96,39 @@ def _slim_motion_prompt(prompt: str) -> str:
         body = prompt[start:end].strip()
         if not body:
             continue
-        if title in _SECTIONS_ON_PROMPT_SHEET:
+        if title in _SECTIONS_ON_PROMPT_SHEET or (drop_dialogue and title == "DIALOGUE"):
             continue
         rebuilt.append(f"{title}:\n{body}")
 
     return "\n\n".join(chunk for chunk in rebuilt if chunk.strip())
+
+
+def _strip_prompt_sheet_dialogue_audit(prompt_sheet_text: str) -> str:
+    """Remove full authored dialogue from prompt-sheet references.
+
+    The text prompt carries the active dialogue chunk. Leaving the full
+    DIALOGUE AUDIT block in the prompt-sheet image gives the video model a
+    second, contradictory dialogue target.
+    """
+    text = str(prompt_sheet_text or "").strip()
+    if not text:
+        return ""
+    matches = list(_SECTION_RE.finditer(text))
+    if not matches:
+        return text
+    rebuilt: list[str] = []
+    lead = text[:matches[0].start()].strip()
+    if lead:
+        rebuilt.append(lead)
+    for index, match in enumerate(matches):
+        title = match.group(1).strip().upper()
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        body = text[start:end].strip()
+        if not body or title == "DIALOGUE AUDIT":
+            continue
+        rebuilt.append(f"{title}:\n{body}")
+    return "\n\n".join(part for part in rebuilt if part.strip())
 
 
 class VideoClipHandler(BaseHandler):
@@ -213,9 +244,12 @@ class VideoClipHandler(BaseHandler):
         # prompt-sheet PNG can do its job.
         prompt_parts: list[str] = []
         if inp.dialogue_text and inp.dialogue_text.strip():
-            prompt_parts.append(inp.dialogue_text.strip())
+            prompt_parts.append(quote_dialogue_for_video_request(inp.dialogue_text))
         if inp.motion_prompt and inp.motion_prompt.strip():
-            slim = _slim_motion_prompt(inp.motion_prompt.strip())
+            slim = _slim_motion_prompt(
+                inp.motion_prompt.strip(),
+                drop_dialogue=bool(inp.dialogue_text and inp.dialogue_text.strip()),
+            )
             if slim:
                 prompt_parts.append(slim)
         # Last-resort safety net — never POST an empty prompt to Replicate.
@@ -239,9 +273,12 @@ class VideoClipHandler(BaseHandler):
         )
 
         prompt_sheet_path: Path | None = None
-        if inp.prompt_sheet_video_text.strip():
+        prompt_sheet_video_text = inp.prompt_sheet_video_text
+        if inp.dialogue_text and inp.dialogue_text.strip():
+            prompt_sheet_video_text = _strip_prompt_sheet_dialogue_audit(prompt_sheet_video_text)
+        if prompt_sheet_video_text.strip():
             prompt_sheet_path = prompt_sheet_image(
-                inp.prompt_sheet_video_text,
+                prompt_sheet_video_text,
                 inp.output_dir / "video" / "ref_packs" / inp.frame_id / "prompt_sheet_video.png",
             )
 
@@ -281,6 +318,8 @@ class VideoClipHandler(BaseHandler):
             reference_paths.append(normalized_sheet)
 
         try:
+            reference_path_metadata = [file_metadata(path) for path in reference_paths]
+            prepared_frame_metadata = file_metadata(prepared_frame)
             reference_uris = await self.upload_many(reference_paths)
         except Exception as exc:
             return VideoClipOutput(
@@ -311,6 +350,51 @@ class VideoClipHandler(BaseHandler):
             phase=inp.phase,
             frame_id=inp.frame_id,
         )
+        audit_path = write_video_api_input_audit(
+            inp.output_dir,
+            event="replicate_r2v_prediction_input",
+            run_id=inp.run_id or "",
+            phase=inp.phase,
+            frame_id=inp.frame_id,
+            model=model,
+            payload={
+                "handler": "video_clip",
+                "api": "replicate.predictions.create",
+                "endpoint": f"{REPLICATE_API_BASE}/models/{model}/predictions",
+                "model": model,
+                "headers": self._replicate_headers(request_headers),
+                "json_body": {"input": pred_input},
+                "input": pred_input,
+                "request_components": {
+                    "dialogue_text": inp.dialogue_text or "",
+                    "motion_prompt": inp.motion_prompt or "",
+                    "slim_motion_prompt": _slim_motion_prompt(
+                        inp.motion_prompt or "",
+                        drop_dialogue=bool(inp.dialogue_text and inp.dialogue_text.strip()),
+                    ),
+                    "prompt_sheet_video_text": prompt_sheet_video_text or "",
+                    "original_prompt_sheet_video_text": inp.prompt_sheet_video_text or "",
+                    "prompt_parts": prompt_parts,
+                    "full_prompt": full_prompt,
+                    "duration_requested": inp.suggested_duration,
+                    "duration_normalized": duration,
+                },
+                "files": {
+                    "frame_image_path": file_metadata(inp.frame_image_path),
+                    "prepared_frame_path": prepared_frame_metadata,
+                    "reference_source_paths": [file_metadata(path) for path in inp.reference_images],
+                    "reference_payload_paths": reference_path_metadata,
+                },
+                "reference_counts": {
+                    "requested": len(inp.reference_images),
+                    "cast_only": len(cast_only_refs),
+                    "sent_to_replicate": len(reference_uris),
+                    "prompt_sheet_included": bool(prompt_sheet_path),
+                },
+            },
+        )
+        if audit_path:
+            logger.info("Video API input audit wrote %s", audit_path)
 
         try:
             prediction = await self._replicate_predict(

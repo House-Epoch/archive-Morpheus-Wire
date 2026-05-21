@@ -40,6 +40,7 @@ class FreshGenerationRequest(BaseModel):
     seed: Optional[int] = None
     output_format: str = "png"
     reference_images: list[str] = Field(default_factory=list)
+    model: Optional[str] = None
     image_search: bool = False
     google_search: bool = False
     run_id: Optional[str] = None
@@ -83,6 +84,7 @@ class ExtendVideoRequest(BaseModel):
     duration: float = 5
     output_path: str
     extra_params: dict[str, Any] = Field(default_factory=dict)
+    frame_id: Optional[str] = None
     run_id: Optional[str] = None
     phase: str = ""
 

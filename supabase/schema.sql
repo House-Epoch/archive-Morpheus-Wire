@@ -255,6 +255,9 @@ begin
 end;
 $$;
 
+alter function public.consume_rate_limit(text, text, integer, integer)
+  set search_path = public;
+
 create or replace function public.requeue_stale_job_queue(p_stale_seconds integer default 600)
 returns integer
 language plpgsql
@@ -326,7 +329,11 @@ alter table public.project_assets enable row level security;
 alter table public.contact_requests enable row level security;
 alter table public.beta_signups enable row level security;
 alter table public.job_queue enable row level security;
+alter table public.api_rate_limits enable row level security;
 alter table public.user_feature_guides enable row level security;
+
+revoke all on table public.api_rate_limits from anon, authenticated;
+revoke execute on function public.consume_rate_limit(text, text, integer, integer) from anon, authenticated;
 
 drop policy if exists "admins can read all grants" on public.access_grants;
 create policy "admins can read all grants"

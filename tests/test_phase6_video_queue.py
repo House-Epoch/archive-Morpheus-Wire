@@ -31,9 +31,11 @@ def _context(tmp_path: Path, **overrides) -> Phase6VideoQueueContext:
         "refine_status_kind": lambda refined_by: "skipped" if str(refined_by).startswith("skipped:") else "refined",
         "first_dialogue_extension_plan": lambda prompt_state: None,
         "generate_video_clip": lambda *args: subprocess.CompletedProcess([], 0),
+        "generate_frame_extension_image": lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
         "dialogue_transcription_can_track": lambda *, dry_run: False,
         "build_transcript_dialogue_extension_plan": lambda **kwargs: None,
         "extend_dialogue_clip_from_remaining_text": lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
+        "concat_video_parts": lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
         "project_relative_path": lambda project_dir, path: path.relative_to(project_dir).as_posix(),
         "progress_eta_suffix": lambda **kwargs: "",
         "log": lambda message: None,
@@ -75,7 +77,7 @@ def test_refine_generate_queue_records_prompt_and_video_updates(tmp_path: Path) 
             "rep_video_prompt": "refined motion",
         }
 
-    def generate_video_clip(_fid, _image_path, _prompt, _dur, out_path, *_args):
+    def generate_video_clip(_fid, _image_path, _prompt, _dur, out_path, *_args, **_kwargs):
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_bytes(b"video")
         return subprocess.CompletedProcess([], 0)

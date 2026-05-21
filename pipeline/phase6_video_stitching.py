@@ -8,6 +8,24 @@ from pathlib import Path
 from typing import Callable
 
 
+_ACCURATE_MP4_ENCODE_ARGS = [
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "18",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "128k",
+    "-movflags",
+    "+faststart",
+]
+
+
 @dataclass(frozen=True)
 class VideoStitchingContext:
     run_ffmpeg: Callable[..., subprocess.CompletedProcess]
@@ -27,12 +45,11 @@ def trim_extension_continuation(
     return context.run_ffmpeg(
         [
             "-y",
-            "-ss",
-            f"{tail_seconds:.3f}",
             "-i",
             str(extended_tail_path),
-            "-c",
-            "copy",
+            "-ss",
+            f"{tail_seconds:.3f}",
+            *_ACCURATE_MP4_ENCODE_ARGS,
             "-avoid_negative_ts",
             "make_zero",
             str(continuation_path),

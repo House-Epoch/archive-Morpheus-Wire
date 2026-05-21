@@ -199,13 +199,21 @@ async def generate_with_fallback(
     t0: float,
     *,
     deps: GenerateFallbackDependencies,
+    model_chain: list[str] | None = None,
 ) -> dict[str, Any]:
     """Try each image model in the fallback chain until one succeeds."""
     max_retries = 3
     last_error: Any = None
     last_error_status: int | None = None
+    chain = [
+        str(model).strip()
+        for model in (model_chain or IMAGE_MODEL_CHAIN)
+        if str(model or "").strip()
+    ]
+    if not chain:
+        chain = IMAGE_MODEL_CHAIN
 
-    for model in IMAGE_MODEL_CHAIN:
+    for model in chain:
         adapted = adapt_input_for_model(model, pred_input)
         succeeded = False
         for attempt in range(1, max_retries + 1):

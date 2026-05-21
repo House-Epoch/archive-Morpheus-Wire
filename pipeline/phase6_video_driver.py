@@ -45,9 +45,11 @@ class Phase6VideoDriverContext:
     build_video_request_projection: Callable[[dict[str, Any]], dict[str, Any]]
     refine_status_kind: Callable[[str], str]
     generate_video_clip: Callable[..., Any]
+    generate_frame_extension_image: Callable[..., Any]
     dialogue_transcription_can_track: Callable[..., bool]
     build_transcript_dialogue_extension_plan: Callable[..., dict[str, Any] | None]
     extend_dialogue_clip_from_remaining_text: Callable[..., Any]
+    concat_video_parts: Callable[..., Any]
     progress_eta_suffix: Callable[..., str]
     mark_frame_video: Callable[..., None]
     save_graph_projection: Callable[..., None]
@@ -170,9 +172,11 @@ def run_phase6_video_generation_pipeline(
             refine_status_kind=context.refine_status_kind,
             first_dialogue_extension_plan=context.first_dialogue_extension_plan,
             generate_video_clip=context.generate_video_clip,
+            generate_frame_extension_image=context.generate_frame_extension_image,
             dialogue_transcription_can_track=context.dialogue_transcription_can_track,
             build_transcript_dialogue_extension_plan=context.build_transcript_dialogue_extension_plan,
             extend_dialogue_clip_from_remaining_text=context.extend_dialogue_clip_from_remaining_text,
+            concat_video_parts=context.concat_video_parts,
             project_relative_path=context.project_relative_path,
             progress_eta_suffix=context.progress_eta_suffix,
             log=context.log,

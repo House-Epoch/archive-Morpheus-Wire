@@ -80,6 +80,7 @@ from pipeline import project_cover as _project_cover
 from pipeline import phase6_dialogue_extension as _phase6_dialogue_extension
 from pipeline import phase6_video_clips as _phase6_video_clips
 from pipeline import phase6_video_driver as _phase6_video_driver
+from pipeline import phase6_video_extension as _phase6_video_extension
 from pipeline import phase6_video_media as _phase6_video_media
 from pipeline import phase6_video_stitching as _phase6_video_stitching
 from pipeline import phase6_video_transcription as _phase6_video_transcription
@@ -4523,6 +4524,21 @@ def _extend_video_clip(frame_id: str, video_path: Path, prompt: str,
     )
 
 
+def _generate_frame_extension_image(frame_id: str, source_image_path: Path, prompt: str,
+                                    out_path: Path,
+                                    reference_images: list[str] | None = None,
+                                    dry_run: bool = False) -> subprocess.CompletedProcess | None:
+    return _phase6_video_clips.generate_frame_extension_image(
+        frame_id,
+        source_image_path,
+        prompt,
+        out_path,
+        context=_phase6_video_clip_context(),
+        reference_images=reference_images,
+        dry_run=dry_run,
+    )
+
+
 _VIDEO_EXTENSION_TAIL_SECONDS = _whisper_check.VIDEO_EXTENSION_TAIL_SECONDS
 _VIDEO_EXTENSION_SEGMENT_SECONDS = _whisper_check.VIDEO_EXTENSION_SEGMENT_SECONDS
 _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED = _whisper_check.VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED
@@ -4575,13 +4591,18 @@ def _build_transcript_dialogue_extension_plan(
     *,
     dialogue_text: str,
     fallback_prompt: str,
-    duration: int,
+    duration: int | None = None,
+    segment_seconds: float | None = None,
+    primary_clip_seconds: float | None = None,
+    max_total_seconds: float | None = None,
 ) -> dict[str, Any] | None:
-    return _whisper_check.build_transcript_dialogue_extension_plan(
+    return _phase6_video_extension.build_transcript_dialogue_extension_plan(
         dialogue_text=dialogue_text,
         fallback_prompt=fallback_prompt,
-        max_iterations=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
-        segment_seconds=_VIDEO_EXTENSION_SEGMENT_SECONDS,
+        duration=duration,
+        segment_seconds=segment_seconds or _VIDEO_EXTENSION_SEGMENT_SECONDS,
+        primary_clip_seconds=primary_clip_seconds,
+        max_total_seconds=max_total_seconds,
     )
 
 
@@ -4714,7 +4735,7 @@ def _concat_video_parts(part_paths: list[Path], out_path: Path,
 def _extend_video_clip_from_tail(frame_id: str, source_video_path: Path, prompt: str,
                                  duration: int, out_path: Path,
                                  dry_run: bool) -> subprocess.CompletedProcess | None:
-    return _phase6_video_stitching.extend_video_clip_from_tail(
+    return _phase6_video_extension.extend_clip_from_tail(
         frame_id,
         source_video_path,
         prompt,
@@ -4794,7 +4815,7 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         out_path: Path,
         dry_run: bool,
     ) -> subprocess.CompletedProcess | None:
-        return _phase6_dialogue_extension.extend_dialogue_clip_from_remaining_text(
+        return _phase6_video_extension.verify_and_extend_dialogue_clip(
             frame_id,
             source_video_path,
             extension_plan,
@@ -4832,7 +4853,7 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         assemble_video_prompt=assemble_video_prompt,
         validate_video_prompt_node=VideoPromptNode.model_validate,
         first_dialogue_extension_plan=(
-            _phase6_dialogue_extension.first_dialogue_extension_plan
+            _phase6_video_extension.first_dialogue_extension_plan
         ),
         project_relative_path=project_relative_path,
         frame_image_path=frame_image_path,
@@ -4840,9 +4861,11 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         build_video_request_projection=build_video_request_projection,
         refine_status_kind=_project_runtime_config.refine_status_kind,
         generate_video_clip=_generate_video_clip,
+        generate_frame_extension_image=_generate_frame_extension_image,
         dialogue_transcription_can_track=_dialogue_transcription_can_track,
         build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
         extend_dialogue_clip_from_remaining_text=extend_dialogue_clip_from_remaining_text,
+        concat_video_parts=_concat_video_parts,
         progress_eta_suffix=_progress_eta_suffix,
         mark_frame_video=mark_frame_video,
         save_graph_projection=save_graph_projection,

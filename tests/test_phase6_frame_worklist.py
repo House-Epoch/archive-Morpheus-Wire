@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from pipeline.phase6_video_extension import first_dialogue_extension_plan
 from pipeline.phase6_frame_worklist import (
     FrameWorklistContext,
     build_phase6_frame_worklist,
@@ -77,6 +78,100 @@ def test_build_worklist_reuses_existing_clip_and_records_video_update(tmp_path) 
     assert result.existing_clip_skips == 1
     assert result.video_updates == {"f_001": "video/clips/f_001.mp4"}
     assert logs == ["  [1/1] f_001: clip exists (5,001B) -- skipping refinement/generation"]
+
+
+def test_build_worklist_reuses_stitched_frame_extension_clip(tmp_path) -> None:
+    image_path = tmp_path / "frames" / "f_001.png"
+    _write_image(image_path)
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    dialogue = "Carmen: " + " ".join(f"word{i}" for i in range(1, 77))
+    (prompt_dir / "f_001_video.json").write_text(
+        json.dumps(
+            {
+                "input_image_path": "frames/f_001.png",
+                "duration": 6,
+                "dialogue_extension_required": True,
+                "dialogue_extension_plans": [
+                    {
+                        "dialogue_text": dialogue,
+                        "speaker": "Carmen",
+                        "extension_count": 5,
+                        "extension_dialogue_chunk_word_count": 15,
+                        "extension_segment_duration_sec": 7,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    clips_dir = tmp_path / "video" / "clips"
+    clip_path = clips_dir / "f_001.mp4"
+    stitched_path = clips_dir / "f_001_frame_extended.mp4"
+    clip_path.parent.mkdir(parents=True)
+    clip_path.write_bytes(b"x" * 5001)
+    stitched_path.write_bytes(b"y" * 5001)
+
+    result = build_phase6_frame_worklist(
+        ["f_001"],
+        graph=None,
+        project_dir=tmp_path,
+        video_prompt_dir=prompt_dir,
+        clips_dir=clips_dir,
+        context=_context(first_dialogue_extension_plan=first_dialogue_extension_plan),
+        dry_run=False,
+    )
+
+    assert result.frame_items == []
+    assert result.existing_clip_skips == 1
+    assert result.video_updates == {"f_001": "video/clips/f_001_frame_extended.mp4"}
+
+
+def test_build_worklist_requeues_when_stitched_frame_extension_clip_missing(tmp_path) -> None:
+    image_path = tmp_path / "frames" / "f_001.png"
+    _write_image(image_path)
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    dialogue = "Carmen: " + " ".join(f"word{i}" for i in range(1, 77))
+    (prompt_dir / "f_001_video.json").write_text(
+        json.dumps(
+            {
+                "input_image_path": "frames/f_001.png",
+                "duration": 6,
+                "dialogue_extension_required": True,
+                "dialogue_extension_plans": [
+                    {
+                        "dialogue_text": dialogue,
+                        "speaker": "Carmen",
+                        "extension_count": 5,
+                        "extension_dialogue_chunk_word_count": 15,
+                        "extension_segment_duration_sec": 7,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    clips_dir = tmp_path / "video" / "clips"
+    clip_path = clips_dir / "f_001.mp4"
+    primary_extended_path = clips_dir / "f_001_extended.mp4"
+    clip_path.parent.mkdir(parents=True)
+    clip_path.write_bytes(b"x" * 5001)
+    primary_extended_path.write_bytes(b"y" * 5001)
+
+    result = build_phase6_frame_worklist(
+        ["f_001"],
+        graph=None,
+        project_dir=tmp_path,
+        video_prompt_dir=prompt_dir,
+        clips_dir=clips_dir,
+        context=_context(first_dialogue_extension_plan=first_dialogue_extension_plan),
+        dry_run=False,
+    )
+
+    assert result.existing_clip_skips == 0
+    assert result.video_updates == {}
+    assert len(result.frame_items) == 1
 
 
 def test_build_worklist_regenerates_existing_clip_when_phase6_dirty(tmp_path) -> None:

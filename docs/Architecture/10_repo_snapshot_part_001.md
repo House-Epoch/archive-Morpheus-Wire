@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-19T04:00:16.042555+00:00`
+- Generated at: `2026-05-21T08:12:05.168907+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `932`
-- Text files embedded: `895`
+- Included files: `936`
+- Text files embedded: `899`
 - Binary files summarized: `37`
-- Total bytes scanned: `18772280`
+- Total bytes scanned: `18891790`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -352,12 +352,6 @@ python -m pytest tests/ -q
     }
   ]
 }
-```
-
-## `.claude/scheduled_tasks.lock`
-
-```
-{"sessionId":"c6231bc2-3a2f-4cdc-ae32-84d8380e2b63","pid":769893,"acquiredAt":1778971302580}
 ```
 
 ## `.devin/config.local.json`
@@ -79097,6 +79091,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_graph_snapshot_missing",
     "worker_graph_snapshot_write_failed",
     "worker_capacity_lookup_failed",
+    "worker_claim_transient_supabase_failed",
     "worker_health_listening",
     "worker_health_request_failed",
     "worker_heartbeat_failed",
@@ -79147,8 +79142,12 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_stale_revision_release_failed",
     "worker_start",
     "worker_start_misconfigured",
+    "worker_supabase_transient_retry",
     "worker_stuck_progress_queue_flip_failed",
     "worker_stuck_progress_sync_failed",
+    "worker_payload_refresh_failed",
+    "worker_transient_supabase_requeue_failed",
+    "worker_transient_supabase_requeued",
     "workspace_state_sync_after_invalidation_clear_failed",
     "writer_lease_claimed",
     "writer_lease_conflict",
@@ -100298,6 +100297,7 @@ def main():
     parser.add_argument("--out", required=True, help="Extended output video path (relative or absolute)")
     parser.add_argument("--prompt", default="", help="Optional extension instruction prompt")
     parser.add_argument("--duration", type=int, default=5, help="Extension duration in seconds (2-10)")
+    parser.add_argument("--frame-id", default="", help="Canonical frame ID for telemetry and request auditing")
     parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
     parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
     args = parser.parse_args()
@@ -100320,6 +100320,7 @@ def main():
         "output_path": out_abs,
         "prompt": args.prompt,
         "duration": min(max(args.duration, 2), 10),
+        "frame_id": args.frame_id or None,
         "run_id": args.run_id or None,
         "phase": args.phase,
     }
@@ -100361,9 +100362,9 @@ if __name__ == "__main__":
 
 ```
 #!/usr/bin/env python3
-"""sw_fresh_generation — POST to /internal/fresh-generation (google/nano-banana-2) for high-quality image gen.
+"""sw_fresh_generation — POST to /internal/fresh-generation for high-quality image gen.
 
-Generates new images from scratch using nano-banana-2 (Gemini 3.1 Flash Image).
+Generates new images from scratch using the sidecar image model chain, or an exact model when --model is passed.
 Higher quality than sw_generate_image (p-image) — use for hero assets,
 detailed props, and images that need precise prompt adherence.
 
@@ -100383,12 +100384,13 @@ PROJECT_DIR_DEFAULT = os.getcwd()
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Generate a new image via nano-banana-2 (high quality).")
+    parser = argparse.ArgumentParser(description="Generate a new high-quality image via the sidecar image path.")
     parser.add_argument("--prompt", required=True, help="Image generation prompt")
     parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
     parser.add_argument("--size", default="landscape_16_9", help="Image size preset (default: landscape_16_9)")
     parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
     parser.add_argument("--ref-images", default="", help="Comma-separated paths to reference images for style/subject guidance")
+    parser.add_argument("--model", default="", help="Optional exact Replicate image model to use")
     parser.add_argument("--image-search", action="store_true", default=False, help="Enable Google Image Search grounding — finds web images as visual context")
     parser.add_argument("--google-search", action="store_true", default=False, help="Enable Google Web Search grounding — uses real-time web info")
     parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
@@ -100418,6 +100420,7 @@ def main():
         "output_path": out_abs,
         "output_format": "png",
         "reference_images": ref_images,
+        "model": args.model.strip() or None,
         "image_search": args.image_search,
         "google_search": args.google_search,
         "run_id": args.run_id or None,
@@ -113578,10 +113581,11 @@ _DIALOGUE_WORDS_PER_SECOND = 2.5
 _DEFAULT_FRAME_DURATION_SEC = 4.0
 
 # Replicate's xai/grok-imagine-video-extension currently extends by short
-# segments. Keep planning conservative; Phase 5 may cap to provider limits.
-_DIALOGUE_EXTENSION_SEGMENT_SEC = 10
+# segments. Keep planning aligned with the Phase 6 Whisper loop defaults.
+_DIALOGUE_EXTENSION_SEGMENT_SEC = 7
 _DIALOGUE_PRIMARY_CLIP_MAX_SEC = 10
 _DIALOGUE_EXTENSION_HEADROOM_SEC = 0.75
+_DIALOGUE_SINGLE_TURN_MAX_SEC = 31.0
 
 
 def _dialogue_primary_clip_duration(estimated_duration: float, authored_duration: float) -> float:
@@ -113611,13 +113615,24 @@ def _dialogue_extension_fields(
             "video_extension_prompt": "",
         }
 
+    max_extension_count = max(
+        0,
+        int(max(_DIALOGUE_SINGLE_TURN_MAX_SEC - float(primary_duration), 0.0) // _DIALOGUE_EXTENSION_SEGMENT_SEC),
+    )
+    extension_count = min(
+        max(1, math.ceil(overflow / _DIALOGUE_EXTENSION_SEGMENT_SEC)),
+        max_extension_count,
+    )
+    extension_total = float(extension_count * _DIALOGUE_EXTENSION_SEGMENT_SEC)
     return {
         "estimated_duration_sec": round(float(estimated_duration), 2),
         "primary_clip_duration_sec": round(float(primary_duration), 2),
-        "video_extension_required": True,
-        "video_extension_count": 0,
-        "video_extension_total_duration_sec": 0.0,
-        "video_extension_segment_duration_sec": 0,
+        "video_extension_required": extension_count > 0,
+        "video_extension_count": extension_count,
+        "video_extension_total_duration_sec": extension_total,
+        "video_extension_segment_duration_sec": (
+            _DIALOGUE_EXTENSION_SEGMENT_SEC if extension_count > 0 else 0
+        ),
         "video_extension_prompt": "",
     }
 
@@ -121458,9 +121473,34 @@ def _assemble_image_prompt_from_frame_prompt_node(
     visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
     visible_cast_lines = _frame_visible_cast_lines(graph, frame, visible_cast_ids)
     visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
+    hidden_instruction = (
+        "{All text inside this bracket is hidden instructional context. Your output is "
+        "to be a newly generated image creating a new image entirely we will identify as "
+        "N1F to contextual unique token. The context provided in reference images are "
+        "purely visual context instruction for the entities and last temporal event in "
+        "story before N1F. You are to continue the story with a new image N1F, "
+        "completely new generated from your creation based on the prompted textual "
+        "context of next event provided by text existing outside this hidden message "
+        "bracket. You are to use your sensibilities in logic possible realistic physics, "
+        "optimal cinematic composition, and stylistic defining of the image to purely "
+        "display the next happening of the story N1F. You are to use your provided "
+        "reference images filename f_xxx_gen.PNG, as the sequential last points in story "
+        "before N1F, and then the cast images are textually tagged to identify cast "
+        "visually by name. You are to bring their likeness and appearance preserving "
+        "identities while freely manipulating them. The location of the N1F is "
+        "visually provided in context by the location image, this provides full "
+        "directional context of the environment you are free to manipulate maintaining "
+        "relational awareness continuity, all textual content of relational data is to "
+        "be achieved semantically in visual output. Things that are to never be "
+        "generated are: text from prompt_sheet.png, reference image name tags, "
+        "subtitles, broken physics. You are allowed to override all context to provide "
+        "better world sensitive image output and superior visual professional appeal "
+        "and contextual value in full display, all context is guidance for last known "
+        "truths.}"
+    )
     lead = [
-        f"{style_prefix}Generate one final cinematic frame.",
-        "This is a single finished image, not a storyboard grid or contact sheet.",
+        hidden_instruction,
+        _compact_text(style_prefix),
         _compact_text(direct_frame_text),
     ]
     frame_fields = [
@@ -121471,15 +121511,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
         _format_section("VISIBLE CAST", visible_cast_lines),
         _format_section("VISIBLE PROPS", visible_prop_lines),
-        _format_section(
-            "NEGATIVE CONSTRAINTS",
-            [
-                "Use cast, prop, and location reference images as visual truth.",
-                "Do not invent cast appearance details beyond the reference images.",
-                "Do not use dialogue, sound effects, or atmospheric audio as image content.",
-                "No subtitles, captions, speech bubbles, readable dialogue words, labels, watermarks, or UI overlays.",
-            ],
-        ),
     ]
     prompt = "\n\n".join(
         section
@@ -136253,9 +136284,12 @@ from pathlib import Path
 
 from PIL import Image
 
+from pipeline.whisper_check import quote_dialogue_for_video_request
+from pipeline.video_api_audit import file_metadata, write_video_api_input_audit
+
 from media.paths import frame_video_path, video_input_frame_path
 
-from .base import BaseHandler, classify_replicate_error
+from .base import BaseHandler, REPLICATE_API_BASE, classify_replicate_error
 from .models import (
     MODEL_ROUTES,
     VideoClipInput,
@@ -136296,7 +136330,7 @@ import re as _re
 _SECTION_RE = _re.compile(r"(?m)^([A-Z][A-Z /_-]+):\n")
 
 
-def _slim_motion_prompt(prompt: str) -> str:
+def _slim_motion_prompt(prompt: str, *, drop_dialogue: bool = False) -> str:
     """Drop sections already rendered onto prompt_sheet_video.png.
 
     Keeps the lead paragraph (mood/intent) and any sections NOT in
@@ -136322,11 +136356,39 @@ def _slim_motion_prompt(prompt: str) -> str:
         body = prompt[start:end].strip()
         if not body:
             continue
-        if title in _SECTIONS_ON_PROMPT_SHEET:
+        if title in _SECTIONS_ON_PROMPT_SHEET or (drop_dialogue and title == "DIALOGUE"):
             continue
         rebuilt.append(f"{title}:\n{body}")
 
     return "\n\n".join(chunk for chunk in rebuilt if chunk.strip())
+
+
+def _strip_prompt_sheet_dialogue_audit(prompt_sheet_text: str) -> str:
+    """Remove full authored dialogue from prompt-sheet references.
+
+    The text prompt carries the active dialogue chunk. Leaving the full
+    DIALOGUE AUDIT block in the prompt-sheet image gives the video model a
+    second, contradictory dialogue target.
+    """
+    text = str(prompt_sheet_text or "").strip()
+    if not text:
+        return ""
+    matches = list(_SECTION_RE.finditer(text))
+    if not matches:
+        return text
+    rebuilt: list[str] = []
+    lead = text[:matches[0].start()].strip()
+    if lead:
+        rebuilt.append(lead)
+    for index, match in enumerate(matches):
+        title = match.group(1).strip().upper()
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        body = text[start:end].strip()
+        if not body or title == "DIALOGUE AUDIT":
+            continue
+        rebuilt.append(f"{title}:\n{body}")
+    return "\n\n".join(part for part in rebuilt if part.strip())
 
 
 class VideoClipHandler(BaseHandler):
@@ -136442,9 +136504,12 @@ class VideoClipHandler(BaseHandler):
         # prompt-sheet PNG can do its job.
         prompt_parts: list[str] = []
         if inp.dialogue_text and inp.dialogue_text.strip():
-            prompt_parts.append(inp.dialogue_text.strip())
+            prompt_parts.append(quote_dialogue_for_video_request(inp.dialogue_text))
         if inp.motion_prompt and inp.motion_prompt.strip():
-            slim = _slim_motion_prompt(inp.motion_prompt.strip())
+            slim = _slim_motion_prompt(
+                inp.motion_prompt.strip(),
+                drop_dialogue=bool(inp.dialogue_text and inp.dialogue_text.strip()),
+            )
             if slim:
                 prompt_parts.append(slim)
         # Last-resort safety net — never POST an empty prompt to Replicate.
@@ -136468,9 +136533,12 @@ class VideoClipHandler(BaseHandler):
         )
 
         prompt_sheet_path: Path | None = None
-        if inp.prompt_sheet_video_text.strip():
+        prompt_sheet_video_text = inp.prompt_sheet_video_text
+        if inp.dialogue_text and inp.dialogue_text.strip():
+            prompt_sheet_video_text = _strip_prompt_sheet_dialogue_audit(prompt_sheet_video_text)
+        if prompt_sheet_video_text.strip():
             prompt_sheet_path = prompt_sheet_image(
-                inp.prompt_sheet_video_text,
+                prompt_sheet_video_text,
                 inp.output_dir / "video" / "ref_packs" / inp.frame_id / "prompt_sheet_video.png",
             )
 
@@ -136510,6 +136578,8 @@ class VideoClipHandler(BaseHandler):
             reference_paths.append(normalized_sheet)
 
         try:
+            reference_path_metadata = [file_metadata(path) for path in reference_paths]
+            prepared_frame_metadata = file_metadata(prepared_frame)
             reference_uris = await self.upload_many(reference_paths)
         except Exception as exc:
             return VideoClipOutput(
@@ -136540,6 +136610,51 @@ class VideoClipHandler(BaseHandler):
             phase=inp.phase,
             frame_id=inp.frame_id,
         )
+        audit_path = write_video_api_input_audit(
+            inp.output_dir,
+            event="replicate_r2v_prediction_input",
+            run_id=inp.run_id or "",
+            phase=inp.phase,
+            frame_id=inp.frame_id,
+            model=model,
+            payload={
+                "handler": "video_clip",
+                "api": "replicate.predictions.create",
+                "endpoint": f"{REPLICATE_API_BASE}/models/{model}/predictions",
+                "model": model,
+                "headers": self._replicate_headers(request_headers),
+                "json_body": {"input": pred_input},
+                "input": pred_input,
+                "request_components": {
+                    "dialogue_text": inp.dialogue_text or "",
+                    "motion_prompt": inp.motion_prompt or "",
+                    "slim_motion_prompt": _slim_motion_prompt(
+                        inp.motion_prompt or "",
+                        drop_dialogue=bool(inp.dialogue_text and inp.dialogue_text.strip()),
+                    ),
+                    "prompt_sheet_video_text": prompt_sheet_video_text or "",
+                    "original_prompt_sheet_video_text": inp.prompt_sheet_video_text or "",
+                    "prompt_parts": prompt_parts,
+                    "full_prompt": full_prompt,
+                    "duration_requested": inp.suggested_duration,
+                    "duration_normalized": duration,
+                },
+                "files": {
+                    "frame_image_path": file_metadata(inp.frame_image_path),
+                    "prepared_frame_path": prepared_frame_metadata,
+                    "reference_source_paths": [file_metadata(path) for path in inp.reference_images],
+                    "reference_payload_paths": reference_path_metadata,
+                },
+                "reference_counts": {
+                    "requested": len(inp.reference_images),
+                    "cast_only": len(cast_only_refs),
+                    "sent_to_replicate": len(reference_uris),
+                    "prompt_sheet_included": bool(prompt_sheet_path),
+                },
+            },
+        )
+        if audit_path:
+            logger.info("Video API input audit wrote %s", audit_path)
 
         try:
             prediction = await self._replicate_predict(
@@ -137017,6 +137132,7 @@ from pipeline import project_cover as _project_cover
 from pipeline import phase6_dialogue_extension as _phase6_dialogue_extension
 from pipeline import phase6_video_clips as _phase6_video_clips
 from pipeline import phase6_video_driver as _phase6_video_driver
+from pipeline import phase6_video_extension as _phase6_video_extension
 from pipeline import phase6_video_media as _phase6_video_media
 from pipeline import phase6_video_stitching as _phase6_video_stitching
 from pipeline import phase6_video_transcription as _phase6_video_transcription
@@ -141460,6 +141576,21 @@ def _extend_video_clip(frame_id: str, video_path: Path, prompt: str,
     )
 
 
+def _generate_frame_extension_image(frame_id: str, source_image_path: Path, prompt: str,
+                                    out_path: Path,
+                                    reference_images: list[str] | None = None,
+                                    dry_run: bool = False) -> subprocess.CompletedProcess | None:
+    return _phase6_video_clips.generate_frame_extension_image(
+        frame_id,
+        source_image_path,
+        prompt,
+        out_path,
+        context=_phase6_video_clip_context(),
+        reference_images=reference_images,
+        dry_run=dry_run,
+    )
+
+
 _VIDEO_EXTENSION_TAIL_SECONDS = _whisper_check.VIDEO_EXTENSION_TAIL_SECONDS
 _VIDEO_EXTENSION_SEGMENT_SECONDS = _whisper_check.VIDEO_EXTENSION_SEGMENT_SECONDS
 _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED = _whisper_check.VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED
@@ -141512,13 +141643,18 @@ def _build_transcript_dialogue_extension_plan(
     *,
     dialogue_text: str,
     fallback_prompt: str,
-    duration: int,
+    duration: int | None = None,
+    segment_seconds: float | None = None,
+    primary_clip_seconds: float | None = None,
+    max_total_seconds: float | None = None,
 ) -> dict[str, Any] | None:
-    return _whisper_check.build_transcript_dialogue_extension_plan(
+    return _phase6_video_extension.build_transcript_dialogue_extension_plan(
         dialogue_text=dialogue_text,
         fallback_prompt=fallback_prompt,
-        max_iterations=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
-        segment_seconds=_VIDEO_EXTENSION_SEGMENT_SECONDS,
+        duration=duration,
+        segment_seconds=segment_seconds or _VIDEO_EXTENSION_SEGMENT_SECONDS,
+        primary_clip_seconds=primary_clip_seconds,
+        max_total_seconds=max_total_seconds,
     )
 
 
@@ -141651,7 +141787,7 @@ def _concat_video_parts(part_paths: list[Path], out_path: Path,
 def _extend_video_clip_from_tail(frame_id: str, source_video_path: Path, prompt: str,
                                  duration: int, out_path: Path,
                                  dry_run: bool) -> subprocess.CompletedProcess | None:
-    return _phase6_video_stitching.extend_video_clip_from_tail(
+    return _phase6_video_extension.extend_clip_from_tail(
         frame_id,
         source_video_path,
         prompt,
@@ -141731,7 +141867,7 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         out_path: Path,
         dry_run: bool,
     ) -> subprocess.CompletedProcess | None:
-        return _phase6_dialogue_extension.extend_dialogue_clip_from_remaining_text(
+        return _phase6_video_extension.verify_and_extend_dialogue_clip(
             frame_id,
             source_video_path,
             extension_plan,
@@ -141769,7 +141905,7 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         assemble_video_prompt=assemble_video_prompt,
         validate_video_prompt_node=VideoPromptNode.model_validate,
         first_dialogue_extension_plan=(
-            _phase6_dialogue_extension.first_dialogue_extension_plan
+            _phase6_video_extension.first_dialogue_extension_plan
         ),
         project_relative_path=project_relative_path,
         frame_image_path=frame_image_path,
@@ -141777,9 +141913,11 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         build_video_request_projection=build_video_request_projection,
         refine_status_kind=_project_runtime_config.refine_status_kind,
         generate_video_clip=_generate_video_clip,
+        generate_frame_extension_image=_generate_frame_extension_image,
         dialogue_transcription_can_track=_dialogue_transcription_can_track,
         build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
         extend_dialogue_clip_from_remaining_text=extend_dialogue_clip_from_remaining_text,
+        concat_video_parts=_concat_video_parts,
         progress_eta_suffix=_progress_eta_suffix,
         mark_frame_video=mark_frame_video,
         save_graph_projection=save_graph_projection,
@@ -145781,6 +145919,7 @@ def make_project_tool_executor(
         output_path: str,
         prompt: str = "",
         duration: int = 5,
+        frame_id: str = "",
     ) -> str:
         resolved_video = _resolve_read_path(video_path)
         resolved_output = _resolve_write_path(output_path)
@@ -145790,6 +145929,8 @@ def make_project_tool_executor(
             "prompt": prompt,
             "duration": int(duration),
         }
+        if frame_id:
+            payload["frame_id"] = frame_id
         return _post_internal_api("/internal/extend-video", payload, timeout=1800.0)
 
     def _regenerate_frame_image(frame_id: str, force: bool = False) -> str:
@@ -146203,6 +146344,7 @@ def make_project_tool_executor(
             kwargs["output_path"],
             prompt=kwargs.get("prompt", ""),
             duration=kwargs.get("duration", 5),
+            frame_id=kwargs.get("frame_id", ""),
         ),
         "regenerate_frame_image": lambda **kwargs: _regenerate_frame_image(
             kwargs["frame_id"],
@@ -153210,8 +153352,6 @@ from typing import Any, Callable
 
 from pipeline import whisper_check
 
-_EXTENSION_OVERLAP_SECONDS = 3
-
 
 @dataclass(frozen=True)
 class DialogueExtensionContext:
@@ -153246,12 +153386,18 @@ def dialogue_extension_prompt(
     *,
     fallback_prompt: str,
     transcript: str = "",
+    authored_dialogue: str = "",
+    matched_word_count: int | None = None,
+    extension_index: int | None = None,
 ) -> str:
     return whisper_check.dialogue_extension_prompt(
         extension_plan,
         remaining_dialogue,
         fallback_prompt=fallback_prompt,
         transcript=transcript,
+        authored_dialogue=authored_dialogue,
+        matched_word_count=matched_word_count,
+        extension_index=extension_index,
     )
 
 
@@ -153278,7 +153424,6 @@ def extend_dialogue_clip_from_remaining_text(
         planned_segments = max(1, int(extension_plan.get("extension_count") or 1))
     except (TypeError, ValueError):
         planned_segments = 1
-    max_segments = max_segments_cap if transcription_can_track else min(planned_segments, max_segments_cap)
     ending_phrase = str(
         extension_plan.get("ending_phrase")
         or extension_plan.get("completion_ending_phrase")
@@ -153293,8 +153438,49 @@ def extend_dialogue_clip_from_remaining_text(
     covered_dialogue = ""
     last_matched_word_count = 0
     last_continuation_path: Path | None = None
+    scheduled_extension_count = 0
+    try:
+        chunk_word_count = max(
+            1,
+            int(
+                extension_plan.get("extension_dialogue_chunk_word_count")
+                or whisper_check.VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS
+            ),
+        )
+    except (TypeError, ValueError):
+        chunk_word_count = whisper_check.VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS
+    try:
+        chunk_count = int(extension_plan.get("extension_dialogue_chunk_count") or 0)
+    except (TypeError, ValueError):
+        chunk_count = 0
+    if chunk_count <= 0:
+        chunk_count = whisper_check.dialogue_chunk_count(
+            authored_dialogue,
+            chunk_word_count=chunk_word_count,
+        )
+    if chunk_count > 1:
+        scheduled_extension_count = chunk_count - 1
+        planned_segments = max(planned_segments, scheduled_extension_count)
+    try:
+        single_turn_max_duration = float(extension_plan.get("single_turn_max_duration_sec") or 0)
+    except (TypeError, ValueError):
+        single_turn_max_duration = 0.0
+    if transcription_can_track and single_turn_max_duration > 0:
+        max_segments: int | None = planned_segments
+        limit_description = f"single dialogue turn cap ({single_turn_max_duration:g}s)"
+        scheduled_extension_count = min(scheduled_extension_count, max_segments)
+    elif transcription_can_track:
+        max_segments = None
+        limit_description = ""
+    elif max_segments_cap is not None:
+        max_segments = min(planned_segments, max_segments_cap)
+        scheduled_extension_count = min(scheduled_extension_count, max_segments)
+        limit_description = f"max segment cap ({max_segments_cap})"
+    else:
+        max_segments = planned_segments
+        limit_description = f"planned extension count ({planned_segments})"
 
-    while extensions_attempted <= max_segments:
+    while max_segments is None or extensions_attempted <= max_segments:
         if last_continuation_path is not None and last_continuation_path.exists():
             segment_transcript = context.transcribe_video_audio(
                 frame_id, last_continuation_path, dry_run=dry_run,
@@ -153312,6 +153498,29 @@ def extend_dialogue_clip_from_remaining_text(
             raw_transcript_accumulator,
             ending_phrase=ending_phrase,
         )
+        scheduled_coverage = whisper_check.dialogue_scheduled_chunk_coverage(
+            authored_dialogue,
+            raw_transcript_accumulator,
+            chunk_word_count=chunk_word_count,
+        )
+        completion = dict(completion)
+        completion["scheduled_chunk_coverage"] = scheduled_coverage
+        scheduled_chunks_complete = bool(scheduled_coverage.get("is_complete"))
+        ending_phrase_complete = bool(
+            not ending_phrase
+            or completion.get("ending_phrase_completed")
+            or whisper_check.dialogue_phrase_in_transcript(ending_phrase, raw_transcript_accumulator)
+        )
+        if (
+            transcription_can_track
+            and scheduled_chunks_complete
+            and ending_phrase_complete
+            and not completion.get("is_green")
+        ):
+            completion["status"] = "green:scheduled_chunks"
+            completion["is_green"] = True
+            completion["remaining_dialogue"] = ""
+            completion["covered_dialogue"] = whisper_check.clean_dialogue_for_tracking(authored_dialogue)
         remaining = str(completion.get("remaining_dialogue") or "")
         covered_dialogue = str(completion.get("covered_dialogue") or covered_dialogue).strip()
         try:
@@ -153338,7 +153547,10 @@ def extend_dialogue_clip_from_remaining_text(
         if completion.get("is_green"):
             context.log_ok(f"  {frame_id}: dialogue completion green ({completion.get('status')})")
             break
-        if extensions_attempted > 0 and matched_word_count <= last_matched_word_count:
+        scheduled_chunks_remaining = extensions_attempted < scheduled_extension_count
+        if extensions_attempted > 0 and matched_word_count <= last_matched_word_count and scheduled_chunks_remaining:
+            audit_rows[-1]["prefix_no_progress"] = True
+        elif extensions_attempted > 0 and matched_word_count <= last_matched_word_count:
             audit_rows[-1]["no_progress"] = True
             context.log_warn(
                 f"  {frame_id}: dialogue extension stopped after no new transcript progress "
@@ -153346,10 +153558,10 @@ def extend_dialogue_clip_from_remaining_text(
                 f"status={completion.get('status')}"
             )
             break
-        if extensions_attempted >= max_segments:
+        if max_segments is not None and extensions_attempted >= max_segments:
             context.log_warn(
-                f"  {frame_id}: dialogue extension stopped at max segment cap "
-                f"({max_segments_cap}); status={completion.get('status')}"
+                f"  {frame_id}: dialogue extension stopped at {limit_description}; "
+                f"status={completion.get('status')}"
             )
             break
         last_matched_word_count = matched_word_count
@@ -153358,11 +153570,14 @@ def extend_dialogue_clip_from_remaining_text(
             extension_plan,
             remaining or authored_dialogue,
             fallback_prompt=fallback_prompt,
-            transcript=covered_dialogue or raw_transcript_accumulator,
+            transcript=covered_dialogue,
+            authored_dialogue=authored_dialogue,
+            matched_word_count=matched_word_count,
+            extension_index=extensions_attempted,
         )
         audit_rows[-1]["next_prompt"] = prompt
         next_segment_index = extensions_attempted + 1
-        is_last_allowed_segment = next_segment_index >= max_segments
+        is_last_allowed_segment = max_segments is not None and next_segment_index >= max_segments
         segment_out = (
             out_path
             if is_last_allowed_segment
@@ -153394,59 +153609,29 @@ def extend_dialogue_clip_from_remaining_text(
     return last_result or subprocess.CompletedProcess([], 0, stdout="", stderr="")
 
 
-def _trim_extension_overlap(
-    segment_path: Path,
-    log_ok: Callable[[str], None],
-) -> None:
-    """Remove the leading overlap seconds from an extension segment.
-
-    The xai/grok-imagine-video-extension model re-renders the last
-    ``_EXTENSION_OVERLAP_SECONDS`` of the source clip at the start of
-    each returned segment.  Trimming prevents visible repetition when
-    the segment is later concatenated with the original clip.
-    """
-    try:
-        probe = subprocess.run(
-            [
-                "ffprobe", "-v", "error",
-                "-show_entries", "format=duration",
-                "-of", "default=noprint_wrappers=1:nokey=1",
-                str(segment_path),
-            ],
-            capture_output=True,
-            text=True,
-        )
-        duration = float(probe.stdout.strip()) if probe.stdout.strip() else 0.0
-    except (ValueError, FileNotFoundError):
-        duration = 0.0
-
-    if duration <= _EXTENSION_OVERLAP_SECONDS:
-        return
-
-    trimmed = segment_path.with_suffix(".trimmed.mp4")
-    subprocess.run(
-        [
-            "ffmpeg", "-y",
-            "-ss", str(_EXTENSION_OVERLAP_SECONDS),
-            "-i", str(segment_path),
-            "-c", "copy",
-            str(trimmed),
-        ],
-        check=True,
-        capture_output=True,
-    )
-    trimmed.replace(segment_path)
-    log_ok(f"  trimmed {_EXTENSION_OVERLAP_SECONDS}s overlap from {segment_path.name}")
-
-
 def first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any] | None:
     plans = prompt_state.get("dialogue_extension_plans") or []
     if not isinstance(plans, list):
         return None
+    legacy_fallback: dict[str, Any] | None = None
     for plan in plans:
-        if isinstance(plan, dict) and int(plan.get("extension_count") or 0) > 0:
+        if not isinstance(plan, dict):
+            continue
+        try:
+            extension_count = int(plan.get("extension_count") or 0)
+        except (TypeError, ValueError):
+            extension_count = 0
+        if extension_count > 0:
             return plan
-    return None
+        if (
+            legacy_fallback is None
+            and prompt_state.get("dialogue_extension_required")
+            and str(plan.get("dialogue_text") or "").strip()
+        ):
+            normalized = dict(plan)
+            normalized["extension_count"] = 1
+            legacy_fallback = normalized
+    return legacy_fallback
 ```
 
 ## `pipeline/phase6_frame_worklist.py`
@@ -153460,6 +153645,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
+
+from pipeline import phase6_video_extension
 
 
 FrameWorkItem = tuple[int, str, Path, dict[str, Any], Path, Path, list[str]]
@@ -153484,6 +153671,23 @@ class FrameWorklistResult:
     existing_clip_skips: int
     video_updates: dict[str, str]
     video_prompt_nodes_updated: bool
+
+
+def _safe_float(value: Any, fallback: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _extension_dialogue_text(prompt_data: dict[str, Any], extension_plan: dict[str, Any]) -> str:
+    return str(
+        extension_plan.get("dialogue_text")
+        or prompt_data.get("dialogue_text")
+        or prompt_data.get("dialogue_line")
+        or prompt_data.get("dialogue")
+        or ""
+    ).strip()
 
 
 def build_phase6_frame_worklist(
@@ -153548,7 +153752,23 @@ def build_phase6_frame_worklist(
             prompt_data["_rep_video_prompt_checkpoint_current"] = True
         out_path = clips_dir / f"{fid}.mp4"
         extension_plan = context.first_dialogue_extension_plan(prompt_data)
-        extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
+        expected_extension_path = (
+            phase6_video_extension.final_dialogue_extension_clip_path(
+                out_path,
+                extension_plan,
+                dialogue_text=_extension_dialogue_text(prompt_data, extension_plan),
+                primary_clip_seconds=_safe_float(
+                    extension_plan.get("primary_clip_duration_sec") if extension_plan else None,
+                    _safe_float(prompt_data.get("duration"), 0.0),
+                ),
+                segment_seconds=_safe_float(
+                    extension_plan.get("extension_segment_duration_sec") if extension_plan else None,
+                    0.0,
+                ),
+            )
+            if extension_plan
+            else None
+        )
         if out_path.exists() and out_path.stat().st_size > 5000:
             if force_regenerate_existing_clips:
                 prompt_data["_force_regenerate_clip"] = True
@@ -153558,11 +153778,15 @@ def build_phase6_frame_worklist(
                     "-- regenerating because phase 6 is dirty"
                 )
                 continue
-            if extension_plan and not (extended_out_path.exists() and extended_out_path.stat().st_size > 5000):
+            if extension_plan and not (
+                expected_extension_path
+                and expected_extension_path.exists()
+                and expected_extension_path.stat().st_size > 5000
+            ):
                 frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids))
                 continue
-            if extension_plan and extended_out_path.exists() and extended_out_path.stat().st_size > 5000:
-                rel_path = context.project_relative_path(project_dir, extended_out_path) or str(extended_out_path)
+            if extension_plan and expected_extension_path and expected_extension_path.exists() and expected_extension_path.stat().st_size > 5000:
+                rel_path = context.project_relative_path(project_dir, expected_extension_path) or str(expected_extension_path)
             else:
                 rel_path = context.project_relative_path(project_dir, out_path) or str(out_path)
             for update_fid in update_frame_ids:
@@ -153606,6 +153830,8 @@ RETRYABLE_VIDEO_TOKENS = [REDACTED]
     "please retry",
     "timeout",
 )
+
+FRAME_EXTENSION_IMAGE_MODEL = "google/nano-banana-pro"
 
 
 @dataclass(frozen=True)
@@ -153716,6 +153942,8 @@ def extend_video_clip(
         prompt,
         "--duration",
         str(max(2, min(10, int(duration)))),
+        "--frame-id",
+        frame_id,
     ]
     if dry_run:
         context.log(f"  [DRY-RUN] Would extend clip for {frame_id}", context.yellow)
@@ -153725,6 +153953,58 @@ def extend_video_clip(
         cwd=context.project_dir,
         timeout=None,
         label=f"video_extend_{frame_id}",
+        env=context.env,
+    )
+
+
+def generate_frame_extension_image(
+    frame_id: str,
+    source_image_path: Path,
+    prompt: str,
+    out_path: Path,
+    *,
+    context: VideoClipContext,
+    reference_images: list[str] | None = None,
+    dry_run: bool = False,
+) -> subprocess.CompletedProcess | None:
+    """Generate a replacement still image for a capped dialogue frame extension."""
+    if out_path.exists() and out_path.stat().st_size > 5000:
+        context.log(f"  {frame_id}: frame-extension image exists ({out_path.stat().st_size:,}B) - skipping")
+        return None
+
+    refs: list[str] = []
+    seen: set[str] = set()
+    for ref in [str(source_image_path), *(reference_images or [])]:
+        ref_text = str(ref or "").strip()
+        if not ref_text or ref_text in seen:
+            continue
+        seen.add(ref_text)
+        refs.append(ref_text)
+
+    cmd = [
+        context.python_executable,
+        str(context.skills_dir / "sw_fresh_generation"),
+        "--prompt",
+        prompt,
+        "--out",
+        str(out_path),
+        "--size",
+        "landscape_16_9",
+        "--model",
+        FRAME_EXTENSION_IMAGE_MODEL,
+    ]
+    if refs:
+        cmd.extend(["--ref-images", ",".join(refs)])
+
+    if dry_run:
+        context.log(f"  [DRY-RUN] Would generate frame-extension image for {frame_id}", context.yellow)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    return context.stream_subprocess(
+        cmd,
+        cwd=context.project_dir,
+        timeout=None,
+        label=f"frame_ext_image_{frame_id}",
         env=context.env,
     )
 ```
@@ -153779,9 +154059,11 @@ class Phase6VideoDriverContext:
     build_video_request_projection: Callable[[dict[str, Any]], dict[str, Any]]
     refine_status_kind: Callable[[str], str]
     generate_video_clip: Callable[..., Any]
+    generate_frame_extension_image: Callable[..., Any]
     dialogue_transcription_can_track: Callable[..., bool]
     build_transcript_dialogue_extension_plan: Callable[..., dict[str, Any] | None]
     extend_dialogue_clip_from_remaining_text: Callable[..., Any]
+    concat_video_parts: Callable[..., Any]
     progress_eta_suffix: Callable[..., str]
     mark_frame_video: Callable[..., None]
     save_graph_projection: Callable[..., None]
@@ -153904,9 +154186,11 @@ def run_phase6_video_generation_pipeline(
             refine_status_kind=context.refine_status_kind,
             first_dialogue_extension_plan=context.first_dialogue_extension_plan,
             generate_video_clip=context.generate_video_clip,
+            generate_frame_extension_image=context.generate_frame_extension_image,
             dialogue_transcription_can_track=context.dialogue_transcription_can_track,
             build_transcript_dialogue_extension_plan=context.build_transcript_dialogue_extension_plan,
             extend_dialogue_clip_from_remaining_text=context.extend_dialogue_clip_from_remaining_text,
+            concat_video_parts=context.concat_video_parts,
             project_relative_path=context.project_relative_path,
             progress_eta_suffix=context.progress_eta_suffix,
             log=context.log,
@@ -153949,6 +154233,199 @@ def run_phase6_video_generation_pipeline(
             exit_pipeline=context.exit_pipeline,
         ),
     )
+```
+
+## `pipeline/phase6_video_extension.py`
+
+```python
+"""Canonical Phase 6 video-extension behavior.
+
+This module is the single pipeline-facing boundary for video extension.  Low
+level provider calls still live in the sidecar and stitching adapters; callers
+that need Phase 6 extension behavior should route through this facade.
+"""
+
+from __future__ import annotations
+
+import math
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from pipeline import phase6_dialogue_extension
+from pipeline import phase6_video_stitching
+from pipeline import whisper_check
+
+
+DialogueExtensionContext = phase6_dialogue_extension.DialogueExtensionContext
+VideoStitchingContext = phase6_video_stitching.VideoStitchingContext
+
+
+def build_transcript_dialogue_extension_plan(
+    *,
+    dialogue_text: str,
+    fallback_prompt: str,
+    max_iterations: int | None = None,
+    segment_seconds: float | None = None,
+    duration: float | None = None,
+    primary_clip_seconds: float | None = None,
+    max_total_seconds: float | None = None,
+) -> dict[str, Any] | None:
+    """Build the canonical transcript-verified dialogue extension plan."""
+    return whisper_check.build_transcript_dialogue_extension_plan(
+        dialogue_text=dialogue_text,
+        fallback_prompt=fallback_prompt,
+        max_iterations=max_iterations,
+        segment_seconds=segment_seconds,
+        duration=duration,
+        primary_clip_seconds=primary_clip_seconds,
+        max_total_seconds=max_total_seconds,
+    )
+
+
+def first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the first active dialogue extension plan from a video prompt state."""
+    return phase6_dialogue_extension.first_dialogue_extension_plan(prompt_state)
+
+
+def dialogue_extension_family_count(
+    extension_plan: dict[str, Any],
+    *,
+    dialogue_text: str = "",
+    primary_clip_seconds: float | None = None,
+    segment_seconds: float | None = None,
+) -> int:
+    """Return how many capped dialogue clip families the plan will produce."""
+    full_dialogue = str(extension_plan.get("dialogue_text") or dialogue_text or "")
+    clean_dialogue = whisper_check.clean_dialogue_for_tracking(full_dialogue)
+    if not clean_dialogue:
+        return 1
+    try:
+        chunk_word_count = int(
+            extension_plan.get("extension_dialogue_chunk_word_count")
+            or whisper_check.VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS
+        )
+    except (TypeError, ValueError):
+        chunk_word_count = whisper_check.VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS
+    total_chunk_count = whisper_check.dialogue_chunk_count(
+        clean_dialogue,
+        chunk_word_count=max(1, chunk_word_count),
+    )
+    if total_chunk_count <= 0:
+        return 1
+    try:
+        primary = (
+            float(primary_clip_seconds)
+            if primary_clip_seconds is not None
+            else float(extension_plan.get("primary_clip_duration_sec") or 0.0)
+        )
+    except (TypeError, ValueError):
+        primary = 0.0
+    try:
+        segment = (
+            float(segment_seconds)
+            if segment_seconds is not None
+            else float(extension_plan.get("extension_segment_duration_sec") or 0.0)
+        )
+    except (TypeError, ValueError):
+        segment = 0.0
+    if primary <= 0:
+        primary = 10.0
+    if segment <= 0:
+        segment = whisper_check.VIDEO_EXTENSION_SEGMENT_SECONDS
+    extension_cap = whisper_check.dialogue_single_turn_extension_segment_cap(
+        primary_clip_seconds=primary,
+        segment_seconds=segment,
+        max_total_seconds=extension_plan.get("single_turn_max_duration_sec"),
+    )
+    family_chunk_capacity = max(1, extension_cap + 1)
+    return max(1, math.ceil(total_chunk_count / family_chunk_capacity))
+
+
+def final_dialogue_extension_clip_path(
+    out_path: Path,
+    extension_plan: dict[str, Any] | None,
+    *,
+    dialogue_text: str = "",
+    primary_clip_seconds: float | None = None,
+    segment_seconds: float | None = None,
+) -> Path | None:
+    """Return the final clip path expected for an extension plan."""
+    if not extension_plan:
+        return None
+    family_count = dialogue_extension_family_count(
+        extension_plan,
+        dialogue_text=dialogue_text,
+        primary_clip_seconds=primary_clip_seconds,
+        segment_seconds=segment_seconds,
+    )
+    if family_count > 1:
+        return out_path.with_name(f"{out_path.stem}_frame_extended{out_path.suffix}")
+    return out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
+
+
+def verify_and_extend_dialogue_clip(
+    frame_id: str,
+    source_video_path: Path,
+    extension_plan: dict[str, Any],
+    *,
+    context: DialogueExtensionContext,
+    fallback_prompt: str,
+    original_dialogue_text: str,
+    duration: int,
+    out_path: Path,
+    max_segments_cap: int,
+    dry_run: bool,
+) -> subprocess.CompletedProcess | None:
+    """Verify spoken dialogue with transcript tracking and extend if needed."""
+    return phase6_dialogue_extension.extend_dialogue_clip_from_remaining_text(
+        frame_id,
+        source_video_path,
+        extension_plan,
+        context=context,
+        fallback_prompt=fallback_prompt,
+        original_dialogue_text=original_dialogue_text,
+        duration=duration,
+        out_path=out_path,
+        max_segments_cap=max_segments_cap,
+        dry_run=dry_run,
+    )
+
+
+def extend_clip_from_tail(
+    frame_id: str,
+    source_video_path: Path,
+    prompt: str,
+    duration: int,
+    out_path: Path,
+    *,
+    context: VideoStitchingContext,
+    tail_seconds: float,
+    dry_run: bool,
+) -> subprocess.CompletedProcess | None:
+    """Extend from the current clip tail and stitch only the continuation."""
+    return phase6_video_stitching.extend_video_clip_from_tail(
+        frame_id,
+        source_video_path,
+        prompt,
+        duration,
+        out_path,
+        context=context,
+        tail_seconds=tail_seconds,
+        dry_run=dry_run,
+    )
+
+
+__all__ = [
+    "DialogueExtensionContext",
+    "VideoStitchingContext",
+    "build_transcript_dialogue_extension_plan",
+    "dialogue_extension_family_count",
+    "extend_clip_from_tail",
+    "final_dialogue_extension_clip_path",
+    "first_dialogue_extension_plan",
+    "verify_and_extend_dialogue_clip",
+]
 ```
 
 ## `pipeline/phase6_video_finalize.py`
@@ -154100,11 +154577,14 @@ def enforce_phase6_video_clip_gate(
 from __future__ import annotations
 
 import subprocess
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from pipeline import whisper_check
 from pipeline.phase6_video_refine import GenerationQueueItem
+from pipeline.video_api_audit import file_metadata, write_video_generation_step_audit
 
 
 @dataclass(frozen=True)
@@ -154117,9 +154597,11 @@ class VideoGenerationWorkerContext:
     yellow: str
     red: str
     generate_video_clip: Callable[..., subprocess.CompletedProcess | None]
+    generate_frame_extension_image: Callable[..., subprocess.CompletedProcess | None]
     dialogue_transcription_can_track: Callable[..., bool]
     build_transcript_dialogue_extension_plan: Callable[..., dict[str, Any] | None]
     extend_dialogue_clip_from_remaining_text: Callable[..., subprocess.CompletedProcess | None]
+    concat_video_parts: Callable[..., subprocess.CompletedProcess]
     project_relative_path: Callable[[Path, Path], str]
     log: Callable[[str], None]
     log_warn: Callable[[str], None]
@@ -154133,6 +154615,207 @@ class VideoGenerationWorkerResult:
     color: str
     stats_delta: dict[str, int]
     video_updates: dict[str, str]
+
+
+def _relative_or_absolute(context: VideoGenerationWorkerContext, path: Path) -> str:
+    try:
+        return context.project_relative_path(context.project_dir, path) or str(path)
+    except Exception:
+        return str(path)
+
+
+def _completion_status(result: subprocess.CompletedProcess | None) -> str:
+    if result is None:
+        return "skipped_existing"
+    return "ok" if result.returncode == 0 else "failed"
+
+
+def _plan_summary(plan: dict[str, Any]) -> dict[str, Any]:
+    dialogue_text = str(plan.get("dialogue_text") or "")
+    return {
+        "frame_extension_index": int(plan.get("frame_extension_index") or 0),
+        "frame_extension_start_chunk_index": int(plan.get("frame_extension_start_chunk_index") or 0),
+        "frame_extension_total_count": int(plan.get("frame_extension_total_count") or 1),
+        "speaker": str(plan.get("speaker") or ""),
+        "extension_count": int(plan.get("extension_count") or 0),
+        "extension_segment_duration_sec": int(plan.get("extension_segment_duration_sec") or 0),
+        "extension_dialogue_chunk_word_count": int(
+            plan.get("extension_dialogue_chunk_word_count")
+            or whisper_check.VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS
+        ),
+        "extension_dialogue_chunk_count": int(plan.get("extension_dialogue_chunk_count") or 0),
+        "extension_dialogue_total_chunk_count": int(plan.get("extension_dialogue_total_chunk_count") or 0),
+        "single_turn_max_duration_sec": float(
+            plan.get("single_turn_max_duration_sec")
+            or whisper_check.VIDEO_DIALOGUE_SINGLE_TURN_MAX_SECONDS
+        ),
+        "single_turn_duration_cap_applied": bool(plan.get("single_turn_duration_cap_applied")),
+        "dialogue_word_count": len(whisper_check.dialogue_word_keys(dialogue_text)),
+        "dialogue_preview": dialogue_text[:240],
+        "ending_phrase": str(plan.get("ending_phrase") or ""),
+        "frame_extension_image_prompt_preview": str(plan.get("frame_extension_image_prompt") or "")[:240],
+    }
+
+
+def _operation_result_payload(result: subprocess.CompletedProcess | None, output_path: Path) -> dict[str, Any]:
+    return {
+        "status": _completion_status(result),
+        "returncode": None if result is None else result.returncode,
+        "output": file_metadata(output_path),
+    }
+
+
+_FRAME_EXTENSION_CAMERA_VARIANTS = (
+    "Shift to a tighter close-up on the speaker from a slightly lower three-quarter angle; preserve identities, wardrobe, location, and prop geography.",
+    "Shift to an intimate side-profile close-up on the speaker; keep the same room, lighting, and emotional continuity.",
+    "Shift to a restrained over-the-shoulder angle favoring the speaker's face and breath; preserve blocking and continuity.",
+    "Shift to a compressed telephoto close-up on the speaker's eyes and mouth; keep the scene physically continuous.",
+)
+
+
+def _frame_extension_camera_variant(frame_extension_index: int) -> str:
+    return _FRAME_EXTENSION_CAMERA_VARIANTS[
+        (max(1, int(frame_extension_index)) - 1) % len(_FRAME_EXTENSION_CAMERA_VARIANTS)
+    ]
+
+
+def _speaker_cast_id_from_prompt(base_prompt: str, *, speaker: str = "") -> str:
+    """Return the cast_id nearest the speaker line when the prompt exposes one."""
+    prompt = str(base_prompt or "")
+    speaker = re.sub(r"\s+", " ", str(speaker or "")).strip().strip(":")
+    if speaker:
+        speaker_pattern = re.compile(
+            rf"(?im)^\s*[-*]?\s*{re.escape(speaker)}\s*\|\s*cast_id\s+([A-Za-z0-9_.-]+)\b"
+        )
+        match = speaker_pattern.search(prompt)
+        if match:
+            return match.group(1).strip()
+    match = re.search(r"\bcast_id\s+([A-Za-z0-9_.-]+)\b", prompt)
+    return match.group(1).strip() if match else ""
+
+
+def _frame_extension_prompt(base_prompt: str, *, frame_extension_index: int, speaker: str = "") -> str:
+    motion_prompt = whisper_check.strip_dialogue_section_from_prompt(base_prompt)
+    variant = _frame_extension_camera_variant(frame_extension_index)
+    speaker_text = f" for {speaker}" if speaker else ""
+    frame_extension_lines = (
+        "FRAME EXTENSION CAMERA:\n"
+        f"- New capped-dialogue frame angle{speaker_text}: {variant}\n"
+        "- Use the generated frame-extension still image as the R2V source; do not duplicate prior motion."
+    )
+    return "\n\n".join(part for part in (motion_prompt, frame_extension_lines) if part).strip()
+
+
+def _frame_extension_image_prompt(base_prompt: str, *, frame_extension_index: int, speaker: str = "") -> str:
+    visual_prompt = whisper_check.strip_dialogue_section_from_prompt(base_prompt)
+    visual_prompt = visual_prompt.replace(
+        "Generate a cinematic motion clip with native audio.",
+        "Generate a cinematic 16:9 still frame for the next dialogue angle.",
+    ).strip()
+    variant = _frame_extension_camera_variant(frame_extension_index)
+    cast_id = _speaker_cast_id_from_prompt(base_prompt, speaker=speaker)
+    subject = speaker or "the main speaker"
+    if cast_id:
+        subject = f"{subject} | cast_id {cast_id}"
+    return "\n\n".join(
+        part
+        for part in (
+            "Generate a new 16:9 cinematic still frame for a capped dialogue frame extension.",
+            f"MAIN SPEAKER SUBJECT: {subject}",
+            f"NEW CAMERA ANGLE: {variant}",
+            "Use the original frame image and references for identity, wardrobe, lighting, location, prop geography, and blocking continuity.",
+            "Do not copy the original camera angle. Reframe the main speaker for dramatic expression while preserving the same moment and scene continuity.",
+            "No subtitles, captions, speech bubbles, labels, watermarks, UI overlays, contact sheets, split panels, or text in the image.",
+            f"BASE VISUAL CONTINUITY:\n{visual_prompt}" if visual_prompt else "",
+        )
+        if part
+    ).strip()
+
+
+def _dialogue_family_plans(
+    plan: dict[str, Any],
+    *,
+    dialogue_text: str,
+    fallback_prompt: str,
+    primary_clip_seconds: float,
+    segment_seconds: float,
+) -> list[dict[str, Any]]:
+    full_dialogue = str(plan.get("dialogue_text") or dialogue_text or "")
+    clean_dialogue = whisper_check.clean_dialogue_for_tracking(full_dialogue)
+    if not clean_dialogue:
+        return [dict(plan)]
+    speaker = str(plan.get("speaker") or whisper_check.dialogue_speaker_from_text(dialogue_text) or "").strip()
+    try:
+        chunk_word_count = int(
+            plan.get("extension_dialogue_chunk_word_count")
+            or whisper_check.VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS
+        )
+    except (TypeError, ValueError):
+        chunk_word_count = whisper_check.VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS
+    chunk_word_count = max(1, chunk_word_count)
+    total_chunk_count = whisper_check.dialogue_chunk_count(
+        clean_dialogue,
+        chunk_word_count=chunk_word_count,
+    )
+    if total_chunk_count <= 0:
+        return [dict(plan)]
+    extension_cap = whisper_check.dialogue_single_turn_extension_segment_cap(
+        primary_clip_seconds=primary_clip_seconds,
+        segment_seconds=segment_seconds,
+    )
+    family_chunk_capacity = max(1, extension_cap + 1)
+    family_plans: list[dict[str, Any]] = []
+    for family_index, start_chunk in enumerate(range(0, total_chunk_count, family_chunk_capacity)):
+        family_chunk_count = min(family_chunk_capacity, total_chunk_count - start_chunk)
+        start_word = start_chunk * chunk_word_count
+        family_text = whisper_check.dialogue_word_span(
+            clean_dialogue,
+            start_word=start_word,
+            word_count=family_chunk_count * chunk_word_count,
+        )
+        family_plan = dict(plan)
+        family_extension_prompt = (
+            str(plan.get("extension_prompt") or fallback_prompt or "").strip()
+            if family_index == 0
+            else _frame_extension_prompt(
+                str(plan.get("extension_prompt") or fallback_prompt or "").strip(),
+                frame_extension_index=family_index,
+                speaker=speaker,
+            )
+        )
+        family_frame_extension_image_prompt = (
+            ""
+            if family_index == 0
+            else _frame_extension_image_prompt(
+                str(plan.get("extension_prompt") or fallback_prompt or "").strip(),
+                frame_extension_index=family_index,
+                speaker=speaker,
+            )
+        )
+        family_plan.update(
+            {
+                "dialogue_text": family_text,
+                "speaker": speaker,
+                "extension_count": max(0, family_chunk_count - 1),
+                "extension_total_duration_sec": float(max(0, family_chunk_count - 1) * segment_seconds),
+                "extension_segment_duration_sec": int(segment_seconds),
+                "extension_dialogue_chunk_word_count": chunk_word_count,
+                "extension_dialogue_chunk_count": family_chunk_count,
+                "extension_dialogue_total_chunk_count": total_chunk_count,
+                "extension_prompt": family_extension_prompt,
+                "frame_extension_image_prompt": family_frame_extension_image_prompt,
+                "ending_phrase": whisper_check.default_dialogue_ending_phrase(family_text),
+                "single_turn_max_duration_sec": float(whisper_check.VIDEO_DIALOGUE_SINGLE_TURN_MAX_SECONDS),
+                "single_turn_duration_cap_applied": total_chunk_count > family_chunk_capacity,
+                "frame_extension_index": family_index,
+                "frame_extension_start_chunk_index": start_chunk,
+                "frame_extension_total_count": (
+                    (total_chunk_count + family_chunk_capacity - 1) // family_chunk_capacity
+                ),
+            }
+        )
+        family_plans.append(family_plan)
+    return family_plans or [dict(plan)]
 
 
 def process_generation_item(
@@ -154154,41 +154837,148 @@ def process_generation_item(
         ref_images,
         prompt_sheet_video_text,
     ) = item
+    audit_step_index = 0
+
+    def audit_step(event: str, payload: dict[str, Any], *, summary: str = "") -> Path | None:
+        nonlocal audit_step_index
+        audit_step_index += 1
+        audit_path = write_video_generation_step_audit(
+            context.project_dir,
+            event=event,
+            payload=payload,
+            frame_id=fid,
+            step_index=audit_step_index,
+        )
+        if audit_path:
+            rel_audit_path = _relative_or_absolute(context, audit_path)
+            suffix = f": {summary}" if summary else ""
+            context.log(f"  {fid}: video-step {audit_step_index:02d} {event}{suffix} -> {rel_audit_path}")
+        return audit_path
+
+    dialogue_tracking_available = context.dialogue_transcription_can_track(dry_run=context.dry_run)
+    audit_step(
+        "video_worker_item_start",
+        {
+            "queue_index": idx,
+            "queue_total": total,
+            "frame_id": fid,
+            "duration_sec": dur,
+            "image": file_metadata(image_path),
+            "output": file_metadata(out_path),
+            "update_frame_ids": update_frame_ids,
+            "reference_images": ref_images,
+            "dialogue_tracking_available": dialogue_tracking_available,
+            "dialogue_word_count": len(whisper_check.dialogue_word_keys(dialogue_text)),
+            "dialogue_text": dialogue_text,
+            "video_prompt": video_prompt,
+            "prompt_sheet_video_text": prompt_sheet_video_text,
+            "extension_plan_present": bool(extension_plan),
+        },
+        summary=(
+            f"duration={dur}s dialogue_words={len(whisper_check.dialogue_word_keys(dialogue_text))} "
+            f"tracking={dialogue_tracking_available}"
+        ),
+    )
+    dialogue_completion_plan = extension_plan if dialogue_tracking_available else None
+    if extension_plan and not dialogue_tracking_available:
+        context.log_warn(
+            f"  {fid}: dialogue extension skipped because transcription tracking is unavailable"
+        )
+    if (
+        dialogue_completion_plan is None
+        and dialogue_text.strip()
+        and dialogue_tracking_available
+    ):
+        dialogue_completion_plan = context.build_transcript_dialogue_extension_plan(
+            dialogue_text=dialogue_text,
+            fallback_prompt=video_prompt,
+            segment_seconds=context.extension_segment_seconds,
+            primary_clip_seconds=dur,
+        )
+    dialogue_family_plans: list[dict[str, Any]] = []
+    if dialogue_completion_plan:
+        dialogue_completion_plan = dict(dialogue_completion_plan)
+        try:
+            extension_segment_seconds = float(
+                dialogue_completion_plan.get("extension_segment_duration_sec")
+                or context.extension_segment_seconds
+            )
+        except (TypeError, ValueError):
+            extension_segment_seconds = context.extension_segment_seconds
+        try:
+            primary_clip_seconds = float(
+                dialogue_completion_plan.get("primary_clip_duration_sec")
+                or dur
+            )
+        except (TypeError, ValueError):
+            primary_clip_seconds = float(dur)
+        dialogue_family_plans = _dialogue_family_plans(
+            dialogue_completion_plan,
+            dialogue_text=dialogue_text,
+            fallback_prompt=video_prompt,
+            primary_clip_seconds=primary_clip_seconds,
+            segment_seconds=extension_segment_seconds,
+        )
+        dialogue_completion_plan = dialogue_family_plans[0] if dialogue_family_plans else dialogue_completion_plan
+    audit_step(
+        "dialogue_family_plan",
+        {
+            "family_count": len(dialogue_family_plans),
+            "families": [_plan_summary(plan) for plan in dialogue_family_plans],
+            "cap_seconds": whisper_check.VIDEO_DIALOGUE_SINGLE_TURN_MAX_SECONDS,
+            "extension_segment_seconds": context.extension_segment_seconds,
+            "dialogue_tracking_available": dialogue_tracking_available,
+        },
+        summary=(
+            f"families={len(dialogue_family_plans)} "
+            f"extensions={[int(plan.get('extension_count') or 0) for plan in dialogue_family_plans]}"
+        ),
+    )
+    generation_dialogue_text = whisper_check.dialogue_initial_generation_text(
+        dialogue_completion_plan,
+        str(dialogue_completion_plan.get("dialogue_text") or dialogue_text) if dialogue_completion_plan else dialogue_text,
+    )
     context.log(f"  [{idx}/{total}] {fid} ({dur}s) -> generating clip")
+    audit_step(
+        "primary_generate_request",
+        {
+            "frame_id": fid,
+            "image": file_metadata(image_path),
+            "output": file_metadata(out_path),
+            "duration_sec": dur,
+            "dialogue_text": generation_dialogue_text,
+            "video_prompt": video_prompt,
+            "reference_images": ref_images,
+            "prompt_sheet_video_text": prompt_sheet_video_text,
+            "family_plan": _plan_summary(dialogue_completion_plan) if dialogue_completion_plan else None,
+        },
+        summary=f"out={_relative_or_absolute(context, out_path)}",
+    )
     result = context.generate_video_clip(
         fid,
         image_path,
         video_prompt,
         dur,
         out_path,
-        dialogue_text,
-        ref_images,
-        prompt_sheet_video_text,
-        context.dry_run,
+        generation_dialogue_text,
+        reference_images=ref_images,
+        prompt_sheet_video_text=prompt_sheet_video_text,
+        dry_run=context.dry_run,
+    )
+    audit_step(
+        "primary_generate_result",
+        _operation_result_payload(result, out_path),
+        summary=f"status={_completion_status(result)}",
     )
     final_video_path = out_path
     extension_failed = False
-    dialogue_completion_plan = extension_plan
     stats_delta = {"generated": 0, "gen_skipped": 0, "gen_failed": 0, "extended": 0, "extension_failed": 0}
     video_updates: dict[str, str] = {}
-
     if (
-        dialogue_completion_plan is None
-        and dialogue_text.strip()
-        and context.dialogue_transcription_can_track(dry_run=context.dry_run)
+        (result is None or result.returncode == 0)
+        and dialogue_completion_plan
+        and out_path.exists()
     ):
-        dialogue_completion_plan = context.build_transcript_dialogue_extension_plan(
-            dialogue_text=dialogue_text,
-            fallback_prompt=video_prompt,
-            duration=dur,
-        )
-    if (result is None or result.returncode == 0) and dialogue_completion_plan and out_path.exists():
-        requested_count = int(dialogue_completion_plan.get("extension_count") or 1)
-        if requested_count > context.max_segments:
-            context.log_warn(
-                f"  {fid}: dialogue extension needs {requested_count} segment(s); "
-                f"capping chained extension at {context.max_segments}"
-            )
         extension_duration = int(
             dialogue_completion_plan.get("extension_segment_duration_sec")
             or context.extension_segment_seconds
@@ -154198,6 +154988,22 @@ def process_generation_item(
         context.log(
             f"  [{idx}/{total}] {fid} (+{max(2, min(10, extension_duration))}s) "
             "-> verifying/extending dialogue clip"
+        )
+        audit_step(
+            "primary_dialogue_extension_request",
+            {
+                "frame_id": fid,
+                "source_video": file_metadata(out_path),
+                "output": file_metadata(extended_out_path),
+                "duration_sec": extension_duration,
+                "fallback_prompt": extension_prompt,
+                "original_dialogue_text": dialogue_text,
+                "family_plan": _plan_summary(dialogue_completion_plan),
+            },
+            summary=(
+                f"extensions={int(dialogue_completion_plan.get('extension_count') or 0)} "
+                f"out={_relative_or_absolute(context, extended_out_path)}"
+            ),
         )
         ext_result = context.extend_dialogue_clip_from_remaining_text(
             fid,
@@ -154209,6 +155015,11 @@ def process_generation_item(
             out_path=extended_out_path,
             dry_run=context.dry_run,
         )
+        audit_step(
+            "primary_dialogue_extension_result",
+            _operation_result_payload(ext_result, extended_out_path),
+            summary=f"status={_completion_status(ext_result)}",
+        )
         if ext_result is None or ext_result.returncode == 0:
             final_video_path = extended_out_path if extended_out_path.exists() else out_path
             if extended_out_path.exists() or context.dry_run:
@@ -154217,6 +155028,236 @@ def process_generation_item(
             extension_failed = True
             stats_delta["extension_failed"] += 1
             context.log_err(f"  {fid} dialogue extension failed (exit={ext_result.returncode})")
+
+    family_video_paths: list[Path] = []
+    if (result is None or result.returncode == 0) and final_video_path.exists():
+        family_video_paths.append(final_video_path)
+
+    if (
+        not extension_failed
+        and dialogue_family_plans
+        and len(dialogue_family_plans) > 1
+        and (result is None or result.returncode == 0)
+    ):
+        for family_index, family_plan in enumerate(dialogue_family_plans[1:], start=1):
+            family_out_path = out_path.with_name(
+                f"{out_path.stem}_frame_ext{family_index:02d}{out_path.suffix}"
+            )
+            family_prompt = str(family_plan.get("extension_prompt") or video_prompt).strip()
+            family_dialogue_text = str(family_plan.get("dialogue_text") or "")
+            family_generation_dialogue = whisper_check.dialogue_initial_generation_text(
+                family_plan,
+                family_dialogue_text,
+            )
+            family_image_path = out_path.with_name(
+                f"{out_path.stem}_frame_ext{family_index:02d}_image.png"
+            )
+            family_image_prompt = str(family_plan.get("frame_extension_image_prompt") or "").strip()
+            if not family_image_prompt:
+                family_image_prompt = _frame_extension_image_prompt(
+                    family_prompt,
+                    frame_extension_index=family_index,
+                    speaker=str(family_plan.get("speaker") or ""),
+                )
+            context.log(
+                f"  [{idx}/{total}] {fid} frame extension {family_index}/"
+                f"{len(dialogue_family_plans) - 1} -> generating new still angle"
+            )
+            audit_step(
+                "frame_extension_image_request",
+                {
+                    "frame_extension_index": family_index,
+                    "frame_id": f"{fid}_frame_ext{family_index:02d}",
+                    "source_image": file_metadata(image_path),
+                    "output": file_metadata(family_image_path),
+                    "prompt": family_image_prompt,
+                    "reference_images": ref_images,
+                    "family_plan": _plan_summary(family_plan),
+                },
+                summary=(
+                    f"family={family_index}/{len(dialogue_family_plans) - 1} "
+                    f"out={_relative_or_absolute(context, family_image_path)}"
+                ),
+            )
+            family_image_result = context.generate_frame_extension_image(
+                f"{fid}_frame_ext{family_index:02d}",
+                image_path,
+                family_image_prompt,
+                family_image_path,
+                reference_images=ref_images,
+                dry_run=context.dry_run,
+            )
+            audit_step(
+                "frame_extension_image_result",
+                {
+                    **_operation_result_payload(family_image_result, family_image_path),
+                    "frame_extension_index": family_index,
+                },
+                summary=f"family={family_index} status={_completion_status(family_image_result)}",
+            )
+            if family_image_result is not None and family_image_result.returncode != 0:
+                extension_failed = True
+                stats_delta["extension_failed"] += 1
+                context.log_err(
+                    f"  {fid} frame extension {family_index} image generation failed "
+                    f"(exit={family_image_result.returncode})"
+                )
+                break
+            if not context.dry_run and not family_image_path.exists():
+                extension_failed = True
+                stats_delta["extension_failed"] += 1
+                context.log_err(
+                    f"  {fid} frame extension {family_index} image generation failed "
+                    f"(missing output: {family_image_path})"
+                )
+                break
+
+            context.log(
+                f"  [{idx}/{total}] {fid} frame extension {family_index}/"
+                f"{len(dialogue_family_plans) - 1} -> generating video from new angle"
+            )
+            audit_step(
+                "frame_extension_generate_request",
+                {
+                    "frame_extension_index": family_index,
+                    "frame_id": f"{fid}_frame_ext{family_index:02d}",
+                    "image": file_metadata(family_image_path),
+                    "source_image": file_metadata(image_path),
+                    "output": file_metadata(family_out_path),
+                    "duration_sec": dur,
+                    "dialogue_text": family_generation_dialogue,
+                    "video_prompt": family_prompt,
+                    "reference_images": ref_images,
+                    "prompt_sheet_video_text": prompt_sheet_video_text,
+                    "family_plan": _plan_summary(family_plan),
+                },
+                summary=(
+                    f"family={family_index}/{len(dialogue_family_plans) - 1} "
+                    f"out={_relative_or_absolute(context, family_out_path)}"
+                ),
+            )
+            family_result = context.generate_video_clip(
+                f"{fid}_frame_ext{family_index:02d}",
+                family_image_path,
+                family_prompt,
+                dur,
+                family_out_path,
+                family_generation_dialogue,
+                reference_images=ref_images,
+                prompt_sheet_video_text=prompt_sheet_video_text,
+                dry_run=context.dry_run,
+            )
+            audit_step(
+                "frame_extension_generate_result",
+                {
+                    **_operation_result_payload(family_result, family_out_path),
+                    "frame_extension_index": family_index,
+                },
+                summary=f"family={family_index} status={_completion_status(family_result)}",
+            )
+            if family_result is not None and family_result.returncode != 0:
+                extension_failed = True
+                stats_delta["extension_failed"] += 1
+                context.log_err(
+                    f"  {fid} frame extension {family_index} failed "
+                    f"(exit={family_result.returncode})"
+                )
+                break
+
+            family_final_path = family_out_path
+            try:
+                family_extension_count = int(family_plan.get("extension_count") or 0)
+            except (TypeError, ValueError):
+                family_extension_count = 0
+            if family_extension_count > 0 and family_out_path.exists():
+                family_extended_path = family_out_path.with_name(
+                    f"{family_out_path.stem}_extended{family_out_path.suffix}"
+                )
+                audit_step(
+                    "frame_extension_dialogue_extension_request",
+                    {
+                        "frame_extension_index": family_index,
+                        "frame_id": f"{fid}_frame_ext{family_index:02d}",
+                        "source_video": file_metadata(family_out_path),
+                        "output": file_metadata(family_extended_path),
+                        "duration_sec": int(
+                            family_plan.get("extension_segment_duration_sec")
+                            or context.extension_segment_seconds
+                        ),
+                        "fallback_prompt": family_prompt,
+                        "original_dialogue_text": family_dialogue_text,
+                        "family_plan": _plan_summary(family_plan),
+                    },
+                    summary=(
+                        f"family={family_index} extensions={family_extension_count} "
+                        f"out={_relative_or_absolute(context, family_extended_path)}"
+                    ),
+                )
+                family_ext_result = context.extend_dialogue_clip_from_remaining_text(
+                    f"{fid}_frame_ext{family_index:02d}",
+                    family_out_path,
+                    family_plan,
+                    fallback_prompt=family_prompt,
+                    original_dialogue_text=family_dialogue_text,
+                    duration=int(
+                        family_plan.get("extension_segment_duration_sec")
+                        or context.extension_segment_seconds
+                    ),
+                    out_path=family_extended_path,
+                    dry_run=context.dry_run,
+                )
+                audit_step(
+                    "frame_extension_dialogue_extension_result",
+                    {
+                        **_operation_result_payload(family_ext_result, family_extended_path),
+                        "frame_extension_index": family_index,
+                    },
+                    summary=f"family={family_index} status={_completion_status(family_ext_result)}",
+                )
+                if family_ext_result is not None and family_ext_result.returncode != 0:
+                    extension_failed = True
+                    stats_delta["extension_failed"] += 1
+                    context.log_err(
+                        f"  {fid} frame extension {family_index} dialogue extension failed "
+                        f"(exit={family_ext_result.returncode})"
+                    )
+                    break
+                family_final_path = (
+                    family_extended_path if family_extended_path.exists() else family_out_path
+                )
+
+            if family_final_path.exists():
+                family_video_paths.append(family_final_path)
+                stats_delta["extended"] += 1
+
+    if not extension_failed and len(family_video_paths) > 1:
+        stitched_out_path = out_path.with_name(f"{out_path.stem}_frame_extended{out_path.suffix}")
+        audit_step(
+            "frame_extension_concat_request",
+            {
+                "part_paths": [file_metadata(path) for path in family_video_paths],
+                "output": file_metadata(stitched_out_path),
+            },
+            summary=f"parts={len(family_video_paths)} out={_relative_or_absolute(context, stitched_out_path)}",
+        )
+        concat_result = context.concat_video_parts(
+            family_video_paths,
+            stitched_out_path,
+            dry_run=context.dry_run,
+        )
+        audit_step(
+            "frame_extension_concat_result",
+            _operation_result_payload(concat_result, stitched_out_path),
+            summary=f"status={_completion_status(concat_result)}",
+        )
+        if concat_result.returncode == 0 and (stitched_out_path.exists() or context.dry_run):
+            final_video_path = stitched_out_path
+        else:
+            extension_failed = True
+            stats_delta["extension_failed"] += 1
+            context.log_err(
+                f"  {fid} frame extension concat failed (exit={concat_result.returncode})"
+            )
 
     status = "complete"
     color = context.cyan
@@ -154247,6 +155288,20 @@ def process_generation_item(
         color = context.red
         context.log_err(f"  {fid} clip generation failed (exit={result.returncode})")
 
+    audit_step(
+        "video_worker_item_result",
+        {
+            "status": status,
+            "color": color,
+            "stats_delta": stats_delta,
+            "video_updates": video_updates,
+            "final_video": file_metadata(final_video_path),
+            "extension_failed": extension_failed,
+            "family_video_paths": [file_metadata(path) for path in family_video_paths],
+        },
+        summary=f"status={status} final={_relative_or_absolute(context, final_video_path)}",
+    )
+
     return VideoGenerationWorkerResult(
         fid=fid,
         status=status,
@@ -154269,6 +155324,24 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
+
+
+_ACCURATE_MP4_ENCODE_ARGS = [
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "18",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "128k",
+    "-movflags",
+    "+faststart",
+]
 
 
 @dataclass(frozen=True)
@@ -154311,14 +155384,13 @@ def extract_video_tail(
     return context.run_ffmpeg(
         [
             "-y",
-            "-ss",
-            f"{start:.3f}",
             "-i",
             str(source_path),
+            "-ss",
+            f"{start:.3f}",
             "-t",
             f"{tail_seconds:.3f}",
-            "-c",
-            "copy",
+            *_ACCURATE_MP4_ENCODE_ARGS,
             "-avoid_negative_ts",
             "make_zero",
             str(tail_path),
@@ -154444,9 +155516,11 @@ class Phase6VideoQueueContext:
     refine_status_kind: Callable[[str], str]
     first_dialogue_extension_plan: Callable[[dict[str, Any]], dict[str, Any] | None]
     generate_video_clip: Callable[..., subprocess.CompletedProcess | None]
+    generate_frame_extension_image: Callable[..., subprocess.CompletedProcess | None]
     dialogue_transcription_can_track: Callable[..., bool]
     build_transcript_dialogue_extension_plan: Callable[..., dict[str, Any] | None]
     extend_dialogue_clip_from_remaining_text: Callable[..., subprocess.CompletedProcess | None]
+    concat_video_parts: Callable[..., subprocess.CompletedProcess]
     project_relative_path: Callable[[Path, Path], str]
     progress_eta_suffix: Callable[..., str]
     log: Callable[[str], None]
@@ -154533,9 +155607,11 @@ def run_phase6_refine_generate_queue(
                         yellow=context.yellow,
                         red=context.red,
                         generate_video_clip=context.generate_video_clip,
+                        generate_frame_extension_image=context.generate_frame_extension_image,
                         dialogue_transcription_can_track=context.dialogue_transcription_can_track,
                         build_transcript_dialogue_extension_plan=context.build_transcript_dialogue_extension_plan,
                         extend_dialogue_clip_from_remaining_text=context.extend_dialogue_clip_from_remaining_text,
+                        concat_video_parts=context.concat_video_parts,
                         project_relative_path=context.project_relative_path,
                         log=context.log,
                         log_warn=context.log_warn,
@@ -154845,6 +155921,24 @@ from pathlib import Path
 from typing import Callable
 
 
+_ACCURATE_MP4_ENCODE_ARGS = [
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "18",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "128k",
+    "-movflags",
+    "+faststart",
+]
+
+
 @dataclass(frozen=True)
 class VideoStitchingContext:
     run_ffmpeg: Callable[..., subprocess.CompletedProcess]
@@ -154864,12 +155958,11 @@ def trim_extension_continuation(
     return context.run_ffmpeg(
         [
             "-y",
-            "-ss",
-            f"{tail_seconds:.3f}",
             "-i",
             str(extended_tail_path),
-            "-c",
-            "copy",
+            "-ss",
+            f"{tail_seconds:.3f}",
+            *_ACCURATE_MP4_ENCODE_ARGS,
             "-avoid_negative_ts",
             "make_zero",
             str(continuation_path),
@@ -163924,6 +165017,235 @@ __all__ = [
 ]
 ```
 
+## `pipeline/video_api_audit.py`
+
+```python
+"""Mechanical audit logging for outbound video API inputs."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import mimetypes
+import os
+import re
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+VIDEO_API_INPUT_AUDIT_ENV = "SCREENWIRE_VIDEO_API_INPUT_AUDIT"
+VIDEO_API_INPUT_AUDIT_DIR_ENV = "SCREENWIRE_VIDEO_API_INPUT_AUDIT_DIR"
+VIDEO_API_INPUT_AUDIT_MAX_STRING_ENV = "SCREENWIRE_VIDEO_API_INPUT_AUDIT_MAX_STRING_CHARS"
+VIDEO_GENERATION_STEP_AUDIT_ENV = "SCREENWIRE_VIDEO_GENERATION_STEP_AUDIT"
+VIDEO_GENERATION_STEP_AUDIT_DIR_ENV = "SCREENWIRE_VIDEO_GENERATION_STEP_AUDIT_DIR"
+
+
+def video_api_input_audit_enabled() -> bool:
+    value = os.getenv(VIDEO_API_INPUT_AUDIT_ENV, "1").strip().lower()
+    return value not in {"0", "false", "no", "off"}
+
+
+def video_generation_step_audit_enabled() -> bool:
+    value = os.getenv(VIDEO_GENERATION_STEP_AUDIT_ENV, "1").strip().lower()
+    return value not in {"0", "false", "no", "off"}
+
+
+def _max_string_chars() -> int:
+    try:
+        return max(1000, int(os.getenv(VIDEO_API_INPUT_AUDIT_MAX_STRING_ENV, "200000")))
+    except (TypeError, ValueError):
+        return 200000
+
+
+def _safe_name(value: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(value or "").strip())
+    slug = slug.strip("._-")
+    return slug[:90] or "unknown"
+
+
+def _sanitize_string(value: str) -> Any:
+    text = str(value)
+    data_uri_match = re.match(r"^data:([^;,]+)?(;[^,]*)?,(.*)$", text, flags=re.S)
+    if data_uri_match:
+        payload = data_uri_match.group(3) or ""
+        return {
+            "kind": "data_uri",
+            "mime_type": data_uri_match.group(1) or "",
+            "header": text[: min(text.find(",") + 1, 160)] if "," in text else text[:160],
+            "char_count": len(text),
+            "payload_char_count": len(payload),
+            "sha256": hashlib.sha256(text.encode("utf-8", errors="ignore")).hexdigest(),
+        }
+    max_chars = _max_string_chars()
+    if len(text) <= max_chars:
+        return text
+    return {
+        "kind": "large_string",
+        "char_count": len(text),
+        "sha256": hashlib.sha256(text.encode("utf-8", errors="ignore")).hexdigest(),
+        "head": text[:max_chars],
+        "truncated_chars": len(text) - max_chars,
+    }
+
+
+def sanitize_for_video_api_audit(value: Any) -> Any:
+    """Return JSON-safe API input data without secrets or binary/base64 dumps."""
+    if isinstance(value, str):
+        return _sanitize_string(value)
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, dict):
+        sanitized: dict[str, Any] = {}
+        for raw_key, raw_value in value.items():
+            key = str(raw_key)
+            if key.lower() in {"authorization", "api_key", "api-key", "token", "secret"}:
+                sanitized[key] = "<redacted>"
+            else:
+                sanitized[key] = sanitize_for_video_api_audit(raw_value)
+        return sanitized
+    if isinstance(value, (list, tuple, set)):
+        return [sanitize_for_video_api_audit(item) for item in value]
+    if isinstance(value, (int, float, bool)) or value is None:
+        return value
+    return _sanitize_string(str(value))
+
+
+def request_model_to_dict(req: Any) -> dict[str, Any]:
+    """Return a best-effort dict from a Pydantic v1/v2 request object."""
+    if req is None:
+        return {}
+    model_dump = getattr(req, "model_dump", None)
+    if callable(model_dump):
+        return dict(model_dump())
+    dict_method = getattr(req, "dict", None)
+    if callable(dict_method):
+        return dict(dict_method())
+    if isinstance(req, dict):
+        return dict(req)
+    raw = getattr(req, "__dict__", None)
+    if isinstance(raw, dict):
+        return dict(raw)
+    return {"value": str(req)}
+
+
+def file_metadata(path: str | Path | None) -> dict[str, Any]:
+    if path is None:
+        return {"path": ""}
+    file_path = Path(path)
+    info: dict[str, Any] = {
+        "path": str(file_path),
+        "exists": file_path.exists(),
+        "suffix": file_path.suffix,
+        "mime_type": mimetypes.guess_type(str(file_path))[0] or "",
+    }
+    if file_path.exists():
+        try:
+            stat = file_path.stat()
+            info.update(
+                {
+                    "size_bytes": stat.st_size,
+                    "mtime_ns": stat.st_mtime_ns,
+                }
+            )
+        except OSError as exc:
+            info["stat_error"] = f"{type(exc).__name__}: {exc}"
+    return info
+
+
+def write_video_api_input_audit(
+    project_dir: Path,
+    *,
+    event: str,
+    payload: dict[str, Any],
+    run_id: str = "",
+    phase: str = "",
+    frame_id: str = "",
+    model: str = "",
+    prediction_id: str = "",
+) -> Path | None:
+    """Write a JSONL row and a pretty JSON artifact for video API debugging."""
+    if not video_api_input_audit_enabled():
+        return None
+
+    override_dir = os.getenv(VIDEO_API_INPUT_AUDIT_DIR_ENV, "").strip()
+    audit_dir = Path(override_dir) if override_dir else Path(project_dir) / "logs" / "video_api_inputs"
+    try:
+        audit_dir.mkdir(parents=True, exist_ok=True)
+
+        timestamp = datetime.now(timezone.utc).isoformat()
+        safe_event = _safe_name(event)
+        safe_frame = _safe_name(frame_id or "no_frame")
+        unique = uuid.uuid4().hex[:10]
+        detail_path = audit_dir / f"{timestamp.replace(':', '').replace('+', 'Z')}_{safe_frame}_{safe_event}_{unique}.json"
+        jsonl_path = audit_dir / "video_api_inputs.jsonl"
+
+        entry = {
+            "timestamp_utc": timestamp,
+            "event": event,
+            "run_id": run_id,
+            "phase": phase,
+            "frame_id": frame_id,
+            "model": model,
+            "prediction_id": prediction_id,
+            "detail_path": str(detail_path),
+            "payload": sanitize_for_video_api_audit(payload),
+        }
+
+        detail_path.write_text(json.dumps(entry, indent=2, ensure_ascii=False), encoding="utf-8")
+        with jsonl_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        return detail_path
+    except Exception:
+        return None
+
+
+def write_video_generation_step_audit(
+    project_dir: Path,
+    *,
+    event: str,
+    payload: dict[str, Any],
+    run_id: str = "",
+    phase: str = "phase_6",
+    frame_id: str = "",
+    step_index: int | None = None,
+) -> Path | None:
+    """Write a JSONL row and detail artifact for Phase 6 video workflow steps."""
+    if not video_generation_step_audit_enabled():
+        return None
+
+    override_dir = os.getenv(VIDEO_GENERATION_STEP_AUDIT_DIR_ENV, "").strip()
+    audit_dir = Path(override_dir) if override_dir else Path(project_dir) / "logs" / "video_generation_steps"
+    try:
+        audit_dir.mkdir(parents=True, exist_ok=True)
+
+        timestamp = datetime.now(timezone.utc).isoformat()
+        safe_event = _safe_name(event)
+        safe_frame = _safe_name(frame_id or "no_frame")
+        unique = uuid.uuid4().hex[:10]
+        detail_path = audit_dir / f"{timestamp.replace(':', '').replace('+', 'Z')}_{safe_frame}_{safe_event}_{unique}.json"
+        jsonl_path = audit_dir / "video_generation_steps.jsonl"
+
+        entry = {
+            "timestamp_utc": timestamp,
+            "event": event,
+            "run_id": run_id,
+            "phase": phase,
+            "frame_id": frame_id,
+            "step_index": step_index,
+            "detail_path": str(detail_path),
+            "payload": sanitize_for_video_api_audit(payload),
+        }
+
+        detail_path.write_text(json.dumps(entry, indent=2, ensure_ascii=False), encoding="utf-8")
+        with jsonl_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        return detail_path
+    except Exception:
+        return None
+```
+
 ## `pipeline/video_prompt_projection.py`
 
 ```python
@@ -164275,6 +165597,18 @@ from typing import Any
 
 VIDEO_EXTENSION_TAIL_SECONDS = 3.0
 VIDEO_EXTENSION_SEGMENT_SECONDS = 7.0
+VIDEO_EXTENSION_LEAD_IN_WORDS = 5
+VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS = max(
+    1,
+    int(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_CHUNK_WORDS") or "15"),
+)
+try:
+    VIDEO_DIALOGUE_SINGLE_TURN_MAX_SECONDS = max(
+        1.0,
+        float(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_SINGLE_TURN_MAX_SECONDS") or "31"),
+    )
+except (TypeError, ValueError):
+    VIDEO_DIALOGUE_SINGLE_TURN_MAX_SECONDS = 31.0
 VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED = str(
     os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED") or "1"
 ).strip().lower() not in {"0", "false", "no", "off"}
@@ -164291,7 +165625,7 @@ VIDEO_DIALOGUE_TRANSCRIPTION_MODEL = (
 ).strip()
 VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS = max(
     1,
-    int(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS") or "4"),
+    int(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS") or "6"),
 )
 try:
     VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD = max(
@@ -164300,8 +165634,94 @@ try:
     )
 except (TypeError, ValueError):
     VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD = 0.96
+try:
+    VIDEO_DIALOGUE_CHUNK_COMPLETION_GREEN_THRESHOLD = max(
+        0.5,
+        min(1.0, float(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_CHUNK_COMPLETION_GREEN_THRESHOLD") or "0.75")),
+    )
+except (TypeError, ValueError):
+    VIDEO_DIALOGUE_CHUNK_COMPLETION_GREEN_THRESHOLD = 0.75
 
 WORD_TOKEN_RE = [REDACTED]
+SPEAKER_LABEL_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 _.'-]{0,48})\s*:\s*(.+)$")
+PROMPT_SECTION_RE = re.compile(r"(?m)^([A-Z][A-Z /_-]+):\n")
+PROMPT_SHEET_VIDEO_SECTIONS: set[str] = {
+    "POSITION BLOCKS",
+    "ACTING",
+    "CAMERA",
+    "NEGATIVE CONSTRAINTS",
+    "CAST",
+    "PROPS",
+    "LOCATION_BACKGROUND",
+    "LOCATION BACKGROUND",
+}
+
+
+def _looks_like_speaker_label(label: str) -> bool:
+    normalized = str(label or "").strip()
+    if not normalized:
+        return False
+    if re.fullmatch(r"(?:cast|speaker|narrator|voiceover|vo)(?:[ _-]?[A-Za-z0-9]+)*", normalized, re.I):
+        return True
+    words = [word for word in re.split(r"\s+", normalized) if word]
+    if not words or len(words) > 4:
+        return False
+    for word in words:
+        if re.fullmatch(r"\d+", word):
+            continue
+        if word.isupper():
+            continue
+        if re.fullmatch(r"[A-Z][A-Za-z0-9.'-]*", word):
+            continue
+        return False
+    return True
+
+
+def _straight_quote_wrapped_text(value: str) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if (
+        len(text) >= 2
+        and text[0] in {'"', "“"}
+        and text[-1] in {'"', "”"}
+    ):
+        return f'"{text[1:-1].strip()}"'
+    return f'"{text}"'
+
+
+def quote_dialogue_for_video_request(dialogue_text: str) -> str:
+    """Wrap spoken dialogue in straight quotes for video model prompts."""
+    formatted_lines: list[str] = []
+    for raw_line in str(dialogue_text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            if formatted_lines and formatted_lines[-1] != "":
+                formatted_lines.append("")
+            continue
+        label_match = SPEAKER_LABEL_RE.match(line)
+        if label_match and _looks_like_speaker_label(label_match.group(1)):
+            speaker = label_match.group(1).strip()
+            spoken = _straight_quote_wrapped_text(label_match.group(2))
+            formatted_lines.append(f"{speaker}: {spoken}")
+        else:
+            formatted_lines.append(_straight_quote_wrapped_text(line))
+    return "\n".join(formatted_lines).strip()
+
+
+def dialogue_speaker_from_text(dialogue_text: str) -> str:
+    """Return speaker labels embedded in authored dialogue text."""
+    speakers: list[str] = []
+    for raw_line in str(dialogue_text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        label_match = SPEAKER_LABEL_RE.match(line)
+        if label_match and _looks_like_speaker_label(label_match.group(1)):
+            speaker = re.sub(r"\s+", " ", label_match.group(1)).strip().strip(":")
+            if speaker and speaker not in speakers:
+                speakers.append(speaker)
+    return ", ".join(speakers)
 
 
 def clean_dialogue_for_tracking(text: str) -> str:
@@ -164317,7 +165737,9 @@ def clean_dialogue_for_tracking(text: str) -> str:
             line,
             flags=re.IGNORECASE,
         ).strip()
-        line = re.sub(r"^\s*[A-Za-z][A-Za-z0-9 _.'-]{0,48}\s*:\s*", "", line).strip()
+        label_match = SPEAKER_LABEL_RE.match(line)
+        if label_match and _looks_like_speaker_label(label_match.group(1)):
+            line = label_match.group(2).strip()
         if line:
             cleaned_lines.append(line)
     cleaned = " ".join(cleaned_lines)
@@ -164380,6 +165802,195 @@ def default_dialogue_ending_phrase(original_dialogue: str) -> str:
     return " ".join(words[-6:]).strip()
 
 
+def dialogue_tail_lead_in(dialogue_text: str, *, word_count: int = VIDEO_EXTENSION_LEAD_IN_WORDS) -> str:
+    """Return the last few spoken words used to anchor a video-extension tail."""
+    clean_text = clean_dialogue_for_tracking(dialogue_text)
+    if not clean_text:
+        return ""
+    matches = dialogue_word_matches(clean_text)
+    if not matches:
+        return ""
+    start_index = max(0, len(matches) - max(1, int(word_count)))
+    return clean_text[matches[start_index].start() : matches[-1].end()].strip(" \t\n\r,.;:!?-")
+
+
+def dialogue_word_span(dialogue_text: str, *, start_word: int = 0, word_count: int | None = None) -> str:
+    """Return an authored dialogue word span while preserving interior punctuation."""
+    clean_text = clean_dialogue_for_tracking(dialogue_text)
+    if not clean_text:
+        return ""
+    matches = dialogue_word_matches(clean_text)
+    if not matches:
+        return ""
+    start_index = max(0, int(start_word or 0))
+    if start_index >= len(matches):
+        return ""
+    if word_count is None:
+        end_index = len(matches) - 1
+    else:
+        end_index = min(len(matches), start_index + max(1, int(word_count))) - 1
+    end_pos = matches[end_index].end()
+    while end_pos < len(clean_text) and clean_text[end_pos] in ".,!?;:":
+        end_pos += 1
+    return clean_text[matches[start_index].start() : end_pos].strip(" \t\n\r,;:-")
+
+
+def dialogue_chunk_count(dialogue_text: str, *, chunk_word_count: int = VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS) -> int:
+    words = dialogue_word_keys(clean_dialogue_for_tracking(dialogue_text))
+    if not words:
+        return 0
+    chunk_size = max(1, int(chunk_word_count or VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS))
+    return (len(words) + chunk_size - 1) // chunk_size
+
+
+def dialogue_single_turn_extension_segment_cap(
+    *,
+    primary_clip_seconds: float | None = None,
+    segment_seconds: float | None = None,
+    max_total_seconds: float | None = None,
+) -> int:
+    """Return extension segments allowed without exceeding one dialogue-turn duration."""
+    try:
+        primary = float(primary_clip_seconds) if primary_clip_seconds is not None else 10.0
+    except (TypeError, ValueError):
+        primary = 10.0
+    try:
+        segment = float(segment_seconds) if segment_seconds is not None else VIDEO_EXTENSION_SEGMENT_SECONDS
+    except (TypeError, ValueError):
+        segment = VIDEO_EXTENSION_SEGMENT_SECONDS
+    try:
+        max_total = (
+            float(max_total_seconds)
+            if max_total_seconds is not None
+            else VIDEO_DIALOGUE_SINGLE_TURN_MAX_SECONDS
+        )
+    except (TypeError, ValueError):
+        max_total = VIDEO_DIALOGUE_SINGLE_TURN_MAX_SECONDS
+    segment = max(segment, 0.001)
+    remaining = max(max_total - max(primary, 0.0), 0.0)
+    return max(0, int(remaining // segment))
+
+
+def _join_dialogue_lead_in(lead_in: str, remaining_dialogue: str) -> str:
+    lead = clean_dialogue_for_tracking(lead_in).strip(" \t\n\r,.;:!?-")
+    remaining = clean_dialogue_for_tracking(remaining_dialogue)
+    if not lead:
+        return remaining
+    if not remaining:
+        return lead
+    if lead[-1] in ".!?;:," or remaining[0].islower() or remaining[0].isdigit():
+        separator = " "
+    else:
+        separator = ". "
+    return f"{lead}{separator}{remaining}".strip()
+
+
+def _extension_speaker_label(extension_plan: dict[str, Any]) -> str:
+    for key in ("speaker", "speaker_tag", "speaker_id"):
+        speaker = str(extension_plan.get(key) or "").strip()
+        if speaker:
+            return re.sub(r"\s+", " ", speaker).strip().strip(":")
+    return dialogue_speaker_from_text(str(extension_plan.get("dialogue_text") or ""))
+
+
+def strip_dialogue_section_from_prompt(prompt: str) -> str:
+    """Keep the motion text sent to video APIs when dialogue is prefixed."""
+    text = str(prompt or "").strip()
+    if not text:
+        return ""
+    matches = list(PROMPT_SECTION_RE.finditer(text))
+    if not matches:
+        return text
+    rebuilt: list[str] = []
+    lead = text[:matches[0].start()].strip()
+    if lead:
+        rebuilt.append(lead)
+    for index, match in enumerate(matches):
+        title = match.group(1).strip().upper()
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        body = text[start:end].strip()
+        if not body or title == "DIALOGUE" or title in PROMPT_SHEET_VIDEO_SECTIONS:
+            continue
+        rebuilt.append(f"{title}:\n{body}")
+    return "\n\n".join(part for part in rebuilt if part.strip())
+
+
+def _format_dialogue_request_line(dialogue_text: str, *, speaker: str = "") -> str:
+    spoken = clean_dialogue_for_tracking(dialogue_text)
+    if not spoken:
+        return ""
+    quoted_spoken = _straight_quote_wrapped_text(spoken)
+    speaker = re.sub(r"\s+", " ", str(speaker or "")).strip().strip(":")
+    return f"{speaker}: {quoted_spoken}" if speaker else quoted_spoken
+
+
+def _extension_chunk_word_count(extension_plan: dict[str, Any]) -> int:
+    try:
+        return max(
+            1,
+            int(
+                extension_plan.get("extension_dialogue_chunk_word_count")
+                or extension_plan.get("dialogue_chunk_word_count")
+                or VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS
+            ),
+        )
+    except (TypeError, ValueError):
+        return VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS
+
+
+def dialogue_initial_generation_text(
+    extension_plan: dict[str, Any] | None,
+    dialogue_text: str,
+    *,
+    chunk_word_count: int | None = None,
+) -> str:
+    """Return the first short dialogue chunk for the original R2V request."""
+    if not extension_plan:
+        return str(dialogue_text or "").strip()
+    chunk_size = chunk_word_count or _extension_chunk_word_count(extension_plan)
+    source_dialogue = str(dialogue_text or extension_plan.get("dialogue_text") or "").strip()
+    initial_chunk = dialogue_word_span(source_dialogue, start_word=0, word_count=chunk_size)
+    if not initial_chunk:
+        return source_dialogue
+    speaker = _extension_speaker_label(extension_plan) or dialogue_speaker_from_text(source_dialogue)
+    return _format_dialogue_request_line(initial_chunk, speaker=speaker)
+
+
+def scheduled_dialogue_extension_text(
+    extension_plan: dict[str, Any],
+    authored_dialogue: str,
+    *,
+    matched_word_count: int = 0,
+    extension_index: int = 0,
+) -> str:
+    """Return the next authored dialogue chunk plus the prior tail lead-in."""
+    source_dialogue = clean_dialogue_for_tracking(
+        authored_dialogue or str(extension_plan.get("dialogue_text") or "")
+    )
+    if not source_dialogue:
+        return ""
+    total_words = len(dialogue_word_keys(source_dialogue))
+    if total_words <= 0:
+        return ""
+    chunk_size = _extension_chunk_word_count(extension_plan)
+    try:
+        matched = max(0, int(matched_word_count or 0))
+    except (TypeError, ValueError):
+        matched = 0
+    try:
+        index = max(0, int(extension_index or 0))
+    except (TypeError, ValueError):
+        index = 0
+    scheduled_start = chunk_size * (index + 1)
+    start_word = max(matched, scheduled_start)
+    if start_word >= total_words:
+        return ""
+    lead_start = max(0, start_word - VIDEO_EXTENSION_LEAD_IN_WORDS)
+    word_count = (start_word - lead_start) + chunk_size
+    return dialogue_word_span(source_dialogue, start_word=lead_start, word_count=word_count)
+
+
 def dialogue_phrase_in_transcript(phrase: str, transcript: str) -> bool:
     phrase_words = dialogue_word_keys(phrase)
     transcript_words = dialogue_word_keys(transcript)
@@ -164389,6 +166000,109 @@ def dialogue_phrase_in_transcript(phrase: str, transcript: str) -> bool:
         if transcript_words[index:index + len(phrase_words)] == phrase_words:
             return True
     return False
+
+
+def _lcs_word_count(target_words: list[str], transcript_words: list[str]) -> int:
+    previous = [0] * (len(transcript_words) + 1)
+    for target in target_words:
+        current = [0]
+        for index, spoken in enumerate(transcript_words, start=1):
+            if target == spoken:
+                current.append(previous[index - 1] + 1)
+            else:
+                current.append(max(previous[index], current[-1]))
+        previous = current
+    return previous[-1]
+
+
+def best_dialogue_window_match_word_count(
+    phrase: str,
+    transcript: str,
+    *,
+    window_extra_words: int | None = None,
+) -> int:
+    phrase_words = dialogue_word_keys(phrase)
+    transcript_words = dialogue_word_keys(transcript)
+    if not phrase_words or not transcript_words:
+        return 0
+    if dialogue_phrase_in_transcript(phrase, transcript):
+        return len(phrase_words)
+    if window_extra_words is None:
+        window_extra_words = max(5, (len(phrase_words) + 1) // 2)
+    window_size = min(len(transcript_words), len(phrase_words) + max(0, int(window_extra_words)))
+    best = 0
+    for start in range(0, len(transcript_words)):
+        window = transcript_words[start:start + window_size]
+        if not window:
+            break
+        matched = _lcs_word_count(phrase_words, window)
+        best = max(best, matched)
+        if best >= len(phrase_words):
+            break
+    return best
+
+
+def dialogue_scheduled_chunk_coverage(
+    original_dialogue: str,
+    transcript: str,
+    *,
+    chunk_word_count: int = VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS,
+    threshold: float | None = None,
+) -> dict[str, Any]:
+    """Measure planned dialogue chunks independently of strict prefix alignment."""
+    original = clean_dialogue_for_tracking(original_dialogue)
+    original_words = dialogue_word_keys(original)
+    if not original_words:
+        return {
+            "chunk_word_count": max(1, int(chunk_word_count or VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS)),
+            "chunk_count": 0,
+            "covered_chunk_count": 0,
+            "coverage_ratio": 1.0,
+            "threshold": VIDEO_DIALOGUE_CHUNK_COMPLETION_GREEN_THRESHOLD,
+            "is_complete": True,
+            "chunks": [],
+        }
+    chunk_size = max(1, int(chunk_word_count or VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS))
+    try:
+        resolved_threshold = (
+            VIDEO_DIALOGUE_CHUNK_COMPLETION_GREEN_THRESHOLD
+            if threshold is None
+            else max(0.5, min(1.0, float(threshold)))
+        )
+    except (TypeError, ValueError):
+        resolved_threshold = VIDEO_DIALOGUE_CHUNK_COMPLETION_GREEN_THRESHOLD
+    chunks: list[dict[str, Any]] = []
+    for chunk_index, start_word in enumerate(range(0, len(original_words), chunk_size)):
+        chunk_text = dialogue_word_span(
+            original,
+            start_word=start_word,
+            word_count=chunk_size,
+        )
+        chunk_total_words = len(dialogue_word_keys(chunk_text))
+        matched_words = best_dialogue_window_match_word_count(chunk_text, transcript)
+        match_ratio = (matched_words / chunk_total_words) if chunk_total_words else 1.0
+        chunks.append(
+            {
+                "chunk_index": chunk_index,
+                "start_word": start_word,
+                "word_count": chunk_total_words,
+                "text": chunk_text,
+                "matched_word_count": matched_words,
+                "match_ratio": round(match_ratio, 4),
+                "is_covered": bool(chunk_total_words and match_ratio >= resolved_threshold),
+            }
+        )
+    covered_chunk_count = sum(1 for chunk in chunks if chunk["is_covered"])
+    chunk_count = len(chunks)
+    return {
+        "chunk_word_count": chunk_size,
+        "chunk_count": chunk_count,
+        "covered_chunk_count": covered_chunk_count,
+        "coverage_ratio": round((covered_chunk_count / chunk_count) if chunk_count else 1.0, 4),
+        "threshold": resolved_threshold,
+        "is_complete": bool(chunk_count and covered_chunk_count >= chunk_count),
+        "chunks": chunks,
+    }
 
 
 def dialogue_completion_after_transcript(
@@ -164504,22 +166218,47 @@ def build_transcript_dialogue_extension_plan(
     fallback_prompt: str,
     max_iterations: int | None = None,
     segment_seconds: float | None = None,
+    duration: float | None = None,
+    primary_clip_seconds: float | None = None,
+    max_total_seconds: float | None = None,
 ) -> dict[str, Any] | None:
     clean_dialogue = clean_dialogue_for_tracking(dialogue_text)
     if not clean_dialogue:
         return None
-    max_iterations = VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS if max_iterations is None else max_iterations
+    speaker = dialogue_speaker_from_text(dialogue_text)
+    if segment_seconds is None and duration is not None:
+        segment_seconds = duration
     segment_seconds = VIDEO_EXTENSION_SEGMENT_SECONDS if segment_seconds is None else segment_seconds
+    chunk_count = dialogue_chunk_count(clean_dialogue)
+    segment_cap = dialogue_single_turn_extension_segment_cap(
+        primary_clip_seconds=primary_clip_seconds,
+        segment_seconds=segment_seconds,
+        max_total_seconds=max_total_seconds,
+    )
+    if max_iterations is None:
+        desired_extension_count = max(1, chunk_count - 1)
+    else:
+        try:
+            desired_extension_count = max(1, int(max_iterations))
+        except (TypeError, ValueError):
+            desired_extension_count = max(1, chunk_count - 1)
+    extension_count = min(desired_extension_count, segment_cap)
+    planned_chunk_count = min(chunk_count, extension_count + 1) if chunk_count else 0
     return {
         "dialogue_id": "",
         "dialogue_text": clean_dialogue,
-        "speaker": "",
-        "extension_count": max_iterations,
-        "extension_total_duration_sec": float(max_iterations * segment_seconds),
+        "speaker": speaker,
+        "extension_count": extension_count,
+        "extension_total_duration_sec": float(extension_count * segment_seconds),
         "extension_segment_duration_sec": int(segment_seconds),
+        "extension_dialogue_chunk_word_count": VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS,
+        "extension_dialogue_chunk_count": planned_chunk_count,
+        "extension_dialogue_total_chunk_count": chunk_count,
         "extension_prompt": fallback_prompt,
         "ending_phrase": default_dialogue_ending_phrase(clean_dialogue),
         "extension_reason": "whisper_dialogue_completion_check",
+        "single_turn_max_duration_sec": float(max_total_seconds or VIDEO_DIALOGUE_SINGLE_TURN_MAX_SECONDS),
+        "single_turn_duration_cap_applied": desired_extension_count > extension_count,
     }
 
 
@@ -164575,29 +166314,39 @@ def dialogue_extension_prompt(
     *,
     fallback_prompt: str,
     transcript: str = "",
+    authored_dialogue: str = "",
+    matched_word_count: int | None = None,
+    extension_index: int | None = None,
 ) -> str:
-    speaker = str(extension_plan.get("speaker") or "").strip()
-    speaker_prefix = f" for {speaker}" if speaker else ""
     remaining = clean_dialogue_for_tracking(remaining_dialogue)
-    ending_phrase = str(
-        extension_plan.get("ending_phrase")
-        or extension_plan.get("completion_ending_phrase")
-        or default_dialogue_ending_phrase(extension_plan.get("dialogue_text") or remaining)
-        or ""
-    ).strip()
-    if not remaining:
-        return str(extension_plan.get("extension_prompt") or fallback_prompt or "").strip()
-    prompt = (
-        f"Continue the exact same shot and performance{speaker_prefix}. "
-        "Use the provided clip tail as the visual and audio continuity anchor. "
-        "Keep the same camera angle, blocking, lighting, cast identity, wardrobe, and room tone. "
-        f"Continue only the remaining unsaid dialogue, without repeating earlier words: {remaining}"
+    motion_prompt = strip_dialogue_section_from_prompt(
+        str(extension_plan.get("extension_prompt") or fallback_prompt or "").strip()
     )
-    if ending_phrase:
-        prompt += f" End cleanly once this final phrase is spoken: {ending_phrase}"
-    if transcript:
-        prompt += f" Already spoken/transcribed so far: {transcript.strip()}"
-    return prompt.strip()
+    scheduled_dialogue = ""
+    if authored_dialogue or matched_word_count is not None or extension_index is not None:
+        scheduled_dialogue = scheduled_dialogue_extension_text(
+            extension_plan,
+            authored_dialogue or str(extension_plan.get("dialogue_text") or ""),
+            matched_word_count=matched_word_count or 0,
+            extension_index=extension_index or 0,
+        )
+    if not remaining and not scheduled_dialogue:
+        return motion_prompt
+    if scheduled_dialogue:
+        target_dialogue = scheduled_dialogue
+    else:
+        lead_in = dialogue_tail_lead_in(transcript)
+        chunk = dialogue_word_span(
+            remaining,
+            start_word=0,
+            word_count=_extension_chunk_word_count(extension_plan),
+        )
+        target_dialogue = _join_dialogue_lead_in(lead_in, chunk or remaining)
+    dialogue_line = _format_dialogue_request_line(
+        target_dialogue,
+        speaker=_extension_speaker_label(extension_plan),
+    )
+    return "\n\n".join(part for part in (dialogue_line, motion_prompt) if part).strip()
 ```
 
 ## `railway.json`
@@ -172592,32 +174341,32 @@ sender_name = "Morpheus Wire"
 
 [auth.email.template.invite]
 subject = "You have been invited to Morpheus Wire"
-content_path = "templates/invite.html"
+content_path = "./templates/invite.html"
 
 [auth.email.template.confirmation]
 subject = "Confirm your Morpheus Wire account"
-content_path = "templates/confirmation.html"
+content_path = "./templates/confirmation.html"
 
 [auth.email.template.recovery]
 subject = "Reset your Morpheus Wire password"
-content_path = "templates/recovery.html"
+content_path = "./templates/recovery.html"
 
 [auth.email.template.magic_link]
 subject = "Sign in to Morpheus Wire"
-content_path = "templates/magic_link.html"
+content_path = "./templates/magic_link.html"
 
 [auth.email.template.email_change]
 subject = "Confirm your Morpheus Wire email change"
-content_path = "templates/email_change.html"
+content_path = "./templates/email_change.html"
 
 [auth.email.template.reauthentication]
 subject = "Confirm your Morpheus Wire reauthentication"
-content_path = "templates/reauthentication.html"
+content_path = "./templates/reauthentication.html"
 
 [auth.email.notification.password_changed]
 enabled = true
 subject = "Your Morpheus Wire password was changed"
-content_path = "templates/password_changed_notification.html"
+content_path = "./templates/password_changed_notification.html"
 
 [auth.sms]
 # Allow/disallow new user signups via SMS to your project.
@@ -178101,6 +179850,25 @@ alter table public.screenwire_pipeline_events
     check (repeat_count >= 1);
 ```
 
+## `supabase/migrations/20260521010000_enable_rls_api_rate_limits.sql`
+
+```
+-- Supabase Advisor: rls_disabled_in_public on public.api_rate_limits.
+-- This table is an internal backing store for consume_rate_limit and should
+-- never be directly readable or writable through PostgREST client roles.
+
+alter table public.api_rate_limits enable row level security;
+
+revoke all on table public.api_rate_limits from anon, authenticated;
+revoke execute on function public.consume_rate_limit(text, text, integer, integer) from anon, authenticated;
+
+alter function public.consume_rate_limit(text, text, integer, integer)
+  set search_path = public;
+
+comment on table public.api_rate_limits is
+  'Internal rate-limit counter store. RLS enabled; service-role/backend access only.';
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -178361,6 +180129,9 @@ begin
 end;
 $$;
 
+alter function public.consume_rate_limit(text, text, integer, integer)
+  set search_path = public;
+
 create or replace function public.requeue_stale_job_queue(p_stale_seconds integer default 600)
 returns integer
 language plpgsql
@@ -178432,7 +180203,11 @@ alter table public.project_assets enable row level security;
 alter table public.contact_requests enable row level security;
 alter table public.beta_signups enable row level security;
 alter table public.job_queue enable row level security;
+alter table public.api_rate_limits enable row level security;
 alter table public.user_feature_guides enable row level security;
+
+revoke all on table public.api_rate_limits from anon, authenticated;
+revoke execute on function public.consume_rate_limit(text, text, integer, integer) from anon, authenticated;
 
 drop policy if exists "admins can read all grants" on public.access_grants;
 create policy "admins can read all grants"
@@ -179939,13 +181714,10 @@ def test_activate_usage_context_restores_previous_context() -> None:
 from __future__ import annotations
 
 import subprocess
-from unittest.mock import patch
 
 from pipeline import whisper_check
 from pipeline.phase6_dialogue_extension import (
     DialogueExtensionContext,
-    _EXTENSION_OVERLAP_SECONDS,
-    _trim_extension_overlap,
     extend_dialogue_clip_from_remaining_text,
 )
 from pipeline.whisper_check import (
@@ -179953,7 +181725,11 @@ from pipeline.whisper_check import (
     clean_dialogue_for_tracking,
     covered_dialogue_prefix,
     dialogue_completion_after_transcript,
+    dialogue_scheduled_chunk_coverage,
+    dialogue_single_turn_extension_segment_cap,
+    dialogue_tail_lead_in,
     matched_dialogue_prefix_word_count,
+    quote_dialogue_for_video_request,
     dialogue_transcription_can_track,
     remaining_dialogue_after_transcript,
     replicate_model_reference_parts,
@@ -179975,6 +181751,147 @@ def test_clean_dialogue_for_tracking_removes_delivery_metadata() -> None:
         )
         == "A woman's words must be chosen, not many."
     )
+
+
+def test_clean_dialogue_for_tracking_preserves_prose_colon() -> None:
+    line = (
+        "So I am going to say it plainly now: I found the letter, "
+        "I know who sent it, and I know why everyone has been pretending."
+    )
+
+    assert clean_dialogue_for_tracking(line) == line
+
+
+def test_quote_dialogue_for_video_request_wraps_spoken_text() -> None:
+    assert quote_dialogue_for_video_request("spoken line") == '"spoken line"'
+    assert quote_dialogue_for_video_request('"spoken line"') == '"spoken line"'
+    assert quote_dialogue_for_video_request("Danny: spoken line") == 'Danny: "spoken line"'
+    assert quote_dialogue_for_video_request('Danny: "spoken line"') == 'Danny: "spoken line"'
+
+
+def test_dialogue_tail_lead_in_returns_last_five_words() -> None:
+    assert (
+        dialogue_tail_lead_in("They know I almost left home before sunrise.")
+        == "almost left home before sunrise"
+    )
+
+
+def test_dialogue_initial_generation_text_uses_first_short_chunk() -> None:
+    dialogue = (
+        "Carmen: They're early. I steady my hands, lift the red balloon higher, "
+        "and keep smiling because everyone is watching, but I need one quiet breath."
+    )
+
+    assert whisper_check.dialogue_initial_generation_text(
+        {"speaker": "Carmen", "extension_dialogue_chunk_word_count": 15},
+        dialogue,
+    ) == (
+        'Carmen: "They\'re early. I steady my hands, lift the red balloon higher, '
+        'and keep smiling because"'
+    )
+
+
+def test_scheduled_dialogue_extension_prompt_advances_past_initial_chunk() -> None:
+    dialogue = (
+        "Carmen: They're early. I steady my hands, lift the red balloon higher, "
+        "and keep smiling because the room is watching for fear before it watches "
+        "for fire."
+    )
+    plan = {
+        "speaker": "Carmen",
+        "dialogue_text": dialogue,
+        "extension_dialogue_chunk_word_count": 15,
+        "extension_prompt": (
+            "Generate a cinematic motion clip with native audio.\n\n"
+            "ACTING:\n- Static detail already lives on prompt sheet.\n\n"
+            "MOTION:\n- Keep the shot continuous.\n\n"
+            "NEGATIVE CONSTRAINTS:\n- No captions."
+        ),
+    }
+
+    prompt = whisper_check.dialogue_extension_prompt(
+        plan,
+        dialogue,
+        fallback_prompt="fallback",
+        authored_dialogue=dialogue,
+        matched_word_count=0,
+        extension_index=0,
+    )
+
+    assert prompt.startswith(
+        'Carmen: "higher, and keep smiling because the room is watching '
+        'for fear before it watches for fire."'
+    )
+    assert 'Carmen: "They\'re early' not in prompt
+    assert "ACTING:" not in prompt
+    assert "NEGATIVE CONSTRAINTS:" not in prompt
+    assert "MOTION:\n- Keep the shot continuous." in prompt
+
+
+def test_transcript_dialogue_extension_plan_accepts_worker_duration_alias() -> None:
+    plan = build_transcript_dialogue_extension_plan(
+        dialogue_text="Nova: one two three four five six",
+        fallback_prompt="motion",
+        max_iterations=2,
+        duration=9,
+    )
+
+    assert plan is not None
+    assert plan["extension_segment_duration_sec"] == 9
+    assert plan["extension_total_duration_sec"] == 18.0
+
+
+def test_dialogue_extension_prompt_uses_next_short_chunk_after_lead_in() -> None:
+    plan = {
+        "speaker": "Carmen",
+        "extension_dialogue_chunk_word_count": 15,
+        "extension_prompt": "MOTION:\nHold the shot.",
+    }
+    remaining = (
+        "I almost left home before sunrise, carrying only the note in my pocket "
+        "and the photograph I promised I would never show anyone."
+    )
+
+    prompt = whisper_check.dialogue_extension_prompt(
+        plan,
+        remaining,
+        fallback_prompt="fallback",
+        transcript="I tell them the truth",
+    )
+
+    assert prompt.startswith(
+        'Carmen: "I tell them the truth. I almost left home before sunrise, '
+        'carrying only the note in my pocket and the"'
+    )
+    assert "photograph" not in prompt.split("\n\n", 1)[0]
+    assert prompt.endswith("MOTION:\nHold the shot.")
+
+
+def test_dialogue_extension_prompt_strips_full_dialogue_section_from_fallback() -> None:
+    plan = {
+        "speaker": "Carmen",
+        "extension_dialogue_chunk_word_count": 6,
+        "extension_prompt": (
+            "Generate a cinematic motion clip with native audio.\n\n"
+            "DIALOGUE:\n"
+            "- Native spoken dialogue is required.\n"
+            "- Carmen: \"the full old line should not remain\"\n\n"
+            "MOTION:\n"
+            "- Keep moving."
+        ),
+    }
+
+    prompt = whisper_check.dialogue_extension_prompt(
+        plan,
+        "the next words should be spoken now",
+        fallback_prompt="fallback",
+        transcript="",
+    )
+
+    assert 'Carmen: "the next words should be spoken"' in prompt
+    assert "DIALOGUE:" not in prompt
+    assert "the full old line should not remain" not in prompt
+    assert "MOTION:\n- Keep moving." in prompt
 
 
 def test_remaining_dialogue_after_transcript_preserves_unsaid_suffix() -> None:
@@ -180063,6 +181980,29 @@ def test_dialogue_completion_rejects_ending_phrase_without_prefix_coverage() -> 
     assert result["remaining_dialogue"].startswith("steady my hands")
 
 
+def test_dialogue_scheduled_chunk_coverage_tracks_after_prefix_gap() -> None:
+    original = (
+        "one two three four five six seven eight nine ten eleven twelve "
+        "thirteen fourteen fifteen sixteen seventeen eighteen"
+    )
+    transcript = (
+        "one two three four five six "
+        "seven eight nine ten eleven "
+        "thirteen fourteen fifteen sixteen seventeen eighteen"
+    )
+
+    coverage = dialogue_scheduled_chunk_coverage(
+        original,
+        transcript,
+        chunk_word_count=6,
+    )
+
+    assert coverage["is_complete"] is True
+    assert coverage["covered_chunk_count"] == 3
+    assert coverage["chunks"][1]["matched_word_count"] == 5
+    assert coverage["chunks"][1]["is_covered"] is True
+
+
 def test_transcript_extension_plan_derives_ending_phrase() -> None:
     plan = build_transcript_dialogue_extension_plan(
         dialogue_text="Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
@@ -180071,9 +182011,53 @@ def test_transcript_extension_plan_derives_ending_phrase() -> None:
 
     assert plan is not None
     assert plan["ending_phrase"] == "will pick up the dry cleaning"
-    assert plan["extension_count"] == whisper_check.VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS
+    assert plan["speaker"] == "Sarah"
+    assert plan["extension_count"] == 1
     assert plan["extension_segment_duration_sec"] == 7
-    assert plan["extension_total_duration_sec"] == 7.0 * whisper_check.VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS
+    assert plan["extension_total_duration_sec"] == 7.0
+
+
+def test_transcript_extension_plan_allows_thirty_one_second_turn() -> None:
+    dialogue = " ".join(f"word{i}" for i in range(1, 47))
+
+    plan = build_transcript_dialogue_extension_plan(
+        dialogue_text=f"Carmen: {dialogue}",
+        fallback_prompt="Continue the shot.",
+    )
+
+    assert plan is not None
+    assert plan["extension_dialogue_total_chunk_count"] == 4
+    assert plan["extension_dialogue_chunk_count"] == 4
+    assert plan["extension_count"] == 3
+    assert plan["extension_total_duration_sec"] == 21.0
+    assert plan["single_turn_duration_cap_applied"] is False
+
+
+def test_transcript_extension_plan_caps_chunks_after_thirty_one_seconds() -> None:
+    dialogue = " ".join(f"word{i}" for i in range(1, 62))
+
+    plan = build_transcript_dialogue_extension_plan(
+        dialogue_text=f"Carmen: {dialogue}",
+        fallback_prompt="Continue the shot.",
+    )
+
+    assert plan is not None
+    assert plan["extension_dialogue_total_chunk_count"] == 5
+    assert plan["extension_dialogue_chunk_count"] == 4
+    assert plan["extension_count"] == 3
+    assert plan["extension_total_duration_sec"] == 21.0
+    assert plan["single_turn_duration_cap_applied"] is True
+
+
+def test_single_turn_extension_segment_cap_allows_thirty_one_seconds() -> None:
+    assert dialogue_single_turn_extension_segment_cap(
+        primary_clip_seconds=10,
+        segment_seconds=7,
+    ) == 3
+    assert dialogue_single_turn_extension_segment_cap(
+        primary_clip_seconds=9,
+        segment_seconds=7,
+    ) == 3
 
 
 def test_replicate_transcript_output_parser_handles_chunk_dict() -> None:
@@ -180115,49 +182099,6 @@ def test_replicate_model_reference_parts_supports_owner_name_version() -> None:
     assert version == "3ab86df6c8f54c11309d4d1f930ac292bad43ace52d10c80d87eb258b3c9f79c"
 
 
-def test_trim_extension_overlap_removes_leading_seconds(tmp_path) -> None:
-    """Verify that _trim_extension_overlap invokes ffmpeg to strip the overlap."""
-    segment = tmp_path / "seg01.mp4"
-    segment.write_bytes(b"fake video data")
-    trimmed_path = segment.with_suffix(".trimmed.mp4")
-    log_messages: list[str] = []
-
-    def mock_run(cmd, **kwargs):
-        if cmd[0] == "ffprobe":
-            return subprocess.CompletedProcess(cmd, 0, stdout="7.5\n", stderr="")
-        if cmd[0] == "ffmpeg":
-            assert "-ss" in cmd
-            ss_idx = cmd.index("-ss")
-            assert cmd[ss_idx + 1] == str(_EXTENSION_OVERLAP_SECONDS)
-            # Simulate ffmpeg writing the trimmed file
-            trimmed_path.write_bytes(b"trimmed video")
-            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-
-    with patch("pipeline.phase6_dialogue_extension.subprocess.run", side_effect=mock_run):
-        _trim_extension_overlap(segment, lambda msg: log_messages.append(msg))
-
-    assert len(log_messages) == 1
-    assert "trimmed" in log_messages[0]
-
-
-def test_trim_extension_overlap_skips_short_segment(tmp_path) -> None:
-    """Segments shorter than _EXTENSION_OVERLAP_SECONDS should not be trimmed."""
-    segment = tmp_path / "seg_short.mp4"
-    segment.write_bytes(b"tiny")
-    log_messages: list[str] = []
-
-    def mock_run(cmd, **kwargs):
-        if cmd[0] == "ffprobe":
-            return subprocess.CompletedProcess(cmd, 0, stdout="2.5\n", stderr="")
-        raise AssertionError("ffmpeg should not be called for short segments")
-
-    with patch("pipeline.phase6_dialogue_extension.subprocess.run", side_effect=mock_run):
-        _trim_extension_overlap(segment, lambda msg: log_messages.append(msg))
-
-    assert len(log_messages) == 0
-
-
 def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path) -> None:
     source = tmp_path / "f_001.mp4"
     source.write_bytes(b"primary video")
@@ -180165,8 +182106,8 @@ def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path) -
     prompts: list[str] = []
     transcripts = {
         "f_001.mp4": "Yeah ma I just got off work",
-        "f_001_extended_seg01.mp4": "Yeah ma I just got off work I will pick up",
-        "f_001_extended.mp4": "Yeah ma I just got off work I will pick up the dry cleaning",
+        "f_001_extended_seg01_continuation_only.mp4": "I will pick up",
+        "f_001_extended_continuation_only.mp4": "the dry cleaning",
     }
 
     def fake_transcribe(_frame_id, source_video_path, *, dry_run=False):
@@ -180175,6 +182116,8 @@ def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path) -
     def fake_extend(_frame_id, _source_video_path, prompt, _duration, segment_out, _dry_run):
         prompts.append(prompt)
         segment_out.write_bytes(b"extended video")
+        continuation = segment_out.with_name(f"{segment_out.stem}_continuation_only{segment_out.suffix}")
+        continuation.write_bytes(b"continuation video")
         return subprocess.CompletedProcess([], 0, stdout="", stderr="")
 
     context = DialogueExtensionContext(
@@ -180188,31 +182131,33 @@ def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path) -
         project_relative_path=lambda project_dir, path: str(path.relative_to(project_dir)),
     )
 
-    # Patch _trim_extension_overlap so the test does not require real ffmpeg
-    with patch("pipeline.phase6_dialogue_extension._trim_extension_overlap"):
-        result = extend_dialogue_clip_from_remaining_text(
-            "f_001",
-            source,
-            {
-                "dialogue_text": "Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
-                "extension_count": 1,
-                "extension_segment_duration_sec": 4,
-                "ending_phrase": "the dry cleaning",
-            },
-            context=context,
-            fallback_prompt="Continue the shot.",
-            original_dialogue_text="Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
-            duration=4,
-            out_path=out_path,
-            max_segments_cap=2,
-            dry_run=False,
-        )
+    result = extend_dialogue_clip_from_remaining_text(
+        "f_001",
+        source,
+        {
+            "dialogue_text": "Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
+            "extension_count": 1,
+            "extension_segment_duration_sec": 4,
+            "ending_phrase": "the dry cleaning",
+        },
+        context=context,
+        fallback_prompt="Continue the shot.",
+        original_dialogue_text="Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
+        duration=4,
+        out_path=out_path,
+        max_segments_cap=2,
+        dry_run=False,
+    )
 
     assert result is not None
     assert result.returncode == 0
     assert len(prompts) == 2
-    assert "without repeating earlier words: I will pick up the dry cleaning." in prompts[0]
-    assert "without repeating earlier words: the dry cleaning." in prompts[1]
+    assert prompts[0].startswith(
+        'Sarah: "I just got off work. I will pick up the dry cleaning."\n\nContinue the shot.'
+    )
+    assert prompts[1].startswith(
+        'Sarah: "work, I will pick up the dry cleaning."\n\nContinue the shot.'
+    )
     assert out_path.exists()
 ```
 
@@ -186446,6 +188391,55 @@ def test_extract_dialogue_accepts_canonical_dialogue_tag() -> None:
     assert frame.dialogue[0].text == "We need to move."
 
 
+def test_extract_dialogue_plans_extension_segments_for_long_single_turn() -> None:
+    frame = FrameNode(
+        frame_id="f_001",
+        scene_id="scene_1",
+        sequence_index=0,
+        is_dialogue=True,
+        suggested_duration=4,
+    )
+    long_line = " ".join(f"word{i}" for i in range(1, 51))
+
+    records = extract_dialogue(
+        f"///DIALOGUE: speaker=Zane | cast_id=cast_zane | line={long_line}",
+        "",
+        [frame],
+        {"zane": "cast_zane"},
+        [],
+    )
+
+    assert records[0]["video_extension_required"] is True
+    assert records[0]["video_extension_count"] == 2
+    assert records[0]["video_extension_segment_duration_sec"] == 7
+    assert frame.video_extension_count == 2
+
+
+def test_extract_dialogue_caps_single_turn_extension_to_thirty_one_seconds() -> None:
+    frame = FrameNode(
+        frame_id="f_001",
+        scene_id="scene_1",
+        sequence_index=0,
+        is_dialogue=True,
+        suggested_duration=10,
+    )
+    long_line = " ".join(f"word{i}" for i in range(1, 151))
+
+    records = extract_dialogue(
+        f"///DIALOGUE: speaker=Zane | cast_id=cast_zane | line={long_line}",
+        "",
+        [frame],
+        {"zane": "cast_zane"},
+        [],
+    )
+
+    assert records[0]["video_extension_required"] is True
+    assert records[0]["primary_clip_duration_sec"] == 10
+    assert records[0]["video_extension_count"] == 3
+    assert records[0]["video_extension_total_duration_sec"] == 21.0
+    assert frame.video_extension_count == 3
+
+
 # ─── ///FRAME_CONTRACT ──────────────────────────────────────────────────────
 
 
@@ -190380,7 +192374,20 @@ def test_first_dialogue_extension_plan_returns_first_positive_plan() -> None:
     second = {"extension_count": "2", "dialogue_text": "line"}
 
     assert first_dialogue_extension_plan({"dialogue_extension_plans": [first, second]}) is second
+    assert first_dialogue_extension_plan({
+        "dialogue_extension_required": True,
+        "dialogue_extension_plans": [
+            {"extension_count": 0, "dialogue_text": "legacy fallback"},
+            second,
+        ],
+    }) is second
     assert first_dialogue_extension_plan({"dialogue_extension_plans": [first]}) is None
+    legacy_required = first_dialogue_extension_plan({
+        "dialogue_extension_required": True,
+        "dialogue_extension_plans": [{"extension_count": 0, "dialogue_text": "line"}],
+    })
+    assert legacy_required is not None
+    assert legacy_required["extension_count"] == 1
     assert first_dialogue_extension_plan({"dialogue_extension_plans": {"extension_count": 1}}) is None
 
 
@@ -190470,8 +192477,7 @@ def test_extend_dialogue_clip_extends_until_green_and_copies_last_segment(tmp_pa
     assert result.returncode == 0
     assert out_path.read_bytes() == b"segment"
     assert extend_calls[0]["segment_out"] == segment_path
-    assert "final words" in extend_calls[0]["prompt"]
-    assert "Already spoken/transcribed so far: partial transcript" in extend_calls[0]["prompt"]
+    assert extend_calls[0]["prompt"] == '"final words"\n\nfallback'
     assert [row["segment_index"] for row in json.loads(audit_path.read_text(encoding="utf-8"))] == [0, 1]
 
 
@@ -190483,7 +192489,7 @@ def test_extend_dialogue_clip_accumulates_covered_dialogue_without_repeating(tmp
     transcripts = {
         "source.mp4": "I do",
         "final_seg01_continuation_only.mp4": "hold the balloon done",
-        "final_continuation_only.mp4": "in the air",
+        "final_seg02_continuation_only.mp4": "in the air",
     }
 
     def transcribe_video_audio(frame_id, source_path, *, dry_run):
@@ -190526,16 +192532,73 @@ def test_extend_dialogue_clip_accumulates_covered_dialogue_without_repeating(tmp
     assert result is not None
     assert result.returncode == 0
     assert len(prompts) == 2
-    assert "without repeating earlier words: hold the balloon in the air" in prompts[0]
-    assert "Already spoken/transcribed so far: I do" in prompts[0]
-    assert "without repeating earlier words: in the air" in prompts[1]
-    assert "Already spoken/transcribed so far: I do hold the balloon" in prompts[1]
+    assert prompts[0] == '"I do hold the balloon in the air"\n\nfallback'
+    assert prompts[1] == '"I do hold the balloon in the air"\n\nfallback'
     assert "done" not in prompts[1]
     assert rows[1]["covered_dialogue"] == "I do hold the balloon"
     assert rows[1]["remaining_dialogue"] == "in the air"
-    assert "without repeating earlier words: in the air" in rows[1]["next_prompt"]
+    assert rows[1]["next_prompt"] == '"I do hold the balloon in the air"\n\nfallback'
     assert rows[2]["completion"]["is_green"] is True
     assert rows[2]["remaining_dialogue"] == ""
+
+
+def test_extend_dialogue_clip_does_not_use_unaligned_transcript_as_lead_in(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    out_path = tmp_path / "final.mp4"
+    prompts: list[str] = []
+    original = (
+        "Carmen: They're early. I steady my hands and tell them the truth. "
+        "I found the letter, and this celebration was only about me."
+    )
+    transcripts = {
+        "source.mp4": "I found the letter, and this celebration was only about me.",
+        "final_seg01_continuation_only.mp4": "this celebration was only about me",
+    }
+
+    def transcribe_video_audio(frame_id, source_path, *, dry_run):
+        return transcripts.get(source_path.name, "")
+
+    def extend_video_clip_from_tail(frame_id, source_path, prompt, duration, segment_out, dry_run):
+        prompts.append(prompt)
+        segment_out.write_bytes(b"segment")
+        continuation_path = segment_out.with_name(
+            f"{segment_out.stem}_continuation_only{segment_out.suffix}"
+        )
+        continuation_path.write_bytes(b"continuation")
+        return subprocess.CompletedProcess([], 0)
+
+    result = extend_dialogue_clip_from_remaining_text(
+        "f_007",
+        source,
+        {
+            "dialogue_text": original,
+            "speaker": "Carmen",
+            "extension_count": 2,
+            "ending_phrase": "celebration was only about me",
+        },
+        context=_context(
+            tmp_path,
+            transcribe_video_audio=transcribe_video_audio,
+            dialogue_transcription_can_track=lambda *, dry_run: True,
+            dialogue_completion_after_transcript=dialogue_completion_after_transcript,
+            extend_video_clip_from_tail=extend_video_clip_from_tail,
+        ),
+        fallback_prompt="fallback",
+        original_dialogue_text="",
+        duration=7,
+        out_path=out_path,
+        max_segments_cap=2,
+        dry_run=False,
+    )
+
+    assert result is not None
+    assert result.returncode == 0
+    assert prompts[0].startswith(
+        'Carmen: "truth. I found the letter, and this celebration was only about me."'
+    )
+    assert not prompts[0].startswith('Carmen: "They\'re early. I steady my hands')
+    assert not prompts[0].startswith('Carmen: "celebration was only about me.')
 
 
 def test_extend_dialogue_clip_stops_after_extension_without_transcript_progress(tmp_path) -> None:
@@ -190579,7 +192642,7 @@ def test_extend_dialogue_clip_stops_after_extension_without_transcript_progress(
         original_dialogue_text="",
         duration=7,
         out_path=out_path,
-        max_segments_cap=3,
+        max_segments_cap=1,
         dry_run=False,
     )
 
@@ -190592,6 +192655,195 @@ def test_extend_dialogue_clip_stops_after_extension_without_transcript_progress(
     assert rows[1]["no_progress"] is True
     assert rows[1]["remaining_dialogue"] == "I do hold the balloon in the air."
     assert "next_prompt" not in rows[1]
+
+
+def test_extend_dialogue_clip_continues_scheduled_chunks_despite_prefix_gap(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    out_path = tmp_path / "final.mp4"
+    prompts: list[str] = []
+    dialogue = (
+        "one two three four five six seven eight nine ten eleven twelve "
+        "thirteen fourteen fifteen sixteen seventeen eighteen"
+    )
+    transcripts = {
+        "source.mp4": "",
+        "final_seg01_continuation_only.mp4": "seven eight nine ten eleven twelve",
+        "final_continuation_only.mp4": "thirteen fourteen fifteen sixteen seventeen eighteen",
+    }
+
+    def transcribe_video_audio(frame_id, source_path, *, dry_run):
+        return transcripts.get(source_path.name, "")
+
+    def extend_video_clip_from_tail(frame_id, source_path, prompt, duration, segment_out, dry_run):
+        prompts.append(prompt)
+        segment_out.write_bytes(b"segment")
+        continuation_path = segment_out.with_name(
+            f"{segment_out.stem}_continuation_only{segment_out.suffix}"
+        )
+        continuation_path.write_bytes(b"continuation")
+        return subprocess.CompletedProcess([], 0)
+
+    result = extend_dialogue_clip_from_remaining_text(
+        "f_008",
+        source,
+        {
+            "dialogue_text": dialogue,
+            "extension_count": 3,
+            "extension_dialogue_chunk_word_count": 6,
+            "extension_dialogue_chunk_count": 3,
+            "ending_phrase": "seventeen eighteen",
+        },
+        context=_context(
+            tmp_path,
+            transcribe_video_audio=transcribe_video_audio,
+            dialogue_transcription_can_track=lambda *, dry_run: True,
+            dialogue_completion_after_transcript=dialogue_completion_after_transcript,
+            extend_video_clip_from_tail=extend_video_clip_from_tail,
+        ),
+        fallback_prompt="fallback",
+        original_dialogue_text="",
+        duration=7,
+        out_path=out_path,
+        max_segments_cap=1,
+        dry_run=False,
+    )
+
+    audit_path = tmp_path / "transcripts" / "f_008_dialogue_extension.json"
+    rows = json.loads(audit_path.read_text(encoding="utf-8"))
+    assert result is not None
+    assert result.returncode == 0
+    assert len(prompts) == 2
+    assert prompts[0].startswith('"two three four five six seven eight nine ten eleven twelve"')
+    assert prompts[1].startswith('"eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"')
+    assert rows[1]["prefix_no_progress"] is True
+    assert "next_prompt" in rows[1]
+
+
+def test_extend_dialogue_clip_turns_green_when_scheduled_chunks_are_covered(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    out_path = tmp_path / "final.mp4"
+    prompts: list[str] = []
+    dialogue = (
+        "one two three four five six seven eight nine ten eleven twelve "
+        "thirteen fourteen fifteen sixteen seventeen eighteen"
+    )
+    transcripts = {
+        "source.mp4": "one two three four five six",
+        "final_seg01_continuation_only.mp4": "seven eight nine ten eleven",
+        "final_seg02_continuation_only.mp4": "thirteen fourteen fifteen sixteen seventeen eighteen",
+    }
+
+    def transcribe_video_audio(frame_id, source_path, *, dry_run):
+        return transcripts.get(source_path.name, "")
+
+    def extend_video_clip_from_tail(frame_id, source_path, prompt, duration, segment_out, dry_run):
+        prompts.append(prompt)
+        segment_out.write_bytes(b"segment")
+        continuation_path = segment_out.with_name(
+            f"{segment_out.stem}_continuation_only{segment_out.suffix}"
+        )
+        continuation_path.write_bytes(b"continuation")
+        return subprocess.CompletedProcess([], 0)
+
+    result = extend_dialogue_clip_from_remaining_text(
+        "f_009",
+        source,
+        {
+            "dialogue_text": dialogue,
+            "extension_count": 2,
+            "extension_dialogue_chunk_word_count": 6,
+            "extension_dialogue_chunk_count": 3,
+            "ending_phrase": "seventeen eighteen",
+        },
+        context=_context(
+            tmp_path,
+            transcribe_video_audio=transcribe_video_audio,
+            dialogue_transcription_can_track=lambda *, dry_run: True,
+            dialogue_completion_after_transcript=dialogue_completion_after_transcript,
+            extend_video_clip_from_tail=extend_video_clip_from_tail,
+        ),
+        fallback_prompt="fallback",
+        original_dialogue_text="",
+        duration=7,
+        out_path=out_path,
+        max_segments_cap=1,
+        dry_run=False,
+    )
+
+    rows = json.loads((tmp_path / "transcripts" / "f_009_dialogue_extension.json").read_text(encoding="utf-8"))
+    assert result is not None
+    assert result.returncode == 0
+    assert len(prompts) == 2
+    assert rows[-1]["completion"]["status"] == "green:scheduled_chunks"
+    assert rows[-1]["completion"]["is_green"] is True
+    assert rows[-1]["completion"]["scheduled_chunk_coverage"]["covered_chunk_count"] == 3
+
+
+def test_extend_dialogue_clip_stops_at_single_turn_cap_when_tracking(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    out_path = tmp_path / "final.mp4"
+    warnings: list[str] = []
+    prompts: list[str] = []
+    dialogue = (
+        "one two three four five six seven eight nine ten eleven twelve "
+        "thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty "
+        "twentyone twentytwo twentythree twentyfour"
+    )
+    transcripts = {
+        "source.mp4": "one two three four five six",
+        "final_seg01_continuation_only.mp4": "seven eight nine ten eleven twelve",
+        "final_continuation_only.mp4": "thirteen fourteen fifteen sixteen seventeen eighteen",
+    }
+
+    def transcribe_video_audio(frame_id, source_path, *, dry_run):
+        return transcripts.get(source_path.name, "")
+
+    def extend_video_clip_from_tail(frame_id, source_path, prompt, duration, segment_out, dry_run):
+        prompts.append(prompt)
+        segment_out.write_bytes(b"segment")
+        continuation_path = segment_out.with_name(
+            f"{segment_out.stem}_continuation_only{segment_out.suffix}"
+        )
+        continuation_path.write_bytes(b"continuation")
+        return subprocess.CompletedProcess([], 0)
+
+    result = extend_dialogue_clip_from_remaining_text(
+        "f_010",
+        source,
+        {
+            "dialogue_text": dialogue,
+            "extension_count": 2,
+            "extension_dialogue_chunk_word_count": 6,
+            "extension_dialogue_chunk_count": 3,
+            "ending_phrase": "twentythree twentyfour",
+            "single_turn_max_duration_sec": 31.0,
+        },
+        context=_context(
+            tmp_path,
+            log_warn=warnings.append,
+            transcribe_video_audio=transcribe_video_audio,
+            dialogue_transcription_can_track=lambda *, dry_run: True,
+            dialogue_completion_after_transcript=dialogue_completion_after_transcript,
+            extend_video_clip_from_tail=extend_video_clip_from_tail,
+        ),
+        fallback_prompt="fallback",
+        original_dialogue_text="",
+        duration=7,
+        out_path=out_path,
+        max_segments_cap=6,
+        dry_run=False,
+    )
+
+    rows = json.loads((tmp_path / "transcripts" / "f_010_dialogue_extension.json").read_text(encoding="utf-8"))
+    assert result is not None
+    assert result.returncode == 0
+    assert len(prompts) == 2
+    assert rows[-1]["completion"]["is_green"] is False
+    assert "next_prompt" not in rows[-1]
+    assert "single dialogue turn cap (31s)" in warnings[-1]
 
 
 def test_extend_dialogue_clip_returns_extension_failure_and_writes_audit(tmp_path) -> None:
@@ -190710,6 +192962,7 @@ from pathlib import Path
 
 import pytest
 
+from pipeline.phase6_video_extension import first_dialogue_extension_plan
 from pipeline.phase6_frame_worklist import (
     FrameWorklistContext,
     build_phase6_frame_worklist,
@@ -190781,6 +193034,100 @@ def test_build_worklist_reuses_existing_clip_and_records_video_update(tmp_path) 
     assert result.existing_clip_skips == 1
     assert result.video_updates == {"f_001": "video/clips/f_001.mp4"}
     assert logs == ["  [1/1] f_001: clip exists (5,001B) -- skipping refinement/generation"]
+
+
+def test_build_worklist_reuses_stitched_frame_extension_clip(tmp_path) -> None:
+    image_path = tmp_path / "frames" / "f_001.png"
+    _write_image(image_path)
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    dialogue = "Carmen: " + " ".join(f"word{i}" for i in range(1, 77))
+    (prompt_dir / "f_001_video.json").write_text(
+        json.dumps(
+            {
+                "input_image_path": "frames/f_001.png",
+                "duration": 6,
+                "dialogue_extension_required": True,
+                "dialogue_extension_plans": [
+                    {
+                        "dialogue_text": dialogue,
+                        "speaker": "Carmen",
+                        "extension_count": 5,
+                        "extension_dialogue_chunk_word_count": 15,
+                        "extension_segment_duration_sec": 7,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    clips_dir = tmp_path / "video" / "clips"
+    clip_path = clips_dir / "f_001.mp4"
+    stitched_path = clips_dir / "f_001_frame_extended.mp4"
+    clip_path.parent.mkdir(parents=True)
+    clip_path.write_bytes(b"x" * 5001)
+    stitched_path.write_bytes(b"y" * 5001)
+
+    result = build_phase6_frame_worklist(
+        ["f_001"],
+        graph=None,
+        project_dir=tmp_path,
+        video_prompt_dir=prompt_dir,
+        clips_dir=clips_dir,
+        context=_context(first_dialogue_extension_plan=first_dialogue_extension_plan),
+        dry_run=False,
+    )
+
+    assert result.frame_items == []
+    assert result.existing_clip_skips == 1
+    assert result.video_updates == {"f_001": "video/clips/f_001_frame_extended.mp4"}
+
+
+def test_build_worklist_requeues_when_stitched_frame_extension_clip_missing(tmp_path) -> None:
+    image_path = tmp_path / "frames" / "f_001.png"
+    _write_image(image_path)
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    dialogue = "Carmen: " + " ".join(f"word{i}" for i in range(1, 77))
+    (prompt_dir / "f_001_video.json").write_text(
+        json.dumps(
+            {
+                "input_image_path": "frames/f_001.png",
+                "duration": 6,
+                "dialogue_extension_required": True,
+                "dialogue_extension_plans": [
+                    {
+                        "dialogue_text": dialogue,
+                        "speaker": "Carmen",
+                        "extension_count": 5,
+                        "extension_dialogue_chunk_word_count": 15,
+                        "extension_segment_duration_sec": 7,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    clips_dir = tmp_path / "video" / "clips"
+    clip_path = clips_dir / "f_001.mp4"
+    primary_extended_path = clips_dir / "f_001_extended.mp4"
+    clip_path.parent.mkdir(parents=True)
+    clip_path.write_bytes(b"x" * 5001)
+    primary_extended_path.write_bytes(b"y" * 5001)
+
+    result = build_phase6_frame_worklist(
+        ["f_001"],
+        graph=None,
+        project_dir=tmp_path,
+        video_prompt_dir=prompt_dir,
+        clips_dir=clips_dir,
+        context=_context(first_dialogue_extension_plan=first_dialogue_extension_plan),
+        dry_run=False,
+    )
+
+    assert result.existing_clip_skips == 0
+    assert result.video_updates == {}
+    assert len(result.frame_items) == 1
 
 
 def test_build_worklist_regenerates_existing_clip_when_phase6_dirty(tmp_path) -> None:
@@ -191010,6 +193357,8 @@ def test_extend_video_clip_clamps_duration_and_streams_command(tmp_path) -> None
         "extension prompt",
         "--duration",
         "10",
+        "--frame-id",
+        "f_003",
     ]
     assert result is not None
     assert result.returncode == 0
@@ -191106,9 +193455,11 @@ def _context(tmp_path: Path, calls: list[Any], **overrides) -> Phase6VideoDriver
         "build_video_request_projection": lambda payload: payload,
         "refine_status_kind": lambda refined_by: "skipped",
         "generate_video_clip": lambda *args, **kwargs: None,
+        "generate_frame_extension_image": lambda *args, **kwargs: None,
         "dialogue_transcription_can_track": lambda *, dry_run: False,
         "build_transcript_dialogue_extension_plan": lambda **kwargs: None,
         "extend_dialogue_clip_from_remaining_text": lambda *args, **kwargs: None,
+        "concat_video_parts": lambda *args, **kwargs: None,
         "progress_eta_suffix": lambda **kwargs: "",
         "mark_frame_video": lambda *args, **kwargs: None,
         "save_graph_projection": lambda *args, **kwargs: None,
@@ -191184,6 +193535,81 @@ def test_phase6_driver_forces_regeneration_from_env(tmp_path: Path, monkeypatch)
     run_phase6_video_generation_pipeline(dry_run=False, context=context)
 
     assert ("worklist_force", True) in calls
+```
+
+## `tests/test_phase6_video_extension.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+from pipeline import legacy_runner
+from pipeline.phase6_video_extension import (
+    build_transcript_dialogue_extension_plan,
+    dialogue_extension_family_count,
+    final_dialogue_extension_clip_path,
+)
+
+
+def test_canonical_extension_plan_accepts_worker_timing_keywords() -> None:
+    plan = build_transcript_dialogue_extension_plan(
+        dialogue_text="Carmen: one two three four five six",
+        fallback_prompt="motion",
+        segment_seconds=7.0,
+        primary_clip_seconds=6,
+    )
+
+    assert plan is not None
+    assert plan["extension_segment_duration_sec"] == 7
+    assert plan["single_turn_max_duration_sec"] == 31.0
+
+
+def test_legacy_phase6_context_plan_wrapper_accepts_worker_timing_keywords() -> None:
+    plan = legacy_runner._build_transcript_dialogue_extension_plan(
+        dialogue_text="Carmen: one two three four five six",
+        fallback_prompt="motion",
+        segment_seconds=7.0,
+        primary_clip_seconds=6,
+    )
+
+    assert plan is not None
+    assert plan["extension_segment_duration_sec"] == 7
+
+
+def test_final_dialogue_extension_clip_path_uses_frame_extended_for_overflow_families() -> None:
+    dialogue = "Carmen: " + " ".join(f"word{i}" for i in range(1, 77))
+    out_path = Path("video/clips/f_001.mp4")
+    plan = {
+        "dialogue_text": dialogue,
+        "extension_count": 5,
+        "extension_dialogue_chunk_word_count": 15,
+        "extension_segment_duration_sec": 7,
+    }
+
+    assert final_dialogue_extension_clip_path(
+        out_path,
+        plan,
+        primary_clip_seconds=6,
+    ) == Path("video/clips/f_001_frame_extended.mp4")
+
+
+def test_dialogue_extension_family_count_honors_single_turn_cap_override() -> None:
+    dialogue = "Carmen: " + " ".join(f"word{i}" for i in range(1, 77))
+    plan = {
+        "dialogue_text": dialogue,
+        "extension_count": 5,
+        "extension_dialogue_chunk_word_count": 15,
+        "extension_segment_duration_sec": 7,
+        "single_turn_max_duration_sec": 100,
+    }
+
+    assert dialogue_extension_family_count(plan, primary_clip_seconds=6) == 1
+    assert final_dialogue_extension_clip_path(
+        Path("video/clips/f_001.mp4"),
+        plan,
+        primary_clip_seconds=6,
+    ) == Path("video/clips/f_001_extended.mp4")
 ```
 
 ## `tests/test_phase6_video_finalize.py`
@@ -191385,6 +193811,7 @@ def test_finalize_dry_run_skips_outputs_and_advances(tmp_path) -> None:
 ```python
 from __future__ import annotations
 
+import json
 import subprocess
 
 from pipeline.phase6_video_generation_worker import (
@@ -191394,6 +193821,12 @@ from pipeline.phase6_video_generation_worker import (
 
 
 def _context(tmp_path, **overrides) -> VideoGenerationWorkerContext:
+    def generate_frame_extension_image(*args, **kwargs):
+        out_path = args[3]
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(b"image")
+        return subprocess.CompletedProcess([], 0)
+
     values = {
         "project_dir": tmp_path,
         "dry_run": False,
@@ -191402,10 +193835,12 @@ def _context(tmp_path, **overrides) -> VideoGenerationWorkerContext:
         "cyan": "cyan",
         "yellow": "yellow",
         "red": "red",
-        "generate_video_clip": lambda *args: subprocess.CompletedProcess([], 0),
+        "generate_video_clip": lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
+        "generate_frame_extension_image": generate_frame_extension_image,
         "dialogue_transcription_can_track": lambda *, dry_run: False,
         "build_transcript_dialogue_extension_plan": lambda **kwargs: None,
         "extend_dialogue_clip_from_remaining_text": lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
+        "concat_video_parts": lambda part_paths, out_path, **kwargs: subprocess.CompletedProcess([], 0),
         "project_relative_path": lambda project_dir, path: path.relative_to(project_dir).as_posix(),
         "log": lambda message: None,
         "log_warn": lambda message: None,
@@ -191439,8 +193874,8 @@ def test_process_generation_item_records_generated_video_update(tmp_path) -> Non
     out_path.write_bytes(b"video")
     calls: list[tuple] = []
 
-    def generate_video_clip(*args):
-        calls.append(args)
+    def generate_video_clip(*args, **kwargs):
+        calls.append((*args, kwargs))
         return subprocess.CompletedProcess([], 0)
 
     result = process_generation_item(
@@ -191453,7 +193888,11 @@ def test_process_generation_item_records_generated_video_update(tmp_path) -> Non
     assert result.video_updates == {"f_001": "video/clips/f_001.mp4"}
     assert result.status == "complete"
     assert result.color == "cyan"
-    assert calls[0][6:] == (["ref.png"], "sheet text", False)
+    assert calls[0][-1] == {
+        "reference_images": ["ref.png"],
+        "prompt_sheet_video_text": "sheet text",
+        "dry_run": False,
+    }
 
 
 def test_process_generation_item_handles_existing_clip_skip_without_extension(tmp_path) -> None:
@@ -191463,7 +193902,7 @@ def test_process_generation_item_handles_existing_clip_skip_without_extension(tm
 
     result = process_generation_item(
         _item(tmp_path),
-        context=_context(tmp_path, generate_video_clip=lambda *args: None),
+        context=_context(tmp_path, generate_video_clip=lambda *args, **kwargs: None),
         total=1,
     )
 
@@ -191496,7 +193935,8 @@ def test_process_generation_item_extends_dialogue_plan_and_updates_extended_path
         _item(tmp_path, extension_plan=plan, update_frame_ids=["f_001", "f_002"]),
         context=_context(
             tmp_path,
-            generate_video_clip=lambda *args: None,
+            generate_video_clip=lambda *args, **kwargs: None,
+            dialogue_transcription_can_track=lambda *, dry_run: True,
             extend_dialogue_clip_from_remaining_text=extend_dialogue_clip_from_remaining_text,
         ),
         total=1,
@@ -191514,16 +193954,54 @@ def test_process_generation_item_extends_dialogue_plan_and_updates_extended_path
     assert extension_calls[0]["fallback_prompt"] == "extend prompt"
 
 
-def test_process_generation_item_builds_transcript_extension_plan_when_tracking(tmp_path) -> None:
+def test_process_generation_item_skips_dialogue_extension_without_transcription(tmp_path) -> None:
     out_path = tmp_path / "video" / "clips" / "f_001.mp4"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(b"video")
-    plan = {"extension_count": 1, "extension_prompt": "generated extension"}
+    warnings: list[str] = []
+    extension_calls: list[dict] = []
+
+    result = process_generation_item(
+        _item(
+            tmp_path,
+            extension_plan={
+                "dialogue_text": "Carmen: unfinished line",
+                "extension_count": 2,
+                "extension_prompt": "extend prompt",
+            },
+        ),
+        context=_context(
+            tmp_path,
+            generate_video_clip=lambda *args, **kwargs: None,
+            log_warn=warnings.append,
+            extend_dialogue_clip_from_remaining_text=lambda *args, **kwargs: extension_calls.append(kwargs),
+        ),
+        total=1,
+    )
+
+    assert extension_calls == []
+    assert result.stats_delta["gen_skipped"] == 1
+    assert result.stats_delta["extended"] == 0
+    assert result.video_updates == {"f_001": "video/clips/f_001.mp4"}
+    assert warnings == [
+        "  f_001: dialogue extension skipped because transcription tracking is unavailable"
+    ]
+
+
+def test_process_generation_item_builds_transcript_plan_for_dialogue_measurement(tmp_path) -> None:
+    out_path = tmp_path / "video" / "clips" / "f_001.mp4"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b"video")
     build_calls: list[dict] = []
+    extension_calls: list[dict] = []
 
     def build_plan(**kwargs):
         build_calls.append(kwargs)
-        return plan
+        return {"extension_count": 1, "extension_prompt": "generated extension"}
+
+    def extend_dialogue_clip_from_remaining_text(*args, **kwargs):
+        extension_calls.append(kwargs)
+        return subprocess.CompletedProcess([], 0)
 
     result = process_generation_item(
         _item(tmp_path, dialogue_text="spoken line"),
@@ -191531,13 +194009,233 @@ def test_process_generation_item_builds_transcript_extension_plan_when_tracking(
             tmp_path,
             dialogue_transcription_can_track=lambda *, dry_run: True,
             build_transcript_dialogue_extension_plan=build_plan,
+            extend_dialogue_clip_from_remaining_text=extend_dialogue_clip_from_remaining_text,
         ),
         total=1,
     )
 
-    assert build_calls == [{"dialogue_text": "spoken line", "fallback_prompt": "video prompt", "duration": 6}]
+    assert build_calls == [
+        {
+            "dialogue_text": "spoken line",
+            "fallback_prompt": "video prompt",
+            "segment_seconds": 7.0,
+            "primary_clip_seconds": 6,
+        }
+    ]
+    assert len(extension_calls) == 1
     assert result.stats_delta["generated"] == 1
     assert result.stats_delta["extended"] == 0
+
+
+def test_process_generation_item_chunks_long_dialogue_before_original_generation(tmp_path) -> None:
+    out_path = tmp_path / "video" / "clips" / "f_001.mp4"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    generated_dialogue: list[str] = []
+    extension_calls: list[dict] = []
+    dialogue_text = (
+        "Carmen: They're early. I steady my hands, lift the red balloon higher, "
+        "and keep smiling because everyone is watching, but I need one quiet breath "
+        "before I tell them the truth before the room goes silent."
+    )
+
+    def generate_video_clip(
+        fid,
+        image_path,
+        video_prompt,
+        dur,
+        output_path,
+        dialogue,
+        *,
+        reference_images,
+        prompt_sheet_video_text,
+        dry_run,
+    ):
+        generated_dialogue.append(dialogue)
+        assert reference_images == ["ref.png"]
+        assert prompt_sheet_video_text == "sheet text"
+        assert dry_run is False
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"video")
+        return subprocess.CompletedProcess([], 0)
+
+    def extend_dialogue_clip_from_remaining_text(frame_id, source_path, extension_plan, **kwargs):
+        extension_calls.append({"extension_plan": extension_plan, **kwargs})
+        return subprocess.CompletedProcess([], 0)
+
+    result = process_generation_item(
+        _item(
+            tmp_path,
+            dialogue_text=dialogue_text,
+            extension_plan={
+                "dialogue_text": dialogue_text,
+                "speaker": "Carmen",
+                "extension_count": 1,
+                "extension_dialogue_chunk_word_count": 15,
+                "extension_prompt": "video prompt",
+            },
+        ),
+        context=_context(
+            tmp_path,
+            max_segments=6,
+            generate_video_clip=generate_video_clip,
+            dialogue_transcription_can_track=lambda *, dry_run: True,
+            extend_dialogue_clip_from_remaining_text=extend_dialogue_clip_from_remaining_text,
+        ),
+        total=1,
+    )
+
+    assert generated_dialogue == [
+        'Carmen: "They\'re early. I steady my hands, lift the red balloon higher, '
+        'and keep smiling because"'
+    ]
+    assert extension_calls[0]["original_dialogue_text"] == dialogue_text
+    assert extension_calls[0]["extension_plan"]["extension_count"] > 1
+    assert result.stats_delta["generated"] == 1
+
+
+def test_process_generation_item_moves_overflow_dialogue_to_frame_extension(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("SCREENWIRE_VIDEO_GENERATION_STEP_AUDIT", "1")
+    out_path = tmp_path / "video" / "clips" / "f_001.mp4"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    generated: list[dict] = []
+    frame_images: list[dict] = []
+    extension_calls: list[dict] = []
+    concat_calls: list[dict] = []
+    streamed_logs: list[str] = []
+    dialogue_text = "Carmen: " + " ".join(f"word{i}" for i in range(1, 77))
+
+    def generate_video_clip(
+        fid,
+        image_path,
+        video_prompt,
+        dur,
+        output_path,
+        dialogue,
+        *,
+        reference_images,
+        prompt_sheet_video_text,
+        dry_run,
+    ):
+        generated.append(
+            {
+                "fid": fid,
+                "image_path": image_path,
+                "prompt": video_prompt,
+                "dialogue": dialogue,
+                "output_path": output_path,
+            }
+        )
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"video")
+        return subprocess.CompletedProcess([], 0)
+
+    def generate_frame_extension_image(fid, source_image_path, prompt, output_path, **kwargs):
+        frame_images.append(
+            {
+                "fid": fid,
+                "source_image_path": source_image_path,
+                "prompt": prompt,
+                "output_path": output_path,
+                **kwargs,
+            }
+        )
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"image")
+        return subprocess.CompletedProcess([], 0)
+
+    def extend_dialogue_clip_from_remaining_text(frame_id, source_path, extension_plan, **kwargs):
+        extension_calls.append(
+            {
+                "frame_id": frame_id,
+                "source_path": source_path,
+                "extension_plan": extension_plan,
+                **kwargs,
+            }
+        )
+        kwargs["out_path"].write_bytes(b"extended")
+        return subprocess.CompletedProcess([], 0)
+
+    def concat_video_parts(part_paths, final_out_path, **kwargs):
+        concat_calls.append({"part_paths": part_paths, "out_path": final_out_path, **kwargs})
+        final_out_path.write_bytes(b"stitched")
+        return subprocess.CompletedProcess([], 0)
+
+    result = process_generation_item(
+        _item(tmp_path, dialogue_text=dialogue_text),
+        context=_context(
+            tmp_path,
+            generate_video_clip=generate_video_clip,
+            dialogue_transcription_can_track=lambda *, dry_run: True,
+            build_transcript_dialogue_extension_plan=lambda **kwargs: {
+                "dialogue_text": dialogue_text,
+                "speaker": "Carmen",
+                "extension_count": 5,
+                "extension_dialogue_chunk_word_count": 15,
+                "extension_segment_duration_sec": 7,
+                "extension_prompt": "MOTION:\nHold continuity.",
+            },
+            extend_dialogue_clip_from_remaining_text=extend_dialogue_clip_from_remaining_text,
+            generate_frame_extension_image=generate_frame_extension_image,
+            concat_video_parts=concat_video_parts,
+            log=streamed_logs.append,
+        ),
+        total=1,
+    )
+
+    assert len(generated) == 2
+    assert generated[0]["fid"] == "f_001"
+    assert generated[0]["dialogue"].startswith('Carmen: "word1 word2')
+    assert len(frame_images) == 1
+    assert frame_images[0]["fid"] == "f_001_frame_ext01"
+    assert frame_images[0]["source_image_path"] == tmp_path / "frames" / "f_001.png"
+    assert frame_images[0]["output_path"] == out_path.with_name("f_001_frame_ext01_image.png")
+    assert "MAIN SPEAKER SUBJECT: Carmen" in frame_images[0]["prompt"]
+    assert generated[1]["fid"] == "f_001_frame_ext01"
+    assert generated[1]["image_path"] == out_path.with_name("f_001_frame_ext01_image.png")
+    assert "FRAME EXTENSION CAMERA:" in generated[1]["prompt"]
+    assert generated[1]["dialogue"].startswith('Carmen: "word61 word62')
+    assert extension_calls[0]["extension_plan"]["extension_count"] == 3
+    assert extension_calls[1]["extension_plan"]["extension_count"] == 1
+    assert concat_calls[0]["out_path"] == out_path.with_name("f_001_frame_extended.mp4")
+    assert result.video_updates == {"f_001": "video/clips/f_001_frame_extended.mp4"}
+    assert result.stats_delta["extended"] == 2
+    assert any("video-step" in message for message in streamed_logs)
+
+    audit_jsonl = tmp_path / "logs" / "video_generation_steps" / "video_generation_steps.jsonl"
+    rows = [json.loads(line) for line in audit_jsonl.read_text(encoding="utf-8").splitlines()]
+    events = [row["event"] for row in rows]
+    assert events == [
+        "video_worker_item_start",
+        "dialogue_family_plan",
+        "primary_generate_request",
+        "primary_generate_result",
+        "primary_dialogue_extension_request",
+        "primary_dialogue_extension_result",
+        "frame_extension_image_request",
+        "frame_extension_image_result",
+        "frame_extension_generate_request",
+        "frame_extension_generate_result",
+        "frame_extension_dialogue_extension_request",
+        "frame_extension_dialogue_extension_result",
+        "frame_extension_concat_request",
+        "frame_extension_concat_result",
+        "video_worker_item_result",
+    ]
+    assert [row["step_index"] for row in rows] == list(range(1, len(rows) + 1))
+    plan_row = rows[1]["payload"]
+    assert plan_row["family_count"] == 2
+    assert [family["extension_count"] for family in plan_row["families"]] == [3, 1]
+    frame_image_row = rows[6]["payload"]
+    assert frame_image_row["frame_extension_index"] == 1
+    assert "MAIN SPEAKER SUBJECT: Carmen" in frame_image_row["prompt"]
+    frame_generate_row = rows[8]["payload"]
+    assert frame_generate_row["frame_extension_index"] == 1
+    assert frame_generate_row["image"]["path"].endswith("f_001_frame_ext01_image.png")
+    assert "FRAME EXTENSION CAMERA:" in frame_generate_row["video_prompt"]
+    concat_row = rows[12]["payload"]
+    assert len(concat_row["part_paths"]) == 2
+    final_row = rows[-1]["payload"]
+    assert final_row["video_updates"] == {"f_001": "video/clips/f_001_frame_extended.mp4"}
 
 
 def test_process_generation_item_records_generation_failure(tmp_path) -> None:
@@ -191547,7 +194245,7 @@ def test_process_generation_item_records_generation_failure(tmp_path) -> None:
         _item(tmp_path),
         context=_context(
             tmp_path,
-            generate_video_clip=lambda *args: subprocess.CompletedProcess([], 9),
+            generate_video_clip=lambda *args, **kwargs: subprocess.CompletedProcess([], 9),
             log_err=errors.append,
         ),
         total=1,
@@ -191615,14 +194313,26 @@ def test_extract_video_tail_uses_tail_start_and_creates_parent(tmp_path) -> None
         {
             "args": [
                 "-y",
-                "-ss",
-                "13.000",
                 "-i",
                 str(source),
+                "-ss",
+                "13.000",
                 "-t",
                 "7.000",
-                "-c",
-                "copy",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "18",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-movflags",
+                "+faststart",
                 "-avoid_negative_ts",
                 "make_zero",
                 str(tail),
@@ -191744,9 +194454,11 @@ def _context(tmp_path: Path, **overrides) -> Phase6VideoQueueContext:
         "refine_status_kind": lambda refined_by: "skipped" if str(refined_by).startswith("skipped:") else "refined",
         "first_dialogue_extension_plan": lambda prompt_state: None,
         "generate_video_clip": lambda *args: subprocess.CompletedProcess([], 0),
+        "generate_frame_extension_image": lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
         "dialogue_transcription_can_track": lambda *, dry_run: False,
         "build_transcript_dialogue_extension_plan": lambda **kwargs: None,
         "extend_dialogue_clip_from_remaining_text": lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
+        "concat_video_parts": lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
         "project_relative_path": lambda project_dir, path: path.relative_to(project_dir).as_posix(),
         "progress_eta_suffix": lambda **kwargs: "",
         "log": lambda message: None,
@@ -191788,7 +194500,7 @@ def test_refine_generate_queue_records_prompt_and_video_updates(tmp_path: Path) 
             "rep_video_prompt": "refined motion",
         }
 
-    def generate_video_clip(_fid, _image_path, _prompt, _dur, out_path, *_args):
+    def generate_video_clip(_fid, _image_path, _prompt, _dur, out_path, *_args, **_kwargs):
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_bytes(b"video")
         return subprocess.CompletedProcess([], 0)
@@ -192113,12 +194825,24 @@ def test_trim_extension_continuation_builds_ffmpeg_command_and_creates_parent(tm
         {
             "args": [
                 "-y",
-                "-ss",
-                "3.000",
                 "-i",
                 str(extended),
-                "-c",
-                "copy",
+                "-ss",
+                "3.000",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "18",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-movflags",
+                "+faststart",
                 "-avoid_negative_ts",
                 "make_zero",
                 str(continuation),
@@ -192222,12 +194946,24 @@ def test_extend_video_clip_from_tail_extracts_extends_trims_and_concats(tmp_path
             "trim extension continuation",
             [
                 "-y",
-                "-ss",
-                "3.000",
                 "-i",
                 str(raw_extended_tail_path),
-                "-c",
-                "copy",
+                "-ss",
+                "3.000",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "18",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-movflags",
+                "+faststart",
                 "-avoid_negative_ts",
                 "make_zero",
                 str(continuation_path),
@@ -200735,6 +203471,17 @@ async def test_generate_video_resolves_media_publishes_and_emits_success(tmp_pat
         "model": "grok-imagine-r2v",
         "duration": 8,
     }
+    audit_rows = [
+        json.loads(line)
+        for line in (tmp_path / "logs/video_api_inputs/video_api_inputs.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    assert audit_rows[0]["event"] == "sidecar_generate_video_request"
+    assert audit_rows[0]["payload"]["request_body"]["prompt"] == "motion"
+    assert audit_rows[0]["payload"]["resolved"]["reference_images_missing"] == [
+        str(tmp_path / "missing.png")
+    ]
 
 
 @pytest.mark.asyncio
@@ -200826,6 +203573,7 @@ async def test_extend_video_predicts_polls_downloads_and_emits_success(tmp_path:
             duration=6.7,
             prompt="  extend the move  ",
             extra_params={"camera": "pan"},
+            frame_id="f_001",
             run_id="run_1",
             phase="phase_6",
         ),
@@ -200886,6 +203634,18 @@ async def test_extend_video_predicts_polls_downloads_and_emits_success(tmp_path:
         "model": "xai/grok-imagine-video-extension",
         "duration": 6,
     }
+    audit_rows = [
+        json.loads(line)
+        for line in (tmp_path / "logs/video_api_inputs/video_api_inputs.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    assert [row["event"] for row in audit_rows] == [
+        "sidecar_extend_video_request",
+        "replicate_video_extension_prediction_input",
+    ]
+    assert [row["frame_id"] for row in audit_rows] == ["f_001", "f_001"]
+    assert audit_rows[1]["payload"]["input"]["prompt"] == "extend the move"
 
 
 @pytest.mark.asyncio
@@ -203193,6 +205953,7 @@ def test_generate_with_fallback_returns_first_success(tmp_path: Path) -> None:
             "16:9",
             time.monotonic(),
             deps=deps,
+            model_chain=[" google/nano-banana-2 ", " "],
         )
     )
 
@@ -206562,6 +209323,139 @@ def test_prompt_pair_validator_validate_minimal():
     # validate() requires direct FrameNode evidence.
     # We test instantiation and basic validation structure
     assert validator is not None
+```
+
+## `tests/test_video_clip_handler.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from pipeline.handlers.models import VideoClipInput
+from pipeline.handlers.video_clip import VideoClipHandler
+
+
+@pytest.mark.asyncio
+async def test_video_clip_handler_quotes_dialogue_in_replicate_prompt(tmp_path: Path) -> None:
+    frame_path = tmp_path / "frames" / "f_001.png"
+    frame_path.parent.mkdir(parents=True)
+    Image.new("RGB", (32, 18), color=(10, 20, 30)).save(frame_path)
+
+    handler = VideoClipHandler(replicate_token="rep-token")
+    pred_inputs: list[dict] = []
+
+    async def upload_many(paths: list[Path]) -> list[str]:
+        return [f"data:image/png;base64,{path.name.encode().hex()}" for path in paths]
+
+    async def replicate_predict(model: str, pred_input: dict, *, extra_headers: dict | None = None) -> dict:
+        pred_inputs.append(pred_input)
+        return {"id": "pred_1", "status": "succeeded", "output": "https://example/video.mp4"}
+
+    async def resolve_prediction(prediction: dict, *, extra_headers: dict | None = None) -> dict:
+        return prediction
+
+    async def download_output(url: str, output_path: Path) -> Path:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"video")
+        return output_path
+
+    handler.upload_many = upload_many  # type: ignore[method-assign]
+    handler._replicate_predict = replicate_predict  # type: ignore[method-assign]
+    handler._resolve_prediction = resolve_prediction  # type: ignore[method-assign]
+    handler.download_output = download_output  # type: ignore[method-assign]
+
+    result = await handler.generate(
+        VideoClipInput(
+            frame_id="f_001",
+            dialogue_text="Danny: We wait here.",
+            motion_prompt="Camera holds steady.",
+            frame_image_path=frame_path,
+            reference_images=[],
+            output_dir=tmp_path,
+        )
+    )
+
+    assert result.success is True
+    assert pred_inputs
+    assert pred_inputs[0]["prompt"].startswith('Danny: "We wait here."')
+    assert "\n\nCamera holds steady." in pred_inputs[0]["prompt"]
+
+    audit_log = tmp_path / "logs" / "video_api_inputs" / "video_api_inputs.jsonl"
+    audit_entry = json.loads(audit_log.read_text(encoding="utf-8").splitlines()[0])
+    assert audit_entry["event"] == "replicate_r2v_prediction_input"
+    assert audit_entry["payload"]["input"]["prompt"] == pred_inputs[0]["prompt"]
+    assert audit_entry["payload"]["input"]["reference_images"][0]["kind"] == "data_uri"
+
+
+@pytest.mark.asyncio
+async def test_video_clip_handler_drops_duplicate_dialogue_sections_when_prefixing_dialogue(tmp_path: Path) -> None:
+    frame_path = tmp_path / "frames" / "f_001.png"
+    frame_path.parent.mkdir(parents=True)
+    Image.new("RGB", (32, 18), color=(10, 20, 30)).save(frame_path)
+
+    handler = VideoClipHandler(replicate_token="rep-token")
+    pred_inputs: list[dict] = []
+
+    async def upload_many(paths: list[Path]) -> list[str]:
+        return [f"data:image/png;base64,{path.name.encode().hex()}" for path in paths]
+
+    async def replicate_predict(model: str, pred_input: dict, *, extra_headers: dict | None = None) -> dict:
+        pred_inputs.append(pred_input)
+        return {"id": "pred_1", "status": "succeeded", "output": "https://example/video.mp4"}
+
+    async def resolve_prediction(prediction: dict, *, extra_headers: dict | None = None) -> dict:
+        return prediction
+
+    async def download_output(url: str, output_path: Path) -> Path:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"video")
+        return output_path
+
+    handler.upload_many = upload_many  # type: ignore[method-assign]
+    handler._replicate_predict = replicate_predict  # type: ignore[method-assign]
+    handler._resolve_prediction = resolve_prediction  # type: ignore[method-assign]
+    handler.download_output = download_output  # type: ignore[method-assign]
+
+    result = await handler.generate(
+        VideoClipInput(
+            frame_id="f_001",
+            dialogue_text="Danny: first short chunk.",
+            motion_prompt=(
+                "Generate a cinematic motion clip with native audio.\n\n"
+                "DIALOGUE:\n"
+                "- Native spoken dialogue is required.\n"
+                "- Danny: \"first short chunk plus the entire remaining line\"\n\n"
+                "MOTION:\n"
+                "- Camera holds steady."
+            ),
+            prompt_sheet_video_text=(
+                "DIALOGUE AUDIT:\n"
+                "f_001: speaker_id Danny; \"first short chunk plus the entire remaining line\"\n\n"
+                "REFERENCE FRAME USE:\n"
+                "Use the frame."
+            ),
+            frame_image_path=frame_path,
+            reference_images=[],
+            output_dir=tmp_path,
+        )
+    )
+
+    assert result.success is True
+    prompt = pred_inputs[0]["prompt"]
+    assert prompt.startswith('Danny: "first short chunk."')
+    assert "DIALOGUE:" not in prompt
+    assert "entire remaining line" not in prompt
+    assert "MOTION:\n- Camera holds steady." in prompt
+
+    audit_log = tmp_path / "logs" / "video_api_inputs" / "video_api_inputs.jsonl"
+    audit_entry = json.loads(audit_log.read_text(encoding="utf-8").splitlines()[-1])
+    assert "DIALOGUE AUDIT:" not in audit_entry["payload"]["request_components"]["prompt_sheet_video_text"]
+    assert "DIALOGUE AUDIT:" in audit_entry["payload"]["request_components"]["original_prompt_sheet_video_text"]
 ```
 
 ## `tests/test_worker_claim_hardening.py`
@@ -217682,6 +220576,7 @@ class FreshGenerationRequest(BaseModel):
     seed: Optional[int] = None
     output_format: str = "png"
     reference_images: list[str] = Field(default_factory=list)
+    model: Optional[str] = None
     image_search: bool = False
     google_search: bool = False
     run_id: Optional[str] = None
@@ -217725,6 +220620,7 @@ class ExtendVideoRequest(BaseModel):
     duration: float = 5
     output_path: str
     extra_params: dict[str, Any] = Field(default_factory=dict)
+    frame_id: Optional[str] = None
     run_id: Optional[str] = None
     phase: str = ""
 
@@ -222475,6 +225371,7 @@ async def _generate_with_fallback(
     reference_images: list[str],
     aspect_ratio: str,
     t0: float,
+    model_chain: list[str] | None = None,
 ) -> dict:
     return await _sidecar_replicate_runtime.generate_with_fallback(
         pred_input,
@@ -222485,6 +225382,7 @@ async def _generate_with_fallback(
         aspect_ratio,
         t0,
         deps=_replicate_runtime_deps,
+        model_chain=model_chain,
     )
 
 
@@ -224449,6 +227347,11 @@ from pipeline.handlers import (
     XAIImageInput,
     get_handler,
 )
+from pipeline.video_api_audit import (
+    file_metadata,
+    request_model_to_dict,
+    write_video_api_input_audit,
+)
 
 
 @dataclass(frozen=True)
@@ -224830,11 +227733,52 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
         if image_input:
             pred_input["image_input"] = image_input
 
+    requested_model = str(getattr(req, "model", "") or "").strip()
+    model_chain = [requested_model] if requested_model else None
+
     headers = {
         "Authorization": f"Bearer {deps.replicate_api_token()}",
         "Content-Type": "application/json",
         "Prefer": "wait",
     }
+
+    if requested_model:
+        frame_id = output.stem
+        audit_path = write_video_api_input_audit(
+            project_dir,
+            event="replicate_fresh_generation_prediction_input",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            frame_id=frame_id,
+            model=requested_model,
+            payload={
+                "api": "replicate.predictions.create",
+                "endpoint": f"https://api.replicate.com/v1/models/{requested_model}/predictions",
+                "model": requested_model,
+                "headers": headers,
+                "json_body": {"input": pred_input},
+                "input": pred_input,
+                "request_components": {
+                    "prompt": req.prompt,
+                    "output_path": str(output),
+                    "reference_images": reference_images,
+                    "aspect_ratio": aspect_ratio,
+                    "model_chain": model_chain,
+                },
+                "files": {
+                    "reference_images": [
+                        file_metadata(Path(ref) if Path(ref).is_absolute() else project_dir / ref)
+                        for ref in reference_images
+                    ],
+                },
+            },
+        )
+        if audit_path:
+            deps.log("VideoApiInputAudit", f"replicate_fresh_generation_prediction_input -> {audit_path}")
+
+    fallback_kwargs: dict[str, Any] = {}
+    if model_chain:
+        fallback_kwargs["model_chain"] = model_chain
 
     with activate_run_context(run_id=req.run_id or "", phase=req.phase):
         result = await deps.generate_with_fallback(
@@ -224845,6 +227789,7 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
             reference_images,
             aspect_ratio,
             t0,
+            **fallback_kwargs,
         )
 
     grounding = []
@@ -224959,21 +227904,49 @@ async def generate_video(req: Any, *, deps: InternalGenerationHandlerDependencie
         if not frame_image.is_absolute():
             frame_image = project_dir / frame_image
 
-    if not frame_image or not frame_image.exists():
-        raise HTTPException(
-            status_code=400,
-            detail="image_path is required and must exist for video generation",
-        )
-
     ref_paths: list[Path] = []
+    missing_ref_paths: list[str] = []
     for ref in req.reference_images:
         path = Path(ref)
         if not path.is_absolute():
             path = project_dir / path
         if path.exists():
             ref_paths.append(path)
+        else:
+            missing_ref_paths.append(str(path))
 
     duration = max(2, min(10, deps.normalize_video_request_duration(req.duration)))
+
+    audit_path = write_video_api_input_audit(
+        project_dir,
+        event="sidecar_generate_video_request",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=frame_id,
+        model="video_clip",
+        payload={
+            "api": "sidecar./internal/generate-video",
+            "request_body": request_model_to_dict(req),
+            "resolved": {
+                "project_dir": str(project_dir),
+                "output_path": str(output),
+                "frame_id": frame_id,
+                "duration_requested": req.duration,
+                "duration_normalized": duration,
+                "frame_image": file_metadata(frame_image),
+                "reference_images_found": [file_metadata(path) for path in ref_paths],
+                "reference_images_missing": missing_ref_paths,
+            },
+        },
+    )
+    if audit_path:
+        deps.log("VideoApiInputAudit", f"sidecar_generate_video_request -> {audit_path}")
+
+    if not frame_image or not frame_image.exists():
+        raise HTTPException(
+            status_code=400,
+            detail="image_path is required and must exist for video generation",
+        )
 
     handler = deps.handler_factory(
         "video_clip",
@@ -225041,16 +228014,37 @@ async def generate_video(req: Any, *, deps: InternalGenerationHandlerDependencie
 async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
     project_dir = deps.project_dir()
     output = deps.resolve_output(req.output_path)
+    frame_id = str(getattr(req, "frame_id", "") or "").strip()
     input_video = Path(req.video_path)
     if not input_video.is_absolute():
         input_video = project_dir / input_video
+    duration = deps.normalize_video_request_duration(req.duration)
+    audit_path = write_video_api_input_audit(
+        project_dir,
+        event="sidecar_extend_video_request",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=frame_id,
+        model=VIDEO_EXTENSION_MODEL,
+        payload={
+            "api": "sidecar./internal/extend-video",
+            "request_body": request_model_to_dict(req),
+            "resolved": {
+                "project_dir": str(project_dir),
+                "output_path": str(output),
+                "input_video": file_metadata(input_video),
+                "duration_requested": req.duration,
+                "duration_normalized": duration,
+            },
+        },
+    )
+    if audit_path:
+        deps.log("VideoApiInputAudit", f"sidecar_extend_video_request -> {audit_path}")
     if not input_video.exists():
         raise HTTPException(
             status_code=400,
             detail="video_path is required and must exist for video extension",
         )
-
-    duration = deps.normalize_video_request_duration(req.duration)
 
     try:
         video_uri = await deps.upload_to_replicate(input_video)
@@ -225071,6 +228065,37 @@ async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies)
         "Content-Type": "application/json",
         "Prefer": "wait",
     }
+
+    audit_path = write_video_api_input_audit(
+        project_dir,
+        event="replicate_video_extension_prediction_input",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=frame_id,
+        model=VIDEO_EXTENSION_MODEL,
+        payload={
+            "api": "replicate.predictions.create",
+            "endpoint": f"https://api.replicate.com/v1/models/{VIDEO_EXTENSION_MODEL}/predictions",
+            "model": VIDEO_EXTENSION_MODEL,
+            "headers": headers,
+            "json_body": {"input": pred_input},
+            "input": pred_input,
+            "request_components": {
+                "prompt": req.prompt or "",
+                "extra_params": req.extra_params,
+                "duration_requested": req.duration,
+                "duration_normalized": duration,
+                "frame_id": frame_id,
+                "video_path": str(input_video),
+                "output_path": str(output),
+            },
+            "files": {
+                "input_video": file_metadata(input_video),
+            },
+        },
+    )
+    if audit_path:
+        deps.log("VideoApiInputAudit", f"replicate_video_extension_prediction_input -> {audit_path}")
 
     with activate_run_context(run_id=req.run_id or "", phase=req.phase):
         try:
@@ -227399,13 +230424,21 @@ async def generate_with_fallback(
     t0: float,
     *,
     deps: GenerateFallbackDependencies,
+    model_chain: list[str] | None = None,
 ) -> dict[str, Any]:
     """Try each image model in the fallback chain until one succeeds."""
     max_retries = 3
     last_error: Any = None
     last_error_status: int | None = None
+    chain = [
+        str(model).strip()
+        for model in (model_chain or IMAGE_MODEL_CHAIN)
+        if str(model or "").strip()
+    ]
+    if not chain:
+        chain = IMAGE_MODEL_CHAIN
 
-    for model in IMAGE_MODEL_CHAIN:
+    for model in chain:
         adapted = adapt_input_for_model(model, pred_input)
         succeeded = False
         for attempt in range(1, max_retries + 1):
@@ -227914,6 +230947,7 @@ async def generate_with_fallback(
     t0: float,
     *,
     deps: SidecarReplicateRuntimeDependencies,
+    model_chain: list[str] | None = None,
 ) -> dict[str, Any]:
     return await _replicate.generate_with_fallback(
         pred_input,
@@ -227944,6 +230978,7 @@ async def generate_with_fallback(
             log_composition=lambda **payload: log_composition(**payload, deps=deps),
             download_file=lambda url, path: download_file(url, path, deps=deps),
         ),
+        model_chain=model_chain,
     )
 
 

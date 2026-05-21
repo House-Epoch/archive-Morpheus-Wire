@@ -11,8 +11,6 @@ from typing import Any, Callable
 
 from pipeline import whisper_check
 
-_EXTENSION_OVERLAP_SECONDS = 3
-
 
 @dataclass(frozen=True)
 class DialogueExtensionContext:
@@ -47,12 +45,18 @@ def dialogue_extension_prompt(
     *,
     fallback_prompt: str,
     transcript: str = "",
+    authored_dialogue: str = "",
+    matched_word_count: int | None = None,
+    extension_index: int | None = None,
 ) -> str:
     return whisper_check.dialogue_extension_prompt(
         extension_plan,
         remaining_dialogue,
         fallback_prompt=fallback_prompt,
         transcript=transcript,
+        authored_dialogue=authored_dialogue,
+        matched_word_count=matched_word_count,
+        extension_index=extension_index,
     )
 
 
@@ -79,7 +83,6 @@ def extend_dialogue_clip_from_remaining_text(
         planned_segments = max(1, int(extension_plan.get("extension_count") or 1))
     except (TypeError, ValueError):
         planned_segments = 1
-    max_segments = max_segments_cap if transcription_can_track else min(planned_segments, max_segments_cap)
     ending_phrase = str(
         extension_plan.get("ending_phrase")
         or extension_plan.get("completion_ending_phrase")
@@ -94,8 +97,49 @@ def extend_dialogue_clip_from_remaining_text(
     covered_dialogue = ""
     last_matched_word_count = 0
     last_continuation_path: Path | None = None
+    scheduled_extension_count = 0
+    try:
+        chunk_word_count = max(
+            1,
+            int(
+                extension_plan.get("extension_dialogue_chunk_word_count")
+                or whisper_check.VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS
+            ),
+        )
+    except (TypeError, ValueError):
+        chunk_word_count = whisper_check.VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS
+    try:
+        chunk_count = int(extension_plan.get("extension_dialogue_chunk_count") or 0)
+    except (TypeError, ValueError):
+        chunk_count = 0
+    if chunk_count <= 0:
+        chunk_count = whisper_check.dialogue_chunk_count(
+            authored_dialogue,
+            chunk_word_count=chunk_word_count,
+        )
+    if chunk_count > 1:
+        scheduled_extension_count = chunk_count - 1
+        planned_segments = max(planned_segments, scheduled_extension_count)
+    try:
+        single_turn_max_duration = float(extension_plan.get("single_turn_max_duration_sec") or 0)
+    except (TypeError, ValueError):
+        single_turn_max_duration = 0.0
+    if transcription_can_track and single_turn_max_duration > 0:
+        max_segments: int | None = planned_segments
+        limit_description = f"single dialogue turn cap ({single_turn_max_duration:g}s)"
+        scheduled_extension_count = min(scheduled_extension_count, max_segments)
+    elif transcription_can_track:
+        max_segments = None
+        limit_description = ""
+    elif max_segments_cap is not None:
+        max_segments = min(planned_segments, max_segments_cap)
+        scheduled_extension_count = min(scheduled_extension_count, max_segments)
+        limit_description = f"max segment cap ({max_segments_cap})"
+    else:
+        max_segments = planned_segments
+        limit_description = f"planned extension count ({planned_segments})"
 
-    while extensions_attempted <= max_segments:
+    while max_segments is None or extensions_attempted <= max_segments:
         if last_continuation_path is not None and last_continuation_path.exists():
             segment_transcript = context.transcribe_video_audio(
                 frame_id, last_continuation_path, dry_run=dry_run,
@@ -113,6 +157,29 @@ def extend_dialogue_clip_from_remaining_text(
             raw_transcript_accumulator,
             ending_phrase=ending_phrase,
         )
+        scheduled_coverage = whisper_check.dialogue_scheduled_chunk_coverage(
+            authored_dialogue,
+            raw_transcript_accumulator,
+            chunk_word_count=chunk_word_count,
+        )
+        completion = dict(completion)
+        completion["scheduled_chunk_coverage"] = scheduled_coverage
+        scheduled_chunks_complete = bool(scheduled_coverage.get("is_complete"))
+        ending_phrase_complete = bool(
+            not ending_phrase
+            or completion.get("ending_phrase_completed")
+            or whisper_check.dialogue_phrase_in_transcript(ending_phrase, raw_transcript_accumulator)
+        )
+        if (
+            transcription_can_track
+            and scheduled_chunks_complete
+            and ending_phrase_complete
+            and not completion.get("is_green")
+        ):
+            completion["status"] = "green:scheduled_chunks"
+            completion["is_green"] = True
+            completion["remaining_dialogue"] = ""
+            completion["covered_dialogue"] = whisper_check.clean_dialogue_for_tracking(authored_dialogue)
         remaining = str(completion.get("remaining_dialogue") or "")
         covered_dialogue = str(completion.get("covered_dialogue") or covered_dialogue).strip()
         try:
@@ -139,7 +206,10 @@ def extend_dialogue_clip_from_remaining_text(
         if completion.get("is_green"):
             context.log_ok(f"  {frame_id}: dialogue completion green ({completion.get('status')})")
             break
-        if extensions_attempted > 0 and matched_word_count <= last_matched_word_count:
+        scheduled_chunks_remaining = extensions_attempted < scheduled_extension_count
+        if extensions_attempted > 0 and matched_word_count <= last_matched_word_count and scheduled_chunks_remaining:
+            audit_rows[-1]["prefix_no_progress"] = True
+        elif extensions_attempted > 0 and matched_word_count <= last_matched_word_count:
             audit_rows[-1]["no_progress"] = True
             context.log_warn(
                 f"  {frame_id}: dialogue extension stopped after no new transcript progress "
@@ -147,10 +217,10 @@ def extend_dialogue_clip_from_remaining_text(
                 f"status={completion.get('status')}"
             )
             break
-        if extensions_attempted >= max_segments:
+        if max_segments is not None and extensions_attempted >= max_segments:
             context.log_warn(
-                f"  {frame_id}: dialogue extension stopped at max segment cap "
-                f"({max_segments_cap}); status={completion.get('status')}"
+                f"  {frame_id}: dialogue extension stopped at {limit_description}; "
+                f"status={completion.get('status')}"
             )
             break
         last_matched_word_count = matched_word_count
@@ -159,11 +229,14 @@ def extend_dialogue_clip_from_remaining_text(
             extension_plan,
             remaining or authored_dialogue,
             fallback_prompt=fallback_prompt,
-            transcript=covered_dialogue or raw_transcript_accumulator,
+            transcript=covered_dialogue,
+            authored_dialogue=authored_dialogue,
+            matched_word_count=matched_word_count,
+            extension_index=extensions_attempted,
         )
         audit_rows[-1]["next_prompt"] = prompt
         next_segment_index = extensions_attempted + 1
-        is_last_allowed_segment = next_segment_index >= max_segments
+        is_last_allowed_segment = max_segments is not None and next_segment_index >= max_segments
         segment_out = (
             out_path
             if is_last_allowed_segment
@@ -195,56 +268,26 @@ def extend_dialogue_clip_from_remaining_text(
     return last_result or subprocess.CompletedProcess([], 0, stdout="", stderr="")
 
 
-def _trim_extension_overlap(
-    segment_path: Path,
-    log_ok: Callable[[str], None],
-) -> None:
-    """Remove the leading overlap seconds from an extension segment.
-
-    The xai/grok-imagine-video-extension model re-renders the last
-    ``_EXTENSION_OVERLAP_SECONDS`` of the source clip at the start of
-    each returned segment.  Trimming prevents visible repetition when
-    the segment is later concatenated with the original clip.
-    """
-    try:
-        probe = subprocess.run(
-            [
-                "ffprobe", "-v", "error",
-                "-show_entries", "format=duration",
-                "-of", "default=noprint_wrappers=1:nokey=1",
-                str(segment_path),
-            ],
-            capture_output=True,
-            text=True,
-        )
-        duration = float(probe.stdout.strip()) if probe.stdout.strip() else 0.0
-    except (ValueError, FileNotFoundError):
-        duration = 0.0
-
-    if duration <= _EXTENSION_OVERLAP_SECONDS:
-        return
-
-    trimmed = segment_path.with_suffix(".trimmed.mp4")
-    subprocess.run(
-        [
-            "ffmpeg", "-y",
-            "-ss", str(_EXTENSION_OVERLAP_SECONDS),
-            "-i", str(segment_path),
-            "-c", "copy",
-            str(trimmed),
-        ],
-        check=True,
-        capture_output=True,
-    )
-    trimmed.replace(segment_path)
-    log_ok(f"  trimmed {_EXTENSION_OVERLAP_SECONDS}s overlap from {segment_path.name}")
-
-
 def first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any] | None:
     plans = prompt_state.get("dialogue_extension_plans") or []
     if not isinstance(plans, list):
         return None
+    legacy_fallback: dict[str, Any] | None = None
     for plan in plans:
-        if isinstance(plan, dict) and int(plan.get("extension_count") or 0) > 0:
+        if not isinstance(plan, dict):
+            continue
+        try:
+            extension_count = int(plan.get("extension_count") or 0)
+        except (TypeError, ValueError):
+            extension_count = 0
+        if extension_count > 0:
             return plan
-    return None
+        if (
+            legacy_fallback is None
+            and prompt_state.get("dialogue_extension_required")
+            and str(plan.get("dialogue_text") or "").strip()
+        ):
+            normalized = dict(plan)
+            normalized["extension_count"] = 1
+            legacy_fallback = normalized
+    return legacy_fallback

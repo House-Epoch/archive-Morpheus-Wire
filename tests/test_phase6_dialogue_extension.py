@@ -46,7 +46,20 @@ def test_first_dialogue_extension_plan_returns_first_positive_plan() -> None:
     second = {"extension_count": "2", "dialogue_text": "line"}
 
     assert first_dialogue_extension_plan({"dialogue_extension_plans": [first, second]}) is second
+    assert first_dialogue_extension_plan({
+        "dialogue_extension_required": True,
+        "dialogue_extension_plans": [
+            {"extension_count": 0, "dialogue_text": "legacy fallback"},
+            second,
+        ],
+    }) is second
     assert first_dialogue_extension_plan({"dialogue_extension_plans": [first]}) is None
+    legacy_required = first_dialogue_extension_plan({
+        "dialogue_extension_required": True,
+        "dialogue_extension_plans": [{"extension_count": 0, "dialogue_text": "line"}],
+    })
+    assert legacy_required is not None
+    assert legacy_required["extension_count"] == 1
     assert first_dialogue_extension_plan({"dialogue_extension_plans": {"extension_count": 1}}) is None
 
 
@@ -136,8 +149,7 @@ def test_extend_dialogue_clip_extends_until_green_and_copies_last_segment(tmp_pa
     assert result.returncode == 0
     assert out_path.read_bytes() == b"segment"
     assert extend_calls[0]["segment_out"] == segment_path
-    assert "final words" in extend_calls[0]["prompt"]
-    assert "Already spoken/transcribed so far: partial transcript" in extend_calls[0]["prompt"]
+    assert extend_calls[0]["prompt"] == '"final words"\n\nfallback'
     assert [row["segment_index"] for row in json.loads(audit_path.read_text(encoding="utf-8"))] == [0, 1]
 
 
@@ -149,7 +161,7 @@ def test_extend_dialogue_clip_accumulates_covered_dialogue_without_repeating(tmp
     transcripts = {
         "source.mp4": "I do",
         "final_seg01_continuation_only.mp4": "hold the balloon done",
-        "final_continuation_only.mp4": "in the air",
+        "final_seg02_continuation_only.mp4": "in the air",
     }
 
     def transcribe_video_audio(frame_id, source_path, *, dry_run):
@@ -192,16 +204,73 @@ def test_extend_dialogue_clip_accumulates_covered_dialogue_without_repeating(tmp
     assert result is not None
     assert result.returncode == 0
     assert len(prompts) == 2
-    assert "without repeating earlier words: hold the balloon in the air" in prompts[0]
-    assert "Already spoken/transcribed so far: I do" in prompts[0]
-    assert "without repeating earlier words: in the air" in prompts[1]
-    assert "Already spoken/transcribed so far: I do hold the balloon" in prompts[1]
+    assert prompts[0] == '"I do hold the balloon in the air"\n\nfallback'
+    assert prompts[1] == '"I do hold the balloon in the air"\n\nfallback'
     assert "done" not in prompts[1]
     assert rows[1]["covered_dialogue"] == "I do hold the balloon"
     assert rows[1]["remaining_dialogue"] == "in the air"
-    assert "without repeating earlier words: in the air" in rows[1]["next_prompt"]
+    assert rows[1]["next_prompt"] == '"I do hold the balloon in the air"\n\nfallback'
     assert rows[2]["completion"]["is_green"] is True
     assert rows[2]["remaining_dialogue"] == ""
+
+
+def test_extend_dialogue_clip_does_not_use_unaligned_transcript_as_lead_in(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    out_path = tmp_path / "final.mp4"
+    prompts: list[str] = []
+    original = (
+        "Carmen: They're early. I steady my hands and tell them the truth. "
+        "I found the letter, and this celebration was only about me."
+    )
+    transcripts = {
+        "source.mp4": "I found the letter, and this celebration was only about me.",
+        "final_seg01_continuation_only.mp4": "this celebration was only about me",
+    }
+
+    def transcribe_video_audio(frame_id, source_path, *, dry_run):
+        return transcripts.get(source_path.name, "")
+
+    def extend_video_clip_from_tail(frame_id, source_path, prompt, duration, segment_out, dry_run):
+        prompts.append(prompt)
+        segment_out.write_bytes(b"segment")
+        continuation_path = segment_out.with_name(
+            f"{segment_out.stem}_continuation_only{segment_out.suffix}"
+        )
+        continuation_path.write_bytes(b"continuation")
+        return subprocess.CompletedProcess([], 0)
+
+    result = extend_dialogue_clip_from_remaining_text(
+        "f_007",
+        source,
+        {
+            "dialogue_text": original,
+            "speaker": "Carmen",
+            "extension_count": 2,
+            "ending_phrase": "celebration was only about me",
+        },
+        context=_context(
+            tmp_path,
+            transcribe_video_audio=transcribe_video_audio,
+            dialogue_transcription_can_track=lambda *, dry_run: True,
+            dialogue_completion_after_transcript=dialogue_completion_after_transcript,
+            extend_video_clip_from_tail=extend_video_clip_from_tail,
+        ),
+        fallback_prompt="fallback",
+        original_dialogue_text="",
+        duration=7,
+        out_path=out_path,
+        max_segments_cap=2,
+        dry_run=False,
+    )
+
+    assert result is not None
+    assert result.returncode == 0
+    assert prompts[0].startswith(
+        'Carmen: "truth. I found the letter, and this celebration was only about me."'
+    )
+    assert not prompts[0].startswith('Carmen: "They\'re early. I steady my hands')
+    assert not prompts[0].startswith('Carmen: "celebration was only about me.')
 
 
 def test_extend_dialogue_clip_stops_after_extension_without_transcript_progress(tmp_path) -> None:
@@ -245,7 +314,7 @@ def test_extend_dialogue_clip_stops_after_extension_without_transcript_progress(
         original_dialogue_text="",
         duration=7,
         out_path=out_path,
-        max_segments_cap=3,
+        max_segments_cap=1,
         dry_run=False,
     )
 
@@ -258,6 +327,195 @@ def test_extend_dialogue_clip_stops_after_extension_without_transcript_progress(
     assert rows[1]["no_progress"] is True
     assert rows[1]["remaining_dialogue"] == "I do hold the balloon in the air."
     assert "next_prompt" not in rows[1]
+
+
+def test_extend_dialogue_clip_continues_scheduled_chunks_despite_prefix_gap(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    out_path = tmp_path / "final.mp4"
+    prompts: list[str] = []
+    dialogue = (
+        "one two three four five six seven eight nine ten eleven twelve "
+        "thirteen fourteen fifteen sixteen seventeen eighteen"
+    )
+    transcripts = {
+        "source.mp4": "",
+        "final_seg01_continuation_only.mp4": "seven eight nine ten eleven twelve",
+        "final_continuation_only.mp4": "thirteen fourteen fifteen sixteen seventeen eighteen",
+    }
+
+    def transcribe_video_audio(frame_id, source_path, *, dry_run):
+        return transcripts.get(source_path.name, "")
+
+    def extend_video_clip_from_tail(frame_id, source_path, prompt, duration, segment_out, dry_run):
+        prompts.append(prompt)
+        segment_out.write_bytes(b"segment")
+        continuation_path = segment_out.with_name(
+            f"{segment_out.stem}_continuation_only{segment_out.suffix}"
+        )
+        continuation_path.write_bytes(b"continuation")
+        return subprocess.CompletedProcess([], 0)
+
+    result = extend_dialogue_clip_from_remaining_text(
+        "f_008",
+        source,
+        {
+            "dialogue_text": dialogue,
+            "extension_count": 3,
+            "extension_dialogue_chunk_word_count": 6,
+            "extension_dialogue_chunk_count": 3,
+            "ending_phrase": "seventeen eighteen",
+        },
+        context=_context(
+            tmp_path,
+            transcribe_video_audio=transcribe_video_audio,
+            dialogue_transcription_can_track=lambda *, dry_run: True,
+            dialogue_completion_after_transcript=dialogue_completion_after_transcript,
+            extend_video_clip_from_tail=extend_video_clip_from_tail,
+        ),
+        fallback_prompt="fallback",
+        original_dialogue_text="",
+        duration=7,
+        out_path=out_path,
+        max_segments_cap=1,
+        dry_run=False,
+    )
+
+    audit_path = tmp_path / "transcripts" / "f_008_dialogue_extension.json"
+    rows = json.loads(audit_path.read_text(encoding="utf-8"))
+    assert result is not None
+    assert result.returncode == 0
+    assert len(prompts) == 2
+    assert prompts[0].startswith('"two three four five six seven eight nine ten eleven twelve"')
+    assert prompts[1].startswith('"eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"')
+    assert rows[1]["prefix_no_progress"] is True
+    assert "next_prompt" in rows[1]
+
+
+def test_extend_dialogue_clip_turns_green_when_scheduled_chunks_are_covered(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    out_path = tmp_path / "final.mp4"
+    prompts: list[str] = []
+    dialogue = (
+        "one two three four five six seven eight nine ten eleven twelve "
+        "thirteen fourteen fifteen sixteen seventeen eighteen"
+    )
+    transcripts = {
+        "source.mp4": "one two three four five six",
+        "final_seg01_continuation_only.mp4": "seven eight nine ten eleven",
+        "final_seg02_continuation_only.mp4": "thirteen fourteen fifteen sixteen seventeen eighteen",
+    }
+
+    def transcribe_video_audio(frame_id, source_path, *, dry_run):
+        return transcripts.get(source_path.name, "")
+
+    def extend_video_clip_from_tail(frame_id, source_path, prompt, duration, segment_out, dry_run):
+        prompts.append(prompt)
+        segment_out.write_bytes(b"segment")
+        continuation_path = segment_out.with_name(
+            f"{segment_out.stem}_continuation_only{segment_out.suffix}"
+        )
+        continuation_path.write_bytes(b"continuation")
+        return subprocess.CompletedProcess([], 0)
+
+    result = extend_dialogue_clip_from_remaining_text(
+        "f_009",
+        source,
+        {
+            "dialogue_text": dialogue,
+            "extension_count": 2,
+            "extension_dialogue_chunk_word_count": 6,
+            "extension_dialogue_chunk_count": 3,
+            "ending_phrase": "seventeen eighteen",
+        },
+        context=_context(
+            tmp_path,
+            transcribe_video_audio=transcribe_video_audio,
+            dialogue_transcription_can_track=lambda *, dry_run: True,
+            dialogue_completion_after_transcript=dialogue_completion_after_transcript,
+            extend_video_clip_from_tail=extend_video_clip_from_tail,
+        ),
+        fallback_prompt="fallback",
+        original_dialogue_text="",
+        duration=7,
+        out_path=out_path,
+        max_segments_cap=1,
+        dry_run=False,
+    )
+
+    rows = json.loads((tmp_path / "transcripts" / "f_009_dialogue_extension.json").read_text(encoding="utf-8"))
+    assert result is not None
+    assert result.returncode == 0
+    assert len(prompts) == 2
+    assert rows[-1]["completion"]["status"] == "green:scheduled_chunks"
+    assert rows[-1]["completion"]["is_green"] is True
+    assert rows[-1]["completion"]["scheduled_chunk_coverage"]["covered_chunk_count"] == 3
+
+
+def test_extend_dialogue_clip_stops_at_single_turn_cap_when_tracking(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    out_path = tmp_path / "final.mp4"
+    warnings: list[str] = []
+    prompts: list[str] = []
+    dialogue = (
+        "one two three four five six seven eight nine ten eleven twelve "
+        "thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty "
+        "twentyone twentytwo twentythree twentyfour"
+    )
+    transcripts = {
+        "source.mp4": "one two three four five six",
+        "final_seg01_continuation_only.mp4": "seven eight nine ten eleven twelve",
+        "final_continuation_only.mp4": "thirteen fourteen fifteen sixteen seventeen eighteen",
+    }
+
+    def transcribe_video_audio(frame_id, source_path, *, dry_run):
+        return transcripts.get(source_path.name, "")
+
+    def extend_video_clip_from_tail(frame_id, source_path, prompt, duration, segment_out, dry_run):
+        prompts.append(prompt)
+        segment_out.write_bytes(b"segment")
+        continuation_path = segment_out.with_name(
+            f"{segment_out.stem}_continuation_only{segment_out.suffix}"
+        )
+        continuation_path.write_bytes(b"continuation")
+        return subprocess.CompletedProcess([], 0)
+
+    result = extend_dialogue_clip_from_remaining_text(
+        "f_010",
+        source,
+        {
+            "dialogue_text": dialogue,
+            "extension_count": 2,
+            "extension_dialogue_chunk_word_count": 6,
+            "extension_dialogue_chunk_count": 3,
+            "ending_phrase": "twentythree twentyfour",
+            "single_turn_max_duration_sec": 31.0,
+        },
+        context=_context(
+            tmp_path,
+            log_warn=warnings.append,
+            transcribe_video_audio=transcribe_video_audio,
+            dialogue_transcription_can_track=lambda *, dry_run: True,
+            dialogue_completion_after_transcript=dialogue_completion_after_transcript,
+            extend_video_clip_from_tail=extend_video_clip_from_tail,
+        ),
+        fallback_prompt="fallback",
+        original_dialogue_text="",
+        duration=7,
+        out_path=out_path,
+        max_segments_cap=6,
+        dry_run=False,
+    )
+
+    rows = json.loads((tmp_path / "transcripts" / "f_010_dialogue_extension.json").read_text(encoding="utf-8"))
+    assert result is not None
+    assert result.returncode == 0
+    assert len(prompts) == 2
+    assert rows[-1]["completion"]["is_green"] is False
+    assert "next_prompt" not in rows[-1]
+    assert "single dialogue turn cap (31s)" in warnings[-1]
 
 
 def test_extend_dialogue_clip_returns_extension_failure_and_writes_audit(tmp_path) -> None:
