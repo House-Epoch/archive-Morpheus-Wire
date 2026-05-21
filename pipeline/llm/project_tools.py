@@ -64,7 +64,7 @@ _WRITE_ONLY_PROJECT_PREFIXES = (
     "props/",
 )
 
-STORYBOARD_REP_MODEL = "grok-4.20-multi-agent-0309"
+STORYBOARD_REP_MODEL = os.getenv("MORPHEUSWIRE_STORYBOARD_REP_MODEL", "grok-4.3-latest")
 STORYBOARD_REP_SYSTEM_PROMPT = """\
 You are the Morpheus storyboard REP audit lead for a cinematic image pipeline.
 You receive up to 8 continuous rendered frame images, frame/manifest facts,
@@ -465,7 +465,7 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
             "name": "audit_storyboard_continuity",
             "description": (
                 "Run the full Morpheus storyboard REP audit. It inspects up to 8 continuous rendered "
-                "frame images with grok-4-1-fast-reasoning, compares them to manifest/frame facts and "
+                "frame images with the configured Grok reasoning model, compares them to manifest/frame facts and "
                 "the user's requested fix, chooses the most consistent anchor image, and returns a "
                 "fix list that primes Morpheus for targeted manifest patches or image-edit regeneration. "
                 "Also includes deterministic continuity warnings as fallback context."

@@ -29,7 +29,7 @@ class ContactLevel(str, Enum):
     FRAME_ROW = "frame_row"
     FRAME_ASSEMBLY = "frame_assembly"
     PERSISTENCE = "persistence"
-    LEGACY_BRIDGE = "legacy_bridge"
+    AUTHORITATIVE_EXECUTION = "authoritative_execution"
 
 
 class CheckStatus(str, Enum):
@@ -263,25 +263,26 @@ CONTACT_REGISTRY: list[ContactPoint] = [
         ],
     ),
 
-    # ── Legacy bridge: NarrativeGraph ↔ Plan entities ────────────────────
+    # ── Authoritative graph write: Morpheus execution → NarrativeGraph ───
     ContactPoint(
-        name="legacy_to_plan_translation",
-        plan_section="§3.3 (bridge)",
-        level=ContactLevel.LEGACY_BRIDGE,
-        upstream="narrative_graph",
-        downstream="plan_entities",
-        description="Bidirectional translation between legacy NarrativeGraph nodes and new plan schema",
+        name="morpheus_to_graph_authority",
+        plan_section="§3.3→§5.1",
+        level=ContactLevel.AUTHORITATIVE_EXECUTION,
+        upstream="morpheus_pipeline.execution",
+        downstream="narrative_graph",
+        description="Morpheus Stage 1-4 owns plan DSL, graph fields, context packs, sensitivity packs, and frame prompts",
         expected_request_fields=[
-            "WorldContext", "CastNode", "PropNode", "LocationNode",
-            "BeatNode", "FrameNode",
+            "PlanBundle", "SceneContextPack", "BeatSensitivityPack",
+            "FrameContextPack", "FrameSensitivityPack",
         ],
         expected_response_fields=[
-            "WorldEntity", "CastEntity", "PropEntity", "LocationEntity",
-            "BeatSensitivityPack", "FrameSensitivityPack",
+            "NarrativeGraph.plan_*", "NarrativeGraph.beats",
+            "NarrativeGraph.frames", "FramePromptNode.prompt_text",
         ],
         required_new_plan_fields=[
-            "advancement", "capabilities", "species_records",
-            "landmarks", "spatial_relations",
+            "authoritative_stage_1_4", "morpheus_job_state",
+            "scene_context_packs", "beat_sensitivity_packs",
+            "frame_context_packs", "frame_sensitivity_packs",
         ],
     ),
 

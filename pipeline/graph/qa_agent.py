@@ -97,7 +97,7 @@ class QATidier(Protocol):
 
 # Same reasoning family used by the primary graph pipeline so QA inferences
 # follow its cost and quality envelope.
-_QA_MODEL = "grok-4.20-multi-agent-0309"
+_QA_MODEL = os.getenv("MORPHEUSWIRE_QA_MODEL", "grok-4.3-latest")
 _QA_TEMPERATURE = 0.2
 _QA_MAX_TOKENS = 512
 

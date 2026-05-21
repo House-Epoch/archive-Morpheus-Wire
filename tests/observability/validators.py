@@ -278,56 +278,62 @@ def validate_dsl_roundtrip() -> CheckResult:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-def validate_legacy_translation() -> CheckResult:
-    """Test legacy WorldContext → WorldEntity → back preserves data."""
+def validate_authoritative_execution_surface() -> CheckResult:
+    """Verify Stage 1-4 phase drivers route to Morpheus execution."""
     try:
-        from pipeline.graph.schema import WorldContext
-        from pipeline.graph.dsl.translation import to_plan_world, apply_plan_world_to_legacy
+        from pipeline.morpheus_pipeline import execution
 
-        legacy = WorldContext(
-            era="Victorian",
-            culture="British Empire",
-            technology_level="Steam",
-            world_description="A steampunk London",
-            principles="honour, duty",
-        )
-
-        plan_entity = to_plan_world(legacy)
-
-        # Check new plan fields were derived
-        if not plan_entity.era:
+        required = [
+            "run_phase_1_outline",
+            "run_phase_2_story",
+            "run_phase_3_graph",
+            "run_phase_4_references",
+        ]
+        missing = [name for name in required if not callable(getattr(execution, name, None))]
+        if missing:
             return CheckResult(
-                contact_name="legacy_translation",
+                contact_name="authoritative_execution_surface",
                 status=CheckStatus.FAIL,
-                message="to_plan_world() lost 'era' field",
+                message=f"Missing execution functions: {missing}",
+                missing_fields=missing,
             )
 
-        # Round-trip back
-        updated_legacy = apply_plan_world_to_legacy(plan_entity, legacy)
-
-        # Verify original fields intact
-        if updated_legacy.era != "Victorian":
+        root = Path(__file__).resolve().parents[2]
+        phase_sources = {
+            "phase_1": root / "pipeline/phases/phase_1_outline.py",
+            "phase_2": root / "pipeline/phases/phase_2_writer.py",
+            "phase_3": root / "pipeline/phases/phase_3_graph.py",
+            "phase_4": root / "pipeline/phases/phase_4_references.py",
+        }
+        legacy_calls: list[str] = []
+        for label, path in phase_sources.items():
+            text = path.read_text(encoding="utf-8")
+            for forbidden in (
+                "context.run_legacy_prose_writer(",
+                "context.run_legacy_graphing(",
+                "context.run_manifest_agent(",
+                "context.run_narrative(",
+                "if _try_phase_3_fast_path(",
+            ):
+                if forbidden in text:
+                    legacy_calls.append(f"{label}:{forbidden}")
+        if legacy_calls:
             return CheckResult(
-                contact_name="legacy_translation",
+                contact_name="authoritative_execution_surface",
                 status=CheckStatus.FAIL,
-                message=f"era changed from 'Victorian' to '{updated_legacy.era}'",
-            )
-        if updated_legacy.culture != "British Empire":
-            return CheckResult(
-                contact_name="legacy_translation",
-                status=CheckStatus.FAIL,
-                message=f"culture changed: '{updated_legacy.culture}'",
+                message=f"Legacy Stage 1-4 fallback calls remain: {legacy_calls}",
+                missing_fields=legacy_calls,
             )
 
         return CheckResult(
-            contact_name="legacy_translation",
+            contact_name="authoritative_execution_surface",
             status=CheckStatus.PASS,
-            message="Legacy → Plan → Legacy round-trip preserves all fields",
+            message="Stage 1-4 phase drivers route through Morpheus execution without legacy fallback calls",
         )
     except Exception as exc:
         logger.error("Validation failed: %s", exc)
         return CheckResult(
-            contact_name="legacy_translation",
+            contact_name="authoritative_execution_surface",
             status=CheckStatus.FAIL,
             message=f"Error: {exc}",
             schema_errors=[traceback.format_exc()],
@@ -482,22 +488,48 @@ def validate_normalizer() -> CheckResult:
                 project_dir=Path(tmpdir),
             )
 
-        if result["format"] != "screenplay":
-            return CheckResult(
-                contact_name="normalizer",
-                status=CheckStatus.FAIL,
-                message=f"Expected format='screenplay', got '{result['format']}'",
-            )
+            if result["format"] != "screenplay":
+                return CheckResult(
+                    contact_name="normalizer",
+                    status=CheckStatus.FAIL,
+                    message=f"Expected format='screenplay', got '{result['format']}'",
+                )
 
-        required_keys = {"format", "creative_freedom", "token_estimate", "span_count", "index_path"}
-        missing = required_keys - set(result.keys())
-        if missing:
-            return CheckResult(
-                contact_name="normalizer",
-                status=CheckStatus.FAIL,
-                message=f"Missing output keys: {missing}",
-                missing_fields=list(missing),
-            )
+            required_keys = {
+                "format", "creative_freedom", "token_estimate", "span_count",
+                "line_count", "wrap_width", "source_path", "index_path",
+            }
+            missing = required_keys - set(result.keys())
+            if missing:
+                return CheckResult(
+                    contact_name="normalizer",
+                    status=CheckStatus.FAIL,
+                    message=f"Missing output keys: {missing}",
+                    missing_fields=list(missing),
+                )
+
+            index_path = Path(result["index_path"])
+            if index_path.name != "source.index.json" or not index_path.exists():
+                return CheckResult(
+                    contact_name="normalizer",
+                    status=CheckStatus.FAIL,
+                    message=f"Expected canonical source.index.json, got {index_path}",
+                )
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+            rows = index.get("line_offsets") or []
+            if not rows or rows[0].get("line_number") != 1 or rows[0].get("byte_offset") != 0:
+                return CheckResult(
+                    contact_name="normalizer",
+                    status=CheckStatus.FAIL,
+                    message="source.index.json missing 1-based byte offset rows",
+                )
+            too_wide = [row for row in rows if int(row.get("width") or 0) > int(index.get("wrap_width") or 100)]
+            if too_wide:
+                return CheckResult(
+                    contact_name="normalizer",
+                    status=CheckStatus.FAIL,
+                    message=f"Normalized source has over-width rows: {too_wide[:3]}",
+                )
 
         return CheckResult(
             contact_name="normalizer",
@@ -519,71 +551,39 @@ def validate_normalizer() -> CheckResult:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-def validate_legacy_schema_backward_compat() -> CheckResult:
-    """Verify that legacy schema models still have all their original fields."""
+def validate_no_legacy_stage_fallback() -> CheckResult:
+    """Verify legacy hooks are not the active Stage 1-4 authority."""
     try:
-        from pipeline.graph.schema import (
-            BeatNode,
-            CastNode,
-            FrameNode,
-            LocationNode,
-            PropNode,
-            WorldContext,
-        )
-
-        checks: dict[str, list[str]] = {}
-
-        # WorldContext must retain original fields
-        wc_fields = set(WorldContext.model_fields.keys())
-        wc_required = {"era", "culture", "technology_level", "world_description", "principles"}
-        wc_missing = wc_required - wc_fields
-        if wc_missing:
-            checks["WorldContext"] = list(wc_missing)
-
-        # CastNode must retain cast_id, name, identity
-        cn_fields = set(CastNode.model_fields.keys())
-        cn_required = {"cast_id", "name", "identity", "entity_type"}
-        cn_missing = cn_required - cn_fields
-        if cn_missing:
-            checks["CastNode"] = list(cn_missing)
-
-        # BeatNode must retain beat_id, time_of_day, cast_present, frame_ids
-        bn_fields = set(BeatNode.model_fields.keys())
-        bn_required = {"beat_id", "time_of_day", "cast_present", "primary_location", "frame_ids"}
-        bn_missing = bn_required - bn_fields
-        if bn_missing:
-            checks["BeatNode"] = list(bn_missing)
-
-        # FrameNode must retain frame_id, scene_id, shot_description, etc.
-        fn_fields = set(FrameNode.model_fields.keys())
-        fn_required = {
-            "frame_id", "scene_id", "sequence_index", "cast_visible",
-            "shot_description", "narrative_beat", "status",
-        }
-        fn_missing = fn_required - fn_fields
-        if fn_missing:
-            checks["FrameNode"] = list(fn_missing)
-
-        if checks:
-            all_missing = []
-            for model, fields in checks.items():
-                all_missing.extend(f"{model}.{f}" for f in fields)
+        root = Path(__file__).resolve().parents[2]
+        integration_path = root / "pipeline/morpheus_pipeline/integration.py"
+        integration_text = integration_path.read_text(encoding="utf-8") if integration_path.exists() else ""
+        legacy_runner_text = (root / "pipeline/legacy_runner.py").read_text(encoding="utf-8")
+        issues = []
+        if "_morpheus_integration.after_phase_3(" in legacy_runner_text:
+            issues.append("legacy_runner still invokes after_phase_3 additive hook")
+        if "assemble_new_frame_prompts" in legacy_runner_text:
+            issues.append("legacy_runner still invokes side-by-side frame prompt hook")
+        if "enrich_phase_4_manifest" in legacy_runner_text:
+            issues.append("legacy_runner still invokes phase4 enrichment sidecar hook")
+        if "Design rule: These hooks are additive" in integration_text:
+            issues.append("integration.py still declares additive non-fatal design")
+        if issues:
             return CheckResult(
-                contact_name="legacy_backward_compat",
+                contact_name="no_legacy_stage_fallback",
                 status=CheckStatus.FAIL,
-                message=f"Legacy fields missing: {all_missing}",
-                missing_fields=all_missing,
+                message="; ".join(issues),
+                missing_fields=issues,
             )
 
         return CheckResult(
-            contact_name="legacy_backward_compat",
+            contact_name="no_legacy_stage_fallback",
             status=CheckStatus.PASS,
-            message="All legacy schema fields preserved (zero breaking changes)",
+            message="Legacy additive hooks are no longer active Stage 1-4 execution surfaces",
         )
     except Exception as exc:
         logger.error("Validation failed: %s", exc)
         return CheckResult(
-            contact_name="legacy_backward_compat",
+            contact_name="no_legacy_stage_fallback",
             status=CheckStatus.FAIL,
             message=f"Error: {exc}",
             schema_errors=[traceback.format_exc()],
@@ -595,61 +595,37 @@ def validate_legacy_schema_backward_compat() -> CheckResult:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-def validate_new_plan_fields_on_legacy() -> CheckResult:
-    """Verify that new plan fields are present on legacy models."""
+def validate_authoritative_graph_fields() -> CheckResult:
+    """Verify that canonical graph carries Morpheus-owned plan fields."""
     try:
-        from pipeline.graph.schema import BeatNode, FrameNode, WorldContext
-        from pipeline.graph.narrative_graph import NarrativeGraph
+        from pipeline.graph.schema import NarrativeGraph
 
-        checks: dict[str, list[str]] = {}
-
-        # WorldContext new fields
-        wc_fields = set(WorldContext.model_fields.keys())
-        wc_new = {"advancement", "capabilities", "species_records", "principle_records"}
-        wc_missing = wc_new - wc_fields
-        if wc_missing:
-            checks["WorldContext"] = list(wc_missing)
-
-        # BeatNode new fields
-        bn_fields = set(BeatNode.model_fields.keys())
-        bn_new = {
-            "parent_scene_id", "parent_act_id", "event", "prose",
-            "sub_location_tag", "spatial_relations", "beat_sensitivity_pack",
+        graph_fields = set(NarrativeGraph.model_fields.keys())
+        required = {
+            "plan_series", "plan_chapters", "plan_acts", "plan_scenes",
+            "plan_world", "plan_cast", "plan_locations", "plan_props",
+            "scene_context_packs", "frame_context_packs",
+            "beat_sensitivity_packs", "frame_sensitivity_packs",
+            "ripple_history", "morpheus_job_state", "morpheus_job_config",
         }
-        bn_missing = bn_new - bn_fields
-        if bn_missing:
-            checks["BeatNode"] = list(bn_missing)
-
-        # FrameNode new fields
-        fn_fields = set(FrameNode.model_fields.keys())
-        fn_new = {
-            "frame_global_index", "frame_local_index_in_beat",
-            "frame_sensitivity_pack", "blocking_fields", "morpheus_frame_prompt",
-        }
-        fn_missing = fn_new - fn_fields
-        if fn_missing:
-            checks["FrameNode"] = list(fn_missing)
-
-        if checks:
-            all_missing = []
-            for model, fields in checks.items():
-                all_missing.extend(f"{model}.{f}" for f in fields)
+        missing = required - graph_fields
+        if missing:
             return CheckResult(
-                contact_name="new_plan_fields_on_legacy",
+                contact_name="authoritative_graph_fields",
                 status=CheckStatus.FAIL,
-                message=f"New plan fields missing from legacy models: {all_missing}",
-                missing_fields=all_missing,
+                message=f"Morpheus-owned graph fields missing: {sorted(missing)}",
+                missing_fields=sorted(missing),
             )
 
         return CheckResult(
-            contact_name="new_plan_fields_on_legacy",
+            contact_name="authoritative_graph_fields",
             status=CheckStatus.PASS,
-            message="All new plan fields present on legacy models",
+            message="NarrativeGraph exposes Morpheus-owned plan, pack, ripple, and job fields",
         )
     except Exception as exc:
         logger.error("Validation failed: %s", exc)
         return CheckResult(
-            contact_name="new_plan_fields_on_legacy",
+            contact_name="authoritative_graph_fields",
             status=CheckStatus.FAIL,
             message=f"Error: {exc}",
             schema_errors=[traceback.format_exc()],
@@ -864,12 +840,12 @@ ALL_VALIDATORS: list[tuple[str, Any]] = [
     ("scene_context_pack_schema", validate_scene_context_pack_schema),
     ("frame_context_pack_schema", validate_frame_context_pack_schema),
     ("dsl_roundtrip", validate_dsl_roundtrip),
-    ("legacy_translation", validate_legacy_translation),
+    ("authoritative_execution_surface", validate_authoritative_execution_surface),
     ("ripple_convergence", validate_ripple_convergence),
     ("frame_prompt_assembly", validate_frame_prompt_assembly),
     ("normalizer", validate_normalizer),
-    ("legacy_backward_compat", validate_legacy_schema_backward_compat),
-    ("new_plan_fields_on_legacy", validate_new_plan_fields_on_legacy),
+    ("no_legacy_stage_fallback", validate_no_legacy_stage_fallback),
+    ("authoritative_graph_fields", validate_authoritative_graph_fields),
     ("supabase_migration", validate_supabase_migration),
     ("agent_prompts", validate_agent_prompts),
     ("new_enums", validate_new_enums),

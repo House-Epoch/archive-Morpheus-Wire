@@ -87,15 +87,16 @@ def test_reference_build_command_runs_phase_4_directly(monkeypatch) -> None:
     assert "--resume" not in command
 
 
-def test_preproduction_build_command_runs_phase_3_directly(monkeypatch) -> None:
+def test_preproduction_build_command_runs_story_and_graph(monkeypatch) -> None:
     monkeypatch.setattr(server, "_current_project_id", lambda: "project-test")
 
     command = server._build_pipeline_job_command(3)
 
     assert command[1] == str(server.ORCHESTRATOR_PATH)
-    assert "--phase" in command
-    assert command[command.index("--phase") + 1] == "3"
-    assert "--resume" not in command
+    assert "--resume" in command
+    assert "--through-phase" in command
+    assert command[command.index("--through-phase") + 1] == "3"
+    assert "--phase" not in command
 
 
 def test_skeleton_build_command_runs_phase_1_directly(monkeypatch) -> None:

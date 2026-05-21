@@ -54,6 +54,21 @@ def test_build_pipeline_job_command_routes_video_through_export() -> None:
         target_phase=1,
         skeleton_only=True,
     )[-4:] == ["--phase", "1", "--skeleton-only", "--live"]
+    assert build_pipeline_job_command(
+        executable="/usr/bin/python",
+        orchestrator_path=orchestrator,
+        project_id="project_1",
+        target_phase=3,
+    ) == [
+        "/usr/bin/python",
+        str(orchestrator),
+        "--project",
+        "project_1",
+        "--resume",
+        "--through-phase",
+        "3",
+        "--live",
+    ]
 
 
 def test_pipeline_job_status_from_row_projects_cached_queue_row() -> None:

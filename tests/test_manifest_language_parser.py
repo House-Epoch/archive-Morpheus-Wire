@@ -645,6 +645,32 @@ def test_phase3_quality_gate_treats_frame_budget_drift_as_warning(tmp_path):
     assert not any("exceeds requested budget" in issue for issue in issues)
 
 
+def test_phase3_quality_gate_accepts_morpheus_authoritative_manifest(tmp_path):
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "morpheusPipeline": {"authoritative": True},
+                "frames": [
+                    {
+                        "frameId": f"f_{idx:03d}",
+                        "beatId": "BEAT_1",
+                        "sceneId": "SCENE_1",
+                        "promptText": "Morpheus prompt",
+                    }
+                    for idx in range(1, 10)
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    issues = quality_gate_phase_3(tmp_path)
+
+    assert not any("expected 10+" in issue for issue in issues)
+    assert not any("dialogue" in issue for issue in issues)
+    assert not any("cast profile" in issue for issue in issues)
+
+
 def test_manifest_language_canonicalizes_case_without_breaking_aliases():
     text = "\n".join(
         [

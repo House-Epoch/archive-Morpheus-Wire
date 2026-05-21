@@ -20,6 +20,18 @@ PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root(
 _SCENE_DRAFT_RE = re.compile(r"scene_(\d+)_draft\.md$")
 
 
+def is_morpheus_authoritative_project(project_dir: Path) -> bool:
+    manifest_path = project_dir / "project_manifest.json"
+    if not manifest_path.exists():
+        return False
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    morpheus = manifest.get("morpheusPipeline")
+    return bool(isinstance(morpheus, dict) and morpheus.get("authoritative"))
+
+
 def dedupe_issues(items: list[str]) -> list[str]:
     seen: set[str] = set()
     ordered: list[str] = []
@@ -110,10 +122,33 @@ def phase_1_reuse_issues(project_dir: Path) -> list[str]:
 
 
 def phase_2_reuse_issues(project_dir: Path) -> list[str]:
-    return dedupe_issues(manifest_language._manifest_document_issues(project_dir))
+    issues = list(manifest_language._manifest_document_issues(project_dir))
+    morpheus_dir = project_dir / "morpheus"
+    if (morpheus_dir / "outline.dsl").exists():
+        story_path = morpheus_dir / "story.dsl"
+        if not story_path.exists() or story_path.stat().st_size <= 0:
+            issues.append("morpheus/story.dsl missing")
+        else:
+            try:
+                from pipeline.morpheus_pipeline.execution import _parse_bundle
+
+                bundle = _parse_bundle(
+                    (morpheus_dir / "outline.dsl").read_text(encoding="utf-8"),
+                    story_path.read_text(encoding="utf-8"),
+                )
+                if not bundle.scenes:
+                    issues.append("morpheus/story.dsl has no scenes")
+            except Exception as exc:  # noqa: BLE001 - reuse checks report, not raise
+                issues.append(f"morpheus/story.dsl parse error: {type(exc).__name__}: {exc}")
+    return dedupe_issues(issues)
 
 
 def phase_3_outputs_cover_scene_drafts(project_dir: Path, phase_1_state: dict | None = None) -> bool:
+    if is_morpheus_authoritative_project(project_dir):
+        graph_path = project_dir / "graph" / "narrative_graph.json"
+        image_prompts = list((project_dir / "frames" / "prompts").glob("*_image.json"))
+        return graph_path.exists() and bool(image_prompts)
+
     state = phase_1_state or scan_phase_1_state(project_dir)
     scene_paths = [
         Path(path)
@@ -139,6 +174,7 @@ def phase_3_outputs_cover_scene_drafts(project_dir: Path, phase_1_state: dict | 
 
 
 def phase_3_reuse_issues(project_dir: Path) -> list[str]:
+    morpheus_authoritative = is_morpheus_authoritative_project(project_dir)
     issues = list(quality_gates.quality_gate_phase_3(project_dir))
     graph_path = project_dir / "graph" / "narrative_graph.json"
     image_prompts = list((project_dir / "frames" / "prompts").glob("*_image.json"))
@@ -147,10 +183,10 @@ def phase_3_reuse_issues(project_dir: Path) -> list[str]:
         issues.append("graph/narrative_graph.json missing")
     if not image_prompts:
         issues.append("frames/prompts missing assembled image prompts")
-    if not video_prompts:
+    if not morpheus_authoritative and not video_prompts:
         issues.append("video/prompts missing assembled video prompts")
     dialogue_report = project_dir / "logs" / "pipeline" / "dialogue_confirmation_report.json"
-    if not dialogue_report.exists():
+    if not morpheus_authoritative and not dialogue_report.exists():
         issues.append("logs/pipeline/dialogue_confirmation_report.json missing")
     return dedupe_issues(issues)
 

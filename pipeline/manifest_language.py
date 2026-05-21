@@ -14,7 +14,12 @@ from typing import Any
 from core.project_paths import default_projects_root
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import reporting as _pipeline_reporting
-from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key, is_multi_agent_model
+from pipeline.llm.xai_client import (
+    DEFAULT_STAGE1_REASONING_MODEL,
+    SyncXAIClient,
+    build_prompt_cache_key,
+    is_multi_agent_model,
+)
 
 APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
@@ -22,14 +27,14 @@ PROMPTS_DIR = APP_DIR / "agent_prompts"
 PROJECT_DIR: Path | None = None
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", DEFAULT_STAGE1_REASONING_MODEL)
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_CLEANUP_ENABLED = str(
     os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_ENABLED") or "1"
 ).strip().lower() not in {"0", "false", "no", "off"}
 PHASE_1_MANIFEST_CLEANUP_MODEL = os.getenv(
     "MORPHEUSWIRE_MANIFEST_CLEANUP_MODEL",
-    os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309"),
+    os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", DEFAULT_STAGE1_REASONING_MODEL),
 )
 PHASE_1_MANIFEST_CLEANUP_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_WORKERS", "6"))

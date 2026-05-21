@@ -33,53 +33,27 @@ class Phase1OutlineContext:
 
 
 def run_phase_1_outline(context: Phase1OutlineContext, *, dry_run: bool = False) -> None:
-    """Run Phase 1 outline generation and its deterministic artifact builders."""
-    if context.single_manifest_mode_enabled():
-        context.run_manifest_agent(dry_run, context.phase_timers)
+    """Run authoritative Morpheus Outline Agent Phase 1."""
+    context.log_header("PHASE 1 -- Morpheus Outline Agent")
+    timer = context.timer_factory()
+    context.phase_timers["phase_1"] = timer
+    base = context.project_dir
+    if dry_run:
+        context.log("[DRY-RUN] Would run normalizer and Morpheus Outline Agent", context.yellow)
+        context.advance_phase(1, 2, dry_run)
         return
 
-    context.log_header("PHASE 1 -- Creative Outline")
-    original_skeleton_only = context.get_skeleton_only_mode()
-    context.set_skeleton_only_mode(True)
     try:
-        # Reuse the hardened skeleton path while keeping the public phase driver
-        # independent from the legacy monolithic runner.
-        context.run_narrative(dry_run, context.phase_timers)
-    finally:
-        context.set_skeleton_only_mode(original_skeleton_only)
+        from pipeline.morpheus_pipeline.execution import run_phase_1_outline as _run_morpheus_phase_1
 
-    base = context.project_dir
-    timer = context.phase_timers.get("phase_1") or context.timer_factory()
-    context.phase_timers["phase_1"] = timer
-    skeleton_path = base / "creative_output" / "outline_skeleton.md"
+        result = _run_morpheus_phase_1(base)
+    except Exception as exc:  # noqa: BLE001
+        context.fail(f"Morpheus Phase 1 failed: {type(exc).__name__}: {exc}")
 
-    if not dry_run:
-        if not skeleton_path.exists():
-            context.fail(f"Phase 1 outline skeleton missing after skeleton pass: {skeleton_path}")
-
-        context.log("--- Phase 1b: Bible extraction ---")
-        bible_paths = context.build_bible(base)
-        context.log_ok("Bible artifacts written: " + ", ".join(bible_paths.values()))
-
-        context.log("--- Phase 1c: Scene Pack generation ---")
-        scene_pack_paths = context.build_scene_packs(base)
-        context.log_ok(f"Scene Packs written for {len(scene_pack_paths)} scene(s)")
-
-        created_files = (
-            context.collect_files_in(base / "creative_output")
-            + context.collect_files_in(base / "bible")
-            + context.collect_files_in(base / "scene_packs")
-        )
-        context.save_phase_report(1, timer, "phase_1_creative_outline", None, created_files)
-
-        if not context.run_quality_gate(1, base):
-            context.log_warn("Phase 1 Creative Outline quality gate has warnings -- proceeding")
-    else:
-        context.log("[DRY-RUN] Would build Bible and Scene Pack artifacts", context.yellow)
-
-    if not original_skeleton_only:
-        context.advance_phase(1, 2, dry_run)
-    context.log_ok(f"Phase 1 Creative Outline complete in {timer.elapsed_str()}")
+    context.save_phase_report(1, timer, result.stage_name, None, result.created_files)
+    context.log_ok(result.summary)
+    context.advance_phase(1, 2, dry_run)
+    context.log_ok(f"Phase 1 Morpheus Outline complete in {timer.elapsed_str()}")
 
 
 __all__ = ["Phase1OutlineContext", "run_phase_1_outline"]

@@ -93,7 +93,7 @@ def build_pipeline_job_command(
     elif target_phase == 6:
         cmd.extend(["--resume", "--through-phase", "7"])
     elif target_phase == 3:
-        cmd.extend(["--phase", "3"])
+        cmd.extend(["--resume", "--through-phase", "3"])
     elif target_phase == 4:
         cmd.extend(["--phase", "4"])
     elif target_phase >= 5:

@@ -112,7 +112,6 @@ from core.screenwire_contracts import (
 from core.telemetry import PHASE_ENV, RUN_ID_ENV, emit_event, generate_run_id, with_run_context
 from pipeline.video_prompt_projection import build_video_request_projection, generate_video_prompt_projection
 from pipeline import whisper_check as _whisper_check
-from pipeline.morpheus_pipeline import integration as _morpheus_integration
 
 # ---------------------------------------------------------------------------
 # Process tracking & graceful shutdown
@@ -204,7 +203,7 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 PHASE_1_OUTLINE_MODEL = DEFAULT_STAGE1_REASONING_MODEL
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", DEFAULT_STAGE1_REASONING_MODEL)
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS = int(
     os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "24000")
@@ -215,9 +214,9 @@ PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS = int(
 PHASE_1_MANIFEST_FRAME_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
 )
-PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", DEFAULT_STAGE1_REASONING_MODEL)
 PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
-PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", DEFAULT_REASONING_MODEL)
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
@@ -1858,16 +1857,6 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
         )
         created_files = [manifest_path]
         save_phase_report(1, timer, "manifest_hermetic", None, created_files)
-        # ── Morpheus normalizer on cached manifest path ───────────────────
-        try:
-            norm_result = _morpheus_integration.after_phase_1(base)
-            if norm_result:
-                log_ok(
-                    f"Morpheus normalizer: format={norm_result['format']}, "
-                    f"tokens≈{norm_result['token_estimate']}, spans={norm_result['span_count']}"
-                )
-        except Exception as _norm_exc:
-            log_warn(f"Morpheus normalizer hook (non-fatal): {_norm_exc}")
         advance_phase(1, 2, dry_run)
         log_ok(f"Phase 1 Hermetic Manifest complete in {timer.elapsed_str()}")
         return
@@ -2172,17 +2161,6 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
         subprocess.CompletedProcess(["manifest_hermetic"], 0, stdout=manifest_text[:4000], stderr=""),
         created_files,
     )
-
-    # ── Morpheus Pipeline: run normalizer (§4.1) on source text ───────────
-    try:
-        norm_result = _morpheus_integration.after_phase_1(base)
-        if norm_result:
-            log_ok(
-                f"Morpheus normalizer: format={norm_result['format']}, "
-                f"tokens≈{norm_result['token_estimate']}, spans={norm_result['span_count']}"
-            )
-    except Exception as _norm_exc:
-        log_warn(f"Morpheus normalizer hook (non-fatal): {_norm_exc}")
 
     advance_phase(1, 2, dry_run)
     log_ok(f"Phase 1 Hermetic Manifest complete in {timer.elapsed_str()}")
@@ -2601,18 +2579,6 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
                 _write_phase_checkpoint(1, {"stage": "assembly_rebuilt", **_scan_phase_1_state(base)})
             if not run_quality_gate(1, base):
                 log_warn("Phase 1 quality gate still failing after retry — proceeding with warnings")
-
-    # ── Morpheus Pipeline: run normalizer (§4.1) on source text ───────────
-    if not dry_run:
-        try:
-            norm_result = _morpheus_integration.after_phase_1(base)
-            if norm_result:
-                log_ok(
-                    f"Morpheus normalizer: format={norm_result['format']}, "
-                    f"tokens≈{norm_result['token_estimate']}, spans={norm_result['span_count']}"
-                )
-        except Exception as _norm_exc:
-            log_warn(f"Morpheus normalizer hook (non-fatal): {_norm_exc}")
 
     advance_phase(1, 2, dry_run)
     log_ok(f"Phase 1 complete in {timer.elapsed_str()}")
@@ -3800,6 +3766,9 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
             log_header=log_header,
             log_ok=log_ok,
             log_warn=log_warn,
+            save_phase_report=save_phase_report,
+            block_phase=block_phase,
+            fail=fail,
             yellow=YELLOW,
         ),
         dry_run=dry_run,
@@ -3883,13 +3852,6 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
                                 reason="Phase 3 fast-path",
                                 context=_project_cover_context(),
                             )
-                            # ── Morpheus Pipeline: ensure plan entities on fast-path ──
-                            try:
-                                _morpheus_integration.after_phase_3(PROJECT_DIR)
-                                _morpheus_integration.assemble_new_frame_prompts(PROJECT_DIR)
-                                _morpheus_integration.enrich_phase_4_manifest(PROJECT_DIR)
-                            except Exception as _fp_mp_exc:
-                                log_warn(f"Morpheus fast-path hooks (non-fatal): {_fp_mp_exc}")
                             advance_phase(3, 4, dry_run)
                             log_ok(f"Phase 3 complete (fast-path) in {timer.elapsed_str()}")
                             return
@@ -4134,33 +4096,6 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
     # call does one final idempotent checkpoint as a safety net.
     if _phase2_watchdog is not None:
         _phase2_watchdog.stop(final_flush=True)
-
-    # ── Morpheus Pipeline: populate new schema fields on graph ────────────
-    if not dry_run:
-        try:
-            plan_ok = _morpheus_integration.after_phase_3(PROJECT_DIR)
-            if plan_ok:
-                log_ok("Morpheus pipeline: plan entities, context packs, sensitivity packs populated")
-            else:
-                log_warn("Morpheus pipeline: after_phase_3 returned False — new schema fields not populated")
-        except Exception as _mp3_exc:
-            log_warn(f"Morpheus pipeline after_phase_3 hook (non-fatal): {_mp3_exc}")
-
-        # Run new frame prompt assembler (§4.7) alongside legacy prompts
-        try:
-            prompts_ok = _morpheus_integration.assemble_new_frame_prompts(PROJECT_DIR)
-            if prompts_ok:
-                log_ok("Morpheus pipeline: new-schema frame prompts assembled")
-        except Exception as _fpa_exc:
-            log_warn(f"Morpheus frame prompt assembly (non-fatal): {_fpa_exc}")
-
-        # Prepare Phase 4 enrichment data (sub-locations, cast states, prop states)
-        try:
-            enrich_ok = _morpheus_integration.enrich_phase_4_manifest(PROJECT_DIR)
-            if enrich_ok:
-                log_ok("Morpheus pipeline: Phase 4 enrichment data prepared")
-        except Exception as _enr_exc:
-            log_warn(f"Morpheus Phase 4 enrichment (non-fatal): {_enr_exc}")
 
     advance_phase(3, 4, dry_run)
     log_ok(f"Phase 3 complete in {timer.elapsed_str()}")
@@ -5032,7 +4967,7 @@ def parse_args() -> argparse.Namespace:
         "--model",
         type=str,
         default=None,
-        help="Override default model for all agents (e.g., grok-4.20-multi-agent-0309)",
+        help="Override default model for all agents (e.g., grok-4.3-latest)",
     )
     parser.add_argument(
         "--parallel-phase4",
@@ -5183,6 +5118,13 @@ def main() -> None:
         """Run phase n. Returns export path for phase 7, else None."""
         phase_label = _phase_label(n)
         os.environ[PHASE_ENV] = phase_label
+        os.environ["SCREENWIRE_CURRENT_PHASE"] = phase_label
+        try:
+            from core.usage_tracking import set_current_context
+
+            set_current_context(phase=phase_label)
+        except Exception as _exc:
+            _PIPELINE_LOGGER.debug("Usage tracking phase context setup failed: %s", _exc, exc_info=True)
         emit_event(
             PROJECT_DIR,
             event="phase_started",

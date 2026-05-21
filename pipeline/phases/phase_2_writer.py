@@ -29,44 +29,36 @@ class Phase2WriterContext:
 
 
 def run_phase_2_writer(context: Phase2WriterContext, *, dry_run: bool = False) -> None:
-    """Run Phase 2, delegating legacy prose REP until that path is split further."""
-    if not context.single_manifest_mode_enabled():
-        context.run_legacy_prose_writer(dry_run, context.phase_timers)
-        return
-
-    context.log_header("PHASE 2 -- Manifest Compatibility Checkpoint")
+    """Run authoritative Morpheus Story Agent Phase 2."""
+    context.log_header("PHASE 2 -- Morpheus Story Agent")
     timer = context.timer_factory()
     context.phase_timers["phase_2"] = timer
 
     base = context.project_dir
-    context.emit_substage(phase=2, stage="2", label="Validating manifest checkpoint")
-    manifest_path = context.manifest_doc_path(base)
+    context.emit_substage(phase=2, stage="2", label="Writing Morpheus story structure")
 
     if dry_run:
-        context.log("[DRY-RUN] Would validate manifest and advance Phase 2 without enrichment", context.yellow)
+        context.log("[DRY-RUN] Would run Story Agent and build Scene Context Packs", context.yellow)
         context.advance_phase(2, 3, dry_run)
         return
 
-    issues = context.manifest_document_issues(base)
-    if issues:
+    try:
+        from pipeline.morpheus_pipeline.execution import run_phase_2_story
+
+        result = run_phase_2_story(base)
+    except Exception as exc:  # noqa: BLE001
         context.block_phase(
             2,
-            "manifest_missing_or_invalid",
-            {"issues": issues[:20]},
+            "morpheus_story_agent_failed",
+            {"error": f"{type(exc).__name__}: {exc}"},
             dry_run=False,
         )
-        context.fail(
-            "Cannot advance Phase 2 in single-manifest mode:\n"
-            + "\n".join(f"- {issue}" for issue in issues)
-        )
+        context.fail(f"Morpheus Phase 2 failed: {type(exc).__name__}: {exc}")
 
-    context.log_ok(
-        "Single-manifest mode enabled; Phase 2 enrichment is skipped so Stage 1 fields remain authoritative"
-    )
-    created_files = [manifest_path] if manifest_path.exists() else []
-    context.save_phase_report(2, timer, "manifest_compatibility_checkpoint", None, created_files)
+    context.save_phase_report(2, timer, result.stage_name, None, result.created_files)
+    context.log_ok(result.summary)
     context.advance_phase(2, 3, dry_run)
-    context.log_ok(f"Phase 2 manifest checkpoint complete in {timer.elapsed_str()}")
+    context.log_ok(f"Phase 2 Morpheus Story complete in {timer.elapsed_str()}")
 
 
 __all__ = ["Phase2WriterContext", "run_phase_2_writer"]

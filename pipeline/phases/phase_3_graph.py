@@ -26,6 +26,9 @@ class Phase3GraphContext:
     log_header: Callable[[str], None]
     log_ok: Callable[[str], None]
     log_warn: Callable[[str], None]
+    save_phase_report: Callable[[int, Any, str, Any, list[Path]], None] | None = None
+    block_phase: Callable[..., Any] | None = None
+    fail: Callable[[str], Any] | None = None
     yellow: str = ""
 
 
@@ -115,15 +118,40 @@ def _try_phase_3_fast_path(context: Phase3GraphContext, *, dry_run: bool) -> boo
 
 
 def run_phase_3_graph(context: Phase3GraphContext, *, dry_run: bool = False) -> None:
-    """Run Phase 3 graphing, delegating full rebuild until that path is split further."""
+    """Run authoritative Morpheus beat/frame agent graph Phase 3."""
     if dry_run:
-        _run_phase_3_dry_run(context, context.timer_factory())
+        timer = context.timer_factory()
+        context.phase_timers["phase_3"] = timer
+        context.log_header("PHASE 3 -- Morpheus Agent Graph")
+        context.log("[DRY-RUN] Would run beat-row and frame-row Morpheus agents", context.yellow)
+        context.advance_phase(3, 4, dry_run)
         return
 
-    if _try_phase_3_fast_path(context, dry_run=dry_run):
-        return
+    timer = context.timer_factory()
+    context.phase_timers["phase_3"] = timer
+    context.log_header("PHASE 3 -- Morpheus Agent Graph")
+    context.emit_substage(phase=3, stage="3", label="Running Morpheus beat and frame agents")
+    try:
+        from pipeline.morpheus_pipeline.execution import run_phase_3_graph as _run_morpheus_phase_3
 
-    context.run_legacy_graphing(dry_run, context.phase_timers)
+        result = _run_morpheus_phase_3(context.project_dir)
+    except Exception as exc:  # noqa: BLE001
+        if context.block_phase is not None:
+            context.block_phase(
+                3,
+                "morpheus_agent_graph_failed",
+                {"error": f"{type(exc).__name__}: {exc}"},
+                dry_run=False,
+            )
+        if context.fail is not None:
+            context.fail(f"Morpheus Phase 3 failed: {type(exc).__name__}: {exc}")
+        raise
+
+    if context.save_phase_report is not None:
+        context.save_phase_report(3, timer, result.stage_name, None, result.created_files)
+    context.log_ok(result.summary)
+    context.advance_phase(3, 4, dry_run)
+    context.log_ok(f"Phase 3 Morpheus graph complete in {timer.elapsed_str()}")
 
 
 __all__ = ["Phase3GraphContext", "run_phase_3_graph"]

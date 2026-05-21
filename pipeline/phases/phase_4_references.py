@@ -63,179 +63,47 @@ def _reference_ready_counts(manifest: dict[str, Any]) -> tuple[int, int, dict[st
 
 
 def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = False) -> None:
-    """Run Phase 4 reference image generation, validation, reporting, and gating."""
-    context.log_header("PHASE 4 -- Reference Image Populate (Programmatic)")
+    """Run authoritative Morpheus reference target generation."""
+    context.log_header("PHASE 4 -- Morpheus Reference Targets")
     timer = context.timer_factory()
     context.phase_timers["phase_4"] = timer
 
-    tag_watcher = None
-    stop_tag_watcher = None
-    if not dry_run:
-        try:
-            from media.image_tagger import start_tag_watcher, stop_tag_watcher as _stop_tag_watcher
+    context.emit_substage(phase=4, stage="4", label="Generating Morpheus reference targets")
+    if dry_run:
+        context.log("[DRY-RUN] Would materialize Morpheus reference manifest and base assets")
+        context.advance_phase(4, 5, dry_run)
+        return
 
-            stop_tag_watcher = _stop_tag_watcher
-            tag_watcher = start_tag_watcher(context.project_dir)
-        except Exception as exc:
-            context.log_warn(f"Image tagger watcher failed to start: {exc}")
+    try:
+        from pipeline.morpheus_pipeline.execution import run_phase_4_references as _run_morpheus_phase_4
 
-    context.log("--- Phase 4a: Programmatic reference image generation (cast, locations, props) ---")
-    context.emit_substage(phase=4, stage="4a", label="Generating cast, location and prop references")
-    if not dry_run:
-        gen_result = context.stream_subprocess(
-            [
-                sys.executable,
-                str(context.skills_dir / "graph_generate_assets"),
-                "--project-dir",
-                str(context.project_dir),
-                "--batch-size",
-                "10",
-                "--skip-existing",
-                "--types",
-                "cast,locations,props",
-            ],
-            cwd=context.project_dir,
-            label="graph_generate_assets",
-        )
-        if gen_result.returncode != 0:
-            context.log_warn(f"Asset generation had failures (exit {gen_result.returncode})")
-            context.emit_event(
-                context.project_dir,
-                event="worker_phase_failed",
-                level="ERROR",
-                run_id=context.pipeline_run_id,
-                phase="phase_4",
-                details={
-                    "reason": "replicate_generation_failed",
-                    "exit_code": gen_result.returncode,
-                },
-            )
-        else:
-            context.log_ok("All base assets generated programmatically")
-
-    if not dry_run:
-        try:
-            from media.image_tagger import tag_all_project_images
-
-            tag_count, _tagged_paths = tag_all_project_images(context.project_dir)
-            if tag_count:
-                context.log_ok(f"Tagged {tag_count} reference image(s)")
-        except Exception as exc:
-            context.log_warn(f"Image tagger batch failed: {exc}")
-
-    context.log("--- Phase 4b: Project prompt audit logs from graph ---")
-    if not dry_run:
-        phase4c_assemble = context.stream_subprocess(
-            [
-                sys.executable,
-                str(context.skills_dir / "graph_assemble_prompts"),
-                "--project-dir",
-                str(context.project_dir),
-            ],
-            cwd=context.project_dir,
-            label="graph_assemble_prompts_post_assets",
-        )
-        if phase4c_assemble.returncode == 0:
-            context.run_project_report(context.project_dir)
-        context.log_ok("Prompt audit logs refreshed from graph state")
-
-    context.log("--- Phase 4c: Project cover artwork poster ---")
-    context.emit_substage(phase=4, stage="4c", label="Generating project cover poster")
-    if not dry_run:
-        context.generate_project_cover_art(
+        result = _run_morpheus_phase_4(
             context.project_dir,
-            dry_run=dry_run,
-            force_reference_refresh=True,
+            skills_dir=context.skills_dir,
+            stream_subprocess=context.stream_subprocess,
         )
-        context.run_project_report(context.project_dir)
-
-    if not dry_run:
-        base = context.project_dir
-        context.log("Files created by Phase 4:")
-        for directory in (
-            base / "cast" / "composites",
-            base / "cast" / "variants",
-            base / "locations" / "primary",
-            base / "props" / "generated",
-            base / "reports",
-        ):
-            context.list_dir_files(directory)
-        created_files = (
-            context.collect_files_in(base / "cast" / "composites")
-            + context.collect_files_in(base / "cast" / "variants")
-            + context.collect_files_in(base / "locations" / "primary")
-            + context.collect_files_in(base / "props" / "generated")
-            + context.collect_files_in(base / "reports")
+    except Exception as exc:  # noqa: BLE001
+        context.emit_event(
+            context.project_dir,
+            event="worker_phase_failed",
+            level="ERROR",
+            run_id=context.pipeline_run_id,
+            phase="phase_4",
+            details={"reason": "morpheus_reference_failed", "error": f"{type(exc).__name__}: {exc}"},
         )
-        context.save_phase_report(4, timer, "phase_4_programmatic", None, created_files)
+        context.block_phase(
+            4,
+            "morpheus_reference_failed",
+            {"error": f"{type(exc).__name__}: {exc}"},
+            dry_run=False,
+        )
+        raise
 
-        if not context.run_quality_gate(4, base):
-            context.log_warn(
-                "Phase 4 quality gate has warnings -- automatic reference image repair is disabled"
-            )
-
-    if tag_watcher is not None and stop_tag_watcher is not None:
-        try:
-            stop_tag_watcher(tag_watcher)
-        except Exception as exc:
-            context.pipeline_logger.debug("Tag watcher stop failed: %s", exc, exc_info=True)
-
-    if not dry_run:
-        try:
-            manifest = json.loads(context.manifest_path.read_text())
-            ref_ready, ref_expected, ready_details = _reference_ready_counts(manifest)
-            if ref_expected > 0 and ref_ready < ref_expected:
-                blocked_details = {
-                    "reference_ready": ref_ready,
-                    "reference_expected": ref_expected,
-                    **ready_details,
-                }
-                context.emit_event(
-                    context.project_dir,
-                    event="worker_phase_blocked",
-                    level="ERROR",
-                    run_id=context.pipeline_run_id,
-                    phase="phase_4",
-                    details={
-                        "reason": "reference_assets_incomplete",
-                        **blocked_details,
-                    },
-                )
-                context.block_phase(4, "reference_assets_incomplete", blocked_details, dry_run)
-                context.log_warn(
-                    f"Phase 4 checkpointed as blocked: "
-                    f"{ref_ready}/{ref_expected} references complete. "
-                    "Operator must heal references and re-run; "
-                    "pipeline will NOT auto-advance to Phase 5."
-                )
-                sys.exit(context.reference_block_exit_code)
-        except SystemExit:
-            raise
-        except Exception as exc:
-            context.log_warn(f"Reference asset gate check failed unexpectedly: {exc}")
-
-    if not dry_run:
-        try:
-            post_phase4_materialize = context.stream_subprocess(
-                [
-                    sys.executable,
-                    str(context.skills_dir / "graph_materialize"),
-                    "--project-dir",
-                    str(context.project_dir),
-                ],
-                cwd=context.project_dir,
-                label="phase_4_post_materialize",
-            )
-            if post_phase4_materialize.returncode != 0:
-                context.log_warn(
-                    "phase_4_post_materialize: graph_materialize returned non-zero; "
-                    "cast/location/prop JSON may not reflect the latest Phase 4 paths"
-                )
-        except Exception as exc:
-            context.log_warn(f"phase_4_post_materialize raised {type(exc).__name__}: {exc}")
+    context.save_phase_report(4, timer, result.stage_name, None, result.created_files)
+    context.log_ok(result.summary)
 
     context.advance_phase(4, 5, dry_run)
-    context.log_ok(f"Phase 4 complete in {timer.elapsed_str()}")
+    context.log_ok(f"Phase 4 Morpheus references complete in {timer.elapsed_str()}")
 
 
 __all__ = ["Phase4ReferencesContext", "run_phase_4_references"]

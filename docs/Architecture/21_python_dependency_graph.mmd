@@ -130,8 +130,8 @@ graph TD
     pipeline_manifest_runtime["pipeline.manifest_runtime"]
     pipeline_morpheus_pipeline["pipeline.morpheus_pipeline"]
     pipeline_morpheus_pipeline_context_packs["pipeline.morpheus_pipeline.context_packs"]
+    pipeline_morpheus_pipeline_execution["pipeline.morpheus_pipeline.execution"]
     pipeline_morpheus_pipeline_frame_prompt_assembler["pipeline.morpheus_pipeline.frame_prompt_assembler"]
-    pipeline_morpheus_pipeline_integration["pipeline.morpheus_pipeline.integration"]
     pipeline_morpheus_pipeline_normalizer["pipeline.morpheus_pipeline.normalizer"]
     pipeline_morpheus_pipeline_orchestrator["pipeline.morpheus_pipeline.orchestrator"]
     pipeline_morpheus_pipeline_ripple_controller["pipeline.morpheus_pipeline.ripple_controller"]
@@ -209,6 +209,7 @@ graph TD
     scripts_generate_operational_risk_audit["scripts.generate_operational_risk_audit"]
     scripts_generate_phase_comparison_report["scripts.generate_phase_comparison_report"]
     scripts_generate_project_cover["scripts.generate_project_cover"]
+    scripts_local_ui_pipeline_harness["scripts.local_ui_pipeline_harness"]
     scripts_morpheus_lint["scripts.morpheus_lint"]
     scripts_repbox_driver["scripts.repbox_driver"]
     scripts_sync_projects_to_supabase["scripts.sync_projects_to_supabase"]
@@ -216,7 +217,6 @@ graph TD
     scripts_train_agent["scripts.train_agent"]
     tests["tests"]
     tests_conftest["tests.conftest"]
-    tests_mechanical_report_generator["tests.mechanical_report_generator"]
     tests_observability["tests.observability"]
     tests_observability_contact_registry["tests.observability.contact_registry"]
     tests_observability_run_harness["tests.observability.run_harness"]
@@ -255,6 +255,7 @@ graph TD
     tests_test_gateway_write_leases["tests.test_gateway_write_leases"]
     tests_test_graph_validate_video_direction["tests.test_graph_validate_video_direction"]
     tests_test_image_tagger_paths["tests.test_image_tagger_paths"]
+    tests_test_local_ui_pipeline_harness["tests.test_local_ui_pipeline_harness"]
     tests_test_manifest_beat_drift["tests.test_manifest_beat_drift"]
     tests_test_manifest_language_assembly["tests.test_manifest_language_assembly"]
     tests_test_manifest_language_parser["tests.test_manifest_language_parser"]
@@ -778,8 +779,6 @@ graph TD
     pipeline_legacy_runner --> pipeline_manifest_language
     pipeline_legacy_runner --> pipeline_manifest_language_assembly
     pipeline_legacy_runner --> pipeline_manifest_runtime
-    pipeline_legacy_runner --> pipeline_morpheus_pipeline
-    pipeline_legacy_runner --> pipeline_morpheus_pipeline_integration
     pipeline_legacy_runner --> pipeline_orchestrator
     pipeline_legacy_runner --> pipeline_phase1_blueprints
     pipeline_legacy_runner --> pipeline_phase2_contract_healer
@@ -843,12 +842,23 @@ graph TD
     pipeline_manifest_runtime --> persistence
     pipeline_manifest_runtime --> persistence_runtime
     pipeline_morpheus_pipeline_context_packs --> pipeline_graph_dsl_schema
-    pipeline_morpheus_pipeline_integration --> pipeline_graph_dsl_emitter
-    pipeline_morpheus_pipeline_integration --> pipeline_graph_dsl_schema
-    pipeline_morpheus_pipeline_integration --> pipeline_graph_dsl_translation
-    pipeline_morpheus_pipeline_integration --> pipeline_graph_store
-    pipeline_morpheus_pipeline_integration --> pipeline_morpheus_pipeline_frame_prompt_assembler
-    pipeline_morpheus_pipeline_integration --> pipeline_morpheus_pipeline_normalizer
+    pipeline_morpheus_pipeline_execution --> agent_prompts_morpheus_pipeline_beat_row_agents
+    pipeline_morpheus_pipeline_execution --> agent_prompts_morpheus_pipeline_frame_row_agents
+    pipeline_morpheus_pipeline_execution --> agent_prompts_morpheus_pipeline_outline_agent
+    pipeline_morpheus_pipeline_execution --> agent_prompts_morpheus_pipeline_story_agent
+    pipeline_morpheus_pipeline_execution --> core_usage_tracking
+    pipeline_morpheus_pipeline_execution --> pipeline_graph_dsl_emitter
+    pipeline_morpheus_pipeline_execution --> pipeline_graph_dsl_parser
+    pipeline_morpheus_pipeline_execution --> pipeline_graph_dsl_schema
+    pipeline_morpheus_pipeline_execution --> pipeline_graph_schema
+    pipeline_morpheus_pipeline_execution --> pipeline_graph_schema_support
+    pipeline_morpheus_pipeline_execution --> pipeline_graph_store
+    pipeline_morpheus_pipeline_execution --> pipeline_llm_xai_client
+    pipeline_morpheus_pipeline_execution --> pipeline_morpheus_pipeline_context_packs
+    pipeline_morpheus_pipeline_execution --> pipeline_morpheus_pipeline_frame_prompt_assembler
+    pipeline_morpheus_pipeline_execution --> pipeline_morpheus_pipeline_normalizer
+    pipeline_morpheus_pipeline_execution --> pipeline_morpheus_pipeline_orchestrator
+    pipeline_morpheus_pipeline_execution --> pipeline_morpheus_pipeline_ripple_controller
     pipeline_morpheus_pipeline_ripple_controller --> pipeline_graph_dsl_schema
     pipeline_phase1_blueprints --> core_screenwire_contracts
     pipeline_phase1_blueprints --> pipeline
@@ -887,9 +897,13 @@ graph TD
     pipeline_phase_reuse --> core_project_paths
     pipeline_phase_reuse --> pipeline
     pipeline_phase_reuse --> pipeline_manifest_language
+    pipeline_phase_reuse --> pipeline_morpheus_pipeline_execution
     pipeline_phase_reuse --> pipeline_project_runtime_config
     pipeline_phase_reuse --> pipeline_quality_gates
-    pipeline_phases_phase_4_references --> media_image_tagger
+    pipeline_phases_phase_1_outline --> pipeline_morpheus_pipeline_execution
+    pipeline_phases_phase_2_writer --> pipeline_morpheus_pipeline_execution
+    pipeline_phases_phase_3_graph --> pipeline_morpheus_pipeline_execution
+    pipeline_phases_phase_4_references --> pipeline_morpheus_pipeline_execution
     pipeline_phases_phase_6_video --> pipeline_phase6_video_driver
     pipeline_project_cover --> media_paths
     pipeline_project_cover --> persistence
@@ -947,12 +961,11 @@ graph TD
     scripts_generate_project_cover --> core_project_paths
     scripts_generate_project_cover --> core_telemetry
     scripts_generate_project_cover --> pipeline_project_cover
+    scripts_local_ui_pipeline_harness --> core_usage_tracking
     scripts_sync_projects_to_supabase --> core_project_paths
     scripts_sync_projects_to_supabase --> persistence
     scripts_train_agent --> core_project_paths
     scripts_train_agent --> pipeline_llm_xai_client
-    tests_mechanical_report_generator --> pipeline_graph_dsl_parser
-    tests_mechanical_report_generator --> pipeline_morpheus_pipeline_frame_prompt_assembler
     tests_observability_run_harness --> tests_observability_contact_registry
     tests_observability_run_harness --> tests_observability_validators
     tests_observability_validators --> agent_prompts_morpheus_pipeline_beat_row_agents
@@ -963,10 +976,10 @@ graph TD
     tests_observability_validators --> pipeline_graph_dsl_parser
     tests_observability_validators --> pipeline_graph_dsl_preamble
     tests_observability_validators --> pipeline_graph_dsl_schema
-    tests_observability_validators --> pipeline_graph_dsl_translation
-    tests_observability_validators --> pipeline_graph_narrative_graph
     tests_observability_validators --> pipeline_graph_schema
     tests_observability_validators --> pipeline_graph_schema_enums
+    tests_observability_validators --> pipeline_morpheus_pipeline
+    tests_observability_validators --> pipeline_morpheus_pipeline_execution
     tests_observability_validators --> pipeline_morpheus_pipeline_frame_prompt_assembler
     tests_observability_validators --> pipeline_morpheus_pipeline_normalizer
     tests_observability_validators --> pipeline_morpheus_pipeline_ripple_controller
@@ -1031,6 +1044,7 @@ graph TD
     tests_test_gateway_write_leases --> web_gateway_app
     tests_test_gateway_write_leases --> web_gateway_write_leases
     tests_test_image_tagger_paths --> media_image_tagger
+    tests_test_local_ui_pipeline_harness --> scripts_local_ui_pipeline_harness
     tests_test_manifest_beat_drift --> pipeline
     tests_test_manifest_beat_drift --> pipeline_manifest_language
     tests_test_manifest_language_assembly --> pipeline_manifest_language_assembly
@@ -1127,10 +1141,16 @@ graph TD
     tests_test_phase6_video_stitching --> pipeline_phase6_video_stitching
     tests_test_phase6_video_transcription --> pipeline_phase6_video_transcription
     tests_test_phase_0_onboard --> pipeline_phases_phase_0_onboard
+    tests_test_phase_1_outline --> pipeline_morpheus_pipeline
+    tests_test_phase_1_outline --> pipeline_morpheus_pipeline_execution
     tests_test_phase_1_outline --> pipeline_phases_phase_1_outline
+    tests_test_phase_2_writer --> pipeline_morpheus_pipeline_execution
     tests_test_phase_2_writer --> pipeline_phases_phase_2_writer
+    tests_test_phase_3_graph --> pipeline_graph_dsl_schema
+    tests_test_phase_3_graph --> pipeline_morpheus_pipeline_execution
     tests_test_phase_3_graph --> pipeline_phases_phase_3_graph
     tests_test_phase_3_simplified_contract_gate --> pipeline_phase3_simplified_contract
+    tests_test_phase_4_references --> pipeline_morpheus_pipeline_execution
     tests_test_phase_4_references --> pipeline_phases_phase_4_references
     tests_test_phase_5_frames --> pipeline_phases_phase_5_frames
     tests_test_phase_6_video --> pipeline_phases

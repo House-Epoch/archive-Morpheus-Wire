@@ -69,7 +69,7 @@ class PricingRow:
     unit: str = "token"
 
 
-# Authoritative as of 2026-04-21 from docs.x.ai and
+# Authoritative as of 2026-05-21 from docs.x.ai and
 # docs/AGENT_READ_HERE_FIRST/replicate_*.md. Reasoning tokens on xAI models
 # are billed at the output rate. Nano Banana Pro's base rate is the
 # 1K/2K tier; 4K doubles — handlers/base.py passes a 2.0 multiplier
@@ -77,11 +77,13 @@ class PricingRow:
 # so handlers pass `duration` as the multiplier.
 FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # xAI Grok text
-    ("xai", "grok-4.20-reasoning"):           PricingRow("xai", "grok-4.20-reasoning",           2.0, 6.0, 6.0, 0.20),
-    ("xai", "grok-4.20-0309-reasoning"):      PricingRow("xai", "grok-4.20-0309-reasoning",      2.0, 6.0, 6.0, 0.20),
-    ("xai", "grok-4.20-0309-non-reasoning"):  PricingRow("xai", "grok-4.20-0309-non-reasoning",  2.0, 6.0, 6.0, 0.20),
-    ("xai", "grok-4.20-multi-agent"):         PricingRow("xai", "grok-4.20-multi-agent",         2.0, 6.0, 6.0, 0.20),
-    ("xai", "grok-4.20-multi-agent-0309"):    PricingRow("xai", "grok-4.20-multi-agent-0309",    2.0, 6.0, 6.0, 0.20),
+    ("xai", "grok-4.3"):                      PricingRow("xai", "grok-4.3",                      1.25, 2.50, 2.50, 0.20),
+    ("xai", "grok-4.3-latest"):               PricingRow("xai", "grok-4.3-latest",               1.25, 2.50, 2.50, 0.20),
+    ("xai", "grok-4.20-reasoning"):           PricingRow("xai", "grok-4.20-reasoning",           1.25, 2.50, 2.50, 0.20),
+    ("xai", "grok-4.20-0309-reasoning"):      PricingRow("xai", "grok-4.20-0309-reasoning",      1.25, 2.50, 2.50, 0.20),
+    ("xai", "grok-4.20-0309-non-reasoning"):  PricingRow("xai", "grok-4.20-0309-non-reasoning",  1.25, 2.50, 2.50, 0.20),
+    ("xai", "grok-4.20-multi-agent"):         PricingRow("xai", "grok-4.20-multi-agent",         1.25, 2.50, 2.50, 0.20),
+    ("xai", "grok-4.20-multi-agent-0309"):    PricingRow("xai", "grok-4.20-multi-agent-0309",    1.25, 2.50, 2.50, 0.20),
     ("xai", "grok-4-1-fast-reasoning"):       PricingRow("xai", "grok-4-1-fast-reasoning",       0.20, 0.50, 0.50, 0.05),
     ("xai", "grok-4-1-fast-non-reasoning"):   PricingRow("xai", "grok-4-1-fast-non-reasoning",   0.20, 0.50, 0.50, 0.05),
     ("xai", "grok-4-fast-reasoning"):         PricingRow("xai", "grok-4-fast-reasoning",         0.20, 0.50, 0.50, 0.05),
@@ -532,7 +534,7 @@ def install_usage_tracker(loop: asyncio.AbstractEventLoop | None = None) -> None
 
 def _submit_coroutine(coro: Any) -> None:
     """Schedule `coro` on the tracker's loop if possible; otherwise run it
-    inline on a throwaway loop. Returns without awaiting in either case."""
+    inline on a throwaway loop. Returns without awaiting on live tracker loops."""
     tracker = get_usage_tracker()
     if tracker is None:
         coro.close()
@@ -542,14 +544,18 @@ def _submit_coroutine(coro: Any) -> None:
         asyncio.run_coroutine_threadsafe(coro, loop)
         return
     try:
-        asyncio.get_event_loop().create_task(coro)
+        running_loop = asyncio.get_running_loop()
     except RuntimeError:
-        # No running loop: last-resort synchronous drain. Swallow errors — the
-        # data is advisory.
-        try:
-            asyncio.run(coro)
-        except Exception as _exc:
-            logger.debug("Synchronous usage drain failed: %s", _exc, exc_info=True)
+        running_loop = None
+    if running_loop is not None and running_loop.is_running():
+        running_loop.create_task(coro)
+        return
+    # CLI/subprocess call site: there is no live event loop to drain pending
+    # tasks, so run the advisory write synchronously and avoid shutdown warnings.
+    try:
+        asyncio.run(coro)
+    except Exception as _exc:
+        logger.debug("Synchronous usage drain failed: %s", _exc, exc_info=True)
 
 
 def record_token_usage_sync(**kwargs: Any) -> None:
@@ -727,6 +733,11 @@ class UsageContext:
     run_id: str | None = None
     phase: str | None = None
     handler: str | None = None
+    agent_name: str | None = None
+    item_id: str | None = None
+    frame_id: str | None = None
+    beat_id: str | None = None
+    round_id: str | None = None
     tier: str | None = None
 
 
@@ -748,6 +759,11 @@ def set_current_context(**fields: Any) -> UsageContext:
         run_id=fields.get("run_id", current.run_id),
         phase=fields.get("phase", current.phase),
         handler=fields.get("handler", current.handler),
+        agent_name=fields.get("agent_name", current.agent_name),
+        item_id=fields.get("item_id", current.item_id),
+        frame_id=fields.get("frame_id", current.frame_id),
+        beat_id=fields.get("beat_id", current.beat_id),
+        round_id=fields.get("round_id", fields.get("round", current.round_id)),
         tier=fields.get("tier", current.tier),
     )
     CURRENT_CONTEXT.set(merged)
@@ -765,6 +781,11 @@ def activate_usage_context(**fields: Any):
         run_id=fields.get("run_id", current.run_id),
         phase=fields.get("phase", current.phase),
         handler=fields.get("handler", current.handler),
+        agent_name=fields.get("agent_name", current.agent_name),
+        item_id=fields.get("item_id", current.item_id),
+        frame_id=fields.get("frame_id", current.frame_id),
+        beat_id=fields.get("beat_id", current.beat_id),
+        round_id=fields.get("round_id", fields.get("round", current.round_id)),
         tier=fields.get("tier", current.tier),
     )
     token = CURRENT_CONTEXT.set(merged)

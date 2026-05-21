@@ -19,15 +19,27 @@ def emit_entity(tag: str, fields: dict[str, str], children: list[dict[str, Any]]
     """Emit a ``///`` top-level entity with optional ``//:`` and ``/::`` children."""
     lines: list[str] = [f"///{tag}"]
     for fname, fval in fields.items():
-        lines.append(f"  {emit_field(fname, fval)}")
+        if isinstance(fval, list):
+            for item in fval:
+                lines.append(f"  {emit_field(fname, str(item))}")
+        else:
+            lines.append(f"  {emit_field(fname, str(fval))}")
     for child in children or []:
         lines.append(f"  //:{child['_tag']}")
         for cfname, cfval in child.get("_fields", {}).items():
-            lines.append(f"    {emit_field(cfname, cfval)}")
+            if isinstance(cfval, list):
+                for item in cfval:
+                    lines.append(f"    {emit_field(cfname, str(item))}")
+            else:
+                lines.append(f"    {emit_field(cfname, str(cfval))}")
         for grandchild in child.get("_children", []):
             lines.append(f"    /::{grandchild['_tag']}")
             for gfname, gfval in grandchild.get("_fields", {}).items():
-                lines.append(f"      {emit_field(gfname, gfval)}")
+                if isinstance(gfval, list):
+                    for item in gfval:
+                        lines.append(f"      {emit_field(gfname, str(item))}")
+                else:
+                    lines.append(f"      {emit_field(gfname, str(gfval))}")
     return "\n".join(lines)
 
 

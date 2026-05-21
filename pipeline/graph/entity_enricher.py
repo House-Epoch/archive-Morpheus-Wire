@@ -38,12 +38,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from pipeline.llm.xai_client import XAIClient
+from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 
 
 logger = logging.getLogger("graph.entity_enricher")
 
-ENTITY_ENRICHER_MODEL = "grok-4.20-multi-agent-0309"
+ENTITY_ENRICHER_MODEL = os.getenv("MORPHEUSWIRE_ENTITY_ENRICHER_MODEL", DEFAULT_REASONING_MODEL)
 ENTITY_ENRICHER_TEMPERATURE = 0.4
 ENTITY_ENRICHER_MAX_TOKENS = 1400
 ENTITY_ENRICHER_MAX_CONCURRENT = 24

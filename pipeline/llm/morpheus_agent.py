@@ -13,10 +13,10 @@ from typing import Any
 from core.usage_tracking import activate_usage_context
 
 from .project_tools import build_project_tools, make_project_tool_executor
-from .xai_client import SyncXAIClient
+from .xai_client import DEFAULT_REASONING_MODEL, SyncXAIClient
 
 LOGGER = logging.getLogger("pipeline.llm.morpheus_agent")
-DEFAULT_MORPHEUS_AGENT_MODEL = "grok-4.3"
+DEFAULT_MORPHEUS_AGENT_MODEL = os.getenv("MORPHEUSWIRE_MORPHEUS_AGENT_MODEL", DEFAULT_REASONING_MODEL)
 
 VISUAL_REF_RE = re.compile(r"\{\{(?P<type>frame|cast|location|prop|scene|storyboard|lighting|blocking):(?P<id>[A-Za-z0-9_.:-]+)\}\}")
 

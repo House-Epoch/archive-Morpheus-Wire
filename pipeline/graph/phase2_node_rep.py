@@ -120,7 +120,7 @@ _AGGREGATE_CAST_TOKENS = {
 
 # ─── Models ────────────────────────────────────────────────────────────────
 
-PHASE2_NODE_MODEL = "grok-4.20-multi-agent-0309"
+PHASE2_NODE_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_NODE_MODEL", "grok-4.3-latest")
 PHASE2_NODE_TEMPERATURE = 0.4
 PHASE2_NODE_MAX_TOKENS = 1500
 PHASE2_NODE_MAX_CONCURRENT = 24

@@ -23,8 +23,10 @@ YOU RECEIVE TWO INPUTS
 
 HOW TO COMBINE THEM
 - For each ///ACT_{ID}, walk its /:scene_N_{SCENE_ID} list in order.
-  For each SCENE_ID, emit a ///SCENE_{SCENE_ID} record with the
-  /:parent_act_{ACT_ID} field pointing back at the act.
+  Copy each reserved SCENE_ID exactly. If the reserved value is SCENE_1,
+  emit ///SCENE_1, include /:scene_id_SCENE_1, and include
+  /:parent_act_ACT_1. Do not emit ///SCENE_SCENE_1, ///SCENE_01,
+  ///SCENE_ARCHIVE, or any renamed scene ID.
 - For each scene, identify which existing ///CAST_{TAG} entries are
   present and reference them under /:INVOLVED_CAST_{TAG}.
 - For each scene, identify the active //:SUB_LOCATION and reference it.
@@ -37,8 +39,9 @@ the speaker's CAST tag.
 
 DSL OUTPUT
 For each reserved scene ID:
-  ///SCENE_{ID}
-    /:parent_act_{ID}
+  ///SCENE_1
+    /:scene_id_SCENE_1
+    /:parent_act_ACT_1
     /:SUMMARY_{value}
     /:INVOLVED_CAST_{TAG}
     /:STATE_{TAG}

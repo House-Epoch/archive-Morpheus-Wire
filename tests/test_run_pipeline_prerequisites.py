@@ -3,7 +3,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pipeline.phase_reuse import detect_resume_phase, project_resume_summary, verify_prerequisites
+from pipeline.phase_reuse import (
+    detect_resume_phase,
+    phase_2_reuse_issues,
+    phase_3_outputs_cover_scene_drafts,
+    phase_3_reuse_issues,
+    project_resume_summary,
+    verify_prerequisites,
+)
 
 
 def _fail(message: str) -> None:
@@ -342,3 +349,64 @@ def test_detect_resume_phase_returns_eight_when_everything_reusable(tmp_path: Pa
     )
 
     assert phase == 8
+
+
+def test_phase_3_reuse_accepts_morpheus_authoritative_artifacts(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps({"morpheusPipeline": {"authoritative": True}}),
+        encoding="utf-8",
+    )
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "frames" / "prompts").mkdir(parents=True)
+    (tmp_path / "frames" / "prompts" / "FRAME_001_image.json").write_text(
+        "{}",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "pipeline.quality_gates.quality_gate_phase_3",
+        lambda _project_dir: [],
+    )
+
+    assert phase_3_reuse_issues(tmp_path) == []
+    assert phase_3_outputs_cover_scene_drafts(tmp_path)
+
+
+def test_phase_2_reuse_requires_morpheus_story_after_outline(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "morpheus").mkdir()
+    (tmp_path / "morpheus" / "outline.dsl").write_text("///WORLD\n", encoding="utf-8")
+    monkeypatch.setattr(
+        "pipeline.manifest_language._manifest_document_issues",
+        lambda _project_dir: [],
+    )
+
+    assert phase_2_reuse_issues(tmp_path) == ["morpheus/story.dsl missing"]
+
+
+def test_phase_3_reuse_keeps_legacy_video_and_dialogue_requirements(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "project_manifest.json").write_text(json.dumps({}), encoding="utf-8")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "frames" / "prompts").mkdir(parents=True)
+    (tmp_path / "frames" / "prompts" / "frame_001_image.json").write_text(
+        "{}",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "pipeline.quality_gates.quality_gate_phase_3",
+        lambda _project_dir: [],
+    )
+
+    issues = phase_3_reuse_issues(tmp_path)
+
+    assert "video/prompts missing assembled video prompts" in issues
+    assert "logs/pipeline/dialogue_confirmation_report.json missing" in issues

@@ -147,13 +147,13 @@ async def aggregate(
     import os
     import time
 
-    from pipeline.llm.xai_client import XAIClient, _extract_chat_text, _parse_json_response  # noqa: SLF001
+    from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient, _extract_chat_text, _parse_json_response  # noqa: SLF001
 
     api_key = os.environ.get("MORPHEUSWIRE_XAI_API_KEY") or os.environ.get("XAI_API_KEY")
     if not api_key:
         raise RuntimeError("MORPHEUSWIRE_XAI_API_KEY (or XAI_API_KEY) is not set")
 
-    model = os.environ.get("MORPHEUSWIRE_REP_OVERLAY_AGGREGATOR_MODEL", "grok-4.20-multi-agent-0309")
+    model = os.environ.get("MORPHEUSWIRE_REP_OVERLAY_AGGREGATOR_MODEL", DEFAULT_REASONING_MODEL)
 
     client = XAIClient(api_key=api_key)
     system_prompt = load_prompt("aggregator")

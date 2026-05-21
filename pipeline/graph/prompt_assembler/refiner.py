@@ -33,14 +33,14 @@ from pathlib import Path
 import re
 from typing import Any
 
-from pipeline.llm.xai_client import XAIClient, build_prompt_cache_key
+from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient, build_prompt_cache_key
 
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
 
 XAI_API_KEY = os.getenv("XAI_API_KEY", "")
-GROK_VISION_MODEL = "grok-4.20-multi-agent-0309"
+GROK_VISION_MODEL = os.getenv("MORPHEUSWIRE_GROK_VISION_MODEL", DEFAULT_REASONING_MODEL)
 
 
 def _env_int(name: str, default: int) -> int:

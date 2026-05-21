@@ -30,10 +30,16 @@ def quality_gate_phase_3(base: Path) -> list[str]:
     manifest = json.loads((base / "project_manifest.json").read_text())
     output_size = _project_runtime_config.project_output_size(base, manifest)
     frames = manifest.get("frames", [])
+    morpheus_authoritative = bool(
+        isinstance(manifest.get("morpheusPipeline"), dict)
+        and manifest["morpheusPipeline"].get("authoritative")
+    )
     manifest_frames_by_id = {
         frame.get("frameId"): frame for frame in frames if frame.get("frameId")
     }
-    if len(frames) < 10:
+    if morpheus_authoritative and not frames:
+        issues.append("No Morpheus frames in manifest")
+    elif not morpheus_authoritative and len(frames) < 10:
         issues.append(f"Only {len(frames)} frames in manifest — expected 10+ for this story size")
 
     # Frame-budget overshoot soft warning. The CC's frame-allocation contract
@@ -58,12 +64,14 @@ def quality_gate_phase_3(base: Path) -> list[str]:
     for f in frames:
         if not f.get("castIds") and not f.get("locationId"):
             missing_tags += 1
-    if missing_tags > 0 and missing_tags > len(frames) * 0.2:
+    if not morpheus_authoritative and missing_tags > 0 and missing_tags > len(frames) * 0.2:
         issues.append(f"{missing_tags}/{len(frames)} frames missing castIds/locationId tags")
 
     # Dialogue
     dialogue_path = base / "dialogue.json"
-    if not dialogue_path.exists():
+    if morpheus_authoritative:
+        lines = []
+    elif not dialogue_path.exists():
         issues.append("dialogue.json missing")
     else:
         try:
@@ -83,14 +91,14 @@ def quality_gate_phase_3(base: Path) -> list[str]:
             "Phase 2 gate adjusted for short single-protagonist project: "
             f"min_cast_profiles={min_cast_profiles}"
         )
-    if len(cast_jsons) < min_cast_profiles:
+    if not morpheus_authoritative and len(cast_jsons) < min_cast_profiles:
         issues.append(
             f"Only {len(cast_jsons)} cast profile(s) — expected at least {min_cast_profiles} "
             f"for output size {output_size}"
         )
 
     loc_jsons = list((base / "locations").glob("*.json"))
-    if len(loc_jsons) < 1:
+    if not morpheus_authoritative and len(loc_jsons) < 1:
         issues.append(f"No location profiles found")
 
     # Graph-level cast integrity
@@ -143,7 +151,11 @@ def quality_gate_phase_3(base: Path) -> list[str]:
         if skeleton_path.exists():
             skeleton_text = skeleton_path.read_text(encoding="utf-8")
             authored_dialogue_tags = len(re.findall(r"^///DLG:\s", skeleton_text, flags=re.MULTILINE))
-            if authored_dialogue_tags and authored_dialogue_tags != len(dialogue_records):
+            if (
+                not morpheus_authoritative
+                and authored_dialogue_tags
+                and authored_dialogue_tags != len(dialogue_records)
+            ):
                 issues.append(
                     f"Dialogue tag mismatch: outline_skeleton.md contains {authored_dialogue_tags} ///DLG tag(s) "
                     f"but graph has {len(dialogue_records)} dialogue record(s)"
@@ -154,7 +166,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
             for record in dialogue_records
             if str(record.get("primary_visual_frame") or record.get("frame_id") or "").strip()
         }
-        if len(dialogue_records) > len(primary_dialogue_frames):
+        if not morpheus_authoritative and len(dialogue_records) > len(primary_dialogue_frames):
             issues.append(
                 f"Dialogue coverage mismatch: {len(dialogue_records)} dialogue record(s) but only "
                 f"{len(primary_dialogue_frames)} primary dialogue frame(s)"
@@ -231,12 +243,12 @@ def quality_gate_phase_3(base: Path) -> list[str]:
                 f"{len(scene_cast_conflicts)} frame(s) have visible cast outside scene.cast_present "
                 f"(sample: {'; '.join(scene_cast_conflicts[:3])})"
             )
-        if manifest_cast_conflicts:
+        if manifest_cast_conflicts and not morpheus_authoritative:
             issues.append(
                 f"{len(manifest_cast_conflicts)} frame(s) have manifest castIds that do not match graph visible cast "
                 f"(sample: {'; '.join(manifest_cast_conflicts[:3])})"
             )
-        if dialogue_presence_conflicts:
+        if dialogue_presence_conflicts and not morpheus_authoritative:
             issues.append(
                 f"{len(dialogue_presence_conflicts)} primary dialogue frame(s) omit the speaker from visible cast "
                 f"(sample: {'; '.join(dialogue_presence_conflicts[:3])})"
@@ -252,7 +264,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
             )
         )
         dialogue_ratio = dialogue_frames / total_graph_frames
-        if total_graph_frames >= 2 and dialogue_ratio < 0.45:
+        if not morpheus_authoritative and total_graph_frames >= 2 and dialogue_ratio < 0.45:
             issues.append(
                 f"Dialogue density too low: {dialogue_frames}/{total_graph_frames} frame(s) "
                 f"({dialogue_ratio:.0%}) carry dialogue or dialogue reaction coverage — target is at least 45%"

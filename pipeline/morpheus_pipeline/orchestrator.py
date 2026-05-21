@@ -18,6 +18,7 @@ triggered by ``run_pipeline.py`` or equivalent entrypoint.
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
@@ -144,14 +145,22 @@ class MorpheusJob:
 # Model assignment (§5.6)
 # ═══════════════════════════════════════════════════════════════════════════════
 
+DEFAULT_MORPHEUS_MODEL = os.getenv("MORPHEUSWIRE_MORPHEUS_MODEL", "grok-4.3-latest")
+
+
+def _morpheus_model(agent_name: str) -> str:
+    env_name = f"MORPHEUSWIRE_MORPHEUS_{agent_name.upper()}_MODEL"
+    return os.getenv(env_name, DEFAULT_MORPHEUS_MODEL)
+
+
 MODEL_CONFIG: dict[str, str] = {
-    "outline_agent": "grok-4.20-multi-agent-0309",
-    "story_agent": "grok-4.20-multi-agent-0309",
-    "beat_writer": "grok-4.20-multi-agent-0309",
-    "state_manager": "grok-4.20-multi-agent-0309",
-    "location_tracker": "grok-4.20-multi-agent-0309",
-    "shot_description": "grok-4.20-multi-agent-0309",
-    "blocking_agent": "grok-4.20-multi-agent-0309",
+    "outline_agent": _morpheus_model("outline_agent"),
+    "story_agent": _morpheus_model("story_agent"),
+    "beat_writer": _morpheus_model("beat_writer"),
+    "state_manager": _morpheus_model("state_manager"),
+    "location_tracker": _morpheus_model("location_tracker"),
+    "shot_description": _morpheus_model("shot_description"),
+    "blocking_agent": _morpheus_model("blocking_agent"),
 }
 
 

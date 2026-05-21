@@ -277,6 +277,10 @@ ENABLE_MANIFEST_QUEUE = os.getenv("SCREENWIRE_ENABLE_MANIFEST_QUEUE", "").strip(
 QUEUE_EXECUTION_MODE_LABEL = "queue"
 
 
+def _env_truthy(name: str) -> bool:
+    return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _parse_allowed_origins() -> list[str]:
     raw = str(os.getenv("SCREENWIRE_ALLOWED_ORIGINS") or "").strip()
     if raw:
@@ -378,6 +382,8 @@ def _extract_project_id_from_path(path: str) -> str | None:
 
 
 def _queue_execution_enabled() -> bool:
+    if _env_truthy("SCREENWIRE_FORCE_LOCAL_PIPELINE"):
+        return False
     return get_pipeline_jobs_persistence(http_client) is not None
 
 
@@ -2462,6 +2468,12 @@ async def _spawn_pipeline_phase_job(
             child_env["SCREENWIRE_SKIP_SERVER_BOOT"] = "1"
             child_env["SW_SERVER_URL"] = f"http://127.0.0.1:{current_port}"
             child_env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECT_DIR.parent)
+            child_env["SCREENWIRE_CURRENT_PROJECT_ID"] = project_id
+            child_env["SCREENWIRE_CURRENT_USER_ID"] = _owner_user_id or child_env.get("SCREENWIRE_CURRENT_USER_ID", "")
+            child_env["SCREENWIRE_CURRENT_PHASE"] = str(target_phase)
+            local_usage_log = PROJECT_DIR / "logs" / "token_usage.jsonl"
+            local_usage_log.parent.mkdir(parents=True, exist_ok=True)
+            child_env["SCREENWIRE_LOCAL_TOKEN_USAGE_LOG"] = str(local_usage_log)
             # Force UTF-8 stdout/stderr so the subprocess can print Unicode
             # glyphs (arrows, emojis, box-drawing chars used in banners) even
             # when the host console is cp1252 (Windows default). Without this

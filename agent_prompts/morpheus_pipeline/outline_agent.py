@@ -64,6 +64,47 @@ You DO declare the scene IDs your act will own. You do NOT emit the
 
 OUTPUT
 Pure DSL. End your output with /// on its own line.
+
+MINIMUM REQUIRED SHAPE
+Use this exact top-level shape, with IDs adjusted only when needed:
+
+///WORLD
+  /:era_{value}
+  /:advancement_{value}
+  /:capabilities_{value}
+  //:PRINCIPLE_BASE
+    /:description_{value}
+///CAST_{TAG}
+  /:species_{value}
+  /:summary_{value}
+  //:STATE_BASE
+    /:when_default
+    /:condition_{value}
+///LOCATION_{TAG}
+  /:visual_description_{value}
+  //:SUB_LOCATION_MAIN
+    /:description_{value}
+    /:north_view_{value}
+    /:east_view_{value}
+    /:south_view_{value}
+    /:west_view_{value}
+///SERIES_MAIN
+  /:summary_{value}
+  /:chapter_1_CHAPTER_1
+///CHAPTER_1
+  /:chapter_id_CHAPTER_1
+  /:parent_series_MAIN
+  /:summary_{value}
+  /:act_1_ACT_1
+///ACT_1
+  /:act_id_ACT_1
+  /:parent_chapter_CHAPTER_1
+  /:summary_{value}
+  /:scene_1_SCENE_1
+///
+
+Never replace the top-level chapter with only a field. A valid outline has
+one explicit ///CHAPTER_1 block and at least one explicit ///ACT_* block.
 """
 
 

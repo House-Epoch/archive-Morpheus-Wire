@@ -9,6 +9,7 @@ import logging
 import mimetypes
 import os
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -154,19 +155,66 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
 # creds (core.usage_tracking.get_usage_tracker() returns None in that case).
 try:  # pragma: no cover - exercised via integration
     from core.usage_tracking import (
+        estimate_token_cost,
         extract_usage_from_response,
         get_current_context,
         get_usage_tracker,
     )
 except Exception:  # noqa: BLE001,bare-except-ok — tracking is advisory
+    estimate_token_cost = None  # type: ignore[assignment]
     extract_usage_from_response = None  # type: ignore[assignment]
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
 
-DEFAULT_STAGE1_REASONING_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_REASONING_MODEL", "grok-4.20-multi-agent-0309")
-DEFAULT_REASONING_MODEL = "grok-4.20-multi-agent-0309"
-DEFAULT_MULTI_AGENT_MODEL = "grok-4.20-multi-agent-0309"
+DEFAULT_XAI_LANGUAGE_MODEL = os.getenv("MORPHEUSWIRE_XAI_MODEL", "grok-4.3-latest")
+DEFAULT_STAGE1_REASONING_MODEL = os.getenv(
+    "MORPHEUSWIRE_STAGE1_REASONING_MODEL",
+    DEFAULT_XAI_LANGUAGE_MODEL,
+)
+DEFAULT_REASONING_MODEL = os.getenv(
+    "MORPHEUSWIRE_REASONING_MODEL",
+    DEFAULT_XAI_LANGUAGE_MODEL,
+)
+DEFAULT_MULTI_AGENT_MODEL = os.getenv(
+    "MORPHEUSWIRE_MULTI_AGENT_MODEL",
+    DEFAULT_XAI_LANGUAGE_MODEL,
+)
 XAI_BASE_URL = "https://api.x.ai/v1"
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _estimate_tokens_from_text(value: Any) -> int:
+    text = json.dumps(value, ensure_ascii=False, default=str) if not isinstance(value, str) else value
+    return max(0, (len(text.encode("utf-8")) + 3) // 4)
+
+
+def _usage_context_metadata(context: Any) -> dict[str, Any]:
+    if context is None:
+        return {}
+    metadata: dict[str, Any] = {}
+    for key in ("run_id", "phase", "handler", "agent_name", "item_id", "frame_id", "beat_id", "round_id"):
+        value = getattr(context, key, None)
+        if value is not None and str(value) != "":
+            metadata[key] = str(value)
+    if "round_id" in metadata:
+        metadata["round"] = metadata["round_id"]
+    return metadata
+
+
+def _append_local_usage_log(row: dict[str, Any]) -> None:
+    path_text = os.getenv("SCREENWIRE_LOCAL_TOKEN_USAGE_LOG", "").strip()
+    if not path_text:
+        return
+    try:
+        path = Path(path_text)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+    except Exception as exc:  # noqa: BLE001 - observability cannot break model calls
+        logger.debug("local_usage_log_failed: %s", exc)
 
 
 def _track_xai_usage(
@@ -175,6 +223,8 @@ def _track_xai_usage(
     model: str,
     request_kind: str,
     cache_key: str = "",
+    request_payload: Any | None = None,
+    response_text: str = "",
 ) -> None:
     """Record token usage for a completed xAI call.
 
@@ -182,12 +232,19 @@ def _track_xai_usage(
     request handler or worker). No-op if Team Console tracking isn't wired
     up in this process.
     """
-    if get_usage_tracker is None or extract_usage_from_response is None:
-        return
-    tracker = get_usage_tracker()
-    if tracker is None:
+    if extract_usage_from_response is None:
         return
     usage = extract_usage_from_response(response)
+    usage_source = "provider"
+    provider_reported_usage = any(usage.values())
+    if not provider_reported_usage and os.getenv("SCREENWIRE_LOCAL_TOKEN_USAGE_LOG", "").strip():
+        usage_source = "estimated_chars_4"
+        usage = {
+            "input_tokens": _estimate_tokens_from_text(request_payload),
+            "output_tokens": _estimate_tokens_from_text(response_text),
+            "reasoning_tokens": 0,
+            "cached_input_tokens": 0,
+        }
     if not any(usage.values()):
         return
     context = get_current_context() if get_current_context is not None else None
@@ -195,6 +252,10 @@ def _track_xai_usage(
     team_id = getattr(context, "team_id", None) if context else None
     user_id = getattr(context, "user_id", None) if context else None
     tier = getattr(context, "tier", None) if context else None
+    metadata = _usage_context_metadata(context)
+    if tier:
+        metadata.setdefault("tier", tier)
+    metadata["usage_source"] = usage_source
     # ThreadPoolExecutor workers don't inherit the ContextVar set in the
     # main thread (Python's threading doesn't propagate contextvars
     # automatically). The worker plants SCREENWIRE_CURRENT_* on the
@@ -211,6 +272,36 @@ def _track_xai_usage(
         )
     if team_id is None:
         team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
+    estimated_cost = (
+        estimate_token_cost(provider="xai", model=model, **usage)
+        if estimate_token_cost is not None
+        else 0.0
+    )
+    _append_local_usage_log(
+        {
+            "timestamp": _utc_now_iso(),
+            "provider": "xai",
+            "model": model,
+            "request_kind": request_kind,
+            "project_id": project_id,
+            "team_id": team_id,
+            "user_id": user_id,
+            "request_id": getattr(response, "id", None),
+            "prompt_cache_key": cache_key or None,
+            "input_tokens": int(usage.get("input_tokens") or 0),
+            "output_tokens": int(usage.get("output_tokens") or 0),
+            "reasoning_tokens": int(usage.get("reasoning_tokens") or 0),
+            "cached_input_tokens": int(usage.get("cached_input_tokens") or 0),
+            "total_tokens": sum(int(usage.get(key) or 0) for key in ("input_tokens", "output_tokens", "reasoning_tokens")),
+            "estimated_cost_usd": estimated_cost,
+            "metadata": metadata,
+        }
+    )
+    if not provider_reported_usage or get_usage_tracker is None:
+        return
+    tracker = get_usage_tracker()
+    if tracker is None:
+        return
     try:
         coro = tracker.record_token_usage(
             provider="xai",
@@ -222,7 +313,7 @@ def _track_xai_usage(
             request_id=getattr(response, "id", None),
             prompt_cache_key=cache_key or None,
             tier=tier,
-            metadata={"tier": tier} if tier else None,
+            metadata=metadata,
             **usage,
         )
         # Schedule without awaiting — the tracker drains its own queue.
@@ -236,7 +327,7 @@ def _track_xai_usage(
             _submit_coroutine(coro)
     except Exception as exc:
         # Observability path — never let tracking break a generation.
-        LOGGER.debug("usage_tracking_failed: %s", exc)
+        logger.debug("usage_tracking_failed: %s", exc)
 
 _STAGE1_HINTS = (
     "creative_coordinator",
@@ -435,8 +526,16 @@ class XAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = await self._chat_create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
-        return _extract_chat_text(response)
+        text = _extract_chat_text(response)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            request_payload=request,
+            response_text=text,
+        )
+        return text
 
     async def generate_json(
         self,
@@ -476,8 +575,16 @@ class XAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = await self._chat_create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
-        return _parse_json_response(_extract_chat_text(response), context=schema_name)
+        text = _extract_chat_text(response)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            request_payload=request,
+            response_text=text,
+        )
+        return _parse_json_response(text, context=schema_name)
 
     async def generate_json_with_image(
         self,
@@ -552,8 +659,16 @@ class XAIClient(_BaseXAIClient):
         if previous_response_id:
             request["previous_response_id"] = previous_response_id
         response = await self.client.responses.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
-        return _extract_response_text(response)
+        text = _extract_response_text(response)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="responses",
+            cache_key=cache_key,
+            request_payload=request,
+            response_text=text,
+        )
+        return text
 
 
 class SyncXAIClient(_BaseXAIClient):
@@ -601,8 +716,16 @@ class SyncXAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = self.client.chat.completions.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
-        return _extract_chat_text(response)
+        text = _extract_chat_text(response)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            request_payload=request,
+            response_text=text,
+        )
+        return text
 
     def generate_json(
         self,
@@ -642,8 +765,16 @@ class SyncXAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = self.client.chat.completions.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
-        return _parse_json_response(_extract_chat_text(response), context=schema_name)
+        text = _extract_chat_text(response)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            request_payload=request,
+            response_text=text,
+        )
+        return _parse_json_response(text, context=schema_name)
 
     def generate_text_with_tools(
         self,
@@ -681,7 +812,15 @@ class SyncXAIClient(_BaseXAIClient):
                 request["previous_response_id"] = previous_response_id
 
             response = self.client.responses.create(**request)
-            _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
+            response_text = _extract_response_text(response)
+            _track_xai_usage(
+                response,
+                model=resolved_model,
+                request_kind="responses",
+                cache_key=cache_key,
+                request_payload=request,
+                response_text=response_text,
+            )
 
             tool_outputs: list[dict[str, Any]] = []
             for item in getattr(response, "output", []) or []:
@@ -703,7 +842,7 @@ class SyncXAIClient(_BaseXAIClient):
                 )
 
             if not tool_outputs:
-                return _extract_response_text(response)
+                return response_text
 
             previous_response_id = getattr(response, "id", None)
             current_input = tool_outputs
@@ -740,8 +879,16 @@ class SyncXAIClient(_BaseXAIClient):
         if previous_response_id:
             request["previous_response_id"] = previous_response_id
         response = self.client.responses.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
-        return _extract_response_text(response), getattr(response, "id", None)
+        text = _extract_response_text(response)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="responses",
+            cache_key=cache_key,
+            request_payload=request,
+            response_text=text,
+        )
+        return text, getattr(response, "id", None)
 
     def list_models(self) -> list[str]:
         models = self.client.models.list()
