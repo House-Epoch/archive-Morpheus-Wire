@@ -58,7 +58,7 @@ def parse_dsl(text: str) -> list[dict[str, Any]]:
         return {"_tag": tag.strip(), "_fields": {}, "_children": []}
 
     for raw_line in text.splitlines():
-        line = raw_line.rstrip()
+        line = raw_line.strip()
         if not line or line == "///":
             continue
 

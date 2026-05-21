@@ -30,11 +30,13 @@ SCAN_TARGETS = (
 # - schema aliases and serialized compatibility fields
 # - scene/shot payload compatibility until 3.18, 3.27, 3.35, 3.36
 # - Phase 2 prose contracts remain scene-shaped at the coordinator boundary
+# - DSL translation bridge uses scene_id to infer SERIES/CHAPTER/ACT/SCENE hierarchy
 ALLOWED_DIRECT_LEGACY_PATHS = {
     Path("pipeline/graph/coordinator.py"),
     Path("pipeline/graph/materializer.py"),
     Path("pipeline/graph/prose_schema_counterwave.py"),
     Path("pipeline/graph/schema.py"),
+    Path("pipeline/graph/dsl/translation.py"),
 }
 
 

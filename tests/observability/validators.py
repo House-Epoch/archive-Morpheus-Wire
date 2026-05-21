@@ -235,10 +235,33 @@ def validate_dsl_roundtrip() -> CheckResult:
                 message=f"Tag mismatch: {orig_tags} vs {re_tags}",
             )
 
+        # Compare field-level fidelity (not just tags)
+        field_mismatches: list[str] = []
+        for i, (orig, rp) in enumerate(zip(entities, re_parsed)):
+            orig_fields = set(orig.get("_fields", {}).keys())
+            rp_fields = set(rp.get("_fields", {}).keys())
+            if orig_fields != rp_fields:
+                field_mismatches.append(
+                    f"Entity {orig.get('_tag', i)}: orig fields {orig_fields} vs re-parsed {rp_fields}"
+                )
+            orig_children = orig.get("_children", [])
+            rp_children = rp.get("_children", [])
+            if len(orig_children) != len(rp_children):
+                field_mismatches.append(
+                    f"Entity {orig.get('_tag', i)}: child count {len(orig_children)} vs {len(rp_children)}"
+                )
+        if field_mismatches:
+            return CheckResult(
+                contact_name="dsl_roundtrip",
+                status=CheckStatus.FAIL,
+                message=f"Field-level mismatch: {'; '.join(field_mismatches)}",
+                missing_fields=field_mismatches,
+            )
+
         return CheckResult(
             contact_name="dsl_roundtrip",
             status=CheckStatus.PASS,
-            message=f"Round-trip OK: {len(entities)} entities preserved",
+            message=f"Round-trip OK: {len(entities)} entities, fields and children preserved",
         )
     except Exception as exc:
         logger.error("Validation failed: %s", exc)
