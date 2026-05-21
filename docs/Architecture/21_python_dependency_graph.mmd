@@ -128,7 +128,6 @@ graph TD
     pipeline_phase3_media_snapshot["pipeline.phase3_media_snapshot"]
     pipeline_phase3_postprocessing["pipeline.phase3_postprocessing"]
     pipeline_phase3_simplified_contract["pipeline.phase3_simplified_contract"]
-    pipeline_phase4_asset_validation["pipeline.phase4_asset_validation"]
     pipeline_phase5_frame_worker["pipeline.phase5_frame_worker"]
     pipeline_phase6_dialogue_extension["pipeline.phase6_dialogue_extension"]
     pipeline_phase6_frame_worklist["pipeline.phase6_frame_worklist"]
@@ -265,7 +264,6 @@ graph TD
     tests_test_phase3_graph_staleness["tests.test_phase3_graph_staleness"]
     tests_test_phase3_media_snapshot["tests.test_phase3_media_snapshot"]
     tests_test_phase3_postprocessing["tests.test_phase3_postprocessing"]
-    tests_test_phase4_asset_validation["tests.test_phase4_asset_validation"]
     tests_test_phase5_frame_worker["tests.test_phase5_frame_worker"]
     tests_test_phase6_dialogue_extension["tests.test_phase6_dialogue_extension"]
     tests_test_phase6_export_readiness["tests.test_phase6_export_readiness"]
@@ -352,7 +350,6 @@ graph TD
     tests_test_sidecar_replicate["tests.test_sidecar_replicate"]
     tests_test_sidecar_replicate_runtime["tests.test_sidecar_replicate_runtime"]
     tests_test_sidecar_report_routes["tests.test_sidecar_report_routes"]
-    tests_test_sidecar_review_alignment["tests.test_sidecar_review_alignment"]
     tests_test_sidecar_review_finalization["tests.test_sidecar_review_finalization"]
     tests_test_sidecar_review_runtime["tests.test_sidecar_review_runtime"]
     tests_test_sidecar_scaffold_refresh["tests.test_sidecar_scaffold_refresh"]
@@ -490,7 +487,6 @@ graph TD
     web_sidecar_r2v_helpers["web.sidecar_r2v_helpers"]
     web_sidecar_replicate["web.sidecar_replicate"]
     web_sidecar_replicate_runtime["web.sidecar_replicate_runtime"]
-    web_sidecar_review_alignment["web.sidecar_review_alignment"]
     web_sidecar_review_finalization["web.sidecar_review_finalization"]
     web_sidecar_review_runtime["web.sidecar_review_runtime"]
     web_sidecar_scaffold_refresh["web.sidecar_scaffold_refresh"]
@@ -765,7 +761,6 @@ graph TD
     pipeline_legacy_runner --> pipeline_phase3_media_snapshot
     pipeline_legacy_runner --> pipeline_phase3_postprocessing
     pipeline_legacy_runner --> pipeline_phase3_simplified_contract
-    pipeline_legacy_runner --> pipeline_phase4_asset_validation
     pipeline_legacy_runner --> pipeline_phase5_frame_worker
     pipeline_legacy_runner --> pipeline_phase6_dialogue_extension
     pipeline_legacy_runner --> pipeline_phase6_video_clips
@@ -828,10 +823,6 @@ graph TD
     pipeline_phase3_postprocessing --> pipeline_graph_store
     pipeline_phase3_simplified_contract --> pipeline_graph_schema
     pipeline_phase3_simplified_contract --> pipeline_graph_store
-    pipeline_phase4_asset_validation --> media_paths
-    pipeline_phase4_asset_validation --> pipeline_graph_prompt_assembler
-    pipeline_phase4_asset_validation --> pipeline_graph_runtime_state
-    pipeline_phase4_asset_validation --> pipeline_graph_store
     pipeline_phase6_dialogue_extension --> pipeline
     pipeline_phase6_dialogue_extension --> pipeline_whisper_check
     pipeline_phase6_frame_worklist --> pipeline
@@ -866,7 +857,6 @@ graph TD
     pipeline_project_cover --> persistence
     pipeline_project_cover --> pipeline
     pipeline_project_cover --> pipeline_llm_xai_client
-    pipeline_project_cover --> pipeline_phase4_asset_validation
     pipeline_project_cover --> pipeline_project_runtime_config
     pipeline_project_report --> pipeline_video_prompt_projection
     pipeline_project_runtime_config --> core_screenwire_contracts
@@ -949,8 +939,6 @@ graph TD
     tests_test_entity_media_canonicalization --> pipeline_graph_runtime_state
     tests_test_entity_media_canonicalization --> pipeline_graph_schema
     tests_test_entity_media_canonicalization --> pipeline_graph_store
-    tests_test_entity_media_canonicalization --> pipeline_phase4_asset_validation
-    tests_test_entity_media_canonicalization --> pipeline_project_runtime_config
     tests_test_entity_media_canonicalization --> tests_test_pipeline_smoke_e2e
     tests_test_entity_media_canonicalization --> web_sidecar_app
     tests_test_entity_media_canonicalization --> web_workspace_api
@@ -1056,8 +1044,6 @@ graph TD
     tests_test_phase3_graph_staleness --> pipeline_phase3_graph_staleness
     tests_test_phase3_media_snapshot --> pipeline_phase3_media_snapshot
     tests_test_phase3_postprocessing --> pipeline_phase3_postprocessing
-    tests_test_phase4_asset_validation --> media_paths
-    tests_test_phase4_asset_validation --> pipeline_phase4_asset_validation
     tests_test_phase5_frame_worker --> pipeline_phase5_frame_worker
     tests_test_phase6_dialogue_extension --> pipeline_phase6_dialogue_extension
     tests_test_phase6_dialogue_extension --> pipeline_whisper_check
@@ -1189,7 +1175,6 @@ graph TD
     tests_test_sidecar_replicate_runtime --> web
     tests_test_sidecar_replicate_runtime --> web_sidecar_replicate_runtime
     tests_test_sidecar_report_routes --> web_routes_reports
-    tests_test_sidecar_review_alignment --> web_sidecar_review_alignment
     tests_test_sidecar_review_finalization --> web_sidecar_review_finalization
     tests_test_sidecar_review_runtime --> web_sidecar_review_runtime
     tests_test_sidecar_scaffold_refresh --> web_sidecar_scaffold_refresh
@@ -1469,7 +1454,6 @@ graph TD
     web_sidecar_r2v_helpers --> media_downsample
     web_sidecar_replicate_runtime --> web
     web_sidecar_replicate_runtime --> web_sidecar_replicate
-    web_sidecar_review_finalization --> web_sidecar_review_alignment
     web_sidecar_review_runtime --> pipeline_graph_reference_collector
     web_sidecar_review_runtime --> pipeline_graph_runtime_state
     web_sidecar_review_runtime --> pipeline_graph_store

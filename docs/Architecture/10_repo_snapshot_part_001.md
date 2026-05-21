@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-21T08:12:05.168907+00:00`
+- Generated at: `2026-05-21T13:16:11.442102+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `936`
-- Text files embedded: `899`
+- Included files: `932`
+- Text files embedded: `895`
 - Binary files summarized: `37`
-- Total bytes scanned: `18891790`
+- Total bytes scanned: `18850372`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -1062,7 +1062,7 @@ CMD ["/app/bin/start-service.sh"]
   - Drained the Phase 3 simplified-contract gap wrapper; legacy runner now calls `pipeline.phase3_simplified_contract` directly, and the test targets the extracted module.
   - Drained Phase 6 dialogue-extension module-level wrappers; the driver context now injects the extracted module functions directly, and dialogue tracking tests target `pipeline.phase6_dialogue_extension`.
   - Extracted the Phase 2 round graph snapshot helper to `pipeline.phase2_round_snapshot`; Phase 2 and `scripts/audit_harness.py` no longer import that helper from `legacy_runner.py`.
-  - Drained Phase 4 asset-validation module-level wrappers; Phase 4/5 now inject `pipeline.phase4_asset_validation` directly, and media canonicalization tests target the extracted module.
+  - Removed the late Phase 4/5 reference asset-validation/regeneration path; Phase 5 no longer audits or repairs reference images before frame generation.
   - Extracted project cover summary/generation/manifest stamping to `pipeline.project_cover`; Phase 3/4 now pass explicit cover contexts, and the cover script/tests no longer import `pipeline.legacy_runner`.
   - Extracted manifest-language normalization, contract gates, cleanup, repair, and stitching helpers to `pipeline.manifest_language`; manifest tests now target the extracted module, and Phase 3 quality-gate logic lives in `pipeline.quality_gates`.
   - Extracted phase prerequisite healing, phase reuse checks, and Phase 1 reuse/scan helpers to `pipeline.phase_reuse`; prerequisite/reuse tests now target the extracted module.
@@ -106941,7 +106941,6 @@ class FieldProvenance(BaseModel):
       prose_rep:r{n}                         — Phase 2 REP round n
       schema_keeper                          — Phase 2 schema counterwave
       schema_refresh                         — workspace_api.refresh_schema
-      asset_validation:phase_{n}             — Phase n asset gate fix-up
       asset_index_overlay                    — server.py overlay reconciler
       operator:<user_id_or_email>            — chat / direct-edit by operator
       morpheus_action:<tool_name>            — agent action tool write
@@ -137117,7 +137116,6 @@ from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_expo
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import quality_gates as _quality_gates
 from pipeline import reporting as _pipeline_reporting
-from pipeline import phase4_asset_validation as _phase4_asset_validation
 from pipeline import phase3_graph_builder as _phase3_graph_builder
 from pipeline import phase3_graph_staleness as _phase3_graph_staleness
 from pipeline import phase3_media_snapshot as _phase3_media_snapshot
@@ -141150,30 +141148,9 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
     log_ok(f"Phase 3 complete in {timer.elapsed_str()}")
 
 
-def _phase4_asset_validation_context() -> _phase4_asset_validation.Phase4AssetValidationContext:
-    return _phase4_asset_validation.build_phase4_asset_validation_context(
-        skills_dir=SKILLS_DIR,
-        pipeline_run_id=os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
-        phase=os.environ.get(PHASE_ENV, ""),
-        read_onboarding_config=_project_runtime_config.read_onboarding_config,
-        resolve_regen_image_size=_resolve_regen_image_size,
-        stream_subprocess=_stream_subprocess,
-        log=log,
-        log_ok=log_ok,
-        log_warn=log_warn,
-    )
-
-
 def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
     """Phase 4 -- reference image population driver."""
-    asset_validation_context = _phase4_asset_validation_context()
     project_cover_context = _project_cover_context()
-
-    def programmatic_asset_validation_and_regen(base: Path) -> None:
-        _phase4_asset_validation.programmatic_asset_validation_and_regen(
-            base,
-            asset_validation_context,
-        )
 
     def generate_project_cover_art(
         project_dir: Path,
@@ -141198,8 +141175,6 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
             pipeline_logger=_PIPELINE_LOGGER,
             timer_factory=Timer,
             stream_subprocess=_stream_subprocess,
-            programmatic_image_checks=_phase4_asset_validation.programmatic_image_checks,
-            programmatic_asset_validation_and_regen=programmatic_asset_validation_and_regen,
             run_project_report=_run_project_report,
             generate_project_cover_art=generate_project_cover_art,
             list_dir_files=list_dir_files,
@@ -141217,12 +141192,6 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
         ),
         dry_run=dry_run,
     )
-
-
-def _audit_phase4_assets() -> dict:
-    from pipeline.graph.store import GraphStore
-
-    return _phase4_asset_validation.audit_phase4_assets(PROJECT_DIR, graph_store_factory=GraphStore)
 
 
 def _run_final_frame_worker(
@@ -141483,19 +141452,6 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
 def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
     """Phase 5 -- final frame generation driver."""
 
-    def graph_store_factory(*args, **kwargs):
-        from pipeline.graph.store import GraphStore
-
-        return GraphStore(*args, **kwargs)
-
-    asset_validation_context = _phase4_asset_validation_context()
-
-    def programmatic_asset_validation_and_regen(base: Path) -> None:
-        _phase4_asset_validation.programmatic_asset_validation_and_regen(
-            base,
-            asset_validation_context,
-        )
-
     return run_phase_5_frames(
         Phase5FramesContext(
             project_dir=PROJECT_DIR,
@@ -141506,9 +141462,6 @@ def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
             frame_gen_concurrency=FRAME_GEN_CONCURRENCY,
             timer_factory=Timer,
             read_manifest=read_manifest,
-            graph_store_factory=graph_store_factory,
-            audit_phase4_assets=_audit_phase4_assets,
-            programmatic_asset_validation_and_regen=programmatic_asset_validation_and_regen,
             generate_final_frames=_generate_final_frames,
             stream_subprocess=_stream_subprocess,
             run_project_report=_run_project_report,
@@ -152851,384 +152804,6 @@ def ensure_phase_3_simplified_contract(
     )
 ```
 
-## `pipeline/phase4_asset_validation.py`
-
-```python
-"""Phase 4 asset validation, regeneration, and audit helpers."""
-
-from __future__ import annotations
-
-import sys
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Callable
-
-from media.paths import (
-    cast_composite_path,
-    cast_composites_dir,
-    location_primary_dir,
-    location_primary_path,
-    prop_generated_dir,
-    prop_image_path,
-)
-
-AR_TO_SIZE_MAP: dict[str, str] = {
-    "16:9": "landscape_16_9",
-    "9:16": "portrait_9_16",
-    "4:3": "landscape_4_3",
-    "1:1": "square_hd",
-}
-
-MIN_VALID_SIZE = 10240
-MAX_REGEN_ATTEMPTS = 2
-LOCKED_ENTITY_IMAGE_STATUSES = {"user_uploaded", "agent_locked"}
-
-
-@dataclass(frozen=True)
-class Phase4AssetValidationContext:
-    skills_dir: Path
-    pipeline_run_id: str
-    phase: str
-    graph_store_factory: Callable[[str], Any]
-    read_onboarding_config: Callable[[Path], dict[str, Any]]
-    resolve_regen_image_size: Callable[..., str]
-    stream_subprocess: Callable[..., Any]
-    assemble_composite_prompt: Callable[[Any, str], dict[str, Any]]
-    assemble_location_prompt: Callable[[Any, str], dict[str, Any]]
-    assemble_prop_prompt: Callable[[Any, str], dict[str, Any]]
-    mark_cast_asset: Callable[..., None]
-    mark_location_asset: Callable[..., None]
-    mark_prop_asset: Callable[..., None]
-    save_graph_projection: Callable[..., None]
-    log: Callable[[str], None]
-    log_ok: Callable[[str], None]
-    log_warn: Callable[[str], None]
-    python_executable: str = sys.executable
-
-
-def build_phase4_asset_validation_context(
-    *,
-    skills_dir: Path,
-    pipeline_run_id: str,
-    phase: str,
-    read_onboarding_config: Callable[[Path], dict[str, Any]],
-    resolve_regen_image_size: Callable[..., str],
-    stream_subprocess: Callable[..., Any],
-    log: Callable[[str], None],
-    log_ok: Callable[[str], None],
-    log_warn: Callable[[str], None],
-    graph_store_factory: Callable[[str], Any] | None = None,
-    assemble_composite_prompt_fn: Callable[[Any, str], dict[str, Any]] | None = None,
-    assemble_location_prompt_fn: Callable[[Any, str], dict[str, Any]] | None = None,
-    assemble_prop_prompt_fn: Callable[[Any, str], dict[str, Any]] | None = None,
-    mark_cast_asset_fn: Callable[..., None] | None = None,
-    mark_location_asset_fn: Callable[..., None] | None = None,
-    mark_prop_asset_fn: Callable[..., None] | None = None,
-    save_graph_projection_fn: Callable[..., None] | None = None,
-    python_executable: str = sys.executable,
-) -> Phase4AssetValidationContext:
-    if graph_store_factory is None:
-        from pipeline.graph.store import GraphStore
-
-        graph_store_factory = GraphStore
-    if (
-        assemble_composite_prompt_fn is None
-        or assemble_location_prompt_fn is None
-        or assemble_prop_prompt_fn is None
-    ):
-        from pipeline.graph.prompt_assembler import (
-            assemble_composite_prompt,
-            assemble_location_prompt,
-            assemble_prop_prompt,
-        )
-
-        assemble_composite_prompt_fn = assemble_composite_prompt_fn or assemble_composite_prompt
-        assemble_location_prompt_fn = assemble_location_prompt_fn or assemble_location_prompt
-        assemble_prop_prompt_fn = assemble_prop_prompt_fn or assemble_prop_prompt
-    if (
-        mark_cast_asset_fn is None
-        or mark_location_asset_fn is None
-        or mark_prop_asset_fn is None
-        or save_graph_projection_fn is None
-    ):
-        from pipeline.graph.runtime_state import (
-            mark_cast_asset,
-            mark_location_asset,
-            mark_prop_asset,
-            save_graph_projection,
-        )
-
-        mark_cast_asset_fn = mark_cast_asset_fn or mark_cast_asset
-        mark_location_asset_fn = mark_location_asset_fn or mark_location_asset
-        mark_prop_asset_fn = mark_prop_asset_fn or mark_prop_asset
-        save_graph_projection_fn = save_graph_projection_fn or save_graph_projection
-
-    return Phase4AssetValidationContext(
-        skills_dir=skills_dir,
-        pipeline_run_id=pipeline_run_id,
-        phase=phase,
-        graph_store_factory=graph_store_factory,
-        read_onboarding_config=read_onboarding_config,
-        resolve_regen_image_size=resolve_regen_image_size,
-        stream_subprocess=stream_subprocess,
-        assemble_composite_prompt=assemble_composite_prompt_fn,
-        assemble_location_prompt=assemble_location_prompt_fn,
-        assemble_prop_prompt=assemble_prop_prompt_fn,
-        mark_cast_asset=mark_cast_asset_fn,
-        mark_location_asset=mark_location_asset_fn,
-        mark_prop_asset=mark_prop_asset_fn,
-        save_graph_projection=save_graph_projection_fn,
-        log=log,
-        log_ok=log_ok,
-        log_warn=log_warn,
-        python_executable=python_executable,
-    )
-
-
-def programmatic_image_checks(base: Path) -> list[str]:
-    """Run programmatic checks on generated images."""
-    issues: list[str] = []
-    for subdir, label in [
-        (base / cast_composites_dir(), "cast composite"),
-        (base / location_primary_dir(), "location image"),
-        (base / prop_generated_dir(), "prop image"),
-    ]:
-        if not subdir.exists():
-            continue
-        for image_path in subdir.glob("*.png"):
-            if image_path.stat().st_size < MIN_VALID_SIZE:
-                issues.append(f"{label} {image_path.name} is {image_path.stat().st_size} bytes - likely corrupt")
-    return issues
-
-
-def phase4_entity_image_status(node: Any, target: str) -> str:
-    if target == "cast":
-        return str(getattr(node, "composite_status", "") or "").strip().lower()
-    return str(getattr(node, "image_status", "") or "").strip().lower()
-
-
-def phase4_preserve_locked_entity_from_disk(store: Any, graph: Any, target: str, entity_id: str) -> bool:
-    """Keep late user/agent reference locks from being clobbered by Phase 4."""
-    try:
-        current = store.load()
-    except Exception:
-        return False
-
-    if target == "cast":
-        current_node = current.cast.get(entity_id)
-        graph_node = graph.cast.get(entity_id)
-        status_field = "composite_status"
-        path_field = "composite_path"
-    elif target == "location":
-        current_node = current.locations.get(entity_id)
-        graph_node = graph.locations.get(entity_id)
-        status_field = "image_status"
-        path_field = "primary_image_path"
-    elif target == "prop":
-        current_node = current.props.get(entity_id)
-        graph_node = graph.props.get(entity_id)
-        status_field = "image_status"
-        path_field = "image_path"
-    else:
-        return False
-
-    if current_node is None or graph_node is None:
-        return False
-    status = str(getattr(current_node, status_field, "") or "").strip().lower()
-    if status not in LOCKED_ENTITY_IMAGE_STATUSES:
-        return False
-    setattr(graph_node, status_field, getattr(current_node, status_field, ""))
-    setattr(graph_node, path_field, getattr(current_node, path_field, ""))
-    for field in ("storage_object_path", "storage_bucket"):
-        value = str(getattr(current_node, field, "") or "").strip()
-        if value:
-            setattr(graph_node, field, value)
-    return True
-
-
-def programmatic_asset_validation_and_regen(base: Path, context: Phase4AssetValidationContext) -> None:
-    """Validate entity assets, regenerate missing/corrupt outputs, and reproject graph state."""
-    stats = {"reviewed": 0, "missing_regen": 0, "corrupt_regen": 0, "regen_ok": 0, "regen_fail": 0}
-
-    onboarding = context.read_onboarding_config(base)
-    project_ar = str(onboarding.get("aspectRatio", "")).strip()
-    run_id = context.pipeline_run_id
-    phase = context.phase
-    store = context.graph_store_factory(str(base))
-    graph = store.load()
-    graph_dirty = False
-
-    prompt_builders = {
-        "cast": (graph.cast, context.assemble_composite_prompt),
-        "location": (graph.locations, context.assemble_location_prompt),
-        "prop": (graph.props, context.assemble_prop_prompt),
-    }
-
-    for target, (registry, prompt_builder) in prompt_builders.items():
-        for entity_id in sorted(registry.keys()):
-            node = registry.get(entity_id)
-            prompt_data = prompt_builder(graph, entity_id)
-            output_path = base / prompt_data["out_path"]
-            prompt_file = base / {
-                "cast": f"cast/prompts/{entity_id}_composite.json",
-                "location": f"locations/prompts/{entity_id}_location.json",
-                "prop": f"props/prompts/{entity_id}_prop.json",
-            }[target]
-            stats["reviewed"] += 1
-            status = phase4_entity_image_status(node, target)
-            if status in LOCKED_ENTITY_IMAGE_STATUSES:
-                if output_path.exists() and output_path.stat().st_size >= MIN_VALID_SIZE:
-                    context.log_ok(f"Locked {target} image preserved: {output_path.name} ({status})")
-                else:
-                    context.log_warn(
-                        f"Locked {target} image missing/corrupt and will not be regenerated: "
-                        f"{output_path.name} ({status})"
-                    )
-                continue
-
-            needs_regen = False
-            if not output_path.exists():
-                context.log_warn(f"Missing {target} image: {output_path.name}")
-                stats["missing_regen"] += 1
-                needs_regen = True
-            elif output_path.stat().st_size < MIN_VALID_SIZE:
-                context.log_warn(f"Corrupt {target} image ({output_path.stat().st_size}B): {output_path.name}")
-                stats["corrupt_regen"] += 1
-                needs_regen = True
-
-            if needs_regen:
-                gen_prompt = prompt_data.get("prompt", prompt_data.get("text", ""))
-                if not gen_prompt:
-                    context.log_warn(f"  No prompt available for {entity_id} - skipping regen")
-                    stats["regen_fail"] += 1
-                    continue
-
-                try:
-                    size = context.resolve_regen_image_size(prompt_data, prompt_file=prompt_file)
-                except ValueError as exc:
-                    context.log_warn(f"  {exc} - skipping regen")
-                    stats["regen_fail"] += 1
-                    continue
-
-                if target in ("location", "prop") and project_ar:
-                    expected_size = AR_TO_SIZE_MAP.get(project_ar, "landscape_16_9")
-                    if size != expected_size:
-                        context.log_warn(
-                            f"  {prompt_file.name}: aspect ratio mismatch - "
-                            f"prompt size={size!r} but project aspectRatio={project_ar!r} "
-                            f"expects {expected_size!r}. Proceeding with prompt value."
-                        )
-
-                regen_ok = False
-                for attempt in range(1, MAX_REGEN_ATTEMPTS + 1):
-                    context.log(f"  Regenerating {output_path.name} (attempt {attempt}/{MAX_REGEN_ATTEMPTS})...")
-                    regen_result = context.stream_subprocess(
-                        [
-                            context.python_executable,
-                            str(context.skills_dir / "sw_fresh_generation"),
-                            "--prompt",
-                            gen_prompt,
-                            "--size",
-                            size,
-                            "--out",
-                            str(output_path),
-                            "--run-id",
-                            run_id,
-                            "--phase",
-                            phase,
-                        ],
-                        cwd=base,
-                        timeout=120,
-                        label=f"regen_{entity_id}",
-                    )
-                    if regen_result.returncode == 0 and output_path.exists() and output_path.stat().st_size >= MIN_VALID_SIZE:
-                        context.log_ok(f"  Regenerated {output_path.name} successfully")
-                        regen_ok = True
-                        break
-                    gen_prompt = gen_prompt.replace("sexy", "").replace("violent", "").replace("bloody", "").strip()
-
-                if regen_ok:
-                    stats["regen_ok"] += 1
-                else:
-                    stats["regen_fail"] += 1
-                    context.log_warn(f"  Failed to regenerate {output_path.name} after {MAX_REGEN_ATTEMPTS} attempts - skipping")
-                    continue
-
-            if output_path.exists() and output_path.stat().st_size >= MIN_VALID_SIZE:
-                if phase4_preserve_locked_entity_from_disk(store, graph, target, entity_id):
-                    graph_dirty = True
-                    continue
-                rel_path = str(output_path.relative_to(base))
-                if target == "cast":
-                    context.mark_cast_asset(graph, entity_id, rel_path, run_id=run_id, actor="asset_validation", phase=phase)
-                elif target == "location":
-                    context.mark_location_asset(graph, entity_id, rel_path, run_id=run_id, actor="asset_validation", phase=phase)
-                elif target == "prop":
-                    context.mark_prop_asset(graph, entity_id, rel_path, run_id=run_id, actor="asset_validation", phase=phase)
-                graph_dirty = True
-
-    if graph_dirty:
-        context.save_graph_projection(graph, base, store=store)
-        context.log_ok("Graph and manifest refreshed from validated asset outputs")
-
-    context.log(
-        f"Asset validation complete: {stats['reviewed']} reviewed, "
-        f"{stats['missing_regen']} missing, {stats['corrupt_regen']} corrupt, "
-        f"{stats['regen_ok']} regenerated OK, {stats['regen_fail']} failed"
-    )
-
-
-def audit_phase4_assets(project_dir: Path, *, graph_store_factory: Callable[[str], Any]) -> dict[str, Any]:
-    """Check that all expected Phase 4 assets exist before composing frames."""
-    store = graph_store_factory(str(project_dir))
-    graph = store.load()
-    base = project_dir
-
-    missing_cast: list[str] = []
-    missing_locations: list[str] = []
-    missing_props: list[str] = []
-
-    for cast_id, cast in graph.cast.items():
-        if cast.composite_path:
-            path = base / cast.composite_path
-            if not path.exists() or path.stat().st_size < MIN_VALID_SIZE:
-                missing_cast.append(cast_id)
-        else:
-            expected = base / cast_composite_path(cast_id)
-            if not expected.exists() or expected.stat().st_size < MIN_VALID_SIZE:
-                missing_cast.append(cast_id)
-
-    for location_id, location in graph.locations.items():
-        if location.primary_image_path:
-            path = base / location.primary_image_path
-            if not path.exists() or path.stat().st_size < MIN_VALID_SIZE:
-                missing_locations.append(location_id)
-        else:
-            expected = base / location_primary_path(location_id)
-            if not expected.exists() or expected.stat().st_size < MIN_VALID_SIZE:
-                missing_locations.append(location_id)
-
-    for prop_id, prop in graph.props.items():
-        if prop.image_path:
-            path = base / prop.image_path
-            if not path.exists() or path.stat().st_size < MIN_VALID_SIZE:
-                missing_props.append(prop_id)
-        else:
-            expected = base / prop_image_path(prop_id)
-            if not expected.exists() or expected.stat().st_size < MIN_VALID_SIZE:
-                missing_props.append(prop_id)
-
-    total = len(missing_cast) + len(missing_locations) + len(missing_props)
-
-    return {
-        "ready": total == 0,
-        "missing_cast": missing_cast,
-        "missing_locations": missing_locations,
-        "missing_props": missing_props,
-        "total_missing": total,
-    }
-```
-
 ## `pipeline/phase5_frame_worker.py`
 
 ```python
@@ -157208,8 +156783,6 @@ class Phase4ReferencesContext:
     pipeline_logger: Any
     timer_factory: Callable[[], Any]
     stream_subprocess: Callable[..., Any]
-    programmatic_image_checks: Callable[[Path], list[str]]
-    programmatic_asset_validation_and_regen: Callable[[Path], None]
     run_project_report: Callable[[Path], None]
     generate_project_cover_art: Callable[..., Any]
     list_dir_files: Callable[[Path], None]
@@ -157313,18 +156886,7 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
         except Exception as exc:
             context.log_warn(f"Image tagger batch failed: {exc}")
 
-    context.log("--- Phase 4b: Programmatic image validation ---")
-    context.emit_substage(phase=4, stage="4b", label="Validating reference images")
-    if not dry_run:
-        img_issues = context.programmatic_image_checks(context.project_dir)
-        if img_issues:
-            context.log_warn(f"Image checks found {len(img_issues)} issue(s):")
-            for issue in img_issues:
-                print(f"  - {issue}", flush=True)
-        else:
-            context.log_ok("All generated images pass size/integrity checks")
-
-    context.log("--- Phase 4c: Project prompt audit logs from graph ---")
+    context.log("--- Phase 4b: Project prompt audit logs from graph ---")
     if not dry_run:
         phase4c_assemble = context.stream_subprocess(
             [
@@ -157340,28 +156902,8 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
             context.run_project_report(context.project_dir)
         context.log_ok("Prompt audit logs refreshed from graph state")
 
-    context.log("--- Phase 4d: Asset validation + manifest sync ---")
-    if not dry_run:
-        context.programmatic_asset_validation_and_regen(context.project_dir)
-
-    context.log("--- Phase 4e: Refresh prompt audit logs after validation ---")
-    if not dry_run:
-        phase4e_assemble = context.stream_subprocess(
-            [
-                sys.executable,
-                str(context.skills_dir / "graph_assemble_prompts"),
-                "--project-dir",
-                str(context.project_dir),
-            ],
-            cwd=context.project_dir,
-            label="graph_assemble_prompts",
-        )
-        if phase4e_assemble.returncode == 0:
-            context.run_project_report(context.project_dir)
-        context.log_ok("Prompt audit logs refreshed with validated asset paths")
-
-    context.log("--- Phase 4f: Project cover artwork poster ---")
-    context.emit_substage(phase=4, stage="4f", label="Generating project cover poster")
+    context.log("--- Phase 4c: Project cover artwork poster ---")
+    context.emit_substage(phase=4, stage="4c", label="Generating project cover poster")
     if not dry_run:
         context.generate_project_cover_art(
             context.project_dir,
@@ -157391,10 +156933,9 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
         context.save_phase_report(4, timer, "phase_4_programmatic", None, created_files)
 
         if not context.run_quality_gate(4, base):
-            context.log_warn("Phase 4 quality gate FAILED -- re-running asset regen (attempt 2/2)...")
-            context.programmatic_asset_validation_and_regen(base)
-            if not context.run_quality_gate(4, base):
-                context.log_warn("Phase 4 quality gate still failing after retry -- proceeding with warnings")
+            context.log_warn(
+                "Phase 4 quality gate has warnings -- automatic reference image repair is disabled"
+            )
 
     if tag_watcher is not None and stop_tag_watcher is not None:
         try:
@@ -157488,9 +157029,6 @@ class Phase5FramesContext:
     frame_gen_concurrency: int
     timer_factory: Callable[[], Any]
     read_manifest: Callable[[], dict[str, Any]]
-    graph_store_factory: Callable[..., Any]
-    audit_phase4_assets: Callable[[], dict[str, Any]]
-    programmatic_asset_validation_and_regen: Callable[[Path], None]
     generate_final_frames: Callable[[bool], tuple[int, int, int]]
     stream_subprocess: Callable[..., Any]
     run_project_report: Callable[[Path], None]
@@ -157543,21 +157081,6 @@ def _phase_5_world_lock_check(context: Phase5FramesContext) -> None:
         context.log_ok(f"Phase 5 world-lock check passed -- era: {world_era}")
 
 
-def _phase_5_reference_asset_check(context: Phase5FramesContext) -> None:
-    context.graph_store_factory(str(context.project_dir)).load()
-    audit = context.audit_phase4_assets()
-    if audit["missing_cast"] or audit["missing_locations"] or audit["missing_props"]:
-        context.log_warn(f"Phase 5 asset audit: {audit['total_missing']} missing asset(s)")
-        if audit["missing_cast"]:
-            context.log_warn(f"  Cast: {', '.join(audit['missing_cast'])}")
-        if audit["missing_locations"]:
-            context.log_warn(f"  Locations: {', '.join(audit['missing_locations'])}")
-        if audit["missing_props"]:
-            context.log_warn(f"  Props: {', '.join(audit['missing_props'])}")
-        context.log("Falling back to Phase 4 reference regen for missing items...")
-        context.programmatic_asset_validation_and_regen(context.project_dir)
-
-
 def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -> None:
     """Run Phase 5 final frame generation and post-generation reporting."""
     context.log_header("PHASE 5 -- Final Frame Generation")
@@ -157568,7 +157091,6 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
 
     if not dry_run:
         _phase_5_world_lock_check(context)
-        _phase_5_reference_asset_check(context)
 
     if context.frame_continuity_ladder:
         context.log(
@@ -158124,8 +157646,8 @@ from PIL import Image, ImageDraw, ImageFont
 from media.paths import cast_composite_candidates, location_primary_path, prop_image_path
 from pipeline import project_runtime_config
 from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, SyncXAIClient, build_prompt_cache_key
-from pipeline.phase4_asset_validation import MIN_VALID_SIZE
 
+MIN_VALID_SIZE = 10240
 PROJECT_COVER_REFRESHABLE_STATUSES = {"fallback", "healed_fallback"}
 PROJECT_COVER_LOCK_STALE_SECONDS = 60 * 60 * 2
 
@@ -182178,26 +181700,14 @@ from PIL import Image
 import web.sidecar_app as server
 import web.workspace_api as workspace_api
 import web.workspace_graph as workspace_graph
-from pipeline.phase4_asset_validation import (
-    MIN_VALID_SIZE,
-    Phase4AssetValidationContext,
-    programmatic_asset_validation_and_regen,
-)
-from pipeline.graph.prompt_assembler import (
-    assemble_composite_prompt,
-    assemble_location_prompt,
-    assemble_prop_prompt,
-)
+from pipeline.graph.prompt_assembler import assemble_composite_prompt
 from pipeline.graph.runtime_state import (
-    mark_cast_asset,
     mark_cast_variant_asset,
-    mark_location_asset,
-    mark_prop_asset,
+    mark_cast_asset,
     save_graph_projection,
 )
 from pipeline.graph.schema import CastStateVariant, FramePromptNode
 from pipeline.graph.store import GraphStore
-from pipeline.project_runtime_config import resolve_regen_image_size
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -182216,11 +181726,6 @@ def _write_image(
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (96, 96), color).save(path, format=fmt)
-
-
-def _write_min_valid_asset(path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"x" * (MIN_VALID_SIZE + 1))
 
 
 def _load_graph_generate_assets_module():
@@ -182346,51 +181851,6 @@ def test_phase4_preserves_agent_locked_reference_status(tmp_path: Path) -> None:
     )
 
     assert graph.cast["cast_nova"].composite_status == "agent_locked"
-
-
-def test_asset_validation_does_not_demote_or_regenerate_user_upload(tmp_path: Path) -> None:
-    graph = build_live_smoke_graph(tmp_path)
-    cast = graph.cast["cast_nova"]
-    cast.composite_path = "cast/composites/cast_nova_ref.png"
-    cast.composite_status = "user_uploaded"
-    GraphStore(tmp_path).save(graph)
-
-    _write_min_valid_asset(tmp_path / assemble_composite_prompt(graph, "cast_nova")["out_path"])
-    for location_id in graph.locations:
-        _write_min_valid_asset(tmp_path / assemble_location_prompt(graph, location_id)["out_path"])
-    for prop_id in graph.props:
-        _write_min_valid_asset(tmp_path / assemble_prop_prompt(graph, prop_id)["out_path"])
-
-    def fail_regen(*args, **kwargs):
-        raise AssertionError("asset validation must not regenerate locked user uploads")
-
-    context = Phase4AssetValidationContext(
-        skills_dir=tmp_path / "skills",
-        pipeline_run_id="run_1",
-        phase="phase_4",
-        graph_store_factory=GraphStore,
-        read_onboarding_config=lambda project_dir: {},
-        resolve_regen_image_size=lambda prompt_data, *, prompt_file: resolve_regen_image_size(
-            prompt_data,
-            prompt_file=prompt_file,
-        ),
-        stream_subprocess=fail_regen,
-        assemble_composite_prompt=assemble_composite_prompt,
-        assemble_location_prompt=assemble_location_prompt,
-        assemble_prop_prompt=assemble_prop_prompt,
-        mark_cast_asset=mark_cast_asset,
-        mark_location_asset=mark_location_asset,
-        mark_prop_asset=mark_prop_asset,
-        save_graph_projection=save_graph_projection,
-        log=lambda message: None,
-        log_ok=lambda message: None,
-        log_warn=lambda message: None,
-    )
-
-    programmatic_asset_validation_and_regen(tmp_path, context)
-
-    saved = GraphStore(tmp_path).load()
-    assert saved.cast["cast_nova"].composite_status == "user_uploaded"
 
 
 def test_phase4_locked_result_refreshes_worker_graph_from_disk(tmp_path: Path) -> None:
@@ -192069,186 +191529,6 @@ def test_phase3_postprocessing_surfaces_video_direction_error_details(tmp_path: 
         run_phase_3_postprocessing(tmp_path, context)
 ```
 
-## `tests/test_phase4_asset_validation.py`
-
-```python
-from __future__ import annotations
-
-from pathlib import Path
-from types import SimpleNamespace
-from typing import Any
-
-from media.paths import cast_composite_path
-from pipeline.phase4_asset_validation import (
-    MIN_VALID_SIZE,
-    Phase4AssetValidationContext,
-    audit_phase4_assets,
-    build_phase4_asset_validation_context,
-    phase4_preserve_locked_entity_from_disk,
-    programmatic_asset_validation_and_regen,
-    programmatic_image_checks,
-)
-
-
-class FakeStore:
-    def __init__(self, graph: Any):
-        self.graph = graph
-
-    def load(self):
-        return self.graph
-
-
-def _write_min_valid_asset(path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"x" * (MIN_VALID_SIZE + 1))
-
-
-def test_programmatic_image_checks_reports_small_generated_images(tmp_path: Path) -> None:
-    image_path = tmp_path / "cast" / "composites" / "cast_a.png"
-    image_path.parent.mkdir(parents=True)
-    image_path.write_bytes(b"tiny")
-
-    assert programmatic_image_checks(tmp_path) == [
-        "cast composite cast_a.png is 4 bytes - likely corrupt"
-    ]
-
-
-def test_phase4_preserve_locked_entity_from_disk_copies_upload_metadata() -> None:
-    disk_graph = SimpleNamespace(
-        cast={
-            "cast_a": SimpleNamespace(
-                composite_status="user_uploaded",
-                composite_path="cast/composites/cast_a_upload.png",
-                storage_object_path="project/cast/cast_a_upload.png",
-                storage_bucket="assets",
-            )
-        },
-        locations={},
-        props={},
-    )
-    worker_graph = SimpleNamespace(
-        cast={
-            "cast_a": SimpleNamespace(
-                composite_status="generated",
-                composite_path="cast/composites/cast_a_old.png",
-                storage_object_path="",
-                storage_bucket="",
-            )
-        },
-        locations={},
-        props={},
-    )
-
-    assert phase4_preserve_locked_entity_from_disk(FakeStore(disk_graph), worker_graph, "cast", "cast_a")
-    assert worker_graph.cast["cast_a"].composite_status == "user_uploaded"
-    assert worker_graph.cast["cast_a"].composite_path == "cast/composites/cast_a_upload.png"
-    assert worker_graph.cast["cast_a"].storage_object_path == "project/cast/cast_a_upload.png"
-    assert worker_graph.cast["cast_a"].storage_bucket == "assets"
-
-
-def test_build_phase4_asset_validation_context_accepts_runtime_wiring(tmp_path: Path) -> None:
-    store_factory = lambda project_dir: FakeStore(SimpleNamespace(cast={}, locations={}, props={}))
-    stream_calls: list[str] = []
-    save_calls: list[Any] = []
-
-    context = build_phase4_asset_validation_context(
-        skills_dir=tmp_path / "skills",
-        pipeline_run_id="run_4",
-        phase="phase_4",
-        graph_store_factory=store_factory,
-        read_onboarding_config=lambda project_dir: {"aspectRatio": "16:9"},
-        resolve_regen_image_size=lambda prompt_data, *, prompt_file: "landscape_16_9",
-        stream_subprocess=lambda *_args, **_kwargs: stream_calls.append("stream"),
-        assemble_composite_prompt_fn=lambda graph, entity_id: {"out_path": "cast/composites/a.png"},
-        assemble_location_prompt_fn=lambda graph, entity_id: {"out_path": "locations/primary/a.png"},
-        assemble_prop_prompt_fn=lambda graph, entity_id: {"out_path": "props/generated/a.png"},
-        mark_cast_asset_fn=lambda *args, **kwargs: None,
-        mark_location_asset_fn=lambda *args, **kwargs: None,
-        mark_prop_asset_fn=lambda *args, **kwargs: None,
-        save_graph_projection_fn=lambda *args, **kwargs: save_calls.append(args),
-        log=lambda message: None,
-        log_ok=lambda message: None,
-        log_warn=lambda message: None,
-        python_executable="python-test",
-    )
-
-    assert context.skills_dir == tmp_path / "skills"
-    assert context.pipeline_run_id == "run_4"
-    assert context.phase == "phase_4"
-    assert context.graph_store_factory is store_factory
-    assert context.python_executable == "python-test"
-    assert context.read_onboarding_config(tmp_path)["aspectRatio"] == "16:9"
-    context.stream_subprocess([])
-    context.save_graph_projection("graph", tmp_path)
-    assert stream_calls == ["stream"]
-    assert save_calls == [("graph", tmp_path)]
-
-
-def test_programmatic_asset_validation_skips_locked_valid_upload(tmp_path: Path) -> None:
-    graph = SimpleNamespace(
-        cast={
-            "cast_a": SimpleNamespace(
-                composite_status="user_uploaded",
-                composite_path="cast/composites/cast_a.png",
-            )
-        },
-        locations={},
-        props={},
-    )
-    _write_min_valid_asset(tmp_path / "cast" / "composites" / "cast_a.png")
-    saved: list[Any] = []
-
-    def fail_stream(*args, **kwargs):
-        raise AssertionError("locked valid uploads must not regenerate")
-
-    context = Phase4AssetValidationContext(
-        skills_dir=tmp_path / "skills",
-        pipeline_run_id="run_1",
-        phase="phase_4",
-        graph_store_factory=lambda project_dir: FakeStore(graph),
-        read_onboarding_config=lambda project_dir: {},
-        resolve_regen_image_size=lambda prompt_data, *, prompt_file: "landscape_16_9",
-        stream_subprocess=fail_stream,
-        assemble_composite_prompt=lambda graph, entity_id: {
-            "out_path": "cast/composites/cast_a.png",
-            "prompt": "portrait",
-        },
-        assemble_location_prompt=lambda graph, entity_id: {},
-        assemble_prop_prompt=lambda graph, entity_id: {},
-        mark_cast_asset=lambda *args, **kwargs: None,
-        mark_location_asset=lambda *args, **kwargs: None,
-        mark_prop_asset=lambda *args, **kwargs: None,
-        save_graph_projection=lambda *args, **kwargs: saved.append(args),
-        log=lambda message: None,
-        log_ok=lambda message: None,
-        log_warn=lambda message: None,
-        python_executable="python",
-    )
-
-    programmatic_asset_validation_and_regen(tmp_path, context)
-
-    assert saved == []
-
-
-def test_audit_phase4_assets_reports_missing_defaults(tmp_path: Path) -> None:
-    graph = SimpleNamespace(
-        cast={"cast_a": SimpleNamespace(composite_path="")},
-        locations={"loc_a": SimpleNamespace(primary_image_path="")},
-        props={"prop_a": SimpleNamespace(image_path="")},
-    )
-    _write_min_valid_asset(tmp_path / cast_composite_path("cast_a"))
-
-    result = audit_phase4_assets(tmp_path, graph_store_factory=lambda project_dir: FakeStore(graph))
-
-    assert result == {
-        "ready": False,
-        "missing_cast": [],
-        "missing_locations": ["loc_a"],
-        "missing_props": ["prop_a"],
-        "total_missing": 2,
-    }
-```
-
 ## `tests/test_phase5_frame_worker.py`
 
 ```python
@@ -195807,8 +195087,6 @@ def _context(tmp_path: Path, calls: list[Any]) -> Phase4ReferencesContext:
         pipeline_logger=FakeLogger(),
         timer_factory=FakeTimer,
         stream_subprocess=lambda *args, **kwargs: calls.append(("stream", kwargs.get("label"))) or FakeResult(),
-        programmatic_image_checks=lambda base: calls.append(("image_checks", base)) or [],
-        programmatic_asset_validation_and_regen=lambda base: calls.append(("asset_validation", base)),
         run_project_report=lambda base: calls.append(("project_report", base)),
         generate_project_cover_art=lambda base, **kwargs: calls.append(("cover", base, kwargs)),
         list_dir_files=lambda path: calls.append(("list_dir", path.name)),
@@ -195877,11 +195155,6 @@ class FakeTimer:
         return "0.5s"
 
 
-class FakeStore:
-    def load(self) -> object:
-        return object()
-
-
 def _fail(message: str) -> NoReturn:
     raise RuntimeError(message)
 
@@ -195902,14 +195175,6 @@ def _context(
         frame_gen_concurrency=3,
         timer_factory=FakeTimer,
         read_manifest=lambda: manifest or {"worldGrounding": {"era": "1994"}},
-        graph_store_factory=lambda *_args, **_kwargs: FakeStore(),
-        audit_phase4_assets=lambda: {
-            "missing_cast": [],
-            "missing_locations": [],
-            "missing_props": [],
-            "total_missing": 0,
-        },
-        programmatic_asset_validation_and_regen=lambda base: calls.append(("asset_regen", base)),
         generate_final_frames=lambda dry_run: calls.append(("generate", dry_run)) or generated,
         stream_subprocess=lambda *args, **kwargs: calls.append(("stream", kwargs.get("label"))) or FakeResult(),
         run_project_report=lambda base: calls.append(("project_report", base)),
@@ -206108,121 +205373,6 @@ def test_greenlight_route_adds_agent_marker(tmp_path: Path) -> None:
     }
 ```
 
-## `tests/test_sidecar_review_alignment.py`
-
-```python
-from __future__ import annotations
-
-from types import SimpleNamespace
-from typing import Any
-
-from web.sidecar_review_alignment import (
-    apply_review_alignment_patch,
-    review_alignment_instruction,
-    review_alignment_schema,
-    review_change_impacted_frames,
-)
-
-
-class DumpableNode(SimpleNamespace):
-    def model_dump(self, *, mode: str = "json") -> dict[str, Any]:
-        return dict(self.__dict__)
-
-
-def test_review_alignment_schema_selects_entity_fields() -> None:
-    cast_schema = review_alignment_schema("cast")
-    location_schema = review_alignment_schema("location")
-    prop_schema = review_alignment_schema("prop")
-
-    assert "head" in cast_schema["properties"]
-    assert "views" in location_schema["properties"]
-    assert prop_schema["required"] == ["description", "appearance", "use"]
-
-
-def test_review_alignment_instruction_includes_node_summary() -> None:
-    node = DumpableNode(description="A bright radio")
-
-    instruction = review_alignment_instruction("prop", node)
-
-    assert "uploaded reference image" in instruction
-    assert '"description": "A bright radio"' in instruction
-
-
-def test_apply_review_alignment_patch_updates_cast_identity() -> None:
-    node = SimpleNamespace(
-        identity=SimpleNamespace(head="old", eyes="old", hair="old"),
-        personality="quiet",
-    )
-
-    apply_review_alignment_patch(
-        "cast",
-        node,
-        {"head": "new head", "eyes": "", "hair": "new hair", "personality": "bold"},
-    )
-
-    assert node.identity.head == "new head"
-    assert node.identity.eyes == "old"
-    assert node.identity.hair == "new hair"
-    assert node.personality == "bold"
-
-
-def test_apply_review_alignment_patch_updates_location_and_prop() -> None:
-    location = SimpleNamespace(description="old", size="small", structures="wood", appearance="", views="")
-    prop = SimpleNamespace(description="old", appearance="plain", use="unused")
-
-    apply_review_alignment_patch("location", location, {"description": "new", "size": "vast", "views": "skyline"})
-    apply_review_alignment_patch("prop", prop, {"description": "radio", "appearance": "chrome", "use": "signal"})
-
-    assert location.description == "new"
-    assert location.size == "vast"
-    assert location.views == "skyline"
-    assert prop.description == "radio"
-    assert prop.appearance == "chrome"
-    assert prop.use == "signal"
-
-
-def test_review_change_impacted_frames_collects_entity_references() -> None:
-    graph = SimpleNamespace(
-        frames={
-            "f_001": SimpleNamespace(
-                frame_id="f_001",
-                cast_ids=["cast_ava"],
-                cast_visible=[],
-                location_id="loc_roof",
-                prop_ids=[],
-                prop_visible=[],
-            ),
-            "f_002": SimpleNamespace(
-                frame_id="f_002",
-                cast_ids=[],
-                cast_visible=[SimpleNamespace(cast_id="cast_ava")],
-                location_id="loc_lab",
-                prop_ids=[],
-                prop_visible=[SimpleNamespace(prop_id="prop_radio")],
-            ),
-            "f_003": SimpleNamespace(
-                frame_id="f_003",
-                cast_ids=[],
-                cast_visible=[],
-                location_id="loc_street",
-                prop_ids=["prop_radio"],
-                prop_visible=[],
-            ),
-        }
-    )
-
-    impacted = review_change_impacted_frames(
-        graph,
-        [
-            {"nodeType": "cast", "nodeId": "cast_ava"},
-            {"nodeType": "location", "nodeId": "loc_roof"},
-            {"nodeType": "prop", "nodeId": "prop_radio"},
-        ],
-    )
-
-    assert impacted == ["f_001", "f_002", "f_003"]
-```
-
 ## `tests/test_sidecar_review_finalization.py`
 
 ```python
@@ -206265,7 +205415,6 @@ def _deps(
     changes: list[dict[str, Any]] | None = None,
     invalidations: dict[str, Any] | None = None,
     graph: Any | None = None,
-    xai_key: str = "",
 ) -> tuple[ReviewFinalizationDependencies, dict[str, Any]]:
     graph = graph or SimpleNamespace(project=SimpleNamespace(project_id="project_1"), frames={})
     state: dict[str, Any] = {
@@ -206284,7 +205433,6 @@ def _deps(
         app_dir=tmp_path / "app",
         load_review_entity_changes=lambda _project_dir: list(changes or []),
         load_pipeline_invalidations=lambda _project_dir: dict(invalidations or {}),
-        graph_collection_name=lambda node_type: {"cast": "cast", "location": "locations", "prop": "props"}[node_type],
         graph_store_factory=lambda _project_dir: FakeStore(graph),
         reference_image_collector_factory=lambda graph, project_dir: FakeReferenceCollector(
             graph,
@@ -206296,8 +205444,6 @@ def _deps(
         ),
         current_run_id=lambda: "run_1",
         clear_review_entity_changes=lambda project_dir: state["cleared"].append(project_dir),
-        xai_api_key=lambda: xai_key,
-        xai_client_factory=lambda _api_key: None,
         run_project_script=run_project_script,
     )
     return deps, state
@@ -206335,7 +205481,6 @@ async def test_finalize_review_and_resume_phase4_rebuilds_context_and_clears_cha
         "review_graph_validate_dialogue",
         "review_prompt_pair_validator",
         "review_graph_materialize",
-        "review_graph_validate_video_direction",
     ]
     assert state["cleared"] == [tmp_path / "project_1"]
 
@@ -206354,7 +205499,6 @@ async def test_finalize_review_and_resume_phase4_runs_for_prompt_refresh_without
         "review_graph_validate_dialogue",
         "review_prompt_pair_validator",
         "review_graph_materialize",
-        "review_graph_validate_video_direction",
     ]
     assert state["cleared"] == []
 
@@ -206378,7 +205522,6 @@ async def test_finalize_entity_edits_before_phase5_runs_for_impacted_frames(tmp_
         tmp_path,
         changes=[{"nodeType": "location", "nodeId": "loc_roof"}],
         graph=graph,
-        xai_key="",
     )
     job = {"progress": 1}
 
@@ -206389,7 +205532,6 @@ async def test_finalize_entity_edits_before_phase5_runs_for_impacted_frames(tmp_
     assert state["saved"] == []
     assert [entry["label"] for entry in state["scripts"]] == [
         "phase5_review_graph_assemble_prompts",
-        "phase5_review_graph_validate_video_direction",
         "phase5_review_graph_materialize",
     ]
     assert state["cleared"] == [tmp_path / "project_1"]
@@ -206431,11 +205573,8 @@ def _runtime(tmp_path: Path) -> SidecarReviewRuntime:
         app_dir=tmp_path / "app",
         load_review_entity_changes=lambda _project_dir: [],
         load_pipeline_invalidations=lambda _project_dir: {},
-        graph_collection_name=lambda node_type: node_type,
         current_run_id=lambda: "run_1",
         clear_review_entity_changes=lambda _project_dir: None,
-        xai_api_key=lambda: "test-key",
-        xai_client_factory=lambda _api_key: object(),
         current_project_id=lambda: "project_1",
         current_request_id=lambda: "request_1",
         tail_text=lambda value: str(value or ""),
@@ -206469,7 +205608,6 @@ def test_review_runtime_builds_review_finalization_dependencies(tmp_path: Path) 
     assert deps.project_dir == tmp_path / "project_1"
     assert deps.skills_dir == tmp_path / "skills"
     assert deps.app_dir == tmp_path / "app"
-    assert deps.xai_api_key() == "test-key"
     assert deps.current_run_id() == "run_1"
 
 
@@ -223495,7 +222633,7 @@ def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
     if job_name == "video_generation" or target_phase == 6:
         return {
             "prelaunch": _finalize_entity_edits_before_phase5,
-            "prelaunch_message": "Refreshing video direction before clip generation...",
+            "prelaunch_message": "Rebuilding prompts before clip generation...",
         }
     return {}
 
@@ -224273,11 +223411,8 @@ _review_runtime = _sidecar_review_runtime.SidecarReviewRuntime(
     app_dir=APP_DIR,
     load_review_entity_changes=load_review_entity_changes,
     load_pipeline_invalidations=load_pipeline_invalidations,
-    graph_collection_name=graph_collection_name,
     current_run_id=current_run_id,
     clear_review_entity_changes=clear_review_entity_changes,
-    xai_api_key=lambda: os.getenv("XAI_API_KEY", ""),
-    xai_client_factory=lambda api_key: XAIClient(api_key=api_key),
     current_project_id=_current_project_id,
     current_request_id=_request_id_var.get,
     tail_text=_tail_text,
@@ -231064,109 +230199,42 @@ async def download_file(
     await _replicate.download_file(url, output, deps=_api_deps(deps))
 ```
 
-## `web/sidecar_review_alignment.py`
+## `web/sidecar_review_finalization.py`
 
 ```python
-"""Review alignment helpers for sidecar entity finalization."""
+"""Review finalization orchestration for sidecar pipeline prelaunch steps."""
 from __future__ import annotations
 
-import json
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 
-def review_alignment_schema(node_type: str) -> dict[str, Any]:
-    if node_type == "cast":
-        return {
-            "type": "object",
-            "additionalProperties": False,
-            "properties": {
-                "head": {"type": "string"},
-                "eyes": {"type": "string"},
-                "hair": {"type": "string"},
-                "face": {"type": "string"},
-                "build": {"type": "string"},
-                "stature": {"type": "string"},
-                "upperbody": {"type": "string"},
-                "lowerbody": {"type": "string"},
-                "personality": {"type": "string"},
-            },
-            "required": [
-                "head",
-                "eyes",
-                "hair",
-                "face",
-                "build",
-                "stature",
-                "upperbody",
-                "lowerbody",
-                "personality",
-            ],
-        }
-    if node_type == "location":
-        return {
-            "type": "object",
-            "additionalProperties": False,
-            "properties": {
-                "description": {"type": "string"},
-                "size": {"type": "string"},
-                "structures": {"type": "string"},
-                "appearance": {"type": "string"},
-                "views": {"type": "string"},
-            },
-            "required": ["description", "size", "structures", "appearance", "views"],
-        }
-    return {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "description": {"type": "string"},
-            "appearance": {"type": "string"},
-            "use": {"type": "string"},
-        },
-        "required": ["description", "appearance", "use"],
-    }
+@dataclass(frozen=True)
+class ReviewFinalizationDependencies:
+    project_dir: Path
+    skills_dir: Path
+    app_dir: Path
+    load_review_entity_changes: Callable[[Path], list[dict[str, Any]]]
+    load_pipeline_invalidations: Callable[[Path], dict[str, Any]]
+    graph_store_factory: Callable[[Path], Any]
+    reference_image_collector_factory: Callable[[Any, Path], Any]
+    save_graph_projection: Callable[..., Any]
+    current_run_id: Callable[[], Any]
+    clear_review_entity_changes: Callable[[Path], Any]
+    run_project_script: Callable[..., Awaitable[None]]
 
 
-def review_alignment_instruction(node_type: str, node: Any) -> str:
-    base_summary = json.dumps(node.model_dump(mode="json"), indent=2, ensure_ascii=False)
-    if node_type == "cast":
-        return (
-            "Review this cast node against the uploaded reference image. Return concise corrections "
-            "that make the canonical identity fields match the reference image while preserving the story role. "
-            "Clothing belongs in cast state variants, not cast identity. Do not invent weapons, locations, or scene actions.\n\n"
-            f"Current node:\n{base_summary}"
-        )
-    if node_type == "location":
-        return (
-            "Review this location node against the uploaded reference image. Return concise corrections "
-            "to description, size, structures, appearance, and views so downstream prompts match the actual place.\n\n"
-            f"Current node:\n{base_summary}"
-        )
-    return (
-        "Review this prop node against the uploaded reference image. Return concise corrections "
-        "to prop description, appearance, and use so downstream prompts match the actual object.\n\n"
-        f"Current node:\n{base_summary}"
-    )
-
-
-def apply_review_alignment_patch(node_type: str, node: Any, patch: dict[str, Any]) -> None:
-    if node_type == "cast":
-        for field in ("head", "eyes", "hair", "face", "build", "stature", "upperbody", "lowerbody"):
-            value = str(patch.get(field) or "").strip()
-            if value:
-                setattr(node.identity, field, value)
-        node.personality = str(patch.get("personality") or node.personality or "")
-        return
-    if node_type == "location":
-        node.description = str(patch.get("description") or node.description or "")
-        for field in ("size", "structures", "appearance", "views"):
-            value = str(patch.get(field) or "").strip()
-            if value:
-                setattr(node, field, value)
-        return
-    node.description = str(patch.get("description") or node.description or "")
-    node.appearance = str(patch.get("appearance") or node.appearance or "")
-    node.use = str(patch.get("use") or node.use or "")
+_PHASE4_PROMPT_REFRESH_REASONS = {
+    "entity_graph_updated",
+    "graph_downstream_updated",
+    "entity_created",
+    "entity_deleted",
+    "entity_image_attached",
+    "reference_asset_updated",
+    "graph_artifact_updated",
+}
 
 
 def review_change_impacted_frames(graph: Any, changes: list[dict[str, Any]]) -> list[str]:
@@ -231195,54 +230263,6 @@ def review_change_impacted_frames(graph: Any, changes: list[dict[str, Any]]) -> 
                 if any(record.prop_id == node_id for record in getattr(frame, "prop_visible", []) or []):
                     frame_ids.add(frame.frame_id)
     return sorted(frame_ids)
-```
-
-## `web/sidecar_review_finalization.py`
-
-```python
-"""Review finalization orchestration for sidecar pipeline prelaunch steps."""
-from __future__ import annotations
-
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
-
-from web.sidecar_review_alignment import (
-    apply_review_alignment_patch,
-    review_alignment_instruction,
-    review_alignment_schema,
-    review_change_impacted_frames,
-)
-
-
-@dataclass(frozen=True)
-class ReviewFinalizationDependencies:
-    project_dir: Path
-    skills_dir: Path
-    app_dir: Path
-    load_review_entity_changes: Callable[[Path], list[dict[str, Any]]]
-    load_pipeline_invalidations: Callable[[Path], dict[str, Any]]
-    graph_collection_name: Callable[[str], str]
-    graph_store_factory: Callable[[Path], Any]
-    reference_image_collector_factory: Callable[[Any, Path], Any]
-    save_graph_projection: Callable[..., Any]
-    current_run_id: Callable[[], Any]
-    clear_review_entity_changes: Callable[[Path], Any]
-    xai_api_key: Callable[[], str]
-    xai_client_factory: Callable[[str], Any]
-    run_project_script: Callable[..., Awaitable[None]]
-
-
-_PHASE4_PROMPT_REFRESH_REASONS = {
-    "entity_graph_updated",
-    "graph_downstream_updated",
-    "entity_created",
-    "entity_deleted",
-    "entity_image_attached",
-    "reference_asset_updated",
-    "graph_artifact_updated",
-}
 
 
 def _set_job_progress(job: dict[str, Any] | None, progress: int, message: str) -> None:
@@ -231266,38 +230286,8 @@ async def finalize_review_and_resume_phase4(
 
     store = deps.graph_store_factory(deps.project_dir)
     graph = store.load()
-    xai_key = deps.xai_api_key()
 
     _set_job_progress(job if changes else None, 12, "Applying reviewed entity updates...")
-
-    if changes and xai_key:
-        client = deps.xai_client_factory(xai_key)
-        for change in changes:
-            image_rel = str(change.get("imagePath") or "").strip()
-            node_type = str(change.get("nodeType") or "").strip().lower()
-            node_id = str(change.get("nodeId") or "").strip()
-            if not image_rel or not node_type or not node_id:
-                continue
-            registry_name = deps.graph_collection_name(node_type)
-            registry = getattr(graph, registry_name, None)
-            node = registry.get(node_id) if registry is not None else None
-            image_path = deps.project_dir / image_rel
-            if node is None or not image_path.exists():
-                continue
-            patch = await client.generate_json_with_image(
-                image_path=image_path,
-                prompt=review_alignment_instruction(node_type, node),
-                schema=review_alignment_schema(node_type),
-                system_prompt=(
-                    "You align ScreenWire graph entity descriptions to uploaded reference images. "
-                    "Return only compact factual corrections."
-                ),
-                model="grok-4-1-fast-reasoning",
-                task_hint="entity_review_alignment",
-                temperature=0.0,
-                max_tokens=1200,
-            )
-            apply_review_alignment_patch(node_type, node, patch)
 
     _set_job_progress(job, 20, "Refreshing cast bible and prompt context...")
 
@@ -231339,14 +230329,6 @@ async def finalize_review_and_resume_phase4(
         label="review_graph_materialize",
         job=job,
     )
-    await deps.run_project_script(
-        str(deps.skills_dir / "graph_validate_video_direction"),
-        "--project-dir",
-        str(deps.project_dir),
-        "--fix",
-        label="review_graph_validate_video_direction",
-        job=job,
-    )
     if changes:
         deps.clear_review_entity_changes(deps.project_dir)
 
@@ -231366,11 +230348,6 @@ async def finalize_entity_edits_before_phase5(
     if not impacted_frames:
         return
 
-    xai_key = deps.xai_api_key()
-    if xai_key:
-        _set_job_progress(job, 12, "Refreshing video direction for reviewed entities...")
-        deps.save_graph_projection(graph, deps.project_dir, store=store)
-
     _set_job_progress(job, 20, "Rebuilding video prompts after reviewed entity edits...")
 
     await deps.run_project_script(
@@ -231378,14 +230355,6 @@ async def finalize_entity_edits_before_phase5(
         "--project-dir",
         str(deps.project_dir),
         label="phase5_review_graph_assemble_prompts",
-        job=job,
-    )
-    await deps.run_project_script(
-        str(deps.skills_dir / "graph_validate_video_direction"),
-        "--project-dir",
-        str(deps.project_dir),
-        "--fix",
-        label="phase5_review_graph_validate_video_direction",
         job=job,
     )
     await deps.run_project_script(
@@ -231420,11 +230389,8 @@ class SidecarReviewRuntime:
     app_dir: Path
     load_review_entity_changes: Callable[[Path], list[dict[str, Any]]]
     load_pipeline_invalidations: Callable[[Path], dict[str, Any]]
-    graph_collection_name: Callable[[str], str]
     current_run_id: Callable[[], Any]
     clear_review_entity_changes: Callable[[Path], Any]
-    xai_api_key: Callable[[], str]
-    xai_client_factory: Callable[[str], Any]
     current_project_id: Callable[[], str]
     current_request_id: Callable[[], str | None]
     tail_text: Callable[[str | bytes | None], str]
@@ -231471,14 +230437,11 @@ class SidecarReviewRuntime:
             app_dir=self.app_dir,
             load_review_entity_changes=self.load_review_entity_changes,
             load_pipeline_invalidations=self.load_pipeline_invalidations,
-            graph_collection_name=self.graph_collection_name,
             graph_store_factory=_graph_store_factory,
             reference_image_collector_factory=_reference_image_collector_factory,
             save_graph_projection=_save_graph_projection,
             current_run_id=self.current_run_id,
             clear_review_entity_changes=self.clear_review_entity_changes,
-            xai_api_key=self.xai_api_key,
-            xai_client_factory=self.xai_client_factory,
             run_project_script=self.run_project_script,
         )
 
@@ -244396,7 +243359,7 @@ def _humanize_validator_message(detail: str) -> str:
     if "quality gate phase 4" in lowered:
         return (
             "Reference image generation hit a snag. Hit Retry on the build "
-            "to regenerate the missing references."
+            "to rerun the reference generation step."
         )
 
     # Default: strip [PIPELINE HALT] prefix + Re-run with --fix… footer so

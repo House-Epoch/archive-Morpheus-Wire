@@ -17,11 +17,6 @@ class FakeTimer:
         return "0.5s"
 
 
-class FakeStore:
-    def load(self) -> object:
-        return object()
-
-
 def _fail(message: str) -> NoReturn:
     raise RuntimeError(message)
 
@@ -42,14 +37,6 @@ def _context(
         frame_gen_concurrency=3,
         timer_factory=FakeTimer,
         read_manifest=lambda: manifest or {"worldGrounding": {"era": "1994"}},
-        graph_store_factory=lambda *_args, **_kwargs: FakeStore(),
-        audit_phase4_assets=lambda: {
-            "missing_cast": [],
-            "missing_locations": [],
-            "missing_props": [],
-            "total_missing": 0,
-        },
-        programmatic_asset_validation_and_regen=lambda base: calls.append(("asset_regen", base)),
         generate_final_frames=lambda dry_run: calls.append(("generate", dry_run)) or generated,
         stream_subprocess=lambda *args, **kwargs: calls.append(("stream", kwargs.get("label"))) or FakeResult(),
         run_project_report=lambda base: calls.append(("project_report", base)),

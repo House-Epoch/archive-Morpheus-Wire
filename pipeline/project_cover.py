@@ -18,8 +18,8 @@ from PIL import Image, ImageDraw, ImageFont
 from media.paths import cast_composite_candidates, location_primary_path, prop_image_path
 from pipeline import project_runtime_config
 from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, SyncXAIClient, build_prompt_cache_key
-from pipeline.phase4_asset_validation import MIN_VALID_SIZE
 
+MIN_VALID_SIZE = 10240
 PROJECT_COVER_REFRESHABLE_STATUSES = {"fallback", "healed_fallback"}
 PROJECT_COVER_LOCK_STALE_SECONDS = 60 * 60 * 2
 

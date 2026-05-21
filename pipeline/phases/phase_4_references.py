@@ -20,8 +20,6 @@ class Phase4ReferencesContext:
     pipeline_logger: Any
     timer_factory: Callable[[], Any]
     stream_subprocess: Callable[..., Any]
-    programmatic_image_checks: Callable[[Path], list[str]]
-    programmatic_asset_validation_and_regen: Callable[[Path], None]
     run_project_report: Callable[[Path], None]
     generate_project_cover_art: Callable[..., Any]
     list_dir_files: Callable[[Path], None]
@@ -125,18 +123,7 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
         except Exception as exc:
             context.log_warn(f"Image tagger batch failed: {exc}")
 
-    context.log("--- Phase 4b: Programmatic image validation ---")
-    context.emit_substage(phase=4, stage="4b", label="Validating reference images")
-    if not dry_run:
-        img_issues = context.programmatic_image_checks(context.project_dir)
-        if img_issues:
-            context.log_warn(f"Image checks found {len(img_issues)} issue(s):")
-            for issue in img_issues:
-                print(f"  - {issue}", flush=True)
-        else:
-            context.log_ok("All generated images pass size/integrity checks")
-
-    context.log("--- Phase 4c: Project prompt audit logs from graph ---")
+    context.log("--- Phase 4b: Project prompt audit logs from graph ---")
     if not dry_run:
         phase4c_assemble = context.stream_subprocess(
             [
@@ -152,28 +139,8 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
             context.run_project_report(context.project_dir)
         context.log_ok("Prompt audit logs refreshed from graph state")
 
-    context.log("--- Phase 4d: Asset validation + manifest sync ---")
-    if not dry_run:
-        context.programmatic_asset_validation_and_regen(context.project_dir)
-
-    context.log("--- Phase 4e: Refresh prompt audit logs after validation ---")
-    if not dry_run:
-        phase4e_assemble = context.stream_subprocess(
-            [
-                sys.executable,
-                str(context.skills_dir / "graph_assemble_prompts"),
-                "--project-dir",
-                str(context.project_dir),
-            ],
-            cwd=context.project_dir,
-            label="graph_assemble_prompts",
-        )
-        if phase4e_assemble.returncode == 0:
-            context.run_project_report(context.project_dir)
-        context.log_ok("Prompt audit logs refreshed with validated asset paths")
-
-    context.log("--- Phase 4f: Project cover artwork poster ---")
-    context.emit_substage(phase=4, stage="4f", label="Generating project cover poster")
+    context.log("--- Phase 4c: Project cover artwork poster ---")
+    context.emit_substage(phase=4, stage="4c", label="Generating project cover poster")
     if not dry_run:
         context.generate_project_cover_art(
             context.project_dir,
@@ -203,10 +170,9 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
         context.save_phase_report(4, timer, "phase_4_programmatic", None, created_files)
 
         if not context.run_quality_gate(4, base):
-            context.log_warn("Phase 4 quality gate FAILED -- re-running asset regen (attempt 2/2)...")
-            context.programmatic_asset_validation_and_regen(base)
-            if not context.run_quality_gate(4, base):
-                context.log_warn("Phase 4 quality gate still failing after retry -- proceeding with warnings")
+            context.log_warn(
+                "Phase 4 quality gate has warnings -- automatic reference image repair is disabled"
+            )
 
     if tag_watcher is not None and stop_tag_watcher is not None:
         try:

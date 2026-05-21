@@ -12,26 +12,14 @@ from PIL import Image
 import web.sidecar_app as server
 import web.workspace_api as workspace_api
 import web.workspace_graph as workspace_graph
-from pipeline.phase4_asset_validation import (
-    MIN_VALID_SIZE,
-    Phase4AssetValidationContext,
-    programmatic_asset_validation_and_regen,
-)
-from pipeline.graph.prompt_assembler import (
-    assemble_composite_prompt,
-    assemble_location_prompt,
-    assemble_prop_prompt,
-)
+from pipeline.graph.prompt_assembler import assemble_composite_prompt
 from pipeline.graph.runtime_state import (
-    mark_cast_asset,
     mark_cast_variant_asset,
-    mark_location_asset,
-    mark_prop_asset,
+    mark_cast_asset,
     save_graph_projection,
 )
 from pipeline.graph.schema import CastStateVariant, FramePromptNode
 from pipeline.graph.store import GraphStore
-from pipeline.project_runtime_config import resolve_regen_image_size
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -50,11 +38,6 @@ def _write_image(
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (96, 96), color).save(path, format=fmt)
-
-
-def _write_min_valid_asset(path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"x" * (MIN_VALID_SIZE + 1))
 
 
 def _load_graph_generate_assets_module():
@@ -180,51 +163,6 @@ def test_phase4_preserves_agent_locked_reference_status(tmp_path: Path) -> None:
     )
 
     assert graph.cast["cast_nova"].composite_status == "agent_locked"
-
-
-def test_asset_validation_does_not_demote_or_regenerate_user_upload(tmp_path: Path) -> None:
-    graph = build_live_smoke_graph(tmp_path)
-    cast = graph.cast["cast_nova"]
-    cast.composite_path = "cast/composites/cast_nova_ref.png"
-    cast.composite_status = "user_uploaded"
-    GraphStore(tmp_path).save(graph)
-
-    _write_min_valid_asset(tmp_path / assemble_composite_prompt(graph, "cast_nova")["out_path"])
-    for location_id in graph.locations:
-        _write_min_valid_asset(tmp_path / assemble_location_prompt(graph, location_id)["out_path"])
-    for prop_id in graph.props:
-        _write_min_valid_asset(tmp_path / assemble_prop_prompt(graph, prop_id)["out_path"])
-
-    def fail_regen(*args, **kwargs):
-        raise AssertionError("asset validation must not regenerate locked user uploads")
-
-    context = Phase4AssetValidationContext(
-        skills_dir=tmp_path / "skills",
-        pipeline_run_id="run_1",
-        phase="phase_4",
-        graph_store_factory=GraphStore,
-        read_onboarding_config=lambda project_dir: {},
-        resolve_regen_image_size=lambda prompt_data, *, prompt_file: resolve_regen_image_size(
-            prompt_data,
-            prompt_file=prompt_file,
-        ),
-        stream_subprocess=fail_regen,
-        assemble_composite_prompt=assemble_composite_prompt,
-        assemble_location_prompt=assemble_location_prompt,
-        assemble_prop_prompt=assemble_prop_prompt,
-        mark_cast_asset=mark_cast_asset,
-        mark_location_asset=mark_location_asset,
-        mark_prop_asset=mark_prop_asset,
-        save_graph_projection=save_graph_projection,
-        log=lambda message: None,
-        log_ok=lambda message: None,
-        log_warn=lambda message: None,
-    )
-
-    programmatic_asset_validation_and_regen(tmp_path, context)
-
-    saved = GraphStore(tmp_path).load()
-    assert saved.cast["cast_nova"].composite_status == "user_uploaded"
 
 
 def test_phase4_locked_result_refreshes_worker_graph_from_disk(tmp_path: Path) -> None:

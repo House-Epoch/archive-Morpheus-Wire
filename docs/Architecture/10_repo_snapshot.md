@@ -1,17 +1,17 @@
 # Repo Snapshot Index
 
-- Generated at: `2026-05-21T08:12:05.202341+00:00`
+- Generated at: `2026-05-21T13:16:11.476019+00:00`
 - Repo root: `REPO_ROOT`
-- Included files: `936`
-- Text files embedded across parts: `899`
+- Included files: `932`
+- Text files embedded across parts: `895`
 - Binary files summarized across parts: `37`
-- Total bytes scanned: `18891790`
+- Total bytes scanned: `18850372`
 - Snapshot part count: `1`
 - Max snapshot part size: `26214400` bytes
 
 ## Snapshot Parts
 
-- `10_repo_snapshot_part_001.md`: part `1` of `1`, `10261142` bytes
+- `10_repo_snapshot_part_001.md`: part `1` of `1`, `10219495` bytes
 
 ## Notes
 

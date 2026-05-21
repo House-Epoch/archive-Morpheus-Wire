@@ -37,8 +37,6 @@ def _context(tmp_path: Path, calls: list[Any]) -> Phase4ReferencesContext:
         pipeline_logger=FakeLogger(),
         timer_factory=FakeTimer,
         stream_subprocess=lambda *args, **kwargs: calls.append(("stream", kwargs.get("label"))) or FakeResult(),
-        programmatic_image_checks=lambda base: calls.append(("image_checks", base)) or [],
-        programmatic_asset_validation_and_regen=lambda base: calls.append(("asset_validation", base)),
         run_project_report=lambda base: calls.append(("project_report", base)),
         generate_project_cover_art=lambda base, **kwargs: calls.append(("cover", base, kwargs)),
         list_dir_files=lambda path: calls.append(("list_dir", path.name)),
