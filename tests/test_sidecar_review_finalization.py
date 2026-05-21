@@ -37,7 +37,6 @@ def _deps(
     changes: list[dict[str, Any]] | None = None,
     invalidations: dict[str, Any] | None = None,
     graph: Any | None = None,
-    xai_key: str = "",
 ) -> tuple[ReviewFinalizationDependencies, dict[str, Any]]:
     graph = graph or SimpleNamespace(project=SimpleNamespace(project_id="project_1"), frames={})
     state: dict[str, Any] = {
@@ -56,7 +55,6 @@ def _deps(
         app_dir=tmp_path / "app",
         load_review_entity_changes=lambda _project_dir: list(changes or []),
         load_pipeline_invalidations=lambda _project_dir: dict(invalidations or {}),
-        graph_collection_name=lambda node_type: {"cast": "cast", "location": "locations", "prop": "props"}[node_type],
         graph_store_factory=lambda _project_dir: FakeStore(graph),
         reference_image_collector_factory=lambda graph, project_dir: FakeReferenceCollector(
             graph,
@@ -68,8 +66,6 @@ def _deps(
         ),
         current_run_id=lambda: "run_1",
         clear_review_entity_changes=lambda project_dir: state["cleared"].append(project_dir),
-        xai_api_key=lambda: xai_key,
-        xai_client_factory=lambda _api_key: None,
         run_project_script=run_project_script,
     )
     return deps, state
@@ -107,7 +103,6 @@ async def test_finalize_review_and_resume_phase4_rebuilds_context_and_clears_cha
         "review_graph_validate_dialogue",
         "review_prompt_pair_validator",
         "review_graph_materialize",
-        "review_graph_validate_video_direction",
     ]
     assert state["cleared"] == [tmp_path / "project_1"]
 
@@ -126,7 +121,6 @@ async def test_finalize_review_and_resume_phase4_runs_for_prompt_refresh_without
         "review_graph_validate_dialogue",
         "review_prompt_pair_validator",
         "review_graph_materialize",
-        "review_graph_validate_video_direction",
     ]
     assert state["cleared"] == []
 
@@ -150,7 +144,6 @@ async def test_finalize_entity_edits_before_phase5_runs_for_impacted_frames(tmp_
         tmp_path,
         changes=[{"nodeType": "location", "nodeId": "loc_roof"}],
         graph=graph,
-        xai_key="",
     )
     job = {"progress": 1}
 
@@ -161,7 +154,6 @@ async def test_finalize_entity_edits_before_phase5_runs_for_impacted_frames(tmp_
     assert state["saved"] == []
     assert [entry["label"] for entry in state["scripts"]] == [
         "phase5_review_graph_assemble_prompts",
-        "phase5_review_graph_validate_video_direction",
         "phase5_review_graph_materialize",
     ]
     assert state["cleared"] == [tmp_path / "project_1"]

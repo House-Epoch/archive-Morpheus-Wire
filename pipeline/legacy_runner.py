@@ -65,7 +65,6 @@ from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_expo
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import quality_gates as _quality_gates
 from pipeline import reporting as _pipeline_reporting
-from pipeline import phase4_asset_validation as _phase4_asset_validation
 from pipeline import phase3_graph_builder as _phase3_graph_builder
 from pipeline import phase3_graph_staleness as _phase3_graph_staleness
 from pipeline import phase3_media_snapshot as _phase3_media_snapshot
@@ -4098,30 +4097,9 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
     log_ok(f"Phase 3 complete in {timer.elapsed_str()}")
 
 
-def _phase4_asset_validation_context() -> _phase4_asset_validation.Phase4AssetValidationContext:
-    return _phase4_asset_validation.build_phase4_asset_validation_context(
-        skills_dir=SKILLS_DIR,
-        pipeline_run_id=os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
-        phase=os.environ.get(PHASE_ENV, ""),
-        read_onboarding_config=_project_runtime_config.read_onboarding_config,
-        resolve_regen_image_size=_resolve_regen_image_size,
-        stream_subprocess=_stream_subprocess,
-        log=log,
-        log_ok=log_ok,
-        log_warn=log_warn,
-    )
-
-
 def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
     """Phase 4 -- reference image population driver."""
-    asset_validation_context = _phase4_asset_validation_context()
     project_cover_context = _project_cover_context()
-
-    def programmatic_asset_validation_and_regen(base: Path) -> None:
-        _phase4_asset_validation.programmatic_asset_validation_and_regen(
-            base,
-            asset_validation_context,
-        )
 
     def generate_project_cover_art(
         project_dir: Path,
@@ -4146,8 +4124,6 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
             pipeline_logger=_PIPELINE_LOGGER,
             timer_factory=Timer,
             stream_subprocess=_stream_subprocess,
-            programmatic_image_checks=_phase4_asset_validation.programmatic_image_checks,
-            programmatic_asset_validation_and_regen=programmatic_asset_validation_and_regen,
             run_project_report=_run_project_report,
             generate_project_cover_art=generate_project_cover_art,
             list_dir_files=list_dir_files,
@@ -4165,12 +4141,6 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
         ),
         dry_run=dry_run,
     )
-
-
-def _audit_phase4_assets() -> dict:
-    from pipeline.graph.store import GraphStore
-
-    return _phase4_asset_validation.audit_phase4_assets(PROJECT_DIR, graph_store_factory=GraphStore)
 
 
 def _run_final_frame_worker(
@@ -4431,19 +4401,6 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
 def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
     """Phase 5 -- final frame generation driver."""
 
-    def graph_store_factory(*args, **kwargs):
-        from pipeline.graph.store import GraphStore
-
-        return GraphStore(*args, **kwargs)
-
-    asset_validation_context = _phase4_asset_validation_context()
-
-    def programmatic_asset_validation_and_regen(base: Path) -> None:
-        _phase4_asset_validation.programmatic_asset_validation_and_regen(
-            base,
-            asset_validation_context,
-        )
-
     return run_phase_5_frames(
         Phase5FramesContext(
             project_dir=PROJECT_DIR,
@@ -4454,9 +4411,6 @@ def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
             frame_gen_concurrency=FRAME_GEN_CONCURRENCY,
             timer_factory=Timer,
             read_manifest=read_manifest,
-            graph_store_factory=graph_store_factory,
-            audit_phase4_assets=_audit_phase4_assets,
-            programmatic_asset_validation_and_regen=programmatic_asset_validation_and_regen,
             generate_final_frames=_generate_final_frames,
             stream_subprocess=_stream_subprocess,
             run_project_report=_run_project_report,

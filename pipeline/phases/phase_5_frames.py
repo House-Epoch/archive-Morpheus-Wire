@@ -20,9 +20,6 @@ class Phase5FramesContext:
     frame_gen_concurrency: int
     timer_factory: Callable[[], Any]
     read_manifest: Callable[[], dict[str, Any]]
-    graph_store_factory: Callable[..., Any]
-    audit_phase4_assets: Callable[[], dict[str, Any]]
-    programmatic_asset_validation_and_regen: Callable[[Path], None]
     generate_final_frames: Callable[[bool], tuple[int, int, int]]
     stream_subprocess: Callable[..., Any]
     run_project_report: Callable[[Path], None]
@@ -75,21 +72,6 @@ def _phase_5_world_lock_check(context: Phase5FramesContext) -> None:
         context.log_ok(f"Phase 5 world-lock check passed -- era: {world_era}")
 
 
-def _phase_5_reference_asset_check(context: Phase5FramesContext) -> None:
-    context.graph_store_factory(str(context.project_dir)).load()
-    audit = context.audit_phase4_assets()
-    if audit["missing_cast"] or audit["missing_locations"] or audit["missing_props"]:
-        context.log_warn(f"Phase 5 asset audit: {audit['total_missing']} missing asset(s)")
-        if audit["missing_cast"]:
-            context.log_warn(f"  Cast: {', '.join(audit['missing_cast'])}")
-        if audit["missing_locations"]:
-            context.log_warn(f"  Locations: {', '.join(audit['missing_locations'])}")
-        if audit["missing_props"]:
-            context.log_warn(f"  Props: {', '.join(audit['missing_props'])}")
-        context.log("Falling back to Phase 4 reference regen for missing items...")
-        context.programmatic_asset_validation_and_regen(context.project_dir)
-
-
 def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -> None:
     """Run Phase 5 final frame generation and post-generation reporting."""
     context.log_header("PHASE 5 -- Final Frame Generation")
@@ -100,7 +82,6 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
 
     if not dry_run:
         _phase_5_world_lock_check(context)
-        _phase_5_reference_asset_check(context)
 
     if context.frame_continuity_ladder:
         context.log(

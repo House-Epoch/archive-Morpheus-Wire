@@ -1655,7 +1655,7 @@ def _humanize_validator_message(detail: str) -> str:
     if "quality gate phase 4" in lowered:
         return (
             "Reference image generation hit a snag. Hit Retry on the build "
-            "to regenerate the missing references."
+            "to rerun the reference generation step."
         )
 
     # Default: strip [PIPELINE HALT] prefix + Re-run with --fix… footer so

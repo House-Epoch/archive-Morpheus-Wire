@@ -77,7 +77,6 @@ class FieldProvenance(BaseModel):
       prose_rep:r{n}                         — Phase 2 REP round n
       schema_keeper                          — Phase 2 schema counterwave
       schema_refresh                         — workspace_api.refresh_schema
-      asset_validation:phase_{n}             — Phase n asset gate fix-up
       asset_index_overlay                    — server.py overlay reconciler
       operator:<user_id_or_email>            — chat / direct-edit by operator
       morpheus_action:<tool_name>            — agent action tool write

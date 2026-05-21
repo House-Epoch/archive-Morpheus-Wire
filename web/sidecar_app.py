@@ -1053,7 +1053,7 @@ def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
     if job_name == "video_generation" or target_phase == 6:
         return {
             "prelaunch": _finalize_entity_edits_before_phase5,
-            "prelaunch_message": "Refreshing video direction before clip generation...",
+            "prelaunch_message": "Rebuilding prompts before clip generation...",
         }
     return {}
 
@@ -1831,11 +1831,8 @@ _review_runtime = _sidecar_review_runtime.SidecarReviewRuntime(
     app_dir=APP_DIR,
     load_review_entity_changes=load_review_entity_changes,
     load_pipeline_invalidations=load_pipeline_invalidations,
-    graph_collection_name=graph_collection_name,
     current_run_id=current_run_id,
     clear_review_entity_changes=clear_review_entity_changes,
-    xai_api_key=lambda: os.getenv("XAI_API_KEY", ""),
-    xai_client_factory=lambda api_key: XAIClient(api_key=api_key),
     current_project_id=_current_project_id,
     current_request_id=_request_id_var.get,
     tail_text=_tail_text,
