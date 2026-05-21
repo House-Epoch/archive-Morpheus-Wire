@@ -4517,10 +4517,11 @@ _DIALOGUE_WORDS_PER_SECOND = 2.5
 _DEFAULT_FRAME_DURATION_SEC = 4.0
 
 # Replicate's xai/grok-imagine-video-extension currently extends by short
-# segments. Keep planning conservative; Phase 5 may cap to provider limits.
-_DIALOGUE_EXTENSION_SEGMENT_SEC = 10
+# segments. Keep planning aligned with the Phase 6 Whisper loop defaults.
+_DIALOGUE_EXTENSION_SEGMENT_SEC = 7
 _DIALOGUE_PRIMARY_CLIP_MAX_SEC = 10
 _DIALOGUE_EXTENSION_HEADROOM_SEC = 0.75
+_DIALOGUE_SINGLE_TURN_MAX_SEC = 31.0
 
 
 def _dialogue_primary_clip_duration(estimated_duration: float, authored_duration: float) -> float:
@@ -4550,13 +4551,24 @@ def _dialogue_extension_fields(
             "video_extension_prompt": "",
         }
 
+    max_extension_count = max(
+        0,
+        int(max(_DIALOGUE_SINGLE_TURN_MAX_SEC - float(primary_duration), 0.0) // _DIALOGUE_EXTENSION_SEGMENT_SEC),
+    )
+    extension_count = min(
+        max(1, math.ceil(overflow / _DIALOGUE_EXTENSION_SEGMENT_SEC)),
+        max_extension_count,
+    )
+    extension_total = float(extension_count * _DIALOGUE_EXTENSION_SEGMENT_SEC)
     return {
         "estimated_duration_sec": round(float(estimated_duration), 2),
         "primary_clip_duration_sec": round(float(primary_duration), 2),
-        "video_extension_required": True,
-        "video_extension_count": 0,
-        "video_extension_total_duration_sec": 0.0,
-        "video_extension_segment_duration_sec": 0,
+        "video_extension_required": extension_count > 0,
+        "video_extension_count": extension_count,
+        "video_extension_total_duration_sec": extension_total,
+        "video_extension_segment_duration_sec": (
+            _DIALOGUE_EXTENSION_SEGMENT_SEC if extension_count > 0 else 0
+        ),
         "video_extension_prompt": "",
     }
 

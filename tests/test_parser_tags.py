@@ -179,6 +179,55 @@ def test_extract_dialogue_accepts_canonical_dialogue_tag() -> None:
     assert frame.dialogue[0].text == "We need to move."
 
 
+def test_extract_dialogue_plans_extension_segments_for_long_single_turn() -> None:
+    frame = FrameNode(
+        frame_id="f_001",
+        scene_id="scene_1",
+        sequence_index=0,
+        is_dialogue=True,
+        suggested_duration=4,
+    )
+    long_line = " ".join(f"word{i}" for i in range(1, 51))
+
+    records = extract_dialogue(
+        f"///DIALOGUE: speaker=Zane | cast_id=cast_zane | line={long_line}",
+        "",
+        [frame],
+        {"zane": "cast_zane"},
+        [],
+    )
+
+    assert records[0]["video_extension_required"] is True
+    assert records[0]["video_extension_count"] == 2
+    assert records[0]["video_extension_segment_duration_sec"] == 7
+    assert frame.video_extension_count == 2
+
+
+def test_extract_dialogue_caps_single_turn_extension_to_thirty_one_seconds() -> None:
+    frame = FrameNode(
+        frame_id="f_001",
+        scene_id="scene_1",
+        sequence_index=0,
+        is_dialogue=True,
+        suggested_duration=10,
+    )
+    long_line = " ".join(f"word{i}" for i in range(1, 151))
+
+    records = extract_dialogue(
+        f"///DIALOGUE: speaker=Zane | cast_id=cast_zane | line={long_line}",
+        "",
+        [frame],
+        {"zane": "cast_zane"},
+        [],
+    )
+
+    assert records[0]["video_extension_required"] is True
+    assert records[0]["primary_clip_duration_sec"] == 10
+    assert records[0]["video_extension_count"] == 3
+    assert records[0]["video_extension_total_duration_sec"] == 21.0
+    assert frame.video_extension_count == 3
+
+
 # ─── ///FRAME_CONTRACT ──────────────────────────────────────────────────────
 
 

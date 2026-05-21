@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from pipeline import phase6_video_extension
+
 
 FrameWorkItem = tuple[int, str, Path, dict[str, Any], Path, Path, list[str]]
 
@@ -30,6 +32,23 @@ class FrameWorklistResult:
     existing_clip_skips: int
     video_updates: dict[str, str]
     video_prompt_nodes_updated: bool
+
+
+def _safe_float(value: Any, fallback: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _extension_dialogue_text(prompt_data: dict[str, Any], extension_plan: dict[str, Any]) -> str:
+    return str(
+        extension_plan.get("dialogue_text")
+        or prompt_data.get("dialogue_text")
+        or prompt_data.get("dialogue_line")
+        or prompt_data.get("dialogue")
+        or ""
+    ).strip()
 
 
 def build_phase6_frame_worklist(
@@ -94,7 +113,23 @@ def build_phase6_frame_worklist(
             prompt_data["_rep_video_prompt_checkpoint_current"] = True
         out_path = clips_dir / f"{fid}.mp4"
         extension_plan = context.first_dialogue_extension_plan(prompt_data)
-        extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
+        expected_extension_path = (
+            phase6_video_extension.final_dialogue_extension_clip_path(
+                out_path,
+                extension_plan,
+                dialogue_text=_extension_dialogue_text(prompt_data, extension_plan),
+                primary_clip_seconds=_safe_float(
+                    extension_plan.get("primary_clip_duration_sec") if extension_plan else None,
+                    _safe_float(prompt_data.get("duration"), 0.0),
+                ),
+                segment_seconds=_safe_float(
+                    extension_plan.get("extension_segment_duration_sec") if extension_plan else None,
+                    0.0,
+                ),
+            )
+            if extension_plan
+            else None
+        )
         if out_path.exists() and out_path.stat().st_size > 5000:
             if force_regenerate_existing_clips:
                 prompt_data["_force_regenerate_clip"] = True
@@ -104,11 +139,15 @@ def build_phase6_frame_worklist(
                     "-- regenerating because phase 6 is dirty"
                 )
                 continue
-            if extension_plan and not (extended_out_path.exists() and extended_out_path.stat().st_size > 5000):
+            if extension_plan and not (
+                expected_extension_path
+                and expected_extension_path.exists()
+                and expected_extension_path.stat().st_size > 5000
+            ):
                 frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids))
                 continue
-            if extension_plan and extended_out_path.exists() and extended_out_path.stat().st_size > 5000:
-                rel_path = context.project_relative_path(project_dir, extended_out_path) or str(extended_out_path)
+            if extension_plan and expected_extension_path and expected_extension_path.exists() and expected_extension_path.stat().st_size > 5000:
+                rel_path = context.project_relative_path(project_dir, expected_extension_path) or str(expected_extension_path)
             else:
                 rel_path = context.project_relative_path(project_dir, out_path) or str(out_path)
             for update_fid in update_frame_ids:

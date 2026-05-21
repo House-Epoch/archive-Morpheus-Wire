@@ -101,6 +101,7 @@ async def generate_with_fallback(
     t0: float,
     *,
     deps: SidecarReplicateRuntimeDependencies,
+    model_chain: list[str] | None = None,
 ) -> dict[str, Any]:
     return await _replicate.generate_with_fallback(
         pred_input,
@@ -131,6 +132,7 @@ async def generate_with_fallback(
             log_composition=lambda **payload: log_composition(**payload, deps=deps),
             download_file=lambda url, path: download_file(url, path, deps=deps),
         ),
+        model_chain=model_chain,
     )
 
 

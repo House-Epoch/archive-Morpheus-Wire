@@ -2522,6 +2522,7 @@ def make_project_tool_executor(
         output_path: str,
         prompt: str = "",
         duration: int = 5,
+        frame_id: str = "",
     ) -> str:
         resolved_video = _resolve_read_path(video_path)
         resolved_output = _resolve_write_path(output_path)
@@ -2531,6 +2532,8 @@ def make_project_tool_executor(
             "prompt": prompt,
             "duration": int(duration),
         }
+        if frame_id:
+            payload["frame_id"] = frame_id
         return _post_internal_api("/internal/extend-video", payload, timeout=1800.0)
 
     def _regenerate_frame_image(frame_id: str, force: bool = False) -> str:
@@ -2944,6 +2947,7 @@ def make_project_tool_executor(
             kwargs["output_path"],
             prompt=kwargs.get("prompt", ""),
             duration=kwargs.get("duration", 5),
+            frame_id=kwargs.get("frame_id", ""),
         ),
         "regenerate_frame_image": lambda **kwargs: _regenerate_frame_image(
             kwargs["frame_id"],
