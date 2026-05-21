@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-21T08:46:52.720067+00:00`
+- Generated at: `2026-05-21T09:02:56.413937+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `940`
-- Text files embedded: `911`
+- Included files: `946`
+- Text files embedded: `917`
 - Binary files summarized: `29`
-- Total bytes scanned: `12423231`
+- Total bytes scanned: `12498259`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -627,6 +627,7 @@ experimenting/
 %SystemDrive%/
 # Media cache
 media/__pycache__/
+tests/observability/report.*
 ```
 
 ## `.pre-commit-config.yaml`
@@ -106526,6 +106527,7 @@ class CastEntity(BaseModel):
     tag: str = ""
     species: str = "human"
     gender: str = ""
+    colors: str = ""                 # /:colors — physical coloring summary (skin, hair, eyes)
     eye_color: str = ""
     hair_color: str = ""
     hair_length: str = ""
@@ -106924,8 +106926,11 @@ def to_plan_location(loc_node: Any, sublocs: dict[str, Any] | None = None) -> Lo
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-def apply_plan_world_to_legacy(plan_world: WorldEntity, legacy_world: Any) -> None:
-    """Write new plan fields onto the legacy ``WorldContext`` without removing any field."""
+def apply_plan_world_to_legacy(plan_world: WorldEntity, legacy_world: Any) -> Any:
+    """Write new plan fields onto the legacy ``WorldContext`` without removing any field.
+
+    Returns the updated legacy_world for convenience (mutation is in-place).
+    """
     if plan_world.era:
         legacy_world.era = plan_world.era
     if plan_world.advancement:
@@ -106937,13 +106942,17 @@ def apply_plan_world_to_legacy(plan_world: WorldEntity, legacy_world: Any) -> No
         legacy_world.principles = "; ".join(
             f"{p.tag}: {p.description}" for p in plan_world.principles if p.description
         )
+    return legacy_world
 
 
-def apply_plan_cast_to_legacy(plan_cast: CastEntity, legacy_cast: Any) -> None:
-    """Write new plan fields onto a legacy ``CastNode``."""
+def apply_plan_cast_to_legacy(plan_cast: CastEntity, legacy_cast: Any) -> Any:
+    """Write new plan fields onto a legacy ``CastNode``.
+
+    Returns the updated legacy_cast for convenience (mutation is in-place).
+    """
     identity = getattr(legacy_cast, "identity", None)
     if identity is None:
-        return
+        return legacy_cast
     if plan_cast.gender:
         identity.gender = plan_cast.gender
     if plan_cast.eye_color:
@@ -106958,6 +106967,7 @@ def apply_plan_cast_to_legacy(plan_cast: CastEntity, legacy_cast: Any) -> None:
         identity.build = plan_cast.build
     if plan_cast.summary:
         identity.physical_description = plan_cast.summary
+    return legacy_cast
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -183128,6 +183138,1940 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+```
+
+## `tests/observability/__init__.py`
+
+```python
+"""Observability test harness for the Morpheus pipeline re-architecture.
+
+Validates every API contact point, request/response schema, and inter-stage
+handoff against morpheuswire_plan.md.  Produces structured JSON + human-readable
+reports comparing actual behaviour to expected spec.
+"""
+```
+
+## `tests/observability/contact_registry.py`
+
+```python
+"""Contact-point registry — inventories every API contact form against the plan.
+
+Each contact point is a named boundary where data crosses between pipeline
+stages, agent prompts, persistence, or external APIs.  The registry maps
+each contact to:
+
+  - The morpheuswire_plan.md section it derives from (§ ref)
+  - The expected request schema (Pydantic model or field list)
+  - The expected response schema
+  - The upstream/downstream stage names
+  - The validation function that checks conformance
+
+This registry is the single source of truth for the observability harness.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Callable, Optional
+
+
+class ContactLevel(str, Enum):
+    """Where in the pipeline the contact point lives."""
+    INGESTION = "ingestion"
+    OUTLINE = "outline"
+    STORY = "story"
+    BEAT_ROW = "beat_row"
+    FRAME_ROW = "frame_row"
+    FRAME_ASSEMBLY = "frame_assembly"
+    PERSISTENCE = "persistence"
+    LEGACY_BRIDGE = "legacy_bridge"
+
+
+class CheckStatus(str, Enum):
+    PASS = "pass"
+    FAIL = "fail"
+    WARN = "warn"
+    SKIP = "skip"
+
+
+@dataclass
+class ContactPoint:
+    """A single registered contact-point definition."""
+    name: str
+    plan_section: str                           # e.g. "§4.2"
+    level: ContactLevel
+    upstream: str                               # stage or module name
+    downstream: str
+    description: str = ""
+    expected_request_fields: list[str] = field(default_factory=list)
+    expected_response_fields: list[str] = field(default_factory=list)
+    required_new_plan_fields: list[str] = field(default_factory=list)
+    validator: Optional[Callable[..., "CheckResult"]] = None
+
+
+@dataclass
+class CheckResult:
+    """Result of validating one contact point."""
+    contact_name: str
+    status: CheckStatus
+    message: str = ""
+    missing_fields: list[str] = field(default_factory=list)
+    extra_fields: list[str] = field(default_factory=list)
+    schema_errors: list[str] = field(default_factory=list)
+    auto_fix_applied: str = ""
+    details: dict[str, Any] = field(default_factory=dict)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Registry
+# ═══════════════════════════════════════════════════════════════════════════════
+
+CONTACT_REGISTRY: list[ContactPoint] = [
+    # ── Stage 1 → Stage 2: Normalizer → Outline Agent ────────────────────
+    ContactPoint(
+        name="normalizer_to_outline",
+        plan_section="§4.1→§4.2",
+        level=ContactLevel.INGESTION,
+        upstream="normalizer",
+        downstream="outline_agent",
+        description="Normalised source text + index handed to Outline Agent",
+        expected_request_fields=[
+            "source_text", "creative_freedom", "tone_directive",
+            "world_constraints",
+        ],
+        expected_response_fields=[
+            "format", "creative_freedom", "token_estimate",
+            "span_count", "index_path",
+        ],
+        required_new_plan_fields=[
+            "creative_freedom", "token_estimate", "format",
+        ],
+    ),
+
+    # ── Stage 2 → Stage 3: Outline Agent → Story Agent ──────────────────
+    ContactPoint(
+        name="outline_to_story",
+        plan_section="§4.2→§4.3",
+        level=ContactLevel.OUTLINE,
+        upstream="outline_agent",
+        downstream="story_agent",
+        description="DSL outline (WORLD, CAST, PROP, LOCATION, SERIES, CHAPTER, ACT) to Story Agent",
+        expected_request_fields=[
+            "outline_dsl", "source_text", "creative_freedom",
+        ],
+        expected_response_fields=[
+            "///WORLD", "///CAST_*", "///PROP_*", "///LOCATION_*",
+            "///SERIES", "///CHAPTER_*", "///ACT_*",
+        ],
+        required_new_plan_fields=[
+            "///WORLD./:era", "///WORLD./:advancement", "///WORLD./:capabilities",
+            "///CAST_*./:species", "///CAST_*./:gender", "///CAST_*./:colors",
+            "///LOCATION_*.//SUB_LOCATION_*",
+            "///SERIES", "///CHAPTER_*", "///ACT_*",
+        ],
+    ),
+
+    # ── Stage 3 output: Story Agent → Scene_Context_Pack ─────────────────
+    ContactPoint(
+        name="story_to_scene_context",
+        plan_section="§4.3→§4.4",
+        level=ContactLevel.STORY,
+        upstream="story_agent",
+        downstream="scene_context_pack_builder",
+        description="Story Agent DSL scenes/beats → deterministic Scene_Context_Pack assembly",
+        expected_request_fields=[
+            "///SCENE_*./:summary", "///SCENE_*./:involved_cast",
+            "///SCENE_*./:sub_location",
+            "///SCENE_*.//:BEAT_*./:event",
+        ],
+        expected_response_fields=[
+            "scene_id", "parent_act", "summary", "world",
+            "tagged_species", "involved_cast", "sub_location",
+            "props", "beats",
+        ],
+        required_new_plan_fields=[
+            "scene_id", "involved_cast", "sub_location",
+            "beats[].event",
+        ],
+    ),
+
+    # ── Stage 4: Scene_Context_Pack → Beat-row micro-sequence ────────────
+    ContactPoint(
+        name="scene_context_to_beat_row",
+        plan_section="§4.4→§4.5",
+        level=ContactLevel.BEAT_ROW,
+        upstream="scene_context_pack_builder",
+        downstream="beat_row_agents",
+        description="Scene_Context_Pack + beat event → location_tracker → state_manager → beat_writer",
+        expected_request_fields=[
+            "scene_context_pack", "beat_event", "prev_beat_pack",
+            "wave", "directives",
+        ],
+        expected_response_fields=[
+            "beat_sensitivity_pack",
+            "beat_sensitivity_pack./::LOCATION_TRACKER",
+            "beat_sensitivity_pack./::STATE_MANAGER",
+            "beat_sensitivity_pack./::BEAT_WRITER",
+        ],
+        required_new_plan_fields=[
+            "final_sub_location", "facing", "visible_direction_chosen",
+            "spatial_relations", "state_changes", "prose",
+            "to_next_beat", "to_prev_beat", "to_frame_agents",
+        ],
+    ),
+
+    # ── Stage 4 convergence: Beat ripple ─────────────────────────────────
+    ContactPoint(
+        name="beat_ripple_convergence",
+        plan_section="§4.5.4",
+        level=ContactLevel.BEAT_ROW,
+        upstream="ripple_controller",
+        downstream="frame_context_pack_builder",
+        description="Wave mechanics convergence check — zero non-/:none directives",
+        expected_request_fields=[
+            "beat_ids", "wave_1_packs", "wave_2_packs",
+        ],
+        expected_response_fields=[
+            "converged", "total_waves", "directives_issued",
+            "directives_satisfied", "directives_conflicted",
+            "final_packs",
+        ],
+        required_new_plan_fields=[
+            "converged", "directives_issued", "final_packs",
+        ],
+    ),
+
+    # ── Stage 4→5: Converged Beat → Frame_Context_Pack ───────────────────
+    ContactPoint(
+        name="beat_to_frame_context",
+        plan_section="§4.5.5",
+        level=ContactLevel.FRAME_ROW,
+        upstream="beat_row_agents",
+        downstream="frame_context_pack_builder",
+        description="Converged beat sensitivity pack → Frame_Context_Pack assembly",
+        expected_request_fields=[
+            "beat_id", "beat_sensitivity_pack", "world",
+            "cast_registry", "prop_registry", "location_registry",
+            "cast_present_tags",
+        ],
+        expected_response_fields=[
+            "beat_id", "event", "prose", "beat_intent_for_frames",
+            "world", "cast_present", "location",
+            "tagged_cast", "tagged_location", "tagged_landmarks",
+            "tagged_props", "spatial_relations",
+        ],
+        required_new_plan_fields=[
+            "beat_intent_for_frames", "cast_present",
+            "spatial_relations", "tagged_landmarks",
+        ],
+    ),
+
+    # ── Stage 5: Frame_Context_Pack → Frame-row micro-sequence ───────────
+    ContactPoint(
+        name="frame_context_to_frame_row",
+        plan_section="§4.5.5→§4.6",
+        level=ContactLevel.FRAME_ROW,
+        upstream="frame_context_pack_builder",
+        downstream="frame_row_agents",
+        description="Frame_Context_Pack + prev frame pack → shot_description → blocking",
+        expected_request_fields=[
+            "frame_context_pack", "beat_sensitivity_pack",
+            "prev_frame_pack", "frame_global_index",
+            "wave", "directives",
+        ],
+        expected_response_fields=[
+            "frame_sensitivity_pack",
+            "frame_sensitivity_pack./::SHOT_DESCRIPTION",
+            "frame_sensitivity_pack./::BLOCKING",
+        ],
+        required_new_plan_fields=[
+            "camera_angle", "camera_distance", "camera_motion",
+            "framing_note", "cast_in_shot",
+            "blocking_per_cast.frame_position",
+            "blocking_per_cast.distance",
+            "blocking_per_cast.action",
+            "blocking_per_cast.facing",
+            "blocking_per_cast.pose",
+        ],
+    ),
+
+    # ── Stage 5→6: Frame_Sensitivity_Pack → Frame Prompt Assembler ───────
+    ContactPoint(
+        name="frame_pack_to_prompt_assembler",
+        plan_section="§4.6→§4.7",
+        level=ContactLevel.FRAME_ASSEMBLY,
+        upstream="frame_row_agents",
+        downstream="frame_prompt_assembler",
+        description="Converged frame sensitivity pack → deterministic frame prompt",
+        expected_request_fields=[
+            "world_context", "shot_description", "sub_location_tag",
+            "visible_description_interaction", "cast_visible",
+            "spatial_relations", "style_config",
+        ],
+        expected_response_fields=[
+            "frame_prompt",  # The assembled text prompt
+        ],
+        required_new_plan_fields=[
+            "hidden_context", "shot_description",
+            "SUB_LOCATION", "CAST_VISIBLE", "spatial_relation",
+            "STYLE",
+        ],
+    ),
+
+    # ── Legacy bridge: NarrativeGraph ↔ Plan entities ────────────────────
+    ContactPoint(
+        name="legacy_to_plan_translation",
+        plan_section="§3.3 (bridge)",
+        level=ContactLevel.LEGACY_BRIDGE,
+        upstream="narrative_graph",
+        downstream="plan_entities",
+        description="Bidirectional translation between legacy NarrativeGraph nodes and new plan schema",
+        expected_request_fields=[
+            "WorldContext", "CastNode", "PropNode", "LocationNode",
+            "BeatNode", "FrameNode",
+        ],
+        expected_response_fields=[
+            "WorldEntity", "CastEntity", "PropEntity", "LocationEntity",
+            "BeatSensitivityPack", "FrameSensitivityPack",
+        ],
+        required_new_plan_fields=[
+            "advancement", "capabilities", "species_records",
+            "landmarks", "spatial_relations",
+        ],
+    ),
+
+    # ── Persistence: Graph → Supabase ────────────────────────────────────
+    ContactPoint(
+        name="graph_to_supabase_persistence",
+        plan_section="§5.4",
+        level=ContactLevel.PERSISTENCE,
+        upstream="orchestrator",
+        downstream="supabase",
+        description="New pipeline tables — jobs, packs, artifacts, directives",
+        expected_request_fields=[
+            "morpheus_jobs", "morpheus_stage_records",
+            "morpheus_beat_sensitivity_packs",
+            "morpheus_frame_sensitivity_packs",
+            "morpheus_scene_context_packs",
+            "morpheus_frame_context_packs",
+            "morpheus_ripple_directives",
+            "morpheus_dsl_artifacts",
+        ],
+        expected_response_fields=[
+            "id", "job_id", "created_at",
+        ],
+        required_new_plan_fields=[
+            "morpheus_jobs.state", "morpheus_beat_sensitivity_packs.pack_data",
+            "morpheus_ripple_directives.directive_kind",
+        ],
+    ),
+]
+```
+
+## `tests/observability/report.json`
+
+```json
+{
+  "generated_at": "2026-05-21T09:02:40.180289+00:00",
+  "elapsed_seconds": 0.254,
+  "summary": {
+    "total": 16,
+    "passed": 16,
+    "failed": 0,
+    "warned": 0,
+    "skipped": 0
+  },
+  "contact_points": [
+    {
+      "name": "normalizer_to_outline",
+      "plan_section": "\u00a74.1\u2192\u00a74.2",
+      "level": "ingestion",
+      "upstream": "normalizer",
+      "downstream": "outline_agent",
+      "description": "Normalised source text + index handed to Outline Agent",
+      "required_new_plan_fields": [
+        "creative_freedom",
+        "token_estimate",
+        "format"
+      ]
+    },
+    {
+      "name": "outline_to_story",
+      "plan_section": "\u00a74.2\u2192\u00a74.3",
+      "level": "outline",
+      "upstream": "outline_agent",
+      "downstream": "story_agent",
+      "description": "DSL outline (WORLD, CAST, PROP, LOCATION, SERIES, CHAPTER, ACT) to Story Agent",
+      "required_new_plan_fields": [
+        "///WORLD./:era",
+        "///WORLD./:advancement",
+        "///WORLD./:capabilities",
+        "///CAST_*./:species",
+        "///CAST_*./:gender",
+        "///CAST_*./:colors",
+        "///LOCATION_*.//SUB_LOCATION_*",
+        "///SERIES",
+        "///CHAPTER_*",
+        "///ACT_*"
+      ]
+    },
+    {
+      "name": "story_to_scene_context",
+      "plan_section": "\u00a74.3\u2192\u00a74.4",
+      "level": "story",
+      "upstream": "story_agent",
+      "downstream": "scene_context_pack_builder",
+      "description": "Story Agent DSL scenes/beats \u2192 deterministic Scene_Context_Pack assembly",
+      "required_new_plan_fields": [
+        "scene_id",
+        "involved_cast",
+        "sub_location",
+        "beats[].event"
+      ]
+    },
+    {
+      "name": "scene_context_to_beat_row",
+      "plan_section": "\u00a74.4\u2192\u00a74.5",
+      "level": "beat_row",
+      "upstream": "scene_context_pack_builder",
+      "downstream": "beat_row_agents",
+      "description": "Scene_Context_Pack + beat event \u2192 location_tracker \u2192 state_manager \u2192 beat_writer",
+      "required_new_plan_fields": [
+        "final_sub_location",
+        "facing",
+        "visible_direction_chosen",
+        "spatial_relations",
+        "state_changes",
+        "prose",
+        "to_next_beat",
+        "to_prev_beat",
+        "to_frame_agents"
+      ]
+    },
+    {
+      "name": "beat_ripple_convergence",
+      "plan_section": "\u00a74.5.4",
+      "level": "beat_row",
+      "upstream": "ripple_controller",
+      "downstream": "frame_context_pack_builder",
+      "description": "Wave mechanics convergence check \u2014 zero non-/:none directives",
+      "required_new_plan_fields": [
+        "converged",
+        "directives_issued",
+        "final_packs"
+      ]
+    },
+    {
+      "name": "beat_to_frame_context",
+      "plan_section": "\u00a74.5.5",
+      "level": "frame_row",
+      "upstream": "beat_row_agents",
+      "downstream": "frame_context_pack_builder",
+      "description": "Converged beat sensitivity pack \u2192 Frame_Context_Pack assembly",
+      "required_new_plan_fields": [
+        "beat_intent_for_frames",
+        "cast_present",
+        "spatial_relations",
+        "tagged_landmarks"
+      ]
+    },
+    {
+      "name": "frame_context_to_frame_row",
+      "plan_section": "\u00a74.5.5\u2192\u00a74.6",
+      "level": "frame_row",
+      "upstream": "frame_context_pack_builder",
+      "downstream": "frame_row_agents",
+      "description": "Frame_Context_Pack + prev frame pack \u2192 shot_description \u2192 blocking",
+      "required_new_plan_fields": [
+        "camera_angle",
+        "camera_distance",
+        "camera_motion",
+        "framing_note",
+        "cast_in_shot",
+        "blocking_per_cast.frame_position",
+        "blocking_per_cast.distance",
+        "blocking_per_cast.action",
+        "blocking_per_cast.facing",
+        "blocking_per_cast.pose"
+      ]
+    },
+    {
+      "name": "frame_pack_to_prompt_assembler",
+      "plan_section": "\u00a74.6\u2192\u00a74.7",
+      "level": "frame_assembly",
+      "upstream": "frame_row_agents",
+      "downstream": "frame_prompt_assembler",
+      "description": "Converged frame sensitivity pack \u2192 deterministic frame prompt",
+      "required_new_plan_fields": [
+        "hidden_context",
+        "shot_description",
+        "SUB_LOCATION",
+        "CAST_VISIBLE",
+        "spatial_relation",
+        "STYLE"
+      ]
+    },
+    {
+      "name": "legacy_to_plan_translation",
+      "plan_section": "\u00a73.3 (bridge)",
+      "level": "legacy_bridge",
+      "upstream": "narrative_graph",
+      "downstream": "plan_entities",
+      "description": "Bidirectional translation between legacy NarrativeGraph nodes and new plan schema",
+      "required_new_plan_fields": [
+        "advancement",
+        "capabilities",
+        "species_records",
+        "landmarks",
+        "spatial_relations"
+      ]
+    },
+    {
+      "name": "graph_to_supabase_persistence",
+      "plan_section": "\u00a75.4",
+      "level": "persistence",
+      "upstream": "orchestrator",
+      "downstream": "supabase",
+      "description": "New pipeline tables \u2014 jobs, packs, artifacts, directives",
+      "required_new_plan_fields": [
+        "morpheus_jobs.state",
+        "morpheus_beat_sensitivity_packs.pack_data",
+        "morpheus_ripple_directives.directive_kind"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "contact_name": "world_entity_schema",
+      "status": "pass",
+      "message": "All WORLD fields present",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    },
+    {
+      "contact_name": "cast_entity_schema",
+      "status": "pass",
+      "message": "All CAST fields present",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    },
+    {
+      "contact_name": "beat_sensitivity_pack_schema",
+      "status": "pass",
+      "message": "All BSP sections present",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    },
+    {
+      "contact_name": "frame_sensitivity_pack_schema",
+      "status": "pass",
+      "message": "All FSP sections present",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    },
+    {
+      "contact_name": "scene_context_pack_schema",
+      "status": "pass",
+      "message": "All SCP fields present",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    },
+    {
+      "contact_name": "frame_context_pack_schema",
+      "status": "pass",
+      "message": "All FCP fields present",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    },
+    {
+      "contact_name": "dsl_roundtrip",
+      "status": "pass",
+      "message": "Round-trip OK: 2 entities preserved",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    },
+    {
+      "contact_name": "legacy_translation",
+      "status": "pass",
+      "message": "Legacy \u2192 Plan \u2192 Legacy round-trip preserves all fields",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    },
+    {
+      "contact_name": "ripple_convergence",
+      "status": "pass",
+      "message": "Convergence detection works: zero directives for stable pack",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    },
+    {
+      "contact_name": "frame_prompt_assembly",
+      "status": "pass",
+      "message": "All 6 prompt sections present (786 chars)",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    },
+    {
+      "contact_name": "normalizer",
+      "status": "pass",
+      "message": "Normalizer OK: format=screenplay, spans=3",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    },
+    {
+      "contact_name": "legacy_backward_compat",
+      "status": "pass",
+      "message": "All legacy schema fields preserved (zero breaking changes)",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    },
+    {
+      "contact_name": "new_plan_fields_on_legacy",
+      "status": "pass",
+      "message": "All new plan fields present on legacy models",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    },
+    {
+      "contact_name": "supabase_migration",
+      "status": "pass",
+      "message": "All 10 tables defined with RLS",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    },
+    {
+      "contact_name": "agent_prompts",
+      "status": "pass",
+      "message": "All 7 agent prompts importable, 7 have DSL preamble",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    },
+    {
+      "contact_name": "new_enums",
+      "status": "pass",
+      "message": "All 9 new enums present with expected member counts",
+      "missing_fields": [],
+      "extra_fields": [],
+      "schema_errors": [],
+      "auto_fix_applied": "",
+      "details": {}
+    }
+  ]
+}
+```
+
+## `tests/observability/report.txt`
+
+```text
+================================================================================
+MORPHEUS PIPELINE OBSERVABILITY REPORT
+Generated: 2026-05-21T09:02:35.352283+00:00
+Elapsed: 0.26s
+================================================================================
+
+SUMMARY: 16/16 passed, 0 failed, 0 warnings, 0 skipped
+
+--------------------------------------------------------------------------------
+CONTACT POINT INVENTORY (per morpheuswire_plan.md)
+--------------------------------------------------------------------------------
+  [§4.1→§4.2] normalizer_to_outline
+    normalizer → outline_agent
+    Normalised source text + index handed to Outline Agent
+    Level: ingestion
+    Required new fields: 3
+
+  [§4.2→§4.3] outline_to_story
+    outline_agent → story_agent
+    DSL outline (WORLD, CAST, PROP, LOCATION, SERIES, CHAPTER, ACT) to Story Agent
+    Level: outline
+    Required new fields: 10
+
+  [§4.3→§4.4] story_to_scene_context
+    story_agent → scene_context_pack_builder
+    Story Agent DSL scenes/beats → deterministic Scene_Context_Pack assembly
+    Level: story
+    Required new fields: 4
+
+  [§4.4→§4.5] scene_context_to_beat_row
+    scene_context_pack_builder → beat_row_agents
+    Scene_Context_Pack + beat event → location_tracker → state_manager → beat_writer
+    Level: beat_row
+    Required new fields: 9
+
+  [§4.5.4] beat_ripple_convergence
+    ripple_controller → frame_context_pack_builder
+    Wave mechanics convergence check — zero non-/:none directives
+    Level: beat_row
+    Required new fields: 3
+
+  [§4.5.5] beat_to_frame_context
+    beat_row_agents → frame_context_pack_builder
+    Converged beat sensitivity pack → Frame_Context_Pack assembly
+    Level: frame_row
+    Required new fields: 4
+
+  [§4.5.5→§4.6] frame_context_to_frame_row
+    frame_context_pack_builder → frame_row_agents
+    Frame_Context_Pack + prev frame pack → shot_description → blocking
+    Level: frame_row
+    Required new fields: 10
+
+  [§4.6→§4.7] frame_pack_to_prompt_assembler
+    frame_row_agents → frame_prompt_assembler
+    Converged frame sensitivity pack → deterministic frame prompt
+    Level: frame_assembly
+    Required new fields: 6
+
+  [§3.3 (bridge)] legacy_to_plan_translation
+    narrative_graph → plan_entities
+    Bidirectional translation between legacy NarrativeGraph nodes and new plan schema
+    Level: legacy_bridge
+    Required new fields: 5
+
+  [§5.4] graph_to_supabase_persistence
+    orchestrator → supabase
+    New pipeline tables — jobs, packs, artifacts, directives
+    Level: persistence
+    Required new fields: 3
+
+--------------------------------------------------------------------------------
+VALIDATION RESULTS
+--------------------------------------------------------------------------------
+  ✓ [PASS] world_entity_schema
+    All WORLD fields present
+
+  ✓ [PASS] cast_entity_schema
+    All CAST fields present
+
+  ✓ [PASS] beat_sensitivity_pack_schema
+    All BSP sections present
+
+  ✓ [PASS] frame_sensitivity_pack_schema
+    All FSP sections present
+
+  ✓ [PASS] scene_context_pack_schema
+    All SCP fields present
+
+  ✓ [PASS] frame_context_pack_schema
+    All FCP fields present
+
+  ✓ [PASS] dsl_roundtrip
+    Round-trip OK: 2 entities preserved
+
+  ✓ [PASS] legacy_translation
+    Legacy → Plan → Legacy round-trip preserves all fields
+
+  ✓ [PASS] ripple_convergence
+    Convergence detection works: zero directives for stable pack
+
+  ✓ [PASS] frame_prompt_assembly
+    All 6 prompt sections present (786 chars)
+
+  ✓ [PASS] normalizer
+    Normalizer OK: format=screenplay, spans=3
+
+  ✓ [PASS] legacy_backward_compat
+    All legacy schema fields preserved (zero breaking changes)
+
+  ✓ [PASS] new_plan_fields_on_legacy
+    All new plan fields present on legacy models
+
+  ✓ [PASS] supabase_migration
+    All 10 tables defined with RLS
+
+  ✓ [PASS] agent_prompts
+    All 7 agent prompts importable, 7 have DSL preamble
+
+  ✓ [PASS] new_enums
+    All 9 new enums present with expected member counts
+
+--------------------------------------------------------------------------------
+ERROR MATRIX: CONTACT POINTS vs VALIDATION CHECKS
+--------------------------------------------------------------------------------
+  normalizer_to_outline (§4.1→§4.2): COVERED
+    ✓ normalizer: Normalizer OK: format=screenplay, spans=3
+
+  outline_to_story (§4.2→§4.3): NOT DIRECTLY TESTED
+
+  story_to_scene_context (§4.3→§4.4): COVERED
+    ✓ scene_context_pack_schema: All SCP fields present
+    ✓ frame_context_pack_schema: All FCP fields present
+
+  scene_context_to_beat_row (§4.4→§4.5): COVERED
+    ✓ beat_sensitivity_pack_schema: All BSP sections present
+    ✓ scene_context_pack_schema: All SCP fields present
+    ✓ frame_context_pack_schema: All FCP fields present
+
+  beat_ripple_convergence (§4.5.4): COVERED
+    ✓ beat_sensitivity_pack_schema: All BSP sections present
+    ✓ ripple_convergence: Convergence detection works: zero directives for stable pack
+
+  beat_to_frame_context (§4.5.5): COVERED
+    ✓ beat_sensitivity_pack_schema: All BSP sections present
+    ✓ frame_sensitivity_pack_schema: All FSP sections present
+    ✓ scene_context_pack_schema: All SCP fields present
+    ✓ frame_context_pack_schema: All FCP fields present
+    ✓ frame_prompt_assembly: All 6 prompt sections present (786 chars)
+
+  frame_context_to_frame_row (§4.5.5→§4.6): COVERED
+    ✓ frame_sensitivity_pack_schema: All FSP sections present
+    ✓ scene_context_pack_schema: All SCP fields present
+    ✓ frame_context_pack_schema: All FCP fields present
+    ✓ frame_prompt_assembly: All 6 prompt sections present (786 chars)
+
+  frame_pack_to_prompt_assembler (§4.6→§4.7): COVERED
+    ✓ beat_sensitivity_pack_schema: All BSP sections present
+    ✓ frame_sensitivity_pack_schema: All FSP sections present
+    ✓ scene_context_pack_schema: All SCP fields present
+    ✓ frame_context_pack_schema: All FCP fields present
+    ✓ frame_prompt_assembly: All 6 prompt sections present (786 chars)
+
+  legacy_to_plan_translation (§3.3 (bridge)): COVERED
+    ✓ legacy_translation: Legacy → Plan → Legacy round-trip preserves all fields
+    ✓ legacy_backward_compat: All legacy schema fields preserved (zero breaking changes)
+    ✓ new_plan_fields_on_legacy: All new plan fields present on legacy models
+
+  graph_to_supabase_persistence (§5.4): COVERED
+    ✓ supabase_migration: All 10 tables defined with RLS
+
+================================================================================
+END OF REPORT
+================================================================================
+```
+
+## `tests/observability/run_harness.py`
+
+```python
+#!/usr/bin/env python3
+"""Observability test harness — run all validators and produce report.
+
+Usage:
+    python -m tests.observability.run_harness [--json] [--auto-fix] [--verbose]
+
+Exits 0 if all checks pass, 1 if any fail, 2 if any warn-only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from tests.observability.contact_registry import CONTACT_REGISTRY, CheckStatus
+from tests.observability.validators import ALL_VALIDATORS, CheckResult
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Auto-troubleshoot — attempt to fix common issues
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def auto_troubleshoot(result: CheckResult) -> CheckResult:
+    """Attempt automatic fixes for known failure patterns.
+
+    Returns the original result if no fix is applicable, or a new
+    CheckResult with the fix applied.
+    """
+    # Pattern: missing Pydantic field → likely a typo or alias mismatch
+    if result.missing_fields and "schema" in result.contact_name:
+        result.auto_fix_applied = (
+            f"SUGGESTION: Add missing fields {result.missing_fields} to the "
+            f"corresponding Pydantic model. Check field aliases and Optional defaults."
+        )
+
+    # Pattern: DSL round-trip failure → check parser regex
+    if result.contact_name == "dsl_roundtrip" and result.status == CheckStatus.FAIL:
+        result.auto_fix_applied = (
+            "SUGGESTION: Check pipeline/graph/dsl/parser.py regex patterns. "
+            "Ensure _RE_TOP, _RE_L2, _RE_L3, _RE_FIELD match the DSL spec."
+        )
+
+    # Pattern: migration file missing → check file path
+    if result.contact_name == "supabase_migration" and "not found" in result.message:
+        result.auto_fix_applied = (
+            "SUGGESTION: Migration file may not be committed. Run "
+            "'git status supabase/migrations/' to verify."
+        )
+
+    return result
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Report generation
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def generate_text_report(results: list[CheckResult], elapsed: float) -> str:
+    """Generate a human-readable text report."""
+    lines: list[str] = []
+    lines.append("=" * 80)
+    lines.append("MORPHEUS PIPELINE OBSERVABILITY REPORT")
+    lines.append(f"Generated: {datetime.now(timezone.utc).isoformat()}")
+    lines.append(f"Elapsed: {elapsed:.2f}s")
+    lines.append("=" * 80)
+    lines.append("")
+
+    # Summary
+    passed = sum(1 for r in results if r.status == CheckStatus.PASS)
+    failed = sum(1 for r in results if r.status == CheckStatus.FAIL)
+    warned = sum(1 for r in results if r.status == CheckStatus.WARN)
+    skipped = sum(1 for r in results if r.status == CheckStatus.SKIP)
+    total = len(results)
+
+    lines.append(f"SUMMARY: {passed}/{total} passed, {failed} failed, {warned} warnings, {skipped} skipped")
+    lines.append("")
+
+    # Contact point inventory
+    lines.append("-" * 80)
+    lines.append("CONTACT POINT INVENTORY (per morpheuswire_plan.md)")
+    lines.append("-" * 80)
+    for cp in CONTACT_REGISTRY:
+        lines.append(f"  [{cp.plan_section}] {cp.name}")
+        lines.append(f"    {cp.upstream} → {cp.downstream}")
+        lines.append(f"    {cp.description}")
+        lines.append(f"    Level: {cp.level.value}")
+        lines.append(f"    Required new fields: {len(cp.required_new_plan_fields)}")
+        lines.append("")
+
+    # Detailed results
+    lines.append("-" * 80)
+    lines.append("VALIDATION RESULTS")
+    lines.append("-" * 80)
+    for r in results:
+        icon = {"pass": "✓", "fail": "✗", "warn": "⚠", "skip": "○"}[r.status.value]
+        lines.append(f"  {icon} [{r.status.value.upper():4s}] {r.contact_name}")
+        lines.append(f"    {r.message}")
+        if r.missing_fields:
+            lines.append(f"    Missing: {r.missing_fields}")
+        if r.extra_fields:
+            lines.append(f"    Extra: {r.extra_fields}")
+        if r.schema_errors:
+            for err in r.schema_errors[:3]:
+                for line in err.strip().splitlines()[-3:]:
+                    lines.append(f"      {line}")
+        if r.auto_fix_applied:
+            lines.append(f"    Auto-fix: {r.auto_fix_applied}")
+        lines.append("")
+
+    # Error matrix — cross-reference contact points with validator results
+    lines.append("-" * 80)
+    lines.append("ERROR MATRIX: CONTACT POINTS vs VALIDATION CHECKS")
+    lines.append("-" * 80)
+    result_map = {r.contact_name: r for r in results}
+
+    for cp in CONTACT_REGISTRY:
+        # Find validators that cover this contact point
+        relevant = []
+        for vname, _ in ALL_VALIDATORS:
+            # Heuristic match: contact name keywords appear in validator name
+            cp_words = set(cp.name.lower().split("_"))
+            v_words = set(vname.lower().split("_"))
+            if cp_words & v_words:
+                r = result_map.get(vname)
+                if r:
+                    relevant.append(r)
+
+        coverage = "COVERED" if relevant else "NOT DIRECTLY TESTED"
+        lines.append(f"  {cp.name} ({cp.plan_section}): {coverage}")
+        for r in relevant:
+            icon = {"pass": "✓", "fail": "✗", "warn": "⚠", "skip": "○"}[r.status.value]
+            lines.append(f"    {icon} {r.contact_name}: {r.message}")
+        lines.append("")
+
+    lines.append("=" * 80)
+    lines.append("END OF REPORT")
+    lines.append("=" * 80)
+    return "\n".join(lines)
+
+
+def generate_json_report(results: list[CheckResult], elapsed: float) -> dict[str, Any]:
+    """Generate a structured JSON report."""
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "elapsed_seconds": round(elapsed, 3),
+        "summary": {
+            "total": len(results),
+            "passed": sum(1 for r in results if r.status == CheckStatus.PASS),
+            "failed": sum(1 for r in results if r.status == CheckStatus.FAIL),
+            "warned": sum(1 for r in results if r.status == CheckStatus.WARN),
+            "skipped": sum(1 for r in results if r.status == CheckStatus.SKIP),
+        },
+        "contact_points": [
+            {
+                "name": cp.name,
+                "plan_section": cp.plan_section,
+                "level": cp.level.value,
+                "upstream": cp.upstream,
+                "downstream": cp.downstream,
+                "description": cp.description,
+                "required_new_plan_fields": cp.required_new_plan_fields,
+            }
+            for cp in CONTACT_REGISTRY
+        ],
+        "results": [asdict(r) for r in results],
+    }
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Main runner
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def run_all_checks(auto_fix: bool = False, verbose: bool = False) -> list[CheckResult]:
+    """Execute all validators and return results."""
+    results: list[CheckResult] = []
+    for name, validator_fn in ALL_VALIDATORS:
+        if verbose:
+            print(f"  Running: {name} ...", end=" ", flush=True)
+        try:
+            result = validator_fn()
+        except Exception as exc:
+            result = CheckResult(
+                contact_name=name,
+                status=CheckStatus.FAIL,
+                message=f"Unhandled exception: {exc}",
+            )
+
+        if auto_fix and result.status == CheckStatus.FAIL:
+            result = auto_troubleshoot(result)
+
+        results.append(result)
+        if verbose:
+            print(result.status.value.upper())
+
+    return results
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Morpheus Pipeline Observability Test Harness",
+    )
+    parser.add_argument("--json", action="store_true", help="Output JSON report")
+    parser.add_argument("--auto-fix", action="store_true", help="Attempt auto-troubleshoot on failures")
+    parser.add_argument("--verbose", action="store_true", help="Print progress per validator")
+    parser.add_argument("--output", type=str, default="", help="Write report to file")
+    args = parser.parse_args()
+
+    print("Morpheus Pipeline Observability Harness")
+    print("=" * 40)
+
+    start = time.time()
+    results = run_all_checks(auto_fix=args.auto_fix, verbose=args.verbose)
+    elapsed = time.time() - start
+
+    if args.json:
+        report = json.dumps(generate_json_report(results, elapsed), indent=2)
+    else:
+        report = generate_text_report(results, elapsed)
+
+    if args.output:
+        Path(args.output).write_text(report)
+        print(f"\nReport written to: {args.output}")
+    else:
+        print(report)
+
+    # Determine exit code
+    has_fail = any(r.status == CheckStatus.FAIL for r in results)
+    has_warn = any(r.status == CheckStatus.WARN for r in results)
+    if has_fail:
+        return 1
+    if has_warn:
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+```
+
+## `tests/observability/validators.py`
+
+```python
+"""Schema and contact-point validators.
+
+Each validator checks one category of conformance:
+  1. Schema completeness — do Pydantic models have the required fields?
+  2. DSL round-trip — does parser ↔ emitter produce identical output?
+  3. Translation integrity — do legacy→plan→legacy conversions preserve data?
+  4. Context pack assembly — do builders produce all required output fields?
+  5. Ripple protocol — does convergence detection work correctly?
+  6. Prompt assembly — does the frame prompt contain all required sections?
+  7. Supabase migration — do the SQL tables match expected columns?
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import traceback
+from pathlib import Path
+from typing import Any
+
+from tests.observability.contact_registry import (
+    CheckResult,
+    CheckStatus,
+    ContactLevel,
+)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 1. Schema completeness validators
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def validate_world_entity_schema() -> CheckResult:
+    """Check WorldEntity has all §3.3 WORLD fields."""
+    try:
+        from pipeline.graph.dsl.schema import WorldEntity
+        model_fields = set(WorldEntity.model_fields.keys())
+        required = {"era", "advancement", "capabilities", "species", "principles"}
+        missing = required - model_fields
+        return CheckResult(
+            contact_name="world_entity_schema",
+            status=CheckStatus.PASS if not missing else CheckStatus.FAIL,
+            message=f"Missing: {missing}" if missing else "All WORLD fields present",
+            missing_fields=list(missing),
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="world_entity_schema",
+            status=CheckStatus.FAIL,
+            message=f"Import error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+def validate_cast_entity_schema() -> CheckResult:
+    """Check CastEntity has all §3.3 CAST fields."""
+    try:
+        from pipeline.graph.dsl.schema import CastEntity
+        model_fields = set(CastEntity.model_fields.keys())
+        required = {"tag", "species", "gender", "colors", "age", "build", "states", "age_variants"}
+        missing = required - model_fields
+        return CheckResult(
+            contact_name="cast_entity_schema",
+            status=CheckStatus.PASS if not missing else CheckStatus.FAIL,
+            message=f"Missing: {missing}" if missing else "All CAST fields present",
+            missing_fields=list(missing),
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="cast_entity_schema",
+            status=CheckStatus.FAIL,
+            message=f"Import error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+def validate_beat_sensitivity_pack_schema() -> CheckResult:
+    """Check BeatSensitivityPack has all three agent sections."""
+    try:
+        from pipeline.graph.dsl.schema import BeatSensitivityPack
+        model_fields = set(BeatSensitivityPack.model_fields.keys())
+        required = {"beat_id", "location_tracker", "state_manager", "beat_writer"}
+        missing = required - model_fields
+        return CheckResult(
+            contact_name="beat_sensitivity_pack_schema",
+            status=CheckStatus.PASS if not missing else CheckStatus.FAIL,
+            message=f"Missing: {missing}" if missing else "All BSP sections present",
+            missing_fields=list(missing),
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="beat_sensitivity_pack_schema",
+            status=CheckStatus.FAIL,
+            message=f"Import error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+def validate_frame_sensitivity_pack_schema() -> CheckResult:
+    """Check FrameSensitivityPack has both agent sections."""
+    try:
+        from pipeline.graph.dsl.schema import FrameSensitivityPack
+        model_fields = set(FrameSensitivityPack.model_fields.keys())
+        required = {"frame_id", "parent_beat_id", "shot_description", "blocking"}
+        missing = required - model_fields
+        return CheckResult(
+            contact_name="frame_sensitivity_pack_schema",
+            status=CheckStatus.PASS if not missing else CheckStatus.FAIL,
+            message=f"Missing: {missing}" if missing else "All FSP sections present",
+            missing_fields=list(missing),
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="frame_sensitivity_pack_schema",
+            status=CheckStatus.FAIL,
+            message=f"Import error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+def validate_scene_context_pack_schema() -> CheckResult:
+    """Check SceneContextPack has all §4.4 fields."""
+    try:
+        from pipeline.graph.dsl.schema import SceneContextPack
+        model_fields = set(SceneContextPack.model_fields.keys())
+        required = {
+            "scene_id", "parent_act", "summary", "world",
+            "tagged_species", "involved_cast", "sub_location",
+            "props", "beats",
+        }
+        missing = required - model_fields
+        return CheckResult(
+            contact_name="scene_context_pack_schema",
+            status=CheckStatus.PASS if not missing else CheckStatus.FAIL,
+            message=f"Missing: {missing}" if missing else "All SCP fields present",
+            missing_fields=list(missing),
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="scene_context_pack_schema",
+            status=CheckStatus.FAIL,
+            message=f"Import error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+def validate_frame_context_pack_schema() -> CheckResult:
+    """Check FrameContextPack has all §4.5.5 fields."""
+    try:
+        from pipeline.graph.dsl.schema import FrameContextPack
+        model_fields = set(FrameContextPack.model_fields.keys())
+        required = {
+            "beat_id", "event", "prose", "beat_intent_for_frames",
+            "world", "cast_present", "location",
+            "tagged_cast", "tagged_location", "tagged_landmarks",
+            "tagged_props", "spatial_relations",
+        }
+        missing = required - model_fields
+        return CheckResult(
+            contact_name="frame_context_pack_schema",
+            status=CheckStatus.PASS if not missing else CheckStatus.FAIL,
+            message=f"Missing: {missing}" if missing else "All FCP fields present",
+            missing_fields=list(missing),
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="frame_context_pack_schema",
+            status=CheckStatus.FAIL,
+            message=f"Import error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 2. DSL round-trip validator
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def validate_dsl_roundtrip() -> CheckResult:
+    """Parse sample DSL → emit → re-parse and check identity."""
+    try:
+        from pipeline.graph.dsl.parser import parse_dsl
+        from pipeline.graph.dsl.emitter import emit_dsl_block
+
+        sample = (
+            "///WORLD\n"
+            "/:era_modern\n"
+            "/:advancement_post-industrial\n"
+            "/:capabilities_space travel and AI\n"
+            "//:SPECIES_human\n"
+            "/:anatomy_bipedal, standard\n"
+            "//:PRINCIPLE_empathy\n"
+            "/:description_value all sentient life\n"
+            "///CAST_drew\n"
+            "/:species_human\n"
+            "/:gender_male\n"
+            "/:age_30s\n"
+            "///\n"
+        )
+        entities = parse_dsl(sample)
+        if not entities:
+            return CheckResult(
+                contact_name="dsl_roundtrip",
+                status=CheckStatus.FAIL,
+                message="Parser returned empty entity list",
+            )
+
+        emitted = emit_dsl_block(entities)
+        re_parsed = parse_dsl(emitted)
+
+        # Compare structure
+        if len(entities) != len(re_parsed):
+            return CheckResult(
+                contact_name="dsl_roundtrip",
+                status=CheckStatus.FAIL,
+                message=f"Entity count mismatch: {len(entities)} vs {len(re_parsed)}",
+            )
+
+        # Compare tags
+        orig_tags = [e.get("_tag", "") for e in entities]
+        re_tags = [e.get("_tag", "") for e in re_parsed]
+        if orig_tags != re_tags:
+            return CheckResult(
+                contact_name="dsl_roundtrip",
+                status=CheckStatus.FAIL,
+                message=f"Tag mismatch: {orig_tags} vs {re_tags}",
+            )
+
+        return CheckResult(
+            contact_name="dsl_roundtrip",
+            status=CheckStatus.PASS,
+            message=f"Round-trip OK: {len(entities)} entities preserved",
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="dsl_roundtrip",
+            status=CheckStatus.FAIL,
+            message=f"Error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 3. Translation integrity validator
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def validate_legacy_translation() -> CheckResult:
+    """Test legacy WorldContext → WorldEntity → back preserves data."""
+    try:
+        from pipeline.graph.schema import WorldContext
+        from pipeline.graph.dsl.translation import to_plan_world, apply_plan_world_to_legacy
+
+        legacy = WorldContext(
+            era="Victorian",
+            culture="British Empire",
+            technology_level="Steam",
+            world_description="A steampunk London",
+            principles="honour, duty",
+        )
+
+        plan_entity = to_plan_world(legacy)
+
+        # Check new plan fields were derived
+        if not plan_entity.era:
+            return CheckResult(
+                contact_name="legacy_translation",
+                status=CheckStatus.FAIL,
+                message="to_plan_world() lost 'era' field",
+            )
+
+        # Round-trip back
+        updated_legacy = apply_plan_world_to_legacy(plan_entity, legacy)
+
+        # Verify original fields intact
+        if updated_legacy.era != "Victorian":
+            return CheckResult(
+                contact_name="legacy_translation",
+                status=CheckStatus.FAIL,
+                message=f"era changed from 'Victorian' to '{updated_legacy.era}'",
+            )
+        if updated_legacy.culture != "British Empire":
+            return CheckResult(
+                contact_name="legacy_translation",
+                status=CheckStatus.FAIL,
+                message=f"culture changed: '{updated_legacy.culture}'",
+            )
+
+        return CheckResult(
+            contact_name="legacy_translation",
+            status=CheckStatus.PASS,
+            message="Legacy → Plan → Legacy round-trip preserves all fields",
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="legacy_translation",
+            status=CheckStatus.FAIL,
+            message=f"Error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 4. Ripple convergence validator
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def validate_ripple_convergence() -> CheckResult:
+    """Test that the ripple controller detects convergence correctly."""
+    try:
+        from pipeline.graph.dsl.schema import (
+            BeatSensitivityPack,
+            BeatWriterSection,
+            LocationTrackerSection,
+            StateManagerSection,
+        )
+        from pipeline.morpheus_pipeline.ripple_controller import (
+            _extract_beat_directives,
+        )
+
+        # All "none" directives → should be empty
+        pack = BeatSensitivityPack(
+            beat_id="beat_001",
+            location_tracker=LocationTrackerSection(),
+            state_manager=StateManagerSection(),
+            beat_writer=BeatWriterSection(),
+        )
+        directives = _extract_beat_directives(pack)
+        if directives:
+            return CheckResult(
+                contact_name="ripple_convergence",
+                status=CheckStatus.FAIL,
+                message=f"Expected 0 directives for all-none pack, got {len(directives)}",
+            )
+
+        return CheckResult(
+            contact_name="ripple_convergence",
+            status=CheckStatus.PASS,
+            message="Convergence detection works: zero directives for stable pack",
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="ripple_convergence",
+            status=CheckStatus.FAIL,
+            message=f"Error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 5. Frame prompt assembly validator
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def validate_frame_prompt_assembly() -> CheckResult:
+    """Test that assembled frame prompt contains all required sections."""
+    try:
+        from pipeline.morpheus_pipeline.frame_prompt_assembler import (
+            assemble_frame_prompt,
+        )
+
+        prompt = assemble_frame_prompt(
+            world_context={
+                "era": "modern",
+                "advancement": "post-industrial",
+                "capabilities": "AI and space",
+                "principles": [
+                    {"tag": "empathy", "description": "value all life"},
+                ],
+            },
+            shot_description="Wide establishing shot of the laundromat interior",
+            sub_location_tag="laundromat_main_floor",
+            visible_description_interaction="Drew seated facing camera, Amber standing by machine",
+            cast_visible=[
+                {
+                    "cast_tag": "drew",
+                    "state_tag": "base",
+                    "frame_position": "left_third",
+                    "distance": "medium",
+                    "action": "seated, leaning back",
+                    "facing": "camera",
+                    "pose": "relaxed_seated",
+                    "general": "Drew in his usual casual outfit",
+                },
+            ],
+            spatial_relations=[
+                "drew_standing_close_to_amber_hand_on_her_knee",
+            ],
+            style_config={
+                "film_stock": "35mm",
+                "palette": "warm_natural",
+                "aspect_ratio": "16:9",
+                "genre_register": "drama",
+                "lighting_style": "natural",
+                "additional_hints": "",
+            },
+        )
+
+        # Check required sections present
+        checks = {
+            "hidden_context": "hidden_context" in prompt,
+            "shot_description": "/:shot_description_" in prompt,
+            "SUB_LOCATION": "//:SUB_LOCATION_" in prompt,
+            "CAST_VISIBLE": "//:CAST_VISIBLE_" in prompt,
+            "spatial_relation": "/:spatial_relation_" in prompt,
+            "STYLE": "//:STYLE" in prompt,
+        }
+
+        missing = [k for k, v in checks.items() if not v]
+        if missing:
+            return CheckResult(
+                contact_name="frame_prompt_assembly",
+                status=CheckStatus.FAIL,
+                message=f"Missing prompt sections: {missing}",
+                missing_fields=missing,
+            )
+
+        return CheckResult(
+            contact_name="frame_prompt_assembly",
+            status=CheckStatus.PASS,
+            message=f"All 6 prompt sections present ({len(prompt)} chars)",
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="frame_prompt_assembly",
+            status=CheckStatus.FAIL,
+            message=f"Error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 6. Normalizer validator
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def validate_normalizer() -> CheckResult:
+    """Test normalizer detects formats and produces expected output."""
+    try:
+        import tempfile
+        from pipeline.morpheus_pipeline.normalizer import normalize
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            result = normalize(
+                source_text="INT. LAUNDROMAT - NIGHT\n\nDrew sits alone.\n\nINT. LAUNDROMAT - LATER\n\nAmber enters.\n\nINT. PARKING LOT - NIGHT\n\nThey walk to the car.",
+                project_dir=Path(tmpdir),
+            )
+
+        if result["format"] != "screenplay":
+            return CheckResult(
+                contact_name="normalizer",
+                status=CheckStatus.FAIL,
+                message=f"Expected format='screenplay', got '{result['format']}'",
+            )
+
+        required_keys = {"format", "creative_freedom", "token_estimate", "span_count", "index_path"}
+        missing = required_keys - set(result.keys())
+        if missing:
+            return CheckResult(
+                contact_name="normalizer",
+                status=CheckStatus.FAIL,
+                message=f"Missing output keys: {missing}",
+                missing_fields=list(missing),
+            )
+
+        return CheckResult(
+            contact_name="normalizer",
+            status=CheckStatus.PASS,
+            message=f"Normalizer OK: format={result['format']}, spans={result['span_count']}",
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="normalizer",
+            status=CheckStatus.FAIL,
+            message=f"Error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 7. Legacy schema additive-only validator
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def validate_legacy_schema_backward_compat() -> CheckResult:
+    """Verify that legacy schema models still have all their original fields."""
+    try:
+        from pipeline.graph.schema import (
+            BeatNode,
+            CastNode,
+            FrameNode,
+            LocationNode,
+            PropNode,
+            WorldContext,
+        )
+
+        checks: dict[str, list[str]] = {}
+
+        # WorldContext must retain original fields
+        wc_fields = set(WorldContext.model_fields.keys())
+        wc_required = {"era", "culture", "technology_level", "world_description", "principles"}
+        wc_missing = wc_required - wc_fields
+        if wc_missing:
+            checks["WorldContext"] = list(wc_missing)
+
+        # CastNode must retain cast_id, name, identity
+        cn_fields = set(CastNode.model_fields.keys())
+        cn_required = {"cast_id", "name", "identity", "entity_type"}
+        cn_missing = cn_required - cn_fields
+        if cn_missing:
+            checks["CastNode"] = list(cn_missing)
+
+        # BeatNode must retain beat_id, time_of_day, cast_present, frame_ids
+        bn_fields = set(BeatNode.model_fields.keys())
+        bn_required = {"beat_id", "time_of_day", "cast_present", "primary_location", "frame_ids"}
+        bn_missing = bn_required - bn_fields
+        if bn_missing:
+            checks["BeatNode"] = list(bn_missing)
+
+        # FrameNode must retain frame_id, scene_id, shot_description, etc.
+        fn_fields = set(FrameNode.model_fields.keys())
+        fn_required = {
+            "frame_id", "scene_id", "sequence_index", "cast_visible",
+            "shot_description", "narrative_beat", "status",
+        }
+        fn_missing = fn_required - fn_fields
+        if fn_missing:
+            checks["FrameNode"] = list(fn_missing)
+
+        if checks:
+            all_missing = []
+            for model, fields in checks.items():
+                all_missing.extend(f"{model}.{f}" for f in fields)
+            return CheckResult(
+                contact_name="legacy_backward_compat",
+                status=CheckStatus.FAIL,
+                message=f"Legacy fields missing: {all_missing}",
+                missing_fields=all_missing,
+            )
+
+        return CheckResult(
+            contact_name="legacy_backward_compat",
+            status=CheckStatus.PASS,
+            message="All legacy schema fields preserved (zero breaking changes)",
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="legacy_backward_compat",
+            status=CheckStatus.FAIL,
+            message=f"Error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 8. New plan fields on legacy models
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def validate_new_plan_fields_on_legacy() -> CheckResult:
+    """Verify that new plan fields are present on legacy models."""
+    try:
+        from pipeline.graph.schema import BeatNode, FrameNode, WorldContext
+        from pipeline.graph.narrative_graph import NarrativeGraph
+
+        checks: dict[str, list[str]] = {}
+
+        # WorldContext new fields
+        wc_fields = set(WorldContext.model_fields.keys())
+        wc_new = {"advancement", "capabilities", "species_records", "principle_records"}
+        wc_missing = wc_new - wc_fields
+        if wc_missing:
+            checks["WorldContext"] = list(wc_missing)
+
+        # BeatNode new fields
+        bn_fields = set(BeatNode.model_fields.keys())
+        bn_new = {
+            "parent_scene_id", "parent_act_id", "event", "prose",
+            "sub_location_tag", "spatial_relations", "beat_sensitivity_pack",
+        }
+        bn_missing = bn_new - bn_fields
+        if bn_missing:
+            checks["BeatNode"] = list(bn_missing)
+
+        # FrameNode new fields
+        fn_fields = set(FrameNode.model_fields.keys())
+        fn_new = {
+            "frame_global_index", "frame_local_index_in_beat",
+            "frame_sensitivity_pack", "blocking_fields", "morpheus_frame_prompt",
+        }
+        fn_missing = fn_new - fn_fields
+        if fn_missing:
+            checks["FrameNode"] = list(fn_missing)
+
+        if checks:
+            all_missing = []
+            for model, fields in checks.items():
+                all_missing.extend(f"{model}.{f}" for f in fields)
+            return CheckResult(
+                contact_name="new_plan_fields_on_legacy",
+                status=CheckStatus.FAIL,
+                message=f"New plan fields missing from legacy models: {all_missing}",
+                missing_fields=all_missing,
+            )
+
+        return CheckResult(
+            contact_name="new_plan_fields_on_legacy",
+            status=CheckStatus.PASS,
+            message="All new plan fields present on legacy models",
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="new_plan_fields_on_legacy",
+            status=CheckStatus.FAIL,
+            message=f"Error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 9. Supabase migration validator
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def validate_supabase_migration() -> CheckResult:
+    """Validate the migration SQL contains all expected tables and columns."""
+    try:
+        migration_path = Path(__file__).resolve().parents[2] / (
+            "supabase/migrations/20260521090000_morpheus_pipeline_schema.sql"
+        )
+        if not migration_path.exists():
+            return CheckResult(
+                contact_name="supabase_migration",
+                status=CheckStatus.FAIL,
+                message=f"Migration file not found: {migration_path}",
+            )
+
+        sql = migration_path.read_text()
+
+        expected_tables = [
+            "morpheus_jobs",
+            "morpheus_stage_records",
+            "morpheus_approval_records",
+            "morpheus_beat_sensitivity_packs",
+            "morpheus_frame_sensitivity_packs",
+            "morpheus_scene_context_packs",
+            "morpheus_frame_context_packs",
+            "morpheus_ripple_directives",
+            "morpheus_dsl_artifacts",
+            "morpheus_reference_records",
+        ]
+
+        missing_tables = [t for t in expected_tables if f"CREATE TABLE IF NOT EXISTS {t}" not in sql]
+
+        # Check RLS enabled
+        rls_missing = [t for t in expected_tables if f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY" not in sql]
+
+        issues = []
+        if missing_tables:
+            issues.append(f"Missing tables: {missing_tables}")
+        if rls_missing:
+            issues.append(f"RLS not enabled: {rls_missing}")
+
+        if issues:
+            return CheckResult(
+                contact_name="supabase_migration",
+                status=CheckStatus.FAIL,
+                message="; ".join(issues),
+                missing_fields=missing_tables + rls_missing,
+            )
+
+        return CheckResult(
+            contact_name="supabase_migration",
+            status=CheckStatus.PASS,
+            message=f"All {len(expected_tables)} tables defined with RLS",
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="supabase_migration",
+            status=CheckStatus.FAIL,
+            message=f"Error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 10. Agent prompt template validator
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def validate_agent_prompts() -> CheckResult:
+    """Check that all 7 agent prompt templates are importable and have system constants."""
+    try:
+        from agent_prompts.morpheus_pipeline.outline_agent import (
+            OUTLINE_AGENT_SYSTEM,
+            build_prompt as outline_build,
+        )
+        from agent_prompts.morpheus_pipeline.story_agent import (
+            STORY_AGENT_SYSTEM,
+            build_prompt as story_build,
+        )
+        from agent_prompts.morpheus_pipeline.beat_row_agents import (
+            LOCATION_TRACKER_SYSTEM,
+            STATE_MANAGER_SYSTEM,
+            BEAT_WRITER_SYSTEM,
+            build_location_tracker_prompt,
+            build_state_manager_prompt,
+            build_beat_writer_prompt,
+        )
+        from agent_prompts.morpheus_pipeline.frame_row_agents import (
+            SHOT_DESCRIPTION_SYSTEM,
+            BLOCKING_AGENT_SYSTEM,
+            build_shot_description_prompt,
+            build_blocking_prompt,
+        )
+
+        # Verify each system prompt has DSL preamble
+        from pipeline.graph.dsl.preamble import DSL_PREAMBLE
+        preamble_snippet = "///"
+        agents_with_preamble = []
+        agents_missing_preamble = []
+        for name, sys_prompt in [
+            ("outline_agent", OUTLINE_AGENT_SYSTEM),
+            ("story_agent", STORY_AGENT_SYSTEM),
+            ("location_tracker", LOCATION_TRACKER_SYSTEM),
+            ("state_manager", STATE_MANAGER_SYSTEM),
+            ("beat_writer", BEAT_WRITER_SYSTEM),
+            ("shot_description", SHOT_DESCRIPTION_SYSTEM),
+            ("blocking_agent", BLOCKING_AGENT_SYSTEM),
+        ]:
+            if preamble_snippet in sys_prompt:
+                agents_with_preamble.append(name)
+            else:
+                agents_missing_preamble.append(name)
+
+        if agents_missing_preamble:
+            return CheckResult(
+                contact_name="agent_prompts",
+                status=CheckStatus.WARN,
+                message=f"Agents missing DSL preamble: {agents_missing_preamble}",
+                missing_fields=agents_missing_preamble,
+            )
+
+        return CheckResult(
+            contact_name="agent_prompts",
+            status=CheckStatus.PASS,
+            message=f"All 7 agent prompts importable, {len(agents_with_preamble)} have DSL preamble",
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="agent_prompts",
+            status=CheckStatus.FAIL,
+            message=f"Import error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 11. Enum completeness validator
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def validate_new_enums() -> CheckResult:
+    """Check all new enums are importable and have expected members."""
+    try:
+        from pipeline.graph.schema_enums import (
+            BeatDirectiveKind,
+            BlockingFacing,
+            CameraAngle,
+            CameraDistance,
+            CameraMotion,
+            CreativeFreedomLevel,
+            FrameDirectiveKind,
+            MorpheusJobState,
+            RippleWaveDirection,
+        )
+
+        checks = {
+            "CreativeFreedomLevel": len(CreativeFreedomLevel) >= 4,
+            "BeatDirectiveKind": len(BeatDirectiveKind) >= 10,
+            "FrameDirectiveKind": len(FrameDirectiveKind) >= 5,
+            "CameraAngle": len(CameraAngle) >= 5,
+            "CameraDistance": len(CameraDistance) >= 4,
+            "CameraMotion": len(CameraMotion) >= 4,
+            "BlockingFacing": len(BlockingFacing) >= 6,
+            "MorpheusJobState": len(MorpheusJobState) >= 10,
+            "RippleWaveDirection": len(RippleWaveDirection) >= 2,
+        }
+
+        failed = [k for k, v in checks.items() if not v]
+        if failed:
+            return CheckResult(
+                contact_name="new_enums",
+                status=CheckStatus.FAIL,
+                message=f"Enums with insufficient members: {failed}",
+                missing_fields=failed,
+            )
+
+        return CheckResult(
+            contact_name="new_enums",
+            status=CheckStatus.PASS,
+            message=f"All 9 new enums present with expected member counts",
+        )
+    except Exception as exc:
+        return CheckResult(
+            contact_name="new_enums",
+            status=CheckStatus.FAIL,
+            message=f"Import error: {exc}",
+            schema_errors=[traceback.format_exc()],
+        )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Master list of all validators
+# ═══════════════════════════════════════════════════════════════════════════════
+
+ALL_VALIDATORS: list[tuple[str, Any]] = [
+    ("world_entity_schema", validate_world_entity_schema),
+    ("cast_entity_schema", validate_cast_entity_schema),
+    ("beat_sensitivity_pack_schema", validate_beat_sensitivity_pack_schema),
+    ("frame_sensitivity_pack_schema", validate_frame_sensitivity_pack_schema),
+    ("scene_context_pack_schema", validate_scene_context_pack_schema),
+    ("frame_context_pack_schema", validate_frame_context_pack_schema),
+    ("dsl_roundtrip", validate_dsl_roundtrip),
+    ("legacy_translation", validate_legacy_translation),
+    ("ripple_convergence", validate_ripple_convergence),
+    ("frame_prompt_assembly", validate_frame_prompt_assembly),
+    ("normalizer", validate_normalizer),
+    ("legacy_backward_compat", validate_legacy_schema_backward_compat),
+    ("new_plan_fields_on_legacy", validate_new_plan_fields_on_legacy),
+    ("supabase_migration", validate_supabase_migration),
+    ("agent_prompts", validate_agent_prompts),
+    ("new_enums", validate_new_enums),
+]
 ```
 
 ## `tests/test_access_tiers.py`

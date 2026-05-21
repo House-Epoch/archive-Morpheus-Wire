@@ -216,6 +216,10 @@ graph TD
     scripts_train_agent["scripts.train_agent"]
     tests["tests"]
     tests_conftest["tests.conftest"]
+    tests_observability["tests.observability"]
+    tests_observability_contact_registry["tests.observability.contact_registry"]
+    tests_observability_run_harness["tests.observability.run_harness"]
+    tests_observability_validators["tests.observability.validators"]
     tests_test_access_tiers["tests.test_access_tiers"]
     tests_test_alpha_gating_access_routes["tests.test_alpha_gating_access_routes"]
     tests_test_alpha_gating_feedback_routes["tests.test_alpha_gating_feedback_routes"]
@@ -947,6 +951,24 @@ graph TD
     scripts_sync_projects_to_supabase --> persistence
     scripts_train_agent --> core_project_paths
     scripts_train_agent --> pipeline_llm_xai_client
+    tests_observability_run_harness --> tests_observability_contact_registry
+    tests_observability_run_harness --> tests_observability_validators
+    tests_observability_validators --> agent_prompts_morpheus_pipeline_beat_row_agents
+    tests_observability_validators --> agent_prompts_morpheus_pipeline_frame_row_agents
+    tests_observability_validators --> agent_prompts_morpheus_pipeline_outline_agent
+    tests_observability_validators --> agent_prompts_morpheus_pipeline_story_agent
+    tests_observability_validators --> pipeline_graph_dsl_emitter
+    tests_observability_validators --> pipeline_graph_dsl_parser
+    tests_observability_validators --> pipeline_graph_dsl_preamble
+    tests_observability_validators --> pipeline_graph_dsl_schema
+    tests_observability_validators --> pipeline_graph_dsl_translation
+    tests_observability_validators --> pipeline_graph_narrative_graph
+    tests_observability_validators --> pipeline_graph_schema
+    tests_observability_validators --> pipeline_graph_schema_enums
+    tests_observability_validators --> pipeline_morpheus_pipeline_frame_prompt_assembler
+    tests_observability_validators --> pipeline_morpheus_pipeline_normalizer
+    tests_observability_validators --> pipeline_morpheus_pipeline_ripple_controller
+    tests_observability_validators --> tests_observability_contact_registry
     tests_test_access_tiers --> access_tiers
     tests_test_alpha_gating_access_routes --> alpha_gating_routes_access
     tests_test_alpha_gating_feedback_routes --> alpha_gating_routes_feedback

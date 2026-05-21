@@ -82,6 +82,7 @@ class CastEntity(BaseModel):
     tag: str = ""
     species: str = "human"
     gender: str = ""
+    colors: str = ""                 # /:colors — physical coloring summary (skin, hair, eyes)
     eye_color: str = ""
     hair_color: str = ""
     hair_length: str = ""

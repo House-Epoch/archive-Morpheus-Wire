@@ -67,3 +67,4 @@ experimenting/
 %SystemDrive%/
 # Media cache
 media/__pycache__/
+tests/observability/report.*

@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-21T08:46:52.798702+00:00`
+- Generated at: `2026-05-21T09:02:56.492701+00:00`
 - Repo root: `REPO_ROOT`
-- Python modules indexed: `546`
-- Internal dependency edges: `1091`
+- Python modules indexed: `550`
+- Internal dependency edges: `1109`
 - Standard-library modules referenced: `54`
 - Third-party packages referenced: `24`
 
@@ -18,27 +18,27 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.gateway_app` -> `42` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `19` internal imports
-- `tests.test_team_console_split` -> `14` internal imports
+- `tests.observability.validators` -> `16` internal imports
 - `tests.test_ripple_protocol` -> `14` internal imports
+- `tests.test_team_console_split` -> `14` internal imports
 - `web.workspace_snapshot` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
-- `persistence.runtime` -> `12` internal imports
 - `persistence` -> `12` internal imports
+- `persistence.runtime` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
 - `tests.test_entity_media_canonicalization` -> `10` internal imports
 - `pipeline.handlers.base` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
 - `pipeline.quality_gates` -> `8` internal imports
 - `pipeline.handlers` -> `7` internal imports
-- `pipeline.graph.prompt_assembler.core` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
-- `pipeline.graph.api` -> `6` internal imports
+- `pipeline.graph.prompt_assembler.core` -> `7` internal imports
 
 ## Highest Fan-In Modules
 
 - `web.workspace_api` <- `32` internal dependents
 - `media.paths` <- `31` internal dependents
-- `pipeline.graph.schema` <- `29` internal dependents
+- `pipeline.graph.schema` <- `30` internal dependents
 - `pipeline.graph.store` <- `26` internal dependents
 - `persistence` <- `25` internal dependents
 - `web` <- `24` internal dependents
@@ -49,56 +49,56 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.api` <- `14` internal dependents
 - `core.project_paths` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
-- `core.logging` <- `11` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
 - `web.gateway_app` <- `11` internal dependents
+- `core.logging` <- `11` internal dependents
 - `persistence.runtime` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
 - `core.screenwire_contracts` <- `10` internal dependents
-- `web.workspace_assets` <- `9` internal dependents
+- `core.telemetry` <- `9` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `475` time(s)
-- `typing` referenced `337` time(s)
-- `pathlib` referenced `331` time(s)
-- `json` referenced `156` time(s)
-- `dataclasses` referenced `129` time(s)
+- `__future__` referenced `478` time(s)
+- `typing` referenced `340` time(s)
+- `pathlib` referenced `333` time(s)
+- `json` referenced `158` time(s)
+- `dataclasses` referenced `131` time(s)
 - `logging` referenced `105` time(s)
 - `os` referenced `103` time(s)
-- `datetime` referenced `95` time(s)
+- `datetime` referenced `96` time(s)
 - `asyncio` referenced `95` time(s)
-- `re` referenced `83` time(s)
+- `re` referenced `84` time(s)
 - `collections` referenced `80` time(s)
-- `sys` referenced `58` time(s)
-- `time` referenced `51` time(s)
+- `sys` referenced `59` time(s)
+- `time` referenced `52` time(s)
 - `subprocess` referenced `31` time(s)
+- `argparse` referenced `27` time(s)
 - `hashlib` referenced `26` time(s)
-- `argparse` referenced `26` time(s)
 - `types` referenced `20` time(s)
 - `urllib` referenced `13` time(s)
 - `math` referenced `12` time(s)
 - `shutil` referenced `12` time(s)
 - `contextvars` referenced `11` time(s)
+- `tempfile` referenced `10` time(s)
 - `base64` referenced `9` time(s)
 - `threading` referenced `9` time(s)
 - `contextlib` referenced `9` time(s)
 - `mimetypes` referenced `9` time(s)
-- `tempfile` referenced `9` time(s)
 - `uuid` referenced `6` time(s)
 - `io` referenced `6` time(s)
+- `enum` referenced `5` time(s)
 - `importlib` referenced `5` time(s)
 - `ast` referenced `5` time(s)
-- `enum` referenced `4` time(s)
 - `textwrap` referenced `3` time(s)
 - `concurrent` referenced `3` time(s)
+- `traceback` referenced `3` time(s)
 - `copy` referenced `2` time(s)
 - `random` referenced `2` time(s)
 - `functools` referenced `2` time(s)
 - `atexit` referenced `2` time(s)
 - `signal` referenced `2` time(s)
 - `queue` referenced `2` time(s)
-- `traceback` referenced `2` time(s)
 
 ## Third-Party Packages
 
@@ -346,6 +346,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `scripts.train_agent` -> `scripts/train_agent.py`
 - `tests` -> `tests/__init__.py`
 - `tests.conftest` -> `tests/conftest.py`
+- `tests.observability` -> `tests/observability/__init__.py`
+- `tests.observability.contact_registry` -> `tests/observability/contact_registry.py`
+- `tests.observability.run_harness` -> `tests/observability/run_harness.py`
+- `tests.observability.validators` -> `tests/observability/validators.py`
 - `tests.test_access_tiers` -> `tests/test_access_tiers.py`
 - `tests.test_alpha_gating_access_routes` -> `tests/test_alpha_gating_access_routes.py`
 - `tests.test_alpha_gating_feedback_routes` -> `tests/test_alpha_gating_feedback_routes.py`
@@ -1080,6 +1084,24 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `scripts.sync_projects_to_supabase` -> `persistence`
 - `scripts.train_agent` -> `core.project_paths`
 - `scripts.train_agent` -> `pipeline.llm.xai_client`
+- `tests.observability.run_harness` -> `tests.observability.contact_registry`
+- `tests.observability.run_harness` -> `tests.observability.validators`
+- `tests.observability.validators` -> `agent_prompts.morpheus_pipeline.beat_row_agents`
+- `tests.observability.validators` -> `agent_prompts.morpheus_pipeline.frame_row_agents`
+- `tests.observability.validators` -> `agent_prompts.morpheus_pipeline.outline_agent`
+- `tests.observability.validators` -> `agent_prompts.morpheus_pipeline.story_agent`
+- `tests.observability.validators` -> `pipeline.graph.dsl.emitter`
+- `tests.observability.validators` -> `pipeline.graph.dsl.parser`
+- `tests.observability.validators` -> `pipeline.graph.dsl.preamble`
+- `tests.observability.validators` -> `pipeline.graph.dsl.schema`
+- `tests.observability.validators` -> `pipeline.graph.dsl.translation`
+- `tests.observability.validators` -> `pipeline.graph.narrative_graph`
+- `tests.observability.validators` -> `pipeline.graph.schema`
+- `tests.observability.validators` -> `pipeline.graph.schema_enums`
+- `tests.observability.validators` -> `pipeline.morpheus_pipeline.frame_prompt_assembler`
+- `tests.observability.validators` -> `pipeline.morpheus_pipeline.normalizer`
+- `tests.observability.validators` -> `pipeline.morpheus_pipeline.ripple_controller`
+- `tests.observability.validators` -> `tests.observability.contact_registry`
 - `tests.test_access_tiers` -> `access.tiers`
 - `tests.test_alpha_gating_access_routes` -> `alpha_gating.routes.access`
 - `tests.test_alpha_gating_feedback_routes` -> `alpha_gating.routes.feedback`

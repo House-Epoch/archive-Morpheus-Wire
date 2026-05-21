@@ -140,8 +140,11 @@ def to_plan_location(loc_node: Any, sublocs: dict[str, Any] | None = None) -> Lo
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-def apply_plan_world_to_legacy(plan_world: WorldEntity, legacy_world: Any) -> None:
-    """Write new plan fields onto the legacy ``WorldContext`` without removing any field."""
+def apply_plan_world_to_legacy(plan_world: WorldEntity, legacy_world: Any) -> Any:
+    """Write new plan fields onto the legacy ``WorldContext`` without removing any field.
+
+    Returns the updated legacy_world for convenience (mutation is in-place).
+    """
     if plan_world.era:
         legacy_world.era = plan_world.era
     if plan_world.advancement:
@@ -153,13 +156,17 @@ def apply_plan_world_to_legacy(plan_world: WorldEntity, legacy_world: Any) -> No
         legacy_world.principles = "; ".join(
             f"{p.tag}: {p.description}" for p in plan_world.principles if p.description
         )
+    return legacy_world
 
 
-def apply_plan_cast_to_legacy(plan_cast: CastEntity, legacy_cast: Any) -> None:
-    """Write new plan fields onto a legacy ``CastNode``."""
+def apply_plan_cast_to_legacy(plan_cast: CastEntity, legacy_cast: Any) -> Any:
+    """Write new plan fields onto a legacy ``CastNode``.
+
+    Returns the updated legacy_cast for convenience (mutation is in-place).
+    """
     identity = getattr(legacy_cast, "identity", None)
     if identity is None:
-        return
+        return legacy_cast
     if plan_cast.gender:
         identity.gender = plan_cast.gender
     if plan_cast.eye_color:
@@ -174,6 +181,7 @@ def apply_plan_cast_to_legacy(plan_cast: CastEntity, legacy_cast: Any) -> None:
         identity.build = plan_cast.build
     if plan_cast.summary:
         identity.physical_description = plan_cast.summary
+    return legacy_cast
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
