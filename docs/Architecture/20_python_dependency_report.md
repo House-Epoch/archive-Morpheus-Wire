@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-21T14:02:51.154910+00:00`
+- Generated at: `2026-05-21T14:51:47.449628+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `548`
 - Internal dependency edges: `1107`
@@ -49,13 +49,13 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `core.project_paths` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
+- `core.logging` <- `11` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
 - `web.gateway_app` <- `11` internal dependents
-- `core.logging` <- `11` internal dependents
-- `pipeline.graph.parser` <- `10` internal dependents
-- `core.screenwire_contracts` <- `10` internal dependents
 - `persistence.runtime` <- `10` internal dependents
-- `web.workspace_assets` <- `9` internal dependents
+- `core.screenwire_contracts` <- `10` internal dependents
+- `pipeline.graph.parser` <- `10` internal dependents
+- `core.telemetry` <- `9` internal dependents
 
 ## Standard Library Modules
 

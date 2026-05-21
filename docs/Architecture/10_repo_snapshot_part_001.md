@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-21T14:02:51.073592+00:00`
+- Generated at: `2026-05-21T14:51:47.332919+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `944`
 - Text files embedded: `915`
 - Binary files summarized: `29`
-- Total bytes scanned: `12531488`
+- Total bytes scanned: `12532030`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -107064,7 +107064,7 @@ from pipeline.llm.xai_client import XAIClient
 
 logger = logging.getLogger("graph.entity_enricher")
 
-ENTITY_ENRICHER_MODEL = "grok-4-1-fast-reasoning"
+ENTITY_ENRICHER_MODEL = "grok-4.20-multi-agent-0309"
 ENTITY_ENRICHER_TEMPERATURE = 0.4
 ENTITY_ENRICHER_MAX_TOKENS = [REDACTED]
 ENTITY_ENRICHER_MAX_CONCURRENT = 24
@@ -107239,7 +107239,7 @@ def _read_text_safe(path: Path, max_bytes: int = 200_000) -> str:
     try:
         if path.exists() and path.is_file():
             return path.read_text(encoding="utf-8", errors="replace")[:max_bytes]
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return ""
     return ""
 
@@ -107314,7 +107314,7 @@ def _gather_story_world_brief(project_dir: Path) -> str:
                     era_hints.append(f"- {key}: {val.strip()}")
             if era_hints:
                 fragments.append("### onboarding_config.json (extracted)\n" + "\n".join(era_hints) + "\n")
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
 
     scenes_dir = project_dir / "creative_output" / "scenes"
@@ -107765,7 +107765,7 @@ def run_entity_enrichment(
         backup = skeleton_path.with_suffix(skeleton_path.suffix + ".pre_enrich.bak")
         try:
             backup.write_text(skeleton_text, encoding="utf-8")
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
         tmp = skeleton_path.with_suffix(skeleton_path.suffix + ".tmp")
         tmp.write_text(new_text, encoding="utf-8")
@@ -115952,7 +115952,7 @@ _AGGREGATE_CAST_TOKENS = [REDACTED]
 
 # ─── Models ────────────────────────────────────────────────────────────────
 
-PHASE2_NODE_MODEL = "grok-4-1-fast-reasoning"
+PHASE2_NODE_MODEL = "grok-4.20-multi-agent-0309"
 PHASE2_NODE_TEMPERATURE = 0.4
 PHASE2_NODE_MAX_TOKENS = [REDACTED]
 PHASE2_NODE_MAX_CONCURRENT = 24
@@ -116499,7 +116499,7 @@ def _checkpoint_path(project_dir: Path, namespace: str, tier: str, key: str) -> 
 def _read_checkpoint_payload(path: Path) -> Any:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return None
     if not isinstance(raw, dict):
         return None
@@ -116509,7 +116509,7 @@ def _read_checkpoint_payload(path: Path) -> Any:
 def _checkpoint_payload_valid(validator: CheckpointValidator, payload: Any) -> bool:
     try:
         return bool(validator(payload))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return False
 
 
@@ -116532,7 +116532,7 @@ async def _run_checkpoint_job(job: CheckpointJob) -> tuple[str, str, Any, Except
     key, label, factory, _ = job
     try:
         return key, label, await factory(), None
-    except Exception as exc:
+    except Exception as exc:  # noqa: bare-except-ok
         return key, label, None, exc
 
 
@@ -116923,7 +116923,7 @@ def _load_json(path: Path, default: Any) -> Any:
         return default
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return default
 
 
@@ -116967,7 +116967,7 @@ def _json_excerpt(value: Any, limit: int = 1200) -> str:
         return ""
     try:
         text = json.dumps(value, ensure_ascii=False, indent=2)
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         text = str(value)
     return text[:limit]
 
@@ -118640,7 +118640,7 @@ def _estimate_dialogue_required_duration(lines: list[str]) -> int:
 
         timing = _prompt_estimate_dialogue_timing(lines)
         recommended = int(timing.get("recommended_duration") or DIALOGUE_MIN_SUGGESTED_DURATION)
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         combined = " ".join(line.strip() for line in lines if line.strip())
         word_count = len(re.findall(r"\b[\w']+\b", combined))
         sentence_breaks = len(re.findall(r"[.!?]+", combined))
@@ -119903,7 +119903,7 @@ async def run_phase2_node_rep(
     if co_path.exists():
         try:
             backup.write_text(co_path.read_text(encoding="utf-8"))
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
     scene_drafts_written = _write_scene_drafts(project_dir, assembled)
     tmp_co_path = co_path.with_suffix(".md.tmp")
@@ -123712,7 +123712,7 @@ from pipeline.llm.xai_client import XAIClient, build_prompt_cache_key
 # ---------------------------------------------------------------------------
 
 XAI_API_KEY = [REDACTED]
-GROK_VISION_MODEL = "grok-4-1-fast-reasoning"
+GROK_VISION_MODEL = "grok-4.20-multi-agent-0309"
 
 
 def _env_int(name: str, default: int) -> int:
@@ -126242,7 +126242,7 @@ class QATidier(Protocol):
 
 # Same reasoning family used by the primary graph pipeline so QA inferences
 # follow its cost and quality envelope.
-_QA_MODEL = "grok-4-1-fast-reasoning"
+_QA_MODEL = "grok-4.20-multi-agent-0309"
 _QA_TEMPERATURE = 0.2
 _QA_MAX_TOKENS = [REDACTED]
 
@@ -126419,7 +126419,7 @@ class DialogueDensityTidier:
             )
             _emit_activity = emit_activity
             _emit_checkpoint = emit_checkpoint
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001,bare-except-ok
             def _emit_activity(**_: object) -> None:  # type: ignore[misc]
                 pass
 
@@ -138446,7 +138446,7 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 PHASE_1_OUTLINE_MODEL = DEFAULT_STAGE1_REASONING_MODEL
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4-1-fast")
+PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4.20-multi-agent-0309")
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS = [REDACTED]
     os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "24000")
@@ -143274,7 +143274,7 @@ def parse_args() -> argparse.Namespace:
         "--model",
         type=str,
         default=None,
-        help="Override default model for all agents (e.g., grok-4-1-fast-reasoning)",
+        help="Override default model for all agents (e.g., grok-4.20-multi-agent-0309)",
     )
     parser.add_argument(
         "--parallel-phase4",
@@ -144674,7 +144674,7 @@ _WRITE_ONLY_PROJECT_PREFIXES = (
     "props/",
 )
 
-STORYBOARD_REP_MODEL = "grok-4-1-fast-reasoning"
+STORYBOARD_REP_MODEL = "grok-4.20-multi-agent-0309"
 STORYBOARD_REP_SYSTEM_PROMPT = """\
 You are the Morpheus storyboard REP audit lead for a cinematic image pipeline.
 You receive up to 8 continuous rendered frame images, frame/manifest facts,
@@ -145645,7 +145645,7 @@ def make_project_tool_executor(
             return
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             manifest = {}
         if not isinstance(manifest, dict):
             manifest = {}
@@ -145717,7 +145717,7 @@ def make_project_tool_executor(
             return "storage"
         try:
             resolved = _resolve_read_path(value)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             return "unresolved"
         return "local" if resolved.exists() else "missing_local"
 
@@ -145739,7 +145739,7 @@ def make_project_tool_executor(
             return {}
         try:
             lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             return {}
         wanted = set(frame_ids)
         blocks: dict[str, str] = {}
@@ -145756,7 +145756,7 @@ def make_project_tool_executor(
             return None
         try:
             return _resolve_read_path(raw)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             return None
 
     def _frame_image_rel(frame: Any, frame_id: str) -> str:
@@ -146021,7 +146021,7 @@ def make_project_tool_executor(
                 cache_key=STORYBOARD_REP_CACHE_KEY,
                 schema_name="morpheus_storyboard_rep_audit",
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: bare-except-ok
             return {
                 "status": f"failed:{type(exc).__name__}",
                 "model": STORYBOARD_REP_MODEL,
@@ -147028,7 +147028,7 @@ def make_project_tool_executor(
         for file_path in _iter_files(root):
             try:
                 text = file_path.read_text(encoding="utf-8", errors="replace")
-            except Exception:
+            except Exception:  # noqa: bare-except-ok
                 continue
             for line_no, line in enumerate(text.splitlines(), start=1):
                 if regex.search(line):
@@ -147661,7 +147661,7 @@ def _extract_pdf_text(path: Path, *, start_page: int, end_page: int | None) -> t
 def _pdf_page_count(path: Path) -> int:
     try:
         import fitz  # type: ignore
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return 1
     doc = fitz.open(path)
     try:
@@ -147840,14 +147840,14 @@ try:  # pragma: no cover - exercised via integration
         get_current_context,
         get_usage_tracker,
     )
-except Exception:  # noqa: BLE001 — tracking is advisory
+except Exception:  # noqa: BLE001,bare-except-ok — tracking is advisory
     extract_usage_from_response = None  # type: ignore[assignment]
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
 
-DEFAULT_STAGE1_REASONING_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_REASONING_MODEL", "grok-4.20-reasoning")
-DEFAULT_REASONING_MODEL = "grok-4-1-fast-reasoning"
-DEFAULT_MULTI_AGENT_MODEL = "grok-4.20-multi-agent"
+DEFAULT_STAGE1_REASONING_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_REASONING_MODEL", "grok-4.20-multi-agent-0309")
+DEFAULT_REASONING_MODEL = "grok-4.20-multi-agent-0309"
+DEFAULT_MULTI_AGENT_MODEL = "grok-4.20-multi-agent-0309"
 XAI_BASE_URL = "https://api.x.ai/v1"
 
 
@@ -148076,7 +148076,7 @@ class XAIClient(_BaseXAIClient):
                 window_seconds=60.0,
                 open_seconds=30.0,
             )
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             return await self.client.chat.completions.create(**request)
         return await breaker.guard(
             lambda: self.client.chat.completions.create(**request)
@@ -148374,7 +148374,7 @@ class SyncXAIClient(_BaseXAIClient):
                 call_id = getattr(item, "call_id", "")
                 try:
                     result = tool_executor(tool_name, arguments)
-                except Exception as exc:
+                except Exception as exc:  # noqa: bare-except-ok
                     result = f"TOOL_ERROR: {type(exc).__name__}: {exc}"
                 tool_outputs.append(
                     {
@@ -148464,7 +148464,7 @@ PROMPTS_DIR = APP_DIR / "agent_prompts"
 PROJECT_DIR: Path | None = None
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4-1-fast")
+PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4.20-multi-agent-0309")
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_CLEANUP_ENABLED = str(
     os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_ENABLED") or "1"
@@ -149340,7 +149340,7 @@ def _manifest_run_canonical_cleanup_wave(
             block = futures[future]
             try:
                 raw_cleaned = future.result()
-            except Exception as exc:
+            except Exception as exc:  # noqa: bare-except-ok
                 rejections.append(
                     f"block {block['index']}: cleanup agent failed ({type(exc).__name__}: {exc})"
                 )
@@ -151938,13 +151938,13 @@ class MorpheusJob:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 MODEL_CONFIG: dict[str, str] = {
-    "outline_agent": "grok-4.2-multiagent-reasoning",
-    "story_agent": "grok-4.2-multiagent-reasoning",
-    "beat_writer": "grok-4.2-multiagent-non-reasoning",
-    "state_manager": "grok-4.2-multiagent-reasoning",
-    "location_tracker": "grok-4.2-multiagent-reasoning",
-    "shot_description": "grok-4.2-multiagent-non-reasoning",
-    "blocking_agent": "grok-4.2-multiagent-non-reasoning",
+    "outline_agent": "grok-4.20-multi-agent-0309",
+    "story_agent": "grok-4.20-multi-agent-0309",
+    "beat_writer": "grok-4.20-multi-agent-0309",
+    "state_manager": "grok-4.20-multi-agent-0309",
+    "location_tracker": "grok-4.20-multi-agent-0309",
+    "shot_description": "grok-4.20-multi-agent-0309",
+    "blocking_agent": "grok-4.20-multi-agent-0309",
 }
 
 
@@ -163163,7 +163163,7 @@ async def aggregate(
     if not api_key:
         raise RuntimeError("MORPHEUSWIRE_XAI_API_KEY (or XAI_API_KEY) is not set")
 
-    model = os.environ.get("MORPHEUSWIRE_REP_OVERLAY_AGGREGATOR_MODEL", "grok-4-1-fast-reasoning")
+    model = os.environ.get("MORPHEUSWIRE_REP_OVERLAY_AGGREGATOR_MODEL", "grok-4.20-multi-agent-0309")
 
     client = XAIClient(api_key=api_key)
     system_prompt = load_prompt("aggregator")
@@ -166930,7 +166930,7 @@ async def _live_call(ctx: WorkerContext, system_prompt: str) -> WorkerResult:
     if not api_key:
         raise RuntimeError("MORPHEUSWIRE_XAI_API_KEY (or XAI_API_KEY) is not set")
 
-    model = os.environ.get("MORPHEUSWIRE_REP_OVERLAY_MODEL", "grok-4-1-fast-reasoning")
+    model = os.environ.get("MORPHEUSWIRE_REP_OVERLAY_MODEL", "grok-4.20-multi-agent-0309")
     max_tokens = int(os.environ.get("MORPHEUSWIRE_REP_OVERLAY_MAX_TOKENS", "4000"))
 
     client = XAIClient(api_key=api_key)
