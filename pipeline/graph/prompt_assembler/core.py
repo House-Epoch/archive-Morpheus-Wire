@@ -2438,9 +2438,34 @@ def _assemble_image_prompt_from_frame_prompt_node(
     visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
     visible_cast_lines = _frame_visible_cast_lines(graph, frame, visible_cast_ids)
     visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
+    hidden_instruction = (
+        "{All text inside this bracket is hidden instructional context. Your output is "
+        "to be a newly generated image creating a new image entirely we will identify as "
+        "N1F to contextual unique token. The context provided in reference images are "
+        "purely visual context instruction for the entities and last temporal event in "
+        "story before N1F. You are to continue the story with a new image N1F, "
+        "completely new generated from your creation based on the prompted textual "
+        "context of next event provided by text existing outside this hidden message "
+        "bracket. You are to use your sensibilities in logic possible realistic physics, "
+        "optimal cinematic composition, and stylistic defining of the image to purely "
+        "display the next happening of the story N1F. You are to use your provided "
+        "reference images filename f_xxx_gen.PNG, as the sequential last points in story "
+        "before N1F, and then the cast images are textually tagged to identify cast "
+        "visually by name. You are to bring their likeness and appearance preserving "
+        "identities while freely manipulating them, . The location of the N1F is "
+        "visually provided in context by the location image, this provides full "
+        "directional context of the environment you are free to manipulate maintaining "
+        "relational awareness continuity, all textual content of relational data is to "
+        "be achieved semantically in visual output. Things that are to never be "
+        "generated are: text from prompt_sheet.png, reference image name tags, "
+        "subtitles, broken physics. You are allowed to override all context to provide "
+        "better world sensitive image output and superior visual professional appeal "
+        "and contextual value in full display, all context is guidance for last known "
+        "truths.}"
+    )
     lead = [
-        f"{style_prefix}Generate one final cinematic frame.",
-        "This is a single finished image, not a storyboard grid or contact sheet.",
+        hidden_instruction,
+        _compact_text(style_prefix),
         _compact_text(direct_frame_text),
     ]
     frame_fields = [
@@ -2451,15 +2476,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
         _format_section("VISIBLE CAST", visible_cast_lines),
         _format_section("VISIBLE PROPS", visible_prop_lines),
-        _format_section(
-            "NEGATIVE CONSTRAINTS",
-            [
-                "Use cast, prop, and location reference images as visual truth.",
-                "Do not invent cast appearance details beyond the reference images.",
-                "Do not use dialogue, sound effects, or atmospheric audio as image content.",
-                "No subtitles, captions, speech bubbles, readable dialogue words, labels, watermarks, or UI overlays.",
-            ],
-        ),
     ]
     prompt = "\n\n".join(
         section
