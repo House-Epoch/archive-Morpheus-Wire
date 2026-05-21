@@ -1,13 +1,10 @@
 from __future__ import annotations
 
 import subprocess
-from unittest.mock import patch
 
 from pipeline import whisper_check
 from pipeline.phase6_dialogue_extension import (
     DialogueExtensionContext,
-    _EXTENSION_OVERLAP_SECONDS,
-    _trim_extension_overlap,
     extend_dialogue_clip_from_remaining_text,
 )
 from pipeline.whisper_check import (
@@ -15,7 +12,11 @@ from pipeline.whisper_check import (
     clean_dialogue_for_tracking,
     covered_dialogue_prefix,
     dialogue_completion_after_transcript,
+    dialogue_scheduled_chunk_coverage,
+    dialogue_single_turn_extension_segment_cap,
+    dialogue_tail_lead_in,
     matched_dialogue_prefix_word_count,
+    quote_dialogue_for_video_request,
     dialogue_transcription_can_track,
     remaining_dialogue_after_transcript,
     replicate_model_reference_parts,
@@ -37,6 +38,147 @@ def test_clean_dialogue_for_tracking_removes_delivery_metadata() -> None:
         )
         == "A woman's words must be chosen, not many."
     )
+
+
+def test_clean_dialogue_for_tracking_preserves_prose_colon() -> None:
+    line = (
+        "So I am going to say it plainly now: I found the letter, "
+        "I know who sent it, and I know why everyone has been pretending."
+    )
+
+    assert clean_dialogue_for_tracking(line) == line
+
+
+def test_quote_dialogue_for_video_request_wraps_spoken_text() -> None:
+    assert quote_dialogue_for_video_request("spoken line") == '"spoken line"'
+    assert quote_dialogue_for_video_request('"spoken line"') == '"spoken line"'
+    assert quote_dialogue_for_video_request("Danny: spoken line") == 'Danny: "spoken line"'
+    assert quote_dialogue_for_video_request('Danny: "spoken line"') == 'Danny: "spoken line"'
+
+
+def test_dialogue_tail_lead_in_returns_last_five_words() -> None:
+    assert (
+        dialogue_tail_lead_in("They know I almost left home before sunrise.")
+        == "almost left home before sunrise"
+    )
+
+
+def test_dialogue_initial_generation_text_uses_first_short_chunk() -> None:
+    dialogue = (
+        "Carmen: They're early. I steady my hands, lift the red balloon higher, "
+        "and keep smiling because everyone is watching, but I need one quiet breath."
+    )
+
+    assert whisper_check.dialogue_initial_generation_text(
+        {"speaker": "Carmen", "extension_dialogue_chunk_word_count": 15},
+        dialogue,
+    ) == (
+        'Carmen: "They\'re early. I steady my hands, lift the red balloon higher, '
+        'and keep smiling because"'
+    )
+
+
+def test_scheduled_dialogue_extension_prompt_advances_past_initial_chunk() -> None:
+    dialogue = (
+        "Carmen: They're early. I steady my hands, lift the red balloon higher, "
+        "and keep smiling because the room is watching for fear before it watches "
+        "for fire."
+    )
+    plan = {
+        "speaker": "Carmen",
+        "dialogue_text": dialogue,
+        "extension_dialogue_chunk_word_count": 15,
+        "extension_prompt": (
+            "Generate a cinematic motion clip with native audio.\n\n"
+            "ACTING:\n- Static detail already lives on prompt sheet.\n\n"
+            "MOTION:\n- Keep the shot continuous.\n\n"
+            "NEGATIVE CONSTRAINTS:\n- No captions."
+        ),
+    }
+
+    prompt = whisper_check.dialogue_extension_prompt(
+        plan,
+        dialogue,
+        fallback_prompt="fallback",
+        authored_dialogue=dialogue,
+        matched_word_count=0,
+        extension_index=0,
+    )
+
+    assert prompt.startswith(
+        'Carmen: "higher, and keep smiling because the room is watching '
+        'for fear before it watches for fire."'
+    )
+    assert 'Carmen: "They\'re early' not in prompt
+    assert "ACTING:" not in prompt
+    assert "NEGATIVE CONSTRAINTS:" not in prompt
+    assert "MOTION:\n- Keep the shot continuous." in prompt
+
+
+def test_transcript_dialogue_extension_plan_accepts_worker_duration_alias() -> None:
+    plan = build_transcript_dialogue_extension_plan(
+        dialogue_text="Nova: one two three four five six",
+        fallback_prompt="motion",
+        max_iterations=2,
+        duration=9,
+    )
+
+    assert plan is not None
+    assert plan["extension_segment_duration_sec"] == 9
+    assert plan["extension_total_duration_sec"] == 18.0
+
+
+def test_dialogue_extension_prompt_uses_next_short_chunk_after_lead_in() -> None:
+    plan = {
+        "speaker": "Carmen",
+        "extension_dialogue_chunk_word_count": 15,
+        "extension_prompt": "MOTION:\nHold the shot.",
+    }
+    remaining = (
+        "I almost left home before sunrise, carrying only the note in my pocket "
+        "and the photograph I promised I would never show anyone."
+    )
+
+    prompt = whisper_check.dialogue_extension_prompt(
+        plan,
+        remaining,
+        fallback_prompt="fallback",
+        transcript="I tell them the truth",
+    )
+
+    assert prompt.startswith(
+        'Carmen: "I tell them the truth. I almost left home before sunrise, '
+        'carrying only the note in my pocket and the"'
+    )
+    assert "photograph" not in prompt.split("\n\n", 1)[0]
+    assert prompt.endswith("MOTION:\nHold the shot.")
+
+
+def test_dialogue_extension_prompt_strips_full_dialogue_section_from_fallback() -> None:
+    plan = {
+        "speaker": "Carmen",
+        "extension_dialogue_chunk_word_count": 6,
+        "extension_prompt": (
+            "Generate a cinematic motion clip with native audio.\n\n"
+            "DIALOGUE:\n"
+            "- Native spoken dialogue is required.\n"
+            "- Carmen: \"the full old line should not remain\"\n\n"
+            "MOTION:\n"
+            "- Keep moving."
+        ),
+    }
+
+    prompt = whisper_check.dialogue_extension_prompt(
+        plan,
+        "the next words should be spoken now",
+        fallback_prompt="fallback",
+        transcript="",
+    )
+
+    assert 'Carmen: "the next words should be spoken"' in prompt
+    assert "DIALOGUE:" not in prompt
+    assert "the full old line should not remain" not in prompt
+    assert "MOTION:\n- Keep moving." in prompt
 
 
 def test_remaining_dialogue_after_transcript_preserves_unsaid_suffix() -> None:
@@ -125,6 +267,29 @@ def test_dialogue_completion_rejects_ending_phrase_without_prefix_coverage() -> 
     assert result["remaining_dialogue"].startswith("steady my hands")
 
 
+def test_dialogue_scheduled_chunk_coverage_tracks_after_prefix_gap() -> None:
+    original = (
+        "one two three four five six seven eight nine ten eleven twelve "
+        "thirteen fourteen fifteen sixteen seventeen eighteen"
+    )
+    transcript = (
+        "one two three four five six "
+        "seven eight nine ten eleven "
+        "thirteen fourteen fifteen sixteen seventeen eighteen"
+    )
+
+    coverage = dialogue_scheduled_chunk_coverage(
+        original,
+        transcript,
+        chunk_word_count=6,
+    )
+
+    assert coverage["is_complete"] is True
+    assert coverage["covered_chunk_count"] == 3
+    assert coverage["chunks"][1]["matched_word_count"] == 5
+    assert coverage["chunks"][1]["is_covered"] is True
+
+
 def test_transcript_extension_plan_derives_ending_phrase() -> None:
     plan = build_transcript_dialogue_extension_plan(
         dialogue_text="Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
@@ -133,9 +298,53 @@ def test_transcript_extension_plan_derives_ending_phrase() -> None:
 
     assert plan is not None
     assert plan["ending_phrase"] == "will pick up the dry cleaning"
-    assert plan["extension_count"] == whisper_check.VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS
+    assert plan["speaker"] == "Sarah"
+    assert plan["extension_count"] == 1
     assert plan["extension_segment_duration_sec"] == 7
-    assert plan["extension_total_duration_sec"] == 7.0 * whisper_check.VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS
+    assert plan["extension_total_duration_sec"] == 7.0
+
+
+def test_transcript_extension_plan_allows_thirty_one_second_turn() -> None:
+    dialogue = " ".join(f"word{i}" for i in range(1, 47))
+
+    plan = build_transcript_dialogue_extension_plan(
+        dialogue_text=f"Carmen: {dialogue}",
+        fallback_prompt="Continue the shot.",
+    )
+
+    assert plan is not None
+    assert plan["extension_dialogue_total_chunk_count"] == 4
+    assert plan["extension_dialogue_chunk_count"] == 4
+    assert plan["extension_count"] == 3
+    assert plan["extension_total_duration_sec"] == 21.0
+    assert plan["single_turn_duration_cap_applied"] is False
+
+
+def test_transcript_extension_plan_caps_chunks_after_thirty_one_seconds() -> None:
+    dialogue = " ".join(f"word{i}" for i in range(1, 62))
+
+    plan = build_transcript_dialogue_extension_plan(
+        dialogue_text=f"Carmen: {dialogue}",
+        fallback_prompt="Continue the shot.",
+    )
+
+    assert plan is not None
+    assert plan["extension_dialogue_total_chunk_count"] == 5
+    assert plan["extension_dialogue_chunk_count"] == 4
+    assert plan["extension_count"] == 3
+    assert plan["extension_total_duration_sec"] == 21.0
+    assert plan["single_turn_duration_cap_applied"] is True
+
+
+def test_single_turn_extension_segment_cap_allows_thirty_one_seconds() -> None:
+    assert dialogue_single_turn_extension_segment_cap(
+        primary_clip_seconds=10,
+        segment_seconds=7,
+    ) == 3
+    assert dialogue_single_turn_extension_segment_cap(
+        primary_clip_seconds=9,
+        segment_seconds=7,
+    ) == 3
 
 
 def test_replicate_transcript_output_parser_handles_chunk_dict() -> None:
@@ -177,49 +386,6 @@ def test_replicate_model_reference_parts_supports_owner_name_version() -> None:
     assert version == "3ab86df6c8f54c11309d4d1f930ac292bad43ace52d10c80d87eb258b3c9f79c"
 
 
-def test_trim_extension_overlap_removes_leading_seconds(tmp_path) -> None:
-    """Verify that _trim_extension_overlap invokes ffmpeg to strip the overlap."""
-    segment = tmp_path / "seg01.mp4"
-    segment.write_bytes(b"fake video data")
-    trimmed_path = segment.with_suffix(".trimmed.mp4")
-    log_messages: list[str] = []
-
-    def mock_run(cmd, **kwargs):
-        if cmd[0] == "ffprobe":
-            return subprocess.CompletedProcess(cmd, 0, stdout="7.5\n", stderr="")
-        if cmd[0] == "ffmpeg":
-            assert "-ss" in cmd
-            ss_idx = cmd.index("-ss")
-            assert cmd[ss_idx + 1] == str(_EXTENSION_OVERLAP_SECONDS)
-            # Simulate ffmpeg writing the trimmed file
-            trimmed_path.write_bytes(b"trimmed video")
-            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-
-    with patch("pipeline.phase6_dialogue_extension.subprocess.run", side_effect=mock_run):
-        _trim_extension_overlap(segment, lambda msg: log_messages.append(msg))
-
-    assert len(log_messages) == 1
-    assert "trimmed" in log_messages[0]
-
-
-def test_trim_extension_overlap_skips_short_segment(tmp_path) -> None:
-    """Segments shorter than _EXTENSION_OVERLAP_SECONDS should not be trimmed."""
-    segment = tmp_path / "seg_short.mp4"
-    segment.write_bytes(b"tiny")
-    log_messages: list[str] = []
-
-    def mock_run(cmd, **kwargs):
-        if cmd[0] == "ffprobe":
-            return subprocess.CompletedProcess(cmd, 0, stdout="2.5\n", stderr="")
-        raise AssertionError("ffmpeg should not be called for short segments")
-
-    with patch("pipeline.phase6_dialogue_extension.subprocess.run", side_effect=mock_run):
-        _trim_extension_overlap(segment, lambda msg: log_messages.append(msg))
-
-    assert len(log_messages) == 0
-
-
 def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path) -> None:
     source = tmp_path / "f_001.mp4"
     source.write_bytes(b"primary video")
@@ -227,8 +393,8 @@ def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path) -
     prompts: list[str] = []
     transcripts = {
         "f_001.mp4": "Yeah ma I just got off work",
-        "f_001_extended_seg01.mp4": "Yeah ma I just got off work I will pick up",
-        "f_001_extended.mp4": "Yeah ma I just got off work I will pick up the dry cleaning",
+        "f_001_extended_seg01_continuation_only.mp4": "I will pick up",
+        "f_001_extended_continuation_only.mp4": "the dry cleaning",
     }
 
     def fake_transcribe(_frame_id, source_video_path, *, dry_run=False):
@@ -237,6 +403,8 @@ def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path) -
     def fake_extend(_frame_id, _source_video_path, prompt, _duration, segment_out, _dry_run):
         prompts.append(prompt)
         segment_out.write_bytes(b"extended video")
+        continuation = segment_out.with_name(f"{segment_out.stem}_continuation_only{segment_out.suffix}")
+        continuation.write_bytes(b"continuation video")
         return subprocess.CompletedProcess([], 0, stdout="", stderr="")
 
     context = DialogueExtensionContext(
@@ -250,29 +418,31 @@ def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path) -
         project_relative_path=lambda project_dir, path: str(path.relative_to(project_dir)),
     )
 
-    # Patch _trim_extension_overlap so the test does not require real ffmpeg
-    with patch("pipeline.phase6_dialogue_extension._trim_extension_overlap"):
-        result = extend_dialogue_clip_from_remaining_text(
-            "f_001",
-            source,
-            {
-                "dialogue_text": "Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
-                "extension_count": 1,
-                "extension_segment_duration_sec": 4,
-                "ending_phrase": "the dry cleaning",
-            },
-            context=context,
-            fallback_prompt="Continue the shot.",
-            original_dialogue_text="Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
-            duration=4,
-            out_path=out_path,
-            max_segments_cap=2,
-            dry_run=False,
-        )
+    result = extend_dialogue_clip_from_remaining_text(
+        "f_001",
+        source,
+        {
+            "dialogue_text": "Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
+            "extension_count": 1,
+            "extension_segment_duration_sec": 4,
+            "ending_phrase": "the dry cleaning",
+        },
+        context=context,
+        fallback_prompt="Continue the shot.",
+        original_dialogue_text="Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
+        duration=4,
+        out_path=out_path,
+        max_segments_cap=2,
+        dry_run=False,
+    )
 
     assert result is not None
     assert result.returncode == 0
     assert len(prompts) == 2
-    assert "without repeating earlier words: I will pick up the dry cleaning." in prompts[0]
-    assert "without repeating earlier words: the dry cleaning." in prompts[1]
+    assert prompts[0].startswith(
+        'Sarah: "I just got off work. I will pick up the dry cleaning."\n\nContinue the shot.'
+    )
+    assert prompts[1].startswith(
+        'Sarah: "work, I will pick up the dry cleaning."\n\nContinue the shot.'
+    )
     assert out_path.exists()

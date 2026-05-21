@@ -20,6 +20,8 @@ RETRYABLE_VIDEO_TOKENS = (
     "timeout",
 )
 
+FRAME_EXTENSION_IMAGE_MODEL = "google/nano-banana-pro"
+
 
 @dataclass(frozen=True)
 class VideoClipContext:
@@ -129,6 +131,8 @@ def extend_video_clip(
         prompt,
         "--duration",
         str(max(2, min(10, int(duration)))),
+        "--frame-id",
+        frame_id,
     ]
     if dry_run:
         context.log(f"  [DRY-RUN] Would extend clip for {frame_id}", context.yellow)
@@ -138,5 +142,57 @@ def extend_video_clip(
         cwd=context.project_dir,
         timeout=None,
         label=f"video_extend_{frame_id}",
+        env=context.env,
+    )
+
+
+def generate_frame_extension_image(
+    frame_id: str,
+    source_image_path: Path,
+    prompt: str,
+    out_path: Path,
+    *,
+    context: VideoClipContext,
+    reference_images: list[str] | None = None,
+    dry_run: bool = False,
+) -> subprocess.CompletedProcess | None:
+    """Generate a replacement still image for a capped dialogue frame extension."""
+    if out_path.exists() and out_path.stat().st_size > 5000:
+        context.log(f"  {frame_id}: frame-extension image exists ({out_path.stat().st_size:,}B) - skipping")
+        return None
+
+    refs: list[str] = []
+    seen: set[str] = set()
+    for ref in [str(source_image_path), *(reference_images or [])]:
+        ref_text = str(ref or "").strip()
+        if not ref_text or ref_text in seen:
+            continue
+        seen.add(ref_text)
+        refs.append(ref_text)
+
+    cmd = [
+        context.python_executable,
+        str(context.skills_dir / "sw_fresh_generation"),
+        "--prompt",
+        prompt,
+        "--out",
+        str(out_path),
+        "--size",
+        "landscape_16_9",
+        "--model",
+        FRAME_EXTENSION_IMAGE_MODEL,
+    ]
+    if refs:
+        cmd.extend(["--ref-images", ",".join(refs)])
+
+    if dry_run:
+        context.log(f"  [DRY-RUN] Would generate frame-extension image for {frame_id}", context.yellow)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    return context.stream_subprocess(
+        cmd,
+        cwd=context.project_dir,
+        timeout=None,
+        label=f"frame_ext_image_{frame_id}",
         env=context.env,
     )

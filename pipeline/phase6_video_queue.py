@@ -43,9 +43,11 @@ class Phase6VideoQueueContext:
     refine_status_kind: Callable[[str], str]
     first_dialogue_extension_plan: Callable[[dict[str, Any]], dict[str, Any] | None]
     generate_video_clip: Callable[..., subprocess.CompletedProcess | None]
+    generate_frame_extension_image: Callable[..., subprocess.CompletedProcess | None]
     dialogue_transcription_can_track: Callable[..., bool]
     build_transcript_dialogue_extension_plan: Callable[..., dict[str, Any] | None]
     extend_dialogue_clip_from_remaining_text: Callable[..., subprocess.CompletedProcess | None]
+    concat_video_parts: Callable[..., subprocess.CompletedProcess]
     project_relative_path: Callable[[Path, Path], str]
     progress_eta_suffix: Callable[..., str]
     log: Callable[[str], None]
@@ -132,9 +134,11 @@ def run_phase6_refine_generate_queue(
                         yellow=context.yellow,
                         red=context.red,
                         generate_video_clip=context.generate_video_clip,
+                        generate_frame_extension_image=context.generate_frame_extension_image,
                         dialogue_transcription_can_track=context.dialogue_transcription_can_track,
                         build_transcript_dialogue_extension_plan=context.build_transcript_dialogue_extension_plan,
                         extend_dialogue_clip_from_remaining_text=context.extend_dialogue_clip_from_remaining_text,
+                        concat_video_parts=context.concat_video_parts,
                         project_relative_path=context.project_relative_path,
                         log=context.log,
                         log_warn=context.log_warn,

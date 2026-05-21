@@ -1111,6 +1111,17 @@ async def test_generate_video_resolves_media_publishes_and_emits_success(tmp_pat
         "model": "grok-imagine-r2v",
         "duration": 8,
     }
+    audit_rows = [
+        json.loads(line)
+        for line in (tmp_path / "logs/video_api_inputs/video_api_inputs.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    assert audit_rows[0]["event"] == "sidecar_generate_video_request"
+    assert audit_rows[0]["payload"]["request_body"]["prompt"] == "motion"
+    assert audit_rows[0]["payload"]["resolved"]["reference_images_missing"] == [
+        str(tmp_path / "missing.png")
+    ]
 
 
 @pytest.mark.asyncio
@@ -1202,6 +1213,7 @@ async def test_extend_video_predicts_polls_downloads_and_emits_success(tmp_path:
             duration=6.7,
             prompt="  extend the move  ",
             extra_params={"camera": "pan"},
+            frame_id="f_001",
             run_id="run_1",
             phase="phase_6",
         ),
@@ -1262,6 +1274,18 @@ async def test_extend_video_predicts_polls_downloads_and_emits_success(tmp_path:
         "model": "xai/grok-imagine-video-extension",
         "duration": 6,
     }
+    audit_rows = [
+        json.loads(line)
+        for line in (tmp_path / "logs/video_api_inputs/video_api_inputs.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    assert [row["event"] for row in audit_rows] == [
+        "sidecar_extend_video_request",
+        "replicate_video_extension_prediction_input",
+    ]
+    assert [row["frame_id"] for row in audit_rows] == ["f_001", "f_001"]
+    assert audit_rows[1]["payload"]["input"]["prompt"] == "extend the move"
 
 
 @pytest.mark.asyncio

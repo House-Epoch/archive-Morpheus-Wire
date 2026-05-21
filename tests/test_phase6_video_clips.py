@@ -125,6 +125,8 @@ def test_extend_video_clip_clamps_duration_and_streams_command(tmp_path) -> None
         "extension prompt",
         "--duration",
         "10",
+        "--frame-id",
+        "f_003",
     ]
     assert result is not None
     assert result.returncode == 0

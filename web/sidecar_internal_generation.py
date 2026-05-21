@@ -27,6 +27,11 @@ from pipeline.handlers import (
     XAIImageInput,
     get_handler,
 )
+from pipeline.video_api_audit import (
+    file_metadata,
+    request_model_to_dict,
+    write_video_api_input_audit,
+)
 
 
 @dataclass(frozen=True)
@@ -408,11 +413,52 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
         if image_input:
             pred_input["image_input"] = image_input
 
+    requested_model = str(getattr(req, "model", "") or "").strip()
+    model_chain = [requested_model] if requested_model else None
+
     headers = {
         "Authorization": f"Bearer {deps.replicate_api_token()}",
         "Content-Type": "application/json",
         "Prefer": "wait",
     }
+
+    if requested_model:
+        frame_id = output.stem
+        audit_path = write_video_api_input_audit(
+            project_dir,
+            event="replicate_fresh_generation_prediction_input",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            frame_id=frame_id,
+            model=requested_model,
+            payload={
+                "api": "replicate.predictions.create",
+                "endpoint": f"https://api.replicate.com/v1/models/{requested_model}/predictions",
+                "model": requested_model,
+                "headers": headers,
+                "json_body": {"input": pred_input},
+                "input": pred_input,
+                "request_components": {
+                    "prompt": req.prompt,
+                    "output_path": str(output),
+                    "reference_images": reference_images,
+                    "aspect_ratio": aspect_ratio,
+                    "model_chain": model_chain,
+                },
+                "files": {
+                    "reference_images": [
+                        file_metadata(Path(ref) if Path(ref).is_absolute() else project_dir / ref)
+                        for ref in reference_images
+                    ],
+                },
+            },
+        )
+        if audit_path:
+            deps.log("VideoApiInputAudit", f"replicate_fresh_generation_prediction_input -> {audit_path}")
+
+    fallback_kwargs: dict[str, Any] = {}
+    if model_chain:
+        fallback_kwargs["model_chain"] = model_chain
 
     with activate_run_context(run_id=req.run_id or "", phase=req.phase):
         result = await deps.generate_with_fallback(
@@ -423,6 +469,7 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
             reference_images,
             aspect_ratio,
             t0,
+            **fallback_kwargs,
         )
 
     grounding = []
@@ -537,21 +584,49 @@ async def generate_video(req: Any, *, deps: InternalGenerationHandlerDependencie
         if not frame_image.is_absolute():
             frame_image = project_dir / frame_image
 
-    if not frame_image or not frame_image.exists():
-        raise HTTPException(
-            status_code=400,
-            detail="image_path is required and must exist for video generation",
-        )
-
     ref_paths: list[Path] = []
+    missing_ref_paths: list[str] = []
     for ref in req.reference_images:
         path = Path(ref)
         if not path.is_absolute():
             path = project_dir / path
         if path.exists():
             ref_paths.append(path)
+        else:
+            missing_ref_paths.append(str(path))
 
     duration = max(2, min(10, deps.normalize_video_request_duration(req.duration)))
+
+    audit_path = write_video_api_input_audit(
+        project_dir,
+        event="sidecar_generate_video_request",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=frame_id,
+        model="video_clip",
+        payload={
+            "api": "sidecar./internal/generate-video",
+            "request_body": request_model_to_dict(req),
+            "resolved": {
+                "project_dir": str(project_dir),
+                "output_path": str(output),
+                "frame_id": frame_id,
+                "duration_requested": req.duration,
+                "duration_normalized": duration,
+                "frame_image": file_metadata(frame_image),
+                "reference_images_found": [file_metadata(path) for path in ref_paths],
+                "reference_images_missing": missing_ref_paths,
+            },
+        },
+    )
+    if audit_path:
+        deps.log("VideoApiInputAudit", f"sidecar_generate_video_request -> {audit_path}")
+
+    if not frame_image or not frame_image.exists():
+        raise HTTPException(
+            status_code=400,
+            detail="image_path is required and must exist for video generation",
+        )
 
     handler = deps.handler_factory(
         "video_clip",
@@ -619,16 +694,37 @@ async def generate_video(req: Any, *, deps: InternalGenerationHandlerDependencie
 async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
     project_dir = deps.project_dir()
     output = deps.resolve_output(req.output_path)
+    frame_id = str(getattr(req, "frame_id", "") or "").strip()
     input_video = Path(req.video_path)
     if not input_video.is_absolute():
         input_video = project_dir / input_video
+    duration = deps.normalize_video_request_duration(req.duration)
+    audit_path = write_video_api_input_audit(
+        project_dir,
+        event="sidecar_extend_video_request",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=frame_id,
+        model=VIDEO_EXTENSION_MODEL,
+        payload={
+            "api": "sidecar./internal/extend-video",
+            "request_body": request_model_to_dict(req),
+            "resolved": {
+                "project_dir": str(project_dir),
+                "output_path": str(output),
+                "input_video": file_metadata(input_video),
+                "duration_requested": req.duration,
+                "duration_normalized": duration,
+            },
+        },
+    )
+    if audit_path:
+        deps.log("VideoApiInputAudit", f"sidecar_extend_video_request -> {audit_path}")
     if not input_video.exists():
         raise HTTPException(
             status_code=400,
             detail="video_path is required and must exist for video extension",
         )
-
-    duration = deps.normalize_video_request_duration(req.duration)
 
     try:
         video_uri = await deps.upload_to_replicate(input_video)
@@ -649,6 +745,37 @@ async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies)
         "Content-Type": "application/json",
         "Prefer": "wait",
     }
+
+    audit_path = write_video_api_input_audit(
+        project_dir,
+        event="replicate_video_extension_prediction_input",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=frame_id,
+        model=VIDEO_EXTENSION_MODEL,
+        payload={
+            "api": "replicate.predictions.create",
+            "endpoint": f"https://api.replicate.com/v1/models/{VIDEO_EXTENSION_MODEL}/predictions",
+            "model": VIDEO_EXTENSION_MODEL,
+            "headers": headers,
+            "json_body": {"input": pred_input},
+            "input": pred_input,
+            "request_components": {
+                "prompt": req.prompt or "",
+                "extra_params": req.extra_params,
+                "duration_requested": req.duration,
+                "duration_normalized": duration,
+                "frame_id": frame_id,
+                "video_path": str(input_video),
+                "output_path": str(output),
+            },
+            "files": {
+                "input_video": file_metadata(input_video),
+            },
+        },
+    )
+    if audit_path:
+        deps.log("VideoApiInputAudit", f"replicate_video_extension_prediction_input -> {audit_path}")
 
     with activate_run_context(run_id=req.run_id or "", phase=req.phase):
         try:

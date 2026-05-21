@@ -10,6 +10,24 @@ from pathlib import Path
 from typing import Callable
 
 
+_ACCURATE_MP4_ENCODE_ARGS = [
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "18",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "128k",
+    "-movflags",
+    "+faststart",
+]
+
+
 @dataclass(frozen=True)
 class VideoMediaContext:
     run_ffmpeg: Callable[..., subprocess.CompletedProcess]
@@ -50,14 +68,13 @@ def extract_video_tail(
     return context.run_ffmpeg(
         [
             "-y",
-            "-ss",
-            f"{start:.3f}",
             "-i",
             str(source_path),
+            "-ss",
+            f"{start:.3f}",
             "-t",
             f"{tail_seconds:.3f}",
-            "-c",
-            "copy",
+            *_ACCURATE_MP4_ENCODE_ARGS,
             "-avoid_negative_ts",
             "make_zero",
             str(tail_path),

@@ -2929,6 +2929,7 @@ async def _generate_with_fallback(
     reference_images: list[str],
     aspect_ratio: str,
     t0: float,
+    model_chain: list[str] | None = None,
 ) -> dict:
     return await _sidecar_replicate_runtime.generate_with_fallback(
         pred_input,
@@ -2939,6 +2940,7 @@ async def _generate_with_fallback(
         aspect_ratio,
         t0,
         deps=_replicate_runtime_deps,
+        model_chain=model_chain,
     )
 
 

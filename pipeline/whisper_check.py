@@ -9,6 +9,18 @@ from typing import Any
 
 VIDEO_EXTENSION_TAIL_SECONDS = 3.0
 VIDEO_EXTENSION_SEGMENT_SECONDS = 7.0
+VIDEO_EXTENSION_LEAD_IN_WORDS = 5
+VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS = max(
+    1,
+    int(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_CHUNK_WORDS") or "15"),
+)
+try:
+    VIDEO_DIALOGUE_SINGLE_TURN_MAX_SECONDS = max(
+        1.0,
+        float(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_SINGLE_TURN_MAX_SECONDS") or "31"),
+    )
+except (TypeError, ValueError):
+    VIDEO_DIALOGUE_SINGLE_TURN_MAX_SECONDS = 31.0
 VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED = str(
     os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED") or "1"
 ).strip().lower() not in {"0", "false", "no", "off"}
@@ -25,7 +37,7 @@ VIDEO_DIALOGUE_TRANSCRIPTION_MODEL = (
 ).strip()
 VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS = max(
     1,
-    int(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS") or "4"),
+    int(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS") or "6"),
 )
 try:
     VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD = max(
@@ -34,8 +46,94 @@ try:
     )
 except (TypeError, ValueError):
     VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD = 0.96
+try:
+    VIDEO_DIALOGUE_CHUNK_COMPLETION_GREEN_THRESHOLD = max(
+        0.5,
+        min(1.0, float(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_CHUNK_COMPLETION_GREEN_THRESHOLD") or "0.75")),
+    )
+except (TypeError, ValueError):
+    VIDEO_DIALOGUE_CHUNK_COMPLETION_GREEN_THRESHOLD = 0.75
 
 WORD_TOKEN_RE = re.compile(r"[A-Za-z0-9']+")
+SPEAKER_LABEL_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 _.'-]{0,48})\s*:\s*(.+)$")
+PROMPT_SECTION_RE = re.compile(r"(?m)^([A-Z][A-Z /_-]+):\n")
+PROMPT_SHEET_VIDEO_SECTIONS: set[str] = {
+    "POSITION BLOCKS",
+    "ACTING",
+    "CAMERA",
+    "NEGATIVE CONSTRAINTS",
+    "CAST",
+    "PROPS",
+    "LOCATION_BACKGROUND",
+    "LOCATION BACKGROUND",
+}
+
+
+def _looks_like_speaker_label(label: str) -> bool:
+    normalized = str(label or "").strip()
+    if not normalized:
+        return False
+    if re.fullmatch(r"(?:cast|speaker|narrator|voiceover|vo)(?:[ _-]?[A-Za-z0-9]+)*", normalized, re.I):
+        return True
+    words = [word for word in re.split(r"\s+", normalized) if word]
+    if not words or len(words) > 4:
+        return False
+    for word in words:
+        if re.fullmatch(r"\d+", word):
+            continue
+        if word.isupper():
+            continue
+        if re.fullmatch(r"[A-Z][A-Za-z0-9.'-]*", word):
+            continue
+        return False
+    return True
+
+
+def _straight_quote_wrapped_text(value: str) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if (
+        len(text) >= 2
+        and text[0] in {'"', "“"}
+        and text[-1] in {'"', "”"}
+    ):
+        return f'"{text[1:-1].strip()}"'
+    return f'"{text}"'
+
+
+def quote_dialogue_for_video_request(dialogue_text: str) -> str:
+    """Wrap spoken dialogue in straight quotes for video model prompts."""
+    formatted_lines: list[str] = []
+    for raw_line in str(dialogue_text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            if formatted_lines and formatted_lines[-1] != "":
+                formatted_lines.append("")
+            continue
+        label_match = SPEAKER_LABEL_RE.match(line)
+        if label_match and _looks_like_speaker_label(label_match.group(1)):
+            speaker = label_match.group(1).strip()
+            spoken = _straight_quote_wrapped_text(label_match.group(2))
+            formatted_lines.append(f"{speaker}: {spoken}")
+        else:
+            formatted_lines.append(_straight_quote_wrapped_text(line))
+    return "\n".join(formatted_lines).strip()
+
+
+def dialogue_speaker_from_text(dialogue_text: str) -> str:
+    """Return speaker labels embedded in authored dialogue text."""
+    speakers: list[str] = []
+    for raw_line in str(dialogue_text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        label_match = SPEAKER_LABEL_RE.match(line)
+        if label_match and _looks_like_speaker_label(label_match.group(1)):
+            speaker = re.sub(r"\s+", " ", label_match.group(1)).strip().strip(":")
+            if speaker and speaker not in speakers:
+                speakers.append(speaker)
+    return ", ".join(speakers)
 
 
 def clean_dialogue_for_tracking(text: str) -> str:
@@ -51,7 +149,9 @@ def clean_dialogue_for_tracking(text: str) -> str:
             line,
             flags=re.IGNORECASE,
         ).strip()
-        line = re.sub(r"^\s*[A-Za-z][A-Za-z0-9 _.'-]{0,48}\s*:\s*", "", line).strip()
+        label_match = SPEAKER_LABEL_RE.match(line)
+        if label_match and _looks_like_speaker_label(label_match.group(1)):
+            line = label_match.group(2).strip()
         if line:
             cleaned_lines.append(line)
     cleaned = " ".join(cleaned_lines)
@@ -114,6 +214,195 @@ def default_dialogue_ending_phrase(original_dialogue: str) -> str:
     return " ".join(words[-6:]).strip()
 
 
+def dialogue_tail_lead_in(dialogue_text: str, *, word_count: int = VIDEO_EXTENSION_LEAD_IN_WORDS) -> str:
+    """Return the last few spoken words used to anchor a video-extension tail."""
+    clean_text = clean_dialogue_for_tracking(dialogue_text)
+    if not clean_text:
+        return ""
+    matches = dialogue_word_matches(clean_text)
+    if not matches:
+        return ""
+    start_index = max(0, len(matches) - max(1, int(word_count)))
+    return clean_text[matches[start_index].start() : matches[-1].end()].strip(" \t\n\r,.;:!?-")
+
+
+def dialogue_word_span(dialogue_text: str, *, start_word: int = 0, word_count: int | None = None) -> str:
+    """Return an authored dialogue word span while preserving interior punctuation."""
+    clean_text = clean_dialogue_for_tracking(dialogue_text)
+    if not clean_text:
+        return ""
+    matches = dialogue_word_matches(clean_text)
+    if not matches:
+        return ""
+    start_index = max(0, int(start_word or 0))
+    if start_index >= len(matches):
+        return ""
+    if word_count is None:
+        end_index = len(matches) - 1
+    else:
+        end_index = min(len(matches), start_index + max(1, int(word_count))) - 1
+    end_pos = matches[end_index].end()
+    while end_pos < len(clean_text) and clean_text[end_pos] in ".,!?;:":
+        end_pos += 1
+    return clean_text[matches[start_index].start() : end_pos].strip(" \t\n\r,;:-")
+
+
+def dialogue_chunk_count(dialogue_text: str, *, chunk_word_count: int = VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS) -> int:
+    words = dialogue_word_keys(clean_dialogue_for_tracking(dialogue_text))
+    if not words:
+        return 0
+    chunk_size = max(1, int(chunk_word_count or VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS))
+    return (len(words) + chunk_size - 1) // chunk_size
+
+
+def dialogue_single_turn_extension_segment_cap(
+    *,
+    primary_clip_seconds: float | None = None,
+    segment_seconds: float | None = None,
+    max_total_seconds: float | None = None,
+) -> int:
+    """Return extension segments allowed without exceeding one dialogue-turn duration."""
+    try:
+        primary = float(primary_clip_seconds) if primary_clip_seconds is not None else 10.0
+    except (TypeError, ValueError):
+        primary = 10.0
+    try:
+        segment = float(segment_seconds) if segment_seconds is not None else VIDEO_EXTENSION_SEGMENT_SECONDS
+    except (TypeError, ValueError):
+        segment = VIDEO_EXTENSION_SEGMENT_SECONDS
+    try:
+        max_total = (
+            float(max_total_seconds)
+            if max_total_seconds is not None
+            else VIDEO_DIALOGUE_SINGLE_TURN_MAX_SECONDS
+        )
+    except (TypeError, ValueError):
+        max_total = VIDEO_DIALOGUE_SINGLE_TURN_MAX_SECONDS
+    segment = max(segment, 0.001)
+    remaining = max(max_total - max(primary, 0.0), 0.0)
+    return max(0, int(remaining // segment))
+
+
+def _join_dialogue_lead_in(lead_in: str, remaining_dialogue: str) -> str:
+    lead = clean_dialogue_for_tracking(lead_in).strip(" \t\n\r,.;:!?-")
+    remaining = clean_dialogue_for_tracking(remaining_dialogue)
+    if not lead:
+        return remaining
+    if not remaining:
+        return lead
+    if lead[-1] in ".!?;:," or remaining[0].islower() or remaining[0].isdigit():
+        separator = " "
+    else:
+        separator = ". "
+    return f"{lead}{separator}{remaining}".strip()
+
+
+def _extension_speaker_label(extension_plan: dict[str, Any]) -> str:
+    for key in ("speaker", "speaker_tag", "speaker_id"):
+        speaker = str(extension_plan.get(key) or "").strip()
+        if speaker:
+            return re.sub(r"\s+", " ", speaker).strip().strip(":")
+    return dialogue_speaker_from_text(str(extension_plan.get("dialogue_text") or ""))
+
+
+def strip_dialogue_section_from_prompt(prompt: str) -> str:
+    """Keep the motion text sent to video APIs when dialogue is prefixed."""
+    text = str(prompt or "").strip()
+    if not text:
+        return ""
+    matches = list(PROMPT_SECTION_RE.finditer(text))
+    if not matches:
+        return text
+    rebuilt: list[str] = []
+    lead = text[:matches[0].start()].strip()
+    if lead:
+        rebuilt.append(lead)
+    for index, match in enumerate(matches):
+        title = match.group(1).strip().upper()
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        body = text[start:end].strip()
+        if not body or title == "DIALOGUE" or title in PROMPT_SHEET_VIDEO_SECTIONS:
+            continue
+        rebuilt.append(f"{title}:\n{body}")
+    return "\n\n".join(part for part in rebuilt if part.strip())
+
+
+def _format_dialogue_request_line(dialogue_text: str, *, speaker: str = "") -> str:
+    spoken = clean_dialogue_for_tracking(dialogue_text)
+    if not spoken:
+        return ""
+    quoted_spoken = _straight_quote_wrapped_text(spoken)
+    speaker = re.sub(r"\s+", " ", str(speaker or "")).strip().strip(":")
+    return f"{speaker}: {quoted_spoken}" if speaker else quoted_spoken
+
+
+def _extension_chunk_word_count(extension_plan: dict[str, Any]) -> int:
+    try:
+        return max(
+            1,
+            int(
+                extension_plan.get("extension_dialogue_chunk_word_count")
+                or extension_plan.get("dialogue_chunk_word_count")
+                or VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS
+            ),
+        )
+    except (TypeError, ValueError):
+        return VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS
+
+
+def dialogue_initial_generation_text(
+    extension_plan: dict[str, Any] | None,
+    dialogue_text: str,
+    *,
+    chunk_word_count: int | None = None,
+) -> str:
+    """Return the first short dialogue chunk for the original R2V request."""
+    if not extension_plan:
+        return str(dialogue_text or "").strip()
+    chunk_size = chunk_word_count or _extension_chunk_word_count(extension_plan)
+    source_dialogue = str(dialogue_text or extension_plan.get("dialogue_text") or "").strip()
+    initial_chunk = dialogue_word_span(source_dialogue, start_word=0, word_count=chunk_size)
+    if not initial_chunk:
+        return source_dialogue
+    speaker = _extension_speaker_label(extension_plan) or dialogue_speaker_from_text(source_dialogue)
+    return _format_dialogue_request_line(initial_chunk, speaker=speaker)
+
+
+def scheduled_dialogue_extension_text(
+    extension_plan: dict[str, Any],
+    authored_dialogue: str,
+    *,
+    matched_word_count: int = 0,
+    extension_index: int = 0,
+) -> str:
+    """Return the next authored dialogue chunk plus the prior tail lead-in."""
+    source_dialogue = clean_dialogue_for_tracking(
+        authored_dialogue or str(extension_plan.get("dialogue_text") or "")
+    )
+    if not source_dialogue:
+        return ""
+    total_words = len(dialogue_word_keys(source_dialogue))
+    if total_words <= 0:
+        return ""
+    chunk_size = _extension_chunk_word_count(extension_plan)
+    try:
+        matched = max(0, int(matched_word_count or 0))
+    except (TypeError, ValueError):
+        matched = 0
+    try:
+        index = max(0, int(extension_index or 0))
+    except (TypeError, ValueError):
+        index = 0
+    scheduled_start = chunk_size * (index + 1)
+    start_word = max(matched, scheduled_start)
+    if start_word >= total_words:
+        return ""
+    lead_start = max(0, start_word - VIDEO_EXTENSION_LEAD_IN_WORDS)
+    word_count = (start_word - lead_start) + chunk_size
+    return dialogue_word_span(source_dialogue, start_word=lead_start, word_count=word_count)
+
+
 def dialogue_phrase_in_transcript(phrase: str, transcript: str) -> bool:
     phrase_words = dialogue_word_keys(phrase)
     transcript_words = dialogue_word_keys(transcript)
@@ -123,6 +412,109 @@ def dialogue_phrase_in_transcript(phrase: str, transcript: str) -> bool:
         if transcript_words[index:index + len(phrase_words)] == phrase_words:
             return True
     return False
+
+
+def _lcs_word_count(target_words: list[str], transcript_words: list[str]) -> int:
+    previous = [0] * (len(transcript_words) + 1)
+    for target in target_words:
+        current = [0]
+        for index, spoken in enumerate(transcript_words, start=1):
+            if target == spoken:
+                current.append(previous[index - 1] + 1)
+            else:
+                current.append(max(previous[index], current[-1]))
+        previous = current
+    return previous[-1]
+
+
+def best_dialogue_window_match_word_count(
+    phrase: str,
+    transcript: str,
+    *,
+    window_extra_words: int | None = None,
+) -> int:
+    phrase_words = dialogue_word_keys(phrase)
+    transcript_words = dialogue_word_keys(transcript)
+    if not phrase_words or not transcript_words:
+        return 0
+    if dialogue_phrase_in_transcript(phrase, transcript):
+        return len(phrase_words)
+    if window_extra_words is None:
+        window_extra_words = max(5, (len(phrase_words) + 1) // 2)
+    window_size = min(len(transcript_words), len(phrase_words) + max(0, int(window_extra_words)))
+    best = 0
+    for start in range(0, len(transcript_words)):
+        window = transcript_words[start:start + window_size]
+        if not window:
+            break
+        matched = _lcs_word_count(phrase_words, window)
+        best = max(best, matched)
+        if best >= len(phrase_words):
+            break
+    return best
+
+
+def dialogue_scheduled_chunk_coverage(
+    original_dialogue: str,
+    transcript: str,
+    *,
+    chunk_word_count: int = VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS,
+    threshold: float | None = None,
+) -> dict[str, Any]:
+    """Measure planned dialogue chunks independently of strict prefix alignment."""
+    original = clean_dialogue_for_tracking(original_dialogue)
+    original_words = dialogue_word_keys(original)
+    if not original_words:
+        return {
+            "chunk_word_count": max(1, int(chunk_word_count or VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS)),
+            "chunk_count": 0,
+            "covered_chunk_count": 0,
+            "coverage_ratio": 1.0,
+            "threshold": VIDEO_DIALOGUE_CHUNK_COMPLETION_GREEN_THRESHOLD,
+            "is_complete": True,
+            "chunks": [],
+        }
+    chunk_size = max(1, int(chunk_word_count or VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS))
+    try:
+        resolved_threshold = (
+            VIDEO_DIALOGUE_CHUNK_COMPLETION_GREEN_THRESHOLD
+            if threshold is None
+            else max(0.5, min(1.0, float(threshold)))
+        )
+    except (TypeError, ValueError):
+        resolved_threshold = VIDEO_DIALOGUE_CHUNK_COMPLETION_GREEN_THRESHOLD
+    chunks: list[dict[str, Any]] = []
+    for chunk_index, start_word in enumerate(range(0, len(original_words), chunk_size)):
+        chunk_text = dialogue_word_span(
+            original,
+            start_word=start_word,
+            word_count=chunk_size,
+        )
+        chunk_total_words = len(dialogue_word_keys(chunk_text))
+        matched_words = best_dialogue_window_match_word_count(chunk_text, transcript)
+        match_ratio = (matched_words / chunk_total_words) if chunk_total_words else 1.0
+        chunks.append(
+            {
+                "chunk_index": chunk_index,
+                "start_word": start_word,
+                "word_count": chunk_total_words,
+                "text": chunk_text,
+                "matched_word_count": matched_words,
+                "match_ratio": round(match_ratio, 4),
+                "is_covered": bool(chunk_total_words and match_ratio >= resolved_threshold),
+            }
+        )
+    covered_chunk_count = sum(1 for chunk in chunks if chunk["is_covered"])
+    chunk_count = len(chunks)
+    return {
+        "chunk_word_count": chunk_size,
+        "chunk_count": chunk_count,
+        "covered_chunk_count": covered_chunk_count,
+        "coverage_ratio": round((covered_chunk_count / chunk_count) if chunk_count else 1.0, 4),
+        "threshold": resolved_threshold,
+        "is_complete": bool(chunk_count and covered_chunk_count >= chunk_count),
+        "chunks": chunks,
+    }
 
 
 def dialogue_completion_after_transcript(
@@ -238,22 +630,47 @@ def build_transcript_dialogue_extension_plan(
     fallback_prompt: str,
     max_iterations: int | None = None,
     segment_seconds: float | None = None,
+    duration: float | None = None,
+    primary_clip_seconds: float | None = None,
+    max_total_seconds: float | None = None,
 ) -> dict[str, Any] | None:
     clean_dialogue = clean_dialogue_for_tracking(dialogue_text)
     if not clean_dialogue:
         return None
-    max_iterations = VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS if max_iterations is None else max_iterations
+    speaker = dialogue_speaker_from_text(dialogue_text)
+    if segment_seconds is None and duration is not None:
+        segment_seconds = duration
     segment_seconds = VIDEO_EXTENSION_SEGMENT_SECONDS if segment_seconds is None else segment_seconds
+    chunk_count = dialogue_chunk_count(clean_dialogue)
+    segment_cap = dialogue_single_turn_extension_segment_cap(
+        primary_clip_seconds=primary_clip_seconds,
+        segment_seconds=segment_seconds,
+        max_total_seconds=max_total_seconds,
+    )
+    if max_iterations is None:
+        desired_extension_count = max(1, chunk_count - 1)
+    else:
+        try:
+            desired_extension_count = max(1, int(max_iterations))
+        except (TypeError, ValueError):
+            desired_extension_count = max(1, chunk_count - 1)
+    extension_count = min(desired_extension_count, segment_cap)
+    planned_chunk_count = min(chunk_count, extension_count + 1) if chunk_count else 0
     return {
         "dialogue_id": "",
         "dialogue_text": clean_dialogue,
-        "speaker": "",
-        "extension_count": max_iterations,
-        "extension_total_duration_sec": float(max_iterations * segment_seconds),
+        "speaker": speaker,
+        "extension_count": extension_count,
+        "extension_total_duration_sec": float(extension_count * segment_seconds),
         "extension_segment_duration_sec": int(segment_seconds),
+        "extension_dialogue_chunk_word_count": VIDEO_EXTENSION_DIALOGUE_CHUNK_WORDS,
+        "extension_dialogue_chunk_count": planned_chunk_count,
+        "extension_dialogue_total_chunk_count": chunk_count,
         "extension_prompt": fallback_prompt,
         "ending_phrase": default_dialogue_ending_phrase(clean_dialogue),
         "extension_reason": "whisper_dialogue_completion_check",
+        "single_turn_max_duration_sec": float(max_total_seconds or VIDEO_DIALOGUE_SINGLE_TURN_MAX_SECONDS),
+        "single_turn_duration_cap_applied": desired_extension_count > extension_count,
     }
 
 
@@ -309,26 +726,36 @@ def dialogue_extension_prompt(
     *,
     fallback_prompt: str,
     transcript: str = "",
+    authored_dialogue: str = "",
+    matched_word_count: int | None = None,
+    extension_index: int | None = None,
 ) -> str:
-    speaker = str(extension_plan.get("speaker") or "").strip()
-    speaker_prefix = f" for {speaker}" if speaker else ""
     remaining = clean_dialogue_for_tracking(remaining_dialogue)
-    ending_phrase = str(
-        extension_plan.get("ending_phrase")
-        or extension_plan.get("completion_ending_phrase")
-        or default_dialogue_ending_phrase(extension_plan.get("dialogue_text") or remaining)
-        or ""
-    ).strip()
-    if not remaining:
-        return str(extension_plan.get("extension_prompt") or fallback_prompt or "").strip()
-    prompt = (
-        f"Continue the exact same shot and performance{speaker_prefix}. "
-        "Use the provided clip tail as the visual and audio continuity anchor. "
-        "Keep the same camera angle, blocking, lighting, cast identity, wardrobe, and room tone. "
-        f"Continue only the remaining unsaid dialogue, without repeating earlier words: {remaining}"
+    motion_prompt = strip_dialogue_section_from_prompt(
+        str(extension_plan.get("extension_prompt") or fallback_prompt or "").strip()
     )
-    if ending_phrase:
-        prompt += f" End cleanly once this final phrase is spoken: {ending_phrase}"
-    if transcript:
-        prompt += f" Already spoken/transcribed so far: {transcript.strip()}"
-    return prompt.strip()
+    scheduled_dialogue = ""
+    if authored_dialogue or matched_word_count is not None or extension_index is not None:
+        scheduled_dialogue = scheduled_dialogue_extension_text(
+            extension_plan,
+            authored_dialogue or str(extension_plan.get("dialogue_text") or ""),
+            matched_word_count=matched_word_count or 0,
+            extension_index=extension_index or 0,
+        )
+    if not remaining and not scheduled_dialogue:
+        return motion_prompt
+    if scheduled_dialogue:
+        target_dialogue = scheduled_dialogue
+    else:
+        lead_in = dialogue_tail_lead_in(transcript)
+        chunk = dialogue_word_span(
+            remaining,
+            start_word=0,
+            word_count=_extension_chunk_word_count(extension_plan),
+        )
+        target_dialogue = _join_dialogue_lead_in(lead_in, chunk or remaining)
+    dialogue_line = _format_dialogue_request_line(
+        target_dialogue,
+        speaker=_extension_speaker_label(extension_plan),
+    )
+    return "\n\n".join(part for part in (dialogue_line, motion_prompt) if part).strip()

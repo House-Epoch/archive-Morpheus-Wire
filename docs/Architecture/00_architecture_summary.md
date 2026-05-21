@@ -1,35 +1,35 @@
 # Architecture Summary
 
-- Generated at: `2026-05-19T04:00:16.087795+00:00`
+- Generated at: `2026-05-21T05:54:16.742783+00:00`
 - Repo root: `REPO_ROOT`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `932`
-- Python modules indexed: `525`
-- Internal dependency edges: `1065`
+- Files scanned: `936`
+- Python modules indexed: `529`
+- Internal dependency edges: `1084`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 
 ## Top-Level Directory Coverage
 
 - `apps`: `217` files, `7138433` bytes
-- `tests`: `206` files, `1053040` bytes
-- `pipeline`: `165` files, `2735344` bytes
-- `web`: `123` files, `1160421` bytes
-- `supabase`: `61` files, `254543` bytes
+- `tests`: `208` files, `1093708` bytes
+- `pipeline`: `167` files, `2805091` bytes
+- `web`: `123` files, `1165702` bytes
+- `supabase`: `62` files, `255429` bytes
 - `agent_prompts`: `40` files, `380497` bytes
 - `docs`: `31` files, `5039457` bytes
 - `scripts`: `20` files, `282037` bytes
 - `persistence`: `16` files, `180612` bytes
-- `core`: `13` files, `124727` bytes
+- `core`: `13` files, `124939` bytes
 - `.`: `11` files, `45150` bytes
 - `observability`: `7` files, `39719` bytes
 - `media`: `5` files, `79929` bytes
 - `alpha_gating`: `4` files, `11194` bytes
 - `.agents`: `3` files, `17281` bytes
 - `bin`: `3` files, `34290` bytes
-- `.claude`: `2` files, `449` bytes
 - `access`: `2` files, `3809` bytes
+- `.claude`: `1` files, `357` bytes
 - `.devin`: `1` files, `104` bytes
 - `.github`: `1` files, `3124` bytes
 - `workers`: `1` files, `188120` bytes
@@ -48,8 +48,8 @@
 - `docs/e2e_prompt_capture/e2e_prompts_20260514T220448Z.jsonl`: `322230` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
 - `apps/morpheus-studio/src/App.css`: `261023` bytes
-- `pipeline/graph/parser/core.py`: `248240` bytes
-- `pipeline/legacy_runner.py`: `234610` bytes
+- `pipeline/graph/parser/core.py`: `248774` bytes
+- `pipeline/legacy_runner.py`: `235597` bytes
 - `apps/morpheus-studio/public/media-styles/live_soft_light.jpg`: `228708` bytes
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_3d.jpg`: `214135` bytes
 - `apps/morpheus-studio/public/media-styles/new_digital_anime.jpg`: `207252` bytes
@@ -59,11 +59,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260519T040014Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260519T040014Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260519T040014Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260519T040014Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260519T040014Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260521T055415Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260521T055415Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260521T055415Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260521T055415Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260521T055415Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 
