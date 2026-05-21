@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-21T13:33:17.483781+00:00`
+- Generated at: `2026-05-21T14:02:51.154910+00:00`
 - Repo root: `REPO_ROOT`
-- Python modules indexed: `547`
-- Internal dependency edges: `1099`
+- Python modules indexed: `548`
+- Internal dependency edges: `1107`
 - Standard-library modules referenced: `54`
 - Third-party packages referenced: `24`
 
@@ -13,15 +13,15 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Highest Fan-Out Modules
 
+- `pipeline.legacy_runner` -> `70` internal imports
 - `web.sidecar_app` -> `69` internal imports
-- `pipeline.legacy_runner` -> `68` internal imports
 - `web.gateway_app` -> `42` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `19` internal imports
 - `tests.observability.validators` -> `16` internal imports
+- `web.workspace_snapshot` -> `14` internal imports
 - `tests.test_ripple_protocol` -> `14` internal imports
 - `tests.test_team_console_split` -> `14` internal imports
-- `web.workspace_snapshot` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
 - `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
@@ -30,41 +30,41 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.llm.project_tools` -> `9` internal imports
 - `pipeline.quality_gates` -> `8` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
-- `pipeline.graph.validators.continuity` -> `7` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
+- `pipeline.graph.validators.continuity` -> `7` internal imports
 
 ## Highest Fan-In Modules
 
 - `web.workspace_api` <- `32` internal dependents
 - `pipeline.graph.schema` <- `30` internal dependents
 - `media.paths` <- `29` internal dependents
+- `pipeline.graph.store` <- `26` internal dependents
 - `persistence` <- `25` internal dependents
-- `pipeline.graph.store` <- `25` internal dependents
 - `web` <- `24` internal dependents
 - `pipeline` <- `22` internal dependents
 - `web.workspace_state` <- `19` internal dependents
 - `pipeline.llm.xai_client` <- `18` internal dependents
-- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `pipeline.graph.api` <- `14` internal dependents
+- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `core.project_paths` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
-- `core.logging` <- `11` internal dependents
-- `web.gateway_app` <- `11` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
+- `web.gateway_app` <- `11` internal dependents
+- `core.logging` <- `11` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
 - `core.screenwire_contracts` <- `10` internal dependents
 - `persistence.runtime` <- `10` internal dependents
-- `pipeline.graph.frame_dialogue` <- `9` internal dependents
+- `web.workspace_assets` <- `9` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `475` time(s)
-- `typing` referenced `336` time(s)
-- `pathlib` referenced `332` time(s)
-- `json` referenced `158` time(s)
+- `__future__` referenced `476` time(s)
+- `typing` referenced `337` time(s)
+- `pathlib` referenced `333` time(s)
+- `json` referenced `159` time(s)
 - `dataclasses` referenced `130` time(s)
-- `logging` referenced `107` time(s)
+- `logging` referenced `108` time(s)
 - `os` referenced `104` time(s)
 - `datetime` referenced `97` time(s)
 - `asyncio` referenced `95` time(s)
@@ -261,6 +261,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.morpheus_pipeline` -> `pipeline/morpheus_pipeline/__init__.py`
 - `pipeline.morpheus_pipeline.context_packs` -> `pipeline/morpheus_pipeline/context_packs.py`
 - `pipeline.morpheus_pipeline.frame_prompt_assembler` -> `pipeline/morpheus_pipeline/frame_prompt_assembler.py`
+- `pipeline.morpheus_pipeline.integration` -> `pipeline/morpheus_pipeline/integration.py`
 - `pipeline.morpheus_pipeline.normalizer` -> `pipeline/morpheus_pipeline/normalizer.py`
 - `pipeline.morpheus_pipeline.orchestrator` -> `pipeline/morpheus_pipeline/orchestrator.py`
 - `pipeline.morpheus_pipeline.ripple_controller` -> `pipeline/morpheus_pipeline/ripple_controller.py`
@@ -910,6 +911,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.legacy_runner` -> `pipeline.manifest_language`
 - `pipeline.legacy_runner` -> `pipeline.manifest_language_assembly`
 - `pipeline.legacy_runner` -> `pipeline.manifest_runtime`
+- `pipeline.legacy_runner` -> `pipeline.morpheus_pipeline`
+- `pipeline.legacy_runner` -> `pipeline.morpheus_pipeline.integration`
 - `pipeline.legacy_runner` -> `pipeline.orchestrator`
 - `pipeline.legacy_runner` -> `pipeline.phase1_blueprints`
 - `pipeline.legacy_runner` -> `pipeline.phase2_contract_healer`
@@ -973,6 +976,12 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.manifest_runtime` -> `persistence`
 - `pipeline.manifest_runtime` -> `persistence.runtime`
 - `pipeline.morpheus_pipeline.context_packs` -> `pipeline.graph.dsl.schema`
+- `pipeline.morpheus_pipeline.integration` -> `pipeline.graph.dsl.emitter`
+- `pipeline.morpheus_pipeline.integration` -> `pipeline.graph.dsl.schema`
+- `pipeline.morpheus_pipeline.integration` -> `pipeline.graph.dsl.translation`
+- `pipeline.morpheus_pipeline.integration` -> `pipeline.graph.store`
+- `pipeline.morpheus_pipeline.integration` -> `pipeline.morpheus_pipeline.frame_prompt_assembler`
+- `pipeline.morpheus_pipeline.integration` -> `pipeline.morpheus_pipeline.normalizer`
 - `pipeline.morpheus_pipeline.ripple_controller` -> `pipeline.graph.dsl.schema`
 - `pipeline.phase1_blueprints` -> `core.screenwire_contracts`
 - `pipeline.phase1_blueprints` -> `pipeline`

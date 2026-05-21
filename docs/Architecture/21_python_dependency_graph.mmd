@@ -131,6 +131,7 @@ graph TD
     pipeline_morpheus_pipeline["pipeline.morpheus_pipeline"]
     pipeline_morpheus_pipeline_context_packs["pipeline.morpheus_pipeline.context_packs"]
     pipeline_morpheus_pipeline_frame_prompt_assembler["pipeline.morpheus_pipeline.frame_prompt_assembler"]
+    pipeline_morpheus_pipeline_integration["pipeline.morpheus_pipeline.integration"]
     pipeline_morpheus_pipeline_normalizer["pipeline.morpheus_pipeline.normalizer"]
     pipeline_morpheus_pipeline_orchestrator["pipeline.morpheus_pipeline.orchestrator"]
     pipeline_morpheus_pipeline_ripple_controller["pipeline.morpheus_pipeline.ripple_controller"]
@@ -777,6 +778,8 @@ graph TD
     pipeline_legacy_runner --> pipeline_manifest_language
     pipeline_legacy_runner --> pipeline_manifest_language_assembly
     pipeline_legacy_runner --> pipeline_manifest_runtime
+    pipeline_legacy_runner --> pipeline_morpheus_pipeline
+    pipeline_legacy_runner --> pipeline_morpheus_pipeline_integration
     pipeline_legacy_runner --> pipeline_orchestrator
     pipeline_legacy_runner --> pipeline_phase1_blueprints
     pipeline_legacy_runner --> pipeline_phase2_contract_healer
@@ -840,6 +843,12 @@ graph TD
     pipeline_manifest_runtime --> persistence
     pipeline_manifest_runtime --> persistence_runtime
     pipeline_morpheus_pipeline_context_packs --> pipeline_graph_dsl_schema
+    pipeline_morpheus_pipeline_integration --> pipeline_graph_dsl_emitter
+    pipeline_morpheus_pipeline_integration --> pipeline_graph_dsl_schema
+    pipeline_morpheus_pipeline_integration --> pipeline_graph_dsl_translation
+    pipeline_morpheus_pipeline_integration --> pipeline_graph_store
+    pipeline_morpheus_pipeline_integration --> pipeline_morpheus_pipeline_frame_prompt_assembler
+    pipeline_morpheus_pipeline_integration --> pipeline_morpheus_pipeline_normalizer
     pipeline_morpheus_pipeline_ripple_controller --> pipeline_graph_dsl_schema
     pipeline_phase1_blueprints --> core_screenwire_contracts
     pipeline_phase1_blueprints --> pipeline
