@@ -113,12 +113,21 @@ class NarrativeGraph(BaseModel):
     plan_chapters: dict[str, Any] = Field(default_factory=dict)    # {id: ChapterEntity.dict}
     plan_acts: dict[str, Any] = Field(default_factory=dict)        # {id: ActEntity.dict}
     plan_scenes: dict[str, Any] = Field(default_factory=dict)      # {id: SceneEntity.dict}
+    # Plan-translated entities (new schema versions of cast/location/prop/world)
+    plan_world: dict[str, Any] = Field(default_factory=dict)
+    plan_cast: dict[str, Any] = Field(default_factory=dict)
+    plan_locations: dict[str, Any] = Field(default_factory=dict)
+    plan_props: dict[str, Any] = Field(default_factory=dict)
+    # DSL preamble — serialised DSL text for the entire project
+    dsl_preamble: str = ""
     # Context packs (persisted for traceability — §4.4, §4.5.5)
     scene_context_packs: dict[str, Any] = Field(default_factory=dict)
     frame_context_packs: dict[str, Any] = Field(default_factory=dict)
     # Sensitivity packs (per beat/frame per wave — §3.3)
     beat_sensitivity_packs: dict[str, Any] = Field(default_factory=dict)
     frame_sensitivity_packs: dict[str, Any] = Field(default_factory=dict)
+    # Ripple history — wave convergence records
+    ripple_history: list[dict[str, Any]] = Field(default_factory=list)
     # Job-level orchestration metadata (§5.1)
     morpheus_job_state: str = ""
     morpheus_job_config: dict[str, Any] = Field(default_factory=dict)
