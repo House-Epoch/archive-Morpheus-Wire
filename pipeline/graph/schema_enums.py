@@ -190,3 +190,111 @@ class CastStateTag(str, Enum):
     DISGUISED = "disguised"
     NIGHT = "night"
     EXHAUSTED = "exhausted"
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# New plan enums (morpheuswire_plan.md — additive only)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+class CreativeFreedomLevel(str, Enum):
+    """§3.6 creative freedom tiers."""
+    STRICT = "strict"
+    BALANCED = "balanced"
+    CREATIVE = "creative"
+    UNBOUND = "unbound"
+
+
+class RippleWaveDirection(str, Enum):
+    """Beat/frame ripple wave direction (§4.5.0)."""
+    FORWARD = "forward"
+    BACKWARD = "backward"
+
+
+class BeatDirectiveKind(str, Enum):
+    """Closed enum for wave-2 beat directives (§4.5.0)."""
+    NONE = "none"
+    SCOPE_DOWN = "scope_down"
+    EMPHASIZE = "emphasize"
+    TIGHTEN_THREAD = "tighten_thread"
+    EXTEND_THREAD = "extend_thread"
+    SHIFT_MOOD = "shift_mood"
+    REVISE_FACING = "revise_facing"
+    REVISE_CHOSEN_VIEW = "revise_chosen_view"
+    ADD_TRANSITION = "add_transition"
+    REMOVE_TRANSITION = "remove_transition"
+    REVISE_STATE = "revise_state"
+    RESCOPE_SEVERITY = "rescope_severity"
+    REVISE_SPATIAL_RELATION = "revise_spatial_relation"
+
+
+class FrameDirectiveKind(str, Enum):
+    """Closed enum for wave-2 frame directives (§4.6)."""
+    NONE = "none"
+    REVISE_CAMERA = "revise_camera"
+    REVISE_FRAMING = "revise_framing"
+    ADD_CUT = "add_cut"
+    DROP_CUT = "drop_cut"
+    REVISE_POSITION = "revise_position"
+    REVISE_FACING = "revise_facing"
+    REVISE_DISTANCE = "revise_distance"
+
+
+class CameraAngle(str, Enum):
+    """Shot description camera angles (§4.6.1)."""
+    EYE_LEVEL = "eye_level"
+    LOW = "low"
+    HIGH = "high"
+    DUTCH = "dutch"
+    OVER_SHOULDER = "over_shoulder"
+    POV = "pov"
+
+
+class CameraDistance(str, Enum):
+    """Shot description distance classes (§4.6.1)."""
+    EXTREME_WIDE = "extreme_wide"
+    WIDE = "wide"
+    MEDIUM = "medium"
+    CLOSE = "close"
+    EXTREME_CLOSE = "extreme_close"
+
+
+class CameraMotion(str, Enum):
+    """Shot description camera motion (§4.6.1)."""
+    STATIC = "static"
+    PAN = "pan"
+    TRACK = "track"
+    DOLLY = "dolly"
+    HANDHELD = "handheld"
+
+
+class BlockingFacing(str, Enum):
+    """Per-cast facing in blocking (§4.6.2)."""
+    CAMERA = "camera"
+    AWAY = "away"
+    LEFT = "left"
+    RIGHT = "right"
+    THREE_QUARTER_LEFT = "three_quarter_left"
+    THREE_QUARTER_RIGHT = "three_quarter_right"
+    PROFILE_LEFT = "profile_left"
+    PROFILE_RIGHT = "profile_right"
+
+
+class MorpheusJobState(str, Enum):
+    """Job lifecycle states (§5.1)."""
+    DRAFT = "draft"
+    NORMALIZING = "normalizing"
+    OUTLINING = "outlining"
+    STORY_PLANNING = "story_planning"
+    AWAITING_OUTLINE_APPROVAL = "awaiting_outline_approval"
+    REF_GENERATING = "ref_generating"
+    BEAT_WRITING = "beat_writing"
+    AWAITING_SCRIPT_APPROVAL = "awaiting_script_approval"
+    FRAME_WRITING = "frame_writing"
+    ASSEMBLED = "assembled"
+    DONE = "done"
+    OUTLINE_REJECTED = "outline_rejected"
+    SCRIPT_REJECTED = "script_rejected"
+    REF_SERVICE_UNAVAILABLE = "ref_service_unavailable"
+    AWAITING_APPROVAL_EXPIRED = "awaiting_approval_expired"
+    AGENT_FAILURE_UNRECOVERABLE = "agent_failure_unrecoverable"

@@ -107,6 +107,22 @@ class NarrativeGraph(BaseModel):
     #           "props_tracked": True, "environment": True, "composition": True,
     #           "dialogue_spans": True}}
 
+    # ─── New plan entities (morpheuswire_plan.md §3.3 — additive only) ───
+    # Structural hierarchy: SERIES → CHAPTER → ACT → SCENE → BEAT
+    plan_series: dict[str, Any] = Field(default_factory=dict)      # {tag: SeriesEntity.dict}
+    plan_chapters: dict[str, Any] = Field(default_factory=dict)    # {id: ChapterEntity.dict}
+    plan_acts: dict[str, Any] = Field(default_factory=dict)        # {id: ActEntity.dict}
+    plan_scenes: dict[str, Any] = Field(default_factory=dict)      # {id: SceneEntity.dict}
+    # Context packs (persisted for traceability — §4.4, §4.5.5)
+    scene_context_packs: dict[str, Any] = Field(default_factory=dict)
+    frame_context_packs: dict[str, Any] = Field(default_factory=dict)
+    # Sensitivity packs (per beat/frame per wave — §3.3)
+    beat_sensitivity_packs: dict[str, Any] = Field(default_factory=dict)
+    frame_sensitivity_packs: dict[str, Any] = Field(default_factory=dict)
+    # Job-level orchestration metadata (§5.1)
+    morpheus_job_state: str = ""
+    morpheus_job_config: dict[str, Any] = Field(default_factory=dict)
+
     # Build stats
     total_tokens_used: int = 0
     build_log: list[str] = Field(default_factory=list)

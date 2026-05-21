@@ -154,6 +154,12 @@ class WorldContext(BaseModel):
     # Principles
     principles: Optional[str] = None
 
+    # ─── New plan fields (morpheuswire_plan.md §3.3 — additive only) ─────
+    advancement: Optional[str] = None       # civilisation advancement level
+    capabilities: Optional[str] = None      # what civilisation can do / technology
+    species_records: list[dict[str, str]] = Field(default_factory=list)  # [{tag, anatomy}]
+    principle_records: list[dict[str, str]] = Field(default_factory=list)  # [{tag, description}]
+
     provenance: Provenance = Field(default_factory=Provenance)
 
     # Per-field provenance — sidecar map keyed by dotted field path
@@ -453,6 +459,11 @@ class SubLocationNode(BaseModel):
     media_path: Optional[str] = None
     storage_object_path: Optional[str] = None
     storage_bucket: Optional[str] = None
+
+    # ─── New plan fields (morpheuswire_plan.md §3.3 — additive only) ─────
+    landmarks: list[dict[str, str]] = Field(default_factory=list)
+    # [{tag, visual_description, wall_or_floor, fixed_or_movable}]
+
     provenance: Provenance = Field(default_factory=Provenance)
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
@@ -532,6 +543,19 @@ class BeatNode(BaseModel):
     props_present: list[str] = Field(default_factory=list)
     frame_ids: list[str] = Field(default_factory=list)
     staging_plan: dict[str, dict[str, Any]] = Field(default_factory=dict, exclude=True)
+
+    # ─── New plan fields (morpheuswire_plan.md §3.3 / §4.5 — additive) ──
+    parent_scene_id: str = ""                 # ///SCENE parent reference
+    parent_act_id: str = ""                   # ///ACT parent reference
+    event: str = ""                           # /:event description from Story Agent
+    prose: str = ""                           # /:prose from beat_writer (converged)
+    dialogue_text: str = ""                   # dialogue text from beat_writer
+    sub_location_tag: str = ""                # active //:SUB_LOCATION tag
+    visible_direction_chosen: str = ""        # from location_tracker
+    spatial_relations: list[str] = Field(default_factory=list)  # prose relation lines
+    beat_sensitivity_pack: dict[str, Any] = Field(default_factory=dict)  # serialised BSP
+    beat_intent_for_frames: str = ""          # consolidated frame-agent intent
+
     provenance: Provenance = Field(default_factory=Provenance)
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
@@ -749,6 +773,13 @@ class FrameNode(BaseModel):
     continuity_chain: bool = Field(default=False, exclude=True)
     previous_frame_id: Optional[str] = Field(default=None, exclude=True)
     next_frame_id: Optional[str] = Field(default=None, exclude=True)
+
+    # ─── New plan fields (morpheuswire_plan.md §4.6 / §4.7 — additive) ────
+    frame_global_index: int = 0               # position in flat frame sequence
+    frame_local_index_in_beat: int = 0        # position within parent beat
+    frame_sensitivity_pack: dict[str, Any] = Field(default_factory=dict)  # serialised FSP
+    blocking_fields: dict[str, dict[str, str]] = Field(default_factory=dict)  # per-cast blocking
+    morpheus_frame_prompt: str = ""           # new-pipeline assembled prompt (§4.7)
 
     # Generation tracking
     composed_image_path: Optional[str] = None

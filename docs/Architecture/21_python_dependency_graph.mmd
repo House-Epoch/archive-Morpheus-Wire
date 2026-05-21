@@ -2,6 +2,11 @@ graph TD
     access["access"]
     access_tiers["access.tiers"]
     agent_prompts["agent_prompts"]
+    agent_prompts_morpheus_pipeline["agent_prompts.morpheus_pipeline"]
+    agent_prompts_morpheus_pipeline_beat_row_agents["agent_prompts.morpheus_pipeline.beat_row_agents"]
+    agent_prompts_morpheus_pipeline_frame_row_agents["agent_prompts.morpheus_pipeline.frame_row_agents"]
+    agent_prompts_morpheus_pipeline_outline_agent["agent_prompts.morpheus_pipeline.outline_agent"]
+    agent_prompts_morpheus_pipeline_story_agent["agent_prompts.morpheus_pipeline.story_agent"]
     alpha_gating["alpha_gating"]
     alpha_gating_routes["alpha_gating.routes"]
     alpha_gating_routes_access["alpha_gating.routes.access"]
@@ -61,6 +66,12 @@ graph TD
     pipeline_graph_continuity_validator["pipeline.graph.continuity_validator"]
     pipeline_graph_coordinator["pipeline.graph.coordinator"]
     pipeline_graph_dialogue_validator["pipeline.graph.dialogue_validator"]
+    pipeline_graph_dsl["pipeline.graph.dsl"]
+    pipeline_graph_dsl_emitter["pipeline.graph.dsl.emitter"]
+    pipeline_graph_dsl_parser["pipeline.graph.dsl.parser"]
+    pipeline_graph_dsl_preamble["pipeline.graph.dsl.preamble"]
+    pipeline_graph_dsl_schema["pipeline.graph.dsl.schema"]
+    pipeline_graph_dsl_translation["pipeline.graph.dsl.translation"]
     pipeline_graph_entity_enricher["pipeline.graph.entity_enricher"]
     pipeline_graph_errors["pipeline.graph.errors"]
     pipeline_graph_field_provenance["pipeline.graph.field_provenance"]
@@ -117,6 +128,12 @@ graph TD
     pipeline_manifest_language["pipeline.manifest_language"]
     pipeline_manifest_language_assembly["pipeline.manifest_language_assembly"]
     pipeline_manifest_runtime["pipeline.manifest_runtime"]
+    pipeline_morpheus_pipeline["pipeline.morpheus_pipeline"]
+    pipeline_morpheus_pipeline_context_packs["pipeline.morpheus_pipeline.context_packs"]
+    pipeline_morpheus_pipeline_frame_prompt_assembler["pipeline.morpheus_pipeline.frame_prompt_assembler"]
+    pipeline_morpheus_pipeline_normalizer["pipeline.morpheus_pipeline.normalizer"]
+    pipeline_morpheus_pipeline_orchestrator["pipeline.morpheus_pipeline.orchestrator"]
+    pipeline_morpheus_pipeline_ripple_controller["pipeline.morpheus_pipeline.ripple_controller"]
     pipeline_orchestrator["pipeline.orchestrator"]
     pipeline_phase1_blueprints["pipeline.phase1_blueprints"]
     pipeline_phase2_contract_healer["pipeline.phase2_contract_healer"]
@@ -528,6 +545,10 @@ graph TD
     web_workspace_utils["web.workspace_utils"]
     web_ws["web.ws"]
     workers_supabase_pipeline_worker["workers.supabase_pipeline_worker"]
+    agent_prompts_morpheus_pipeline_beat_row_agents --> pipeline_graph_dsl_preamble
+    agent_prompts_morpheus_pipeline_frame_row_agents --> pipeline_graph_dsl_preamble
+    agent_prompts_morpheus_pipeline_outline_agent --> pipeline_graph_dsl_preamble
+    agent_prompts_morpheus_pipeline_story_agent --> pipeline_graph_dsl_preamble
     core_logging --> observability
     core_logging --> observability_pii_redactor
     core_quotas --> core_alerts
@@ -599,6 +620,7 @@ graph TD
     pipeline_graph_continuity_validator --> pipeline_graph_validators_continuity
     pipeline_graph_dialogue_validator --> pipeline_graph_validators
     pipeline_graph_dialogue_validator --> pipeline_graph_validators_dialogue
+    pipeline_graph_dsl_translation --> pipeline_graph_dsl_schema
     pipeline_graph_entity_enricher --> pipeline_llm_xai_client
     pipeline_graph_frame_dialogue --> pipeline_graph_schema
     pipeline_graph_frame_prompt_refiner --> pipeline_graph_prompt_assembler
@@ -817,6 +839,8 @@ graph TD
     pipeline_manifest_language --> pipeline_reporting
     pipeline_manifest_runtime --> persistence
     pipeline_manifest_runtime --> persistence_runtime
+    pipeline_morpheus_pipeline_context_packs --> pipeline_graph_dsl_schema
+    pipeline_morpheus_pipeline_ripple_controller --> pipeline_graph_dsl_schema
     pipeline_phase1_blueprints --> core_screenwire_contracts
     pipeline_phase1_blueprints --> pipeline
     pipeline_phase1_blueprints --> pipeline_cast_identity_quality
