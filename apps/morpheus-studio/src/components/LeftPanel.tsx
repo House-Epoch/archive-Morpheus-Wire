@@ -139,97 +139,154 @@ export function LeftPanel() {
           </div>
         );
 
-      case 'cast':
+      case 'cast': {
+        // Separate base cast from explicit cast_variant entities.
+        const baseCast = cast.filter((m) => m.type === 'cast');
+        const explicitVariants = cast.filter((m) => m.type === 'cast_variant');
         return (
           <div className="entity-grid entity-grid-cast">
-            {cast.map((member) => {
-              const hasImage = Boolean(member.thumbnailUrl || member.imageUrl);
-              const isVariant = member.type === 'cast_variant';
-              // Tags shown on the hover overlay:
-              //   - Base cast: list every declared state_variant tag.
-              //   - Variant card: highlight its own tag (active) so the
-              //     operator can spot which state this card represents.
-              const variantOwnTag =
-                isVariant && (member.metadata as Record<string, unknown> | undefined)?.tag
-                  ? String((member.metadata as Record<string, unknown>).tag)
-                  : null;
-              const tagChips: Array<{ label: string; active: boolean }> = isVariant
-                ? variantOwnTag
-                  ? [{ label: variantOwnTag.replace(/_/g, ' '), active: true }]
-                  : []
-                : (member.stateVariants ?? []).map((v) => ({
-                    label: v.tag.replace(/_/g, ' '),
-                    active: false,
-                  }));
+            {baseCast.map((member) => {
+              const hasBaseImage = Boolean(member.thumbnailUrl || member.imageUrl);
+              // Collect state cards: inline stateVariants + any explicit
+              // cast_variant entities whose parentId points here.
+              const variants = member.stateVariants ?? [];
+              const linkedVariants = explicitVariants.filter(
+                (v) => (v.metadata as Record<string, unknown> | undefined)?.parentId === member.id,
+              );
+
               return (
-                <div
-                  key={member.id}
-                  className={`entity-card entity-card-cast ${hasImage ? 'has-image' : 'no-image'} ${isVariant ? 'is-variant' : ''}`.trim()}
-                >
-                  <div className="entity-card-image cast">
-                    {hasImage ? (
-                      <img
-                        src={member.thumbnailUrl || member.imageUrl}
-                        alt={member.name}
-                        className="entity-card-img-cast"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="entity-card-empty-state" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: 'var(--bg-tertiary)' }}>
-                        <Users size={32} style={{ color: 'var(--text-muted)' }} />
-                      </div>
-                    )}
-                    {hasImage && (
-                      <div className="entity-card-overlay">
-                        <div className="entity-card-overlay-header">
-                          <span className="entity-card-name entity-card-name-overlay">{member.name}</span>
-                          {getStatusIcon(member.status)}
-                        </div>
-                        <span className="entity-card-type entity-card-type-overlay">
-                          {isVariant ? 'Cast variant' : 'Cast'}
-                        </span>
-                        {tagChips.length > 0 && (
-                          <div className="entity-card-tag-strip">
-                            {tagChips.map((chip) => (
-                              <span
-                                key={chip.label}
-                                className={`entity-card-tag ${chip.active ? 'is-active' : ''}`.trim()}
-                              >
-                                {chip.label}
-                              </span>
-                            ))}
+                <div key={member.id} className="cast-state-group">
+                  {/* ── Base cast header ── */}
+                  <div className="cast-state-group-header">
+                    <div className="cast-state-group-avatar">
+                      {hasBaseImage ? (
+                        <img
+                          src={member.thumbnailUrl || member.imageUrl}
+                          alt={member.name}
+                          loading="lazy"
+                        />
+                      ) : (
+                        <Users size={20} style={{ color: 'var(--text-muted)' }} />
+                      )}
+                    </div>
+                    <div>
+                      <span className="entity-card-name">{member.name}</span>
+                      <span className="entity-card-type" style={{ marginLeft: 6 }}>
+                        {variants.length + linkedVariants.length} state{variants.length + linkedVariants.length !== 1 ? 's' : ''}
+                      </span>
+                    </div>
+                    {getStatusIcon(member.status)}
+                  </div>
+
+                  {/* ── State variant cards ── */}
+                  <div className="cast-state-cards">
+                    {/* Base / default state card */}
+                    <div className={`entity-card entity-card-cast ${hasBaseImage ? 'has-image' : 'no-image'}`.trim()}>
+                      <div className="entity-card-image cast">
+                        {hasBaseImage ? (
+                          <img
+                            src={member.thumbnailUrl || member.imageUrl}
+                            alt={member.name}
+                            className="entity-card-img-cast"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="entity-card-empty-state" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: 'var(--bg-tertiary)' }}>
+                            <Users size={32} style={{ color: 'var(--text-muted)' }} />
                           </div>
                         )}
+                      </div>
+                      <div className="entity-card-info">
+                        <span className="entity-card-name">{member.name}</span>
+                        <span className="entity-card-tag is-active" style={{ marginTop: 4 }}>base</span>
                         {member.description && (
-                          <p className="entity-card-story-summary entity-card-story-summary-overlay">{member.description}</p>
+                          <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '6px', lineHeight: 1.4 }}>
+                            {member.description}
+                          </p>
                         )}
                       </div>
-                    )}
-                  </div>
-                  {!hasImage && (
-                    <div className="entity-card-info">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                        <span className="entity-card-name">{member.name}</span>
-                        {getStatusIcon(member.status)}
-                      </div>
-                      <span className="entity-card-type">{isVariant ? 'Cast variant' : 'Cast'}</span>
-                      {tagChips.length > 0 && (
-                        <div className="entity-card-tag-strip" style={{ marginTop: 6 }}>
-                          {tagChips.map((chip) => (
-                            <span
-                              key={chip.label}
-                              className={`entity-card-tag ${chip.active ? 'is-active' : ''}`.trim()}
-                            >
-                              {chip.label}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '6px', lineHeight: 1.4 }}>
-                        {member.description}
-                      </p>
                     </div>
-                  )}
+
+                    {/* Inline state variant cards from stateVariants[] */}
+                    {variants.map((variant) => {
+                      const hasVarImage = Boolean(variant.imageUrl);
+                      return (
+                        <div
+                          key={`${member.id}-sv-${variant.tag}`}
+                          className={`entity-card entity-card-cast is-variant ${hasVarImage ? 'has-image' : 'no-image'}`.trim()}
+                        >
+                          <div className="entity-card-image cast">
+                            {hasVarImage ? (
+                              <img
+                                src={variant.imageUrl ?? undefined}
+                                alt={`${member.name} — ${variant.tag}`}
+                                className="entity-card-img-cast"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <div className="entity-card-empty-state" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: 'var(--bg-tertiary)' }}>
+                                <Users size={28} style={{ color: 'var(--text-muted)', opacity: 0.6 }} />
+                              </div>
+                            )}
+                          </div>
+                          <div className="entity-card-info">
+                            <span className="entity-card-name">{member.name}</span>
+                            <span className="entity-card-tag is-active" style={{ marginTop: 4 }}>
+                              {variant.tag.replace(/_/g, ' ')}
+                            </span>
+                            <span className="entity-card-type" style={{ fontSize: 11, marginTop: 2 }}>
+                              {variant.status}
+                            </span>
+                            {variant.description && (
+                              <p style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px', lineHeight: 1.3 }}>
+                                {variant.description}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {/* Explicit cast_variant entities linked to this base */}
+                    {linkedVariants.map((variant) => {
+                      const hasVarImage = Boolean(variant.thumbnailUrl || variant.imageUrl);
+                      const varTag = (variant.metadata as Record<string, unknown> | undefined)?.tag
+                        ? String((variant.metadata as Record<string, unknown>).tag)
+                        : 'variant';
+                      return (
+                        <div
+                          key={variant.id}
+                          className={`entity-card entity-card-cast is-variant ${hasVarImage ? 'has-image' : 'no-image'}`.trim()}
+                        >
+                          <div className="entity-card-image cast">
+                            {hasVarImage ? (
+                              <img
+                                src={variant.thumbnailUrl || variant.imageUrl}
+                                alt={`${member.name} — ${varTag}`}
+                                className="entity-card-img-cast"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <div className="entity-card-empty-state" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: 'var(--bg-tertiary)' }}>
+                                <Users size={28} style={{ color: 'var(--text-muted)', opacity: 0.6 }} />
+                              </div>
+                            )}
+                          </div>
+                          <div className="entity-card-info">
+                            <span className="entity-card-name">{variant.name}</span>
+                            <span className="entity-card-tag is-active" style={{ marginTop: 4 }}>
+                              {varTag.replace(/_/g, ' ')}
+                            </span>
+                            {variant.description && (
+                              <p style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px', lineHeight: 1.3 }}>
+                                {variant.description}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               );
             })}
@@ -251,6 +308,7 @@ export function LeftPanel() {
             </div>
           </div>
         );
+      }
 
       case 'locations':
         return (
