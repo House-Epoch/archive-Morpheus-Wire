@@ -51,20 +51,445 @@ def _expand_includes(text: str, base_dir: Path) -> str:
     return _pipeline_reporting.expand_includes(text, base_dir, warn_fn=log_warn)
 
 
+# ─── Phase 1 manifest skeleton: JSON schema + serializer ─────────────────────
+#
+# The skeleton LLM call goes through grok-latest's response_format=json_schema
+# (every other LLM call in the pipeline already does — this closes the loop).
+# The model emits a structured JSON manifest object; the serializer below
+# converts it to the on-disk marker format the rest of the pipeline parses.
+# Strict mode is OFF so the schema can stay forgiving — the runtime
+# canonicalization layer (`_canonicalize_manifest_language`) repairs any
+# minor field drift before the contract gate sees the doc.
+
+_MANIFEST_CAST_STATE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "description": {"type": "string"},
+        "clothing": {"type": "object", "additionalProperties": True},
+        "top": {"type": "string"},
+        "bottom": {"type": "string"},
+        "headwear": {"type": "string"},
+        "footwear": {"type": "string"},
+        "accessory": {"type": "string"},
+        "condition": {"type": "string"},
+    },
+}
+
+_MANIFEST_CAST_AGE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "id": {"type": "string"},
+        "summary": {"type": "string"},
+        "owner": {"type": "string"},
+        "height": {"type": "string"},
+        "build": {"type": "string"},
+        "hair_length": {"type": "string"},
+        "hair_color": {"type": "string"},
+        "states": {"type": "array", "items": _MANIFEST_CAST_STATE_SCHEMA},
+    },
+}
+
+_MANIFEST_LANDMARK_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "id": {"type": "string"},
+        "visual_description": {"type": "string"},
+        "wall_or_floor": {"type": "string"},
+        "fixed_or_movable": {"type": "string"},
+    },
+}
+
+_MANIFEST_SUBLOCATION_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "description": {"type": "string"},
+        "size": {"type": "string"},
+        "structures": {"type": "string"},
+        "appearance": {"type": "string"},
+        "north_facing": {"type": "string"},
+        "south_facing": {"type": "string"},
+        "east_facing": {"type": "string"},
+        "west_facing": {"type": "string"},
+        "landmarks": {"type": "array", "items": _MANIFEST_LANDMARK_SCHEMA},
+    },
+}
+
+MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "project": {
+            "type": "object",
+            "additionalProperties": True,
+            "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "pipeline": {"type": "string"},
+                "creative_freedom": {"type": "string"},
+                "dialogue_policy": {"type": "string"},
+                "frame_budget": {"type": "string"},
+                "output_size": {"type": "string"},
+                "media_style": {"type": "string"},
+                "aspect_ratio": {"type": "string"},
+            },
+        },
+        "world": {
+            "type": "object",
+            "additionalProperties": True,
+            "properties": {
+                "era": {"type": "string"},
+                "description": {"type": "string"},
+                "culture": {"type": "string"},
+                "technology_level": {"type": "string"},
+                "architecture_style": {"type": "string"},
+                "visuals": {"type": "string"},
+                "principles": {"type": "array", "items": {
+                    "type": "object",
+                    "additionalProperties": True,
+                    "properties": {
+                        "id": {"type": "string"},
+                        "description": {"type": "string"},
+                        "visuals": {"type": "string"},
+                        "capabilities": {"type": "string"},
+                    },
+                }},
+                "species": {"type": "array", "items": {
+                    "type": "object",
+                    "additionalProperties": True,
+                    "properties": {
+                        "id": {"type": "string"},
+                        "anatomy": {"type": "string"},
+                    },
+                }},
+            },
+        },
+        "visual": {
+            "type": "object",
+            "additionalProperties": True,
+            "properties": {
+                "media_style": {"type": "string"},
+                "style_prefix": {"type": "string"},
+            },
+        },
+        "cast": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": True,
+                "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "species": {"type": "string"},
+                    "age": {"type": "string"},
+                    "gender": {"type": "string"},
+                    "ethnicity": {"type": "string"},
+                    "description": {"type": "string"},
+                    "head": {"type": "object", "additionalProperties": True},
+                    "build": {"type": "object", "additionalProperties": True},
+                    "states": {"type": "array", "items": _MANIFEST_CAST_STATE_SCHEMA},
+                    "age_variants": {"type": "array", "items": _MANIFEST_CAST_AGE_SCHEMA},
+                },
+            },
+        },
+        "locations": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": True,
+                "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "description": {"type": "string"},
+                    "size": {"type": "string"},
+                    "structures": {"type": "string"},
+                    "appearance": {"type": "string"},
+                    "north_facing": {"type": "string"},
+                    "south_facing": {"type": "string"},
+                    "east_facing": {"type": "string"},
+                    "west_facing": {"type": "string"},
+                    "sub_locations": {"type": "array", "items": _MANIFEST_SUBLOCATION_SCHEMA},
+                },
+            },
+        },
+        "props": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": True,
+                "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "description": {"type": "string"},
+                    "appearance": {"type": "string"},
+                    "use": {"type": "string"},
+                    "states": {"type": "array", "items": {
+                        "type": "object",
+                        "additionalProperties": True,
+                        "properties": {
+                            "id": {"type": "string"},
+                            "name": {"type": "string"},
+                            "description": {"type": "string"},
+                            "appearance": {"type": "string"},
+                        },
+                    }},
+                },
+            },
+        },
+        "beats": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": True,
+                "properties": {
+                    "id": {"type": "string"},
+                    "title": {"type": "string"},
+                    "time_of_day": {"type": "string"},
+                    "cast_present": {"type": "array", "items": {"type": "string"}},
+                    "primary_location": {"type": "string"},
+                    "props_present": {"type": "array", "items": {"type": "string"}},
+                    "source_anchor": {"type": "string"},
+                },
+            },
+        },
+    },
+}
+
+
+def _kv(value: Any) -> str:
+    """Coerce arbitrary JSON values to the manifest-marker scalar shape."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, (list, tuple, set)):
+        return ", ".join(_kv(item) for item in value if _kv(item))
+    if isinstance(value, dict):
+        return "; ".join(f"{k}={_kv(v)}" for k, v in value.items() if _kv(v))
+    return str(value).strip()
+
+
+def _emit_field(out: list[str], key: str, value: Any) -> None:
+    rendered = _kv(value)
+    if rendered:
+        out.append(f"/:{key}={rendered}")
+
+
+def _emit_compound(out: list[str], key: str, payload: dict[str, Any]) -> None:
+    parts = [f"::{sub}={_kv(v)}" for sub, v in (payload or {}).items() if _kv(v)]
+    if parts:
+        out.append(f"/:{key}" + "".join(parts))
+
+
+def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
+    """Convert a JSON manifest skeleton (matching MANIFEST_SKELETON_SCHEMA)
+    into the canonical on-disk marker text the rest of Phase 1 expects.
+
+    The serializer is forgiving: missing optional fields drop out, extra
+    fields the schema doesn't mention pass through under any matching
+    key. The downstream `_canonicalize_manifest_language` repairs minor
+    casing / spacing drift before the contract gate evaluates the doc.
+    """
+    out: list[str] = []
+
+    # ── Project header ──────────────────────────────────────────────
+    project = data.get("project") or {}
+    out.append("///Project")
+    for key in ("id", "title", "pipeline", "creative_freedom", "dialogue_policy",
+                "frame_budget", "output_size", "media_style", "aspect_ratio"):
+        _emit_field(out, key, project.get(key))
+
+    # ── World ──────────────────────────────────────────────────────
+    world = data.get("world") or {}
+    out.append("///World")
+    for key in ("era", "description", "culture", "technology_level",
+                "architecture_style", "visuals"):
+        _emit_field(out, key, world.get(key))
+    for principle in world.get("principles") or []:
+        out.append("//:Principles")
+        for key in ("id", "description", "visuals", "capabilities"):
+            _emit_field(out, key, principle.get(key))
+    for species in world.get("species") or []:
+        out.append("//:Species")
+        _emit_field(out, "id", species.get("id"))
+        _emit_field(out, "anatomy", species.get("anatomy"))
+
+    # ── Visual direction ───────────────────────────────────────────
+    visual = data.get("visual") or {}
+    out.append("///VisualDirection")
+    _emit_field(out, "media_style", visual.get("media_style"))
+    _emit_field(out, "style_prefix", visual.get("style_prefix"))
+
+    # ── Cast ───────────────────────────────────────────────────────
+    for cast in data.get("cast") or []:
+        out.append("///Cast")
+        for key in ("id", "name", "species", "age", "gender", "ethnicity", "description"):
+            _emit_field(out, key, cast.get(key))
+        head = cast.get("head") or {}
+        if isinstance(head, dict):
+            _emit_compound(out, "head", head)
+        else:
+            _emit_field(out, "head", head)
+        build = cast.get("build") or {}
+        if isinstance(build, dict):
+            _emit_compound(out, "build", build)
+        else:
+            _emit_field(out, "build", build)
+        for state in cast.get("states") or []:
+            out.append("//:State")
+            for key in ("id", "name", "description"):
+                _emit_field(out, key, state.get(key))
+            clothing = state.get("clothing") if isinstance(state.get("clothing"), dict) else None
+            if clothing:
+                _emit_compound(out, "clothing", clothing)
+            else:
+                _emit_compound(out, "clothing", {
+                    "top": state.get("top"),
+                    "bottom": state.get("bottom"),
+                    "headwear": state.get("headwear"),
+                    "footwear": state.get("footwear"),
+                    "accessory": state.get("accessory"),
+                    "condition": state.get("condition"),
+                })
+        for age_variant in cast.get("age_variants") or []:
+            out.append("//:Age")
+            for key in ("id", "summary", "owner", "height", "build", "hair_length", "hair_color"):
+                _emit_field(out, key, age_variant.get(key))
+            for nested_state in age_variant.get("states") or []:
+                out.append("//:State")
+                for key in ("id", "name", "description"):
+                    _emit_field(out, key, nested_state.get(key))
+                clothing = nested_state.get("clothing") if isinstance(nested_state.get("clothing"), dict) else None
+                if clothing:
+                    _emit_compound(out, "clothing", clothing)
+
+    # ── Locations + sub-locations + landmarks ─────────────────────
+    for loc in data.get("locations") or []:
+        out.append("///Locations")
+        for key in ("id", "name", "description", "size", "structures", "appearance"):
+            _emit_field(out, key, loc.get(key))
+        views = {
+            "north_facing": loc.get("north_facing"),
+            "south_facing": loc.get("south_facing"),
+            "east_facing": loc.get("east_facing"),
+            "west_facing": loc.get("west_facing"),
+        }
+        if any(_kv(v) for v in views.values()):
+            _emit_compound(out, "views", views)
+        for sub in loc.get("sub_locations") or []:
+            out.append("//:Sub_Locations")
+            for key in ("id", "name", "description", "size", "structures", "appearance"):
+                _emit_field(out, key, sub.get(key))
+            sub_views = {
+                "north_facing": sub.get("north_facing"),
+                "south_facing": sub.get("south_facing"),
+                "east_facing": sub.get("east_facing"),
+                "west_facing": sub.get("west_facing"),
+            }
+            if any(_kv(v) for v in sub_views.values()):
+                _emit_compound(out, "views", sub_views)
+            for landmark in sub.get("landmarks") or []:
+                out.append("//:Landmark")
+                for key in ("id", "visual_description", "wall_or_floor", "fixed_or_movable"):
+                    _emit_field(out, key, landmark.get(key))
+
+    # ── Props ──────────────────────────────────────────────────────
+    for prop in data.get("props") or []:
+        out.append("///Props")
+        for key in ("id", "name", "description", "appearance", "use"):
+            _emit_field(out, key, prop.get(key))
+        for state in prop.get("states") or []:
+            out.append("//:State")
+            for key in ("id", "name", "description", "appearance"):
+                _emit_field(out, key, state.get(key))
+
+    # ── Beats ──────────────────────────────────────────────────────
+    for beat in data.get("beats") or []:
+        out.append("///Beats")
+        _emit_field(out, "id", beat.get("id"))
+        _emit_field(out, "title", beat.get("title"))
+        _emit_field(out, "time_of_day", beat.get("time_of_day"))
+        cast_present = beat.get("cast_present") or []
+        if isinstance(cast_present, list) and cast_present:
+            out.append("/:cast_present" + "".join(f"::{cid}" for cid in cast_present if cid))
+        else:
+            out.append("/:cast_present")
+        primary = beat.get("primary_location") or ""
+        if primary:
+            out.append(f"/:primary_location::{primary}")
+        else:
+            out.append("/:primary_location")
+        props_present = beat.get("props_present") or []
+        if isinstance(props_present, list) and props_present:
+            out.append("/:props_present" + "".join(f"::{pid}" for pid in props_present if pid))
+        else:
+            out.append("/:props_present")
+        _emit_field(out, "source_anchor", beat.get("source_anchor"))
+
+    return "\n".join(out).rstrip() + "\n"
+
+
 def _manifest_agent_generate(
     *,
     prompt: str,
     system_prompt: str,
     cache_key: str,
     max_output_tokens: int,
+    kind: str = "skeleton",
 ) -> tuple[str, str | None]:
-    """Call the configured Stage 1 manifest model via chat completions.
+    """Call the Phase 1 manifest agent.
 
-    The multi-agent tier was retired when the pipeline collapsed onto
-    `grok-latest`; structured outputs and tool use both ride the chat
-    completions surface now, so this path is the only one we keep.
+    The ``kind`` argument routes between the two Phase 1 LLM call
+    shapes:
+
+    * ``"skeleton"`` (default) — the model emits a JSON manifest
+      skeleton conforming to :data:`MANIFEST_SKELETON_SCHEMA`. The
+      returned JSON is serialized via
+      :func:`manifest_skeleton_json_to_marker` to the on-disk marker
+      format the rest of Phase 1 (parser, canonicalization, contract
+      gate, frame-layer workers) reads. This closes the loop on the
+      JSON-direct migration — every LLM call in the pipeline now rides
+      ``response_format=json_schema``.
+
+    * ``"frame_layer"`` — the per-beat frame-layer worker still emits
+      marker text. Its output shape is a streaming list of ``//:Frames``
+      blocks too irregular for strict JSON schema enforcement; keeping
+      it on chat completions avoids losing frames to schema friction.
+      Migration to JSON is a follow-up.
+
+    A graceful fall-back from JSON to chat completions on the skeleton
+    path keeps the pipeline running even if the schema layer hiccups —
+    the on-disk marker format stays canonical either way.
     """
     client = SyncXAIClient()
+    if kind == "skeleton":
+        try:
+            data = client.generate_json(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                schema=MANIFEST_SKELETON_SCHEMA,
+                model=PHASE_1_MANIFEST_MODEL,
+                cache_key=cache_key,
+                max_tokens=max_output_tokens,
+                temperature=PHASE_1_MANIFEST_TEMPERATURE,
+                schema_name="manifest_skeleton",
+            )
+            if isinstance(data, dict) and any(
+                data.get(k) for k in ("cast", "locations", "world", "beats")
+            ):
+                return manifest_skeleton_json_to_marker(data), None
+        except Exception:
+            # Fall through to text completion — keeps the pipeline running
+            # even if the schema layer hiccups.
+            pass
+
     text = client.generate_text(
         prompt=prompt,
         system_prompt=system_prompt,

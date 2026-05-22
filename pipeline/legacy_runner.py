@@ -1969,6 +1969,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             prompt=prompt,
             system_prompt=frame_system_prompt,
             max_output_tokens=PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS,
+            kind="frame_layer",
             cache_key=build_prompt_cache_key(
                 "manifest-hermetic-frame",
                 base.name,
