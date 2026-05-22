@@ -298,6 +298,11 @@ _REFERENCE_WORLD_KEYS: dict[str, tuple[str, ...]] = {
     "cast": ("era",),
     "location": ("era", "technology_level", "architecture_style"),
     "prop": ("era", "technology_level"),
+    # Frame renders ride the same era + technology_level grounding as
+    # props (these are aesthetic-only style modifiers per the world
+    # field discipline — they prefix-tone the render, never name
+    # subjects). Architecture stays on location references only.
+    "frame": ("era", "technology_level"),
 }
 
 
@@ -2550,6 +2555,23 @@ def _assemble_image_prompt_from_frame_prompt_node(
                         "authoritative blocking."
                     )
 
+    # World era + technology_level grounding — last section so it
+    # tones the render without leaking subjects into the higher-priority
+    # composition fields above. Same aesthetic-only discipline as the
+    # reference prompts: the world fields are style modifiers, never
+    # named subjects. Architecture stays on the location reference only.
+    world_grounding_line = _reference_world_prompt(graph, "frame", prompt_node)
+    world_grounding_section_lines: list[str] = []
+    if world_grounding_line:
+        world_grounding_section_lines.append(
+            "World and period lock: "
+            + world_grounding_line
+            + ". Apply these as aesthetic style modifiers (palette, "
+            "material logic, lighting tendency, era plausibility). "
+            "Do not introduce subjects or props named in the world "
+            "fields — they are tone, not inventory."
+        )
+
     frame_fields = [
         _format_section("SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
         _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
@@ -2560,6 +2582,7 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("CAST-TO-CAST RELATIONS (advisory)", cast_to_cast_lines),
         _format_section("VISIBLE PROPS", visible_prop_lines),
         _format_section("CONTINUITY HINT FROM PRIOR FRAME (advisory)", hint_lines),
+        _format_section("WORLD AND PERIOD LOCK", world_grounding_section_lines),
     ]
     prompt = "\n\n".join(
         section
