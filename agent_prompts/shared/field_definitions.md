@@ -65,13 +65,45 @@ Composite-ID helpers live in `pipeline/graph/schema_support.py`:
 
 ## WorldContext
 
-- **era** — historical or fictional time anchor (e.g. `late-Tang dynasty`, `near-future 2042`, `industrial 1890s`). Drives wardrobe, materials, and props.
-- **culture** — primary culture descriptor (`Imperial Chinese`, `Edo merchant`, `Pacific-Northwest small-town`). Drives social conventions and visual cues.
-- **technology_level** — what tech is plausibly present (`Tang-era crafts only — no gunpowder, no clockwork`). Used to filter prop / setting validity.
-- **world_description** — 2–3 sentence world summary the renderer reads as global vibe.
-- **architecture_style** — building / interior visual baseline (`traditional Tang wooden courtyard with paper screens`).
-- **principles** — explicit world rules, magic systems, or societal norms that constrain story events.
-- **species_records** — list of `SpeciesRecord`. Declare here whenever any cast carries `species` != `"human"`. Renderer reads each record's `anatomy` as the species baseline before applying wardrobe.
+The three aesthetic-only fields — **era**, **culture**, **visuals** —
+are **style modifiers**, never subjects. The renderer concatenates
+them into the world-grounding prompt that prefixes every reference and
+frame prompt downstream. Anything you put in them rides on every
+render — so they must describe the FEEL of the period and culture
+(palette, lighting tendencies, ornament register, atmospheric quality),
+never name people, occupations, animals, garments, props, signage,
+vehicles, weapons, foods, or instruments. Concrete subjects and objects
+belong on their dedicated nodes (`CastNode`, `CastStateVariant`,
+`PropNode`, `LandmarkRecord`, `LocationNode`).
+
+- **era** — aesthetic-only time anchor. Author the period's
+  atmosphere, not its inventory.
+  - ✓ `late-Tang dusk lantern light`, `1890s gaslit industrial chill`,
+    `near-future neon dawn`, `Wessex pre-conquest hearth austerity`.
+  - ✗ `late-Tang merchant`, `Victorian gas lamp`, `Edo samurai katana`
+    — any of these risks the model drawing the named item as a frame
+    subject.
+- **culture** — aesthetic-only cultural grounding. Author the cultural
+  register — formality, restraint, ornamentation, palette — not its
+  catalogue of things or people.
+  - ✓ `restrained imperial Han elegance`, `pre-Revolution Parisian
+    salon refinement`, `post-Empire Wessex hearth austerity`.
+  - ✗ `Tang court courtesan`, `Parisian baker with baguette`,
+    `Wessex shield-bearer` — same subject-leak risk as `era`.
+- **technology_level** — what tech is plausibly present (`Tang-era
+  crafts only — no gunpowder, no clockwork`). A constraint on
+  downstream prop / setting choices; itself never rendered.
+- **world_description** — 2–3 sentence world summary the renderer reads
+  as global vibe. Subjects, factions, and named people may appear here
+  only as background context — never as visual targets.
+- **architecture_style** — building / interior visual baseline
+  (`traditional Tang wooden courtyard with paper screens`). Locations
+  inherit this.
+- **principles** — explicit world rules, magic systems, or societal
+  norms that constrain story events.
+- **species_records** — list of `SpeciesRecord`. Declare here whenever
+  any cast carries `species` != `"human"`. Renderer reads each record's
+  `anatomy` as the species biology baseline before applying wardrobe.
 
 ## ProjectNode
 

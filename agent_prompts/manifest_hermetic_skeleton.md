@@ -51,8 +51,12 @@ schema in `pipeline/manifest_language.py::MANIFEST_SKELETON_SCHEMA`):
 {
   "project":   { id, title, pipeline, creative_freedom, dialogue_policy,
                  frame_budget, output_size, media_style, aspect_ratio },
-  "world":     { era, description, culture, technology_level,
-                 architecture_style, visuals,
+  "world":     { era,          // aesthetic-only period mood; NEVER name subjects
+                 description,
+                 culture,      // aesthetic-only cultural register; NEVER name subjects
+                 technology_level,
+                 architecture_style,
+                 visuals,      // aesthetic-only visual signatures; NEVER name subjects
                  principles: [...], species: [...] },
   "visual":    { media_style, style_prefix },
   "cast":      [ { id, name, species, age, gender, ethnicity, description,
@@ -99,14 +103,42 @@ frame workers after your skeleton lands and serializes.
 
 `///World`:
 
-- `/:era=<time period>`
-- `/:description=<world description>`
-- `/:culture=<social/cultural grounding>`
-- `/:technology_level=<available technology>`
-- `/:architecture_style=<architecture and built environment>`
-- `/:visuals=<overall visual signatures>`
+- `/:era=<aesthetic-only time anchor>` — a short atmospheric / aesthetic descriptor of the period mood (e.g. `late-Tang dusk lantern light`, `1890s gaslit industrial chill`, `near-future neon dawn`). The renderer reads this as a **style modifier** that tints lighting, palette, materials, and texture — NEVER as a subject to draw. Do **NOT** name people, jobs, occupations, animals, vehicles, weapons, garments, props, signage, or any specific object inside `/:era`. Authoring `late-Tang merchant`, `Victorian gas lamp`, or `Edo samurai katana` is wrong — those phrases would risk the model drawing the named item as the frame's subject. Author the FEEL of the era, not its inventory.
+- `/:description=<world description>` — what the world *is*. Place, planet, sociopolitical frame, broad geography. Subjects, factions, and named people belong here only as background context — never as visual targets.
+- `/:culture=<aesthetic-only cultural grounding>` — a short atmospheric / aesthetic descriptor of the culture's visual register (e.g. `restrained imperial Han elegance`, `pre-Revolution Parisian salon refinement`, `post-Empire Wessex hearth austerity`). Like `/:era`, this is a **style modifier** layered onto lighting, palette, costume *tendency*, and surface texture — NEVER a subject. Do **NOT** name people, occupations, animals, garments, props, foods, instruments, weapons, vehicles, signage, or specific cultural artifacts inside `/:culture`. Authoring `Tang court courtesan`, `Parisian baker with baguette`, or `Wessex shield-bearer` is wrong — those phrases risk the renderer drawing the named item as a frame subject. Author the cultural FEEL — register, formality, restraint, ornamentation, palette — not its catalogue of things.
+- `/:technology_level=<available technology>` — what *can* exist in this world. Constrains downstream prop / location choices but is itself never rendered.
+- `/:architecture_style=<architecture and built environment>` — describes built environment families (e.g. `Tang courtyard timber + paper screens`). Locations inherit this; do not pre-render specific buildings here.
+- `/:visuals=<overall visual signatures>` — the world's aesthetic register: palette, lighting tendencies, atmospheric quality, grain / sheen / haze. **Aesthetic-only, like `/:era` and `/:culture`** — never names people, props, or specific objects.
 - Optional `//:Principles` with `/:id`, `/:description`, `/:visuals`, and `/:capabilities` for powers, magic, rules, or realism.
 - Optional `//:Species` blocks — declare ONLY when one or more `///Cast` declares `/:species=<tag>` with a non-`human` value (e.g. `twilek`, `vulcan`, `dragon`). Each `//:Species` MUST carry `/:id=<tag>` and `/:anatomy=<concrete anatomical baseline: head tendrils, pointed ears, quadruped scaled, …>`. Renderers read `/:anatomy` as the species biology lock before applying state-specific wardrobe. Do NOT emit a `//:Species` block for the default `human` value — it is implicit.
+
+### World-field discipline (era / culture / visuals)
+
+The three "aesthetic-only" world fields — `/:era`, `/:culture`,
+`/:visuals` — are **style modifiers**. The renderer concatenates them
+into the world-grounding prompt that prefixes every reference and frame
+prompt downstream. Anything you put in them rides on every render. So:
+
+| Do ✓ | Don't ✗ |
+|---|---|
+| `late-Tang dusk lantern light` | `late-Tang merchant lighting a lantern` |
+| `restrained imperial Han elegance, silk + jade palette` | `imperial Han courtesan in silk holding jade fan` |
+| `1890s gaslit industrial chill, brass + soot textures` | `1890s coal-stoker shoveling coal into furnace` |
+| `salon-era Parisian refinement, candlelit pastel restraint` | `salon-era Parisian baker carrying a baguette` |
+| `near-future neon dawn, wet asphalt sheen, sodium-vapor haze` | `near-future neon dawn with a robot vendor at a noodle cart` |
+
+Subjects, occupations, animals, garments, props, signage, vehicles,
+weapons, foods, instruments — anything *concrete and nameable* — belong
+in their dedicated nodes:
+
+- People → `///Cast`
+- Worn or carried items → cast `//:State /:clothing` / `accessory`
+- Hand-carried or scene-anchored objects → `///Props`
+- Fixed scenic anchors → sub-location `/::Landmark` blocks
+- Buildings and rooms → `///Locations` / `//:Sub_Locations`
+
+The world fields stay aesthetic so the renderer treats them as
+prefix-tone instructions, not subject instructions.
 
 `///VisualDirection`:
 
