@@ -341,7 +341,11 @@ def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
     ]
 
 
-def test_manifest_agent_generate_preserves_multi_agent_token_budget(monkeypatch):
+def test_manifest_agent_generate_routes_legacy_multi_agent_through_chat(monkeypatch):
+    """Legacy `*-multi-agent-*` model names still resolve, but the new
+    grok-latest surface only exposes chat completions / structured outputs,
+    so the multi-agent endpoint is never called even with a legacy override.
+    """
     calls = []
 
     class FakeClient:
@@ -363,17 +367,17 @@ def test_manifest_agent_generate_preserves_multi_agent_token_budget(monkeypatch)
         max_output_tokens=8000,
     )
 
-    assert text == "multi-output"
-    assert response_id == "response_id"
+    assert text == "chat-output"
+    assert response_id is None
     assert calls == [
         (
-            "multi",
+            "text",
             {
                 "prompt": "prompt",
                 "system_prompt": "system",
                 "model": "grok-4.20-multi-agent-0309",
                 "cache_key": "cache",
-                "max_output_tokens": 8000,
+                "max_tokens": 8000,
                 "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
             },
         )

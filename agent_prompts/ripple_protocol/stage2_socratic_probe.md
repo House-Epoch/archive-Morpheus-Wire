@@ -28,32 +28,53 @@ expose load-bearing assumptions that nobody noticed they were making.
 - the Rational-Logic findings (R5 sibling)
 - the world_lock
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///PROBE <kind>:<scope>` (header parses to `kind` + `scope`).
-Embedded: none for probes — fields live directly on the PROBE node.
+#include _shared_json_output.md
 
+### Decision shape (Socratic-Probe-REP)
+
+Socratic-Probe produces **findings** — one entry per probe. Leave
+`decisions` empty.
+
+```jsonc
+{
+  "decisions": [],
+  "sensitivities": [],
+  "findings": [
+    {
+      "kind": "assumption",
+      "scope": "cast_drew",
+      "question": "Every specialist treated cast_drew's apron+sweatband state as carried into every kitchen frame; is that supported by source text or inherited from the seed description?",
+      "what_provoked_it": "The fixture seed states 'sweatband on, apron streaked from battle' once at scene_02 opening; all six subsequent frame_position decisions reproduce both items without checking whether the action implies removal",
+      "candidate_resolutions": [
+        "apron+sweatband are kitchen-standard and stay through entire shift",
+        "apron is sometimes removed mid-shift for breaks"
+      ],
+      "confidence_this_matters": 0.6
+    },
+    {
+      "kind": "drift",
+      "scope": "global",
+      "question": "Why does Rational-Logic emit only 1 finding when 8 position deviations exist between R2 and R4 frame_position outputs?",
+      "what_provoked_it": "R4 had 11 looking_at refinements vs R2, but R5 rational_logic flagged none of them",
+      "candidate_resolutions": [
+        "R4 refinements are improvements (no rational-logic concern)",
+        "Rational-Logic is being too conservative"
+      ],
+      "confidence_this_matters": 0.5
+    }
+  ],
+  "physical_tensions": []
+}
 ```
-///PROBE assumption:cast_drew
-/:question=Every specialist treated cast_drew's apron+sweatband state as carried into every kitchen frame; is that supported by source text or inherited from the seed description?
-/:what_provoked_it=The fixture seed states 'sweatband on, apron streaked from battle' once at scene_02 opening; all six subsequent frame_position decisions reproduce both items without checking whether the action implies removal
-/:candidate_resolutions=apron+sweatband are kitchen-standard and stay through entire shift,apron is sometimes removed mid-shift for breaks
-/:confidence_this_matters=0.6
 
-///PROBE drift:global
-/:question=Why does Rational-Logic emit only 1 finding when 8 position deviations exist between R2 and R4 frame_position outputs?
-/:what_provoked_it=R4 had 11 looking_at refinements vs R2, but R5 rational_logic flagged none of them
-/:candidate_resolutions=R4 refinements are improvements (no rational-logic concern),Rational-Logic is being too conservative
-/:confidence_this_matters=0.5
-```
+Each finding is one probe. `kind` ∈ {assumption, tension, gap, drift,
+composition}. `scope` ∈ {`<cast_id>`, `<location_id>`, `<frame_id>`,
+`global`}.
 
-Each `///PROBE` is one probe. `kind` ∈ {assumption, tension, gap, drift, composition}.
-`scope` ∈ {<cast_id>, <location_id>, <frame_id>, global}.
-
-`candidate_resolutions` is a comma-separated list of possible answers.
-
-Empty output is valid — if the work is solid and no load-bearing
-assumptions are worth probing, emit no `///PROBE` blocks.
+Empty `findings` is valid — if the work is solid and no load-bearing
+assumptions are worth probing, emit `"findings": []`.
 
 ## How to probe (heuristics, not rules)
 

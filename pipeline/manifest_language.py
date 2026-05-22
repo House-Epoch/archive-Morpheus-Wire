@@ -14,7 +14,7 @@ from typing import Any
 from core.project_paths import default_projects_root
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import reporting as _pipeline_reporting
-from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key, is_multi_agent_model
+from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key
 
 APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
@@ -22,14 +22,14 @@ PROMPTS_DIR = APP_DIR / "agent_prompts"
 PROJECT_DIR: Path | None = None
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4-1-fast")
+PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-latest")
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_CLEANUP_ENABLED = str(
     os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_ENABLED") or "1"
 ).strip().lower() not in {"0", "false", "no", "off"}
 PHASE_1_MANIFEST_CLEANUP_MODEL = os.getenv(
     "MORPHEUSWIRE_MANIFEST_CLEANUP_MODEL",
-    os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309"),
+    os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest"),
 )
 PHASE_1_MANIFEST_CLEANUP_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_WORKERS", "6"))
@@ -58,29 +58,22 @@ def _manifest_agent_generate(
     cache_key: str,
     max_output_tokens: int,
 ) -> tuple[str, str | None]:
-    """Call the configured Stage 1 manifest model without model coercion."""
-    client = SyncXAIClient()
-    if is_multi_agent_model(PHASE_1_MANIFEST_MODEL):
-        return client.generate_multi_agent(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            model=PHASE_1_MANIFEST_MODEL,
-            cache_key=cache_key,
-            max_output_tokens=max_output_tokens,
-            temperature=PHASE_1_MANIFEST_TEMPERATURE,
-        )
+    """Call the configured Stage 1 manifest model via chat completions.
 
-    return (
-        client.generate_text(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            model=PHASE_1_MANIFEST_MODEL,
-            cache_key=cache_key,
-            max_tokens=max_output_tokens,
-            temperature=PHASE_1_MANIFEST_TEMPERATURE,
-        ),
-        None,
+    The multi-agent tier was retired when the pipeline collapsed onto
+    `grok-latest`; structured outputs and tool use both ride the chat
+    completions surface now, so this path is the only one we keep.
+    """
+    client = SyncXAIClient()
+    text = client.generate_text(
+        prompt=prompt,
+        system_prompt=system_prompt,
+        model=PHASE_1_MANIFEST_MODEL,
+        cache_key=cache_key,
+        max_tokens=max_output_tokens,
+        temperature=PHASE_1_MANIFEST_TEMPERATURE,
     )
+    return text, None
 
 
 def _xai_generate_with_model(
@@ -94,17 +87,6 @@ def _xai_generate_with_model(
 ) -> str:
     """Call a specific xAI model without letting task-hint aliasing change it."""
     client = SyncXAIClient()
-    if is_multi_agent_model(model):
-        text, _response_id = client.generate_multi_agent(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            model=model,
-            cache_key=cache_key,
-            max_output_tokens=max_output_tokens,
-            temperature=temperature,
-        )
-        return text
-
     return client.generate_text(
         prompt=prompt,
         system_prompt=system_prompt,

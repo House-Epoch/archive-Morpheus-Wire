@@ -2171,6 +2171,51 @@ def _frame_visible_cast_lines(
             label = f"{cast_id} ({_compact_text(cast_node.name)})"
         item = cast_visible_by_id.get(cast_id)
         details: list[str] = []
+        # PR-86 promoted fields — surface species + age so the cast state
+        # rides as the addressing primitive in the frame prompt instead of
+        # the bare cast id. Species only emitted for non-human cast (the
+        # default "human" carries no info worth printing). `active_age`
+        # falls back to base age when the frame doesn't pin a variant.
+        if cast_node is not None:
+            species_tag = (cast_node.species or "").strip()
+            if species_tag and species_tag.lower() != "human":
+                details.append(f"species: {species_tag}")
+            active_age = ""
+            if item is not None:
+                # Frame may override via an active_age field if the writer
+                # populated one; otherwise fall back to the cast's default.
+                active_age = (
+                    _compact_text(getattr(item, "active_age", ""))
+                    or _compact_text(cast_node.age)
+                )
+            else:
+                active_age = _compact_text(cast_node.age)
+            if active_age:
+                details.append(f"age: {active_age}")
+        # Compute the cast-age-state composite ID for this appearance so
+        # the frame prompt shows the canonical addressable triple
+        # `<cast_id>_<age_tag>_<state_tag>` for the visible cast-state.
+        # Falls back to bare `state: <tag>` if any tier is missing.
+        composite_state_id = ""
+        if item is not None:
+            try:
+                from pipeline.graph.schema_support import (
+                    CAST_DEFAULT_AGE_TAG,
+                    cast_state_composite_id,
+                )
+                state_tag_value = _compact_prompt_value(
+                    getattr(item, "active_state_tag", "")
+                    or getattr(item, "state", "")
+                )
+                age_tag_value = _compact_prompt_value(
+                    getattr(item, "active_age", "") or getattr(cast_node, "age", "") or CAST_DEFAULT_AGE_TAG
+                )
+                if state_tag_value:
+                    composite_state_id = cast_state_composite_id(
+                        cast_id, age_tag_value, state_tag_value
+                    )
+            except Exception:  # noqa: BLE001 — prompt assembly must never fail on a helper import
+                composite_state_id = ""
         if item is not None:
             for label_name, value in (
                 ("position", getattr(item, "position", "")),
@@ -2179,7 +2224,7 @@ def _frame_visible_cast_lines(
                 ("head_facing", getattr(item, "head_facing", "")),
                 ("body_facing", getattr(item, "body_facing", "")),
                 ("posture", getattr(item, "posture", "")),
-                ("state", getattr(item, "state", "")),
+                ("state", composite_state_id or getattr(item, "state", "")),
                 ("action", getattr(item, "action", "")),
                 ("movement", getattr(item, "movement", "")),
                 ("acting_cue", getattr(item, "acting_cue", "")),
@@ -2468,6 +2513,43 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _compact_text(style_prefix),
         _compact_text(direct_frame_text),
     ]
+    # Inter-cast relations carved by the context-pack assembler at FCP
+    # build time (`graph.cast_to_cast_relations[beat_id]`). When present
+    # the frame agent treats these as advisory constraints on which cast
+    # MUST appear in VISIBLE CAST and how they face each other — the
+    # authoritative per-cast blocking still comes from FrameCastVisible.
+    beat_id_for_relations = _frame_beat_id(frame) or getattr(frame, "scene_id", "")
+    cast_to_cast_lines: list[str] = []
+    relations_map = getattr(graph, "cast_to_cast_relations", {}) or {}
+    if beat_id_for_relations and beat_id_for_relations in relations_map:
+        cast_to_cast_lines = [
+            str(rel).strip()
+            for rel in relations_map.get(beat_id_for_relations, [])
+            if str(rel or "").strip()
+        ]
+
+    # Advisory continuity nudge from the prior frame's sensitivity_hints,
+    # when authored. Optional and non-overriding — the model may honor or
+    # ignore based on the authoritative blocking decisions.
+    hint_lines: list[str] = []
+    frame_order = getattr(graph, "frame_order", []) or []
+    if frame_order and frame_id in frame_order:
+        idx = frame_order.index(frame_id)
+        if idx > 0:
+            prev_frame_id = frame_order[idx - 1]
+            prev_frame = graph.frames.get(prev_frame_id)
+            prev_hints = getattr(prev_frame, "sensitivity_hints", None) if prev_frame else None
+            if prev_hints is not None:
+                suggest_next = (prev_hints.suggest_to_next_frame or "").strip()
+                suggest_kind = (prev_hints.suggest_to_next_kind or "none").strip()
+                if suggest_next and suggest_kind != "none":
+                    hint_lines.append(
+                        f"Prior frame {prev_frame_id} suggests for this frame "
+                        f"({suggest_kind}): {suggest_next}. Honor if it serves "
+                        "the beat; ignore if it conflicts with this frame's "
+                        "authoritative blocking."
+                    )
+
     frame_fields = [
         _format_section("SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
         _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
@@ -2475,7 +2557,9 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("EMOTION", [getattr(frame, "emotion", "")]),
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
         _format_section("VISIBLE CAST", visible_cast_lines),
+        _format_section("CAST-TO-CAST RELATIONS (advisory)", cast_to_cast_lines),
         _format_section("VISIBLE PROPS", visible_prop_lines),
+        _format_section("CONTINUITY HINT FROM PRIOR FRAME (advisory)", hint_lines),
     ]
     prompt = "\n\n".join(
         section
@@ -2972,9 +3056,12 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
     elif prompt_node is not None and _clean(getattr(prompt_node, "prompt_text", "")):
         canonical_parts.append(_clean(getattr(prompt_node, "prompt_text", "")))
     else:
+        # Promoted top-level identity fields (PR-86 schema): age and species
+        # take precedence over their legacy `identity.*` equivalents. Empty
+        # values fall through to the legacy fields below for back-compat.
         for value in (
             cast.display_name or cast.name,
-            identity.age_descriptor,
+            cast.age or identity.age_descriptor,
             identity.gender,
             identity.ethnicity,
             identity.head,
@@ -2990,6 +3077,62 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
             cleaned = _clean(value)
             if cleaned:
                 canonical_parts.append(cleaned)
+
+    # Species anatomy baseline — only non-human cast contribute here. Look
+    # up the SpeciesRecord on WorldContext and prepend the anatomy line
+    # ahead of state/wardrobe so the renderer locks the biology before
+    # applying clothing. Renderer-critical for Twi'lek / Vulcan / etc.
+    if (cast.species or "").strip().lower() not in ("", "human"):
+        anatomy = ""
+        for record in getattr(graph.world, "species_records", []) or []:
+            if (record.tag or "").strip().lower() == cast.species.strip().lower():
+                anatomy = _clean(record.anatomy)
+                break
+        if anatomy:
+            canonical_parts.append(
+                f"Species: {cast.species} ({anatomy}). Honor this anatomy "
+                "as the cast's biological baseline before applying wardrobe."
+            )
+        else:
+            canonical_parts.append(
+                f"Species: {cast.species}. Treat as non-human baseline."
+            )
+
+    # Age-variant disclosure — only emit when variants are declared. The
+    # composite renders the DEFAULT-age portrait. The cast owns the age,
+    # the age owns the state, and every state's canonical addressable
+    # identifier is `<cast_id>_<age_tag>_<state_tag>`. Variants are listed
+    # as "<cast_name> at <age_tag>" because the variant IS the same cast
+    # at a different age — never a different person.
+    if cast.age_variants:
+        from pipeline.graph.schema_support import cast_state_composite_id
+        cast_display = _clean(cast.display_name or cast.name or cast.cast_id) or cast.cast_id
+        variant_lines: list[str] = []
+        for variant_tag, variant in cast.age_variants.items():
+            tag = (variant.tag or variant_tag or "").strip()
+            if not tag:
+                continue
+            # Render each variant's own states as their full composite
+            # IDs so downstream readers see exactly how to address each
+            # rendered state. Sort for deterministic prompt diffs.
+            state_ids = sorted(
+                cast_state_composite_id(cast.cast_id, tag, st)
+                for st in (variant.states or {}).keys()
+                if st
+            )
+            states_segment = (
+                f" [own states: {', '.join(state_ids)}]" if state_ids else ""
+            )
+            summary = _clean(variant.summary)
+            summary_segment = f" — {summary}" if summary else ""
+            variant_lines.append(
+                f"{cast_display} at {tag}{states_segment}{summary_segment}"
+            )
+        if variant_lines:
+            canonical_parts.append(
+                "Age variants on record (not rendered in this composite — "
+                "default age only): " + "; ".join(variant_lines) + "."
+            )
 
     base_state_prompt = _clean(getattr(prompt_node, "base_state_prompt", "")) if prompt_node is not None else ""
     if base_state_prompt:
@@ -3135,6 +3278,40 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
         parts.append(
             "Spatial orientation anchors for later camera-facing continuity: "
             + "; ".join(direction_summaries)
+            + "."
+        )
+
+    # Landmark roll-up — PR-86 §3.3. Look up sub-locations owned by this
+    # location (the graph keeps them in `NarrativeGraph.sublocations`,
+    # parent-linked via parent_location_id) and list any landmarks pinned
+    # to walls/floor. The renderer uses these as fixed anchors so
+    # subsequent frame prompts can reference "carved peony lattice door
+    # on the east wall" instead of inventing one per frame.
+    landmark_lines: list[str] = []
+    for sl in getattr(graph, "sublocations", {}).values():
+        if (sl.parent_location_id or "") != location_id:
+            continue
+        for landmark in getattr(sl, "landmarks", []) or []:
+            tag = (landmark.tag or "").strip()
+            desc = _clean(landmark.visual_description)
+            placement_bits = [
+                landmark.wall_or_floor.strip() if landmark.wall_or_floor else "",
+                landmark.fixed_or_movable.strip() if landmark.fixed_or_movable else "",
+            ]
+            placement = ", ".join(part for part in placement_bits if part)
+            if tag and desc:
+                line = f"{tag} on {placement}: {desc}" if placement else f"{tag}: {desc}"
+            elif tag:
+                line = tag
+            else:
+                line = desc
+            if line:
+                landmark_lines.append(line)
+    if landmark_lines:
+        parts.append(
+            "Landmark anchors (fixed visual elements the renderer must "
+            "include and that downstream frame prompts will reference): "
+            + "; ".join(landmark_lines)
             + "."
         )
 

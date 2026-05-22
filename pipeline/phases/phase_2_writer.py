@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, NoReturn, Optional
 
 
 @dataclass(frozen=True)
@@ -24,7 +24,8 @@ class Phase2WriterContext:
     log: Callable[..., None]
     log_header: Callable[[str], None]
     log_ok: Callable[[str], None]
-    emit_substage: Callable[..., None]
+    log_warn: Optional[Callable[[str], None]] = None
+    emit_substage: Callable[..., None] = lambda **_: None
     yellow: str = ""
 
 
@@ -60,9 +61,18 @@ def run_phase_2_writer(context: Phase2WriterContext, *, dry_run: bool = False) -
             + "\n".join(f"- {issue}" for issue in issues)
         )
 
+    # Phase 2 stays a thin manifest checkpoint. The Ripple Protocol
+    # enrichment that populates `sensitivity_hints`,
+    # `cast_visible[*].relational_position`, and the cross-entity
+    # sensitivity surfaces lives at the tail of Phase 3 (where the
+    # narrative graph has been built and the workers have something to
+    # read). Off-by-default opt-out via
+    # `MORPHEUSWIRE_PHASE2_REP_LAYER_DISABLE=1`.
     context.log_ok(
-        "Single-manifest mode enabled; Phase 2 enrichment is skipped so Stage 1 fields remain authoritative"
+        "Phase 2 manifest checkpoint complete — Ripple Protocol "
+        "enrichment runs at the tail of Phase 3 against the built graph"
     )
+
     created_files = [manifest_path] if manifest_path.exists() else []
     context.save_phase_report(2, timer, "manifest_compatibility_checkpoint", None, created_files)
     context.advance_phase(2, 3, dry_run)

@@ -155,32 +155,44 @@ frames. When the dramatic moment is genuinely ambiguous, prefer the
 earlier of the two phases and surface the ambiguity in
 `physical_tensions` — that is more useful than a wrong guess.
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///STATEVARIANT <cast_id>/<state_tag>` (header parses to `cast_id` + `state_tag`).
-Embedded:
-- `//:Fields` — the variant detail fields
-- `//:Sensitivity` — sensitivity entry (repeat)
-- `//:Tension` — physical tension
+#include _shared_json_output.md
 
-```
-///STATEVARIANT cast_drew/work_grill
+### Decision shape (State-Variant-REP)
 
-//:Fields
-/:description=On-shift line cook: sweatband, soiled cotton apron over t-shirt, jeans, scuffed slip-resistant shoes, sweat at temple from grill heat
-/:state_phase=during
-/:clothing=cotton apron over t-shirt, jeans
-/:top=apron + t-shirt
-/:bottom=jeans
-/:headwear=sweatband
-/:footwear=scuffed slip-resistant shoes
-/:accessory=
-/:condition=soiled with grease streaks, sweat at temple
+One decision entry per (cast_id, state_tag) pair. Variant detail fields
+live under `fields`.
 
-//:Sensitivity
-/:field_path=cast_drew.state_variants.work_grill.condition
-/:counterfactual=if shift just started vs end-of-shift
-/:predicted_delta=condition reads cleaner; less soil, no temple sweat
-/:physical_basis=physics §4 fatigue & exertion
-/:confidence=0.8
+```jsonc
+{
+  "decisions": [
+    {
+      "cast_id": "cast_drew",
+      "state_tag": "work_grill",
+      "fields": {
+        "description": "On-shift line cook: sweatband, soiled cotton apron over t-shirt, jeans, scuffed slip-resistant shoes, sweat at temple from grill heat",
+        "state_phase": "during",
+        "clothing": "cotton apron over t-shirt, jeans",
+        "top": "apron + t-shirt",
+        "bottom": "jeans",
+        "headwear": "sweatband",
+        "footwear": "scuffed slip-resistant shoes",
+        "accessory": "",
+        "condition": "soiled with grease streaks, sweat at temple"
+      }
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "cast_drew.state_variants.work_grill.condition",
+      "counterfactual": "if shift just started vs end-of-shift",
+      "predicted_delta": "condition reads cleaner; less soil, no temple sweat",
+      "physical_basis": "physics §4 fatigue & exertion",
+      "confidence": 0.8
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```

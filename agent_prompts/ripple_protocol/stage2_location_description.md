@@ -36,34 +36,45 @@ can read it and stage variation.
 - world_lock
 - a thin slice of every other location
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///LOCATION <location_id>` (header parses to `location_id`).
-Embedded:
-- `//:Fields` — the location detail fields
-- `//:Sensitivity` — sensitivity entry
-- `//:Tension` — physical tension
+#include _shared_json_output.md
 
-```
-///LOCATION loc_snow_white_drive_in
+### Decision shape (Location-Description-REP)
 
-//:Fields
-/:description=1950s-revival quick-service drive-in restaurant; stainless-steel kitchen interior visible through serving pass window onto counter with stools; checkerboard floor, neon signage glow filtering from outside.
-/:size=medium — single-floor restaurant with kitchen + dining + small exterior
-/:structures=stainless flat-top, fryer station, pass window, counter with bar stools, neon front signage
-/:appearance=warm tungsten + amber neon; grease-haze; weathered checkerboard tile; chrome trim
-/:northfacing=parking lot through neon-lit front entrance
-/:southfacing=back kitchen with walk-in coolers
-/:eastfacing=service pass + counter from dining side
-/:westfacing=prep stations and dish station
-/:exterior_view=mid-century retro diner with neon signage and large front windows
+One decision entry per location. Location detail fields live under
+`fields`.
 
-//:Sensitivity
-/:field_path=loc_snow_white_drive_in.appearance
-/:counterfactual=if time_of_day shifted to midday
-/:predicted_delta=neon glow fades; natural daylight dominates; chrome reads cooler
-/:physical_basis=physics §1 light & shadow
-/:confidence=0.8
+```jsonc
+{
+  "decisions": [
+    {
+      "location_id": "loc_snow_white_drive_in",
+      "fields": {
+        "description": "1950s-revival quick-service drive-in restaurant; stainless-steel kitchen interior visible through serving pass window onto counter with stools; checkerboard floor, neon signage glow filtering from outside.",
+        "size": "medium — single-floor restaurant with kitchen + dining + small exterior",
+        "structures": "stainless flat-top, fryer station, pass window, counter with bar stools, neon front signage",
+        "appearance": "warm tungsten + amber neon; grease-haze; weathered checkerboard tile; chrome trim",
+        "northfacing": "parking lot through neon-lit front entrance",
+        "southfacing": "back kitchen with walk-in coolers",
+        "eastfacing": "service pass + counter from dining side",
+        "westfacing": "prep stations and dish station",
+        "exterior_view": "mid-century retro diner with neon signage and large front windows"
+      }
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "loc_snow_white_drive_in.appearance",
+      "counterfactual": "if time_of_day shifted to midday",
+      "predicted_delta": "neon glow fades; natural daylight dominates; chrome reads cooler",
+      "physical_basis": "physics §1 light & shadow",
+      "confidence": 0.8
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
 
 ## Thinking before deciding

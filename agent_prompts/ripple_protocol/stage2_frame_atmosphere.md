@@ -29,28 +29,39 @@ For each frame call you receive:
 - the location's full description from Location-Description-REP
 - world_lock
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///FRAMEATM <frame_id>` (header parses to `frame_id`).
-Embedded:
-- `//:Fields` — the 3 atmosphere fields
-- `//:Sensitivity` — sensitivity entry
-- `//:Tension` — physical tension
+#include _shared_json_output.md
 
-```
-///FRAMEATM f_002
+### Decision shape (Frame-Atmosphere-REP)
 
-//:Fields
-/:background_visual_description=Behind Drew the long stainless flat-top stretches out of frame; warming lamps cast amber pools over rows of bun trays; the pass window shows blurred kitchen movement and the silhouette of the supervisor mid-stride past stacked fryer baskets.
-/:sfx_description=Sharp sizzle of patties hitting flat-top, spatula scrape on stainless, fryer-basket clatter, intermittent ticket-printer chitter
-/:atmospheric_sound_description=Sustained kitchen drone — hood-vent baseline, low hum of warming lamps, distant murmur of dining-room conversation bleeding through the pass window
+One decision entry per frame. The three atmosphere fields live under
+`fields`.
 
-//:Sensitivity
-/:field_path=f_002.atmospheric_sound_description
-/:counterfactual=if prior frame had cut to a different location
-/:predicted_delta=ambient bed resets; kitchen drone replaced; sfx vocabulary shifts
-/:physical_basis=ambient continuity rule + physics §1 light & shadow
-/:confidence=0.85
+```jsonc
+{
+  "decisions": [
+    {
+      "frame_id": "f_002",
+      "fields": {
+        "background_visual_description": "Behind Drew the long stainless flat-top stretches out of frame; warming lamps cast amber pools over rows of bun trays; the pass window shows blurred kitchen movement and the silhouette of the supervisor mid-stride past stacked fryer baskets.",
+        "sfx_description": "Sharp sizzle of patties hitting flat-top, spatula scrape on stainless, fryer-basket clatter, intermittent ticket-printer chitter",
+        "atmospheric_sound_description": "Sustained kitchen drone — hood-vent baseline, low hum of warming lamps, distant murmur of dining-room conversation bleeding through the pass window"
+      }
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "f_002.atmospheric_sound_description",
+      "counterfactual": "if prior frame had cut to a different location",
+      "predicted_delta": "ambient bed resets; kitchen drone replaced; sfx vocabulary shifts",
+      "physical_basis": "ambient continuity rule + physics §1 light & shadow",
+      "confidence": 0.85
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
 
 ## Thinking before deciding

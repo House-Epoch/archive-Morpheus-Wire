@@ -70,6 +70,7 @@ Do not emit any `//:Frames` block.
 - `/:architecture_style=<architecture and built environment>`
 - `/:visuals=<overall visual signatures>`
 - Optional `//:Principles` with `/:id`, `/:description`, `/:visuals`, and `/:capabilities` for powers, magic, rules, or realism.
+- Optional `//:Species` blocks — declare ONLY when one or more `///Cast` declares `/:species=<tag>` with a non-`human` value (e.g. `twilek`, `vulcan`, `dragon`). Each `//:Species` MUST carry `/:id=<tag>` and `/:anatomy=<concrete anatomical baseline: head tendrils, pointed ears, quadruped scaled, …>`. Renderers read `/:anatomy` as the species biology lock before applying state-specific wardrobe. Do NOT emit a `//:Species` block for the default `human` value — it is implicit.
 
 `///VisualDirection`:
 
@@ -80,13 +81,15 @@ Every `///Cast`:
 
 - `/:id=cast_<source_spelling>`
 - `/:name=<source spelling>`
-- `/:age=<source implied or operator supplied>`
+- `/:species=<human|tag-of-a-//:Species-declared-under-///World>` — Optional. Defaults to `human` when omitted. Emit a non-`human` value ONLY for non-human cast (e.g. `/:species=twilek`); the value MUST match an `/:id` declared on a `//:Species` block under `///World`.
+- `/:age=<source implied or operator supplied>` — the cast's default age. Concrete age or band (e.g. `16`, `mid_30s`, `elderly`).
 - `/:gender=<source implied or operator supplied>`
 - `/:ethnicity=<source/reference implied cultural or ethnic presentation when knowable; otherwise omit rather than stereotype>`
 - `/:description=<brief role/story summary>`
 - `/:head::eyes=... ::hair=... ::face=...`
 - `/:build::skin=... ::stature=... ::upperbody=... ::lowerbody=...`
 - At least one `//:State` renderable appearance variant.
+- Optional `//:Age` blocks — declare ONLY when the source shows this cast at a non-default age (flashback, time skip, parallel-lineage epilogue). Each `//:Age` MUST carry `/:id=<age tag>` (e.g. `child_8`, `elder_70`, `mid_career`), `/:summary=<1-2 sentences identifying the variant>`, and SHOULD carry `/:height`, `/:build`, `/:hair_length`, `/:hair_color` overrides when they differ from the default age. An `//:Age` block MAY embed its own `//:State` entries when the variant has its own wardrobe set (e.g. a `child_8` variant wearing different clothes than the adult default).
 
 Every cast `//:State`:
 
@@ -94,6 +97,14 @@ Every cast `//:State`:
 - `/:name=<display state name>`
 - `/:description=<what this outfit/appearance state means in the story>`
 - `/:clothing::top=... ::bottom=... ::headwear=... ::footwear=... ::accessory=... ::condition=...`
+
+Every cast `//:Age` (only when declared):
+
+- `/:id=<age tag>` — lower_snake. The canonical addressable cast-state id is then `<cast_id>_<age_tag>_<state_tag>` for any `//:State` declared inside this `//:Age` block.
+- `/:summary=<1-2 sentence identification of the variant>`
+- Optional `/:height`, `/:build`, `/:hair_length`, `/:hair_color` overrides when the variant differs from the default age.
+- Optional embedded `//:State` blocks with the same field set as base-cast states (`/:id`, `/:name`, `/:description`, `/:clothing::...`).
+- Optional `/:owner=<other-cast-id>` — leave empty / omit in the overwhelming common case. Only set when ANOTHER cast in the project authoritatively owns this age period (e.g. an adult cast's authored recollection of a child variant that appears under their narrative arc). The cast that contains the `//:Age` block is the default owner; agents do NOT need to populate `/:owner` unless this cross-cast relationship is explicit in the source.
 
 Cast identity describes permanent physiology and persona only: face, head, eyes,
 hair, skin, build, stature, body proportions, age, gender, ethnicity when
@@ -125,6 +136,11 @@ Every `///Locations`:
 - `/:views::north_facing=... ::south_facing=... ::east_facing=... ::west_facing=...`
 - Optional `//:Sub_Locations` for rooms, interior/exterior sides, named areas, decks, corridors, chambers, platforms, or other locations inside the root location.
 World era, culture, technology, and principles are inherited by location prompt nodes automatically; do not repeat them as location fields.
+
+Every `//:Sub_Locations`:
+
+- Same field set as `///Locations` (id, name, description, size, structures, appearance, views).
+- Optional `/::Landmark` blocks — fixed scenic features (carved doors, signage, statues, hearths, counters, racks) the renderer must include and that downstream frame prompts can reference by tag. Declare them ONLY when the source genuinely establishes a fixed visual anchor inside this sub-location. Each `/::Landmark` MUST carry `/:id=<landmark tag>`, `/:visual_description=<1 concrete sentence: material + color + scale + 1 era-anchoring detail>`, `/:wall_or_floor=<north_wall|east_wall|south_wall|west_wall|floor|ceiling|counter>`, `/:fixed_or_movable=<fixed|movable>`. The canonical addressable landmark id is then `<location_id>_<sublocation_id>_<landmark_id>`.
 
 Every `///Props`:
 

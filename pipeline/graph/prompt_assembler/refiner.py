@@ -40,7 +40,7 @@ from pipeline.llm.xai_client import XAIClient, build_prompt_cache_key
 # ---------------------------------------------------------------------------
 
 XAI_API_KEY = os.getenv("XAI_API_KEY", "")
-GROK_VISION_MODEL = "grok-4-1-fast-reasoning"
+GROK_VISION_MODEL = "grok-latest"
 
 
 def _env_int(name: str, default: int) -> int:

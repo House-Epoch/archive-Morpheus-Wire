@@ -25,32 +25,12 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
 
 from pipeline.ripple_protocol.coordination_state import CoordinationState
-from pipeline.ripple_protocol.marker_parser import parse_marker_output
 from pipeline.ripple_protocol.token_budget import (
     BudgetExceededError,
     TokenBudget,
     extract_usage,
 )
 from pipeline.ripple_protocol.trace import Tracer
-
-# Workers that emit marker grammar instead of JSON. Their prompts include
-# the marker-grammar contract; response_format=json_schema is NOT applied
-# to these calls so the LLM is free to emit ///, //:, /: lines.
-# Aggregator stays on JSON (only 4 calls per run, output maps to typed
-# CoordinationState).
-_MARKER_GRAMMAR_WORKERS: set[str] = {
-    "entity_rep",
-    "physical_detail_rep",
-    "state_variant_rep",
-    "shot_composition",
-    "frame_atmosphere_rep",
-    "frame_position_rep",
-    "location_description_rep",
-    "prop_description_rep",
-    "cast_continuity",
-    "rational_logic",
-    "socratic_probe",
-}
 
 logger = logging.getLogger("ripple_protocol.workers")
 
@@ -593,7 +573,7 @@ async def _live_call(ctx: WorkerContext, system_prompt: str) -> WorkerResult:
     if not api_key:
         raise RuntimeError("MORPHEUSWIRE_XAI_API_KEY (or XAI_API_KEY) is not set")
 
-    model = os.environ.get("MORPHEUSWIRE_REP_OVERLAY_MODEL", "grok-4-1-fast-reasoning")
+    model = os.environ.get("MORPHEUSWIRE_REP_OVERLAY_MODEL", "grok-latest")
     max_tokens = int(os.environ.get("MORPHEUSWIRE_REP_OVERLAY_MAX_TOKENS", "4000"))
 
     client = XAIClient(api_key=api_key)
@@ -688,7 +668,6 @@ async def _live_call(ctx: WorkerContext, system_prompt: str) -> WorkerResult:
                 f"## Round inputs\n```json\n{json.dumps(payload, default=str)[:55000]}\n```\n"
             )
 
-            uses_marker = ctx.name in _MARKER_GRAMMAR_WORKERS
             request = {
                 "model": model,
                 "messages": [
@@ -697,16 +676,21 @@ async def _live_call(ctx: WorkerContext, system_prompt: str) -> WorkerResult:
                 ],
                 "temperature": 0.3,
                 "max_tokens": max_tokens,
-            }
-            if not uses_marker:
-                request["response_format"] = {
+                "response_format": {
                     "type": "json_schema",
                     "json_schema": {
                         "name": "ripple_protocol_worker",
                         "schema": _WORKER_OUTPUT_SCHEMA,
+                        # strict=False because the worker shape is open-ended
+                        # (each REP emits worker-specific keys inside the
+                        # generic decisions/sensitivities/findings buckets).
+                        # We rely on the per-prompt JSON contract for the
+                        # detailed shape, with json_schema enforcing the
+                        # top-level envelope.
                         "strict": False,
                     },
-                }
+                },
+            }
             if ctx.budget is not None:
                 ctx.budget.check_room(anticipated=max_tokens, label=ctx.name)
 
@@ -733,20 +717,11 @@ async def _live_call(ctx: WorkerContext, system_prompt: str) -> WorkerResult:
                     extra={"chunk_label": label_suffix, "cached_tokens": cached},
                 )
 
-            if uses_marker:
-                # Marker grammar — regex parser tolerant of partial output;
-                # cannot fail in the way JSON parse can.
-                try:
-                    parsed = parse_marker_output(text, worker_name=ctx.name)
-                except Exception as exc:  # noqa: BLE001
-                    logger.error("worker %s [%s]: marker parse failed: %s", ctx.name, label_suffix, exc)
-                    parsed = {"decisions": [], "sensitivities": [], "physical_tensions": [f"marker_parse_error: {exc}"]}
-            else:
-                try:
-                    parsed = _parse_json_response(text, context=f"ripple_protocol:{ctx.name}:{label_suffix}")
-                except Exception as exc:  # noqa: BLE001
-                    logger.error("worker %s [%s]: JSON parse failed: %s", ctx.name, label_suffix, exc)
-                    parsed = {"decisions": [], "sensitivities": [], "physical_tensions": [f"json_parse_error: {exc}"]}
+            try:
+                parsed = _parse_json_response(text, context=f"ripple_protocol:{ctx.name}:{label_suffix}")
+            except Exception as exc:  # noqa: BLE001
+                logger.error("worker %s [%s]: JSON parse failed: %s", ctx.name, label_suffix, exc)
+                parsed = {"decisions": [], "sensitivities": [], "physical_tensions": [f"json_parse_error: {exc}"]}
             return parsed, pt, ct
 
     # Dispatch all chunks in parallel (bounded by semaphore)

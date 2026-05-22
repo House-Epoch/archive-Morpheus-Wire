@@ -55,15 +55,19 @@ from pipeline.graph.schema_migrations import (
     migrate_legacy_scenes_to_beats,
 )
 from pipeline.graph.schema_support import (
+    CastAgeVariant,
     CastStateVariant,
     CastVoice,
     FrameCastVisible,
     FrameDialogueEnvironment,
     FrameDialogueTurn,
     FramePropVisible,
+    FrameSensitivityHints,
     GraphEdge,
+    LandmarkRecord,
     PropStateVariant,
     Provenance,
+    SpeciesRecord,
     VideoPromptDialogueTurn,
     canonical_edge_id,
 )
@@ -153,6 +157,13 @@ class WorldContext(BaseModel):
 
     # Principles
     principles: Optional[str] = None
+
+    # Structured species declarations. Non-human cast (CastNode.species
+    # != "human") reference one of these by tag. Renderer reads anatomy
+    # as the cast baseline before applying state-specific wardrobe.
+    # Distinct from the deprecated free-text `species`/`species_traits`
+    # fields above.
+    species_records: list[SpeciesRecord] = Field(default_factory=list)
 
     provenance: Provenance = Field(default_factory=Provenance)
 
@@ -294,7 +305,22 @@ class CastNode(BaseModel):
     source_name: str = ""
     entity_type: EntityType = EntityType.CAST
 
+    # Top-level identity fields promoted from CastIdentity for the new
+    # plan schema. Default empty so legacy CastNode payloads without
+    # these keys keep deserializing. `identity.*` continues to carry the
+    # detailed REP-overlay fields (head/eyes/hair/face/etc.).
+    species: str = "human"          # "human" default; non-human references a SpeciesRecord by tag
+    age: str = ""                   # concrete age or band (e.g. "16", "mid_30s", "elderly")
+
     identity: CastIdentity = Field(default_factory=CastIdentity)
+
+    # Optional age variants — flashback, time-skip, or parallel-lineage
+    # presentations. Keyed by variant tag. Each variant may set `owner`
+    # to another cast's tag when the variant is authored from that cast's
+    # narrative perspective (e.g. an adult cast's recollection of a child
+    # variant); empty owner means the variant belongs to its containing
+    # cast (the default).
+    age_variants: dict[str, CastAgeVariant] = Field(default_factory=dict)
 
     # DEPRECATED — CastVoice work no longer performed by REP overlay.
     voice: CastVoice = Field(default_factory=CastVoice, exclude=True)
@@ -453,6 +479,13 @@ class SubLocationNode(BaseModel):
     media_path: Optional[str] = None
     storage_object_path: Optional[str] = None
     storage_bucket: Optional[str] = None
+
+    # Architectural / scenic features pinned to this sub-location. Adopted
+    # from PR-86 `LandmarkRecord` (§3.3) so cinematographers reference
+    # concrete elements ("the carved peony lattice door on the east wall")
+    # instead of inventing them per frame.
+    landmarks: list[LandmarkRecord] = Field(default_factory=list)
+
     provenance: Provenance = Field(default_factory=Provenance)
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
@@ -763,6 +796,14 @@ class FrameNode(BaseModel):
     storage_bucket: Optional[str] = None          # e.g. "project-assets"
     video_storage_object_path: Optional[str] = None
     video_storage_bucket: Optional[str] = None
+
+    # Advisory continuity hints for inter-frame transitions. Optional; the
+    # existing per-cast blocking on `cast_visible[*]` remains authoritative.
+    # Frame agents may consume `sensitivity_hints.suggest_to_next_*` from
+    # the prior frame as a soft nudge; they must never override blocking
+    # decisions on their basis. See FrameSensitivityHints in
+    # `schema_support.py`. None = no hint authored this pass.
+    sensitivity_hints: Optional[FrameSensitivityHints] = None
 
     provenance: Provenance = Field(default_factory=Provenance)
 

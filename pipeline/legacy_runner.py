@@ -203,7 +203,7 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 PHASE_1_OUTLINE_MODEL = DEFAULT_STAGE1_REASONING_MODEL
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4-1-fast")
+PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-latest")
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS = int(
     os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "24000")
@@ -214,9 +214,9 @@ PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS = int(
 PHASE_1_MANIFEST_FRAME_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
 )
-PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest")
 PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
-PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-latest")
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
@@ -2878,7 +2878,13 @@ def _flip_dialogue_coverage_for_frame(
 
 
 def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 2 -- creative writer driver."""
+    """Phase 2 -- creative writer driver.
+
+    Phase 2 stays a thin manifest checkpoint in single-manifest mode.
+    The Ripple Protocol enrichment lives at the tail of Phase 3 (where
+    the narrative graph has been built and the workers have something
+    to read).
+    """
     return run_phase_2_writer(
         Phase2WriterContext(
             project_dir=PROJECT_DIR,
@@ -2895,6 +2901,7 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
             log=log,
             log_header=log_header,
             log_ok=log_ok,
+            log_warn=log_warn,
             emit_substage=emit_substage,
             yellow=YELLOW,
         ),
@@ -2934,9 +2941,59 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
                 "Cannot advance Phase 2 in single-manifest mode:\n"
                 + "\n".join(f"- {issue}" for issue in issues)
             )
-        log_ok(
-            "Single-manifest mode enabled; Phase 2 enrichment is skipped so Stage 1 fields remain authoritative"
+
+        # Opt-in Ripple Protocol REP overlay. When
+        # `MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE=1`, run the eleven Ripple
+        # workers (entity_rep, physical_detail_rep, frame_position_rep,
+        # state_variant_rep, shot_composition, frame_atmosphere_rep,
+        # location_description_rep, prop_description_rep, cast_continuity,
+        # rational_logic, socratic_probe) against the manifest's graph so
+        # they populate the optional fields the Stage 1 manifest agent
+        # didn't author (cast_visible[*].relational_position,
+        # FrameNode.sensitivity_hints, sensitivity sub-objects). Workers
+        # ride on grok-latest via response_format=json_schema (Phase C of
+        # the prior migration). Off by default — flip the env var
+        # explicitly to opt a project in.
+        rep_overlay_enabled = os.getenv(
+            "MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE", "0"
+        ).strip().lower() in {"1", "true", "yes", "on"}
+        rep_api_key = (
+            os.environ.get("MORPHEUSWIRE_XAI_API_KEY")
+            or os.environ.get("XAI_API_KEY")
+            or ""
         )
+        if rep_overlay_enabled and rep_api_key:
+            log_ok(
+                "Single-manifest mode + Ripple Protocol overlay enabled — "
+                "running REP workers to populate optional graph fields"
+            )
+            emit_substage(phase=2, stage="2b", label="Ripple Protocol enrichment")
+            world_lock_payload: dict[str, Any] = {}
+            try:
+                manifest_doc = read_manifest()
+                world_lock_payload = manifest_doc.get("worldGrounding") or {}
+            except Exception:
+                world_lock_payload = {}
+            try:
+                asyncio.run(_run_phase_2_rep_layer(
+                    base,
+                    api_key=rep_api_key,
+                    world_lock=world_lock_payload,
+                ))
+            except Exception as _rep_exc:
+                log_warn(
+                    "Phase 2 Ripple Protocol overlay skipped due to error: "
+                    f"{type(_rep_exc).__name__}: {_rep_exc}"
+                )
+        elif rep_overlay_enabled:
+            log_warn(
+                "Phase 2 Ripple Protocol overlay requested but XAI_API_KEY "
+                "is not set — skipping enrichment"
+            )
+        else:
+            log_ok(
+                "Single-manifest mode enabled; Phase 2 enrichment is skipped so Stage 1 fields remain authoritative"
+            )
         created_files = [manifest_path] if manifest_path.exists() else []
         save_phase_report(2, timer, "manifest_compatibility_checkpoint", None, created_files)
         advance_phase(2, 3, dry_run)
@@ -4086,6 +4143,84 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
         log_ok("Preflight gate disabled — not paired with current pipeline system")
     else:
         log("[DRY-RUN] Preflight gate disabled", YELLOW)
+
+    # ── Phase 3 Ripple Protocol enrichment ──────────────────────────────
+    # Runs the 11 specialist Ripple workers against the freshly-built
+    # narrative graph so the optional surfaces — `relational_position`,
+    # `sensitivity_hints`, cross-entity sensitivities — actually get
+    # populated. On by default; set `MORPHEUSWIRE_PHASE2_REP_LAYER_DISABLE=1`
+    # to opt cost-sensitive batches out. Errors are non-fatal — the
+    # base graph still advances to Phase 4 even if enrichment fails.
+    rep_layer_disabled = os.getenv(
+        "MORPHEUSWIRE_PHASE2_REP_LAYER_DISABLE", "0"
+    ).strip().lower() in {"1", "true", "yes", "on"}
+    if os.getenv("MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE", "").strip().lower() in {"0", "false", "no", "off"}:
+        rep_layer_disabled = True
+    rep_layer_enabled = not rep_layer_disabled
+    rep_api_key_phase3 = (
+        os.environ.get("MORPHEUSWIRE_XAI_API_KEY")
+        or os.environ.get("XAI_API_KEY")
+        or ""
+    )
+    if rep_layer_enabled and rep_api_key_phase3 and not dry_run:
+        emit_substage(phase=3, stage="3b", label="Ripple Protocol enrichment")
+        log_ok(
+            "Ripple Protocol enrichment enabled — running REP workers "
+            "against the narrative graph to populate optional fields"
+        )
+        try:
+            world_lock_payload = read_manifest().get("worldGrounding") or {}
+        except Exception:
+            world_lock_payload = {}
+        try:
+            asyncio.run(_run_phase_2_rep_layer(
+                PROJECT_DIR,
+                api_key=rep_api_key_phase3,
+                world_lock=world_lock_payload,
+            ))
+            log_ok("Ripple Protocol enrichment complete")
+            # Carve cast_to_cast_relations from the newly-populated
+            # `relational_position` lines so the frame prompt assembler
+            # can surface inter-cast constraints under
+            # `CAST-TO-CAST RELATIONS (advisory)`.
+            try:
+                from pipeline.graph.context_packs import build_frame_context_pack
+                from pipeline.graph.narrative_graph import NarrativeGraph
+                import json as _json
+                graph_path = PROJECT_DIR / "graph" / "narrative_graph.json"
+                if graph_path.exists():
+                    g = NarrativeGraph.model_validate(_json.loads(graph_path.read_text()))
+                    # build_frame_context_pack writes carved relations onto
+                    # graph.cast_to_cast_relations as a side effect.
+                    for fid in list(g.frames.keys()):
+                        build_frame_context_pack(g, fid)
+                    carve_count = sum(len(v) for v in g.cast_to_cast_relations.values())
+                    if carve_count:
+                        graph_path.write_text(g.model_dump_json(indent=2))
+                        log_ok(
+                            f"cast_to_cast_relations carved: {len(g.cast_to_cast_relations)} beat(s), "
+                            f"{carve_count} relation(s) persisted"
+                        )
+                    else:
+                        log(
+                            "cast_to_cast_relations carve: no beats had ≥2 cast in CAST_PRESENT "
+                            "with multi-cast relational_position lines"
+                        )
+            except Exception as _carve_exc:
+                log_warn(
+                    "cast_to_cast_relations carve skipped due to error: "
+                    f"{type(_carve_exc).__name__}: {_carve_exc}"
+                )
+        except Exception as _rep_exc:
+            log_warn(
+                "Ripple Protocol enrichment skipped due to error: "
+                f"{type(_rep_exc).__name__}: {_rep_exc}"
+            )
+    elif rep_layer_enabled and not rep_api_key_phase3:
+        log_warn(
+            "Ripple Protocol enrichment requested but XAI_API_KEY/MORPHEUSWIRE_XAI_API_KEY "
+            "is not set — skipping"
+        )
 
     # Stop the Phase 3 auto-flush watchdog — the final advance_phase()
     # writes the manifest + graph so no work is left to flush. The stop

@@ -30,40 +30,76 @@ For each frame:
 - world_lock
 - the previous and next frame in `frame_order` (continuity context)
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///FRAMESHOT <frame_id>` (header parses to `frame_id`).
-Embedded:
-- `//:Composition` — composition primitives
-- `//:Depth` — foreground/midground/background object (nested under Composition)
-- `//:Sensitivity` — sensitivity entry (repeat)
-- `//:Tension` — physical tension
+#include _shared_json_output.md
 
+### Decision shape (Shot-Composition-REP)
+
+One decision entry per frame. Composition primitives nest under
+`composition`; the three-plane depth read nests under
+`composition.depth`. An optional `sensitivity_hints` block carries an
+**advisory continuity nudge** for the next/prev frame — never a
+replacement for the authoritative per-cast blocking, only a suggestion
+the next agent may honor to keep transitions clean.
+
+```jsonc
+{
+  "decisions": [
+    {
+      "frame_id": "f_002",
+      "shot_description": "Eye-level medium shot of Drew working the flat top, sweatband and soiled apron visible, smoke rising; supervisor passes through frame-right midground; night natural lighting emphasizes heat and motion under warming lamps.",
+      "composition": {
+        "lens": "normal",
+        "distance": "medium",
+        "angle": "eye_level",
+        "motion": "static",
+        "framing_rule": "thirds",
+        "headroom": "standard",
+        "camera_motivation": "medium captures grill work intensity + kitchen kinetic energy under night lighting",
+        "depth": {
+          "foreground": "grill surface with sizzling patties",
+          "midground": "DREW at flat top",
+          "background": "kitchen pass window + shift supervisor silhouette"
+        }
+      },
+      "sensitivity_hints": {
+        "delta_summary": "tightening from prior wide; supervisor enters frame-right midground",
+        "suggest_to_next_frame": "ease distance toward medium_close before dialogue lands",
+        "suggest_to_next_kind": "distance_change",
+        "suggest_to_prev_frame": "",
+        "suggest_to_prev_kind": "none"
+      }
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "f_002.composition.distance",
+      "counterfactual": "if dialogue density doubled this frame",
+      "predicted_delta": "tightens to medium_close to support speech reads",
+      "physical_basis": "composition rule + physics §1 light & shadow",
+      "confidence": 0.8
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
-///FRAMESHOT f_002
-/:shot_description=Eye-level medium shot of Drew working the flat top, sweatband and soiled apron visible, smoke rising; supervisor passes through frame-right midground; night natural lighting emphasizes heat and motion under warming lamps.
 
-//:Composition
-/:lens=normal
-/:distance=medium
-/:angle=eye_level
-/:motion=static
-/:framing_rule=thirds
-/:headroom=standard
-/:camera_motivation=medium captures grill work intensity + kitchen kinetic energy under night lighting
+### Sensitivity-hints rules (advisory only)
 
-//:Depth
-/:foreground=grill surface with sizzling patties
-/:midground=DREW at flat top
-/:background=kitchen pass window + shift supervisor silhouette
-
-//:Sensitivity
-/:field_path=f_002.composition.distance
-/:counterfactual=if dialogue density doubled this frame
-/:predicted_delta=tightens to medium_close to support speech reads
-/:physical_basis=composition rule + physics §1 light & shadow
-/:confidence=0.8
-```
+- **Default everything to `/:none` and empty strings.** Emit a non-`none`
+  hint ONLY when there is a concrete continuity nudge the next/prev
+  frame agent can act on. Pure aesthetic preferences ("could be
+  tighter") are not hints — leave them empty.
+- **`suggest_to_prev_frame` is reserved** for the rare case where the
+  prior frame's choice makes this frame physically unreachable, breaks
+  a 180-line without a declared cut, or contradicts a cast-to-cast
+  relation both frames inherit.
+- The downstream frame prompt assembler surfaces the prior frame's
+  `suggest_to_next_*` payload to this frame's prompt under
+  `CONTINUITY HINT FROM PRIOR FRAME (advisory)`. It NEVER rewrites the
+  authoritative blocking fields on `FrameCastVisible`.
 
 ## Composition thinking (defaults)
 

@@ -34,44 +34,44 @@ State-Variant-REP perturbs from your base.
 A thin scaffold cascades into thin per-frame fills. A clean scaffold
 makes downstream coordination tractable.
 
-## Output — marker grammar
+## Output — JSON
 
-You write output in the project's inline marker grammar. Parser is regex-driven and tolerant of partial output — no JSON parse failures.
+#include _shared_json_output.md
 
-Markers:
-- `///<NodeType> <header>` — top-level node
-- `//:<EmbeddedType>` — child block under the most recent top-level node
-- `/:<field>=<value>` — field on the current node (main or embedded)
-- Empty values valid: `/:field=` (don't omit lines)
-- List values comma-separated
+### Decision shape (Entity-REP)
 
-Your top-level node type: `///CAST <cast_id>` (header parses to `cast_id`).
+One decision entry per cast member. Identity fields live under `identity`.
 
-Embedded children under each `///CAST`:
-- `//:Identity` — the identity fields object (one per CAST)
-- `//:Sensitivity` — top-level sensitivity entry (repeat for multiple)
-- `//:Tension` — physical_tensions entry (the next `/:text=` line becomes the tension string)
-
-```
-///CAST cast_drew
-
-//:Identity
-/:age_descriptor=early 20s
-/:gender=male
-/:ethnicity=American suburban
-/:build=athletic
-/:skin=light tan
-/:hair_length=short
-/:hair_style=messy
-/:hair_color=brown
-/:physical_description=Athletic early-20s male with short messy brown hair, light tan skin showing faint grill sweat at temples, forward-leaning posture from kitchen labor.
-
-//:Sensitivity
-/:field_path=cast_drew.identity.skin
-/:counterfactual=if shifted to indoor desk work
-/:predicted_delta=skin loses grill flush; reads cleaner
-/:physical_basis=physics §1 light & shadow + §4 fatigue
-/:confidence=0.7
+```jsonc
+{
+  "decisions": [
+    {
+      "cast_id": "cast_drew",
+      "identity": {
+        "age_descriptor": "early 20s",
+        "gender": "male",
+        "ethnicity": "American suburban",
+        "build": "athletic",
+        "skin": "light tan",
+        "hair_length": "short",
+        "hair_style": "messy",
+        "hair_color": "brown",
+        "physical_description": "Athletic early-20s male with short messy brown hair, light tan skin showing faint grill sweat at temples, forward-leaning posture from kitchen labor."
+      }
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "cast_drew.identity.skin",
+      "counterfactual": "if shifted to indoor desk work",
+      "predicted_delta": "skin loses grill flush; reads cleaner",
+      "physical_basis": "physics §1 light & shadow + §4 fatigue",
+      "confidence": 0.7
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
 
 Do NOT emit `wardrobe`, `voice`, `personality`, `role`, `arc_summary`,

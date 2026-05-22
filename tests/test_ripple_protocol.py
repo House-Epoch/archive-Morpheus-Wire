@@ -18,7 +18,6 @@ def test_module_imports():
         coordinator,
         workers,
         aggregator,
-        marker_parser,
         blocking,
         coordination_state,
         sensitivities,
@@ -31,106 +30,6 @@ def test_module_imports():
     assert hasattr(workers, "run_worker")
     assert hasattr(runtime, "run_ripple_protocol")
     assert hasattr(graph_writer, "apply_decisions")
-
-
-def test_marker_parser_single_decision():
-    """Parser builds a single FRAMECAST decision with embedded blocking."""
-    from pipeline.ripple_protocol.marker_parser import parse_marker_output
-
-    text = """
-///FRAMECAST cast_a @ f_001
-/:position=frame_left_third
-/:depth=midground
-/:eye_direction=at_hands
-/:posture=standing
-/:action=working
-/:clothing_current=apron,t-shirt,jeans
-
-//:Blocking
-/:preferred_position=frame_left_third
-/:relational_position=left_of:cast_b,anchored_to:loc_x
-
-//:Position_Sensitivity
-/:field_path=cast_a@f_001.position
-/:counterfactual=if cast_b were absent
-/:predicted_delta=position shifts to frame_center
-/:physical_basis=physics §6 social proximity
-/:confidence=0.8
-"""
-    result = parse_marker_output(text, "frame_position_rep")
-    assert len(result["decisions"]) == 1
-    d = result["decisions"][0]
-    assert d["cast_id"] == "cast_a"
-    assert d["frame_id"] == "f_001"
-    assert d["position"] == "frame_left_third"
-    assert d["clothing_current"] == ["apron", "t-shirt", "jeans"]
-    bp = d["blocking_preferences"]
-    assert bp["preferred_position"] == "frame_left_third"
-    assert bp["relational_position"] == ["left_of:cast_b", "anchored_to:loc_x"]
-    assert len(bp["position_sensitivities"]) == 1
-    sens = bp["position_sensitivities"][0]
-    assert sens["confidence"] == 0.8
-
-
-def test_marker_parser_marker_names_are_case_insensitive():
-    """LLM marker casing drift still resolves to the canonical schema slots."""
-    from pipeline.ripple_protocol.marker_parser import parse_marker_output
-
-    text = """
-///FrameCast cast_a @ f_001
-/:position=frame_left
-
-//:blocking
-/:preferred_position=frame_left
-
-//:POSITION_SENSITIVITY
-/:field_path=cast_a@f_001.position
-/:confidence=0.7
-"""
-    result = parse_marker_output(text, "frame_position_rep")
-    assert len(result["decisions"]) == 1
-    decision = result["decisions"][0]
-    assert decision["cast_id"] == "cast_a"
-    assert decision["blocking_preferences"]["preferred_position"] == "frame_left"
-    sensitivity = decision["blocking_preferences"]["position_sensitivities"][0]
-    assert sensitivity["field_path"] == "cast_a@f_001.position"
-    assert sensitivity["confidence"] == 0.7
-
-
-def test_marker_parser_multiple_decisions():
-    """Multiple ///FRAMECAST blocks produce multiple decisions."""
-    from pipeline.ripple_protocol.marker_parser import parse_marker_output
-
-    text = """
-///FRAMECAST cast_a @ f_001
-/:position=frame_left
-
-///FRAMECAST cast_b @ f_001
-/:position=frame_right
-"""
-    result = parse_marker_output(text, "frame_position_rep")
-    assert len(result["decisions"]) == 2
-    assert result["decisions"][0]["cast_id"] == "cast_a"
-    assert result["decisions"][1]["cast_id"] == "cast_b"
-
-
-def test_marker_parser_tolerates_truncation():
-    """A truncated payload still parses the complete blocks."""
-    from pipeline.ripple_protocol.marker_parser import parse_marker_output
-
-    text = """
-///FRAMECAST cast_a @ f_001
-/:position=frame_left
-/:depth=midground
-
-///FRAMECAST cast_b @ f_001
-/:position=fra
-"""
-    result = parse_marker_output(text, "frame_position_rep")
-    # Second decision still emits with partial field
-    assert len(result["decisions"]) == 2
-    assert result["decisions"][0]["position"] == "frame_left"
-    assert result["decisions"][1]["position"] == "fra"
 
 
 def test_blocking_consensus_unanimous():

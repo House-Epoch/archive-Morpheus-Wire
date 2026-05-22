@@ -28,6 +28,65 @@ def _writer_tag(worker_name: str, round_index: int) -> str:
     return f"ripple_protocol:{worker_name}:r{round_index}"
 
 
+_SENSITIVITY_HINT_FIELDS = {
+    "delta_summary",
+    "suggest_to_next_frame",
+    "suggest_to_next_kind",
+    "suggest_to_prev_frame",
+    "suggest_to_prev_kind",
+}
+
+_NEXT_KIND_VALUES = {"angle_change", "distance_change", "focus_shift", "cut", "none"}
+_PREV_KIND_VALUES = {"revise_position", "revise_facing", "add_cut", "none"}
+
+
+def _apply_sensitivity_hints(
+    frame: Any,
+    hints_payload: Any,
+    *,
+    writer: str,
+) -> int:
+    """Persist an advisory `sensitivity_hints` block onto a FrameNode.
+
+    Both `shot_composition` and `frame_position_rep` may emit hints at
+    the frame scope. The first non-`none` write wins; subsequent passes
+    overwrite only when they carry a real signal. Validates the two
+    enum fields against their controlled vocabularies and coerces
+    unknown values to ``"none"`` so a malformed hint cannot leak into
+    the next frame's prompt as advisory text.
+
+    Returns the number of fields actually written (0–5).
+    """
+    if not isinstance(hints_payload, dict):
+        return 0
+    cleaned: dict[str, Any] = {}
+    for key in _SENSITIVITY_HINT_FIELDS:
+        value = hints_payload.get(key)
+        if value is None:
+            continue
+        if key == "suggest_to_next_kind":
+            value = value if value in _NEXT_KIND_VALUES else "none"
+        elif key == "suggest_to_prev_kind":
+            value = value if value in _PREV_KIND_VALUES else "none"
+        cleaned[key] = value
+    if not cleaned:
+        return 0
+
+    # Construct or update the FrameSensitivityHints sidecar on the frame.
+    try:
+        from pipeline.graph.schema_support import FrameSensitivityHints
+    except Exception:  # noqa: BLE001 — import is defensive
+        return 0
+    existing = getattr(frame, "sensitivity_hints", None)
+    if existing is None:
+        frame.sensitivity_hints = FrameSensitivityHints(**cleaned)
+        return len(cleaned)
+    # Merge — only overwrite keys present in this payload.
+    for key, value in cleaned.items():
+        setattr(existing, key, value)
+    return len(cleaned)
+
+
 def _apply_fields_to_node(
     node: Any,
     fields: dict[str, Any],
@@ -182,6 +241,7 @@ def _apply_shot_composition(graph: Any, decisions: list[dict], round_index: int)
         fields = {"shot_description": d.get("shot_description", "")} if d.get("shot_description") else {}
         if fields:
             n += _apply_fields_to_node(frame_map[fid], fields, writer=writer)
+        n += _apply_sensitivity_hints(frame_map[fid], d.get("sensitivity_hints"), writer=writer)
     return n
 
 
@@ -192,21 +252,38 @@ _FRAMECAST_FIELDS = {
     "injury", "hair_state",
     "props_held", "props_interacted", "prop_relations",
     "interaction_document",
+    # PR-86 additive fields — the frame_position_rep prompt teaches the
+    # worker to emit these alongside the existing blocking fields. The
+    # context-pack assembler reads `relational_position` to carve
+    # `NarrativeGraph.cast_to_cast_relations` per beat.
+    "relational_position",
+    "active_age",
 }
 
 
 def _apply_frame_position(graph: Any, decisions: list[dict], round_index: int) -> int:
     """frame_position_rep: writes per-cast FrameCastVisible fields on the
-    matching cast_visible entry in the frame."""
+    matching cast_visible entry in the frame.
+
+    Also lands optional frame-level `sensitivity_hints` blocks emitted at
+    the frame scope (no `cast_id` on the decision). Those persist onto
+    `FrameNode.sensitivity_hints` so the next frame's prompt assembler
+    surfaces them as `CONTINUITY HINT FROM PRIOR FRAME (advisory)`.
+    """
     writer = _writer_tag("frame_position_rep", round_index)
     n = 0
     frame_map = getattr(graph, "frames", None) or {}
     for d in decisions:
         cid = d.get("cast_id")
         fid = d.get("frame_id")
-        if not cid or not fid or fid not in frame_map:
+        if not fid or fid not in frame_map:
             continue
         frame = frame_map[fid]
+        # Frame-scoped decisions (no cast_id) may still carry a
+        # sensitivity_hints block — apply that first regardless of cast.
+        n += _apply_sensitivity_hints(frame, d.get("sensitivity_hints"), writer=writer)
+        if not cid:
+            continue
         cv_list = getattr(frame, "cast_visible", []) or []
         # find or create the FrameCastVisible entry for this cast in this frame
         target = None
@@ -218,6 +295,15 @@ def _apply_frame_position(graph: Any, decisions: list[dict], round_index: int) -
             # frame doesn't list this cast as visible — skip silently
             continue
         fields = {k: v for k, v in d.items() if k in _FRAMECAST_FIELDS}
+        # The frame_position_rep prompt nests `relational_position` under
+        # `blocking_preferences` (see stage2_frame_position_with_sensitivity.md).
+        # Lift it to the top-level FrameCastVisible field so the context-pack
+        # assembler's cast_to_cast carve has something to scan.
+        bp = d.get("blocking_preferences") or {}
+        if isinstance(bp, dict):
+            rp = bp.get("relational_position")
+            if isinstance(rp, list) and rp and "relational_position" not in fields:
+                fields["relational_position"] = list(rp)
         n += _apply_fields_to_node(target, fields, writer=writer)
     return n
 

@@ -1561,6 +1561,31 @@ def _manifest_translate_entities(
                 f"/:condition={condition}",
                 "]",
             ])
+        # PR-86 age variants — translate `//:Age` children (and any
+        # cast-state nested under them) into bracketed `[//:age ...]`
+        # blocks so `extract_cast_tags` can lift them as
+        # `CastAgeVariant` records. Each variant carries optional
+        # height/build/hair overrides plus an owner pointer (default
+        # empty = the containing cast owns the variant).
+        for child in node.get("children") or []:
+            if "age" != str(child.get("kind") or "").strip().lower():
+                continue
+            age_tag = _manifest_norm_key(
+                _manifest_first(child, "id", "tag", "age_tag") or child.get("name_hint") or "age"
+            )
+            if not age_tag:
+                continue
+            skeleton_lines.extend([
+                "[//:age",
+                f"/:tag={age_tag}",
+                f"/:owner={_manifest_first(child, 'owner') or ''}",
+                f"/:summary={_manifest_useful_value(_manifest_first(child, 'summary', 'description'), '')}",
+                f"/:height={_manifest_useful_value(_manifest_first(child, 'height'), '')}",
+                f"/:build={_manifest_useful_value(_manifest_first(child, 'build'), '')}",
+                f"/:hair_length={_manifest_useful_value(_manifest_first(child, 'hair_length'), '')}",
+                f"/:hair_color={_manifest_useful_value(_manifest_first(child, 'hair_color'), '')}",
+                "]",
+            ])
 
     for loc_id, meta in loc_meta.items():
         node = meta["node"]
@@ -1683,6 +1708,45 @@ def _manifest_translate_entities(
                 f"/:eastfacing={sub_eastfacing}",
                 f"/:westfacing={sub_westfacing}",
                 f"/:description={sub_description}",
+                "]",
+            ])
+        # PR-86 landmarks (location-level pass).
+        #
+        # The doc-parser treats every `//:` block as a direct child of
+        # the most recent `///` header, so `//:Landmark` blocks under a
+        # location land as siblings of `//:Sub_Locations` — not as
+        # nested grandchildren. We walk the location's children once
+        # more, in document order, tracking the most-recent
+        # sub-location id so each landmark routes to the right
+        # sub-location during `extract_location_tags`. Locations
+        # without any declared sub get a synthetic `default` parent
+        # via `loc_lookup`.
+        recent_sub_id = ""
+        for child in node.get("children") or []:
+            kind = str(child.get("kind") or "").strip().lower()
+            if kind in {"sub_locations", "sub_location", "sublocations", "sublocation", "variants", "variant"}:
+                sub_name_local = _manifest_entity_name(child, child.get("name_hint") or "", loc_id, "loc")
+                sub_id_local = _manifest_first(child, "id", "location_id") or f"{loc_id}_{_slugify(sub_name_local) or 'sublocation'}"
+                recent_sub_id = _ensure_prefix_id(sub_id_local, "loc", f"{loc_id}_sublocation")
+                continue
+            if "landmark" not in kind:
+                continue
+            lm_tag = _manifest_norm_key(
+                _manifest_first(child, "id", "tag", "name") or child.get("name_hint") or "landmark"
+            )
+            if not lm_tag:
+                continue
+            # If no sub-location preceded this landmark, hang it off a
+            # synthetic `<loc>_default` sub-location the cast/parser
+            # will materialise on the fly.
+            parent_sub = recent_sub_id or _ensure_prefix_id("default", "loc", f"{loc_id}_default")
+            skeleton_lines.extend([
+                "[//:landmark",
+                f"/:parent_sublocation={parent_sub}",
+                f"/:tag={lm_tag}",
+                f"/:visual_description={_manifest_useful_value(_manifest_first(child, 'visual_description', 'description', 'appearance'), '')}",
+                f"/:wall_or_floor={_manifest_useful_value(_manifest_first(child, 'wall_or_floor', 'placement'), '')}",
+                f"/:fixed_or_movable={_manifest_useful_value(_manifest_first(child, 'fixed_or_movable', 'mobility'), '')}",
                 "]",
             ])
 
@@ -2423,17 +2487,49 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
                 derived_from="base",
             )
 
+        # PR-86 schema additions: lift `/:species_<tag>` and `/:age_<value>`
+        # into the new top-level CastNode fields. Falls back cleanly when
+        # the manifest agent didn't emit them — `species` defaults to
+        # "human", `age` defaults to "" and the legacy
+        # `identity.age_descriptor` still carries the same value for
+        # back-compat readers.
+        cast_species = (fields.get("species") or "").strip() or "human"
+        cast_age = (age or "").strip()
+        # Age variants — bracketed `[//:age ...]` blocks emitted by
+        # `_manifest_translate_entities` per child node. Each becomes a
+        # `CastAgeVariant` entry on `CastNode.age_variants`. The
+        # `owner` field stays empty in the common case (the variant
+        # belongs to its containing cast); only populated when the
+        # manifest agent declares cross-cast ownership.
+        from pipeline.graph.schema_support import CastAgeVariant
+        age_variants: dict[str, CastAgeVariant] = {}
+        for age_fields in _parse_embedded_slash_fields(embedded_block, ("age", "ages")):
+            tag = (age_fields.get("tag") or age_fields.get("id") or "").strip()
+            if not tag:
+                continue
+            age_variants[tag] = CastAgeVariant(
+                tag=tag,
+                owner=(age_fields.get("owner") or "").strip(),
+                summary=(age_fields.get("summary") or age_fields.get("description") or "").strip(),
+                height=(age_fields.get("height") or "").strip(),
+                build=(age_fields.get("build") or "").strip(),
+                hair_length=(age_fields.get("hair_length") or "").strip(),
+                hair_color=(age_fields.get("hair_color") or "").strip(),
+            )
         node = CastNode(
             cast_id=cast_id,
             name=name,
             display_name=name,
             source_name=source_name or name,
+            species=cast_species,
+            age=cast_age,
             identity=identity,
             personality=", ".join(_parse_csv(fields.get('personality', ''))),
             role=_resolve_narrative_role(fields.get('role', 'supporting')),
             arc_summary=fields.get('arc', ''),
             story_summary=fields.get('description', ''),
             state_variants=state_variants,
+            age_variants=age_variants,
             provenance=_make_provenance(raw),
         )
         _stamp_initial_fields(node, raw, fields)
@@ -2541,6 +2637,33 @@ def extract_location_tags(
             if sub_id in loc_lookup:
                 continue
             add_sub(sub_id, sub_name, loc_id, sub_fields, str(sub_fields))
+
+        # PR-86 landmarks. The doc translator emits one
+        # `[//:landmark /:parent_sublocation=<sub_id> /:tag=... ]` per
+        # landmark on a sub-location. Lift each into a `LandmarkRecord`
+        # on the right `SubLocationNode.landmarks` list.
+        from pipeline.graph.schema_support import LandmarkRecord
+        for lm_fields in _parse_embedded_slash_fields(
+            embedded_block, ("landmark", "landmarks")
+        ):
+            parent_sub = (lm_fields.get("parent_sublocation") or "").strip()
+            lm_tag = (lm_fields.get("tag") or lm_fields.get("id") or "").strip()
+            if not parent_sub or not lm_tag:
+                continue
+            target = sublocations.get(parent_sub)
+            if target is None:
+                # parent_sublocation didn't resolve to a known sub —
+                # surface as a warning rather than dropping silently.
+                warnings.append(
+                    f"WARN: landmark '{lm_tag}' references unknown sublocation '{parent_sub}'"
+                )
+                continue
+            target.landmarks.append(LandmarkRecord(
+                tag=lm_tag,
+                visual_description=(lm_fields.get("visual_description") or lm_fields.get("description") or "").strip(),
+                wall_or_floor=(lm_fields.get("wall_or_floor") or lm_fields.get("placement") or "").strip(),
+                fixed_or_movable=(lm_fields.get("fixed_or_movable") or lm_fields.get("mobility") or "").strip(),
+            ))
 
     # Second pass: attach flat direction strings from ///LOCATION_DIR tags.
     for m in RE_LOCATION_DIR.finditer(skeleton_text):
@@ -2709,6 +2832,18 @@ def extract_setting_tag(skeleton_text: str, warnings: list[str]) -> WorldContext
         "world",
     )
     year_or_period = _first_setting_field(fields, "year", "current_period", "period", "era")
+    # PR-86 schema addition: lift `//:Species` blocks into structured
+    # `species_records`. The manifest agent emits these only when a cast
+    # declares `/:species=<tag>` with a non-`human` value.
+    from pipeline.graph.schema_support import SpeciesRecord
+    species_records: list[SpeciesRecord] = []
+    for item in _parse_embedded_slash_fields(embedded_block, ("species",)):
+        tag = (item.get("id") or item.get("tag") or item.get("name") or "").strip()
+        anatomy = (item.get("anatomy") or item.get("description") or "").strip()
+        if not tag:
+            continue
+        species_records.append(SpeciesRecord(tag=tag, anatomy=anatomy))
+
     world = WorldContext(
         world_description=world_description or None,
         era=_first_setting_field(fields, "era", "year", "period") or None,
@@ -2726,6 +2861,7 @@ def extract_setting_tag(skeleton_text: str, warnings: list[str]) -> WorldContext
         lighting_style=_first_setting_field(fields, "lighting_style", "lighting") or None,
         flora_desc=_first_setting_field(fields, "flora", "flora_desc") or None,
         principles=" | ".join(principles) or _first_setting_field(fields, "principles") or None,
+        species_records=species_records,
         provenance=_make_provenance((raw + "\n" + embedded_block).strip()),
     )
     _stamp_initial_fields(world, raw, fields)

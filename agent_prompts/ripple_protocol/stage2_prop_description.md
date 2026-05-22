@@ -33,31 +33,41 @@ held, oriented, and used in any given frame.
 - world_lock
 - a thin slice of every other prop
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///PROP <prop_id>` (header parses to `prop_id`).
-Embedded:
-- `//:Fields` — the prop detail fields
-- `//:Sensitivity` — sensitivity entry
-- `//:Tension` — physical tension
+#include _shared_json_output.md
 
-```
-///PROP prop_smash_burger_tray
+### Decision shape (Prop-Description-REP)
 
-//:Fields
-/:description=Standard quick-service kitchen tray, 14×18 inches, brushed stainless rim with non-slip rubberized pad, scuffed from daily handling, lined with parchment paper holding stacked smash burgers awaiting the pass.
-/:appearance=brushed stainless with rubberized black pad, parchment liner, scuffed corners
-/:use=carry assembled smash burgers from grill station to pass window
-/:states=clean,loaded,empty
-/:story_summary=Recurring kitchen prop tied to Drew's working identity; appears in every grill-shift frame.
-/:material_context=brushed stainless steel,rubberized non-slip pad,parchment paper
+One decision entry per prop. Prop detail fields live under `fields`.
 
-//:Sensitivity
-/:field_path=prop_smash_burger_tray.material_context
-/:counterfactual=if era shifted to 1950s diner
-/:predicted_delta=rubberized pad removed; bare stainless + paper only
-/:physical_basis=world_lock + physics §3 material availability
-/:confidence=0.8
+```jsonc
+{
+  "decisions": [
+    {
+      "prop_id": "prop_smash_burger_tray",
+      "fields": {
+        "description": "Standard quick-service kitchen tray, 14×18 inches, brushed stainless rim with non-slip rubberized pad, scuffed from daily handling, lined with parchment paper holding stacked smash burgers awaiting the pass.",
+        "appearance": "brushed stainless with rubberized black pad, parchment liner, scuffed corners",
+        "use": "carry assembled smash burgers from grill station to pass window",
+        "states": ["clean", "loaded", "empty"],
+        "story_summary": "Recurring kitchen prop tied to Drew's working identity; appears in every grill-shift frame.",
+        "material_context": ["brushed stainless steel", "rubberized non-slip pad", "parchment paper"]
+      }
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "prop_smash_burger_tray.material_context",
+      "counterfactual": "if era shifted to 1950s diner",
+      "predicted_delta": "rubberized pad removed; bare stainless + paper only",
+      "physical_basis": "world_lock + physics §3 material availability",
+      "confidence": 0.8
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
 
 ## Thinking before deciding

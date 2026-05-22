@@ -31,32 +31,43 @@ For one cast member you receive:
 - world_lock (era + cultural envelope)
 - a thin slice of every other cast (for cross-cohort variation)
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///CAST <cast_id>` (header parses to `cast_id`).
-Embedded:
-- `//:Fields` — the 7 anatomical fields
-- `//:Sensitivity` — sensitivity entry (repeat)
-- `//:Tension` — physical tension note
+#include _shared_json_output.md
 
-```
-///CAST cast_drew
+### Decision shape (Physical-Detail-REP)
 
-//:Fields
-/:head=round skull, medium neck, square jaw with shallow cleft, low brow ridge, ears flush
-/:eyes=warm brown, medium-set, almond shape with slight outer downturn
-/:hair=short messy waves, medium density, slightly damp at temples
-/:face=wide cheekbones, broad nose bridge, rounded chin, smooth skin with faint stubble
-/:stature=5'10" / 178cm, lean-muscular build, default posture slightly forward-shouldered
-/:upperbody=moderate shoulder width, defined trapezius, lean biceps
-/:lowerbody=narrower hips than shoulders, athletic thighs, medium foot
+One decision entry per cast member. The seven anatomical fields live
+under `fields`.
 
-//:Sensitivity
-/:field_path=cast_drew.identity.stature
-/:counterfactual=if cast worked sedentary instead of physical
-/:predicted_delta=default posture loses forward-shoulder lean
-/:physical_basis=physics §2 gravity & support + §4 fatigue
-/:confidence=0.75
+```jsonc
+{
+  "decisions": [
+    {
+      "cast_id": "cast_drew",
+      "fields": {
+        "head": "round skull, medium neck, square jaw with shallow cleft, low brow ridge, ears flush",
+        "eyes": "warm brown, medium-set, almond shape with slight outer downturn",
+        "hair": "short messy waves, medium density, slightly damp at temples",
+        "face": "wide cheekbones, broad nose bridge, rounded chin, smooth skin with faint stubble",
+        "stature": "5'10\" / 178cm, lean-muscular build, default posture slightly forward-shouldered",
+        "upperbody": "moderate shoulder width, defined trapezius, lean biceps",
+        "lowerbody": "narrower hips than shoulders, athletic thighs, medium foot"
+      }
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "cast_drew.identity.stature",
+      "counterfactual": "if cast worked sedentary instead of physical",
+      "predicted_delta": "default posture loses forward-shoulder lean",
+      "physical_basis": "physics §2 gravity & support + §4 fatigue",
+      "confidence": 0.75
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
 
 ## Filling discipline (defaults, not rules)

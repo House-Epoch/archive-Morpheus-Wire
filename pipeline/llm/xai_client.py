@@ -163,9 +163,16 @@ except Exception:  # noqa: BLE001 — tracking is advisory
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
 
-DEFAULT_STAGE1_REASONING_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_REASONING_MODEL", "grok-4.20-reasoning")
-DEFAULT_REASONING_MODEL = "grok-4-1-fast-reasoning"
-DEFAULT_MULTI_AGENT_MODEL = "grok-4.20-multi-agent"
+# Single model surface. `grok-latest` is the xAI alias that always points
+# at the current Grok release (see https://docs.x.ai/developers/models/grok-4.3).
+# Legacy constants below stay exported so older callers/imports keep working,
+# but they all resolve to the same model now — every LLM task in the pipeline
+# runs on `grok-latest` with structured outputs (json_schema) instead of the
+# previous custom tier-routing.
+DEFAULT_MODEL = os.getenv("MORPHEUSWIRE_GROK_MODEL", "grok-latest")
+DEFAULT_REASONING_MODEL = DEFAULT_MODEL
+DEFAULT_STAGE1_REASONING_MODEL = DEFAULT_MODEL
+DEFAULT_MULTI_AGENT_MODEL = DEFAULT_MODEL
 XAI_BASE_URL = "https://api.x.ai/v1"
 
 
@@ -238,17 +245,6 @@ def _track_xai_usage(
         # Observability path — never let tracking break a generation.
         LOGGER.debug("usage_tracking_failed: %s", exc)
 
-_STAGE1_HINTS = (
-    "creative_coordinator",
-    "manifest_agent",
-    "director",
-)
-_MULTI_AGENT_HINTS = (
-    "creative_coordinator",
-    "manifest_agent",
-)
-
-
 def build_prompt_cache_key(namespace: str, *parts: str) -> str:
     """Build a stable prompt-cache key for repeated prompt prefixes."""
     digest = hashlib.sha256()
@@ -259,51 +255,93 @@ def build_prompt_cache_key(namespace: str, *parts: str) -> str:
     return f"screenwire:{namespace}:{digest.hexdigest()[:24]}"
 
 
-def _looks_stage1_task(task_hint: str) -> bool:
-    lowered = (task_hint or "").lower()
-    return any(token in lowered for token in _STAGE1_HINTS)
+# Strict JSON schema for the agent action-plan flow. xAI's strict mode
+# requires every property be listed in `required` and disallows
+# additionalProperties, so tool arguments ride as a JSON-encoded string
+# (`arguments_json`) that the executor parses — this is the same shape
+# OpenAI's function-calling has always used for argument transport.
+ACTION_PLAN_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "reasoning": {
+            "type": "string",
+            "description": "One short paragraph: what the model decided to do and why.",
+        },
+        "actions": {
+            "type": "array",
+            "description": "Tool calls to run, in order. Empty when the model can answer without tools.",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "tool": {"type": "string", "description": "Tool name from the catalog."},
+                    "arguments_json": {
+                        "type": "string",
+                        "description": "JSON-encoded object of arguments for this tool.",
+                    },
+                    "rationale": {
+                        "type": "string",
+                        "description": "Why this tool is being called in this position.",
+                    },
+                },
+                "required": ["tool", "arguments_json", "rationale"],
+            },
+        },
+        "final_text": {
+            "type": "string",
+            "description": (
+                "Either the final response (when actions=[]) or a draft that will "
+                "be regenerated after the tool results are observed."
+            ),
+        },
+    },
+    "required": ["reasoning", "actions", "final_text"],
+}
 
 
-def _looks_multi_agent_task(task_hint: str) -> bool:
-    lowered = (task_hint or "").lower()
-    return any(token in lowered for token in _MULTI_AGENT_HINTS)
+def _format_tool_catalog(tools: list[dict[str, Any]]) -> str:
+    """Render the xAI tool list into a catalog block for the system prompt.
+
+    Each tool entry follows xAI's chat-completion tool shape
+    (`{"type": "function", "function": {name, description, parameters}}`)
+    or the bare function shape; both are handled.
+    """
+    if not tools:
+        return "Available tools: (none)"
+    lines = ["Available tools:"]
+    for tool in tools:
+        fn = tool.get("function") if isinstance(tool.get("function"), dict) else tool
+        name = str(fn.get("name") or "").strip()
+        if not name:
+            continue
+        description = str(fn.get("description") or "").strip()
+        parameters = fn.get("parameters") or {}
+        lines.append(f"\n## {name}")
+        if description:
+            lines.append(description)
+        try:
+            params_blob = json.dumps(parameters, separators=(",", ":"), ensure_ascii=False)
+        except (TypeError, ValueError):
+            params_blob = "{}"
+        lines.append(f"Parameters schema (JSON): {params_blob}")
+    return "\n".join(lines)
 
 
 def is_multi_agent_model(model: str) -> bool:
-    return "multi-agent" in (model or "").lower()
+    """Legacy hook — multi-agent tier is retired; every task runs on grok-latest."""
+    return False
 
 
 def resolve_model_alias(model: str, *, task_hint: str = "") -> str:
-    """Map legacy Claude names and generic defaults to Grok aliases."""
-    raw = (model or "").strip()
-    lowered = raw.lower()
+    """Normalize any caller-supplied model name to the single grok-latest surface.
 
-    if not raw:
-        raw = DEFAULT_REASONING_MODEL
-        lowered = raw.lower()
-
-    if lowered.startswith("grok-"):
-        if lowered == DEFAULT_REASONING_MODEL and _looks_multi_agent_task(task_hint):
-            return DEFAULT_MULTI_AGENT_MODEL
-        if lowered == DEFAULT_REASONING_MODEL and _looks_stage1_task(task_hint):
-            return DEFAULT_STAGE1_REASONING_MODEL
-        return raw
-
-    if "haiku" in lowered:
-        return DEFAULT_REASONING_MODEL
-
-    if "opus" in lowered or "sonnet" in lowered or "claude" in lowered:
-        if _looks_multi_agent_task(task_hint):
-            return DEFAULT_MULTI_AGENT_MODEL
-        if _looks_stage1_task(task_hint):
-            return DEFAULT_STAGE1_REASONING_MODEL
-        return DEFAULT_REASONING_MODEL
-
-    if _looks_multi_agent_task(task_hint):
-        return DEFAULT_MULTI_AGENT_MODEL
-    if _looks_stage1_task(task_hint):
-        return DEFAULT_STAGE1_REASONING_MODEL
-    return DEFAULT_REASONING_MODEL
+    Kept as a function (rather than inlined) so external callers and tests
+    that import it keep working. The `task_hint` argument is preserved for
+    signature compatibility but no longer routes between tiers.
+    """
+    del task_hint  # tier hints retired; structured outputs apply uniformly.
+    return DEFAULT_MODEL
 
 
 def _build_messages(
@@ -406,7 +444,7 @@ class XAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         temperature: float = 0.7,
         max_tokens: int | None = 4096,
@@ -414,16 +452,6 @@ class XAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> str:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            return await self.generate_multi_agent(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                input_messages=messages,
-                model=resolved_model,
-                cache_key=cache_key,
-                **kwargs,
-            )
-
         request: dict[str, Any] = {
             "model": resolved_model,
             "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
@@ -445,7 +473,7 @@ class XAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         temperature: float = 0.0,
         max_tokens: int | None = 4096,
@@ -454,8 +482,6 @@ class XAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> dict[str, Any]:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_REASONING_MODEL
 
         request: dict[str, Any] = {
             "model": resolved_model,
@@ -486,7 +512,7 @@ class XAIClient(_BaseXAIClient):
         schema: dict[str, Any],
         prompt: str,
         system_prompt: str = "",
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         temperature: float = 0.0,
         max_tokens: int | None = 4096,
@@ -530,14 +556,12 @@ class XAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         input_messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_MULTI_AGENT_MODEL,
+        model: str = DEFAULT_MODEL,
         cache_key: str = "",
         previous_response_id: str | None = None,
         **kwargs: Any,
     ) -> str:
         resolved_model = resolve_model_alias(model, task_hint="")
-        if not is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_MULTI_AGENT_MODEL
 
         if input_messages is None:
             input_messages = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=None)
@@ -571,7 +595,7 @@ class SyncXAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         temperature: float = 0.7,
         max_tokens: int | None = 4096,
@@ -579,17 +603,6 @@ class SyncXAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> str:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            text, _ = self.generate_multi_agent(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                input_messages=messages,
-                model=resolved_model,
-                cache_key=cache_key,
-                **kwargs,
-            )
-            return text
-
         request: dict[str, Any] = {
             "model": resolved_model,
             "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
@@ -611,7 +624,7 @@ class SyncXAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         temperature: float = 0.0,
         max_tokens: int | None = 4096,
@@ -620,8 +633,6 @@ class SyncXAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> dict[str, Any]:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_REASONING_MODEL
 
         request: dict[str, Any] = {
             "model": resolved_model,
@@ -645,71 +656,92 @@ class SyncXAIClient(_BaseXAIClient):
         _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
         return _parse_json_response(_extract_chat_text(response), context=schema_name)
 
-    def generate_text_with_tools(
+    def generate_with_action_plan(
         self,
         *,
-        prompt: str | None = None,
+        prompt: str,
         system_prompt: str = "",
-        messages: Optional[list[dict[str, Any]]] = None,
         tools: list[dict[str, Any]],
         tool_executor: Callable[[str, str], str],
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         cache_key: str = "",
-        max_tool_turns: int = 24,
         **kwargs: Any,
     ) -> str:
-        """Run a client-side tool loop using xAI Responses API."""
+        """Single-shot action-plan loop using structured outputs.
+
+        Replaces the legacy iterative tool-call loop. The model is asked to
+        emit one `ActionPlan` JSON document: `{reasoning, actions[],
+        final_text}`. If `actions` is empty we return `final_text` directly.
+        Otherwise the executor runs every action and a second turn
+        synthesizes the results into a final response.
+
+        Trade-off: the model commits to a sequence of tool calls up front
+        and cannot branch on intermediate results within a single turn —
+        callers that need iterative branching must chain multiple calls.
+        """
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        current_input: Any = _build_messages(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            messages=messages,
+        catalog = _format_tool_catalog(tools)
+
+        plan_system = (
+            (system_prompt + "\n\n" if system_prompt else "")
+            + catalog
+            + "\n\nReturn a single JSON ActionPlan with shape "
+            "{reasoning, actions, final_text}. If you can answer the user "
+            "without running any tool, return actions=[] and put your reply "
+            "in final_text. Otherwise list the tools you need in order with "
+            "their JSON-encoded arguments; final_text will be regenerated "
+            "after the tools run."
         )
-        previous_response_id: str | None = None
 
-        for _ in range(max_tool_turns):
-            request: dict[str, Any] = {
-                "model": resolved_model,
-                "input": current_input,
-                "tools": tools,
-                **kwargs,
-            }
-            if cache_key:
-                request["prompt_cache_key"] = cache_key
-            if previous_response_id:
-                request["previous_response_id"] = previous_response_id
+        plan = self.generate_json(
+            prompt=prompt,
+            system_prompt=plan_system,
+            schema=ACTION_PLAN_SCHEMA,
+            model=resolved_model,
+            task_hint=task_hint,
+            cache_key=cache_key,
+            schema_name="morpheus_action_plan",
+            **kwargs,
+        )
 
-            response = self.client.responses.create(**request)
-            _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
+        actions = plan.get("actions") or []
+        if not actions:
+            return str(plan.get("final_text") or "").strip()
 
-            tool_outputs: list[dict[str, Any]] = []
-            for item in getattr(response, "output", []) or []:
-                if getattr(item, "type", None) != "function_call":
-                    continue
-                tool_name = getattr(item, "name", "")
-                arguments = getattr(item, "arguments", "") or ""
-                call_id = getattr(item, "call_id", "")
-                try:
-                    result = tool_executor(tool_name, arguments)
-                except Exception as exc:
-                    result = f"TOOL_ERROR: {type(exc).__name__}: {exc}"
-                tool_outputs.append(
-                    {
-                        "type": "function_call_output",
-                        "call_id": call_id,
-                        "output": result,
-                    }
-                )
+        results: list[dict[str, str]] = []
+        for action in actions:
+            tool_name = str(action.get("tool") or "").strip()
+            arguments = str(action.get("arguments_json") or "{}")
+            if not tool_name:
+                results.append({"tool": "", "arguments": arguments, "result": "TOOL_ERROR: empty tool name"})
+                continue
+            try:
+                result = tool_executor(tool_name, arguments)
+            except Exception as exc:  # noqa: BLE001 — surface to model for synthesis
+                result = f"TOOL_ERROR: {type(exc).__name__}: {exc}"
+            results.append({"tool": tool_name, "arguments": arguments, "result": result})
 
-            if not tool_outputs:
-                return _extract_response_text(response)
-
-            previous_response_id = getattr(response, "id", None)
-            current_input = tool_outputs
-
-        raise RuntimeError(
-            f"Exceeded max_tool_turns={max_tool_turns} without a final model response"
+        results_block = "\n\n".join(
+            f"## tool: {r['tool']}\nargs: {r['arguments']}\nresult:\n{r['result']}"
+            for r in results
+        )
+        draft = str(plan.get("final_text") or "").strip()
+        synthesis_prompt = (
+            "You ran the following tools to answer the user's request. Use "
+            "the results to write the final response.\n\n"
+            f"Original request:\n{prompt}\n\n"
+            f"Tool results:\n{results_block}\n\n"
+            + (f"Your draft response before running the tools:\n{draft}\n\n" if draft else "")
+            + "Write the final response now. Do not paste raw tool output unless "
+            "the user asked for it."
+        )
+        return self.generate_text(
+            prompt=synthesis_prompt,
+            system_prompt=system_prompt,
+            model=resolved_model,
+            task_hint=task_hint,
+            cache_key=f"{cache_key}:synthesis" if cache_key else "",
         )
 
     def generate_multi_agent(
@@ -718,14 +750,12 @@ class SyncXAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         input_messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_MULTI_AGENT_MODEL,
+        model: str = DEFAULT_MODEL,
         cache_key: str = "",
         previous_response_id: str | None = None,
         **kwargs: Any,
     ) -> tuple[str, str | None]:
         resolved_model = resolve_model_alias(model, task_hint="")
-        if not is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_MULTI_AGENT_MODEL
 
         if input_messages is None:
             input_messages = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=None)

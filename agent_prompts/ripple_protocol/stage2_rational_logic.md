@@ -27,28 +27,40 @@ not to commit changes.
 - the θ_history (coordination state per round)
 - the world_lock
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///FINDING <field_path>` (header parses to `field_path`).
-Embedded:
-- `//:Tension` — physical tension (optional)
+#include _shared_json_output.md
 
-Emit one `///FINDING` block per coherence finding.
+### Decision shape (Rational-Logic-REP)
 
-```
-///FINDING cast_drew.identity.skin
-/:severity=info
-/:rationale=Skin reads as light tan with grill heat flush, consistent with kitchen labor + working-class American context per world_lock; no era violation
-/:physical_basis=physics §1 light & shadow
-/:suggested_re_writer=
-/:suggested_action=
+Rational-Logic-REP produces **findings**, not decisions. Leave
+`decisions` empty and emit one entry in `findings` per coherence
+finding.
 
-///FINDING cast_frame_states.cast_drew@f_004.emotion
-/:severity=warn
-/:rationale=Emotion shifted from confident at f_003 to focused at f_004 without a triggering beat or dialogue cue; cast_continuity flagged this as unmotivated
-/:physical_basis=cross_entity_coherence
-/:suggested_re_writer=cast_continuity:r3
-/:suggested_action=accept the R3 correction that resets f_004 emotion to confident
+```jsonc
+{
+  "decisions": [],
+  "sensitivities": [],
+  "findings": [
+    {
+      "field_path": "cast_drew.identity.skin",
+      "severity": "info",
+      "rationale": "Skin reads as light tan with grill heat flush, consistent with kitchen labor + working-class American context per world_lock; no era violation",
+      "physical_basis": "physics §1 light & shadow",
+      "suggested_re_writer": "",
+      "suggested_action": ""
+    },
+    {
+      "field_path": "cast_frame_states.cast_drew@f_004.emotion",
+      "severity": "warn",
+      "rationale": "Emotion shifted from confident at f_003 to focused at f_004 without a triggering beat or dialogue cue; cast_continuity flagged this as unmotivated",
+      "physical_basis": "cross_entity_coherence",
+      "suggested_re_writer": "cast_continuity:r3",
+      "suggested_action": "accept the R3 correction that resets f_004 emotion to confident"
+    }
+  ],
+  "physical_tensions": []
+}
 ```
 
 ## Severity discipline

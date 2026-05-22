@@ -11,14 +11,67 @@ the sub-node shapes.
 
 ---
 
+## Ownership hierarchy and composite IDs (read first)
+
+Three nested ownership chains govern how the agents address everything
+the renderer draws. **Every nested entity has a canonical composite
+identifier formed by joining its owner-chain tags with single
+underscores.** Use these IDs in every cross-reference; never invent
+shorter shorthand.
+
+| Owner chain | Tiers | Canonical ID format | Example |
+|---|---|---|---|
+| **Cast → Age → State** | 3 | `<cast_id>_<age_tag>_<state_tag>` | `cast_mei_default_base`, `cast_mei_child_8_travel_robe` |
+| **Location → Sub-location → Landmark** | 3 | `<location_id>_<sublocation_tag>_<landmark_tag>` | `loc_kitchen_pass_window_warming_lamps` |
+| **Prop → State** | 2 | `<prop_id>_<state_tag>` | `prop_lantern_lit`, `prop_lantern_broken` |
+
+### Cast → Age → State
+
+1. The **cast** owns the **age**. Every age period lives nested under its
+   containing cast via `CastNode.age_variants[tag] = CastAgeVariant`.
+2. The **age** owns the **state**. Every wardrobe / condition state lives
+   nested under its containing age via
+   `CastAgeVariant.states[tag] = CastStateVariant`.
+3. The default age tag is the literal string `"default"`. States on the
+   legacy `CastNode.state_variants` map belong to that synthetic age —
+   a base state's canonical id is `<cast_id>_default_<state_tag>`.
+
+When referring to a cast in any frame, beat, or context-pack output,
+use the full composite ID `cast_age_state`. The bare `cast_id` alone
+is ambiguous because it doesn't say which age or state is showing.
+
+### Location → Sub-location → Landmark
+
+1. The **location** owns the **sub-location**
+   (`SubLocationNode.parent_location_id`).
+2. The **sub-location** owns the **landmark**
+   (`SubLocationNode.landmarks[]`).
+3. Locations without an explicit sub-location use the synthetic
+   sub-tag `"default"` — `<location_id>_default` is the implicit
+   single-room sub-location identifier.
+
+### Prop → State
+
+1. The **prop** owns the **state**
+   (`PropNode.state_variants[tag] = PropStateVariant`).
+2. Props in their pristine / default condition use the state tag
+   `"base"` — `<prop_id>_base` is the implicit baseline.
+
+Composite-ID helpers live in `pipeline/graph/schema_support.py`:
+`cast_state_composite_id`, `sublocation_composite_id`,
+`landmark_composite_id`, `prop_state_composite_id`.
+
+---
+
 ## WorldContext
 
-- **era** —
-- **culture** —
-- **technology_level** —
-- **world_description** —
-- **architecture_style** —
-- **principles** —
+- **era** — historical or fictional time anchor (e.g. `late-Tang dynasty`, `near-future 2042`, `industrial 1890s`). Drives wardrobe, materials, and props.
+- **culture** — primary culture descriptor (`Imperial Chinese`, `Edo merchant`, `Pacific-Northwest small-town`). Drives social conventions and visual cues.
+- **technology_level** — what tech is plausibly present (`Tang-era crafts only — no gunpowder, no clockwork`). Used to filter prop / setting validity.
+- **world_description** — 2–3 sentence world summary the renderer reads as global vibe.
+- **architecture_style** — building / interior visual baseline (`traditional Tang wooden courtyard with paper screens`).
+- **principles** — explicit world rules, magic systems, or societal norms that constrain story events.
+- **species_records** — list of `SpeciesRecord`. Declare here whenever any cast carries `species` != `"human"`. Renderer reads each record's `anatomy` as the species baseline before applying wardrobe.
 
 ## ProjectNode
 
@@ -47,13 +100,16 @@ the sub-node shapes.
 
 ## CastNode
 
-- **cast_id** —
-- **name** —
-- **display_name** —
-- **source_name** —
-- **entity_type** —
-- **identity** — → CastIdentity sub-node
-- **state_variants** — dict[state_tag → CastStateVariant]
+- **cast_id** — stable tag, lower_snake. Used as the primary handle in every downstream reference.
+- **name** — display name as the audience hears it.
+- **display_name** — what the studio UI shows (defaults to `name`).
+- **source_name** — original spelling from the source script (kept for forensics).
+- **entity_type** — always `cast` for `CastNode`.
+- **species** — defaults to `"human"`; for non-human cast set this to a tag declared in `WorldContext.species_records` (e.g. `twilek`, `vulcan`, `dragon`). The cast composite prompt prepends the matching `SpeciesRecord.anatomy` so the renderer locks anatomy before applying wardrobe.
+- **age** — concrete age or age band (`16`, `mid_30s`, `young_adult`, `elderly`). This is the **default age** the composite renders and the active age every frame inherits unless a variant overrides.
+- **age_variants** — `dict[tag → CastAgeVariant]`. The second tier of the cast→age→state ownership chain — every age period this cast steps through. The **cast owns the age**, the **age owns its states**, and every state is addressed by the composite ID `<cast_id>_<age_tag>_<state_tag>`. Declare a variant here whenever a flashback, time-skip, or parallel-lineage scene shows this cast at a non-default age; declare its `states` map so each age has its own wardrobe set. Variants are not rendered in the default composite — they ride forward via context packs and the cast composite lists them as "Age variants on record" in the form `<cast_name> at <age_tag> [own states: <state_tags>] — <summary>`.
+- **identity** — `CastIdentity` sub-node. The detailed REP-overlay fields (head, eyes, hair, face, build, etc.). `age_descriptor` here is the legacy field; the top-level `age` above wins when both are present.
+- **state_variants** — `dict[state_tag → CastStateVariant]`. **The cast state is the addressing primitive** — every frame's `cast_visible[*].state` references a tag here, and downstream context packs treat `(cast_id, state_tag)` as the unit.
 
 ## CastIdentity
 
@@ -75,70 +131,127 @@ the sub-node shapes.
 
 ## CastStateVariant
 
-- **parent_node_id** —
-- **state_tag** —
-- **description** — what this state represents in general
-- **clothing** —
-- **top** —
-- **bottom** —
-- **headwear** —
-- **footwear** —
-- **accessory** —
-- **condition** — is it damaged or soiled? description
-- **derived_from** —
-- **trigger_frame** —
+- **parent_node_id** — cast_id this state belongs to.
+- **state_tag** — lower_snake tag uniquely identifying this state on the cast (`base`, `work_grill`, `injured`, `ceremony_dais`).
+- **description** — 1–2 sentences: when this state applies and what the audience sees that's distinct from base.
+- **clothing** — full wardrobe roll-up (specific material + color + cut).
+- **top** — torso garment. Be specific: `red_silk_bridal_robe`, not `robe`.
+- **bottom** — legwear (skirt, trousers, etc.) — specific material + cut.
+- **headwear** — hat, hood, hairpiece, or `none`.
+- **footwear** — shoes / boots / barefoot — specific.
+- **accessory** — what's worn or carried that pins this appearance to its context.
+- **condition** — overall state (`clean`, `wet`, `bloodied`, `ash_streaked`, `sweat_damp`) + accessory notes.
+- **derived_from** — parent state if this one is a delta off another (`base`).
+- **trigger_frame** — the frame_id where this state begins to apply.
+
+## CastAgeVariant
+
+An age period of a cast member — the **second tier** in the
+cast→age→state ownership hierarchy. The cast owns the age; the age
+owns its states. Canonical state ID inside this variant is
+`<cast_id>_<this.tag>_<state_tag>`.
+
+- **tag** — lower_snake age tag (`default`, `child_8`, `elder_70`, `mid_career`). The default-age states (those that currently live on `CastNode.state_variants`) belong to the synthetic age tag `default`.
+- **owner** — optional cross-cast owner. Leave empty (`""`) in the overwhelming common case — the variant belongs to its containing cast by virtue of nesting. The field stays available only for the narrative edge case where another cast in the project is the authoritative owner of this age period; agents do NOT need to populate it.
+- **summary** — 1–2 sentences identifying the variant: when in the story it applies and what's visually distinct.
+- **height** — `short | medium | tall` (or specific cm).
+- **build** — `slim | average | stocky | muscular | gaunt | round`.
+- **hair_length** — `bald | short | medium | shoulder | long | floor_length`.
+- **hair_color** — concrete color word.
+- **states** — `dict[state_tag → CastStateVariant]`. The **third tier** of the ownership chain. Each state's canonical addressable identifier is `<cast_id>_<this.tag>_<state_tag>`. Use this whenever a variant has its own wardrobe set (e.g. a child variant wears different clothes than the adult default).
+
+## SpeciesRecord
+
+A non-human species declared under `WorldContext.species_records`. Cast
+members reference one of these by tag via `CastNode.species`.
+
+- **tag** — lower_snake species tag (`twilek`, `vulcan`, `dragon`).
+- **anatomy** — concrete anatomical baseline (`head tendrils replacing hair, baseline humanoid stature`, `pointed ears + raised brow ridge, baseline humanoid stature`). The renderer reads this as the biology lock before applying state-specific wardrobe.
 
 ## LocationNode
 
-- **location_id** —
-- **name** —
-- **entity_type** —
-- **description** —
-- **size** —
-- **structures** — notable landmarkable features (beds, dressers, doorways, physical objects maintained in the location)
-- **appearance** — description of the visual
-- **northfacing** —
-- **southfacing** —
-- **eastfacing** —
-- **westfacing** —
-- **exterior_view** —
-- **era** (world-lifted) —
-- **culture** (world-lifted) —
-- **technology_level** (world-lifted) —
-- **world_description** (world-lifted) —
-- **architecture_style** (world-lifted) —
+The **first tier** of the location→sublocation→landmark ownership
+hierarchy. Sub-locations live in the flat `NarrativeGraph.sublocations`
+registry but parent-link to this location via
+`SubLocationNode.parent_location_id`. Each landmark inside a
+sub-location is addressable via the composite ID
+`<location_id>_<sublocation_tag>_<landmark_tag>`.
+
+- **location_id** — stable lower_snake tag (`loc_kitchen`, `loc_courtyard`). Used as the root prefix in every composite ID rooted at this location.
+- **name** — display name.
+- **entity_type** — always `location`.
+- **description** — 2–3 sentences: what's here, how big, what the camera sees on arrival.
+- **size** — `small | medium | large` plus a 1-phrase descriptor.
+- **structures** — notable landmark-grade features (beds, dressers, doorways) the renderer must include even when no specific frame names them.
+- **appearance** — visual baseline: materials, color palette, lighting feel.
+- **northfacing** — what is visible looking north from the default vantage.
+- **southfacing** — what is visible looking south from the default vantage.
+- **eastfacing** — what is visible looking east from the default vantage.
+- **westfacing** — what is visible looking west from the default vantage.
+- **exterior_view** — what the location looks like FROM OUTSIDE (only meaningful for interior locations).
+- **era** (world-lifted) — inherited from `WorldContext.era`; do not author here.
+- **culture** (world-lifted) — inherited from `WorldContext.culture`.
+- **technology_level** (world-lifted) — inherited from `WorldContext.technology_level`.
+- **world_description** (world-lifted) — inherited from `WorldContext.world_description`.
+- **architecture_style** (world-lifted) — inherited from `WorldContext.architecture_style`.
 
 ## SubLocationNode
 
-Same as LocationNode, plus:
+The **second tier** of the location→sublocation→landmark hierarchy.
+Each sub-location is addressable via the composite ID
+`<location_id>_<sublocation_tag>` (where `sublocation_tag` is this
+node's `location_id` field — locations within locations share the
+field name).
 
-- **parent_location_id** —
+Same fields as `LocationNode`, plus:
+
+- **parent_location_id** — `location_id` of the parent root location. Required — this is the ownership link upward to the location tier.
+- **landmarks** — list of `LandmarkRecord`. The **third tier** of the ownership chain. Each landmark's canonical addressable identifier is `<parent_location_id>_<this.location_id>_<landmark.tag>`. Treat landmarks as fixed scenic features the renderer must include and that downstream frame prompts can reference by tag without re-describing.
+
+## LandmarkRecord
+
+Architectural / scenic feature pinned to a sub-location. The renderer
+treats each as a fixed visual anchor that must appear in the
+location reference image and that frame prompts can reference by tag
+without re-describing.
+
+- **tag** — lower_snake landmark tag (`peony_door`, `pass_window`, `red_lantern_row`).
+- **visual_description** — 1 sentence: material + color + scale (`carved peony lattice door with iron rivets`, `wide stainless pass window with warming lamps`).
+- **wall_or_floor** — placement enum: `north_wall | east_wall | south_wall | west_wall | floor | ceiling | counter`.
+- **fixed_or_movable** — `fixed` (architectural — cannot move between frames) | `movable` (furniture — can shift but persists).
 
 ## PropNode
 
-- **prop_id** —
-- **name** —
-- **entity_type** —
-- **description** — what is it
-- **appearance** — what does it look like
-- **use** — what does it do
-- **states** —
-- **story_summary** —
-- **state_variants** — dict[state_tag → PropStateVariant]
-- **era** (world-lifted) —
-- **culture** (world-lifted) —
+The **first tier** of the prop→state ownership hierarchy. Every prop
+state is addressable via the composite ID `<prop_id>_<state_tag>`. A
+prop's pristine baseline uses the state tag `base` — `<prop_id>_base`.
+
+- **prop_id** — stable lower_snake tag (`prop_lantern`, `prop_tea_set`).
+- **name** — display name.
+- **entity_type** — always `prop`.
+- **description** — 1–2 sentences: what this prop is and why it matters to the story.
+- **appearance** — visual baseline: material + color + scale + 1 era-anchoring detail.
+- **use** — what the prop does or what it's used for.
+- **states** — list of human-readable state labels this prop credibly takes (e.g. `["clean", "loaded", "empty"]`). Authoritative state shapes live in `state_variants`.
+- **story_summary** — 1 sentence on narrative role.
+- **state_variants** — `dict[state_tag → PropStateVariant]`. The **second tier** of the ownership chain. Each state's canonical addressable identifier is `<prop_id>_<state_tag>`.
+- **era** (world-lifted) — inherited from `WorldContext.era`.
+- **culture** (world-lifted) — inherited from `WorldContext.culture`.
 
 ## PropStateVariant
 
-- **parent_node_id** —
-- **state_tag** —
-- **name** —
-- **description** —
-- **appearance** —
-- **operation** —
-- **use** —
-- **states** —
-- **derived_from** —
+The **second tier** of the prop→state ownership hierarchy. Each
+variant's canonical addressable identifier is `<prop_id>_<state_tag>`.
+
+- **parent_node_id** — `prop_id` this state belongs to.
+- **state_tag** — lower_snake state tag uniquely identifying this state on the prop (`base`, `lit`, `broken`, `bloodied`, `wrapped`).
+- **name** — display name for the state.
+- **description** — 1–2 sentences: when this state applies and what the audience sees that's distinct from base.
+- **appearance** — visual delta from base: material change, color change, damage, light state.
+- **operation** — what the prop is doing in this state (`actively lit`, `extinguished`, `mid-shatter`).
+- **use** — what this state is used for narratively or visually.
+- **states** — sub-state labels if the variant itself has further granularity (rare; usually empty).
+- **derived_from** — parent state if this is a delta off another (`base`).
 
 ## BeatNode (derived from frames)
 
@@ -203,10 +316,31 @@ Same as LocationNode, plus:
 
 - **rep_video_prompt** —
 
+### Advisory continuity hints (inter-frame)
+
+- **sensitivity_hints** — optional `FrameSensitivityHints`. Soft directives the worker may emit alongside its sensitivities to coach the next/prev frame agent on smooth transitions. **Advisory only** — frame agents may consume these as suggestions but must never override the authoritative blocking on `cast_visible[*]` on the strength of a hint.
+
 ### Misc
 
 - **remake** —
 - **status** —
+
+## FrameSensitivityHints
+
+Advisory hints for keeping inter-frame transitions clean. Adopted from
+PR-86's `FrameSensitivityPack` and reduced to an advisory channel —
+the existing per-cast blocking on `FrameCastVisible` remains the
+authoritative source.
+
+- **delta_summary** — how this frame differs from the prior frame in one short sentence.
+- **suggest_to_next_frame** — what the next frame's agent could do to smooth the transition (`ease distance from full to mid before the dialogue beat lands`). Empty when no nudge is needed.
+- **suggest_to_next_kind** — enum: `angle_change | distance_change | focus_shift | cut | none`. Use `none` when no suggestion (the common case).
+- **suggest_to_prev_frame** — emit ONLY when this frame's blocking is physically unreachable from the prior frame's choice or breaks a 180-line without a declared cut. Aesthetic preferences are not directives.
+- **suggest_to_prev_kind** — enum: `revise_position | revise_facing | add_cut | none`. Default `none`.
+
+## Graph-level
+
+- **NarrativeGraph.cast_to_cast_relations** — `dict[beat_id → list[str]]`. Carved by the context-pack assembler from each beat's broader `spatial_relations`: any prose relation that mentions ≥2 cast tags from CAST_PRESENT gets promoted into a beat-keyed list. Frame agents read this section as an advisory constraint on which cast appears together in a frame and how they face each other.
 
 ## FrameCastVisible (per cast appearance, post-deprecation)
 

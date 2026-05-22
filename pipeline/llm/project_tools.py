@@ -64,7 +64,7 @@ _WRITE_ONLY_PROJECT_PREFIXES = (
     "props/",
 )
 
-STORYBOARD_REP_MODEL = "grok-4-1-fast-reasoning"
+STORYBOARD_REP_MODEL = "grok-latest"
 STORYBOARD_REP_SYSTEM_PROMPT = """\
 You are the Morpheus storyboard REP audit lead for a cinematic image pipeline.
 You receive up to 8 continuous rendered frame images, frame/manifest facts,

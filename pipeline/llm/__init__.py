@@ -1,6 +1,7 @@
 """Shared xAI transport layer for ScreenWire."""
 
 from .xai_client import (
+    DEFAULT_MODEL,
     DEFAULT_MULTI_AGENT_MODEL,
     DEFAULT_REASONING_MODEL,
     DEFAULT_STAGE1_REASONING_MODEL,
@@ -13,6 +14,7 @@ from .xai_client import (
 from .morpheus_agent import MorpheusAgent, extract_visual_references
 
 __all__ = [
+    "DEFAULT_MODEL",
     "DEFAULT_MULTI_AGENT_MODEL",
     "DEFAULT_REASONING_MODEL",
     "DEFAULT_STAGE1_REASONING_MODEL",

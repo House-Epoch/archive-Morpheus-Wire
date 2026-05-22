@@ -63,55 +63,71 @@ questions in order:
 - Is there a staged handoff or drop in between?
 - If not: tension.
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///CONTINUITY <scene_id-or-window>` (header is freeform — typically the scene_id or `f_002→f_003`).
-Embedded:
-- `//:Observation` — one observation entry (repeat for multiple)
-- `//:Correction` — one continuity_correction entry (repeat)
-- `//:Sensitivity` — sensitivity
-- `//:Tension` — tension
+#include _shared_json_output.md
 
-```
-///CONTINUITY scene_02
+### Decision shape (Cast-Continuity-REP)
 
-//:Observation
-/:type=position
-/:cast_id=cast_drew
-/:frame_left=f_002
-/:frame_right=f_003
-/:description=Drew shifts from frame_left_third to frame_center between adjacent frames
-/:is_motivated=true
-/:motivating_evidence=action shifts from working flat top to sliding tray toward pass window
+One decision entry per scene window. `observations` collects what you
+walked through (most observations will not yield a correction);
+`continuity_corrections` is a strict subset — only entries with
+confidence ≥ 0.7 and a nameable right value.
 
-//:Observation
-/:type=emotion
-/:cast_id=cast_drew
-/:frame_left=f_003
-/:frame_right=f_004
-/:description=Drew shifts from confident to focused without trigger
-/:is_motivated=false
-/:motivating_evidence=
-
-//:Correction
-/:field_path=cast_frame_states.cast_drew@f_004.emotion
-/:current_value=focused
-/:corrected_value=confident
-/:rationale=R2 fist-bump beat establishes confident; no triggering event between f_003 and f_004 to reset
-/:supersedes_writer=frame_position_rep:r2
-/:confidence=0.75
-
-//:Sensitivity
-/:field_path=continuity.scene_02.cast_drew.emotion_arc
-/:counterfactual=if beat structure split scene_02 into two beats
-/:predicted_delta=emotion shift becomes motivated by beat boundary
-/:physical_basis=physics §4 fatigue + narrative beat-turn rule
-/:confidence=0.5
+```jsonc
+{
+  "decisions": [
+    {
+      "scene_or_window": "scene_02",
+      "observations": [
+        {
+          "type": "position",
+          "cast_id": "cast_drew",
+          "frame_left": "f_002",
+          "frame_right": "f_003",
+          "description": "Drew shifts from frame_left_third to frame_center between adjacent frames",
+          "is_motivated": true,
+          "motivating_evidence": "action shifts from working flat top to sliding tray toward pass window"
+        },
+        {
+          "type": "emotion",
+          "cast_id": "cast_drew",
+          "frame_left": "f_003",
+          "frame_right": "f_004",
+          "description": "Drew shifts from confident to focused without trigger",
+          "is_motivated": false,
+          "motivating_evidence": ""
+        }
+      ],
+      "continuity_corrections": [
+        {
+          "field_path": "cast_frame_states.cast_drew@f_004.emotion",
+          "current_value": "focused",
+          "corrected_value": "confident",
+          "rationale": "R2 fist-bump beat establishes confident; no triggering event between f_003 and f_004 to reset",
+          "supersedes_writer": "frame_position_rep:r2",
+          "confidence": 0.75
+        }
+      ]
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "continuity.scene_02.cast_drew.emotion_arc",
+      "counterfactual": "if beat structure split scene_02 into two beats",
+      "predicted_delta": "emotion shift becomes motivated by beat boundary",
+      "physical_basis": "physics §4 fatigue + narrative beat-turn rule",
+      "confidence": 0.5
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
 
 Observe first, suggest second. Most observations should yield NO
-correction — only emit `//:Correction` when confidence ≥ 0.7 and you
-can name the right value.
+correction — only emit a `continuity_corrections` entry when confidence
+≥ 0.7 and you can name the right value.
 
 ## When to suggest a correction
 

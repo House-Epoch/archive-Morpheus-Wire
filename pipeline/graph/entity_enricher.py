@@ -43,7 +43,7 @@ from pipeline.llm.xai_client import XAIClient
 
 logger = logging.getLogger("graph.entity_enricher")
 
-ENTITY_ENRICHER_MODEL = "grok-4-1-fast-reasoning"
+ENTITY_ENRICHER_MODEL = "grok-latest"
 ENTITY_ENRICHER_TEMPERATURE = 0.4
 ENTITY_ENRICHER_MAX_TOKENS = 1400
 ENTITY_ENRICHER_MAX_CONCURRENT = 24

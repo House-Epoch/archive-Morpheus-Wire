@@ -14,7 +14,7 @@ from pipeline import project_runtime_config as _project_runtime_config
 from pipeline.cast_identity_quality import is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier
 from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key
 
-PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest")
 _CAST_ID_META_TOKENS = {"cast_id", "cast_ids", "cast_states"}
 _PHASE1_STRUCTURED_CAST_REFERENCE_FIELDS = {
     "cast",

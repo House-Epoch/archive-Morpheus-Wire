@@ -95,9 +95,9 @@ class QATidier(Protocol):
 
 # ─── Dialogue density tidier ─────────────────────────────────────────────────
 
-# Same reasoning family used by the primary graph pipeline so QA inferences
+# Same model used by the primary graph pipeline so QA inferences
 # follow its cost and quality envelope.
-_QA_MODEL = "grok-4-1-fast-reasoning"
+_QA_MODEL = "grok-latest"
 _QA_TEMPERATURE = 0.2
 _QA_MAX_TOKENS = 512
 
