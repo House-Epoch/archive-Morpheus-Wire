@@ -332,7 +332,7 @@ def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
             {
                 "prompt": "prompt",
                 "system_prompt": "system",
-                "model": "grok-4-1-fast",
+                "model": "grok-latest",
                 "cache_key": "cache",
                 "max_tokens": 24000,
                 "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
@@ -341,10 +341,9 @@ def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
     ]
 
 
-def test_manifest_agent_generate_routes_legacy_multi_agent_through_chat(monkeypatch):
-    """Legacy `*-multi-agent-*` model names still resolve, but the new
-    grok-latest surface only exposes chat completions / structured outputs,
-    so the multi-agent endpoint is never called even with a legacy override.
+def test_manifest_agent_generate_routes_legacy_model_name_through_chat(monkeypatch):
+    """Legacy model names still resolve, but the grok-latest surface only
+    exposes chat completions / structured outputs.
     """
     calls = []
 
@@ -358,7 +357,7 @@ def test_manifest_agent_generate_routes_legacy_multi_agent_through_chat(monkeypa
             return "multi-output", "response_id"
 
     monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
-    monkeypatch.setattr(manifest_language, "PHASE_1_MANIFEST_MODEL", "grok-4.20-multi-agent-0309")
+    monkeypatch.setattr(manifest_language, "PHASE_1_MANIFEST_MODEL", "grok-4.3")
 
     text, response_id = manifest_language._manifest_agent_generate(
         prompt="prompt",
@@ -375,7 +374,7 @@ def test_manifest_agent_generate_routes_legacy_multi_agent_through_chat(monkeypa
             {
                 "prompt": "prompt",
                 "system_prompt": "system",
-                "model": "grok-4.20-multi-agent-0309",
+                "model": "grok-latest",
                 "cache_key": "cache",
                 "max_tokens": 8000,
                 "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,

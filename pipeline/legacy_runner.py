@@ -52,6 +52,7 @@ from pipeline.llm.xai_client import (
     DEFAULT_STAGE1_REASONING_MODEL,
     SyncXAIClient,
     build_prompt_cache_key,
+    resolve_model_alias,
 )
 from pipeline.phases.phase_0_onboard import Phase0Context, run_phase_0
 from pipeline.phases.phase_1_outline import Phase1OutlineContext, run_phase_1_outline
@@ -203,7 +204,10 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 PHASE_1_OUTLINE_MODEL = DEFAULT_STAGE1_REASONING_MODEL
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-latest")
+PHASE_1_MANIFEST_MODEL = resolve_model_alias(
+    os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-latest"),
+    task_hint="manifest_agent",
+)
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS = int(
     os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "24000")
@@ -214,9 +218,15 @@ PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS = int(
 PHASE_1_MANIFEST_FRAME_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
 )
-PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest")
+PHASE_1_HEALER_MODEL = resolve_model_alias(
+    os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest"),
+    task_hint="phase1_graph_healer",
+)
 PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
-PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-latest")
+PHASE_2_HEALER_MODEL = resolve_model_alias(
+    os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-latest"),
+    task_hint="phase2_graph_healer",
+)
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
@@ -2824,15 +2834,15 @@ def _phase2_healer_context(project_dir: Path, issues: list[str]) -> str:
 
 
 def _phase2_run_graph_healer(project_dir: Path, issues: list[str]) -> dict[str, Any]:
-    def _generate_multi_agent(**kwargs: Any) -> tuple[str, Any]:
-        return SyncXAIClient().generate_multi_agent(**kwargs)
+    def _generate_text(**kwargs: Any) -> str:
+        return SyncXAIClient().generate_text(**kwargs)
 
     return _phase2_graph_healer.run_graph_healer(
         project_dir,
         issues,
         phase_2_healer_model=PHASE_2_HEALER_MODEL,
         parse_pipe_tag_fields=_parse_pipe_tag_fields,
-        generate_multi_agent=_generate_multi_agent,
+        generate_text=_generate_text,
         parse_healer_json=_phase1_parse_healer_json,
         build_prompt_cache_key=build_prompt_cache_key,
         apply_graph_healer_payload=_phase2_apply_graph_healer_payload,
@@ -3991,7 +4001,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
     t2b = Timer()
     if not dry_run:
         log_ok(
-            f"Frame contracts authored by Phase 1/2 multi-agent pipeline — "
+            f"Frame contracts authored by Phase 1/2 grok-latest structured pipeline — "
             f"frame enricher removed in Phase 2 redesign ({len(graph.frames)} frame(s))"
         )
     else:
@@ -5099,7 +5109,7 @@ def parse_args() -> argparse.Namespace:
         "--model",
         type=str,
         default=None,
-        help="Override default model for all agents (e.g., grok-4-1-fast-reasoning)",
+        help="Legacy model override; normalized to grok-latest by the runtime.",
     )
     parser.add_argument(
         "--parallel-phase4",
@@ -5156,7 +5166,7 @@ def main() -> None:
 
     # Override model if specified
     if args.model:
-        DEFAULT_MODEL = args.model
+        DEFAULT_MODEL = resolve_model_alias(args.model, task_hint="legacy_runner_cli")
         log(f"Model override: {DEFAULT_MODEL}")
 
     # Resolve project directory.

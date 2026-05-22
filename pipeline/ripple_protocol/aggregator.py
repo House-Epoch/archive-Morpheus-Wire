@@ -147,13 +147,22 @@ async def aggregate(
     import os
     import time
 
-    from pipeline.llm.xai_client import XAIClient, _extract_chat_text, _parse_json_response  # noqa: SLF001
+    from pipeline.llm.xai_client import (  # noqa: SLF001
+        DEFAULT_MODEL,
+        XAIClient,
+        _extract_chat_text,
+        _parse_json_response,
+        resolve_model_alias,
+    )
 
     api_key = os.environ.get("MORPHEUSWIRE_XAI_API_KEY") or os.environ.get("XAI_API_KEY")
     if not api_key:
         raise RuntimeError("MORPHEUSWIRE_XAI_API_KEY (or XAI_API_KEY) is not set")
 
-    model = os.environ.get("MORPHEUSWIRE_REP_OVERLAY_AGGREGATOR_MODEL", "grok-latest")
+    model = resolve_model_alias(
+        os.environ.get("MORPHEUSWIRE_REP_OVERLAY_AGGREGATOR_MODEL", DEFAULT_MODEL),
+        task_hint="ripple_protocol_aggregator",
+    )
 
     client = XAIClient(api_key=api_key)
     system_prompt = load_prompt("aggregator")

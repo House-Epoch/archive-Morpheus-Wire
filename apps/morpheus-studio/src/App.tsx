@@ -351,7 +351,9 @@ function StudioRuntime({
       cancelled = true;
     };
   }, [
+    currentProject,
     currentProjectId,
+    currentProjectStatus,
     currentView,
     selectProject,
     setCurrentView,

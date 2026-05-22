@@ -12,6 +12,49 @@ import {
 import type { Entity } from '../types';
 import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
 
+type CastPanelEntity = Entity & { type: 'cast' | 'cast_variant' };
+
+type CastStateCard = {
+  key: string;
+  tag: string;
+  name: string;
+  description: string;
+  imageUrl?: string | null;
+  status: string;
+  isBase: boolean;
+};
+
+function entityMetadata(entity: Entity): Record<string, unknown> {
+  return entity.metadata && typeof entity.metadata === 'object'
+    ? entity.metadata
+    : {};
+}
+
+function castVariantParentId(entity: CastPanelEntity): string {
+  const metadata = entityMetadata(entity);
+  return String(
+    entity.parentId ||
+      metadata.parentId ||
+      metadata.parent_cast_id ||
+      entity.id.split(':')[0] ||
+      '',
+  ).trim();
+}
+
+function castVariantTag(entity: CastPanelEntity): string {
+  const metadata = entityMetadata(entity);
+  const raw = entity.tag || metadata.tag || metadata.state_tag || entity.id.split(':')[1] || '';
+  return String(raw).trim();
+}
+
+function statusLabel(status: string): string {
+  if (status === 'complete' || status === 'ready') return 'Ready';
+  if (status === 'generating') return 'Generating';
+  if (status === 'skipped') return 'Skipped';
+  if (status === 'error') return 'Error';
+  return 'Pending';
+}
+
 export function LeftPanel() {
   const {
     activeTab,
@@ -25,11 +68,12 @@ export function LeftPanel() {
     reports,
   } = useMorpheusStore();
 
+  const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   // Cast panel includes both base cast members and their per-state-tag
   // variant rows (cast_variant) so each clothing/condition variant
   // renders as its own card next to the base. Variants carry a parentId
   // pointing back at the base cast so the panel can group/sort them.
-  const cast = entities.filter(
+  const castPanelEntities = entities.filter(
     (e): e is Entity & { type: 'cast' | 'cast_variant' } =>
       e.type === 'cast' || e.type === 'cast_variant',
   );
@@ -40,14 +84,81 @@ export function LeftPanel() {
     switch (status) {
       case 'complete':
       case 'approved':
+      case 'ready':
         return <Check size={12} style={{ color: 'var(--success)' }} />;
       case 'generating':
         return <Clock size={12} style={{ color: 'var(--accent)' }} />;
       case 'error':
+      case 'skipped':
         return <AlertCircle size={12} style={{ color: 'var(--error)' }} />;
       default:
         return null;
     }
+  };
+
+  const renderCastStateCard = (card: CastStateCard) => {
+    const hasImage = Boolean(card.imageUrl);
+    const displayName = `${card.name} - ${card.tag.replace(/_/g, ' ')}`;
+    return (
+      <div
+        key={card.key}
+        className={`entity-card entity-card-cast cast-state-card ${hasImage ? 'has-image' : 'no-image'} ${card.isBase ? 'is-base-state' : 'is-variant'}`.trim()}
+        data-state-tag={card.tag}
+        data-state-status={card.status}
+      >
+        <div className="entity-card-image cast">
+          {hasImage ? (
+            <img
+              src={card.imageUrl || undefined}
+              alt={displayName}
+              className="entity-card-img-cast"
+              loading="lazy"
+            />
+          ) : (
+            <div className="entity-card-empty-state" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: 'var(--bg-tertiary)' }}>
+              <Users size={card.isBase ? 32 : 28} style={{ color: 'var(--text-muted)', opacity: card.isBase ? 1 : 0.65 }} />
+            </div>
+          )}
+          {hasImage && (
+            <>
+              <div className="entity-card-name-pill">
+                <span>{displayName}</span>
+              </div>
+              <div className="entity-card-overlay">
+                <div className="entity-card-overlay-header">
+                  <span className="entity-card-name entity-card-name-overlay">{displayName}</span>
+                  {getStatusIcon(card.status)}
+                </div>
+                <span className="entity-card-type entity-card-type-overlay">
+                  Cast state - {statusLabel(card.status)}
+                </span>
+                <div className="entity-card-tag-strip">
+                  <span className="entity-card-tag is-active">{card.tag.replace(/_/g, ' ')}</span>
+                </div>
+                {card.description && (
+                  <p className="entity-card-story-summary entity-card-story-summary-overlay">{card.description}</p>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+        {!hasImage && (
+          <div className="entity-card-info">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+              <span className="entity-card-name">{displayName}</span>
+              {getStatusIcon(card.status)}
+            </div>
+            <span className="entity-card-type">Cast state - {statusLabel(card.status)}</span>
+            <div className="entity-card-tag-strip" style={{ marginTop: 6 }}>
+              <span className="entity-card-tag is-active">{card.tag.replace(/_/g, ' ')}</span>
+            </div>
+            <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '6px', lineHeight: 1.4 }}>
+              {card.description}
+            </p>
+          </div>
+        )}
+      </div>
+    );
   };
 
   const renderContent = () => {
@@ -65,173 +176,104 @@ export function LeftPanel() {
         );
       }
 
-      case 'script':
+      case 'script': {
+        const beatCount = skeletonPlan?.outlineSections?.reduce((total, section) => (
+          section.kind === 'beats' && Array.isArray(section.items)
+            ? total + section.items.length
+            : total
+        ), 0) ?? 0;
         return (
-          <div style={{ fontFamily: 'IBM Plex Serif, serif', lineHeight: 1.7 }}>
-            <div style={{ 
-              background: 'var(--bg-primary)', 
-              padding: '20px', 
-              borderRadius: '12px',
-              border: '1px solid var(--border-subtle)'
-            }}>
-              <p style={{ 
-                textAlign: 'center', 
-                textTransform: 'uppercase',
-                letterSpacing: '0.1em',
-                fontSize: '12px',
-                marginBottom: '24px',
-                color: 'var(--text-muted)'
-              }}>
-                {currentProject?.name || 'UNTITLED'}
-              </p>
-              
-              <div style={{ marginBottom: '24px' }}>
-                <p style={{ 
-                  textTransform: 'uppercase',
-                  fontSize: '13px',
-                  color: 'var(--text-muted)',
-                  marginBottom: '8px'
-                }}>
-                  FADE IN:
-                </p>
-                <p style={{ 
-                  textTransform: 'uppercase',
-                  fontSize: '13px',
-                  color: 'var(--text-muted)'
-                }}>
-                  EXT. COASTAL ROAD - DUSK
-                </p>
-              </div>
-
-              <div style={{ marginBottom: '16px' }}>
-                <p style={{ marginBottom: '12px' }}>
-                  A vintage sedan winds along the cliffside road. The lighthouse looms in the distance, 
-                  its beam cutting through the gathering fog.
-                </p>
-              </div>
-
-              <div style={{ marginBottom: '16px' }}>
-                <p style={{ textTransform: 'uppercase', fontSize: '13px', marginBottom: '8px' }}>
-                  Elena (V.O.)
-                </p>
-                <p style={{ marginLeft: '24px' }}>
-                  They said he hasn't spoken to anyone in fifteen years.
-                </p>
-              </div>
-
-              <div style={{ marginBottom: '16px' }}>
-                <p style={{ 
-                  textTransform: 'uppercase',
-                  fontSize: '13px',
-                  color: 'var(--text-muted)'
-                }}>
-                  INT. CAR - CONTINUOUS
-                </p>
-              </div>
-
-              <div>
-                <p>
-                  ELENA VOSS (30s), determined eyes fixed on the road ahead, grips the steering wheel.
-                  Her phone buzzes. She ignores it.
-                </p>
-              </div>
-            </div>
+          <div className="left-script-brief">
+            <span>Script</span>
+            <strong>{beatCount > 0 ? `${beatCount} frame${beatCount === 1 ? '' : 's'}` : 'Preparing frames'}</strong>
+            <p>{scriptText ? 'Structured review is available in the script workspace.' : 'Script material will appear after the writing pass lands.'}</p>
           </div>
         );
+      }
 
-      case 'cast':
+      case 'cast': {
+        const explicitVariants = castPanelEntities.filter((member): member is CastPanelEntity & { type: 'cast_variant' } => member.type === 'cast_variant');
+        const renderedVariantIds = new Set<string>();
         return (
-          <div className="entity-grid entity-grid-cast">
+          <div className="cast-state-panel">
             {cast.map((member) => {
-              const hasImage = Boolean(member.thumbnailUrl || member.imageUrl);
-              const isVariant = member.type === 'cast_variant';
-              // Tags shown on the hover overlay:
-              //   - Base cast: list every declared state_variant tag.
-              //   - Variant card: highlight its own tag (active) so the
-              //     operator can spot which state this card represents.
-              const variantOwnTag =
-                isVariant && (member.metadata as Record<string, unknown> | undefined)?.tag
-                  ? String((member.metadata as Record<string, unknown>).tag)
-                  : null;
-              const tagChips: Array<{ label: string; active: boolean }> = isVariant
-                ? variantOwnTag
-                  ? [{ label: variantOwnTag.replace(/_/g, ' '), active: true }]
-                  : []
-                : (member.stateVariants ?? []).map((v) => ({
-                    label: v.tag.replace(/_/g, ' '),
-                    active: false,
-                  }));
+              const linkedVariants = explicitVariants.filter((variant) => castVariantParentId(variant) === member.id);
+              linkedVariants.forEach((variant) => renderedVariantIds.add(variant.id));
+              const stateCards = new Map<string, CastStateCard>();
+              stateCards.set('base', {
+                key: `${member.id}:base`,
+                tag: 'base',
+                name: member.name,
+                description: member.description || member.storySummary || '',
+                imageUrl: member.thumbnailUrl || member.imageUrl,
+                status: member.status,
+                isBase: true,
+              });
+              (member.stateVariants ?? []).forEach((variant) => {
+                if (!variant.tag || variant.tag === 'base') return;
+                stateCards.set(variant.tag, {
+                  key: `${member.id}:${variant.tag}`,
+                  tag: variant.tag,
+                  name: member.name,
+                  description: variant.description || '',
+                  imageUrl: variant.imageUrl,
+                  status: variant.status,
+                  isBase: false,
+                });
+              });
+              linkedVariants.forEach((variant) => {
+                const tag = castVariantTag(variant);
+                if (!tag || tag === 'base') return;
+                stateCards.set(tag, {
+                  key: variant.id,
+                  tag,
+                  name: member.name,
+                  description: variant.description || variant.storySummary || '',
+                  imageUrl: variant.thumbnailUrl || variant.imageUrl,
+                  status: variant.status,
+                  isBase: false,
+                });
+              });
+              const cards = Array.from(stateCards.values()).sort((a, b) => {
+                if (a.tag === 'base') return -1;
+                if (b.tag === 'base') return 1;
+                return a.tag.localeCompare(b.tag);
+              });
               return (
-                <div
-                  key={member.id}
-                  className={`entity-card entity-card-cast ${hasImage ? 'has-image' : 'no-image'} ${isVariant ? 'is-variant' : ''}`.trim()}
-                >
-                  <div className="entity-card-image cast">
-                    {hasImage ? (
-                      <img
-                        src={member.thumbnailUrl || member.imageUrl}
-                        alt={member.name}
-                        className="entity-card-img-cast"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="entity-card-empty-state" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: 'var(--bg-tertiary)' }}>
-                        <Users size={32} style={{ color: 'var(--text-muted)' }} />
-                      </div>
-                    )}
-                    {hasImage && (
-                      <div className="entity-card-overlay">
-                        <div className="entity-card-overlay-header">
-                          <span className="entity-card-name entity-card-name-overlay">{member.name}</span>
-                          {getStatusIcon(member.status)}
-                        </div>
-                        <span className="entity-card-type entity-card-type-overlay">
-                          {isVariant ? 'Cast variant' : 'Cast'}
-                        </span>
-                        {tagChips.length > 0 && (
-                          <div className="entity-card-tag-strip">
-                            {tagChips.map((chip) => (
-                              <span
-                                key={chip.label}
-                                className={`entity-card-tag ${chip.active ? 'is-active' : ''}`.trim()}
-                              >
-                                {chip.label}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        {member.description && (
-                          <p className="entity-card-story-summary entity-card-story-summary-overlay">{member.description}</p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                  {!hasImage && (
-                    <div className="entity-card-info">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                        <span className="entity-card-name">{member.name}</span>
-                        {getStatusIcon(member.status)}
-                      </div>
-                      <span className="entity-card-type">{isVariant ? 'Cast variant' : 'Cast'}</span>
-                      {tagChips.length > 0 && (
-                        <div className="entity-card-tag-strip" style={{ marginTop: 6 }}>
-                          {tagChips.map((chip) => (
-                            <span
-                              key={chip.label}
-                              className={`entity-card-tag ${chip.active ? 'is-active' : ''}`.trim()}
-                            >
-                              {chip.label}
-                            </span>
-                          ))}
-                        </div>
+                <section key={member.id} className="cast-state-group">
+                  <div className="cast-state-group-header">
+                    <div className="cast-state-group-avatar">
+                      {member.thumbnailUrl || member.imageUrl ? (
+                        <img src={member.thumbnailUrl || member.imageUrl} alt={member.name} loading="lazy" />
+                      ) : (
+                        <Users size={20} style={{ color: 'var(--text-muted)' }} />
                       )}
-                      <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '6px', lineHeight: 1.4 }}>
-                        {member.description}
-                      </p>
                     </div>
-                  )}
-                </div>
+                    <div className="cast-state-group-copy">
+                      <span className="entity-card-name">{member.name}</span>
+                      <span className="entity-card-type">
+                        {cards.length} state{cards.length === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                    {getStatusIcon(member.status)}
+                  </div>
+                  <div className="entity-grid entity-grid-cast cast-state-cards">
+                    {cards.map(renderCastStateCard)}
+                  </div>
+                </section>
               );
+            })}
+            {explicitVariants.filter((variant) => !renderedVariantIds.has(variant.id)).map((variant) => {
+              const tag = castVariantTag(variant) || 'variant';
+              return renderCastStateCard({
+                key: variant.id,
+                tag,
+                name: String(entityMetadata(variant).parent_name || variant.name || castVariantParentId(variant) || 'Cast'),
+                description: variant.description || variant.storySummary || '',
+                imageUrl: variant.thumbnailUrl || variant.imageUrl,
+                status: variant.status,
+                isBase: false,
+              });
             })}
             <div 
               className="entity-card"
@@ -251,6 +293,7 @@ export function LeftPanel() {
             </div>
           </div>
         );
+      }
 
       case 'locations':
         return (

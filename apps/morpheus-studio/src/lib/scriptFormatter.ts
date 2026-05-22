@@ -70,7 +70,7 @@ export function denoiseScript(
 
     // Beats often start with "1. [camera: north] " — drop the camera
     // bracket so the line reads like a beat ("1. Dolly walks in easy...").
-    let cleaned = rawLine.replace(beatCameraRe, (m) =>
+    const cleaned = rawLine.replace(beatCameraRe, (m) =>
       m.replace(/\[camera:\s*[^\]]+\]\s*/i, ''),
     );
 

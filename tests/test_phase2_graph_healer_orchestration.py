@@ -76,21 +76,18 @@ def test_run_graph_healer_calls_model_and_applies_payload(tmp_path):
     _write_healer_project(tmp_path)
     calls: dict[str, object] = {}
 
-    def generate_multi_agent(**kwargs):
+    def generate_text(**kwargs):
         calls["model_kwargs"] = kwargs
-        return (
-            json.dumps(
-                {
-                    "patches": [
-                        {
-                            "scene": "scene_01",
-                            "local_frame": 1,
-                            "fields": {"cast.cast_mei.eye_direction": "forward"},
-                        }
-                    ]
-                }
-            ),
-            "response-id",
+        return json.dumps(
+            {
+                "patches": [
+                    {
+                        "scene": "scene_01",
+                        "local_frame": 1,
+                        "fields": {"cast.cast_mei.eye_direction": "forward"},
+                    }
+                ]
+            }
         )
 
     def build_prompt_cache_key(*parts):
@@ -106,16 +103,16 @@ def test_run_graph_healer_calls_model_and_applies_payload(tmp_path):
         ["HARD scene_01 missing cast.cast_mei.eye_direction"],
         phase_2_healer_model="model-a",
         parse_pipe_tag_fields=_parse_pipe_tag_fields,
-        generate_multi_agent=generate_multi_agent,
+        generate_text=generate_text,
         parse_healer_json=json.loads,
         build_prompt_cache_key=build_prompt_cache_key,
         apply_graph_healer_payload=apply_graph_healer_payload,
     )
 
-    assert result == {"applied": True, "patches_applied": 1, "model": "model-a"}
+    assert result == {"applied": True, "patches_applied": 1, "model": "grok-latest"}
     assert calls["cache_parts"][0] == "phase2-graph-healer"
     assert calls["model_kwargs"]["cache_key"] == "cache-key"
-    assert calls["model_kwargs"]["model"] == "model-a"
+    assert calls["model_kwargs"]["model"] == "grok-latest"
     assert "Failure report:" in calls["model_kwargs"]["prompt"]
     assert calls["applied"][0] == tmp_path
 

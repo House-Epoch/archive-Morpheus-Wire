@@ -31,15 +31,24 @@ interface MediaLightboxProps {
 const SWIPE_THRESHOLD_PX = 50;
 
 export function MediaLightbox({ items, startIndex, isOpen, onClose }: MediaLightboxProps) {
-  const [index, setIndex] = useState(startIndex);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  if (!isOpen || items.length === 0) return null;
+  return (
+    <MediaLightboxContent
+      key={`${startIndex}:${items.map((item) => item.id).join('|')}`}
+      items={items}
+      startIndex={startIndex}
+      onClose={onClose}
+    />
+  );
+}
 
-  // Reset index when the caller opens with a different start.
-  useEffect(() => {
-    if (isOpen) {
-      setIndex(Math.max(0, Math.min(startIndex, items.length - 1)));
-    }
-  }, [isOpen, startIndex, items.length]);
+function clampIndex(index: number, itemCount: number) {
+  return Math.max(0, Math.min(index, itemCount - 1));
+}
+
+function MediaLightboxContent({ items, startIndex, onClose }: Omit<MediaLightboxProps, 'isOpen'>) {
+  const [index, setIndex] = useState(() => clampIndex(startIndex, items.length));
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const goPrev = useCallback(() => {
     setIndex((i) => (i <= 0 ? items.length - 1 : i - 1));
@@ -52,7 +61,6 @@ export function MediaLightbox({ items, startIndex, isOpen, onClose }: MediaLight
   // Keyboard nav — arrow keys + Esc. Bound only while open so it
   // doesn't fight the rest of the studio's hotkeys.
   useEffect(() => {
-    if (!isOpen) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -67,10 +75,9 @@ export function MediaLightbox({ items, startIndex, isOpen, onClose }: MediaLight
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [isOpen, goPrev, goNext, onClose]);
+  }, [goPrev, goNext, onClose]);
 
-  if (!isOpen || items.length === 0) return null;
-  const item = items[Math.max(0, Math.min(index, items.length - 1))];
+  const item = items[clampIndex(index, items.length)];
 
   return (
     <div

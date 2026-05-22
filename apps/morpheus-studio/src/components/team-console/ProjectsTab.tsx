@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Search } from 'lucide-react';
 import {
   fetchAllPlatformProjects,
@@ -15,7 +15,7 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedProject, setSelectedProject] = useState<PlatformProject | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const [p, s] = await Promise.all([
@@ -29,11 +29,11 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, teamId]);
 
   useEffect(() => {
     load();
-  }, [teamId, accessToken]);
+  }, [load]);
 
   const filtered = projects.filter((p) => {
     const matchesSearch = !search || p.name?.toLowerCase().includes(search.toLowerCase()) || p.id?.toLowerCase().includes(search.toLowerCase());

@@ -7,11 +7,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from pipeline.llm.xai_client import resolve_model_alias
 from pipeline import phase2_contract_healer
 
 
 ParsePipeTagFields = Callable[[str], dict[str, str]]
-GenerateMultiAgent = Callable[..., tuple[str, Any]]
+GenerateText = Callable[..., str]
 ParseHealerJson = Callable[[str], dict[str, Any]]
 BuildPromptCacheKey = Callable[..., str]
 ApplyGraphHealerPayload = Callable[[Path, dict[str, Any], list[str]], dict[str, Any]]
@@ -124,7 +125,7 @@ def run_graph_healer(
     *,
     phase_2_healer_model: str,
     parse_pipe_tag_fields: ParsePipeTagFields,
-    generate_multi_agent: GenerateMultiAgent,
+    generate_text: GenerateText,
     parse_healer_json: ParseHealerJson,
     build_prompt_cache_key: BuildPromptCacheKey,
     apply_graph_healer_payload: ApplyGraphHealerPayload,
@@ -138,17 +139,19 @@ def run_graph_healer(
         return {"applied": False, "reason": "no_healer_context", "patches_applied": 0}
 
     system_prompt, prompt = build_graph_healer_messages(context, issues)
+    model = resolve_model_alias(phase_2_healer_model, task_hint="phase2_graph_healer")
     cache_key = build_prompt_cache_key(
         "phase2-graph-healer",
         project_dir.resolve().name,
-        phase_2_healer_model,
+        model,
         hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
     )
     try:
-        raw, _response_id = generate_multi_agent(
+        raw = generate_text(
             prompt=prompt,
             system_prompt=system_prompt,
-            model=phase_2_healer_model,
+            model=model,
+            task_hint="phase2_graph_healer",
             cache_key=cache_key,
         )
     except Exception as exc:
@@ -158,7 +161,7 @@ def run_graph_healer(
     if not payload:
         return {"applied": False, "reason": "healer_returned_non_json"}
     result = apply_graph_healer_payload(project_dir, payload, issues)
-    result["model"] = phase_2_healer_model
+    result["model"] = model
     return result
 
 

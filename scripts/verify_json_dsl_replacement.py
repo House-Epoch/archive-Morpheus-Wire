@@ -1,6 +1,6 @@
 """E2E verifier: confirm the JSON-output surfaces replaced the legacy DSLs.
 
-Exercises four migrated surfaces against the live xAI API (and, where
+Exercises five migrated surfaces against the live xAI API (and, where
 applicable, the running sidecar) and prints a single pass/fail report.
 
 Surfaces covered:
@@ -9,15 +9,17 @@ Surfaces covered:
      name to `grok-latest`; the client requests honor that.
   2. JSON-schema generation (Phases B/C support) — `generate_json` with
      a strict schema returns a parsed dict that conforms.
-  3. Ripple Protocol JSON envelope (Phase C) — the same shape the workers
+  3. Structured text generation — `generate_text` still returns a string to
+     callers, but the xAI response rides a strict JSON `{text}` schema.
+  4. Ripple Protocol JSON envelope (Phase C) — the same shape the workers
      now emit (decisions/sensitivities/findings/physical_tensions) comes
      back as JSON, not marker grammar (no `///`, `//:`, `/:` tokens).
-  4. ActionPlan flow (Phase D) — `generate_with_action_plan` emits a
+  5. ActionPlan flow (Phase D) — `generate_with_action_plan` emits a
      structured ActionPlan, executes the chosen tools, and synthesises a
      final response. The legacy `generate_text_with_tools` is gone.
 
 Run from repo root with `XAI_API_KEY` exported (already loaded from
-`~/.claude/.env`). The script makes ~3 real API calls to xAI; cost is
+`~/.claude/.env`). The script makes several real API calls to xAI; cost is
 small but non-zero.
 """
 
@@ -35,9 +37,9 @@ from typing import Any, Callable
 from pipeline.llm.xai_client import (
     ACTION_PLAN_SCHEMA,
     DEFAULT_MODEL,
+    STRUCTURED_TEXT_SCHEMA,
     SyncXAIClient,
     _format_tool_catalog,
-    is_multi_agent_model,
     resolve_model_alias,
 )
 from pipeline.llm.morpheus_agent import MorpheusAgent
@@ -89,7 +91,6 @@ def check_model_swap() -> str:
     assert DEFAULT_MODEL == "grok-latest", f"DEFAULT_MODEL is {DEFAULT_MODEL!r}, expected 'grok-latest'"
     for legacy in (
         "grok-4-1-fast-reasoning",
-        "grok-4.20-multi-agent-0309",
         "grok-4.3",
         "claude-3-opus",
         "haiku",
@@ -97,8 +98,7 @@ def check_model_swap() -> str:
     ):
         resolved = resolve_model_alias(legacy)
         assert resolved == "grok-latest", f"resolve_model_alias({legacy!r}) returned {resolved!r}"
-    assert is_multi_agent_model("grok-4.20-multi-agent") is False, "is_multi_agent_model should always be False post-Phase-A"
-    return "DEFAULT_MODEL=grok-latest; resolve_model_alias flattens every legacy name; is_multi_agent_model is a no-op."
+    return "DEFAULT_MODEL=grok-latest; resolve_model_alias flattens every legacy name."
 
 
 # ── 2. JSON-schema generation (live) ─────────────────────────────────────
@@ -265,6 +265,7 @@ def check_phase_models() -> str:
 def check_all_schemas_well_formed() -> str:
     """Every JSON schema imported by the pipeline is a valid object schema."""
     schemas = {
+        "STRUCTURED_TEXT_SCHEMA (xai_client)": STRUCTURED_TEXT_SCHEMA,
         "ACTION_PLAN_SCHEMA (xai_client)": ACTION_PLAN_SCHEMA,
         "MorpheusAgent.INTENT_SCHEMA": MorpheusAgent.INTENT_SCHEMA,
         "STORYBOARD_REP_SCHEMA (project_tools)": STORYBOARD_REP_SCHEMA,
@@ -352,20 +353,18 @@ def check_aggregator_schema_live(client: SyncXAIClient) -> str:
     return f"Ripple aggregator schema honored by grok-latest; keys={list(response.keys())}"
 
 
-def check_phase1_manifest_chat_live(client: SyncXAIClient) -> str:
-    """Phase 1 manifest writes the project marker doc as plain text via chat
-    completions. Verify grok-latest can still emit the project's marker grammar
-    on demand (it's the data serialization format, not the worker DSL we retired).
-    """
+def check_structured_text_wrapper_live(client: SyncXAIClient) -> str:
+    """Plain-string callers ride a strict `{text}` JSON schema under the hood."""
     text = client.generate_text(
         prompt=(
-            "Emit a 3-line marker fragment using the project manifest grammar:\n"
-            "one ///World header with /:era=present\n"
-            "Use exactly these markers; do not wrap in JSON or code fences."
+            "Put this exact two-line manifest fragment in the response text field:\n"
+            "///World\n"
+            "/:era=present"
         ),
         system_prompt=(
-            "You are a stand-in for the Phase 1 manifest agent. Emit only "
-            "the marker fragment requested — no commentary."
+            "You are a stand-in for a plain-text Morpheus agent. The runtime "
+            "will supply a strict JSON schema; the user-visible payload belongs "
+            "in the text field."
         ),
         model=PHASE_1_MANIFEST_MODEL,
         task_hint="manifest_agent",
@@ -374,7 +373,8 @@ def check_phase1_manifest_chat_live(client: SyncXAIClient) -> str:
     )
     assert "///World" in text, f"manifest agent didn't emit ///World header: {text!r}"
     assert "/:era=" in text, f"manifest agent didn't emit /:era= field: {text!r}"
-    return f"Phase 1 manifest marker output still works on grok-latest: {text.strip()[:120]!r}"
+    assert "{\"text\"" not in text, f"generate_text leaked the transport JSON wrapper: {text!r}"
+    return f"Structured text wrapper returned extracted caller text: {text.strip()[:120]!r}"
 
 
 def check_action_plan_live(client: SyncXAIClient) -> str:
@@ -425,7 +425,7 @@ def main() -> int:
         ("Ripple JSON envelope, no markers (live)", lambda: check_ripple_json_envelope_live(client)),
         ("Phase 3 scene mapper schema (live)", lambda: check_phase3_scene_mapper_schema_live(client)),
         ("Ripple Protocol aggregator schema (live)", lambda: check_aggregator_schema_live(client)),
-        ("Phase 1 manifest marker output (live)", lambda: check_phase1_manifest_chat_live(client)),
+        ("Structured text wrapper (live)", lambda: check_structured_text_wrapper_live(client)),
         ("ActionPlan flow (live)", lambda: check_action_plan_live(client)),
     ]
 

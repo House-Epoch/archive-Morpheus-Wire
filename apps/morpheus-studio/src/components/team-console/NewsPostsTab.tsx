@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Bold, Italic, List, Newspaper, Type } from 'lucide-react';
 import {
   fetchNewsPostsV2,
@@ -15,7 +15,7 @@ export function NewsPostsTab({ teamId, accessToken }: { teamId: string; accessTo
   const [editing, setEditing] = useState<NewsPostV2 | null>(null);
   const [isNew, setIsNew] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const data = await fetchNewsPostsV2(teamId, { accessToken, includeDrafts: true, limit: 50 });
@@ -25,11 +25,11 @@ export function NewsPostsTab({ teamId, accessToken }: { teamId: string; accessTo
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, teamId]);
 
   useEffect(() => {
     load();
-  }, [teamId, accessToken]);
+  }, [load]);
 
   if (editing || isNew) {
     return (

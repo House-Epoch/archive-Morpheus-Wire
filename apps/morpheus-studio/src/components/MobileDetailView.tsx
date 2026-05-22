@@ -285,7 +285,6 @@ export function MobileDetailView() {
   } = useMorpheusStore();
 
   const [activeTabState, setActiveTabState] = useState<TabType>('outline');
-  const [showRawScript, setShowRawScript] = useState(false);
   // See LeftPanel.tsx — cast panel includes per-state-tag variant rows.
   const cast = entities.filter(
     (e): e is Entity & { type: 'cast' | 'cast_variant' } =>
@@ -384,8 +383,6 @@ export function MobileDetailView() {
                 dialogueBlocks={dialogueBlocks}
                 storyboardFrames={storyboardFrames}
                 timelineFrames={timelineFrames}
-                showRaw={showRawScript}
-                onToggleRaw={() => setShowRawScript((v) => !v)}
               />
             ) : (
               <p style={{ fontSize: '13px', color: 'var(--text-secondary)', textAlign: 'center' }}>

@@ -14,7 +14,7 @@ from typing import Any
 from core.project_paths import default_projects_root
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import reporting as _pipeline_reporting
-from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key
+from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key, resolve_model_alias
 
 APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
@@ -22,7 +22,10 @@ PROMPTS_DIR = APP_DIR / "agent_prompts"
 PROJECT_DIR: Path | None = None
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-latest")
+PHASE_1_MANIFEST_MODEL = resolve_model_alias(
+    os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-latest"),
+    task_hint="manifest_agent",
+)
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_CLEANUP_ENABLED = str(
     os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_ENABLED") or "1"
@@ -30,6 +33,10 @@ PHASE_1_MANIFEST_CLEANUP_ENABLED = str(
 PHASE_1_MANIFEST_CLEANUP_MODEL = os.getenv(
     "MORPHEUSWIRE_MANIFEST_CLEANUP_MODEL",
     os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest"),
+)
+PHASE_1_MANIFEST_CLEANUP_MODEL = resolve_model_alias(
+    PHASE_1_MANIFEST_CLEANUP_MODEL,
+    task_hint="manifest_cleanup",
 )
 PHASE_1_MANIFEST_CLEANUP_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_WORKERS", "6"))
@@ -630,18 +637,20 @@ def _manifest_agent_generate(
       ``//:Frames`` marker blocks the orchestrator stitches onto the
       beat's skeleton header.
 
-    A graceful fall-back from JSON to chat completions on either path
-    keeps the pipeline running even if the schema layer hiccups — the
-    on-disk marker format stays canonical either way.
+    A graceful fall-back to the generic structured-text wrapper on either
+    path keeps the pipeline running even if the manifest-specific schema
+    layer hiccups — the xAI response is still JSON, and the extracted text
+    remains the canonical on-disk marker format.
     """
     client = SyncXAIClient()
+    model = resolve_model_alias(PHASE_1_MANIFEST_MODEL, task_hint="manifest_agent")
     if kind == "skeleton":
         try:
             data = client.generate_json(
                 prompt=prompt,
                 system_prompt=system_prompt,
                 schema=MANIFEST_SKELETON_SCHEMA,
-                model=PHASE_1_MANIFEST_MODEL,
+                model=model,
                 cache_key=cache_key,
                 max_tokens=max_output_tokens,
                 temperature=PHASE_1_MANIFEST_TEMPERATURE,
@@ -652,8 +661,8 @@ def _manifest_agent_generate(
             ):
                 return manifest_skeleton_json_to_marker(data), None
         except Exception:
-            # Fall through to text completion — keeps the pipeline running
-            # even if the schema layer hiccups.
+            # Fall through to the generic structured-text wrapper — keeps
+            # the pipeline running even if the manifest schema hiccups.
             pass
     elif kind == "frame_layer":
         try:
@@ -661,7 +670,7 @@ def _manifest_agent_generate(
                 prompt=prompt,
                 system_prompt=system_prompt,
                 schema=MANIFEST_FRAME_BATCH_SCHEMA,
-                model=PHASE_1_MANIFEST_MODEL,
+                model=model,
                 cache_key=cache_key,
                 max_tokens=max_output_tokens,
                 temperature=PHASE_1_MANIFEST_TEMPERATURE,
@@ -670,14 +679,14 @@ def _manifest_agent_generate(
             if isinstance(data, dict) and data.get("frames"):
                 return manifest_frame_batch_json_to_marker(data), None
         except Exception:
-            # Fall through to text completion — keeps the pipeline running
-            # even if the schema layer hiccups.
+            # Fall through to the generic structured-text wrapper — keeps
+            # the pipeline running even if the manifest schema hiccups.
             pass
 
     text = client.generate_text(
         prompt=prompt,
         system_prompt=system_prompt,
-        model=PHASE_1_MANIFEST_MODEL,
+        model=model,
         cache_key=cache_key,
         max_tokens=max_output_tokens,
         temperature=PHASE_1_MANIFEST_TEMPERATURE,
@@ -694,12 +703,12 @@ def _xai_generate_with_model(
     max_output_tokens: int,
     temperature: float,
 ) -> str:
-    """Call a specific xAI model without letting task-hint aliasing change it."""
+    """Call xAI through the single grok-latest structured-output surface."""
     client = SyncXAIClient()
     return client.generate_text(
         prompt=prompt,
         system_prompt=system_prompt,
-        model=model,
+        model=resolve_model_alias(model, task_hint="manifest_language"),
         cache_key=cache_key,
         max_tokens=max_output_tokens,
         temperature=temperature,

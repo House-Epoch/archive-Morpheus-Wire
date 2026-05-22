@@ -13,7 +13,6 @@ from pipeline.llm.xai_client import (
     DEFAULT_MODEL,
     SyncXAIClient,
     build_prompt_cache_key,
-    is_multi_agent_model,
     resolve_model_alias,
 )
 from pipeline.llm.project_tools import build_project_tools, make_project_tool_executor
@@ -103,13 +102,6 @@ def _run_print_mode(args: argparse.Namespace) -> int:
             task_hint=task_hint,
             cache_key=cache_key,
         )
-    elif is_multi_agent_model(model):
-        content, _ = client.generate_multi_agent(
-            prompt=args.prompt or "",
-            system_prompt=system_prompt,
-            model=model,
-            cache_key=cache_key,
-        )
     else:
         content = client.generate_text(
             prompt=args.prompt or "",
@@ -135,37 +127,19 @@ def _run_interactive_mode(args: argparse.Namespace) -> int:
     messages: list[dict[str, Any]] = []
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
-    previous_response_id: str | None = None
-
     for raw_line in sys.stdin:
         prompt = raw_line.strip()
         if not prompt:
             continue
 
-        if is_multi_agent_model(model):
-            if previous_response_id:
-                content, previous_response_id = client.generate_multi_agent(
-                    input_messages=[{"role": "user", "content": prompt}],
-                    model=model,
-                    cache_key=cache_key,
-                    previous_response_id=previous_response_id,
-                )
-            else:
-                content, previous_response_id = client.generate_multi_agent(
-                    prompt=prompt,
-                    system_prompt=system_prompt,
-                    model=model,
-                    cache_key=cache_key,
-                )
-        else:
-            messages.append({"role": "user", "content": prompt})
-            content = client.generate_text(
-                messages=messages,
-                model=model,
-                task_hint=task_hint,
-                cache_key=cache_key,
-            )
-            messages.append({"role": "assistant", "content": content})
+        messages.append({"role": "user", "content": prompt})
+        content = client.generate_text(
+            messages=messages,
+            model=model,
+            task_hint=task_hint,
+            cache_key=cache_key,
+        )
+        messages.append({"role": "assistant", "content": content})
 
         _emit(content, args.output_format)
 

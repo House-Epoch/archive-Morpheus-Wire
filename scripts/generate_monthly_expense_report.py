@@ -51,8 +51,8 @@ class CanonicalModel:
 
 
 CANONICAL_MODELS: list[CanonicalModel] = [
-    CanonicalModel("Grok 4.2 (multi-agent)", "grok", "tokens",
-                  ("grok-4-2", "grok-4.2", "grok-4-2-multi-agent")),
+    CanonicalModel("Grok latest", "grok", "tokens",
+                  ("grok-latest",)),
     CanonicalModel("Grok 4.1 Fast (reasoning)", "grok", "tokens",
                   ("grok-4-1-fast", "grok-4.1-fast", "grok-4-1-fast-reasoning")),
     CanonicalModel("Grok R2V", "replicate", "requests",

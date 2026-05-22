@@ -197,12 +197,17 @@ export interface CastStateVariant {
 export interface Entity {
   id: string;
   type: EntityType;
+  /** Variant-only: parent cast/location/prop entity id when the API emits
+   * state variants as top-level rows. */
+  parentId?: string;
+  /** Variant-only: state tag when the API emits a state variant as a row. */
+  tag?: string | null;
   name: string;
   description: string;
   storySummary?: string;
   imageUrl?: string;
   thumbnailUrl?: string;
-  status: 'pending' | 'generating' | 'complete' | 'error';
+  status: 'pending' | 'generating' | 'complete' | 'error' | 'ready' | 'skipped';
   /** Cast-only: declared state variants (wet / wounded / etc.) the
    * pipeline plans to render via image-edit on top of the base
    * composite. Surfaced so the UI can show placeholder cards before

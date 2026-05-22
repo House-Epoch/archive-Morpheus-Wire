@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useMorpheusStore } from '../store';
 import type { Entity, TimelineFrame } from '../types';
 import {
@@ -58,7 +58,6 @@ export function MainStage() {
 	  } = useMorpheusStore();
 
 	  const status = currentProject?.status;
-	  const [showRawScript, setShowRawScript] = useState(false);
 	  const castCount = entities.filter((entity) => entity.type === 'cast' || entity.type === 'cast_variant').length;
 	  const locationCount = entities.filter((entity) => entity.type === 'location').length;
 	  const propCount = entities.filter((entity) => entity.type === 'prop').length;
@@ -276,8 +275,6 @@ export function MainStage() {
           dialogueBlocks={dialogueBlocks}
           storyboardFrames={storyboardFrames}
           timelineFrames={timelineFrames}
-          showRaw={showRawScript}
-          onToggleRaw={() => setShowRawScript((value) => !value)}
         />
       ) : (
         <div style={{ textAlign: 'center', padding: '40px' }}>

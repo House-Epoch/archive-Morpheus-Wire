@@ -1,4 +1,4 @@
-"""Unified xAI client for Grok reasoning and multi-agent calls."""
+"""Unified xAI client for Grok structured chat calls."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
 
     Grok's `response_format.json_schema.strict=true` mode usually emits a
     clean JSON object, but we have observed frame-enricher and other
-    multi-agent paths return:
+    legacy compatibility paths return:
     1. A fenced block (```json\\n{...}\\n```).
     2. A valid object followed by a newline and extra text.
     3. A preamble (reasoning prose, a bare string, or a bare list) followed
@@ -300,6 +300,63 @@ ACTION_PLAN_SCHEMA: dict[str, Any] = {
 }
 
 
+STRUCTURED_TEXT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "text": {
+            "type": "string",
+            "description": "The complete plain-text payload the caller should receive.",
+        },
+    },
+    "required": ["text"],
+}
+
+
+_STRUCTURED_TEXT_SYSTEM_APPENDIX = (
+    "Runtime output contract: return exactly one JSON object matching the "
+    "supplied strict schema. Put the complete intended plain-text payload in "
+    "the `text` field. Do not include markdown fences, commentary, or any "
+    "field outside the schema."
+)
+
+
+def _structured_text_response_format(schema_name: str = "screenwire_text_response") -> dict[str, Any]:
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": schema_name,
+            "schema": STRUCTURED_TEXT_SCHEMA,
+            "strict": True,
+        },
+    }
+
+
+def _with_structured_text_contract(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return a copy of messages with the JSON text wrapper contract attached."""
+    copied = [dict(message) for message in messages]
+    for message in copied:
+        if message.get("role") != "system":
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            message["content"] = (
+                content.rstrip()
+                + "\n\n"
+                + _STRUCTURED_TEXT_SYSTEM_APPENDIX
+            ).strip()
+            return copied
+    return [{"role": "system", "content": _STRUCTURED_TEXT_SYSTEM_APPENDIX}, *copied]
+
+
+def _extract_structured_text(raw_text: str, *, schema_name: str = "screenwire_text_response") -> str:
+    payload = _parse_json_response(raw_text, context=schema_name)
+    text = payload.get("text")
+    if not isinstance(text, str):
+        raise ValueError(f"{schema_name} response missing string 'text' field")
+    return text.strip()
+
+
 def _format_tool_catalog(tools: list[dict[str, Any]]) -> str:
     """Render the xAI tool list into a catalog block for the system prompt.
 
@@ -329,7 +386,7 @@ def _format_tool_catalog(tools: list[dict[str, Any]]) -> str:
 
 
 def is_multi_agent_model(model: str) -> bool:
-    """Legacy hook — multi-agent tier is retired; every task runs on grok-latest."""
+    """Legacy xAI model hook; local REP/A2A fan-out is separate and still valid."""
     return False
 
 
@@ -382,13 +439,6 @@ def _extract_chat_text(response: Any) -> str:
     return str(content).strip()
 
 
-def _extract_response_text(response: Any) -> str:
-    text = getattr(response, "output_text", None)
-    if isinstance(text, str):
-        return text.strip()
-    return str(text or "").strip()
-
-
 def _image_to_data_url(image_path: str | Path) -> str:
     path = Path(image_path)
     mime_type = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
@@ -419,7 +469,7 @@ class XAIClient(_BaseXAIClient):
         process-wide `xai.chat` circuit breaker (CONCURRENCY_ROADMAP D3).
         Centralising the call here means every public method
         (generate_text / generate_json / generate_json_with_image /
-        the multi-agent fan-out) gets the breaker for free without
+        compatibility wrappers) gets the breaker for free without
         threading it through every callsite. CircuitBreakerOpenError
         propagates so callers can distinguish "xAI rejected this call"
         from "xAI is in cooldown, fail fast and retry later".
@@ -452,10 +502,18 @@ class XAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> str:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        schema_name = str(kwargs.pop("schema_name", "screenwire_text_response"))
+        response_format = kwargs.pop("response_format", None)
+        structured_text = response_format is None
+        messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
+        if structured_text:
+            messages_payload = _with_structured_text_contract(messages_payload)
+            response_format = _structured_text_response_format(schema_name)
         request: dict[str, Any] = {
             "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "messages": messages_payload,
             "temperature": temperature,
+            "response_format": response_format,
             **kwargs,
         }
         if max_tokens is not None:
@@ -464,7 +522,10 @@ class XAIClient(_BaseXAIClient):
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = await self._chat_create(**request)
         _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
-        return _extract_chat_text(response)
+        raw_text = _extract_chat_text(response)
+        if structured_text:
+            return _extract_structured_text(raw_text, schema_name=schema_name)
+        return raw_text
 
     async def generate_json(
         self,
@@ -561,23 +622,8 @@ class XAIClient(_BaseXAIClient):
         previous_response_id: str | None = None,
         **kwargs: Any,
     ) -> str:
-        resolved_model = resolve_model_alias(model, task_hint="")
-
-        if input_messages is None:
-            input_messages = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=None)
-
-        request: dict[str, Any] = {
-            "model": resolved_model,
-            "input": input_messages,
-            **kwargs,
-        }
-        if cache_key:
-            request["prompt_cache_key"] = cache_key
-        if previous_response_id:
-            request["previous_response_id"] = previous_response_id
-        response = await self.client.responses.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
-        return _extract_response_text(response)
+        del prompt, system_prompt, input_messages, model, cache_key, previous_response_id, kwargs
+        raise RuntimeError("xAI Responses multi-agent model path is retired; use grok-latest generate_text/generate_json.")
 
 
 class SyncXAIClient(_BaseXAIClient):
@@ -603,10 +649,18 @@ class SyncXAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> str:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        schema_name = str(kwargs.pop("schema_name", "screenwire_text_response"))
+        response_format = kwargs.pop("response_format", None)
+        structured_text = response_format is None
+        messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
+        if structured_text:
+            messages_payload = _with_structured_text_contract(messages_payload)
+            response_format = _structured_text_response_format(schema_name)
         request: dict[str, Any] = {
             "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "messages": messages_payload,
             "temperature": temperature,
+            "response_format": response_format,
             **kwargs,
         }
         if max_tokens is not None:
@@ -615,7 +669,10 @@ class SyncXAIClient(_BaseXAIClient):
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = self.client.chat.completions.create(**request)
         _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
-        return _extract_chat_text(response)
+        raw_text = _extract_chat_text(response)
+        if structured_text:
+            return _extract_structured_text(raw_text, schema_name=schema_name)
+        return raw_text
 
     def generate_json(
         self,
@@ -755,23 +812,8 @@ class SyncXAIClient(_BaseXAIClient):
         previous_response_id: str | None = None,
         **kwargs: Any,
     ) -> tuple[str, str | None]:
-        resolved_model = resolve_model_alias(model, task_hint="")
-
-        if input_messages is None:
-            input_messages = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=None)
-
-        request: dict[str, Any] = {
-            "model": resolved_model,
-            "input": input_messages,
-            **kwargs,
-        }
-        if cache_key:
-            request["prompt_cache_key"] = cache_key
-        if previous_response_id:
-            request["previous_response_id"] = previous_response_id
-        response = self.client.responses.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
-        return _extract_response_text(response), getattr(response, "id", None)
+        del prompt, system_prompt, input_messages, model, cache_key, previous_response_id, kwargs
+        raise RuntimeError("xAI Responses multi-agent model path is retired; use grok-latest generate_text/generate_json.")
 
     def list_models(self) -> list[str]:
         models = self.client.models.list()

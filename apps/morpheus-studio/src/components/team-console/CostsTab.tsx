@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { DollarSign } from 'lucide-react';
 import { fetchCostsOverview, fetchInfraCostsMtd, type CostsOverviewResponse } from '../../lib/teamConsoleApi';
 
@@ -7,7 +7,7 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
   const [period, setPeriod] = useState('');
   const [, setLoading] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const [o, i] = await Promise.all([
@@ -21,11 +21,11 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, period, teamId]);
 
   useEffect(() => {
     load();
-  }, [teamId, accessToken, period]);
+  }, [load]);
 
   const formatUsd = (v: number) => `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 

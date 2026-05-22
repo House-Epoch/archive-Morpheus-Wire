@@ -12,9 +12,12 @@ from typing import Any
 from core.screenwire_contracts import minimum_scene_count_for_frame_budget
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline.cast_identity_quality import is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier
-from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key
+from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key, resolve_model_alias
 
-PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest")
+PHASE_1_HEALER_MODEL = resolve_model_alias(
+    os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest"),
+    task_hint="phase1_graph_healer",
+)
 _CAST_ID_META_TOKENS = {"cast_id", "cast_ids", "cast_states"}
 _PHASE1_STRUCTURED_CAST_REFERENCE_FIELDS = {
     "cast",
@@ -802,11 +805,13 @@ def _phase1_run_frame_state_healer(project_dir: Path, issues: list[str]) -> dict
         PHASE_1_HEALER_MODEL,
         hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
     )
+    model = resolve_model_alias(PHASE_1_HEALER_MODEL, task_hint="phase1_graph_healer")
     try:
-        raw, _response_id = SyncXAIClient().generate_multi_agent(
+        raw = SyncXAIClient().generate_text(
             prompt=prompt,
             system_prompt=system_prompt,
-            model=PHASE_1_HEALER_MODEL,
+            model=model,
+            task_hint="phase1_graph_healer",
             cache_key=cache_key,
         )
     except Exception as exc:
@@ -817,7 +822,7 @@ def _phase1_run_frame_state_healer(project_dir: Path, issues: list[str]) -> dict
         return {"applied": False, "reason": "healer_returned_non_json"}
 
     result = _phase1_apply_healer_payload(project_dir, payload, issues)
-    result["model"] = PHASE_1_HEALER_MODEL
+    result["model"] = model
     return result
 
 

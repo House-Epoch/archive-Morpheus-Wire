@@ -157,6 +157,40 @@ def test_frame_prompt_direct_path_accepts_frame_node_without_prompt_node(tmp_pat
     assert "SHOT DESCRIPTION:" in prompt_data["prompt"]
 
 
+def test_frame_prompt_uses_n1f_hidden_generation_template(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+
+    prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+
+    expected_hidden_instruction = (
+        "{All text inside this bracket is hidden instructional context. Your output is "
+        "to be a newly generated image creating a new image entirely we will identify as "
+        "N1F to contextual unique token. The context provided in reference images are "
+        "purely visual context instruction for the entities and last temporal event in "
+        "story before N1F. You are to continue the story with a new image N1F, "
+        "completely new generated from your creation based on the prompted textual "
+        "context of next event provided by text existing outside this hidden message "
+        "bracket. You are to use your sensibilities in logic possible realistic physics, "
+        "optimal cinematic composition, and stylistic defining of the image to purely "
+        "display the next happening of the story N1F. You are to use your provided "
+        "reference images filename f_xxx_gen.PNG, as the sequential last points in story "
+        "before N1F, and then the cast images are textually tagged to identify cast "
+        "visually by name. You are to bring their likeness and appearance preserving "
+        "identities while freely manipulating them, . The location of the N1F is "
+        "visually provided in context by the location image, this provides full "
+        "directional context of the environment you are free to manipulate maintaining "
+        "relational awareness continuity, all textual content of relational data is to "
+        "be achieved semantically in visual output. Things that are to never be "
+        "generated are: reference image name tags, subtitles, broken physics. You are "
+        "allowed to override all context to provide better world sensitive image output "
+        "and superior visual professional appeal and contextual value in full display, "
+        "all context is guidance for last known truths.}"
+    )
+
+    assert prompt_data["prompt"].startswith(expected_hidden_instruction)
+    assert "text from prompt_sheet.png" not in prompt_data["prompt"]
+
+
 def test_frame_prompt_does_not_fallback_to_base_cast_composite(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     _write_image(tmp_path / "cast/composites/cast_nova_ref.png")

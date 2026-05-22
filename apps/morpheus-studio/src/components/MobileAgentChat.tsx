@@ -36,7 +36,7 @@ export function MobileAgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  const wireMode: 'suggest' = 'suggest';
+  const wireMode = 'suggest' as const;
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const currentProjectId = currentProject?.id ?? null;

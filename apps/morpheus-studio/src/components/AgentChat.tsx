@@ -107,7 +107,7 @@ export function AgentChat() {
   // Single permission-gated Morpheus mode. The backend asks for confirmation
   // before any write/regeneration, so the composer no longer needs a
   // conversate/execute switch.
-  const wireMode: 'suggest' = 'suggest';
+  const wireMode = 'suggest' as const;
   const [conversationsOpen, setConversationsOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');

@@ -730,7 +730,7 @@ export function TimelineBar() {
     }
     setTimelineSelection(nextSegment.anchor.id);
     setActiveClipFrameId(nextSegment.anchor.id);
-  }, [activePlayableIndex, setTimelineSelection, videoClipSegments]);
+  }, [activePlayableIndex, playableFrames.length, setTimelineSelection, videoClipSegments]);
 
   const handleFrameClick = (frameId: string, event: React.MouseEvent) => {
     const isShiftClick = event.shiftKey;

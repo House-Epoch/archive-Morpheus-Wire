@@ -77,11 +77,10 @@ class PricingRow:
 # so handlers pass `duration` as the multiplier.
 FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # xAI Grok text
+    ("xai", "grok-latest"):                    PricingRow("xai", "grok-latest",                    2.0, 6.0, 6.0, 0.20),
     ("xai", "grok-4.20-reasoning"):           PricingRow("xai", "grok-4.20-reasoning",           2.0, 6.0, 6.0, 0.20),
     ("xai", "grok-4.20-0309-reasoning"):      PricingRow("xai", "grok-4.20-0309-reasoning",      2.0, 6.0, 6.0, 0.20),
     ("xai", "grok-4.20-0309-non-reasoning"):  PricingRow("xai", "grok-4.20-0309-non-reasoning",  2.0, 6.0, 6.0, 0.20),
-    ("xai", "grok-4.20-multi-agent"):         PricingRow("xai", "grok-4.20-multi-agent",         2.0, 6.0, 6.0, 0.20),
-    ("xai", "grok-4.20-multi-agent-0309"):    PricingRow("xai", "grok-4.20-multi-agent-0309",    2.0, 6.0, 6.0, 0.20),
     ("xai", "grok-4-1-fast-reasoning"):       PricingRow("xai", "grok-4-1-fast-reasoning",       0.20, 0.50, 0.50, 0.05),
     ("xai", "grok-4-1-fast-non-reasoning"):   PricingRow("xai", "grok-4-1-fast-non-reasoning",   0.20, 0.50, 0.50, 0.05),
     ("xai", "grok-4-fast-reasoning"):         PricingRow("xai", "grok-4-fast-reasoning",         0.20, 0.50, 0.50, 0.05),

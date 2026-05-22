@@ -114,14 +114,7 @@ def extract_visual_references(text: str) -> tuple[str, list[dict[str, str]]]:
 
 
 class MorpheusAgent:
-    """Two-tier Morpheus agent: both tiers run on the Morpheus chat model.
-
-    Originally designed with a multi-agent execute tier, but xAI's
-    multi-agent endpoint rejects client-side tools without beta access
-    (verified live: 'Client-side tools for multi-agent models require
-    beta access' on every apply-mode chat). Use one Morpheus-only model
-    for both tiers so execute and conversate behave consistently.
-    """
+    """Two-tier Morpheus agent: both tiers run on grok-latest structured chat."""
 
     CONVERSATE_MODEL = (
         os.getenv("MORPHEUSWIRE_MORPHEUS_AGENT_MODEL")

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Users, UserPlus, Plus, X, AlertTriangle } from 'lucide-react';
 import { fetchExternalMembers, addMember, type ExternalMember, type AccessRequest } from '../../lib/teamConsoleApi';
 
@@ -15,7 +15,7 @@ const MEMBER_PERMISSION_OPTIONS = [
   { id: 'view_beta_news', label: 'Beta access and news' },
 ];
 
-export function MembersTab({ teamId, accessToken, isSuperAdmin: _isSuperAdmin }: { teamId: string; accessToken: string; isSuperAdmin?: boolean }) {
+export function MembersTab({ teamId, accessToken }: { teamId: string; accessToken: string; isSuperAdmin?: boolean }) {
   const [members, setMembers] = useState<ExternalMember[]>([]);
   const [requests, setRequests] = useState<AccessRequest[]>([]);
   const [loading, setLoading] = useState(false);
@@ -29,7 +29,7 @@ export function MembersTab({ teamId, accessToken, isSuperAdmin: _isSuperAdmin }:
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const data = await fetchExternalMembers(teamId, { accessToken, limit: 200, role: roleFilter || undefined });
@@ -40,11 +40,11 @@ export function MembersTab({ teamId, accessToken, isSuperAdmin: _isSuperAdmin }:
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, roleFilter, teamId]);
 
   useEffect(() => {
     load();
-  }, [teamId, accessToken, roleFilter]);
+  }, [load]);
 
   const togglePermission = (perm: string) => {
     setAddPermissions((prev) =>

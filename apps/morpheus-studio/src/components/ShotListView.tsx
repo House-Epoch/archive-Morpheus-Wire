@@ -1,5 +1,4 @@
 import type { DialogueBlock, SkeletonPlan, StoryboardFrame, TimelineFrame } from '../types';
-import { denoiseScript } from '../lib/scriptFormatter';
 import { fullDialogueForOutlineItem } from '../lib/dialogueDisplay';
 
 interface ShotListViewProps {
@@ -8,8 +7,6 @@ interface ShotListViewProps {
   dialogueBlocks?: DialogueBlock[];
   storyboardFrames?: StoryboardFrame[];
   timelineFrames?: TimelineFrame[];
-  showRaw?: boolean;
-  onToggleRaw?: () => void;
 }
 
 function textValue(value: unknown): string {
@@ -118,8 +115,6 @@ export function ShotListView({
   dialogueBlocks = [],
   storyboardFrames = [],
   timelineFrames = [],
-  showRaw = false,
-  onToggleRaw,
 }: ShotListViewProps) {
   const beatItems =
     skeletonPlan?.outlineSections
@@ -138,34 +133,13 @@ export function ShotListView({
     return acc;
   }, []);
 
-  if (showRaw && scriptText) {
-    return (
-      <div className="shot-list-view">
-        <div className="shot-list-toolbar">
-          <span>Raw creative output</span>
-          {onToggleRaw ? (
-            <button type="button" onClick={onToggleRaw}>
-              Script
-            </button>
-          ) : null}
-        </div>
-        <pre className="shot-list-raw">{scriptText}</pre>
-      </div>
-    );
-  }
-
   if (grouped.length === 0 && scriptText) {
     return (
       <div className="shot-list-view">
         <div className="shot-list-toolbar">
-          <span>Prose pass</span>
-          {onToggleRaw ? (
-            <button type="button" onClick={onToggleRaw}>
-              Show raw
-            </button>
-          ) : null}
+          <span>0 frames</span>
         </div>
-        <pre className="shot-list-raw">{denoiseScript(scriptText, dialogueBlocks, storyboardFrames)}</pre>
+        <div className="shot-list-empty">Script structure is being prepared.</div>
       </div>
     );
   }
@@ -174,11 +148,6 @@ export function ShotListView({
     <div className="shot-list-view">
       <div className="shot-list-toolbar">
         <span>{beatItems.length} frame{beatItems.length === 1 ? '' : 's'}</span>
-        {scriptText && onToggleRaw ? (
-          <button type="button" onClick={onToggleRaw}>
-            Show raw
-          </button>
-        ) : null}
       </div>
       {grouped.map((group) => (
         <section key={group.key} className="shot-list-scene" aria-label={group.label}>

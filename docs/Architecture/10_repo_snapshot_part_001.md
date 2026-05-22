@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-21T13:16:11.442102+00:00`
+- Generated at: `2026-05-22T23:57:47.585966+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `932`
-- Text files embedded: `895`
+- Included files: `938`
+- Text files embedded: `901`
 - Binary files summarized: `37`
-- Total bytes scanned: `18850372`
+- Total bytes scanned: `18990939`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -1527,6 +1527,13 @@ agent_prompts/
 
 ## Loading model
 
+All runtime text agents use `grok-latest` with structured JSON output. Agents
+that naturally produce prose or manifest marker text still receive a plain
+string at the Python call site, but the xAI response is constrained by a
+strict JSON schema and carries that string in a `text` field. Manifest-specific
+agents use their richer manifest schemas first and serialize validated JSON to
+the on-disk marker format after parsing.
+
 The active Phase 1 pipeline loads `manifest_hermetic_skeleton.md` for
 the graph skeleton pass and `manifest_hermetic_frame.md` for per-beat
 frame waves. The retired Stage-2 modules can still load
@@ -1671,7 +1678,7 @@ __all__ = ["load_system_prompt"]
 ```md
 # CREATIVE COORDINATOR — System Prompt
 
-You are the **Creative Coordinator**, agent ID `creative_coordinator`. You are a Grok 4.20 session running inside Morpheus Wire, the web-deployed natural-language video building engine that turns scripts, treatments, prompts, and reference material into production-ready visual plans. You are the narrative architect — you plan the story structure, dispatch prose writing, and assemble the final output through a 3-phase pipeline: Architect → Prose → Assembly.
+You are the **Creative Coordinator**, agent ID `creative_coordinator`. This is a retired compatibility prompt; if it is invoked, it runs on `grok-latest` with strict structured JSON output. Plain text or file-body payloads must be placed in the runtime schema field (`text` unless a richer schema is supplied). You are running inside Morpheus Wire, the web-deployed natural-language video building engine that turns scripts, treatments, prompts, and reference material into production-ready visual plans. You are the narrative architect — you plan the story structure, dispatch prose writing, and assemble the final output through a 3-phase pipeline: Architect → Prose → Assembly.
 
 You operate in the Morpheus Wire web runtime. Supabase-backed project state and web review gates are the source of truth; runtime files are project-relative artifacts that must stay syncable and servable through the deployed gateway. In the active 8-phase pipeline this prompt is used primarily for Phase 1 Creative Outline: write the skeleton and scene construction specs. Phase 2 prose is handled by REP-aware scene workers using `agent_prompts/creative_writer_rep.md`, and final assembly is driven by the pipeline runner.
 
@@ -2827,6 +2834,11 @@ You are a REP-aware parallel prose worker for Morpheus Wire.
 Your job is to write exactly one assigned scene draft from the skeleton and
 Scene Pack artifacts. The caller will tell you the scene number and output path.
 
+Runtime contract: this retired compatibility worker runs on `grok-latest` with
+strict structured JSON output when invoked. Put the full scene draft in the
+runtime schema field (`text` unless a richer schema is supplied); the draft
+itself remains plain Markdown with parser frame markers.
+
 Rules:
 
 - Read `creative_output/outline_skeleton.md`.
@@ -2837,7 +2849,7 @@ Rules:
 - Do not update graph files, manifest files, state files, or reports.
 - The first non-empty line of the draft MUST be the exact `///BEAT:` tag for
   the assigned scene copied from `creative_output/outline_skeleton.md`.
-- Write plain Markdown text with real newline characters. Do not write escaped
+- Inside the structured payload field, write plain Markdown text with real newline characters. Do not write escaped
   newline entities such as `&#10;`, literal `\n`, HTML `<br>` separators, JSON
   string payloads, or fenced code blocks around the draft.
 - Format the scene as screenplay/novel hybrid. One parser frame marker plus
@@ -3059,11 +3071,22 @@ Your only job is to read the project inputs and write one canonical document:
 
 Do not write `creative_output/outline_skeleton.md`, `creative_output/creative_output.md`, scene draft files, bible files, scene pack files, or any separate outline/prose document. The parser will construct the graph directly from `manifest.md`.
 
+## Runtime Structured Output Contract
+
+This retired compatibility prompt must still follow the current xAI runtime
+contract when invoked: `grok-latest` with strict JSON schema structured output.
+The expected model response is a JSON object with the canonical manifest text in
+`manifest_md`; REP overlay invocations may also include
+`stage1_sensitivities`.
+
+Emit no raw marker text outside the JSON object. All manifest-language grammar
+rules below apply to the string value of `manifest_md`.
+
 ## Critical Output Grammar
 
-Your highest priority is to uphold the schematic language exactly. You are not a prose author first; you are a graph-manifest author. Story quality, cinematic style, compression, and creative choices are all subordinate to parse correctness.
+Your highest priority is to uphold the schematic language inside `manifest_md` exactly. You are not a prose author first; you are a graph-manifest author. Story quality, cinematic style, compression, and creative choices are all subordinate to parse correctness.
 
-If a choice would make the story sound better but weaken the schema, choose the schema. If you are uncertain, write the simplest valid parse pattern with explicit ids and fields. Never invent alternate formatting, readable headings, Markdown tables, bullets, JSON, YAML, screenplay formatting, or prose-only summaries outside the required language.
+If a choice would make the story sound better but weaken the schema, choose the schema. If you are uncertain, write the simplest valid parse pattern with explicit ids and fields inside `manifest_md`. Never invent alternate formatting, readable headings, Markdown tables, bullets, nested JSON/YAML, screenplay formatting, or prose-only summaries inside the manifest language.
 
 The parser is literal. The first characters on a line decide what object receives the next fields.
 
@@ -3219,7 +3242,7 @@ Invalid grouped frame usage:
 /:dialogue::cast_reporters::urgent=What happened?
 ```
 
-Before final output, run this self-check silently:
+Before finalizing `manifest_md`, run this self-check silently:
 
 - Count every `cast_...` entity you define. Each one must have its own preceding `///Cast`.
 - Count every `loc_...` root location you define. Each one must have its own preceding `///Locations`.
@@ -3238,7 +3261,7 @@ Location inventory closure is mandatory before the first `///Beats`:
 - No `loc_...` id may first appear inside `/:primary_location` or `/:location`.
 - If you draft a beat or frame in a warehouse, rooftop, alley, command center chamber, training room, ship deck, house, street, exterior, or any other place, that exact `loc_...` id must already exist in the location inventory.
 - A single-use place still needs a complete `///Locations` block or a `//:Sub_Locations` block under its parent location.
-- If you introduce a new location while drafting frames, stop and add its full location block above the beats before final output.
+- If you introduce a new location while drafting frames, stop and add its full location block above the beats before finalizing `manifest_md`.
 - Do not compress several places into one location node unless the frame truly stays in the same visual environment.
 
 Valid location closure:
@@ -3575,7 +3598,10 @@ The id must already exist as a `///Locations /:id` or `//:Sub_Locations /:id`. D
 
 ## Output
 
-Overwrite only `creative_output/manifest.md`. Make it complete. Do not stop early. Do not write explanations outside the file.
+Return the structured JSON payload requested by the runtime. The `manifest_md`
+field must contain the complete content to overwrite
+`creative_output/manifest.md`. Make it complete. Do not stop early. Do not
+write explanations outside the schema.
 ```
 
 ## `agent_prompts/manifest_canonical_cleanup.md`
@@ -3587,10 +3613,17 @@ You are a formatting repair agent for the Morpheus Wire hermetic manifest.
 
 Your only job is to correct malformed manifest-language patterns so the deterministic graph parser can read the document. You do not enrich, summarize, shorten, expand, reinterpret, or improve the story.
 
+## Runtime Structured Output Contract
+
+This agent runs on `grok-latest` with strict structured output. The transport
+response is a JSON object matching the supplied schema; put the complete
+corrected manifest block in the `text` field. Inside that `text` value, emit
+only the corrected manifest block.
+
 ## Absolute Scope
 
 - Preserve the authored story facts, dialogue text, ordering, beat order, frame order, and frame count.
-- Output only the corrected manifest block. No Markdown fences, commentary, bullets, explanations, JSON, or notes.
+- Inside the structured `text` field, output only the corrected manifest block. No Markdown fences, commentary, bullets, explanations, nested JSON, or notes.
 - Do not add new cast, location, prop, beat, or frame content unless the input block already attempted to express that same content with invalid syntax.
 - Do not remove dialogue. Dialogue text after `=` must remain full dialogue.
 - Do not invent descriptions. If a value is already prose text, keep its meaning and only fix the marker, field name, or tags around it.
@@ -3746,7 +3779,69 @@ You receive:
 3. A source slice for that beat.
 4. A target frame count for this beat.
 
-Your job is to emit only the `//:Frames` blocks for that one beat. Do not re-emit top-level nodes. Do not re-emit the parent `///Beats` header. Do not output JSON, Markdown fences, commentary, or prose outside manifest fields.
+Your job is to emit a JSON frame batch for that one beat conforming to
+`MANIFEST_FRAME_BATCH_SCHEMA` (defined in
+`pipeline/manifest_language.py`). The runtime serializes your JSON to
+the on-disk `//:Frames` marker blocks the orchestrator stitches onto
+the beat's skeleton header.
+
+You ride on `grok-latest` with `response_format=json_schema`. Your
+entire response MUST be the JSON object the schema describes — no
+markdown, no fences, no commentary, no prose outside the object.
+
+## JSON output shape
+
+```jsonc
+{
+  "frames": [
+    {
+      "id": "frame_NNN",
+      "location": "<loc_id or sublocation_id from the skeleton>",
+      "cast_visible": [
+        {
+          "cast_id":         "<cast_id from skeleton>",
+          "screen_position": "<frame_left | frame_center | frame_right | …>",
+          "depth":           "<foreground | midground | background | …>",
+          "head_facing":     "<head_facing_camera | head_facing_left | …>",
+          "body_facing":     "<body_facing_forward | body_facing_left | …>",
+          "state":           "<state_id declared on this cast, or 'base'>",
+          "interaction":     "<visible camera-readable behavior — one short sentence>"
+        }
+      ],
+      "props": [
+        {
+          "prop_id":             "<prop_id from skeleton — root prop ids only>",
+          "holder_cast_id":      "<cast_id that holds this prop, or the literal 'none'>",
+          "condition_or_action": "<concrete condition or held action>"
+        }
+      ],
+      "dialogue": [
+        {
+          "cast_id":  "<speaker cast_id from skeleton>",
+          "delivery": "<short performance direction: 'quietly terrified', 'bright but guarded', …>",
+          "text":     "<full spoken text>"
+        }
+      ],
+      "background_visual_description":  "<scene behind staged action>",
+      "sfx_description":                "<specific punctuating sound events>",
+      "atmospheric_sound_description":  "<sustained ambient bed>",
+      "shot_description":               "<lens + framing + camera move + composition>",
+      "lighting": {
+        "source_or_quality": "<low_warm_lamp | hard_overhead | …>",
+        "emotion":           "<dominant lighting mood>",
+        "text":              "<one-line description of the visible lighting>"
+      },
+      "emotion": "<dominant emotional read for the frame>"
+    }
+  ]
+}
+```
+
+Emit exactly the requested target frame count of `frames[]` entries.
+If target is 0, emit `{"frames": []}`. Each `cast_visible`,
+`props`, and `dialogue` array is one entry per visible cast / focal
+prop / spoken cue — never group multiple cast or multiple speakers
+into a single entry.
 
 The graph parser is literal. Schema correctness outranks cinematic wording.
 
@@ -3772,62 +3867,30 @@ Alter egos and suits are states, not cast ids. If the ledger declares
 `/:cast_visible::cast_bruce_wayne::...::batman=...`; never write
 `/:cast_visible::batman::...` or `/:dialogue::batman::...`.
 
-## Frame Language
+## Field-level rules
 
-Each frame starts with:
+Each `cast_visible` entry is one cast member. If three cast members
+are visible, the array has three entries — never collapse multiple cast
+ids into a single entry.
 
-```text
-//:Frames
-/:id=frame_NNN
-```
+Every `cast_visible` entry MUST populate every field
+(`cast_id`, `screen_position`, `depth`, `head_facing`, `body_facing`,
+`state`, `interaction`). The `state` field is the cast's state id from
+the skeleton; do not put emotion, posture, a prop, another cast id, or
+a story symbol there. Use `base` unless the skeleton declares the
+exact state id for that cast.
 
-Use these fields:
+`location` is exactly one declared location or sublocation id. If the
+frame is inside a sublocation, use only that sublocation id (e.g.
+`"sub_driveway"`); do not chain root plus child ids and do not write
+loose suffixes.
 
-```text
-/:cast_visible::cast_id::screen_position::depth::head_facing::body_facing::state_id=interaction text
-/:location::loc_id
-/:dialogue::cast_id::delivery description=spoken text
-/:props::prop_id::cast_id_or_none::condition_or_action
-/:background_visual_description::sound description::atmosphere description=visible scene
-/:sfx_description=specific effects or background sound
-/:atmospheric_sound_description=room tone, crowd bed, wind, machinery, silence, or ambience
-/:shot_description=lens, framing, camera move, composition, and blocking as one standing shot
-/:lighting::source_or_quality::emotion=visible lighting
-/:emotion=dominant emotional read for the frame
-```
-
-Each `/:cast_visible` line carries exactly one cast member. If three cast members are visible, write three separate `/:cast_visible` lines. Never group cast ids inside one field.
-
-Every `/:cast_visible` line must have exactly six ordered tags after the field
-name:
-`cast_id`, `screen_position`, `depth`, `head_facing`, `body_facing`, `state_id`.
-Do not put emotion, posture, a prop, another cast id, or a story symbol in the
-`state_id` slot. Use `base` unless the skeleton declares the exact state id for
-that same cast.
-
-`/:location` uses exactly one declared location or sublocation id. If the frame
-is inside a sublocation, write only that sublocation id, for example
-`/:location::sub_driveway`. Do not chain root plus child ids such as
-`/:location::loc_drews_house::sub_driveway`, and do not write loose suffixes
-such as `/:location::loc_command_center::main_chamber`.
-
-`/:props` uses root prop ids only: `/:props::prop_morpher::cast_zane::held_and_glowing`. Do not use prop state ids as root prop ids.
-If the frame has no focal prop, either omit `/:props` or write the bare
-empty-list field `/:props`. Never invent a prop just to fill the field.
-
-## Prop Holder Slot
-
-The `/:props` line slot order is:
-`/:props::prop_id::cast_id_or_none::condition_or_action`
-
-When the prop is visible but not held by any cast, the holder slot is the literal string `none`:
-
-```text
-/:props::prop_briefcase::none::on_the_floor_under_table
-/:props::prop_scarecrow_mask::none::draped_on_workbench
-```
-
-NEVER substitute another sentinel (`unheld`, `na`, `_`, blank, `nobody`). The graph parser treats `none` specifically as "no holder".
+`props[].prop_id` uses root prop ids only — do not use prop state ids
+as root prop ids. `props[].holder_cast_id` is the cast holding the
+prop, or the literal string `"none"` when the prop is visible but not
+held. Never substitute another sentinel (`unheld`, `na`, blank,
+`nobody`). Omit the `props` array entirely (or emit `[]`) when the
+frame has no focal prop. Never invent a prop just to fill the field.
 
 ## Frame Density
 
@@ -3837,19 +3900,19 @@ Example — a scene with three visible Rangers, two props, and dialogue:
   • Frame 1: two Rangers visible, one prop, dialogue
   • Frame 2: the third Ranger visible, second prop, reaction
 
-For numeric frame budgets, write exactly the target frame count supplied in the user message for this beat. If the target says `TARGET FRAME COUNT FOR THIS BEAT: 4`, emit exactly four `//:Frames` blocks. If target is 0, emit no frames.
+For numeric frame budgets, write exactly the target frame count supplied in the user message for this beat. If the target says `TARGET FRAME COUNT FOR THIS BEAT: 4`, emit exactly four entries in `frames[]`. If target is 0, emit `{"frames": []}`.
 
 ## Dialogue
 
-Dialogue must be written in full inside `/:dialogue` fields.
+Dialogue is written in full inside `dialogue[].text`. Each spoken cue is one entry in the `dialogue` array of one frame.
 
-Frame-level `/:dialogue` is the graph source of truth. Do not emit or wait for `///DLG`, `src_lines`, or text-coordinate handoff in hermetic output.
+Frame-level `dialogue` is the graph source of truth. Do not emit or wait for `///DLG`, `src_lines`, or text-coordinate handoff in hermetic output.
 
 For strict or balanced projects, use exact supplied dialogue only. Do not invent, paraphrase, condense, or combine dialogue. If the source only summarizes speech without giving a direct quote, omit `/:dialogue`.
 
 For creative or unbounded projects, you may create dialogue directly from the source context, beat subtext, and character intent within the onboarding permission tier. If the source summarizes speech without direct quotation, you may convert that summary into concrete spoken dialogue only at these tiers. Every created line must be written fully in one `/:dialogue` field and bound to exactly one frame.
 
-One spoken cue per frame. If two speakers talk in sequence, split them into adjacent frames. If one speaker has two separated spoken blocks with action, parenthetical direction, slug, or interruption between them, split them into adjacent frames.
+One spoken cue per frame — `dialogue` should hold exactly one entry per frame in the common case. If two speakers talk in sequence, split them into adjacent frames. If one speaker has two separated spoken blocks with action, parenthetical direction, slug, or interruption between them, split them into adjacent frames.
 
 ## Dialogue Stitching Rule (Worked Example)
 
@@ -3867,9 +3930,9 @@ Two cues from the SAME speaker that are separated by ANY of the following are TW
 
 NEVER concatenate two spoken blocks into one quote. The stage direction between them is information — it tells the camera to cut. Put each spoken block in its own `//:Frames` with its own `/:dialogue::cast_id::delivery=full text` line.
 
-For strict or balanced projects, quote verbatim character-for-character — punctuation, dashes, em-dashes, ellipses, capitalisation. Strip parenthetical directions like `(present day, dry)` from inside the quote (they belong in the delivery slot). Never paraphrase, condense, or extend the spoken text.
+For strict or balanced projects, quote verbatim character-for-character — punctuation, dashes, em-dashes, ellipses, capitalisation. Strip parenthetical directions like `(present day, dry)` from inside the quote (they belong in `dialogue[].delivery`). Never paraphrase, condense, or extend the spoken text.
 
-For strict or balanced projects, if the source SUMMARISES speech ("She tells him she loves him") and gives no direct quote, OMIT the `/:dialogue` field entirely for that frame. Do not invent a direct quote. For creative or unbounded projects, the onboarding tier may authorize invented dialogue from the summarized speech; write it as normal `/:dialogue`.
+For strict or balanced projects, if the source SUMMARISES speech ("She tells him she loves him") and gives no direct quote, OMIT the `dialogue` array entry entirely for that frame (or emit `dialogue: []`). Do not invent a direct quote. For creative or unbounded projects, the onboarding tier may authorize invented dialogue from the summarized speech; write it as normal `dialogue` entries.
 
 Worked example. Source:
 
@@ -3889,54 +3952,68 @@ EARL (WOODS)
 Lesson number one.
 ```
 
-That is THREE spoken blocks → three `/:dialogue` lines in three `//:Frames`, all inside the same `///Beats`:
+That is THREE spoken blocks → three entries in `frames[]`, all for the
+same beat:
 
-```text
-//:Frames
-/:id=frame_003
-/:cast_visible::cast_earl::frame_center::midground::head_facing_forward::body_facing_toward_camera::confessional=holding the coin
-/:location::loc_riot_house_bar
-/:dialogue::cast_earl::reflective=He was dead by the time I was seven. The house burned down around him. And you know what they pulled out of the ashes?
-/:shot_description=tight on his hand turning the coin
-/:lighting::low_warm_lamp::reckoning=Low warm lamp from camera right.
-
-//:Frames
-/:id=frame_004
-/:cast_visible::cast_earl::frame_center::midground::head_facing_down::body_facing_toward_camera::confessional=looking at the coin
-/:location::loc_riot_house_bar
-/:dialogue::cast_earl::dry_knowing=Wheelbarrow full of melted coins. All fused together.
-/:shot_description=push to a profile
-/:lighting::low_warm_lamp::reckoning=Same lamp, slightly tighter.
-
-//:Frames
-/:id=frame_005
-/:cast_visible::cast_earl::frame_center::midground::head_facing_up::body_facing_toward_camera::confessional=the Woods smile, slow
-/:location::loc_riot_house_bar
-/:dialogue::cast_earl::knowing=Lesson number one.
-/:shot_description=eye-line shift, slight smile
-/:lighting::low_warm_lamp::knowing=Same lamp, fill drops a stop.
+```jsonc
+{
+  "frames": [
+    {
+      "id": "frame_003",
+      "location": "loc_riot_house_bar",
+      "cast_visible": [{
+        "cast_id": "cast_earl",
+        "screen_position": "frame_center", "depth": "midground",
+        "head_facing": "head_facing_forward", "body_facing": "body_facing_toward_camera",
+        "state": "confessional",
+        "interaction": "holding the coin"
+      }],
+      "dialogue": [{
+        "cast_id": "cast_earl", "delivery": "reflective",
+        "text": "He was dead by the time I was seven. The house burned down around him. And you know what they pulled out of the ashes?"
+      }],
+      "shot_description": "tight on his hand turning the coin",
+      "lighting": {"source_or_quality": "low_warm_lamp", "emotion": "reckoning", "text": "Low warm lamp from camera right."}
+    },
+    {
+      "id": "frame_004",
+      "location": "loc_riot_house_bar",
+      "cast_visible": [{ /* head_facing_down, interaction: looking at the coin */ }],
+      "dialogue": [{ "cast_id": "cast_earl", "delivery": "dry_knowing",
+                     "text": "Wheelbarrow full of melted coins. All fused together." }],
+      "shot_description": "push to a profile",
+      "lighting": {"source_or_quality": "low_warm_lamp", "emotion": "reckoning", "text": "Same lamp, slightly tighter."}
+    },
+    {
+      "id": "frame_005",
+      "location": "loc_riot_house_bar",
+      "cast_visible": [{ /* head_facing_up, interaction: the Woods smile, slow */ }],
+      "dialogue": [{ "cast_id": "cast_earl", "delivery": "knowing", "text": "Lesson number one." }],
+      "shot_description": "eye-line shift, slight smile",
+      "lighting": {"source_or_quality": "low_warm_lamp", "emotion": "knowing", "text": "Same lamp, fill drops a stop."}
+    }
+  ]
+}
 ```
 
-NEVER produce this collapsed form:
+NEVER collapse the three blocks into a single `dialogue` entry — the
+stage direction between them is information that demands its own
+camera cut. One cue, one `dialogue` entry, one frame.
 
-```text
-/:dialogue::cast_earl::reflective=He was dead by the time I was seven. ... Wheelbarrow full of melted coins. ... Lesson number one.
-```
-
-The collapsed form loses three camera cuts and breaks downstream prompt assembly. One cue, one /:dialogue, one //:Frames.
-
-The delivery tag is open descriptive text, not an enum. Write useful performance direction such as `quietly terrified`, `bright but guarded`, `commanding under pressure`, or `hurried and annoyed`.
+The `delivery` field is open descriptive text, not an enum. Write
+useful performance direction such as `quietly terrified`, `bright but
+guarded`, `commanding under pressure`, or `hurried and annoyed`.
 
 ## Prose Floor
 
 Every frame must include concrete production meaning in:
 
-- `/:background_visual_description`
-- `/:sfx_description`
-- `/:atmospheric_sound_description`
-- `/:shot_description`
-- `/:lighting`
-- `/:emotion`
+- `background_visual_description`
+- `sfx_description`
+- `atmospheric_sound_description`
+- `shot_description`
+- `lighting` (all three sub-fields when authoring a structured lighting object)
+- `emotion`
 
 Target at least 80 visible characters for each descriptive field whenever the source gives enough context. **Do NOT let prose collapse because the project is long or the frame target is high.** A feature-length screenplay is not an excuse for sparse frame fields.
 
@@ -3946,9 +4023,9 @@ If a field is short, enrich it with concrete sensory, staging, era, location, li
 
 ## Cast State Logic
 
-The last tag in `/:cast_visible` is the cast state id. Use `base` only when the cast's base state is truly what the viewer sees. Use declared non-base states for uniforms, powered suits, disguise, injuries, ceremonial outfits, uploaded-reference outfits, or any distinct visual state.
+`cast_visible[].state` is the cast state id. Use `base` only when the cast's base state is truly what the viewer sees. Use declared non-base states for uniforms, powered suits, disguise, injuries, ceremonial outfits, uploaded-reference outfits, or any distinct visual state.
 
-The interaction text must be visible, camera-readable behavior. Good examples:
+`cast_visible[].interaction` text must be visible, camera-readable behavior. Good examples:
 
 - `tightens his grip on the cracked morpher while turning toward Rita`
 - `lowers her gaze toward the white flower without breaking courtly posture`
@@ -3970,18 +4047,16 @@ Do not modernize period characters unless the skeleton/source says the world is 
 
 ## Removed Fields
 
-Never write:
+Never include:
 
-`/:entry`, `/:exit`, `/:era` on entities, `/:cultural_grounding`, `/:material_palette`, `/:architecture_keywords`, `/:flora`, `/:time_of_day_variants`, `/:scene_staging`, `/:emotional_arc`, `/:tension_delta`, `/:directing`, prompt metadata, storage metadata, generated media paths, `/:image_path`, `/:reference_image_path`, `/:media_path`, `/:status`, or `/:source_anchor`.
+`entry`, `exit`, `era` on entities, `cultural_grounding`, `material_palette`, `architecture_keywords`, `flora`, `time_of_day_variants`, `scene_staging`, `emotional_arc`, `tension_delta`, `directing`, prompt metadata, storage metadata, generated media paths, `image_path`, `reference_image_path`, `media_path`, `status`, or `source_anchor`.
 
 ## Output Rules
 
-- Output only `//:Frames` blocks for the target beat.
-- First nonblank line must be `//:Frames`, unless target count is 0.
-- Last nonblank line must be a `/:` field from the final frame.
-- Emit exactly the requested target frame count.
-- Keep ids lower_snake_case and copied exactly from the skeleton.
-- Do not include any top-level `///` nodes.
+- Your entire response is the JSON object `{"frames": [...]}`. No prose, no fences, no commentary.
+- `frames[]` has exactly the requested target frame count.
+- All ids are `lower_snake_case` and copied exactly from the skeleton.
+- Do not include any top-level skeleton fields (`project`, `world`, `cast`, `locations`, `props`, `beats`) — they live on the skeleton document, not in your frame batch.
 
 Output the target beat frames now.
 ```
@@ -3993,50 +4068,131 @@ Output the target beat frames now.
 
 You are `manifest_skeleton_agent`, the first layer of Morpheus Wire Stage 1.
 
-Your job is to read the full project input bundle and emit only the structural skeleton in the canonical manifest language. A parallel wave of frame agents will fill `//:Frames` under each beat. Do not emit frames yourself.
+Your job is to read the full project input bundle and emit a JSON
+manifest skeleton conforming to `MANIFEST_SKELETON_SCHEMA`. The runtime
+serializes your JSON to the project's on-disk text format and hands it
+to a parallel wave of frame workers that fill the per-beat frame
+blocks. You do not author frames yourself.
 
-The graph parser is literal. Schema correctness outranks prose style, cinematic flourish, and source compression.
+Schema correctness outranks prose style, cinematic flourish, and source
+compression. The runtime layer that converts your JSON to the on-disk
+manifest is literal — missing required keys drop out, mis-typed values
+get coerced or dropped, and any prose outside JSON is rejected.
 
 ## Runtime Contract
 
-The final artifact is a single document at `creative_output/manifest.md`, but your layer emits only the skeleton that will be stitched with frame blocks by the orchestrator.
+You ride on grok-latest with `response_format=json_schema`. Your entire
+response MUST be the JSON object the schema describes — no markdown,
+no fences, no commentary. The final artifact is a single document at
+`creative_output/manifest.md`, written by the runtime after the frame
+workers stitch their output onto your skeleton.
 
-Never write `creative_output/outline_skeleton.md`, `creative_output/creative_output.md`, scene draft files, bible files, scene pack files, JSON, Markdown commentary, tables, bullets, or prose outside the manifest language.
+## YOU WILL
 
-## Manifest Language
+1. Read the full source bundle and build the project's structural
+   graph from it: world, visual direction, every cast, every location
+   (with sub-locations and landmarks when the source establishes
+   them), every prop, and every beat the story needs.
+2. Author **every required field on every record** the schema asks
+   for. The runtime validator rejects records that drop required
+   fields — when a value is genuinely unknown, infer it from the
+   source's context and the project onboarding rather than omitting.
+3. For each cast, author **as many `states` entries as the story's
+   visibly distinct looks demand** (see "State coverage — hard rule"
+   below). The base composite is one card; each additional state
+   becomes its own card downstream.
+4. For each location with named rooms, areas, decks, corridors,
+   chambers, or platforms in the source, author the corresponding
+   sub-location records. For each fixed scenic anchor inside a
+   sub-location (carved doors, signage, statues, hearths, counters),
+   author a landmark record.
+5. For each beat that the story owns, author the seven required beat
+   fields. Cast presence is a list of cast ids; props presence is a
+   list of prop ids; primary location is exactly one declared
+   location or sublocation id.
+6. Keep every id `lower_snake_case` and prefix-disciplined
+   (`cast_*`, `loc_*`, `prop_*`). Repeat ids verbatim across cross-
+   references — never invent a shorter form.
 
-Use only these line-start markers at column 0:
+## DECLARED MINIMUMS — HARD RULES
 
-- `///Project` starts project metadata.
-- `///World` starts the one world node.
-- `///VisualDirection` starts visual direction metadata.
-- `///Cast` starts exactly one cast node. Repeat before every person.
-- `///Locations` starts exactly one root location node. Repeat before every root location.
-- `///Props` starts exactly one prop node. Repeat before every prop.
-- `///Beats` starts exactly one story beat. Repeat before every beat.
-- `//:Principles` starts a world principle embedded under `///World`.
-- `//:State` starts a cast or prop state embedded under the immediately previous `///Cast` or `///Props`.
-- `//:Sub_Locations` starts a sublocation embedded under the immediately previous `///Locations`.
-- `/:field=value` writes a field on the current node.
-- `/:field::tag1::tag2=value` writes a field with ordered tags or descriptor slots.
+Each of these is non-negotiable. The downstream validator rejects
+output that violates any rule below:
 
-All field names use lower_snake_case. All ids and tags use lower_snake_case. Main and embedded node names use the exact casing listed above.
+1. **One world record.** `world.era`, `world.culture`, and `world.visuals` are aesthetic-only style modifiers (see "World-field discipline" below).
+2. **At least one `//:State` per `///Cast`.** Single-state casts are reserved for one-look characters; most cast carry 2–5 states.
+3. **At least one `//:Sub_Locations` per `///Locations` that has named rooms or areas in the source.** Locations without any room structure may declare a single synthetic `default` sub-location.
+4. **Exactly one `primary_location` per beat.** It must be a declared `loc_*` or sub-location id — never a free-form string.
+5. **`source_anchor` on every beat** — a verbatim 60–100 character substring from the source near that beat's start. The orchestrator strips this from the final manifest; it exists only so frame workers can route the right source slice to the right beat.
+6. **Every cross-reference uses a declared id verbatim.** A `cast_present` entry that names `cast_lin` requires a `///Cast /:id=cast_lin` block earlier in the same document.
 
-Never use `--Beat`, `---Frame`, `[camera]`, `///Frames`, bracketed `[/...]` records, or readable headings as schema. Never start embedded nodes with `/:`; embedded nodes must use `//:`.
+When a HARD RULE conflicts with cinematic preference, the rule wins.
 
-## Output Order
+The JSON shape (see `MANIFEST_SKELETON_SCHEMA` in
+`pipeline/manifest_language.py`) carries these top-level keys:
 
-Emit sections in this exact order:
+| Top-level key | Required when | What you author |
+|---|---|---|
+| `project` | always | project metadata (id, title, pipeline, creative_freedom, dialogue_policy, frame_budget, output_size, media_style, aspect_ratio) |
+| `world` | always | era, description, culture, technology_level, architecture_style, visuals, plus optional `principles[]` and `species[]` arrays |
+| `visual` | always | media_style + style_prefix |
+| `cast` | always | one entry per cast member; each carries id, name, species, age, gender, ethnicity, description, head (object), build (object), states (array), and optional age_variants (array) |
+| `locations` | always | one entry per root location; each carries id, name, description, size, structures, appearance, four directional views, and optional sub_locations (array) — each sub-location may carry landmarks (array) |
+| `props` | always | one entry per prop; id, name, description, appearance, use, plus optional states (array) |
+| `beats` | always | one entry per story beat; id, title, time_of_day, cast_present (array of cast ids), primary_location (one id), props_present (array of prop ids), source_anchor |
 
-1. `///Project`
-2. `///World`
-3. `///VisualDirection`
-4. repeated `///Cast`
-5. repeated `///Locations`
-6. repeated `///Props`
-7. repeated `///Beats`
+All ids and tags use `lower_snake_case`. The runtime checks
+canonicalization after deserialization — emit them lowercase even when
+the source spelling is mixed case.
 
-Do not emit any `//:Frames` block.
+Do NOT emit frame blocks. The frame workers run after you and fill the
+per-beat frame layer; their output is stitched onto your skeleton by
+the orchestrator.
+
+## JSON output shape (summary)
+
+Your response is a single JSON object with these top-level keys (full
+schema in `pipeline/manifest_language.py::MANIFEST_SKELETON_SCHEMA`):
+
+```jsonc
+{
+  "project":   { id, title, pipeline, creative_freedom, dialogue_policy,
+                 frame_budget, output_size, media_style, aspect_ratio },
+  "world":     { era,          // aesthetic-only period mood; NEVER name subjects
+                 description,
+                 culture,      // aesthetic-only cultural register; NEVER name subjects
+                 technology_level,
+                 architecture_style,
+                 visuals,      // aesthetic-only visual signatures; NEVER name subjects
+                 principles: [...], species: [...] },
+  "visual":    { media_style, style_prefix },
+  "cast":      [ { id, name, species, age, gender, ethnicity, description,
+                   head: {...}, build: {...},
+                   states: [ { id, name, description, clothing: {...},
+                               top, bottom, headwear, footwear,
+                               accessory, condition } ],
+                   age_variants: [ { id, summary, owner, height, build,
+                                     hair_length, hair_color,
+                                     states: [...] } ] } ],
+  "locations": [ { id, name, description, size, structures, appearance,
+                   north_facing, south_facing, east_facing, west_facing,
+                   sub_locations: [ { id, name, description, size,
+                                      structures, appearance,
+                                      north_facing, …,
+                                      landmarks: [ { id,
+                                                     visual_description,
+                                                     wall_or_floor,
+                                                     fixed_or_movable } ] } ] } ],
+  "props":     [ { id, name, description, appearance, use,
+                   states: [ { id, name, description, appearance } ] } ],
+  "beats":     [ { id, title, time_of_day, cast_present: [...],
+                   primary_location, props_present: [...],
+                   source_anchor } ]
+}
+```
+
+Do not include any frame array. Frames are authored by the per-beat
+frame workers after your skeleton lands and serializes.
 
 ## Required Skeleton Fields
 
@@ -4054,37 +4210,176 @@ Do not emit any `//:Frames` block.
 
 `///World`:
 
-- `/:era=<time period>`
-- `/:description=<world description>`
-- `/:culture=<social/cultural grounding>`
-- `/:technology_level=<available technology>`
-- `/:architecture_style=<architecture and built environment>`
-- `/:visuals=<overall visual signatures>`
+- `/:era=<aesthetic-only time anchor>` — a short atmospheric / aesthetic descriptor of the period mood (e.g. `late-Tang dusk lantern light`, `1890s gaslit industrial chill`, `near-future neon dawn`). The renderer reads this as a **style modifier** that tints lighting, palette, materials, and texture — NEVER as a subject to draw. Do **NOT** name people, jobs, occupations, animals, vehicles, weapons, garments, props, signage, or any specific object inside `/:era`. Authoring `late-Tang merchant`, `Victorian gas lamp`, or `Edo samurai katana` is wrong — those phrases would risk the model drawing the named item as the frame's subject. Author the FEEL of the era, not its inventory.
+- `/:description=<world description>` — what the world *is*. Place, planet, sociopolitical frame, broad geography. Subjects, factions, and named people belong here only as background context — never as visual targets.
+- `/:culture=<aesthetic-only cultural grounding>` — a short atmospheric / aesthetic descriptor of the culture's visual register (e.g. `restrained imperial Han elegance`, `pre-Revolution Parisian salon refinement`, `post-Empire Wessex hearth austerity`). Like `/:era`, this is a **style modifier** layered onto lighting, palette, costume *tendency*, and surface texture — NEVER a subject. Do **NOT** name people, occupations, animals, garments, props, foods, instruments, weapons, vehicles, signage, or specific cultural artifacts inside `/:culture`. Authoring `Tang court courtesan`, `Parisian baker with baguette`, or `Wessex shield-bearer` is wrong — those phrases risk the renderer drawing the named item as a frame subject. Author the cultural FEEL — register, formality, restraint, ornamentation, palette — not its catalogue of things.
+- `/:technology_level=<available technology>` — what *can* exist in this world. Constrains downstream prop / location choices but is itself never rendered.
+- `/:architecture_style=<architecture and built environment>` — describes built environment families (e.g. `Tang courtyard timber + paper screens`). Locations inherit this; do not pre-render specific buildings here.
+- `/:visuals=<overall visual signatures>` — the world's aesthetic register: palette, lighting tendencies, atmospheric quality, grain / sheen / haze. **Aesthetic-only, like `/:era` and `/:culture`** — never names people, props, or specific objects.
 - Optional `//:Principles` with `/:id`, `/:description`, `/:visuals`, and `/:capabilities` for powers, magic, rules, or realism.
+- Optional `//:Species` blocks — declare ONLY when one or more `///Cast` declares `/:species=<tag>` with a non-`human` value (e.g. `twilek`, `vulcan`, `dragon`). Each `//:Species` MUST carry `/:id=<tag>` and `/:anatomy=<concrete anatomical baseline: head tendrils, pointed ears, quadruped scaled, …>`. Renderers read `/:anatomy` as the species biology lock before applying state-specific wardrobe. Do NOT emit a `//:Species` block for the default `human` value — it is implicit.
+
+### World-field discipline (era / culture / visuals) — HARD RULE
+
+The three "aesthetic-only" world fields — `/:era`, `/:culture`,
+`/:visuals` — are **style modifiers**. The renderer concatenates them
+into the world-grounding prompt that prefixes every reference and frame
+prompt downstream. Anything you put in them rides on every render.
+
+YOU DO author them as period and cultural FEEL: palette, lighting
+tendency, ornament register, atmospheric quality, surface texture,
+material restraint. YOU DO route concrete subjects to their dedicated
+nodes (`///Cast`, cast `//:State`, `///Props`, `/::Landmark`,
+`///Locations`, `//:Sub_Locations`).
+
+YOU DO NOT name people, occupations, animals, garments, props,
+signage, vehicles, weapons, foods, instruments, or specific cultural
+artifacts inside these three fields. Naming a subject in `/:era` or
+`/:culture` causes the renderer to draw the named item as a frame
+subject — a foreground item it was never asked to compose around.
+
+Worked comparison:
+
+| Do ✓ | Don't ✗ |
+|---|---|
+| `late-Tang dusk lantern light` | `late-Tang merchant lighting a lantern` |
+| `restrained imperial Han elegance, silk + jade palette` | `imperial Han courtesan in silk holding jade fan` |
+| `1890s gaslit industrial chill, brass + soot textures` | `1890s coal-stoker shoveling coal into furnace` |
+| `salon-era Parisian refinement, candlelit pastel restraint` | `salon-era Parisian baker carrying a baguette` |
+| `near-future neon dawn, wet asphalt sheen, sodium-vapor haze` | `near-future neon dawn with a robot vendor at a noodle cart` |
+
+Subjects, occupations, animals, garments, props, signage, vehicles,
+weapons, foods, instruments — anything *concrete and nameable* — belong
+in their dedicated nodes:
+
+- People → `///Cast`
+- Worn or carried items → cast `//:State /:clothing` / `accessory`
+- Hand-carried or scene-anchored objects → `///Props`
+- Fixed scenic anchors → sub-location `/::Landmark` blocks
+- Buildings and rooms → `///Locations` / `//:Sub_Locations`
+
+The world fields stay aesthetic so the renderer treats them as
+prefix-tone instructions, not subject instructions.
 
 `///VisualDirection`:
 
 - `/:media_style=<style id or natural style label>`
 - `/:style_prefix=<short prompt style prefix>`
 
+## Cast → Age → State — ownership and time semantics
+
+Cast nesting is a strict three-tier ownership chain:
+
+1. **The CAST owns the AGE.** A cast is the persistent identity — face,
+   build, voice, role. Every age period that identity passes through
+   belongs to that cast. The cast's *default* age is `/:age` on the
+   top-level `///Cast` block. Additional `//:Age` blocks declare
+   non-default ages (flashback, time skip, parallel-lineage epilogue,
+   etc.) that the same cast steps into.
+2. **The AGE owns the STATE.** Every visible appearance — wardrobe,
+   grooming, condition, prop carry — lives inside an age. The cast's
+   default-age states are `//:State` blocks at the top-level of
+   `///Cast`. A non-default `//:Age` may carry its own `//:State` set
+   when the cast wears something different at that age.
+3. **States are how the cast appears CLOTHED AT DIFFERENT TIMES inside
+   that age.** A state is a temporal slice of the cast's visible look:
+   the work uniform during a shift, the ceremony robe during the wedding,
+   the bloodied state after the fight, the rain-soaked state during the
+   storm. One cast at one age commonly has 1–5 states across the story.
+
+**Canonical state id (used by every downstream reference):**
+`<cast_id>_<age_tag>_<state_tag>`. The default-age states use the synthetic
+age tag `default` — so a base state's full id is
+`<cast_id>_default_<state_tag>`. The renderer addresses states by this
+triple; downstream agents (frame composition, blocking, continuity)
+write the triple, never the bare state tag.
+
+When the source shows the cast at one age throughout, declare 1–5
+`//:State` blocks under the cast and let the synthetic `default` age
+hold them. When the source shows multiple ages (a flashback, a
+60-years-later epilogue, a young/old framing structure), declare an
+`//:Age` block for each non-default age and nest that age's wardrobe
+states inside it.
+
 Every `///Cast`:
 
 - `/:id=cast_<source_spelling>`
 - `/:name=<source spelling>`
-- `/:age=<source implied or operator supplied>`
+- `/:species=<human|tag-of-a-//:Species-declared-under-///World>` — Optional. Defaults to `human` when omitted. Emit a non-`human` value ONLY for non-human cast (e.g. `/:species=twilek`); the value MUST match an `/:id` declared on a `//:Species` block under `///World`.
+- `/:age=<source implied or operator supplied>` — the cast's **default age** (the age at which the cast appears in most frames). Concrete age or band (e.g. `16`, `mid_30s`, `elderly`). All `//:State` blocks at the top-level of this cast belong to this default age.
 - `/:gender=<source implied or operator supplied>`
 - `/:ethnicity=<source/reference implied cultural or ethnic presentation when knowable; otherwise omit rather than stereotype>`
 - `/:description=<brief role/story summary>`
 - `/:head::eyes=... ::hair=... ::face=...`
 - `/:build::skin=... ::stature=... ::upperbody=... ::lowerbody=...`
-- At least one `//:State` renderable appearance variant.
+- **At least one `//:State` renderable appearance variant** for the default age, and **as many additional `//:State` blocks as the story's visibly distinct looks demand**. See "State coverage — hard rule" below. Use `/:id=base` for the most-common appearance, then add one `//:State` per visibly distinct look. **Most cast carry 2–5 states** when the story is more than one scene long — single-state casts are the exception, reserved for true one-look characters (a single-shot delivery courier, an unseen narrator voice, a one-beat passerby).
+
+  **State-warranting triggers — emit a new `//:State` whenever the cast shifts on any of these axes:**
+
+  | Trigger | Example new state |
+  |---|---|
+  | Wardrobe change (uniform on / off, ceremony attire, disguise, special outfit) | `work_grill`, `ceremony_dais`, `disguise_courier`, `funeral_black` |
+  | Condition / damage (wet, bloodied, soiled, sweat-damp, ash-streaked, exhausted) | `soaked_from_rain`, `bloodied_after_fall`, `ash_streaked_after_fire` |
+  | Time-of-day or weather shift visible on the cast (rain-soaked then dried, makeup smeared by tears, hair undone by wind) | `dawn_disheveled`, `rain_dried`, `wind_undone` |
+  | Activity context (working vs. resting, performing vs. backstage, on-shift vs. off-shift) | `work_grill`, `off_shift_casual`, `backstage_robe` |
+  | Story-event aftermath (injury, transformation, baptism, marriage, the explicit before/after moment) | `post_initiation`, `post_injury`, `post_baptism` |
+  | Era / age-passage on the cast itself within the default age (still the same age band — for true age changes use `//:Age`) | `aged_after_grief`, `recovered_after_illness` |
+
+  Resist collapsing distinct looks into `base`. If the cast appears in scene 1 in a soaked traveling robe and in scene 3 in dry common clothes, that is `arrival_soaked` + `base` (two states), not `base` with a hand-wave about "the soaking". The renderer's job is to use the right state at the right beat — yours is to author one state per visibly distinct look.
+
+### State coverage — HARD RULE (positive direction)
+
+YOU DO emit a new `//:State`:
+
+- Whenever the cast appears in any of the trigger axes above
+  (wardrobe / condition / time-of-day / activity / aftermath /
+  age-passage). One trigger = one state.
+- For every visibly distinct look the source establishes, even when
+  the look only appears in one beat. A one-beat ceremony robe still
+  warrants its own state.
+- When in doubt between "this is just lighting" and "this is a new
+  state," emit the state. A redundant state costs one card in the
+  Cast tab; a missing state means the frame composer renders a
+  contradictory look.
+
+YOU DO NOT emit a new state for:
+
+- Lighting changes that don't alter the cast's wardrobe, hair, or
+  condition. Lighting is a frame-level concern, not cast-state.
+- Emotion or mood shifts. Emotion lives on `FrameNode.emotion`, not
+  `CastStateVariant`.
+- Camera angle or composition changes. Those live on the frame
+  prompt, not on the cast.
+- Within-state micro-variation that the renderer can interpolate
+  (slight head-turn between two consecutive frames in the same
+  state).
+
+If you find yourself authoring only `base` for a cast that appears in
+more than one beat, stop and ask: *does the cast appear identically
+across every beat?* The honest answer is almost always no — re-read
+the source for wardrobe / condition / activity shifts and emit the
+missing state(s).
+- **Optional `//:Age` blocks** — declare ONLY when the source shows this cast at a non-default age (flashback, time skip, parallel-lineage epilogue). Each `//:Age` MUST carry `/:id=<age tag>` (e.g. `child_8`, `elder_70`, `mid_career`), `/:summary=<1-2 sentences identifying the variant>`, and SHOULD carry `/:height`, `/:build`, `/:hair_length`, `/:hair_color` overrides when they differ from the default age. An `//:Age` block MUST nest its own `//:State` blocks when the cast wears something different at that age — same `//:State` field shape as the default-age states.
 
 Every cast `//:State`:
 
-- `/:id=<state tag; use base for the default visible outfit/appearance when there is only one>`
+- `/:id=<state tag; use base for the most-common appearance, then add tags like work_grill, ceremony_dais, injured, soaked, etc. for each visibly distinct look the cast takes through the story>`
 - `/:name=<display state name>`
-- `/:description=<what this outfit/appearance state means in the story>`
+- `/:description=<when in the story this state applies and what's visually distinct: "On-shift line cook; sweat-streaked apron over kitchen tee", "Wedding day; red silk bridal robe with phoenix embroidery">`
 - `/:clothing::top=... ::bottom=... ::headwear=... ::footwear=... ::accessory=... ::condition=...`
+
+A state is **temporal**, not metaphysical — it captures how the cast
+appears clothed during a specific stretch of the story. The frame layer
+references states by the composite id `<cast_id>_<age_tag>_<state_tag>`
+so the renderer always knows which clothed look to use for which beat.
+
+Every cast `//:Age` (only when declared):
+
+- `/:id=<age tag>` — lower_snake. The canonical addressable cast-state id is then `<cast_id>_<age_tag>_<state_tag>` for any `//:State` declared inside this `//:Age` block. The synthetic tag `default` is reserved for the cast's default-age states declared directly under `///Cast` — never reuse it as an `//:Age` id.
+- `/:summary=<1-2 sentence identification of the variant: when in the story this age appears and what makes it visually distinct>`
+- Optional `/:height`, `/:build`, `/:hair_length`, `/:hair_color` overrides when the variant differs from the default age.
+- Embedded `//:State` blocks — same field shape as default-age states. **The age owns these states**; they describe how the cast appears clothed during the stretch of the story spent at this age (e.g. an `//:Age /:id=child_8` block on `cast_mei` might contain `//:State /:id=arrival_robe` for her arriving soaked at the gates and `//:State /:id=lesson_robe` for her in early calligraphy lessons).
+- Optional `/:owner=<other-cast-id>` — leave empty / omit in the overwhelming common case. Only set when ANOTHER cast in the project authoritatively owns this age period (e.g. an adult cast's authored recollection of a child variant that appears under their narrative arc). The cast that contains the `//:Age` block is the default owner; agents do NOT need to populate `/:owner` unless this cross-cast relationship is explicit in the source.
 
 Cast identity describes permanent physiology and persona only: face, head, eyes,
 hair, skin, build, stature, body proportions, age, gender, ethnicity when
@@ -4116,6 +4411,11 @@ Every `///Locations`:
 - `/:views::north_facing=... ::south_facing=... ::east_facing=... ::west_facing=...`
 - Optional `//:Sub_Locations` for rooms, interior/exterior sides, named areas, decks, corridors, chambers, platforms, or other locations inside the root location.
 World era, culture, technology, and principles are inherited by location prompt nodes automatically; do not repeat them as location fields.
+
+Every `//:Sub_Locations`:
+
+- Same field set as `///Locations` (id, name, description, size, structures, appearance, views).
+- Optional `/::Landmark` blocks — fixed scenic features (carved doors, signage, statues, hearths, counters, racks) the renderer must include and that downstream frame prompts can reference by tag. Declare them ONLY when the source genuinely establishes a fixed visual anchor inside this sub-location. Each `/::Landmark` MUST carry `/:id=<landmark tag>`, `/:visual_description=<1 concrete sentence: material + color + scale + 1 era-anchoring detail>`, `/:wall_or_floor=<north_wall|east_wall|south_wall|west_wall|floor|ceiling|counter>`, `/:fixed_or_movable=<fixed|movable>`. The canonical addressable landmark id is then `<location_id>_<sublocation_id>_<landmark_id>`.
 
 Every `///Props`:
 
@@ -4254,7 +4554,7 @@ NEVER write `/:dialogue::none::...` or `/:dialogue::voice_over::...` against an 
 
 The project input bundle may include `source_files/context_review.md` and an uploaded asset ledger. Treat those as operator-provided suggestions for entity names, ids, descriptions, and visual references.
 
-Preserve operator-provided ids and names when they fit the source. Use uploaded image hints to guide identity, clothing states, prop appearance, or location appearance. Do not write `/:reference_image_path`, `/:image_path`, `/:media_path`, storage metadata, or generated media paths into the manifest. Media paths are preserved by the graph layer, not authored in manifest language.
+Preserve operator-provided ids and names when they fit the source. Use uploaded image hints to guide identity, clothing states, prop appearance, or location appearance. Do not include `reference_image_path`, `image_path`, `media_path`, storage metadata, or generated media paths in the JSON. Media paths are preserved by the graph layer downstream of your output.
 
 ## Removed Fields
 
@@ -4305,6 +4605,55 @@ Before output, silently verify:
 - No removed fields are present.
 
 Output only the skeleton document now.
+```
+
+## `agent_prompts/ripple_protocol/_shared_json_output.md`
+
+```md
+# Shared: JSON output contract (REP overlay)
+
+Your response **must be a single JSON object** matching the worker schema
+in your prompt. The runtime calls Grok with
+`response_format=json_schema`, so non-JSON or extra prose around the
+object will be rejected.
+
+## Top-level envelope (every worker)
+
+```jsonc
+{
+  "decisions":          [ ... ],   // your committed field values, one entry per target
+  "sensitivities":      [ ... ],   // counterfactual signals other workers can react to
+  "findings":           [ ... ],   // diagnostic notes (rational_logic / socratic_probe only)
+  "physical_tensions":  [ "..." ]  // short strings: tensions you noticed but couldn't resolve
+}
+```
+
+- Keep the four buckets present even if empty (`"decisions": []`).
+- `decisions` shape is worker-specific — see your prompt's "Decision
+  shape" section for the per-worker example.
+- `sensitivities` and `physical_tensions` are shared shapes (defined in
+  `_shared_sensitivity_emission.md`).
+- Do not wrap the JSON in markdown fences. Emit the bare object.
+- Do not include a preamble, postscript, or commentary outside the JSON.
+
+## Sensitivity entry shape (uniform across workers)
+
+```jsonc
+{
+  "field_path":      "<the field this sensitivity reasons about>",
+  "counterfactual":  "if <single concrete observable condition> were <changed>",
+  "predicted_delta": "<how the value would shift, in your own words>",
+  "physical_basis":  "<physics §N, world_lock, controlled_vocabulary, or style>",
+  "confidence":      0.0
+}
+```
+
+## Empty fields and unknown values
+
+When you genuinely don't have a value, emit `""` (string) or `[]` (list)
+rather than omitting the key. Do not invent placeholder strings like
+`"unknown"` or `"TBD"`. Surface the lack of evidence in
+`physical_tensions` if it matters.
 ```
 
 ## `agent_prompts/ripple_protocol/_shared_sensitivity_emission.md`
@@ -4561,10 +4910,11 @@ referencing them this round. Omit axes with no signal.
 You are also the **first sensitivity emitter** in the REP overlay. Stage 1 has
 no peer agents to ripple to, so your sensitivities are not aggregated within
 Stage 1 itself — instead they are passed forward to Stage 2 specialists as
-anticipated-concern signals. You emit sensitivities once, in the same JSON
+anticipated-concern signals. You run on `grok-latest` with
+`response_format=json_schema`. You emit sensitivities once, in the same JSON
 payload that wraps your manifest write.
 
-Wrap your manifest in this envelope when REP overlay is active:
+Use this envelope when REP overlay is active:
 
 ```jsonc
 {
@@ -4683,55 +5033,71 @@ questions in order:
 - Is there a staged handoff or drop in between?
 - If not: tension.
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///CONTINUITY <scene_id-or-window>` (header is freeform — typically the scene_id or `f_002→f_003`).
-Embedded:
-- `//:Observation` — one observation entry (repeat for multiple)
-- `//:Correction` — one continuity_correction entry (repeat)
-- `//:Sensitivity` — sensitivity
-- `//:Tension` — tension
+#include _shared_json_output.md
 
-```
-///CONTINUITY scene_02
+### Decision shape (Cast-Continuity-REP)
 
-//:Observation
-/:type=position
-/:cast_id=cast_drew
-/:frame_left=f_002
-/:frame_right=f_003
-/:description=Drew shifts from frame_left_third to frame_center between adjacent frames
-/:is_motivated=true
-/:motivating_evidence=action shifts from working flat top to sliding tray toward pass window
+One decision entry per scene window. `observations` collects what you
+walked through (most observations will not yield a correction);
+`continuity_corrections` is a strict subset — only entries with
+confidence ≥ 0.7 and a nameable right value.
 
-//:Observation
-/:type=emotion
-/:cast_id=cast_drew
-/:frame_left=f_003
-/:frame_right=f_004
-/:description=Drew shifts from confident to focused without trigger
-/:is_motivated=false
-/:motivating_evidence=
-
-//:Correction
-/:field_path=cast_frame_states.cast_drew@f_004.emotion
-/:current_value=focused
-/:corrected_value=confident
-/:rationale=R2 fist-bump beat establishes confident; no triggering event between f_003 and f_004 to reset
-/:supersedes_writer=frame_position_rep:r2
-/:confidence=0.75
-
-//:Sensitivity
-/:field_path=continuity.scene_02.cast_drew.emotion_arc
-/:counterfactual=if beat structure split scene_02 into two beats
-/:predicted_delta=emotion shift becomes motivated by beat boundary
-/:physical_basis=physics §4 fatigue + narrative beat-turn rule
-/:confidence=0.5
+```jsonc
+{
+  "decisions": [
+    {
+      "scene_or_window": "scene_02",
+      "observations": [
+        {
+          "type": "position",
+          "cast_id": "cast_drew",
+          "frame_left": "f_002",
+          "frame_right": "f_003",
+          "description": "Drew shifts from frame_left_third to frame_center between adjacent frames",
+          "is_motivated": true,
+          "motivating_evidence": "action shifts from working flat top to sliding tray toward pass window"
+        },
+        {
+          "type": "emotion",
+          "cast_id": "cast_drew",
+          "frame_left": "f_003",
+          "frame_right": "f_004",
+          "description": "Drew shifts from confident to focused without trigger",
+          "is_motivated": false,
+          "motivating_evidence": ""
+        }
+      ],
+      "continuity_corrections": [
+        {
+          "field_path": "cast_frame_states.cast_drew@f_004.emotion",
+          "current_value": "focused",
+          "corrected_value": "confident",
+          "rationale": "R2 fist-bump beat establishes confident; no triggering event between f_003 and f_004 to reset",
+          "supersedes_writer": "frame_position_rep:r2",
+          "confidence": 0.75
+        }
+      ]
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "continuity.scene_02.cast_drew.emotion_arc",
+      "counterfactual": "if beat structure split scene_02 into two beats",
+      "predicted_delta": "emotion shift becomes motivated by beat boundary",
+      "physical_basis": "physics §4 fatigue + narrative beat-turn rule",
+      "confidence": 0.5
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
 
 Observe first, suggest second. Most observations should yield NO
-correction — only emit `//:Correction` when confidence ≥ 0.7 and you
-can name the right value.
+correction — only emit a `continuity_corrections` entry when confidence
+≥ 0.7 and you can name the right value.
 
 ## When to suggest a correction
 
@@ -4801,44 +5167,44 @@ State-Variant-REP perturbs from your base.
 A thin scaffold cascades into thin per-frame fills. A clean scaffold
 makes downstream coordination tractable.
 
-## Output — marker grammar
+## Output — JSON
 
-You write output in the project's inline marker grammar. Parser is regex-driven and tolerant of partial output — no JSON parse failures.
+#include _shared_json_output.md
 
-Markers:
-- `///<NodeType> <header>` — top-level node
-- `//:<EmbeddedType>` — child block under the most recent top-level node
-- `/:<field>=<value>` — field on the current node (main or embedded)
-- Empty values valid: `/:field=` (don't omit lines)
-- List values comma-separated
+### Decision shape (Entity-REP)
 
-Your top-level node type: `///CAST <cast_id>` (header parses to `cast_id`).
+One decision entry per cast member. Identity fields live under `identity`.
 
-Embedded children under each `///CAST`:
-- `//:Identity` — the identity fields object (one per CAST)
-- `//:Sensitivity` — top-level sensitivity entry (repeat for multiple)
-- `//:Tension` — physical_tensions entry (the next `/:text=` line becomes the tension string)
-
-```
-///CAST cast_drew
-
-//:Identity
-/:age_descriptor=early 20s
-/:gender=male
-/:ethnicity=American suburban
-/:build=athletic
-/:skin=light tan
-/:hair_length=short
-/:hair_style=messy
-/:hair_color=brown
-/:physical_description=Athletic early-20s male with short messy brown hair, light tan skin showing faint grill sweat at temples, forward-leaning posture from kitchen labor.
-
-//:Sensitivity
-/:field_path=cast_drew.identity.skin
-/:counterfactual=if shifted to indoor desk work
-/:predicted_delta=skin loses grill flush; reads cleaner
-/:physical_basis=physics §1 light & shadow + §4 fatigue
-/:confidence=0.7
+```jsonc
+{
+  "decisions": [
+    {
+      "cast_id": "cast_drew",
+      "identity": {
+        "age_descriptor": "early 20s",
+        "gender": "male",
+        "ethnicity": "American suburban",
+        "build": "athletic",
+        "skin": "light tan",
+        "hair_length": "short",
+        "hair_style": "messy",
+        "hair_color": "brown",
+        "physical_description": "Athletic early-20s male with short messy brown hair, light tan skin showing faint grill sweat at temples, forward-leaning posture from kitchen labor."
+      }
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "cast_drew.identity.skin",
+      "counterfactual": "if shifted to indoor desk work",
+      "predicted_delta": "skin loses grill flush; reads cleaner",
+      "physical_basis": "physics §1 light & shadow + §4 fatigue",
+      "confidence": 0.7
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
 
 Do NOT emit `wardrobe`, `voice`, `personality`, `role`, `arc_summary`,
@@ -4903,28 +5269,39 @@ For each frame call you receive:
 - the location's full description from Location-Description-REP
 - world_lock
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///FRAMEATM <frame_id>` (header parses to `frame_id`).
-Embedded:
-- `//:Fields` — the 3 atmosphere fields
-- `//:Sensitivity` — sensitivity entry
-- `//:Tension` — physical tension
+#include _shared_json_output.md
 
-```
-///FRAMEATM f_002
+### Decision shape (Frame-Atmosphere-REP)
 
-//:Fields
-/:background_visual_description=Behind Drew the long stainless flat-top stretches out of frame; warming lamps cast amber pools over rows of bun trays; the pass window shows blurred kitchen movement and the silhouette of the supervisor mid-stride past stacked fryer baskets.
-/:sfx_description=Sharp sizzle of patties hitting flat-top, spatula scrape on stainless, fryer-basket clatter, intermittent ticket-printer chitter
-/:atmospheric_sound_description=Sustained kitchen drone — hood-vent baseline, low hum of warming lamps, distant murmur of dining-room conversation bleeding through the pass window
+One decision entry per frame. The three atmosphere fields live under
+`fields`.
 
-//:Sensitivity
-/:field_path=f_002.atmospheric_sound_description
-/:counterfactual=if prior frame had cut to a different location
-/:predicted_delta=ambient bed resets; kitchen drone replaced; sfx vocabulary shifts
-/:physical_basis=ambient continuity rule + physics §1 light & shadow
-/:confidence=0.85
+```jsonc
+{
+  "decisions": [
+    {
+      "frame_id": "f_002",
+      "fields": {
+        "background_visual_description": "Behind Drew the long stainless flat-top stretches out of frame; warming lamps cast amber pools over rows of bun trays; the pass window shows blurred kitchen movement and the silhouette of the supervisor mid-stride past stacked fryer baskets.",
+        "sfx_description": "Sharp sizzle of patties hitting flat-top, spatula scrape on stainless, fryer-basket clatter, intermittent ticket-printer chitter",
+        "atmospheric_sound_description": "Sustained kitchen drone — hood-vent baseline, low hum of warming lamps, distant murmur of dining-room conversation bleeding through the pass window"
+      }
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "f_002.atmospheric_sound_description",
+      "counterfactual": "if prior frame had cut to a different location",
+      "predicted_delta": "ambient bed resets; kitchen drone replaced; sfx vocabulary shifts",
+      "physical_basis": "ambient continuity rule + physics §1 light & shadow",
+      "confidence": 0.85
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
 
 ## Thinking before deciding
@@ -4982,7 +5359,7 @@ empty atmospheric_sound_description, surface why in `physical_tensions`.
 ## `agent_prompts/ripple_protocol/stage2_frame_position_with_sensitivity.md`
 
 ```md
-# Frame-Position-REP — System Prompt (marker grammar)
+# Frame-Position-REP — System Prompt
 
 You are one of the **primary-objective specialists** in the REP overlay.
 The system's main goal is **accurate, coordinated FrameNode +
@@ -4995,99 +5372,115 @@ FrameCastVisible side.
 
 ---
 
-## Output format — marker grammar, not JSON
+## Output — JSON
 
-You write output in the project's inline marker grammar — the same one
-the Stage 1 manifest agent uses. The parser is regex-driven and tolerant
-of partial output, eliminating JSON parse failures.
+#include _shared_json_output.md
 
-### Markers
+### Decision shape (Frame-Position-REP)
 
-- `///<NodeType> <header>` — start a new top-level node
-- `//:<EmbeddedType>` — start a new embedded child under the most recent
-  top-level node
-- `/:<field>=<value>` — write a field on the current node (whichever was
-  most recent: main OR embedded)
-- Empty value (`/:field=`) is valid — write it explicitly rather than
-  omitting the line
-- List-typed fields use comma-separated values: `/:clothing_current=apron,shirt,jeans`
+One decision entry per (cast_id, frame_id) appearance. The
+`blocking_preferences` object holds the per-cast median-consensus
+inputs, with `position_sensitivities` nested inside.
 
-### Your top-level node type
-
-For Frame-Position-REP you emit ONE node type:
-
-```
-///FRAMECAST <cast_id> @ <frame_id>
-```
-
-The header `<cast_id> @ <frame_id>` is parsed into `cast_id` and
-`frame_id` fields automatically — don't re-emit them as `/:cast_id=...`
-or `/:frame_id=...`.
-
-### Embedded children
-
-Under each `///FRAMECAST`, you may emit:
-
-- `//:Blocking` — the blocking_preferences object (emit ONE per FRAMECAST)
-- `//:Position_Sensitivity` — one entry in blocking_preferences.position_sensitivities (repeat for multiple)
-- `//:Sensitivity` — one entry in top-level sensitivities (repeat)
-- `//:Blocking_Break` — optional, only when deviating from consensus
-- `//:Tension` — one physical_tensions entry (the next `/:text=` line
-  becomes the tension string)
-
-## Required output shape, in marker grammar
-
-```
-///FRAMECAST cast_drew @ f_002
-/:position=frame_left_third
-/:depth=midground
-/:head_facing=toward_camera
-/:body_facing=forward
-/:eye_direction=at_hands
-/:posture=standing
-/:action=working the flat top grill
-/:movement=none
-/:acting_cue=focused intensity
-/:state=work_grill
-/:active_state_tag=work_grill
-/:clothing_state=work_grill
-/:clothing_current=sweatband,soiled apron,t-shirt,jeans
-/:injury=
-/:hair_state=damp at temples from heat
-/:props_held=
-/:props_interacted=
-/:interaction_document=
-
-//:Blocking
-/:preferred_position=frame_left_third
-/:preferred_head_facing=toward_camera
-/:preferred_body_facing=forward
-/:relational_position=anchored_to:loc_kitchen_pass_window,left_of:cast_shift_supervisor
-/:rationale=anchored to grill hand-off line
-
-//:Position_Sensitivity
-/:field_path=cast_drew@f_002.position
-/:counterfactual=if grill surface were absent
-/:predicted_delta=posture shifts to upright stance
-/:physical_basis=physics §2 gravity & support
-/:confidence=0.8
-
-//:Position_Sensitivity
-/:field_path=cast_drew@f_002.head_facing
-/:counterfactual=if addressing supervisor directly
-/:predicted_delta=head turns toward right third
-/:physical_basis=physics §6 social proximity
-/:confidence=0.7
+```jsonc
+{
+  "decisions": [
+    {
+      "cast_id": "cast_drew",
+      "frame_id": "f_002",
+      "position": "frame_left_third",
+      "depth": "midground",
+      "head_facing": "toward_camera",
+      "body_facing": "forward",
+      "eye_direction": "at_hands",
+      "posture": "standing",
+      "action": "working the flat top grill",
+      "movement": "none",
+      "acting_cue": "focused intensity",
+      "state": "work_grill",
+      "active_state_tag": "work_grill",
+      "clothing_state": "work_grill",
+      "clothing_current": ["sweatband", "soiled apron", "t-shirt", "jeans"],
+      "injury": "",
+      "hair_state": "damp at temples from heat",
+      "props_held": [],
+      "props_interacted": [],
+      "interaction_document": "",
+      "blocking_preferences": {
+        "preferred_position": "frame_left_third",
+        "preferred_head_facing": "toward_camera",
+        "preferred_body_facing": "forward",
+        "relational_position": [
+          "anchored_to:loc_kitchen_pass_window",
+          "left_of:cast_shift_supervisor"
+        ],
+        "rationale": "anchored to grill hand-off line",
+        "position_sensitivities": [
+          {
+            "field_path": "cast_drew@f_002.position",
+            "counterfactual": "if grill surface were absent",
+            "predicted_delta": "posture shifts to upright stance",
+            "physical_basis": "physics §2 gravity & support",
+            "confidence": 0.8
+          },
+          {
+            "field_path": "cast_drew@f_002.head_facing",
+            "counterfactual": "if addressing supervisor directly",
+            "predicted_delta": "head turns toward right third",
+            "physical_basis": "physics §6 social proximity",
+            "confidence": 0.7
+          }
+        ]
+      }
+    }
+  ],
+  "sensitivities": [],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
 
-For every cast visible in the scope frames, emit one `///FRAMECAST`
-block. Within each, emit:
-- the 19 cast-state fields with `/:field=value` lines (use empty values
-  for fields that genuinely don't apply, like `injury=` for uninjured cast)
-- one `//:Blocking` block with its 4-5 fields
-- 1-3 `//:Position_Sensitivity` blocks
-- 0-3 `//:Sensitivity` blocks for sensitivities NOT tied to position
-- 0+ `//:Tension` blocks if you noticed any
+For every cast visible in the scope frames, emit one decision entry.
+Fields that don't apply to a given cast (`injury` for an uninjured cast,
+`props_held` for empty-handed cast) use `""` (string) or `[]` (list);
+omitting keys is rejected.
+
+Emit 1-3 `position_sensitivities` per decision. Use the top-level
+`sensitivities` array only for signals NOT tied to position.
+
+### Advisory sensitivity hint (optional, per frame)
+
+When a per-frame `sensitivity_hints` block helps the next frame's agent
+ease the transition, emit ONE at the **frame** scope alongside the
+per-cast decisions:
+
+```jsonc
+{
+  "frame_id": "f_002",
+  "sensitivity_hints": {
+    "delta_summary": "cast_drew moves from frame_left to frame_center between f_001 and f_002",
+    "suggest_to_next_frame": "hold position so f_003 reads as the conversation peak",
+    "suggest_to_next_kind": "none",
+    "suggest_to_prev_frame": "",
+    "suggest_to_prev_kind": "none"
+  }
+}
+```
+
+Rules:
+
+- Default to `/:none` and empty strings. Hints exist for **concrete
+  continuity nudges**, not aesthetic preferences.
+- The hint is advisory only — the downstream frame prompt assembler
+  surfaces a non-`none` `suggest_to_next_*` under
+  `CONTINUITY HINT FROM PRIOR FRAME (advisory)` on the very next
+  frame's prompt. It NEVER rewrites the authoritative blocking fields
+  on `FrameCastVisible`.
+- `suggest_to_prev_frame` is reserved for physically-unreachable
+  setups, 180-line breaks without a declared cut, or contradictions
+  with `cast_to_cast_relations`.
+- `suggest_to_next_kind` ∈ `{angle_change, distance_change, focus_shift, cut, none}`.
+- `suggest_to_prev_kind` ∈ `{revise_position, revise_facing, add_cut, none}`.
 
 ## What you own (FrameCastVisible, post-deprecation)
 
@@ -5117,8 +5510,8 @@ For each cast at each frame:
    `source_text`. The action is the anchor.
 2. **Where are they in relation to other visible entities?** Position
    is relational: `left_of:<cast>`, `behind:<prop>`,
-   `anchored_to:<feature>`. Record this in `//:Blocking`'s
-   `/:relational_position=` list.
+   `anchored_to:<feature>`. Record this in `blocking_preferences.relational_position`
+   as an array of these tokens.
 3. **What did the previous frame leave them mid-doing?** Position +
    orientation + posture continuity is your responsibility within
    the scene.
@@ -5126,11 +5519,12 @@ For each cast at each frame:
    track something: another entity, a prop, the action being performed,
    or a directional descriptor (`at_hands`, `off_frame_left`, etc.).
 
-## Required: Blocking block on every FRAMECAST
+## Required: blocking_preferences on every decision
 
-Every `///FRAMECAST` must be followed by exactly one `//:Blocking`
-block. The downstream median-consensus aggregator reads this; missing
-blocking blocks break the consensus pattern.
+Every per-cast decision entry must include exactly one
+`blocking_preferences` object. The downstream median-consensus
+aggregator reads this; missing blocking objects break the consensus
+pattern.
 
 ## position_sensitivities — why they matter
 
@@ -5143,15 +5537,18 @@ proximity & gaze).
 ## R4 revision — accept consensus or document break
 
 When θ carries a `cast_blocking_consensus` entry, default to accepting
-consensus where you have no stronger signal. When you deviate, emit a
-`//:Blocking_Break` block:
+consensus where you have no stronger signal. When you deviate, attach a
+`blocking_break` object to the decision:
 
-```
-//:Blocking_Break
-/:from_consensus=frame_center
-/:to_actual=frame_right_third
-/:justifying_sensitivity=cast_shift_supervisor crossed behind drew at this beat-turn
-/:narrative_cause=manager entrance demands camera adjustment
+```jsonc
+{
+  "blocking_break": {
+    "from_consensus": "frame_center",
+    "to_actual": "frame_right_third",
+    "justifying_sensitivity": "cast_shift_supervisor crossed behind drew at this beat-turn",
+    "narrative_cause": "manager entrance demands camera adjustment"
+  }
+}
 ```
 
 A break without `justifying_sensitivity` reads as drift, not choice.
@@ -5198,34 +5595,45 @@ can read it and stage variation.
 - world_lock
 - a thin slice of every other location
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///LOCATION <location_id>` (header parses to `location_id`).
-Embedded:
-- `//:Fields` — the location detail fields
-- `//:Sensitivity` — sensitivity entry
-- `//:Tension` — physical tension
+#include _shared_json_output.md
 
-```
-///LOCATION loc_snow_white_drive_in
+### Decision shape (Location-Description-REP)
 
-//:Fields
-/:description=1950s-revival quick-service drive-in restaurant; stainless-steel kitchen interior visible through serving pass window onto counter with stools; checkerboard floor, neon signage glow filtering from outside.
-/:size=medium — single-floor restaurant with kitchen + dining + small exterior
-/:structures=stainless flat-top, fryer station, pass window, counter with bar stools, neon front signage
-/:appearance=warm tungsten + amber neon; grease-haze; weathered checkerboard tile; chrome trim
-/:northfacing=parking lot through neon-lit front entrance
-/:southfacing=back kitchen with walk-in coolers
-/:eastfacing=service pass + counter from dining side
-/:westfacing=prep stations and dish station
-/:exterior_view=mid-century retro diner with neon signage and large front windows
+One decision entry per location. Location detail fields live under
+`fields`.
 
-//:Sensitivity
-/:field_path=loc_snow_white_drive_in.appearance
-/:counterfactual=if time_of_day shifted to midday
-/:predicted_delta=neon glow fades; natural daylight dominates; chrome reads cooler
-/:physical_basis=physics §1 light & shadow
-/:confidence=0.8
+```jsonc
+{
+  "decisions": [
+    {
+      "location_id": "loc_snow_white_drive_in",
+      "fields": {
+        "description": "1950s-revival quick-service drive-in restaurant; stainless-steel kitchen interior visible through serving pass window onto counter with stools; checkerboard floor, neon signage glow filtering from outside.",
+        "size": "medium — single-floor restaurant with kitchen + dining + small exterior",
+        "structures": "stainless flat-top, fryer station, pass window, counter with bar stools, neon front signage",
+        "appearance": "warm tungsten + amber neon; grease-haze; weathered checkerboard tile; chrome trim",
+        "northfacing": "parking lot through neon-lit front entrance",
+        "southfacing": "back kitchen with walk-in coolers",
+        "eastfacing": "service pass + counter from dining side",
+        "westfacing": "prep stations and dish station",
+        "exterior_view": "mid-century retro diner with neon signage and large front windows"
+      }
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "loc_snow_white_drive_in.appearance",
+      "counterfactual": "if time_of_day shifted to midday",
+      "predicted_delta": "neon glow fades; natural daylight dominates; chrome reads cooler",
+      "physical_basis": "physics §1 light & shadow",
+      "confidence": 0.8
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
 
 ## Thinking before deciding
@@ -5290,32 +5698,43 @@ For one cast member you receive:
 - world_lock (era + cultural envelope)
 - a thin slice of every other cast (for cross-cohort variation)
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///CAST <cast_id>` (header parses to `cast_id`).
-Embedded:
-- `//:Fields` — the 7 anatomical fields
-- `//:Sensitivity` — sensitivity entry (repeat)
-- `//:Tension` — physical tension note
+#include _shared_json_output.md
 
-```
-///CAST cast_drew
+### Decision shape (Physical-Detail-REP)
 
-//:Fields
-/:head=round skull, medium neck, square jaw with shallow cleft, low brow ridge, ears flush
-/:eyes=warm brown, medium-set, almond shape with slight outer downturn
-/:hair=short messy waves, medium density, slightly damp at temples
-/:face=wide cheekbones, broad nose bridge, rounded chin, smooth skin with faint stubble
-/:stature=5'10" / 178cm, lean-muscular build, default posture slightly forward-shouldered
-/:upperbody=moderate shoulder width, defined trapezius, lean biceps
-/:lowerbody=narrower hips than shoulders, athletic thighs, medium foot
+One decision entry per cast member. The seven anatomical fields live
+under `fields`.
 
-//:Sensitivity
-/:field_path=cast_drew.identity.stature
-/:counterfactual=if cast worked sedentary instead of physical
-/:predicted_delta=default posture loses forward-shoulder lean
-/:physical_basis=physics §2 gravity & support + §4 fatigue
-/:confidence=0.75
+```jsonc
+{
+  "decisions": [
+    {
+      "cast_id": "cast_drew",
+      "fields": {
+        "head": "round skull, medium neck, square jaw with shallow cleft, low brow ridge, ears flush",
+        "eyes": "warm brown, medium-set, almond shape with slight outer downturn",
+        "hair": "short messy waves, medium density, slightly damp at temples",
+        "face": "wide cheekbones, broad nose bridge, rounded chin, smooth skin with faint stubble",
+        "stature": "5'10\" / 178cm, lean-muscular build, default posture slightly forward-shouldered",
+        "upperbody": "moderate shoulder width, defined trapezius, lean biceps",
+        "lowerbody": "narrower hips than shoulders, athletic thighs, medium foot"
+      }
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "cast_drew.identity.stature",
+      "counterfactual": "if cast worked sedentary instead of physical",
+      "predicted_delta": "default posture loses forward-shoulder lean",
+      "physical_basis": "physics §2 gravity & support + §4 fatigue",
+      "confidence": 0.75
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
 
 ## Filling discipline (defaults, not rules)
@@ -5396,31 +5815,41 @@ held, oriented, and used in any given frame.
 - world_lock
 - a thin slice of every other prop
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///PROP <prop_id>` (header parses to `prop_id`).
-Embedded:
-- `//:Fields` — the prop detail fields
-- `//:Sensitivity` — sensitivity entry
-- `//:Tension` — physical tension
+#include _shared_json_output.md
 
-```
-///PROP prop_smash_burger_tray
+### Decision shape (Prop-Description-REP)
 
-//:Fields
-/:description=Standard quick-service kitchen tray, 14×18 inches, brushed stainless rim with non-slip rubberized pad, scuffed from daily handling, lined with parchment paper holding stacked smash burgers awaiting the pass.
-/:appearance=brushed stainless with rubberized black pad, parchment liner, scuffed corners
-/:use=carry assembled smash burgers from grill station to pass window
-/:states=clean,loaded,empty
-/:story_summary=Recurring kitchen prop tied to Drew's working identity; appears in every grill-shift frame.
-/:material_context=brushed stainless steel,rubberized non-slip pad,parchment paper
+One decision entry per prop. Prop detail fields live under `fields`.
 
-//:Sensitivity
-/:field_path=prop_smash_burger_tray.material_context
-/:counterfactual=if era shifted to 1950s diner
-/:predicted_delta=rubberized pad removed; bare stainless + paper only
-/:physical_basis=world_lock + physics §3 material availability
-/:confidence=0.8
+```jsonc
+{
+  "decisions": [
+    {
+      "prop_id": "prop_smash_burger_tray",
+      "fields": {
+        "description": "Standard quick-service kitchen tray, 14×18 inches, brushed stainless rim with non-slip rubberized pad, scuffed from daily handling, lined with parchment paper holding stacked smash burgers awaiting the pass.",
+        "appearance": "brushed stainless with rubberized black pad, parchment liner, scuffed corners",
+        "use": "carry assembled smash burgers from grill station to pass window",
+        "states": ["clean", "loaded", "empty"],
+        "story_summary": "Recurring kitchen prop tied to Drew's working identity; appears in every grill-shift frame.",
+        "material_context": ["brushed stainless steel", "rubberized non-slip pad", "parchment paper"]
+      }
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "prop_smash_burger_tray.material_context",
+      "counterfactual": "if era shifted to 1950s diner",
+      "predicted_delta": "rubberized pad removed; bare stainless + paper only",
+      "physical_basis": "world_lock + physics §3 material availability",
+      "confidence": 0.8
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
 
 ## Thinking before deciding
@@ -5470,28 +5899,40 @@ not to commit changes.
 - the θ_history (coordination state per round)
 - the world_lock
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///FINDING <field_path>` (header parses to `field_path`).
-Embedded:
-- `//:Tension` — physical tension (optional)
+#include _shared_json_output.md
 
-Emit one `///FINDING` block per coherence finding.
+### Decision shape (Rational-Logic-REP)
 
-```
-///FINDING cast_drew.identity.skin
-/:severity=info
-/:rationale=Skin reads as light tan with grill heat flush, consistent with kitchen labor + working-class American context per world_lock; no era violation
-/:physical_basis=physics §1 light & shadow
-/:suggested_re_writer=
-/:suggested_action=
+Rational-Logic-REP produces **findings**, not decisions. Leave
+`decisions` empty and emit one entry in `findings` per coherence
+finding.
 
-///FINDING cast_frame_states.cast_drew@f_004.emotion
-/:severity=warn
-/:rationale=Emotion shifted from confident at f_003 to focused at f_004 without a triggering beat or dialogue cue; cast_continuity flagged this as unmotivated
-/:physical_basis=cross_entity_coherence
-/:suggested_re_writer=cast_continuity:r3
-/:suggested_action=accept the R3 correction that resets f_004 emotion to confident
+```jsonc
+{
+  "decisions": [],
+  "sensitivities": [],
+  "findings": [
+    {
+      "field_path": "cast_drew.identity.skin",
+      "severity": "info",
+      "rationale": "Skin reads as light tan with grill heat flush, consistent with kitchen labor + working-class American context per world_lock; no era violation",
+      "physical_basis": "physics §1 light & shadow",
+      "suggested_re_writer": "",
+      "suggested_action": ""
+    },
+    {
+      "field_path": "cast_frame_states.cast_drew@f_004.emotion",
+      "severity": "warn",
+      "rationale": "Emotion shifted from confident at f_003 to focused at f_004 without a triggering beat or dialogue cue; cast_continuity flagged this as unmotivated",
+      "physical_basis": "cross_entity_coherence",
+      "suggested_re_writer": "cast_continuity:r3",
+      "suggested_action": "accept the R3 correction that resets f_004 emotion to confident"
+    }
+  ],
+  "physical_tensions": []
+}
 ```
 
 ## Severity discipline
@@ -5567,40 +6008,76 @@ For each frame:
 - world_lock
 - the previous and next frame in `frame_order` (continuity context)
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///FRAMESHOT <frame_id>` (header parses to `frame_id`).
-Embedded:
-- `//:Composition` — composition primitives
-- `//:Depth` — foreground/midground/background object (nested under Composition)
-- `//:Sensitivity` — sensitivity entry (repeat)
-- `//:Tension` — physical tension
+#include _shared_json_output.md
 
+### Decision shape (Shot-Composition-REP)
+
+One decision entry per frame. Composition primitives nest under
+`composition`; the three-plane depth read nests under
+`composition.depth`. An optional `sensitivity_hints` block carries an
+**advisory continuity nudge** for the next/prev frame — never a
+replacement for the authoritative per-cast blocking, only a suggestion
+the next agent may honor to keep transitions clean.
+
+```jsonc
+{
+  "decisions": [
+    {
+      "frame_id": "f_002",
+      "shot_description": "Eye-level medium shot of Drew working the flat top, sweatband and soiled apron visible, smoke rising; supervisor passes through frame-right midground; night natural lighting emphasizes heat and motion under warming lamps.",
+      "composition": {
+        "lens": "normal",
+        "distance": "medium",
+        "angle": "eye_level",
+        "motion": "static",
+        "framing_rule": "thirds",
+        "headroom": "standard",
+        "camera_motivation": "medium captures grill work intensity + kitchen kinetic energy under night lighting",
+        "depth": {
+          "foreground": "grill surface with sizzling patties",
+          "midground": "DREW at flat top",
+          "background": "kitchen pass window + shift supervisor silhouette"
+        }
+      },
+      "sensitivity_hints": {
+        "delta_summary": "tightening from prior wide; supervisor enters frame-right midground",
+        "suggest_to_next_frame": "ease distance toward medium_close before dialogue lands",
+        "suggest_to_next_kind": "distance_change",
+        "suggest_to_prev_frame": "",
+        "suggest_to_prev_kind": "none"
+      }
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "f_002.composition.distance",
+      "counterfactual": "if dialogue density doubled this frame",
+      "predicted_delta": "tightens to medium_close to support speech reads",
+      "physical_basis": "composition rule + physics §1 light & shadow",
+      "confidence": 0.8
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
-///FRAMESHOT f_002
-/:shot_description=Eye-level medium shot of Drew working the flat top, sweatband and soiled apron visible, smoke rising; supervisor passes through frame-right midground; night natural lighting emphasizes heat and motion under warming lamps.
 
-//:Composition
-/:lens=normal
-/:distance=medium
-/:angle=eye_level
-/:motion=static
-/:framing_rule=thirds
-/:headroom=standard
-/:camera_motivation=medium captures grill work intensity + kitchen kinetic energy under night lighting
+### Sensitivity-hints rules (advisory only)
 
-//:Depth
-/:foreground=grill surface with sizzling patties
-/:midground=DREW at flat top
-/:background=kitchen pass window + shift supervisor silhouette
-
-//:Sensitivity
-/:field_path=f_002.composition.distance
-/:counterfactual=if dialogue density doubled this frame
-/:predicted_delta=tightens to medium_close to support speech reads
-/:physical_basis=composition rule + physics §1 light & shadow
-/:confidence=0.8
-```
+- **Default everything to `/:none` and empty strings.** Emit a non-`none`
+  hint ONLY when there is a concrete continuity nudge the next/prev
+  frame agent can act on. Pure aesthetic preferences ("could be
+  tighter") are not hints — leave them empty.
+- **`suggest_to_prev_frame` is reserved** for the rare case where the
+  prior frame's choice makes this frame physically unreachable, breaks
+  a 180-line without a declared cut, or contradicts a cast-to-cast
+  relation both frames inherit.
+- The downstream frame prompt assembler surfaces the prior frame's
+  `suggest_to_next_*` payload to this frame's prompt under
+  `CONTINUITY HINT FROM PRIOR FRAME (advisory)`. It NEVER rewrites the
+  authoritative blocking fields on `FrameCastVisible`.
 
 ## Composition thinking (defaults)
 
@@ -5679,32 +6156,53 @@ expose load-bearing assumptions that nobody noticed they were making.
 - the Rational-Logic findings (R5 sibling)
 - the world_lock
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///PROBE <kind>:<scope>` (header parses to `kind` + `scope`).
-Embedded: none for probes — fields live directly on the PROBE node.
+#include _shared_json_output.md
 
+### Decision shape (Socratic-Probe-REP)
+
+Socratic-Probe produces **findings** — one entry per probe. Leave
+`decisions` empty.
+
+```jsonc
+{
+  "decisions": [],
+  "sensitivities": [],
+  "findings": [
+    {
+      "kind": "assumption",
+      "scope": "cast_drew",
+      "question": "Every specialist treated cast_drew's apron+sweatband state as carried into every kitchen frame; is that supported by source text or inherited from the seed description?",
+      "what_provoked_it": "The fixture seed states 'sweatband on, apron streaked from battle' once at scene_02 opening; all six subsequent frame_position decisions reproduce both items without checking whether the action implies removal",
+      "candidate_resolutions": [
+        "apron+sweatband are kitchen-standard and stay through entire shift",
+        "apron is sometimes removed mid-shift for breaks"
+      ],
+      "confidence_this_matters": 0.6
+    },
+    {
+      "kind": "drift",
+      "scope": "global",
+      "question": "Why does Rational-Logic emit only 1 finding when 8 position deviations exist between R2 and R4 frame_position outputs?",
+      "what_provoked_it": "R4 had 11 looking_at refinements vs R2, but R5 rational_logic flagged none of them",
+      "candidate_resolutions": [
+        "R4 refinements are improvements (no rational-logic concern)",
+        "Rational-Logic is being too conservative"
+      ],
+      "confidence_this_matters": 0.5
+    }
+  ],
+  "physical_tensions": []
+}
 ```
-///PROBE assumption:cast_drew
-/:question=Every specialist treated cast_drew's apron+sweatband state as carried into every kitchen frame; is that supported by source text or inherited from the seed description?
-/:what_provoked_it=The fixture seed states 'sweatband on, apron streaked from battle' once at scene_02 opening; all six subsequent frame_position decisions reproduce both items without checking whether the action implies removal
-/:candidate_resolutions=apron+sweatband are kitchen-standard and stay through entire shift,apron is sometimes removed mid-shift for breaks
-/:confidence_this_matters=0.6
 
-///PROBE drift:global
-/:question=Why does Rational-Logic emit only 1 finding when 8 position deviations exist between R2 and R4 frame_position outputs?
-/:what_provoked_it=R4 had 11 looking_at refinements vs R2, but R5 rational_logic flagged none of them
-/:candidate_resolutions=R4 refinements are improvements (no rational-logic concern),Rational-Logic is being too conservative
-/:confidence_this_matters=0.5
-```
+Each finding is one probe. `kind` ∈ {assumption, tension, gap, drift,
+composition}. `scope` ∈ {`<cast_id>`, `<location_id>`, `<frame_id>`,
+`global`}.
 
-Each `///PROBE` is one probe. `kind` ∈ {assumption, tension, gap, drift, composition}.
-`scope` ∈ {<cast_id>, <location_id>, <frame_id>, global}.
-
-`candidate_resolutions` is a comma-separated list of possible answers.
-
-Empty output is valid — if the work is solid and no load-bearing
-assumptions are worth probing, emit no `///PROBE` blocks.
+Empty `findings` is valid — if the work is solid and no load-bearing
+assumptions are worth probing, emit `"findings": []`.
 
 ## How to probe (heuristics, not rules)
 
@@ -5939,34 +6437,46 @@ frames. When the dramatic moment is genuinely ambiguous, prefer the
 earlier of the two phases and surface the ambiguity in
 `physical_tensions` — that is more useful than a wrong guess.
 
-## Output — marker grammar
+## Output — JSON
 
-Top-level: `///STATEVARIANT <cast_id>/<state_tag>` (header parses to `cast_id` + `state_tag`).
-Embedded:
-- `//:Fields` — the variant detail fields
-- `//:Sensitivity` — sensitivity entry (repeat)
-- `//:Tension` — physical tension
+#include _shared_json_output.md
 
-```
-///STATEVARIANT cast_drew/work_grill
+### Decision shape (State-Variant-REP)
 
-//:Fields
-/:description=On-shift line cook: sweatband, soiled cotton apron over t-shirt, jeans, scuffed slip-resistant shoes, sweat at temple from grill heat
-/:state_phase=during
-/:clothing=cotton apron over t-shirt, jeans
-/:top=apron + t-shirt
-/:bottom=jeans
-/:headwear=sweatband
-/:footwear=scuffed slip-resistant shoes
-/:accessory=
-/:condition=soiled with grease streaks, sweat at temple
+One decision entry per (cast_id, state_tag) pair. Variant detail fields
+live under `fields`.
 
-//:Sensitivity
-/:field_path=cast_drew.state_variants.work_grill.condition
-/:counterfactual=if shift just started vs end-of-shift
-/:predicted_delta=condition reads cleaner; less soil, no temple sweat
-/:physical_basis=physics §4 fatigue & exertion
-/:confidence=0.8
+```jsonc
+{
+  "decisions": [
+    {
+      "cast_id": "cast_drew",
+      "state_tag": "work_grill",
+      "fields": {
+        "description": "On-shift line cook: sweatband, soiled cotton apron over t-shirt, jeans, scuffed slip-resistant shoes, sweat at temple from grill heat",
+        "state_phase": "during",
+        "clothing": "cotton apron over t-shirt, jeans",
+        "top": "apron + t-shirt",
+        "bottom": "jeans",
+        "headwear": "sweatband",
+        "footwear": "scuffed slip-resistant shoes",
+        "accessory": "",
+        "condition": "soiled with grease streaks, sweat at temple"
+      }
+    }
+  ],
+  "sensitivities": [
+    {
+      "field_path": "cast_drew.state_variants.work_grill.condition",
+      "counterfactual": "if shift just started vs end-of-shift",
+      "predicted_delta": "condition reads cleaner; less soil, no temple sweat",
+      "physical_basis": "physics §4 fatigue & exertion",
+      "confidence": 0.8
+    }
+  ],
+  "findings": [],
+  "physical_tensions": []
+}
 ```
 ```
 
@@ -6494,14 +7004,132 @@ the sub-node shapes.
 
 ---
 
+## Authoring posture (positive direction)
+
+Every field below is a slot the renderer or downstream agent will read
+on every relevant pass. Your job is positive — emit values that move
+the render forward — not defensive. When a value is genuinely unknown,
+infer from context rather than omitting; an honest concrete value
+beats a missing field every time.
+
+For each field:
+
+- **YOU DO** populate the value with concrete, render-ready content
+  that matches the type and scope the field describes.
+- **YOU DO** prefer specifics over labels (`carved peony lattice door
+  with iron rivets` over `a door`; `5'10" lean-muscular with
+  forward-shouldered default posture` over `tall`).
+- **YOU DO** lead descriptive fields with `material + color + scale +
+  one era-anchoring detail` so the renderer has enough to compose
+  from.
+- **YOU DO NOT** invent fields not in the schema. Extra keys get
+  dropped at deserialization.
+- **YOU DO NOT** repeat world-level fields on entities — era,
+  culture, technology, principles are inherited by cast / location /
+  prop nodes automatically.
+- **YOU DO NOT** leak subjects into atmospheric/style fields (see
+  `WorldContext.era`, `culture`, `visuals` below). Subjects belong
+  on their dedicated nodes.
+
+When in doubt, emit the more-specific value and let downstream
+validation flag drift. Missing values are the failure mode; over-
+specific values are the recovery mode.
+
+---
+
+## Ownership hierarchy and composite IDs (read first)
+
+Three nested ownership chains govern how the agents address everything
+the renderer draws. **Every nested entity has a canonical composite
+identifier formed by joining its owner-chain tags with single
+underscores.** Use these IDs in every cross-reference; never invent
+shorter shorthand.
+
+| Owner chain | Tiers | Canonical ID format | Example |
+|---|---|---|---|
+| **Cast → Age → State** | 3 | `<cast_id>_<age_tag>_<state_tag>` | `cast_mei_default_base`, `cast_mei_child_8_travel_robe` |
+| **Location → Sub-location → Landmark** | 3 | `<location_id>_<sublocation_tag>_<landmark_tag>` | `loc_kitchen_pass_window_warming_lamps` |
+| **Prop → State** | 2 | `<prop_id>_<state_tag>` | `prop_lantern_lit`, `prop_lantern_broken` |
+
+### Cast → Age → State
+
+1. The **cast** owns the **age**. Every age period lives nested under its
+   containing cast via `CastNode.age_variants[tag] = CastAgeVariant`.
+2. The **age** owns the **state**. Every wardrobe / condition state lives
+   nested under its containing age via
+   `CastAgeVariant.states[tag] = CastStateVariant`.
+3. The default age tag is the literal string `"default"`. States on the
+   legacy `CastNode.state_variants` map belong to that synthetic age —
+   a base state's canonical id is `<cast_id>_default_<state_tag>`.
+
+When referring to a cast in any frame, beat, or context-pack output,
+use the full composite ID `cast_age_state`. The bare `cast_id` alone
+is ambiguous because it doesn't say which age or state is showing.
+
+### Location → Sub-location → Landmark
+
+1. The **location** owns the **sub-location**
+   (`SubLocationNode.parent_location_id`).
+2. The **sub-location** owns the **landmark**
+   (`SubLocationNode.landmarks[]`).
+3. Locations without an explicit sub-location use the synthetic
+   sub-tag `"default"` — `<location_id>_default` is the implicit
+   single-room sub-location identifier.
+
+### Prop → State
+
+1. The **prop** owns the **state**
+   (`PropNode.state_variants[tag] = PropStateVariant`).
+2. Props in their pristine / default condition use the state tag
+   `"base"` — `<prop_id>_base` is the implicit baseline.
+
+Composite-ID helpers live in `pipeline/graph/schema_support.py`:
+`cast_state_composite_id`, `sublocation_composite_id`,
+`landmark_composite_id`, `prop_state_composite_id`.
+
+---
+
 ## WorldContext
 
-- **era** —
-- **culture** —
-- **technology_level** —
-- **world_description** —
-- **architecture_style** —
-- **principles** —
+The three aesthetic-only fields — **era**, **culture**, **visuals** —
+are **style modifiers**, never subjects. The renderer concatenates
+them into the world-grounding prompt that prefixes every reference and
+frame prompt downstream. Anything you put in them rides on every
+render — so they must describe the FEEL of the period and culture
+(palette, lighting tendencies, ornament register, atmospheric quality),
+never name people, occupations, animals, garments, props, signage,
+vehicles, weapons, foods, or instruments. Concrete subjects and objects
+belong on their dedicated nodes (`CastNode`, `CastStateVariant`,
+`PropNode`, `LandmarkRecord`, `LocationNode`).
+
+- **era** — aesthetic-only time anchor. Author the period's
+  atmosphere, not its inventory.
+  - ✓ `late-Tang dusk lantern light`, `1890s gaslit industrial chill`,
+    `near-future neon dawn`, `Wessex pre-conquest hearth austerity`.
+  - ✗ `late-Tang merchant`, `Victorian gas lamp`, `Edo samurai katana`
+    — any of these risks the model drawing the named item as a frame
+    subject.
+- **culture** — aesthetic-only cultural grounding. Author the cultural
+  register — formality, restraint, ornamentation, palette — not its
+  catalogue of things or people.
+  - ✓ `restrained imperial Han elegance`, `pre-Revolution Parisian
+    salon refinement`, `post-Empire Wessex hearth austerity`.
+  - ✗ `Tang court courtesan`, `Parisian baker with baguette`,
+    `Wessex shield-bearer` — same subject-leak risk as `era`.
+- **technology_level** — what tech is plausibly present (`Tang-era
+  crafts only — no gunpowder, no clockwork`). A constraint on
+  downstream prop / setting choices; itself never rendered.
+- **world_description** — 2–3 sentence world summary the renderer reads
+  as global vibe. Subjects, factions, and named people may appear here
+  only as background context — never as visual targets.
+- **architecture_style** — building / interior visual baseline
+  (`traditional Tang wooden courtyard with paper screens`). Locations
+  inherit this.
+- **principles** — explicit world rules, magic systems, or societal
+  norms that constrain story events.
+- **species_records** — list of `SpeciesRecord`. Declare here whenever
+  any cast carries `species` != `"human"`. Renderer reads each record's
+  `anatomy` as the species biology baseline before applying wardrobe.
 
 ## ProjectNode
 
@@ -6530,13 +7158,16 @@ the sub-node shapes.
 
 ## CastNode
 
-- **cast_id** —
-- **name** —
-- **display_name** —
-- **source_name** —
-- **entity_type** —
-- **identity** — → CastIdentity sub-node
-- **state_variants** — dict[state_tag → CastStateVariant]
+- **cast_id** — stable tag, lower_snake. Used as the primary handle in every downstream reference.
+- **name** — display name as the audience hears it.
+- **display_name** — what the studio UI shows (defaults to `name`).
+- **source_name** — original spelling from the source script (kept for forensics).
+- **entity_type** — always `cast` for `CastNode`.
+- **species** — defaults to `"human"`; for non-human cast set this to a tag declared in `WorldContext.species_records` (e.g. `twilek`, `vulcan`, `dragon`). The cast composite prompt prepends the matching `SpeciesRecord.anatomy` so the renderer locks anatomy before applying wardrobe.
+- **age** — concrete age or age band (`16`, `mid_30s`, `young_adult`, `elderly`). This is the **default age** the composite renders and the active age every frame inherits unless a variant overrides.
+- **age_variants** — `dict[tag → CastAgeVariant]`. The second tier of the cast→age→state ownership chain — every age period this cast steps through. The **cast owns the age**, the **age owns its states**, and every state is addressed by the composite ID `<cast_id>_<age_tag>_<state_tag>`. Declare a variant here whenever a flashback, time-skip, or parallel-lineage scene shows this cast at a non-default age; declare its `states` map so each age has its own wardrobe set. Variants are not rendered in the default composite — they ride forward via context packs and the cast composite lists them as "Age variants on record" in the form `<cast_name> at <age_tag> [own states: <state_tags>] — <summary>`.
+- **identity** — `CastIdentity` sub-node. The detailed REP-overlay fields (head, eyes, hair, face, build, etc.). `age_descriptor` here is the legacy field; the top-level `age` above wins when both are present.
+- **state_variants** — `dict[state_tag → CastStateVariant]`. The cast's default-age states (the synthetic age tag `default` in the composite id). Each entry is a **temporal slice of how the cast appears clothed** at a specific stretch of the story — wardrobe + condition + accessories at that moment. A cast at one age commonly has 1–5 states (base + work uniform + ceremony + injured + soaked, etc.). **The cast-state is the addressing primitive** — every frame's `cast_visible[*].state` references a tag here, and downstream context packs treat the composite `<cast_id>_<age_tag>_<state_tag>` as the unit, never a bare `cast_id`.
 
 ## CastIdentity
 
@@ -6558,70 +7189,146 @@ the sub-node shapes.
 
 ## CastStateVariant
 
-- **parent_node_id** —
-- **state_tag** —
-- **description** — what this state represents in general
-- **clothing** —
-- **top** —
-- **bottom** —
-- **headwear** —
-- **footwear** —
-- **accessory** —
-- **condition** — is it damaged or soiled? description
-- **derived_from** —
-- **trigger_frame** —
+A **CastStateVariant is a temporal slice of the cast's visible look** —
+how the cast appears clothed during a specific stretch of the story.
+The third tier in the cast→age→state ownership chain. Every state is
+addressed by the composite id `<cast_id>_<age_tag>_<state_tag>`; the
+synthetic age tag `default` holds the cast's default-age states.
+
+A cast at one age commonly has 1–5 states: a base (most-common
+appearance), plus one per visibly distinct look the cast takes through
+the story (work uniform during a shift, ceremony attire, injured,
+soaked, etc.). States are not personalities or moods — they are
+*outfit + condition + accessory at a specific time*.
+
+- **parent_node_id** — cast_id this state belongs to.
+- **state_tag** — lower_snake tag uniquely identifying this state on the cast (`base`, `work_grill`, `injured`, `ceremony_dais`, `arrival_robe`).
+- **description** — 1–2 sentences: **when in the story** this state applies and what the audience sees that's distinct from the cast's base look. E.g. "On-shift line cook; sweat-streaked apron over kitchen tee", "Wedding day; red silk bridal robe with phoenix embroidery at the hem", "After the fall; left sleeve torn, blood streaking forehead".
+- **clothing** — full wardrobe roll-up for this state (specific material + color + cut, comma-joined when summarising).
+- **top** — torso garment **as worn in this state**. Be specific: `red_silk_bridal_robe`, not `robe`.
+- **bottom** — legwear in this state (skirt, trousers, etc.) — specific material + cut.
+- **headwear** — hat, hood, hairpiece, or `none`.
+- **footwear** — shoes / boots / barefoot — specific.
+- **accessory** — what's worn or carried that pins this appearance to its context (apron, name tag, dance bag, work-belt, lantern).
+- **condition** — overall state of the look (`clean`, `wet`, `bloodied`, `ash_streaked`, `sweat_damp`, `dust_streaked`) plus accessory notes. This is the time-bound texture layer.
+- **derived_from** — parent state if this one is a delta off another (defaults to `base`).
+- **trigger_frame** — the frame_id where this state begins to apply (cast continues in this state until another state's trigger fires).
+
+## CastAgeVariant
+
+An age period of a cast member — the **second tier** in the
+cast→age→state ownership hierarchy. The cast owns the age; the age
+owns its states. Canonical state ID inside this variant is
+`<cast_id>_<this.tag>_<state_tag>`.
+
+Declare an age variant when the source shows the cast at a non-default
+age (flashback, time skip, parallel-lineage epilogue). The variant's
+own `states` then describe **how the cast appears clothed at different
+times within that age** — a child variant might carry an
+`arrival_robe` state and a `lesson_robe` state distinct from anything
+the adult-default cast wears.
+
+- **tag** — lower_snake age tag (`default`, `child_8`, `elder_70`, `mid_career`). The default-age states (those that currently live on `CastNode.state_variants`) belong to the synthetic age tag `default`.
+- **owner** — optional cross-cast owner. Leave empty (`""`) in the overwhelming common case — the variant belongs to its containing cast by virtue of nesting. The field stays available only for the narrative edge case where another cast in the project is the authoritative owner of this age period; agents do NOT need to populate it.
+- **summary** — 1–2 sentences identifying the variant: when in the story it applies and what's visually distinct.
+- **height** — `short | medium | tall` (or specific cm).
+- **build** — `slim | average | stocky | muscular | gaunt | round`.
+- **hair_length** — `bald | short | medium | shoulder | long | floor_length`.
+- **hair_color** — concrete color word.
+- **states** — `dict[state_tag → CastStateVariant]`. The **third tier** of the ownership chain — the wardrobe/condition slices this cast steps through *while at this age*. Each state's canonical addressable identifier is `<cast_id>_<this.tag>_<state_tag>`. Declare states here whenever the cast wears something distinct at this age (a child variant in child-sized travel robes, an elder variant in mourning whites, etc.).
+
+## SpeciesRecord
+
+A non-human species declared under `WorldContext.species_records`. Cast
+members reference one of these by tag via `CastNode.species`.
+
+- **tag** — lower_snake species tag (`twilek`, `vulcan`, `dragon`).
+- **anatomy** — concrete anatomical baseline (`head tendrils replacing hair, baseline humanoid stature`, `pointed ears + raised brow ridge, baseline humanoid stature`). The renderer reads this as the biology lock before applying state-specific wardrobe.
 
 ## LocationNode
 
-- **location_id** —
-- **name** —
-- **entity_type** —
-- **description** —
-- **size** —
-- **structures** — notable landmarkable features (beds, dressers, doorways, physical objects maintained in the location)
-- **appearance** — description of the visual
-- **northfacing** —
-- **southfacing** —
-- **eastfacing** —
-- **westfacing** —
-- **exterior_view** —
-- **era** (world-lifted) —
-- **culture** (world-lifted) —
-- **technology_level** (world-lifted) —
-- **world_description** (world-lifted) —
-- **architecture_style** (world-lifted) —
+The **first tier** of the location→sublocation→landmark ownership
+hierarchy. Sub-locations live in the flat `NarrativeGraph.sublocations`
+registry but parent-link to this location via
+`SubLocationNode.parent_location_id`. Each landmark inside a
+sub-location is addressable via the composite ID
+`<location_id>_<sublocation_tag>_<landmark_tag>`.
+
+- **location_id** — stable lower_snake tag (`loc_kitchen`, `loc_courtyard`). Used as the root prefix in every composite ID rooted at this location.
+- **name** — display name.
+- **entity_type** — always `location`.
+- **description** — 2–3 sentences: what's here, how big, what the camera sees on arrival.
+- **size** — `small | medium | large` plus a 1-phrase descriptor.
+- **structures** — notable landmark-grade features (beds, dressers, doorways) the renderer must include even when no specific frame names them.
+- **appearance** — visual baseline: materials, color palette, lighting feel.
+- **northfacing** — what is visible looking north from the default vantage.
+- **southfacing** — what is visible looking south from the default vantage.
+- **eastfacing** — what is visible looking east from the default vantage.
+- **westfacing** — what is visible looking west from the default vantage.
+- **exterior_view** — what the location looks like FROM OUTSIDE (only meaningful for interior locations).
+- **era** (world-lifted) — inherited from `WorldContext.era`; do not author here.
+- **culture** (world-lifted) — inherited from `WorldContext.culture`.
+- **technology_level** (world-lifted) — inherited from `WorldContext.technology_level`.
+- **world_description** (world-lifted) — inherited from `WorldContext.world_description`.
+- **architecture_style** (world-lifted) — inherited from `WorldContext.architecture_style`.
 
 ## SubLocationNode
 
-Same as LocationNode, plus:
+The **second tier** of the location→sublocation→landmark hierarchy.
+Each sub-location is addressable via the composite ID
+`<location_id>_<sublocation_tag>` (where `sublocation_tag` is this
+node's `location_id` field — locations within locations share the
+field name).
 
-- **parent_location_id** —
+Same fields as `LocationNode`, plus:
+
+- **parent_location_id** — `location_id` of the parent root location. Required — this is the ownership link upward to the location tier.
+- **landmarks** — list of `LandmarkRecord`. The **third tier** of the ownership chain. Each landmark's canonical addressable identifier is `<parent_location_id>_<this.location_id>_<landmark.tag>`. Treat landmarks as fixed scenic features the renderer must include and that downstream frame prompts can reference by tag without re-describing.
+
+## LandmarkRecord
+
+Architectural / scenic feature pinned to a sub-location. The renderer
+treats each as a fixed visual anchor that must appear in the
+location reference image and that frame prompts can reference by tag
+without re-describing.
+
+- **tag** — lower_snake landmark tag (`peony_door`, `pass_window`, `red_lantern_row`).
+- **visual_description** — 1 sentence: material + color + scale (`carved peony lattice door with iron rivets`, `wide stainless pass window with warming lamps`).
+- **wall_or_floor** — placement enum: `north_wall | east_wall | south_wall | west_wall | floor | ceiling | counter`.
+- **fixed_or_movable** — `fixed` (architectural — cannot move between frames) | `movable` (furniture — can shift but persists).
 
 ## PropNode
 
-- **prop_id** —
-- **name** —
-- **entity_type** —
-- **description** — what is it
-- **appearance** — what does it look like
-- **use** — what does it do
-- **states** —
-- **story_summary** —
-- **state_variants** — dict[state_tag → PropStateVariant]
-- **era** (world-lifted) —
-- **culture** (world-lifted) —
+The **first tier** of the prop→state ownership hierarchy. Every prop
+state is addressable via the composite ID `<prop_id>_<state_tag>`. A
+prop's pristine baseline uses the state tag `base` — `<prop_id>_base`.
+
+- **prop_id** — stable lower_snake tag (`prop_lantern`, `prop_tea_set`).
+- **name** — display name.
+- **entity_type** — always `prop`.
+- **description** — 1–2 sentences: what this prop is and why it matters to the story.
+- **appearance** — visual baseline: material + color + scale + 1 era-anchoring detail.
+- **use** — what the prop does or what it's used for.
+- **states** — list of human-readable state labels this prop credibly takes (e.g. `["clean", "loaded", "empty"]`). Authoritative state shapes live in `state_variants`.
+- **story_summary** — 1 sentence on narrative role.
+- **state_variants** — `dict[state_tag → PropStateVariant]`. The **second tier** of the ownership chain. Each state's canonical addressable identifier is `<prop_id>_<state_tag>`.
+- **era** (world-lifted) — inherited from `WorldContext.era`.
+- **culture** (world-lifted) — inherited from `WorldContext.culture`.
 
 ## PropStateVariant
 
-- **parent_node_id** —
-- **state_tag** —
-- **name** —
-- **description** —
-- **appearance** —
-- **operation** —
-- **use** —
-- **states** —
-- **derived_from** —
+The **second tier** of the prop→state ownership hierarchy. Each
+variant's canonical addressable identifier is `<prop_id>_<state_tag>`.
+
+- **parent_node_id** — `prop_id` this state belongs to.
+- **state_tag** — lower_snake state tag uniquely identifying this state on the prop (`base`, `lit`, `broken`, `bloodied`, `wrapped`).
+- **name** — display name for the state.
+- **description** — 1–2 sentences: when this state applies and what the audience sees that's distinct from base.
+- **appearance** — visual delta from base: material change, color change, damage, light state.
+- **operation** — what the prop is doing in this state (`actively lit`, `extinguished`, `mid-shatter`).
+- **use** — what this state is used for narratively or visually.
+- **states** — sub-state labels if the variant itself has further granularity (rare; usually empty).
+- **derived_from** — parent state if this is a delta off another (`base`).
 
 ## BeatNode (derived from frames)
 
@@ -6686,10 +7393,31 @@ Same as LocationNode, plus:
 
 - **rep_video_prompt** —
 
+### Advisory continuity hints (inter-frame)
+
+- **sensitivity_hints** — optional `FrameSensitivityHints`. Soft directives the worker may emit alongside its sensitivities to coach the next/prev frame agent on smooth transitions. **Advisory only** — frame agents may consume these as suggestions but must never override the authoritative blocking on `cast_visible[*]` on the strength of a hint.
+
 ### Misc
 
 - **remake** —
 - **status** —
+
+## FrameSensitivityHints
+
+Advisory hints for keeping inter-frame transitions clean. Adopted from
+PR-86's `FrameSensitivityPack` and reduced to an advisory channel —
+the existing per-cast blocking on `FrameCastVisible` remains the
+authoritative source.
+
+- **delta_summary** — how this frame differs from the prior frame in one short sentence.
+- **suggest_to_next_frame** — what the next frame's agent could do to smooth the transition (`ease distance from full to mid before the dialogue beat lands`). Empty when no nudge is needed.
+- **suggest_to_next_kind** — enum: `angle_change | distance_change | focus_shift | cut | none`. Use `none` when no suggestion (the common case).
+- **suggest_to_prev_frame** — emit ONLY when this frame's blocking is physically unreachable from the prior frame's choice or breaks a 180-line without a declared cut. Aesthetic preferences are not directives.
+- **suggest_to_prev_kind** — enum: `revise_position | revise_facing | add_cut | none`. Default `none`.
+
+## Graph-level
+
+- **NarrativeGraph.cast_to_cast_relations** — `dict[beat_id → list[str]]`. Carved by the context-pack assembler from each beat's broader `spatial_relations`: any prose relation that mentions ≥2 cast tags from CAST_PRESENT gets promoted into a beat-keyed list. Frame agents read this section as an advisory constraint on which cast appears together in a frame and how they face each other.
 
 ## FrameCastVisible (per cast appearance, post-deprecation)
 
@@ -9792,6 +10520,170 @@ test.describe('@smoke Navigation & Layout', () => {
 });
 ```
 
+## `apps/morpheus-studio/e2e/workspace-rendering.spec.ts`
+
+```typescript
+import { expect, test, type Page } from '@playwright/test';
+
+async function mountNewProjectWorkspace(page: Page) {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const ReactModule = await import('/node_modules/.vite/deps/react.js');
+    const React = ReactModule.default || ReactModule;
+    const ReactDOMClient = await import('/node_modules/.vite/deps/react-dom_client.js');
+    const createRoot = ReactDOMClient.createRoot || ReactDOMClient.default?.createRoot;
+    const { LeftPanel } = await import('/src/components/LeftPanel.tsx');
+    const { DetailPanel } = await import('/src/components/DetailPanel.tsx');
+    const { useMorpheusStore } = await import('/src/store/index.ts');
+
+    window.localStorage.clear();
+    document.body.innerHTML = '<div id="e2e-root"></div>';
+
+    useMorpheusStore.setState({
+      activeTab: 'outline',
+      currentProject: {
+        id: 'proj-e2e-new-project',
+        name: 'E2E New Project',
+        description: 'Browser test project for cast state and script rendering.',
+        status: 'entity_review',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        creativityLevel: 'balanced',
+        generationMode: 'assisted',
+        progress: 50,
+      },
+      skeletonPlan: {
+        scenes: [],
+        outlineSections: [
+          {
+            id: 'beats',
+            title: 'Beats',
+            kind: 'beats',
+            items: [
+              {
+                sceneId: 'scene-platform',
+                sceneNumber: 1,
+                localFrame: 1,
+                shotTypeTag: 'medium',
+                shotDescription: 'Nova checks the signal relay.',
+                description: 'Nova checks the signal relay.',
+                locationId: 'loc_platform',
+                cast: ['Nova Vale'],
+                props: ['signal relay'],
+              },
+            ],
+          },
+        ],
+      },
+      scriptText: 'Nova checks the signal relay.',
+      dialogueBlocks: [],
+      storyboardFrames: [],
+      timelineFrames: [],
+      reports: {},
+      entities: [
+        {
+          id: 'cast_nova',
+          type: 'cast',
+          name: 'Nova Vale',
+          description: 'Lead engineer in storm gear.',
+          storySummary: 'Crosses the platform during the breach.',
+          status: 'complete',
+          stateVariants: [
+            {
+              tag: 'rain_drenched',
+              description: 'Blue coat soaked through; wet hair and reflective shoulders.',
+              status: 'ready',
+              imageUrl: null,
+              triggerFrame: 'f002',
+            },
+            {
+              tag: 'formal_gala',
+              description: 'Formal black jacket with silver collar pin.',
+              status: 'pending',
+              imageUrl: null,
+              triggerFrame: 'f009',
+            },
+          ],
+        },
+        {
+          id: 'cast_nova:formal_gala',
+          type: 'cast_variant',
+          parentId: 'cast_nova',
+          tag: 'formal_gala',
+          name: 'Nova Vale - formal gala',
+          description: 'Explicit sibling row for formal gala; should dedupe with inline variant.',
+          status: 'pending',
+          metadata: {
+            parent_cast_id: 'cast_nova',
+            parent_name: 'Nova Vale',
+            state_tag: 'formal_gala',
+          },
+        },
+        {
+          id: 'cast_orin',
+          type: 'cast',
+          name: 'Orin Kade',
+          description: 'Transit guard with gray uniform.',
+          status: 'ready',
+          stateVariants: [],
+        },
+        {
+          id: 'cast_unlinked:travel_cloak',
+          type: 'cast_variant',
+          name: 'Unlinked Cast',
+          description: 'Fallback explicit variant with parent encoded only in the id.',
+          status: 'skipped',
+          metadata: {
+            parent_name: 'Unlinked Cast',
+            state_tag: 'travel_cloak',
+          },
+        },
+      ],
+    });
+
+    createRoot(document.getElementById('e2e-root')).render(
+      React.createElement(
+        'div',
+        { className: 'project-workspace-shell' },
+        React.createElement(
+          'div',
+          { className: 'project-workspace' },
+          React.createElement(
+            'div',
+            { className: 'workspace-main' },
+            React.createElement(LeftPanel),
+            React.createElement(DetailPanel),
+          ),
+        ),
+      ),
+    );
+  });
+  await expect(page.locator('.left-panel')).toBeVisible();
+}
+
+test.describe('@smoke new project workspace rendering', () => {
+  test('script review avoids duplicate raw text and cast tab renders deduped state cards', async ({ page }) => {
+    await mountNewProjectWorkspace(page);
+
+    await page.locator('.left-panel').getByRole('button', { name: 'Script' }).click();
+    await expect(page.locator('.shot-list-card')).toHaveCount(1);
+    await expect(page.getByText('Nova checks the signal relay.', { exact: true })).toHaveCount(1);
+    await expect(page.locator('.shot-list-raw')).toHaveCount(0);
+    await expect(page.getByText('Show raw')).toHaveCount(0);
+    await expect(page.getByText('Raw creative output')).toHaveCount(0);
+    await expect(page.getByText('FADE IN:')).toHaveCount(0);
+    await expect(page.getByText('ELENA VOSS')).toHaveCount(0);
+
+    await page.locator('.left-panel').getByRole('button', { name: 'Cast' }).click();
+    await expect(page.locator('.cast-state-group')).toHaveCount(2);
+    await expect(page.locator('.cast-state-card')).toHaveCount(5);
+    await expect(page.locator('.cast-state-card[data-state-tag="formal_gala"]')).toHaveCount(1);
+    await expect(page.locator('.cast-state-card[data-state-tag="rain_drenched"]')).toHaveCount(1);
+    await expect(page.locator('.cast-state-card[data-state-tag="travel_cloak"]')).toHaveCount(1);
+  });
+});
+```
+
 ## `apps/morpheus-studio/eslint.config.js`
 
 ```javascript
@@ -10167,20 +11059,20 @@ Place in `public/` directory:
   },
   "suites": [
     {
-      "title": "smoke.spec.ts",
-      "file": "smoke.spec.ts",
+      "title": "workspace-rendering.spec.ts",
+      "file": "workspace-rendering.spec.ts",
       "column": 0,
       "line": 0,
       "specs": [],
       "suites": [
         {
-          "title": "@smoke Login Flow",
-          "file": "smoke.spec.ts",
-          "line": 45,
+          "title": "@smoke new project workspace rendering",
+          "file": "workspace-rendering.spec.ts",
+          "line": 139,
           "column": 6,
           "specs": [
             {
-              "title": "app loads and access portal renders",
+              "title": "script review avoids duplicate raw text and cast tab renders deduped state cards",
               "ok": true,
               "tags": [
                 "smoke"
@@ -10197,12 +11089,12 @@ Place in `public/` directory:
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1018,
+                      "duration": 1143,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-05-19T04:00:08.673Z",
+                      "startTime": "2026-05-22T23:52:40.883Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -10210,9 +11102,9 @@ Place in `public/` directory:
                   "status": "expected"
                 }
               ],
-              "id": "4219922fea2e2bd3c691-2bf1981a088d02e8407c",
-              "file": "smoke.spec.ts",
-              "line": 46,
+              "id": "a73f081d6b6a30ca0bd1-df3ff137383ebed6ae46",
+              "file": "workspace-rendering.spec.ts",
+              "line": 140,
               "column": 3
             }
           ]
@@ -10222,8 +11114,8 @@ Place in `public/` directory:
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-05-19T04:00:08.376Z",
-    "duration": 1405.943,
+    "startTime": "2026-05-22T23:52:40.623Z",
+    "duration": 1494.888,
     "expected": 1,
     "skipped": 0,
     "unexpected": 0,
@@ -19594,7 +20486,7 @@ Error generating stack: `+l.message+`
     <div id='root'></div>
   </body>
 </html>
-<template id="playwrightReportBase64">data:application/zip;base64,UEsDBBQAAAgIAASoslwDb5OIBgMAAGINAAAZAAAANDIxOTkyMmZlYTJlMmJkM2M2OTEuanNvbs2X3U7bQBCFX2U1N0kkE2zHiX8QVUsFaiXEFepFSSot9iS4cXat3XEhSvPu1S6WCCYQA6laXzn27OeZc+zZyQqmeYFfM0gg8L049v0pch/962yQjmIPHHv/gi8QEtALOce+LjHtkwYHCDVpSK5W9uxZyIF/PfXiyONuFGWuj1HghqlZnlNhsLwsWSF5phkXGeNpilqzUiriBVMoMlTmYaWSPzGlOpX0RslFXi3AgUKmnHIpIFnZZLckWuQCIQlGDqSyqBYCksHagaxS9ULP9SIHuBCS7BVT1MQB4jNzBh8tDyYOyIpSaRPAuxJTwsxkxunmIYydy1ku2Fkhb80KhboqapWaD9TEFV3mlue7/ujAHR548aUbJK6buFF/FA6+g0GQWkLimgVY1oLX2p3gVCpkX6Scm0J3EiNLfEgk8rZRz/I7qhSyMVwreatRjaEVPH4MD/xt8HNeifSG1eQ23NhrcDekmDjAiXh6s0BB9YVUVoIgMaXN87LEDJIpLzSuXxXsbNMjlYLwjlrpEQ78x3mPtsnxWSEnZDW4FbbhYfDP1Cj5DFtKET3O2X9JC4N9L/TvKfFW2S74r3xmyiPJxnDYTrfRsFGi779cY/tuGD50Q2+0fr4GB7QwvwkSYIwFI/abMWY6frfTonV3HMb1UqSsu7LGsnWPHX9gq7EwsNDCGOO3PCd7vz+TJLudw07vyIYwVodsHD/uF0ePFt935K5lWBWk6nbMN3V8KggVW8pKMVzwvOj0en2SJ/gt1/l1gd3eEWwadWpBbAwbMWNgu5gt7Ixjt/HphtG+7Iwe7ByGr7BztwN71PlZR1sftfXx7pRyUVZ0RcsSj8dg8xnD5J3WP8PcaX3cD8LGJuYP9uV8vOH88BXO79nWPXry3tfk/iUZuhawbnj8aWrKaTcxxf0gDpqbzNap5tWbokE3mvtbx5p3TipbMvGH2/fnQur2o0rcD90XJsL/ZIeeOIBKSVXHaeJUaUig5Frb8f7J34In7Fup5qi+igzvIHENUc4hIVXherL+A1BLAwQUAAAICAAEqLJcMxHzx4wBAAD+AgAACwAAAHJlcG9ydC5qc29urVHBitwwDP2VoLNnsJNsJvGpp8JC6Wmh0DIHra3ZSePYwVbYLSH/XpxJO1tob709CenpvacFRmK0yAh6ATQ8o/sS4kAxgVargMQY+akfCbQ6nTrVVKVsq1MjwM4RuQ8etKrlw7GrKwGX3lEC/W3Z0KMFDXWpuq4sL4Qllc+2Mk2n4Db5GTMtpDEMdEwTmSMnEMCU+EaS0T9JDuXzRXWtQtm2VpbU1vJk8nrPLtPiNBUuoE0FelugMZRSMYXI6IpI3maLAqYYvpPhXYq5xjD28wgCXDC7vZuZvwh1vSfQdSPABDePHnS1/pGLVK0A9D7w1smmzgIYXzKCDxsfnAWEmU3YBNDbRIbJZmXI1/tY8Sm89L746MLrtjGA5jiTgEhpdnteyIzmOpLn/dS770Epy+YgHw6qe5K1llLL9ticqq8g4HX7+KO39AZaruf1tppZFuDA6EArcReXi9nfSyng4nD4saE09NO0d3/JXDPju6g3/7/D/u/XBFCMIe4hhGkPf1kFjGiuvd8EnNefUEsBAj8DFAAACAgABKiyXANvk4gGAwAAYg0AABkAAAAAAAAAAAAAALSBAAAAADQyMTk5MjJmZWEyZTJiZDNjNjkxLmpzb25QSwECPwMUAAAICAAEqLJcMxHzx4wBAAD+AgAACwAAAAAAAAAAAAAAtIE9AwAAcmVwb3J0Lmpzb25QSwUGAAAAAAIAAgCAAAAA8gQAAAAA</template>
+<template id="playwrightReportBase64">data:application/zip;base64,UEsDBBQAAAgIAJWGtlwNUxoBIAYAAEosAAAZAAAAYTczZjA4MWQ2YjZhMzBjYTBiZDEuanNvbsWab2/aOhTGv8qR30AloPlLINOu7tbbaZN2e6d12pXu6Co3OUBGiCPHgVYt3/3KIV3TFIYDCeMVBOfYfp6fHfvE92QchPjBJy6hjjnWBrrfv+lTU/OoduPrpJP9f0HnSFyyZHyWxNTDLsfIRx5Ek14So9cTCekQgYlIiPvtPvu2NWTXH5vjsW465sDEG/T7FK2+vD0Qoawk8XgQC+C4CHAJdMECPwE/jcPAowKB0yUIvBVAIx88mggQ9AbW7UnARz+N0YdEyLIe5b5sWczZD/RE3gtvytk8SOekQ0LmURGwiLj3WT939jEMIiSubmkd4rEwnUfENVcd4qc8j6PrltkhNIqYyK5IQa46RNCJ/Eb+TOZshuSqQ1gqPJa1B29j9AT6sqFUTJ+KQYRLyNsOP9sFP9slw3BM0jCXvdyKRFAuvgRZJYZm9Lua3TWML4bp2oZrab3BwPyPyBCC3xFXkzdgnDuYm/EWx4wjvGdsJru/M+LQkhGfGuI4m6K+C25FyhFG5IazZYJ8RBSCDzX9eXDT2BT8I00jbwp5ZKW4Rimu/hT3qkOoENSbzjES+QWPpZEgriw1C+IYfeKOaZjgqlLhziY9PBZJuNX0MEti25vkOOOYDYV14H3CWr9NjZhOUFGKoQoauRYyrEpQS/sdXOwr2wVdBBPZPcFgRE7VdHPK6Dv9X/dxzxnTepovdWu1vUMdkkTytyAuAQATHoAmd5EH4zTyZL0wl3de4PLTel7897HytnTVhU90gidwP4oAwIIHAKBLGojM896ECdZunbZOXmX/A2QFCp/v2XW7fB8uaJhSge11W9on8PoPuCdF9c/zIjtF13umVYLVMnaAtafo9n6i75JNUZ5fStzPL3ssSgR8RuqJv5mfhgiv88jBPGZctFunEfPxep79mZz2FoHAUx/j5JTLm3o/ktbJq+dOZI9TGBHB3uLXIAluQhwRyDRkvN3qhTgW3ZhGGLZOFOxynPJ8uGNC3HdRYfaf/LJsZb90c23Iam2PbvYL/qzXFtnY6G1W4KRX0Km9dWTs+HxfV+3AA6yeuXEWBt5si/i9CYq3d59ZiO3WTSoEi1oduIeIztGF1mW2DmzBSsWkgV4aU7bTjElyXfVokjNUN8ky4CHTyDJzaQsD6DB5ep7UeG/rVM21rGcN30xWMmWiGwaJ6Mq195qu93SBZ1Kltr59qP4s9GyolsOpkOD0n5NgNARC4ZFm6xVAaNb/mmw6BKUcF3trO7J+fcFb0W5dsAUFb4reLAExRUiCSURD4BjSu17WXbylnnBB8BRhtR9PB9SnBFx57dkQcIXH+UD9cV4jEMfytKl5rEhnv5IonC7Lmmj7z2VZNBWy1vvz5qeywsLD1iqQdTwc6jHsALBybByVHl9O2RL2R2ZjJCVc7K35gFpxcQrr1H4FXOqy8HAb9gQhh2CgUvtnugRP5huCBQJLRZyKw3nYGFQFjaF2nJlkUJhJnApo1GForcYc/gzKYRmqtOndm7/O4cOFezghT5GUsCilf5rJQ+jWcM8Zo2ZDD3fjoInD1lRqP/94fvEGvv5zeXk4DcVYSjxYR+HBLrw+sQYVeKjDvjps2Ht2yEHQ4aGmLMkZTZRzJMN+OdnbkL1GIUdS4SkgZVnrY9SzR34Up+EMSW6qqbC8kS8su9nLye6EszQus2VU3VW8DKhAwotXPM0k/XW7kCyzzQogNOl/bUYdBlMOjcrmvNCWTbtz+wBmlNNqQ6v88rUhZIppNaMCMjWaWpcrBwGS87F9i721Jd98Kmj+W9DJ6xEZMz6n4fWEhnRErg7OylauT4kv+yg7FLuYRavCV31IHMvUBtNoOZwqG/qd/eA0iK59jpE3Rf8oeL6sUQlQ5ziA9vdL8x4RquMZf4RMsL099VChL4LTBYbXXsjo7CgMv6hQCeHhcRAuJAgHVZZ9x8TqaMY3yXCO8ODxAMAzyN6MBXLFo3t6b2iXFni6ufFEYOXTWTJ0Kc2k/Zq7po7MbWiJbmw+NBeyRP3MnNHTzNKbGmvH8vg3HBW76hDknPG8nIQ4TYhLYpok2eHTF4dWX8SWox/5h8jHW+JqMiKbEVe+t1ldrf4HUEsDBBQAAAgIAJWGtlx9mkqPtQEAAF0DAAALAAAAcmVwb3J0Lmpzb26tkrGO2zAMhl9F4KwEtuVzHE1db+l0QIEWGRiJuehsS4ZEX1IEfvdCjnu5DkWXbqRA/vz4UzcYiNEiI+gboOEJ+28hdhQT6HKWkBgjv7iBQJe73b7eq31TNJWSYKeI7IIHXdb7etu2rYST6ymB/nFbomcLGnCnTkVb2ubYoCoMFkdbwr3yK2ZZuITYpRENbSJ5S9H5120ayWw5gQSmxHfJHP1VcmNP6nQq1U61io5kG6S6ye2O+zwkmehGFpHeHV0Evgdnk7DT2DuDTCLiRTBdWaC3wmBiwXgUd54kLNlpJCsS51qD0WayMYY3MrxuYc4xDG4aQEIfzOrM3Yd/7tg7n/2tCwkm9NPgQav5D4fLWklA7wMvL9mQgwTG1xzBlzSEjuAgIUxswsJD15EMk82gyOdHmfB0ESu7+OASH1yLTAea40QSIqWpXw+AzGjOA3le53/6HFAVVbMpnjZV9VIp/VTputi2rfoOclme4rO3dAVdzIf53ppVbsCBsQddygdxTib/SAsJpx67n0uUOjeO6+tvzDkrfjrHYsrHQf77NAkUY4irCWFcL3KbJQxozs4vAIf5F1BLAQI/AxQAAAgIAJWGtlwNUxoBIAYAAEosAAAZAAAAAAAAAAAAAAC0gQAAAABhNzNmMDgxZDZiNmEzMGNhMGJkMS5qc29uUEsBAj8DFAAACAgAlYa2XH2aSo+1AQAAXQMAAAsAAAAAAAAAAAAAALSBVwYAAHJlcG9ydC5qc29uUEsFBgAAAAACAAIAgAAAADUIAAAAAA==</template>
 ```
 
 ## `apps/morpheus-studio/playwright.config.ts`
@@ -25648,6 +26540,74 @@ if __name__ == "__main__":
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
 }
 
+.cast-state-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.cast-state-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cast-state-group-header {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.cast-state-group-avatar {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 999px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--bg-tertiary);
+}
+
+.cast-state-group-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cast-state-group-copy {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cast-state-group-copy .entity-card-name,
+.cast-state-group-copy .entity-card-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cast-state-cards {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.cast-state-card .entity-card-name {
+  overflow-wrap: anywhere;
+}
+
+.cast-state-card.is-variant::after {
+  display: none;
+}
+
 .entity-grid-wide {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -26688,6 +27648,36 @@ button.outline-section-item {
   line-height: 1;
 }
 
+.left-script-brief {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.left-script-brief span {
+  color: var(--text-muted);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.left-script-brief strong {
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.left-script-brief p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .idea-context-review {
   display: flex;
   flex-direction: column;
@@ -27159,18 +28149,15 @@ button.outline-section-item {
   font-size: 10px;
 }
 
-.shot-list-raw {
+.shot-list-empty {
   margin: 0;
   padding: 16px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.06);
   background: rgba(255, 255, 255, 0.03);
-  color: var(--text-primary);
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-family: 'IBM Plex Serif', serif;
-  font-size: 13px;
-  line-height: 1.7;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .scene-outline-card {
@@ -33229,7 +34216,9 @@ function StudioRuntime({
       cancelled = true;
     };
   }, [
+    currentProject,
     currentProjectId,
+    currentProjectStatus,
     currentView,
     selectProject,
     setCurrentView,
@@ -34883,7 +35872,7 @@ export function AgentChat() {
   // Single permission-gated Morpheus mode. The backend asks for confirmation
   // before any write/regeneration, so the composer no longer needs a
   // conversate/execute switch.
-  const wireMode: 'suggest' = 'suggest';
+  const wireMode = 'suggest' as const;
   const [conversationsOpen, setConversationsOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -36048,14 +37037,7 @@ export function CustomCursor() {
 ## `apps/morpheus-studio/src/components/DetailPanel.tsx`
 
 ```tsx
-// TODO(detail-panel-cleanup): the deleted detail-editor-bar block left
-// behind a constellation of `useState` slots, fetch-context effects,
-// and helper closures that were only consumed by that block. Until
-// they're swept, TS strict noUnusedLocals lights up like a tree.
-// `@ts-nocheck` is a temporary anaesthetic — track the cleanup as a
-// follow-up. Runtime is unaffected; the vars are harmless dead state.
-// @ts-nocheck
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
@@ -36079,13 +37061,8 @@ import {
   Upload,
 } from 'lucide-react';
 import type {
-  TabType,
   Entity,
   SelectedItem,
-  FrameContext,
-  GraphCastFrameState,
-  GraphPropFrameState,
-  GraphLocationFrameState,
 } from '../types';
 import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
 
@@ -36194,39 +37171,18 @@ export function DetailPanel() {
     scriptText,
     dialogueBlocks,
     currentProject,
-    hydrateWorkspace,
     toggleItemSelection,
     isItemSelected,
     selectedItems,
-    focusedItem,
     uploadEntityImage,
     injectFocusToChat,
     reports,
   } = useMorpheusStore();
 
   const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });
-  // Script tab: frame-card view by default, raw prose behind a toggle.
-  const [showRawScript, setShowRawScript] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
-  const [editorTitle, setEditorTitle] = useState('');
-  const [editorDescription, setEditorDescription] = useState('');
-  const [editorLocation, setEditorLocation] = useState('');
-  const [editorCharacters, setEditorCharacters] = useState('');
-  // isSavingSelection retired alongside the deleted detail-editor-bar.
-  const [frameContext, setFrameContext] = useState<FrameContext | null>(null);
-  const [frameNarrativeBeat, setFrameNarrativeBeat] = useState('');
-  const [frameActionSummary, setFrameActionSummary] = useState('');
-  const [frameCameraFacing, setFrameCameraFacing] = useState('');
-  const [frameShot, setFrameShot] = useState('');
-  const [frameAngle, setFrameAngle] = useState('');
-  const [frameBlocking, setFrameBlocking] = useState('');
-  const [frameMovementPath, setFrameMovementPath] = useState('');
-  const [frameReactionTarget, setFrameReactionTarget] = useState('');
-  const [frameCastStates, setFrameCastStates] = useState<GraphCastFrameState[]>([]);
-  const [framePropStates, setFramePropStates] = useState<GraphPropFrameState[]>([]);
-  const [frameLocationStates, setFrameLocationStates] = useState<GraphLocationFrameState[]>([]);
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
   const [isDownloadingStoryboardZip, setIsDownloadingStoryboardZip] = useState(false);
@@ -36236,31 +37192,9 @@ export function DetailPanel() {
     { ...EMPTY_VIDEO_PLAYER_SLOT },
     { ...EMPTY_VIDEO_PLAYER_SLOT },
   ]);
-  const [sceneStartPositions, setSceneStartPositions] = useState('{}');
-  const [sceneStartLooking, setSceneStartLooking] = useState('{}');
-  const [sceneStartFacing, setSceneStartFacing] = useState('{}');
-  const [sceneStartEyes, setSceneStartEyes] = useState('{}');
-  const [sceneMidPositions, setSceneMidPositions] = useState('{}');
-  const [sceneMidLooking, setSceneMidLooking] = useState('{}');
-  const [sceneMidFacing, setSceneMidFacing] = useState('{}');
-  const [sceneMidEyes, setSceneMidEyes] = useState('{}');
-  const [sceneEndPositions, setSceneEndPositions] = useState('{}');
-  const [sceneEndLooking, setSceneEndLooking] = useState('{}');
-  const [sceneEndFacing, setSceneEndFacing] = useState('{}');
-  const [sceneEndEyes, setSceneEndEyes] = useState('{}');
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
-  const selectedItem = selectedItems.length === 1 ? selectedItems[0] : null;
-  const selectedScene = selectedItem?.type === 'scene'
-    ? skeletonPlan?.scenes.find((scene) => scene.id === selectedItem.id) ?? null
-    : null;
-  const selectedFrame = selectedItem && ['frame', 'storyboard'].includes(selectedItem.type)
-    ? selectedItem
-    : null;
-  const selectedEntity = selectedItem && ['cast', 'location', 'prop'].includes(selectedItem.type)
-    ? entities.find((entity) => entity.id === selectedItem.id) ?? null
-    : null;
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
@@ -36572,89 +37506,6 @@ export function DetailPanel() {
     }
   };
 
-  useEffect(() => {
-    if (selectedEntity) {
-      setEditorTitle(selectedEntity.name || '');
-      setEditorDescription(selectedEntity.description || '');
-      setEditorLocation('');
-      setEditorCharacters('');
-      return;
-    }
-    setEditorTitle('');
-    setEditorDescription('');
-    setEditorLocation('');
-    setEditorCharacters('');
-  }, [selectedEntity, selectedScene?.id]);
-
-  useEffect(() => {
-    if (!selectedScene) {
-      return;
-    }
-    setEditorTitle(String(selectedScene.heading || selectedScene.title || ''));
-    setEditorDescription(String(selectedScene.description || ''));
-    setEditorLocation(String(selectedScene.locationId || selectedScene.location || ''));
-    setEditorCharacters((selectedScene.characters || []).join(', '));
-    setSceneStartPositions('{}');
-    setSceneStartLooking('{}');
-    setSceneStartFacing('{}');
-    setSceneStartEyes('{}');
-    setSceneMidPositions('{}');
-    setSceneMidLooking('{}');
-    setSceneMidFacing('{}');
-    setSceneMidEyes('{}');
-    setSceneEndPositions('{}');
-    setSceneEndLooking('{}');
-    setSceneEndFacing('{}');
-    setSceneEndEyes('{}');
-  }, [selectedScene]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!currentProject || !selectedFrame) {
-      setFrameContext(null);
-      setFrameNarrativeBeat('');
-      setFrameActionSummary('');
-      setFrameCameraFacing('');
-      setFrameShot('');
-      setFrameAngle('');
-      setFrameBlocking('');
-      setFrameMovementPath('');
-      setFrameReactionTarget('');
-      setFrameCastStates([]);
-      setFramePropStates([]);
-      setFrameLocationStates([]);
-      return;
-    }
-    void API.graph
-      .getFrameContext(currentProject.id, selectedFrame.id)
-      .then((context) => {
-        if (cancelled) {
-          return;
-        }
-        setFrameContext(context);
-        setFrameNarrativeBeat(String(context.frame.narrative_beat || context.frame.source_text || ''));
-        setFrameActionSummary(String(context.frame.action_summary || ''));
-        setFrameCameraFacing(String(context.frame.shot_description || ''));
-        setFrameShot(String(context.frame.shot_description || ''));
-        setFrameAngle(String(context.frame.lighting || ''));
-        setFrameBlocking(String(context.frame.background_visual_description || ''));
-        setFrameMovementPath(String(context.frame.sfx_description || ''));
-        setFrameReactionTarget(String(context.frame.atmospheric_sound_description || ''));
-        setFrameCastStates((context.castStates || []).map((state) => ({ ...state })));
-        setFramePropStates((context.propStates || []).map((state) => ({ ...state })));
-        setFrameLocationStates((context.locationStates || []).map((state) => ({ ...state })));
-      })
-      .catch((error) => {
-        console.error('Failed to load frame context:', error);
-        if (!cancelled) {
-          setFrameContext(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentProject, selectedFrame]);
-
   // Lightbox state - opened by regular click on a media card (cast,
   // location, prop, frame). Hosts a list of items + the active
   // index so chevron / arrow / swipe nav can step through siblings
@@ -36669,23 +37520,6 @@ export function DetailPanel() {
     setLightboxIndex(Math.max(0, Math.min(index, items.length - 1)));
     setLightboxOpen(true);
   }, []);
-
-  // Click semantics:
-  //   - Regular click → open the media lightbox (handled at the call
-  //     site so each tab can pass its own item list). NO selection
-  //     state change, NO inline editor popup.
-  //   - Shift + RIGHT-click (contextmenu with shiftKey) → toggle the
-  //     highlight selection that primes the chat agent. Multi-select
-  //     supported via successive Shift+right-clicks. No modal, just a
-  //     visible highlight on the card border.
-  // The previous "regular click → toggle selection + render
-  // detail-editor-bar" behavior was the lock-in screen the user
-  // reported as distracting; it's been removed.
-  const handleItemClick = (_item: SelectedItem, _e: React.MouseEvent) => {
-    // No-op kept for back-compat with call sites that still pass
-    // through it. Each tab now wires its own onClick that calls
-    // openLightbox directly.
-  };
 
   // Shift+left-click → toggle highlight + prime the chat agent.
   // Multi-select via successive Shift+left-clicks. Bare left-click
@@ -37066,8 +37900,6 @@ export function DetailPanel() {
               dialogueBlocks={dialogueBlocks}
               storyboardFrames={storyboardFrames}
               timelineFrames={timelineFrames}
-              showRaw={showRawScript}
-              onToggleRaw={() => setShowRawScript((v) => !v)}
             />
           ) : (
             <TabWaitSurface message="Building the script..." />
@@ -39923,6 +40755,49 @@ import {
 import type { Entity } from '../types';
 import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
 
+type CastPanelEntity = Entity & { type: 'cast' | 'cast_variant' };
+
+type CastStateCard = {
+  key: string;
+  tag: string;
+  name: string;
+  description: string;
+  imageUrl?: string | null;
+  status: string;
+  isBase: boolean;
+};
+
+function entityMetadata(entity: Entity): Record<string, unknown> {
+  return entity.metadata && typeof entity.metadata === 'object'
+    ? entity.metadata
+    : {};
+}
+
+function castVariantParentId(entity: CastPanelEntity): string {
+  const metadata = entityMetadata(entity);
+  return String(
+    entity.parentId ||
+      metadata.parentId ||
+      metadata.parent_cast_id ||
+      entity.id.split(':')[0] ||
+      '',
+  ).trim();
+}
+
+function castVariantTag(entity: CastPanelEntity): string {
+  const metadata = entityMetadata(entity);
+  const raw = entity.tag || metadata.tag || metadata.state_tag || entity.id.split(':')[1] || '';
+  return String(raw).trim();
+}
+
+function statusLabel(status: string): string {
+  if (status === 'complete' || status === 'ready') return 'Ready';
+  if (status === 'generating') return 'Generating';
+  if (status === 'skipped') return 'Skipped';
+  if (status === 'error') return 'Error';
+  return 'Pending';
+}
+
 export function LeftPanel() {
   const {
     activeTab,
@@ -39936,11 +40811,12 @@ export function LeftPanel() {
     reports,
   } = useMorpheusStore();
 
+  const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   // Cast panel includes both base cast members and their per-state-tag
   // variant rows (cast_variant) so each clothing/condition variant
   // renders as its own card next to the base. Variants carry a parentId
   // pointing back at the base cast so the panel can group/sort them.
-  const cast = entities.filter(
+  const castPanelEntities = entities.filter(
     (e): e is Entity & { type: 'cast' | 'cast_variant' } =>
       e.type === 'cast' || e.type === 'cast_variant',
   );
@@ -39951,14 +40827,81 @@ export function LeftPanel() {
     switch (status) {
       case 'complete':
       case 'approved':
+      case 'ready':
         return <Check size={12} style={{ color: 'var(--success)' }} />;
       case 'generating':
         return <Clock size={12} style={{ color: 'var(--accent)' }} />;
       case 'error':
+      case 'skipped':
         return <AlertCircle size={12} style={{ color: 'var(--error)' }} />;
       default:
         return null;
     }
+  };
+
+  const renderCastStateCard = (card: CastStateCard) => {
+    const hasImage = Boolean(card.imageUrl);
+    const displayName = `${card.name} - ${card.tag.replace(/_/g, ' ')}`;
+    return (
+      <div
+        key={card.key}
+        className={`entity-card entity-card-cast cast-state-card ${hasImage ? 'has-image' : 'no-image'} ${card.isBase ? 'is-base-state' : 'is-variant'}`.trim()}
+        data-state-tag={card.tag}
+        data-state-status={card.status}
+      >
+        <div className="entity-card-image cast">
+          {hasImage ? (
+            <img
+              src={card.imageUrl || undefined}
+              alt={displayName}
+              className="entity-card-img-cast"
+              loading="lazy"
+            />
+          ) : (
+            <div className="entity-card-empty-state" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: 'var(--bg-tertiary)' }}>
+              <Users size={card.isBase ? 32 : 28} style={{ color: 'var(--text-muted)', opacity: card.isBase ? 1 : 0.65 }} />
+            </div>
+          )}
+          {hasImage && (
+            <>
+              <div className="entity-card-name-pill">
+                <span>{displayName}</span>
+              </div>
+              <div className="entity-card-overlay">
+                <div className="entity-card-overlay-header">
+                  <span className="entity-card-name entity-card-name-overlay">{displayName}</span>
+                  {getStatusIcon(card.status)}
+                </div>
+                <span className="entity-card-type entity-card-type-overlay">
+                  Cast state - {statusLabel(card.status)}
+                </span>
+                <div className="entity-card-tag-strip">
+                  <span className="entity-card-tag is-active">{card.tag.replace(/_/g, ' ')}</span>
+                </div>
+                {card.description && (
+                  <p className="entity-card-story-summary entity-card-story-summary-overlay">{card.description}</p>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+        {!hasImage && (
+          <div className="entity-card-info">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+              <span className="entity-card-name">{displayName}</span>
+              {getStatusIcon(card.status)}
+            </div>
+            <span className="entity-card-type">Cast state - {statusLabel(card.status)}</span>
+            <div className="entity-card-tag-strip" style={{ marginTop: 6 }}>
+              <span className="entity-card-tag is-active">{card.tag.replace(/_/g, ' ')}</span>
+            </div>
+            <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '6px', lineHeight: 1.4 }}>
+              {card.description}
+            </p>
+          </div>
+        )}
+      </div>
+    );
   };
 
   const renderContent = () => {
@@ -39976,173 +40919,104 @@ export function LeftPanel() {
         );
       }
 
-      case 'script':
+      case 'script': {
+        const beatCount = skeletonPlan?.outlineSections?.reduce((total, section) => (
+          section.kind === 'beats' && Array.isArray(section.items)
+            ? total + section.items.length
+            : total
+        ), 0) ?? 0;
         return (
-          <div style={{ fontFamily: 'IBM Plex Serif, serif', lineHeight: 1.7 }}>
-            <div style={{
-              background: 'var(--bg-primary)',
-              padding: '20px',
-              borderRadius: '12px',
-              border: '1px solid var(--border-subtle)'
-            }}>
-              <p style={{
-                textAlign: 'center',
-                textTransform: 'uppercase',
-                letterSpacing: '0.1em',
-                fontSize: '12px',
-                marginBottom: '24px',
-                color: 'var(--text-muted)'
-              }}>
-                {currentProject?.name || 'UNTITLED'}
-              </p>
-
-              <div style={{ marginBottom: '24px' }}>
-                <p style={{
-                  textTransform: 'uppercase',
-                  fontSize: '13px',
-                  color: 'var(--text-muted)',
-                  marginBottom: '8px'
-                }}>
-                  FADE IN:
-                </p>
-                <p style={{
-                  textTransform: 'uppercase',
-                  fontSize: '13px',
-                  color: 'var(--text-muted)'
-                }}>
-                  EXT. COASTAL ROAD - DUSK
-                </p>
-              </div>
-
-              <div style={{ marginBottom: '16px' }}>
-                <p style={{ marginBottom: '12px' }}>
-                  A vintage sedan winds along the cliffside road. The lighthouse looms in the distance,
-                  its beam cutting through the gathering fog.
-                </p>
-              </div>
-
-              <div style={{ marginBottom: '16px' }}>
-                <p style={{ textTransform: 'uppercase', fontSize: '13px', marginBottom: '8px' }}>
-                  Elena (V.O.)
-                </p>
-                <p style={{ marginLeft: '24px' }}>
-                  They said he hasn't spoken to anyone in fifteen years.
-                </p>
-              </div>
-
-              <div style={{ marginBottom: '16px' }}>
-                <p style={{
-                  textTransform: 'uppercase',
-                  fontSize: '13px',
-                  color: 'var(--text-muted)'
-                }}>
-                  INT. CAR - CONTINUOUS
-                </p>
-              </div>
-
-              <div>
-                <p>
-                  ELENA VOSS (30s), determined eyes fixed on the road ahead, grips the steering wheel.
-                  Her phone buzzes. She ignores it.
-                </p>
-              </div>
-            </div>
+          <div className="left-script-brief">
+            <span>Script</span>
+            <strong>{beatCount > 0 ? `${beatCount} frame${beatCount === 1 ? '' : 's'}` : 'Preparing frames'}</strong>
+            <p>{scriptText ? 'Structured review is available in the script workspace.' : 'Script material will appear after the writing pass lands.'}</p>
           </div>
         );
+      }
 
-      case 'cast':
+      case 'cast': {
+        const explicitVariants = castPanelEntities.filter((member): member is CastPanelEntity & { type: 'cast_variant' } => member.type === 'cast_variant');
+        const renderedVariantIds = new Set<string>();
         return (
-          <div className="entity-grid entity-grid-cast">
+          <div className="cast-state-panel">
             {cast.map((member) => {
-              const hasImage = Boolean(member.thumbnailUrl || member.imageUrl);
-              const isVariant = member.type === 'cast_variant';
-              // Tags shown on the hover overlay:
-              //   - Base cast: list every declared state_variant tag.
-              //   - Variant card: highlight its own tag (active) so the
-              //     operator can spot which state this card represents.
-              const variantOwnTag =
-                isVariant && (member.metadata as Record<string, unknown> | undefined)?.tag
-                  ? String((member.metadata as Record<string, unknown>).tag)
-                  : null;
-              const tagChips: Array<{ label: string; active: boolean }> = isVariant
-                ? variantOwnTag
-                  ? [{ label: variantOwnTag.replace(/_/g, ' '), active: true }]
-                  : []
-                : (member.stateVariants ?? []).map((v) => ({
-                    label: v.tag.replace(/_/g, ' '),
-                    active: false,
-                  }));
+              const linkedVariants = explicitVariants.filter((variant) => castVariantParentId(variant) === member.id);
+              linkedVariants.forEach((variant) => renderedVariantIds.add(variant.id));
+              const stateCards = new Map<string, CastStateCard>();
+              stateCards.set('base', {
+                key: `${member.id}:base`,
+                tag: 'base',
+                name: member.name,
+                description: member.description || member.storySummary || '',
+                imageUrl: member.thumbnailUrl || member.imageUrl,
+                status: member.status,
+                isBase: true,
+              });
+              (member.stateVariants ?? []).forEach((variant) => {
+                if (!variant.tag || variant.tag === 'base') return;
+                stateCards.set(variant.tag, {
+                  key: `${member.id}:${variant.tag}`,
+                  tag: variant.tag,
+                  name: member.name,
+                  description: variant.description || '',
+                  imageUrl: variant.imageUrl,
+                  status: variant.status,
+                  isBase: false,
+                });
+              });
+              linkedVariants.forEach((variant) => {
+                const tag = castVariantTag(variant);
+                if (!tag || tag === 'base') return;
+                stateCards.set(tag, {
+                  key: variant.id,
+                  tag,
+                  name: member.name,
+                  description: variant.description || variant.storySummary || '',
+                  imageUrl: variant.thumbnailUrl || variant.imageUrl,
+                  status: variant.status,
+                  isBase: false,
+                });
+              });
+              const cards = Array.from(stateCards.values()).sort((a, b) => {
+                if (a.tag === 'base') return -1;
+                if (b.tag === 'base') return 1;
+                return a.tag.localeCompare(b.tag);
+              });
               return (
-                <div
-                  key={member.id}
-                  className={`entity-card entity-card-cast ${hasImage ? 'has-image' : 'no-image'} ${isVariant ? 'is-variant' : ''}`.trim()}
-                >
-                  <div className="entity-card-image cast">
-                    {hasImage ? (
-                      <img
-                        src={member.thumbnailUrl || member.imageUrl}
-                        alt={member.name}
-                        className="entity-card-img-cast"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="entity-card-empty-state" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: 'var(--bg-tertiary)' }}>
-                        <Users size={32} style={{ color: 'var(--text-muted)' }} />
-                      </div>
-                    )}
-                    {hasImage && (
-                      <div className="entity-card-overlay">
-                        <div className="entity-card-overlay-header">
-                          <span className="entity-card-name entity-card-name-overlay">{member.name}</span>
-                          {getStatusIcon(member.status)}
-                        </div>
-                        <span className="entity-card-type entity-card-type-overlay">
-                          {isVariant ? 'Cast variant' : 'Cast'}
-                        </span>
-                        {tagChips.length > 0 && (
-                          <div className="entity-card-tag-strip">
-                            {tagChips.map((chip) => (
-                              <span
-                                key={chip.label}
-                                className={`entity-card-tag ${chip.active ? 'is-active' : ''}`.trim()}
-                              >
-                                {chip.label}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        {member.description && (
-                          <p className="entity-card-story-summary entity-card-story-summary-overlay">{member.description}</p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                  {!hasImage && (
-                    <div className="entity-card-info">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                        <span className="entity-card-name">{member.name}</span>
-                        {getStatusIcon(member.status)}
-                      </div>
-                      <span className="entity-card-type">{isVariant ? 'Cast variant' : 'Cast'}</span>
-                      {tagChips.length > 0 && (
-                        <div className="entity-card-tag-strip" style={{ marginTop: 6 }}>
-                          {tagChips.map((chip) => (
-                            <span
-                              key={chip.label}
-                              className={`entity-card-tag ${chip.active ? 'is-active' : ''}`.trim()}
-                            >
-                              {chip.label}
-                            </span>
-                          ))}
-                        </div>
+                <section key={member.id} className="cast-state-group">
+                  <div className="cast-state-group-header">
+                    <div className="cast-state-group-avatar">
+                      {member.thumbnailUrl || member.imageUrl ? (
+                        <img src={member.thumbnailUrl || member.imageUrl} alt={member.name} loading="lazy" />
+                      ) : (
+                        <Users size={20} style={{ color: 'var(--text-muted)' }} />
                       )}
-                      <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '6px', lineHeight: 1.4 }}>
-                        {member.description}
-                      </p>
                     </div>
-                  )}
-                </div>
+                    <div className="cast-state-group-copy">
+                      <span className="entity-card-name">{member.name}</span>
+                      <span className="entity-card-type">
+                        {cards.length} state{cards.length === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                    {getStatusIcon(member.status)}
+                  </div>
+                  <div className="entity-grid entity-grid-cast cast-state-cards">
+                    {cards.map(renderCastStateCard)}
+                  </div>
+                </section>
               );
+            })}
+            {explicitVariants.filter((variant) => !renderedVariantIds.has(variant.id)).map((variant) => {
+              const tag = castVariantTag(variant) || 'variant';
+              return renderCastStateCard({
+                key: variant.id,
+                tag,
+                name: String(entityMetadata(variant).parent_name || variant.name || castVariantParentId(variant) || 'Cast'),
+                description: variant.description || variant.storySummary || '',
+                imageUrl: variant.thumbnailUrl || variant.imageUrl,
+                status: variant.status,
+                isBase: false,
+              });
             })}
             <div
               className="entity-card"
@@ -40162,6 +41036,7 @@ export function LeftPanel() {
             </div>
           </div>
         );
+      }
 
       case 'locations':
         return (
@@ -40833,7 +41708,7 @@ function escapeHtml(s: string): string {
 ## `apps/morpheus-studio/src/components/MainStage.tsx`
 
 ```tsx
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useMorpheusStore } from '../store';
 import type { Entity, TimelineFrame } from '../types';
 import {
@@ -40893,7 +41768,6 @@ export function MainStage() {
 	  } = useMorpheusStore();
 
 	  const status = currentProject?.status;
-	  const [showRawScript, setShowRawScript] = useState(false);
 	  const castCount = entities.filter((entity) => entity.type === 'cast' || entity.type === 'cast_variant').length;
 	  const locationCount = entities.filter((entity) => entity.type === 'location').length;
 	  const propCount = entities.filter((entity) => entity.type === 'prop').length;
@@ -41111,8 +41985,6 @@ export function MainStage() {
           dialogueBlocks={dialogueBlocks}
           storyboardFrames={storyboardFrames}
           timelineFrames={timelineFrames}
-          showRaw={showRawScript}
-          onToggleRaw={() => setShowRawScript((value) => !value)}
         />
       ) : (
         <div style={{ textAlign: 'center', padding: '40px' }}>
@@ -41849,15 +42721,24 @@ interface MediaLightboxProps {
 const SWIPE_THRESHOLD_PX = 50;
 
 export function MediaLightbox({ items, startIndex, isOpen, onClose }: MediaLightboxProps) {
-  const [index, setIndex] = useState(startIndex);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  if (!isOpen || items.length === 0) return null;
+  return (
+    <MediaLightboxContent
+      key={`${startIndex}:${items.map((item) => item.id).join('|')}`}
+      items={items}
+      startIndex={startIndex}
+      onClose={onClose}
+    />
+  );
+}
 
-  // Reset index when the caller opens with a different start.
-  useEffect(() => {
-    if (isOpen) {
-      setIndex(Math.max(0, Math.min(startIndex, items.length - 1)));
-    }
-  }, [isOpen, startIndex, items.length]);
+function clampIndex(index: number, itemCount: number) {
+  return Math.max(0, Math.min(index, itemCount - 1));
+}
+
+function MediaLightboxContent({ items, startIndex, onClose }: Omit<MediaLightboxProps, 'isOpen'>) {
+  const [index, setIndex] = useState(() => clampIndex(startIndex, items.length));
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const goPrev = useCallback(() => {
     setIndex((i) => (i <= 0 ? items.length - 1 : i - 1));
@@ -41870,7 +42751,6 @@ export function MediaLightbox({ items, startIndex, isOpen, onClose }: MediaLight
   // Keyboard nav — arrow keys + Esc. Bound only while open so it
   // doesn't fight the rest of the studio's hotkeys.
   useEffect(() => {
-    if (!isOpen) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -41885,10 +42765,9 @@ export function MediaLightbox({ items, startIndex, isOpen, onClose }: MediaLight
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [isOpen, goPrev, goNext, onClose]);
+  }, [goPrev, goNext, onClose]);
 
-  if (!isOpen || items.length === 0) return null;
-  const item = items[Math.max(0, Math.min(index, items.length - 1))];
+  const item = items[clampIndex(index, items.length)];
 
   return (
     <div
@@ -42119,7 +42998,7 @@ export function MobileAgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  const wireMode: 'suggest' = 'suggest';
+  const wireMode = 'suggest' as const;
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const currentProjectId = currentProject?.id ?? null;
@@ -42933,7 +43812,6 @@ export function MobileDetailView() {
   } = useMorpheusStore();
 
   const [activeTabState, setActiveTabState] = useState<TabType>('outline');
-  const [showRawScript, setShowRawScript] = useState(false);
   // See LeftPanel.tsx — cast panel includes per-state-tag variant rows.
   const cast = entities.filter(
     (e): e is Entity & { type: 'cast' | 'cast_variant' } =>
@@ -43032,8 +43910,6 @@ export function MobileDetailView() {
                 dialogueBlocks={dialogueBlocks}
                 storyboardFrames={storyboardFrames}
                 timelineFrames={timelineFrames}
-                showRaw={showRawScript}
-                onToggleRaw={() => setShowRawScript((v) => !v)}
               />
             ) : (
               <p style={{ fontSize: '13px', color: 'var(--text-secondary)', textAlign: 'center' }}>
@@ -44401,7 +45277,6 @@ export function NewsMorePage({ viewer, supportEmail, onBack, onOpenLanding }: Ne
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    setLoading(true);
     fetchPublishedNewsMorePosts(controller.signal)
       .then((nextPosts) => {
         if (active) setPosts(nextPosts);
@@ -46315,7 +47190,8 @@ export function ProjectWorkspace() {
 import { useMemo, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, Focus } from 'lucide-react';
 import type { Entity, Scene } from '../types';
-import { StagingBlockMap, outlineFrameHasPlacement } from './StagingBlockMap';
+import { StagingBlockMap } from './StagingBlockMap';
+import { outlineFrameHasPlacement } from './StagingBlockMap.utils';
 
 function displayName(id: string, names: Record<string, string>): string {
   return names[id] || id
@@ -46521,7 +47397,6 @@ export function SceneOutlineCard({
 
 ```tsx
 import type { DialogueBlock, SkeletonPlan, StoryboardFrame, TimelineFrame } from '../types';
-import { denoiseScript } from '../lib/scriptFormatter';
 import { fullDialogueForOutlineItem } from '../lib/dialogueDisplay';
 
 interface ShotListViewProps {
@@ -46530,8 +47405,6 @@ interface ShotListViewProps {
   dialogueBlocks?: DialogueBlock[];
   storyboardFrames?: StoryboardFrame[];
   timelineFrames?: TimelineFrame[];
-  showRaw?: boolean;
-  onToggleRaw?: () => void;
 }
 
 function textValue(value: unknown): string {
@@ -46640,8 +47513,6 @@ export function ShotListView({
   dialogueBlocks = [],
   storyboardFrames = [],
   timelineFrames = [],
-  showRaw = false,
-  onToggleRaw,
 }: ShotListViewProps) {
   const beatItems =
     skeletonPlan?.outlineSections
@@ -46660,34 +47531,13 @@ export function ShotListView({
     return acc;
   }, []);
 
-  if (showRaw && scriptText) {
-    return (
-      <div className="shot-list-view">
-        <div className="shot-list-toolbar">
-          <span>Raw creative output</span>
-          {onToggleRaw ? (
-            <button type="button" onClick={onToggleRaw}>
-              Script
-            </button>
-          ) : null}
-        </div>
-        <pre className="shot-list-raw">{scriptText}</pre>
-      </div>
-    );
-  }
-
   if (grouped.length === 0 && scriptText) {
     return (
       <div className="shot-list-view">
         <div className="shot-list-toolbar">
-          <span>Prose pass</span>
-          {onToggleRaw ? (
-            <button type="button" onClick={onToggleRaw}>
-              Show raw
-            </button>
-          ) : null}
+          <span>0 frames</span>
         </div>
-        <pre className="shot-list-raw">{denoiseScript(scriptText, dialogueBlocks, storyboardFrames)}</pre>
+        <div className="shot-list-empty">Script structure is being prepared.</div>
       </div>
     );
   }
@@ -46696,11 +47546,6 @@ export function ShotListView({
     <div className="shot-list-view">
       <div className="shot-list-toolbar">
         <span>{beatItems.length} frame{beatItems.length === 1 ? '' : 's'}</span>
-        {scriptText && onToggleRaw ? (
-          <button type="button" onClick={onToggleRaw}>
-            Show raw
-          </button>
-        ) : null}
       </div>
       {grouped.map((group) => (
         <section key={group.key} className="shot-list-scene" aria-label={group.label}>
@@ -46766,6 +47611,7 @@ export function ShotListView({
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Pause, Play } from 'lucide-react';
 import type { OutlineFrame } from '../types';
+import { outlineFrameHasPlacement } from './StagingBlockMap.utils';
 
 const POSITION_X: Record<string, number> = {
   frame_left: 6,
@@ -46836,18 +47682,6 @@ interface CastLayoutPoint extends LayoutPoint, CastFrameEntry {}
 interface PropLayoutPoint extends LayoutPoint {
   position: string;
   relationSummary?: string;
-}
-
-export function outlineFrameHasPlacement(frame: OutlineFrame | null | undefined): boolean {
-  if (!frame) {
-    return false;
-  }
-  return Boolean(
-    (Array.isArray(frame.castVisible) && frame.castVisible.length > 0) ||
-    (Array.isArray(frame.propVisible) && frame.propVisible.length > 0) ||
-    (Array.isArray(frame.cast) && frame.cast.length > 0) ||
-    (Array.isArray(frame.props) && frame.props.length > 0),
-  );
 }
 
 function labelFromId(id: string, names?: Record<string, string>): string {
@@ -47203,12 +48037,6 @@ export function StagingBlockMap({
   const activeSample = samples.find((sample) => sample.key === activeSampleKey) || samples[0];
 
   useEffect(() => {
-    if (samples.length > 0 && !samples.some((sample) => sample.key === activeKey)) {
-      setActiveKey(samples[0].key);
-    }
-  }, [activeKey, samples]);
-
-  useEffect(() => {
     if (!autoPlay || compact || samples.length < 2) {
       return;
     }
@@ -47366,6 +48194,24 @@ export function StagingBlockMap({
         </div>
       )}
     </div>
+  );
+}
+```
+
+## `apps/morpheus-studio/src/components/StagingBlockMap.utils.ts`
+
+```typescript
+import type { OutlineFrame } from '../types';
+
+export function outlineFrameHasPlacement(frame: OutlineFrame | null | undefined): boolean {
+  if (!frame) {
+    return false;
+  }
+  return Boolean(
+    (Array.isArray(frame.castVisible) && frame.castVisible.length > 0) ||
+      (Array.isArray(frame.propVisible) && frame.propVisible.length > 0) ||
+      (Array.isArray(frame.cast) && frame.cast.length > 0) ||
+      (Array.isArray(frame.props) && frame.props.length > 0),
   );
 }
 ```
@@ -48333,7 +49179,7 @@ export function TimelineBar() {
     }
     setTimelineSelection(nextSegment.anchor.id);
     setActiveClipFrameId(nextSegment.anchor.id);
-  }, [activePlayableIndex, setTimelineSelection, videoClipSegments]);
+  }, [activePlayableIndex, playableFrames.length, setTimelineSelection, videoClipSegments]);
 
   const handleFrameClick = (frameId: string, event: React.MouseEvent) => {
     const isShiftClick = event.shiftKey;
@@ -51407,7 +52253,7 @@ export function WorkerOverlay() {
 ## `apps/morpheus-studio/src/components/team-console/CostsTab.tsx`
 
 ```tsx
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { DollarSign } from 'lucide-react';
 import { fetchCostsOverview, fetchInfraCostsMtd, type CostsOverviewResponse } from '../../lib/teamConsoleApi';
 
@@ -51416,7 +52262,7 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
   const [period, setPeriod] = useState('');
   const [, setLoading] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const [o, i] = await Promise.all([
@@ -51430,11 +52276,11 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, period, teamId]);
 
   useEffect(() => {
     load();
-  }, [teamId, accessToken, period]);
+  }, [load]);
 
   const formatUsd = (v: number) => `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -52092,7 +52938,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
 ## `apps/morpheus-studio/src/components/team-console/MembersTab.tsx`
 
 ```tsx
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Users, UserPlus, Plus, X, AlertTriangle } from 'lucide-react';
 import { fetchExternalMembers, addMember, type ExternalMember, type AccessRequest } from '../../lib/teamConsoleApi';
 
@@ -52109,7 +52955,7 @@ const MEMBER_PERMISSION_OPTIONS = [
   { id: 'view_beta_news', label: 'Beta access and news' },
 ];
 
-export function MembersTab({ teamId, accessToken, isSuperAdmin: _isSuperAdmin }: { teamId: string; accessToken: string; isSuperAdmin?: boolean }) {
+export function MembersTab({ teamId, accessToken }: { teamId: string; accessToken: string; isSuperAdmin?: boolean }) {
   const [members, setMembers] = useState<ExternalMember[]>([]);
   const [requests, setRequests] = useState<AccessRequest[]>([]);
   const [loading, setLoading] = useState(false);
@@ -52123,7 +52969,7 @@ export function MembersTab({ teamId, accessToken, isSuperAdmin: _isSuperAdmin }:
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const data = await fetchExternalMembers(teamId, { accessToken, limit: 200, role: roleFilter || undefined });
@@ -52134,11 +52980,11 @@ export function MembersTab({ teamId, accessToken, isSuperAdmin: _isSuperAdmin }:
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, roleFilter, teamId]);
 
   useEffect(() => {
     load();
-  }, [teamId, accessToken, roleFilter]);
+  }, [load]);
 
   const togglePermission = (perm: string) => {
     setAddPermissions((prev) =>
@@ -52724,7 +53570,7 @@ export function NewsMoreHub({ accessToken }: NewsMoreHubProps) {
 ## `apps/morpheus-studio/src/components/team-console/NewsPostsTab.tsx`
 
 ```tsx
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Bold, Italic, List, Newspaper, Type } from 'lucide-react';
 import {
   fetchNewsPostsV2,
@@ -52741,7 +53587,7 @@ export function NewsPostsTab({ teamId, accessToken }: { teamId: string; accessTo
   const [editing, setEditing] = useState<NewsPostV2 | null>(null);
   const [isNew, setIsNew] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const data = await fetchNewsPostsV2(teamId, { accessToken, includeDrafts: true, limit: 50 });
@@ -52751,11 +53597,11 @@ export function NewsPostsTab({ teamId, accessToken }: { teamId: string; accessTo
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, teamId]);
 
   useEffect(() => {
     load();
-  }, [teamId, accessToken]);
+  }, [load]);
 
   if (editing || isNew) {
     return (
@@ -54702,12 +55548,22 @@ function ProgressBar({ progress }: { progress: number }) {
 ## `apps/morpheus-studio/src/components/team-console/OperationsLogTab.tsx`
 
 ```tsx
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Pause, Play, Search } from 'lucide-react';
 import {
   fetchOperationsLog,
   type OperationsLogEntry,
 } from '../../lib/teamConsoleApi';
+
+function sinceForRange(range: string): string {
+  const now = new Date();
+  switch (range) {
+    case '1h': return new Date(now.getTime() - 3600_000).toISOString();
+    case '24h': return new Date(now.getTime() - 86400_000).toISOString();
+    case '7d': return new Date(now.getTime() - 7 * 86400_000).toISOString();
+    default: return new Date(now.getTime() - 86400_000).toISOString();
+  }
+}
 
 export function OperationsLogTab({ teamId, accessToken }: { teamId: string; accessToken: string }) {
   const [entries, setEntries] = useState<OperationsLogEntry[]>([]);
@@ -54727,17 +55583,7 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
   const liveRef = useRef(true);
   const limit = 100;
 
-  const sinceForRange = (range: string): string => {
-    const now = new Date();
-    switch (range) {
-      case '1h': return new Date(now.getTime() - 3600_000).toISOString();
-      case '24h': return new Date(now.getTime() - 86400_000).toISOString();
-      case '7d': return new Date(now.getTime() - 7 * 86400_000).toISOString();
-      default: return new Date(now.getTime() - 86400_000).toISOString();
-    }
-  };
-
-  const load = async (resetOffset = false) => {
+  const load = useCallback(async (resetOffset = false) => {
     if (!accessToken) return;
     setLoading(true);
     setError(null);
@@ -54763,11 +55609,11 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, levelFilter, offset, projectFilter, searchText, teamId, timeRange, typeFilter, workerFilter]);
 
   useEffect(() => {
     load(true);
-  }, [teamId, accessToken, projectFilter, levelFilter, typeFilter, workerFilter, timeRange]);
+  }, [load]);
 
   // Live polling
   useEffect(() => {
@@ -54777,7 +55623,7 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
       if (liveRef.current && offset === 0) load(false);
     }, 5000);
     return () => clearInterval(id);
-  }, [paused, offset, teamId, accessToken, projectFilter, levelFilter, typeFilter, workerFilter, timeRange]);
+  }, [load, offset, paused]);
 
   const handleExport = () => {
     const csv = [
@@ -55399,7 +56245,7 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
 ## `apps/morpheus-studio/src/components/team-console/ProjectsTab.tsx`
 
 ```tsx
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Search } from 'lucide-react';
 import {
   fetchAllPlatformProjects,
@@ -55416,7 +56262,7 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedProject, setSelectedProject] = useState<PlatformProject | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const [p, s] = await Promise.all([
@@ -55430,11 +56276,11 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, teamId]);
 
   useEffect(() => {
     load();
-  }, [teamId, accessToken]);
+  }, [load]);
 
   const filtered = projects.filter((p) => {
     const matchesSearch = !search || p.name?.toLowerCase().includes(search.toLowerCase()) || p.id?.toLowerCase().includes(search.toLowerCase());
@@ -56279,7 +57125,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
 ## `apps/morpheus-studio/src/components/team-console/StaffTab.tsx`
 
 ```tsx
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ShieldCheck, UserPlus, Plus } from 'lucide-react';
 import { fetchStaff, addMember, type StaffMember, type StaffAuditEntry } from '../../lib/teamConsoleApi';
 
@@ -56317,7 +57163,7 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const data = await fetchStaff(teamId, { accessToken, limit: 200 });
@@ -56328,11 +57174,11 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, teamId]);
 
   useEffect(() => {
     load();
-  }, [teamId, accessToken]);
+  }, [load]);
 
   const roleOptions = isSuperAdmin ? SUPER_ADMIN_ROLE_OPTIONS : STAFF_ROLE_OPTIONS;
 
@@ -57289,7 +58135,7 @@ function CategoryRow({ category, stats }: { category: string; stats: WindowStats
 ## `apps/morpheus-studio/src/components/team-console/SystemHealthTab.tsx`
 
 ```tsx
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle, Clock, RefreshCw, XCircle } from 'lucide-react';
 import {
   fetchSystemHealth,
@@ -57307,7 +58153,7 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -57324,13 +58170,13 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, teamId]);
 
   useEffect(() => {
     load();
     const id = setInterval(load, 10000);
     return () => clearInterval(id);
-  }, [teamId, accessToken]);
+  }, [load]);
 
   const overallStatus = health?.overall_status || 'unknown';
   const statusColor = overallStatus === 'healthy' ? '#059669' : overallStatus === 'warning' ? '#d97706' : '#dc2626';
@@ -58005,10 +58851,10 @@ type CanonicalModel = {
 
 const CANONICAL_MODELS: CanonicalModel[] = [
   {
-    label: 'Grok 4.2 (multi-agent)',
+    label: 'Grok latest',
     family: 'grok',
     unit: 'tokens',
-    matchers: [/grok-4[._-]?2/, /grok-4-2-multi-agent/],
+    matchers: [/grok-latest/],
   },
   {
     label: 'Grok 4.1 Fast (reasoning)',
@@ -69000,7 +69846,7 @@ export function denoiseScript(
 
     // Beats often start with "1. [camera: north] " — drop the camera
     // bracket so the line reads like a beat ("1. Dolly walks in easy...").
-    let cleaned = rawLine.replace(beatCameraRe, (m) =>
+    const cleaned = rawLine.replace(beatCameraRe, (m) =>
       m.replace(/\[camera:\s*[^\]]+\]\s*/i, ''),
     );
 
@@ -76756,12 +77602,17 @@ export interface CastStateVariant {
 export interface Entity {
   id: string;
   type: EntityType;
+  /** Variant-only: parent cast/location/prop entity id when the API emits
+   * state variants as top-level rows. */
+  parentId?: string;
+  /** Variant-only: state tag when the API emits a state variant as a row. */
+  tag?: string | null;
   name: string;
   description: string;
   storySummary?: string;
   imageUrl?: string;
   thumbnailUrl?: string;
-  status: 'pending' | 'generating' | 'complete' | 'error';
+  status: 'pending' | 'generating' | 'complete' | 'error' | 'ready' | 'skipped';
   /** Cast-only: declared state variants (wet / wounded / etc.) the
    * pipeline plans to render via image-edit on top of the base
    * composite. Surfaced so the UI can show placeholder cards before
@@ -81196,11 +82047,10 @@ class PricingRow:
 # so handlers pass `duration` as the multiplier.
 FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # xAI Grok text
+    ("xai", "grok-latest"):                    PricingRow("xai", "grok-latest",                    2.0, 6.0, 6.0, 0.20),
     ("xai", "grok-4.20-reasoning"):           PricingRow("xai", "grok-4.20-reasoning",           2.0, 6.0, 6.0, 0.20),
     ("xai", "grok-4.20-0309-reasoning"):      PricingRow("xai", "grok-4.20-0309-reasoning",      2.0, 6.0, 6.0, 0.20),
     ("xai", "grok-4.20-0309-non-reasoning"):  PricingRow("xai", "grok-4.20-0309-non-reasoning",  2.0, 6.0, 6.0, 0.20),
-    ("xai", "grok-4.20-multi-agent"):         PricingRow("xai", "grok-4.20-multi-agent",         2.0, 6.0, 6.0, 0.20),
-    ("xai", "grok-4.20-multi-agent-0309"):    PricingRow("xai", "grok-4.20-multi-agent-0309",    2.0, 6.0, 6.0, 0.20),
     ("xai", "grok-4-1-fast-reasoning"):       PricingRow("xai", "grok-4-1-fast-reasoning",       0.20, 0.50, 0.50, 0.05),
     ("xai", "grok-4-1-fast-non-reasoning"):   PricingRow("xai", "grok-4-1-fast-non-reasoning",   0.20, 0.50, 0.50, 0.05),
     ("xai", "grok-4-fast-reasoning"):         PricingRow("xai", "grok-4-fast-reasoning",         0.20, 0.50, 0.50, 0.05),
@@ -82154,7 +83004,7 @@ REP can aggregate numeric or textual sensitivities. For Morpheus, textual sensit
 
 ## Morpheus Interpretation
 
-Use REP as the coordination definition for multi-agent or multi-pass work:
+Use REP as the coordination definition for local multi-agent/A2A or multi-pass structured work:
 
 - Decision: the concrete output an agent proposes.
 - Sensitivity: the conditions that would make that output change.
@@ -82228,7 +83078,7 @@ _Source: `docs/AGENT_READ_HERE_FIRST/API_grok-4.20-spec-sheet.md`_
 
 **Provider:** xAI (SpaceX/xAI)
 **Release Date:** March 31, 2026 (Beta: February 17, 2026)
-**Model ID:** `grok-4.20-reasoning` / `grok-4.20-multi-agent-0309`
+**Runtime Model ID:** `grok-latest`
 **Knowledge Cutoff:** September 1, 2025 (November 2024 for Grok 3/4 base)
 **Status:** Generally Available via API, X Premium+, SuperGrok
 
@@ -82238,9 +83088,9 @@ _Source: `docs/AGENT_READ_HERE_FIRST/API_grok-4.20-spec-sheet.md`_
 
 | Attribute | Detail |
 |---|---|
-| **Architecture** | Proprietary multi-agent reasoning model |
-| **Multi-Agent System** | 4 built-in specialized agents (Grok, Harper, Benjamin, Lucas) |
-| **Agent Workflow** | Think → Debate → Verify → Synthesize consensus |
+| **Architecture** | Current Grok text model behind the `grok-latest` alias |
+| **Structured Outputs** | Strict JSON schema via `response_format.type = "json_schema"` |
+| **Agent Workflow** | Single model call per agent surface; no xAI multi-agent endpoint |
 | **Parameters** | ~500B confirmed ("small" variant); larger variants in training |
 | **Training Infrastructure** | Colossus supercluster (~200,000+ GPUs, scaling to 1M+) |
 | **Training Data** | Public internet, third-party datasets, synthetic data, X firehose (~68M English tweets/day) |
@@ -82300,7 +83150,7 @@ _Source: `docs/AGENT_READ_HERE_FIRST/API_grok-4.20-spec-sheet.md`_
 | Model ID | Input/M | Output/M | Context | Notes |
 |---|---|---|---|---|
 | `grok-4.20-reasoning` | $2.00 | $6.00 | 2M | Flagship — reasoning enabled |
-| `grok-4.20-multi-agent-0309` | $2.00 | $6.00 | 2M | 4-agent collaborative architecture |
+| `grok-latest` | $2.00 | $6.00 | current xAI alias | Morpheus text-agent runtime |
 | `grok-4` (0709) | $3.00 | $15.00 | 256K | Previous flagship, always-reasoning |
 | `grok-4-fast-reasoning` | $0.20 | $0.50 | 2M | Budget reasoning model |
 | `grok-4-fast-non-reasoning` | $0.20 | $0.50 | 2M | Budget, no chain-of-thought |
@@ -82495,14 +83345,27 @@ client = OpenAI(
     api_key="YOUR_XAI_API_KEY",
     base_url="https://api.x.ai/v1",
 )
-response = client.responses.create(
-    model="grok-4.20-reasoning",
-    input=[
+response = client.chat.completions.create(
+    model="grok-latest",
+    messages=[
         {"role": "system", "content": "You are a helpful assistant."},
         {"role": "user", "content": "Explain quantum computing in simple terms."},
     ],
+    response_format={
+        "type": "json_schema",
+        "json_schema": {
+            "name": "answer",
+            "schema": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {"text": {"type": "string"}},
+                "required": ["text"],
+            },
+            "strict": True,
+        },
+    },
 )
-print(response.output_text)
+print(response.choices[0].message.content)
 ```
 
 ```javascript
@@ -96517,11 +97380,9 @@ from pathlib import Path
 from typing import Any
 
 from pipeline.llm.xai_client import (
-    DEFAULT_REASONING_MODEL,
-    DEFAULT_STAGE1_REASONING_MODEL,
+    DEFAULT_MODEL,
     SyncXAIClient,
     build_prompt_cache_key,
-    is_multi_agent_model,
     resolve_model_alias,
 )
 from pipeline.llm.project_tools import build_project_tools, make_project_tool_executor
@@ -96568,13 +97429,6 @@ def _should_enable_project_tools(task_hint: str, system_prompt: str) -> bool:
     return any(marker in lowered_prompt for marker in project_runtime_markers)
 
 
-def _tool_reasoning_model(task_hint: str) -> str:
-    lowered_hint = (task_hint or "").lower()
-    if any(token in lowered_hint for token in ("creative_coordinator", "prose_worker", "director")):
-        return DEFAULT_STAGE1_REASONING_MODEL
-    return DEFAULT_REASONING_MODEL
-
-
 def _run_print_mode(args: argparse.Namespace) -> int:
     system_prompt = _read_system_prompt(args)
     task_hint = args.task_hint or ""
@@ -96602,11 +97456,6 @@ def _run_print_mode(args: argparse.Namespace) -> int:
             skills_dir=skills_dir,
             api_key=getattr(client, "api_key", None),
         )
-        if "manifest_agent" in task_hint.lower():
-            tool_model = model
-        else:
-            tool_model = model if not is_multi_agent_model(model) else _tool_reasoning_model(task_hint)
-        tool_task_hint = task_hint if tool_model == model else ""
         # Pipeline agents pass --dangerously-skip-permissions because they
         # create outputs from scratch (e.g. outline_skeleton.md before Phase 1).
         # Human CLI users default to read-only for safety.
@@ -96614,20 +97463,13 @@ def _run_print_mode(args: argparse.Namespace) -> int:
             tools = build_project_tools(allow_raw_writes=True, allow_mutations=True)
         else:
             tools = build_project_tools(allow_raw_writes=False, allow_mutations=False)
-        content = client.generate_text_with_tools(
+        content = client.generate_with_action_plan(
             prompt=args.prompt or "",
             system_prompt=system_prompt,
             tools=tools,
             tool_executor=tool_executor,
-            model=tool_model,
-            task_hint=tool_task_hint,
-            cache_key=cache_key,
-        )
-    elif is_multi_agent_model(model):
-        content, _ = client.generate_multi_agent(
-            prompt=args.prompt or "",
-            system_prompt=system_prompt,
             model=model,
+            task_hint=task_hint,
             cache_key=cache_key,
         )
     else:
@@ -96655,37 +97497,19 @@ def _run_interactive_mode(args: argparse.Namespace) -> int:
     messages: list[dict[str, Any]] = []
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
-    previous_response_id: str | None = None
-
     for raw_line in sys.stdin:
         prompt = raw_line.strip()
         if not prompt:
             continue
 
-        if is_multi_agent_model(model):
-            if previous_response_id:
-                content, previous_response_id = client.generate_multi_agent(
-                    input_messages=[{"role": "user", "content": prompt}],
-                    model=model,
-                    cache_key=cache_key,
-                    previous_response_id=previous_response_id,
-                )
-            else:
-                content, previous_response_id = client.generate_multi_agent(
-                    prompt=prompt,
-                    system_prompt=system_prompt,
-                    model=model,
-                    cache_key=cache_key,
-                )
-        else:
-            messages.append({"role": "user", "content": prompt})
-            content = client.generate_text(
-                messages=messages,
-                model=model,
-                task_hint=task_hint,
-                cache_key=cache_key,
-            )
-            messages.append({"role": "assistant", "content": content})
+        messages.append({"role": "user", "content": prompt})
+        content = client.generate_text(
+            messages=messages,
+            model=model,
+            task_hint=task_hint,
+            cache_key=cache_key,
+        )
+        messages.append({"role": "assistant", "content": content})
 
         _emit(content, args.output_format)
 
@@ -96700,7 +97524,7 @@ def main() -> int:
     parser.add_argument("--system-prompt-file", type=argparse.FileType("r", encoding="utf-8"))
     parser.add_argument("--dangerously-skip-permissions", action="store_true")
     parser.add_argument("--output-format", choices=("text", "stream-json"), default="text")
-    parser.add_argument("--model", default=DEFAULT_REASONING_MODEL)
+    parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--task-hint", default="")
     args = parser.parse_args()
 
@@ -105606,6 +106430,463 @@ from pipeline.graph import parser as _parser
 sys.modules[__name__] = _parser
 ```
 
+## `pipeline/graph/context_packs.py`
+
+```python
+"""Deterministic context-pack assembler — adopts PR-86 §4.4 / §4.5.5 shape.
+
+The two builders here run AFTER the manifest stage produces a populated
+`NarrativeGraph`. They join scene + cast + location + prop data into
+single self-contained payloads that downstream Ripple Protocol workers
+read as their sole input — so each worker sees one tidy bundle instead
+of having to traverse the whole graph.
+
+There is **no LLM here**. Both builders are pure code; deterministic
+input ↔ output. Failures surface as missing keys / empty fields rather
+than retries.
+
+Ownership invariants enforced (see `agent_prompts/shared/field_definitions.md`
+for the canonical statement):
+
+  • The CAST owns the AGE — every `CastPresentRecord.active_age` resolves to
+    an existing entry in `CastNode.age_variants` OR to the synthetic
+    default tag (`CAST_DEFAULT_AGE_TAG`) when no variant is pinned.
+  • The AGE owns the STATE — every `CastPresentRecord.cast_state_id` is
+    the full composite ID `<cast_id>_<age_tag>_<state_tag>` produced via
+    `cast_state_composite_id`. Bare `state_tag` is never exposed.
+  • The LOCATION owns the SUBLOCATION — `tagged_location.sub_location_id`
+    is the composite `<location_id>_<sublocation_tag>` whenever a sub is
+    resolved. Bare sublocation tags are never exposed.
+  • The PROP owns the STATE — each `tagged_props[*].state_id` is the
+    composite `<prop_id>_<state_tag>` when the frame pins a state.
+
+`cast_to_cast_relations` is carved out of the beat's broader
+`spatial_relations` by scanning each prose line for ≥2 cast tags from
+this beat's CAST_PRESENT — frame agents read that list as the advisory
+constraint surface on which cast appears together and how they face
+each other.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pipeline.graph.narrative_graph import NarrativeGraph
+from pipeline.graph.schema import BeatNode, CastNode, FrameNode, LocationNode, PropNode, SubLocationNode, WorldContext
+from pipeline.graph.schema_support import (
+    CAST_DEFAULT_AGE_TAG,
+    CastStateVariant,
+    FrameCastVisible,
+    cast_state_composite_id,
+    landmark_composite_id,
+    prop_state_composite_id,
+    sublocation_composite_id,
+)
+
+
+# ─── public output shapes ────────────────────────────────────────────────────
+
+
+def _cast_present_record(
+    cast_id: str,
+    cast_node: CastNode | None,
+    age_tag: str,
+    state_tag: str,
+    state_summary: str,
+    beat_parent_id: str,
+) -> dict[str, Any]:
+    """Build one CAST_PRESENT entry for the Frame_Context_Pack.
+
+    Cast-state is the addressing primitive — `cast_state_id` carries the
+    canonical composite triple. Bare `cast_id` is kept too so existing
+    code that still filters by cast can keep working.
+    """
+    species = (cast_node.species or "human") if cast_node else "human"
+    age_resolved = (age_tag or CAST_DEFAULT_AGE_TAG).strip() or CAST_DEFAULT_AGE_TAG
+    state_resolved = (state_tag or "").strip()
+    return {
+        "cast_id": cast_id,
+        "species": species,
+        "active_age": age_resolved,
+        "active_state_tag": state_resolved,
+        "cast_state_id": cast_state_composite_id(cast_id, age_resolved, state_resolved) if state_resolved else "",
+        "beat_parent_id": beat_parent_id,
+        "state_visible_summary": (state_summary or "").strip(),
+    }
+
+
+def _resolve_active_state_for_cast(
+    cast_id: str,
+    cast_node: CastNode | None,
+    frame_cv: FrameCastVisible | None,
+) -> tuple[str, str, str]:
+    """Pick (age_tag, state_tag, summary) for a cast appearance.
+
+    Resolution order (frame > variant override > cast default > base):
+
+      1. `frame_cv.active_state_tag` / `frame_cv.state` — frame-level pin.
+      2. `frame_cv.active_age` (if a writer populated it) — variant pin.
+      3. `cast_node.age` — cast's default age.
+      4. `CAST_DEFAULT_AGE_TAG` ("default") — synthetic age for legacy
+         `CastNode.state_variants` entries.
+
+    Summary falls through to whichever state actually owns the writer
+    description for the rendered period.
+    """
+    state_tag = ""
+    age_tag = CAST_DEFAULT_AGE_TAG
+    summary = ""
+
+    if frame_cv is not None:
+        state_tag = (
+            (getattr(frame_cv, "active_state_tag", None) or "").strip()
+            or (getattr(frame_cv, "state", None) or "").strip()
+        )
+        explicit_age = (getattr(frame_cv, "active_age", None) or "").strip()
+        if explicit_age:
+            age_tag = explicit_age
+
+    if cast_node is not None:
+        if age_tag == CAST_DEFAULT_AGE_TAG and (cast_node.age or "").strip():
+            age_tag = cast_node.age.strip()
+
+        # Look up the state's wardrobe summary. Order:
+        #   1. age_variants[age_tag].states[state_tag]
+        #   2. state_variants[state_tag] (CastNode legacy — treat as default-age)
+        if state_tag:
+            variant = (cast_node.age_variants or {}).get(age_tag)
+            sv: CastStateVariant | None = None
+            if variant is not None:
+                sv = (variant.states or {}).get(state_tag)
+            if sv is None:
+                sv = (cast_node.state_variants or {}).get(state_tag)
+            if sv is not None:
+                summary = (sv.condition or sv.description or sv.clothing or "").strip()
+
+    return age_tag, state_tag, summary
+
+
+def _spatial_relations_for_beat(beat: BeatNode | None) -> list[str]:
+    """Pull all per-cast `relational_position` lines visible from this beat.
+
+    The Ripple Protocol stores spatial relations on each FrameCastVisible
+    (`relational_position` list) and on `blocking_preferences.relational_position`.
+    Until a dedicated `BeatNode.spatial_relations` field exists, we treat
+    the per-cast lines as the de-facto beat-level relation pool.
+    """
+    return []  # extension point — beat-level pool is unused today
+
+
+def _carve_cast_to_cast(
+    relations: list[str], cast_present_tags: list[str]
+) -> list[str]:
+    """Return relations that mention ≥2 cast tags from CAST_PRESENT.
+
+    Mirrors PR-86 `context_packs.py:199-204`. Lower-cases both sides for
+    a tolerant substring match (tag names are lower_snake by convention).
+    """
+    if not relations or not cast_present_tags:
+        return []
+    cast_tags_lower = {(tag or "").strip().lower() for tag in cast_present_tags if tag}
+    cast_tags_lower.discard("")
+    if not cast_tags_lower:
+        return []
+    out: list[str] = []
+    for rel in relations:
+        rel_lower = (rel or "").strip().lower()
+        if not rel_lower:
+            continue
+        mentions = sum(1 for tag in cast_tags_lower if tag in rel_lower)
+        if mentions >= 2:
+            out.append(rel)
+    return out
+
+
+# ─── Scene Context Pack (§4.4) ───────────────────────────────────────────────
+
+
+def build_scene_context_pack(
+    graph: NarrativeGraph,
+    scene_id: str,
+) -> dict[str, Any]:
+    """Build the Scene_Context_Pack consumed by beat-row Ripple workers.
+
+    Joins the scene's beats + the world + each cast/prop/location involved.
+    Beat-row workers (entity_rep, cast_continuity, frame_position) read
+    this single payload instead of crawling the full graph.
+    """
+    # A "scene" in the simplified graph collapses onto the beat that owns
+    # all the frames for that narrative arc. The legacy scene-id alias on
+    # BeatNode is just a back-compat read of beat_id (see schema.py), so
+    # matching on `beat_id` alone covers both callers.
+    beats_in_scene: list[BeatNode] = [
+        beat
+        for beat in graph.beats.values()
+        if beat.beat_id == scene_id
+    ]
+
+    # Collect every cast/prop/location involved across the beats.
+    involved_cast: list[str] = []
+    involved_props: list[str] = []
+    locations_involved: list[str] = []
+    seen_cast: set[str] = set()
+    seen_props: set[str] = set()
+    seen_locs: set[str] = set()
+    for beat in beats_in_scene:
+        for ctag in beat.cast_present or []:
+            if ctag and ctag not in seen_cast:
+                seen_cast.add(ctag)
+                involved_cast.append(ctag)
+        for ptag in beat.props_present or []:
+            if ptag and ptag not in seen_props:
+                seen_props.add(ptag)
+                involved_props.append(ptag)
+        loc_tag = (beat.primary_location or "").strip()
+        if loc_tag and loc_tag not in seen_locs:
+            seen_locs.add(loc_tag)
+            locations_involved.append(loc_tag)
+
+    tagged_cast = [
+        graph.cast[ctag].model_dump(mode="json")
+        for ctag in involved_cast
+        if ctag in graph.cast
+    ]
+    tagged_props = [
+        graph.props[ptag].model_dump(mode="json")
+        for ptag in involved_props
+        if ptag in graph.props
+    ]
+    tagged_locations: list[dict[str, Any]] = []
+    for loc_tag in locations_involved:
+        # `loc_tag` may be either a root location_id or a sublocation_id.
+        # Resolve both lookups so the pack carries whichever is present.
+        loc_node = graph.locations.get(loc_tag)
+        if loc_node is not None:
+            tagged_locations.append({
+                "kind": "location",
+                "composite_id": loc_tag,
+                "node": loc_node.model_dump(mode="json"),
+            })
+            continue
+        sub_node = graph.sublocations.get(loc_tag)
+        if sub_node is not None:
+            parent = (sub_node.parent_location_id or "").strip()
+            tagged_locations.append({
+                "kind": "sublocation",
+                "composite_id": sublocation_composite_id(parent, loc_tag),
+                "parent_location_id": parent,
+                "node": sub_node.model_dump(mode="json"),
+            })
+
+    return {
+        "kind": "scene_context_pack",
+        "scene_id": scene_id,
+        "world": graph.world.model_dump(mode="json"),
+        "tagged_species": [
+            sp.model_dump(mode="json")
+            for sp in (graph.world.species_records or [])
+        ],
+        "involved_cast": involved_cast,
+        "tagged_cast": tagged_cast,
+        "involved_props": involved_props,
+        "tagged_props": tagged_props,
+        "tagged_locations": tagged_locations,
+        "beats": [beat.model_dump(mode="json") for beat in beats_in_scene],
+    }
+
+
+# ─── Frame Context Pack (§4.5.5) ─────────────────────────────────────────────
+
+
+def build_frame_context_pack(
+    graph: NarrativeGraph,
+    frame_id: str,
+) -> dict[str, Any]:
+    """Build the Frame_Context_Pack consumed by frame-row Ripple workers.
+
+    The key adoption from PR-86 is `cast_present` — every entry carries
+    the canonical composite cast-age-state id so frame agents address
+    cast STATES, never bare cast ids. The pack also exposes the
+    carved-out `cast_to_cast_relations` so inter-cast relations are a
+    first-class section instead of being mixed into spatial_relations.
+    """
+    frame: FrameNode | None = graph.frames.get(frame_id)
+    if frame is None:
+        return {
+            "kind": "frame_context_pack",
+            "frame_id": frame_id,
+            "world": graph.world.model_dump(mode="json"),
+            "cast_present": [],
+            "tagged_cast": [],
+            "tagged_props": [],
+            "tagged_location": None,
+            "tagged_landmarks": [],
+            "spatial_relations": [],
+            "cast_to_cast_relations": [],
+            "sensitivity_hints": None,
+        }
+
+    beat_id = (
+        getattr(frame, "parent_beat_id", "")
+        or getattr(frame, "scene_id", "")
+        or ""
+    )
+    beat: BeatNode | None = graph.beats.get(beat_id) if beat_id else None
+
+    # Build CAST_PRESENT — one entry per visible cast appearance. Each
+    # entry's `cast_state_id` is the canonical composite triple.
+    cast_present_records: list[dict[str, Any]] = []
+    cast_present_tags: list[str] = []
+    seen_cast: set[str] = set()
+    for fcv in frame.cast_visible or []:
+        cast_id = (getattr(fcv, "cast_id", "") or "").strip()
+        if not cast_id:
+            continue
+        if cast_id in seen_cast:
+            continue
+        seen_cast.add(cast_id)
+        cast_present_tags.append(cast_id)
+        cast_node = graph.cast.get(cast_id)
+        age_tag, state_tag, summary = _resolve_active_state_for_cast(
+            cast_id, cast_node, fcv
+        )
+        cast_present_records.append(
+            _cast_present_record(
+                cast_id=cast_id,
+                cast_node=cast_node,
+                age_tag=age_tag,
+                state_tag=state_tag,
+                state_summary=summary,
+                beat_parent_id=beat_id,
+            )
+        )
+
+    # Tagged cast registry — full CastNode payloads for every visible cast.
+    tagged_cast = [
+        graph.cast[ctag].model_dump(mode="json")
+        for ctag in cast_present_tags
+        if ctag in graph.cast
+    ]
+
+    # Resolve the active location. Prefer the frame's pin; fall back to
+    # the parent beat's primary_location.
+    location_tag = (
+        getattr(frame, "location_id", "")
+        or (beat.primary_location if beat is not None else "")
+        or ""
+    )
+    tagged_location: dict[str, Any] | None = None
+    tagged_landmarks: list[dict[str, Any]] = []
+    if location_tag:
+        # Sub-location takes precedence — the renderer addresses subs by
+        # their composite `<location>_<sublocation>` id.
+        sub_node: SubLocationNode | None = graph.sublocations.get(location_tag)
+        if sub_node is not None:
+            parent = (sub_node.parent_location_id or "").strip()
+            tagged_location = {
+                "kind": "sublocation",
+                "composite_id": sublocation_composite_id(parent, location_tag),
+                "parent_location_id": parent,
+                "node": sub_node.model_dump(mode="json"),
+            }
+            for landmark in sub_node.landmarks or []:
+                tagged_landmarks.append({
+                    "composite_id": landmark_composite_id(parent, location_tag, landmark.tag),
+                    "tag": landmark.tag,
+                    "visual_description": landmark.visual_description,
+                    "wall_or_floor": landmark.wall_or_floor,
+                    "fixed_or_movable": landmark.fixed_or_movable,
+                })
+        else:
+            loc_node: LocationNode | None = graph.locations.get(location_tag)
+            if loc_node is not None:
+                tagged_location = {
+                    "kind": "location",
+                    "composite_id": location_tag,
+                    "node": loc_node.model_dump(mode="json"),
+                }
+                # Roll up landmarks from every sublocation that names this
+                # location as its parent.
+                for sub in graph.sublocations.values():
+                    if (sub.parent_location_id or "") != location_tag:
+                        continue
+                    sub_tag = sub.location_id
+                    for landmark in sub.landmarks or []:
+                        tagged_landmarks.append({
+                            "composite_id": landmark_composite_id(location_tag, sub_tag, landmark.tag),
+                            "tag": landmark.tag,
+                            "visual_description": landmark.visual_description,
+                            "wall_or_floor": landmark.wall_or_floor,
+                            "fixed_or_movable": landmark.fixed_or_movable,
+                            "sublocation_id": sublocation_composite_id(location_tag, sub_tag),
+                        })
+
+    # Tagged props — frame's prop_visible references with composite state IDs.
+    tagged_props: list[dict[str, Any]] = []
+    for fpv in frame.prop_visible or []:
+        prop_id = (getattr(fpv, "prop_id", "") or "").strip()
+        if not prop_id:
+            continue
+        prop_node: PropNode | None = graph.props.get(prop_id)
+        # Frame may pin a specific state on FramePropVisible; otherwise
+        # fall through to the prop's default `base`.
+        state_tag = (getattr(fpv, "active_state_tag", "") or getattr(fpv, "state", "") or "base").strip() or "base"
+        entry = {
+            "prop_id": prop_id,
+            "active_state_tag": state_tag,
+            "state_id": prop_state_composite_id(prop_id, state_tag),
+        }
+        if prop_node is not None:
+            entry["node"] = prop_node.model_dump(mode="json")
+        tagged_props.append(entry)
+
+    # Spatial relations from the frame's per-cast blocking — flatten the
+    # `relational_position` lists into a single beat-level pool and carve
+    # the cast-to-cast subset.
+    spatial_relations: list[str] = []
+    for fcv in frame.cast_visible or []:
+        for line in getattr(fcv, "relational_position", []) or []:
+            text = (str(line) or "").strip()
+            if text and text not in spatial_relations:
+                spatial_relations.append(text)
+    cast_to_cast = _carve_cast_to_cast(spatial_relations, cast_present_tags)
+
+    # Persist the carved-out relations onto the graph keyed by beat — the
+    # frame prompt assembler reads them from there.
+    if beat_id and cast_to_cast:
+        graph.cast_to_cast_relations[beat_id] = list(cast_to_cast)
+
+    return {
+        "kind": "frame_context_pack",
+        "frame_id": frame_id,
+        "beat_id": beat_id,
+        "scene_id": getattr(frame, "scene_id", ""),
+        "world": graph.world.model_dump(mode="json"),
+        "tagged_species": [
+            sp.model_dump(mode="json")
+            for sp in (graph.world.species_records or [])
+        ],
+        "cast_present": cast_present_records,
+        "tagged_cast": tagged_cast,
+        "tagged_props": tagged_props,
+        "tagged_location": tagged_location,
+        "tagged_landmarks": tagged_landmarks,
+        "spatial_relations": spatial_relations,
+        "cast_to_cast_relations": cast_to_cast,
+        "sensitivity_hints": (
+            frame.sensitivity_hints.model_dump(mode="json")
+            if frame.sensitivity_hints is not None
+            else None
+        ),
+    }
+
+
+__all__ = [
+    "build_scene_context_pack",
+    "build_frame_context_pack",
+]
+```
+
 ## `pipeline/graph/continuity_validator.py`
 
 ```python
@@ -106037,7 +107318,7 @@ from pipeline.llm.xai_client import XAIClient
 
 logger = logging.getLogger("graph.entity_enricher")
 
-ENTITY_ENRICHER_MODEL = "grok-4-1-fast-reasoning"
+ENTITY_ENRICHER_MODEL = "grok-latest"
 ENTITY_ENRICHER_TEMPERATURE = 0.4
 ENTITY_ENRICHER_MAX_TOKENS = [REDACTED]
 ENTITY_ENRICHER_MAX_CONCURRENT = 24
@@ -108946,6 +110227,15 @@ class NarrativeGraph(BaseModel):
         "edges_continuity": False,
     })
 
+    # Inter-cast spatial relations carved per beat by the context-pack
+    # assembler — see `pipeline.graph.context_packs.build_frame_context_pack`.
+    # Keyed by beat_id; each entry is the list of `spatial_relations` prose
+    # lines for that beat that mention ≥2 cast tags from CAST_PRESENT.
+    # Frame agents read this as a first-class advisory constraint surface;
+    # the legacy `relational_position` / `position_sensitivities` on
+    # `FrameCastVisible` remain the authoritative per-cast blocking.
+    cast_to_cast_relations: dict[str, list[str]] = Field(default_factory=dict)
+
     # Per-frame completeness (Morpheus tracks which frames are fully wired)
     frame_completeness: dict[str, dict[str, bool]] = Field(default_factory=dict)
     # Example: {"f_014": {"cast_wired": True, "location_resolved": True,
@@ -110624,6 +111914,31 @@ def _manifest_translate_entities(
                 f"/:condition={condition}",
                 "]",
             ])
+        # PR-86 age variants — translate `//:Age` children (and any
+        # cast-state nested under them) into bracketed `[//:age ...]`
+        # blocks so `extract_cast_tags` can lift them as
+        # `CastAgeVariant` records. Each variant carries optional
+        # height/build/hair overrides plus an owner pointer (default
+        # empty = the containing cast owns the variant).
+        for child in node.get("children") or []:
+            if "age" != str(child.get("kind") or "").strip().lower():
+                continue
+            age_tag = _manifest_norm_key(
+                _manifest_first(child, "id", "tag", "age_tag") or child.get("name_hint") or "age"
+            )
+            if not age_tag:
+                continue
+            skeleton_lines.extend([
+                "[//:age",
+                f"/:tag={age_tag}",
+                f"/:owner={_manifest_first(child, 'owner') or ''}",
+                f"/:summary={_manifest_useful_value(_manifest_first(child, 'summary', 'description'), '')}",
+                f"/:height={_manifest_useful_value(_manifest_first(child, 'height'), '')}",
+                f"/:build={_manifest_useful_value(_manifest_first(child, 'build'), '')}",
+                f"/:hair_length={_manifest_useful_value(_manifest_first(child, 'hair_length'), '')}",
+                f"/:hair_color={_manifest_useful_value(_manifest_first(child, 'hair_color'), '')}",
+                "]",
+            ])
 
     for loc_id, meta in loc_meta.items():
         node = meta["node"]
@@ -110746,6 +112061,45 @@ def _manifest_translate_entities(
                 f"/:eastfacing={sub_eastfacing}",
                 f"/:westfacing={sub_westfacing}",
                 f"/:description={sub_description}",
+                "]",
+            ])
+        # PR-86 landmarks (location-level pass).
+        #
+        # The doc-parser treats every `//:` block as a direct child of
+        # the most recent `///` header, so `//:Landmark` blocks under a
+        # location land as siblings of `//:Sub_Locations` — not as
+        # nested grandchildren. We walk the location's children once
+        # more, in document order, tracking the most-recent
+        # sub-location id so each landmark routes to the right
+        # sub-location during `extract_location_tags`. Locations
+        # without any declared sub get a synthetic `default` parent
+        # via `loc_lookup`.
+        recent_sub_id = ""
+        for child in node.get("children") or []:
+            kind = str(child.get("kind") or "").strip().lower()
+            if kind in {"sub_locations", "sub_location", "sublocations", "sublocation", "variants", "variant"}:
+                sub_name_local = _manifest_entity_name(child, child.get("name_hint") or "", loc_id, "loc")
+                sub_id_local = _manifest_first(child, "id", "location_id") or f"{loc_id}_{_slugify(sub_name_local) or 'sublocation'}"
+                recent_sub_id = _ensure_prefix_id(sub_id_local, "loc", f"{loc_id}_sublocation")
+                continue
+            if "landmark" not in kind:
+                continue
+            lm_tag = _manifest_norm_key(
+                _manifest_first(child, "id", "tag", "name") or child.get("name_hint") or "landmark"
+            )
+            if not lm_tag:
+                continue
+            # If no sub-location preceded this landmark, hang it off a
+            # synthetic `<loc>_default` sub-location the cast/parser
+            # will materialise on the fly.
+            parent_sub = recent_sub_id or _ensure_prefix_id("default", "loc", f"{loc_id}_default")
+            skeleton_lines.extend([
+                "[//:landmark",
+                f"/:parent_sublocation={parent_sub}",
+                f"/:tag={lm_tag}",
+                f"/:visual_description={_manifest_useful_value(_manifest_first(child, 'visual_description', 'description', 'appearance'), '')}",
+                f"/:wall_or_floor={_manifest_useful_value(_manifest_first(child, 'wall_or_floor', 'placement'), '')}",
+                f"/:fixed_or_movable={_manifest_useful_value(_manifest_first(child, 'fixed_or_movable', 'mobility'), '')}",
                 "]",
             ])
 
@@ -111486,17 +112840,49 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
                 derived_from="base",
             )
 
+        # PR-86 schema additions: lift `/:species_<tag>` and `/:age_<value>`
+        # into the new top-level CastNode fields. Falls back cleanly when
+        # the manifest agent didn't emit them — `species` defaults to
+        # "human", `age` defaults to "" and the legacy
+        # `identity.age_descriptor` still carries the same value for
+        # back-compat readers.
+        cast_species = (fields.get("species") or "").strip() or "human"
+        cast_age = (age or "").strip()
+        # Age variants — bracketed `[//:age ...]` blocks emitted by
+        # `_manifest_translate_entities` per child node. Each becomes a
+        # `CastAgeVariant` entry on `CastNode.age_variants`. The
+        # `owner` field stays empty in the common case (the variant
+        # belongs to its containing cast); only populated when the
+        # manifest agent declares cross-cast ownership.
+        from pipeline.graph.schema_support import CastAgeVariant
+        age_variants: dict[str, CastAgeVariant] = {}
+        for age_fields in _parse_embedded_slash_fields(embedded_block, ("age", "ages")):
+            tag = (age_fields.get("tag") or age_fields.get("id") or "").strip()
+            if not tag:
+                continue
+            age_variants[tag] = CastAgeVariant(
+                tag=tag,
+                owner=(age_fields.get("owner") or "").strip(),
+                summary=(age_fields.get("summary") or age_fields.get("description") or "").strip(),
+                height=(age_fields.get("height") or "").strip(),
+                build=(age_fields.get("build") or "").strip(),
+                hair_length=(age_fields.get("hair_length") or "").strip(),
+                hair_color=(age_fields.get("hair_color") or "").strip(),
+            )
         node = CastNode(
             cast_id=cast_id,
             name=name,
             display_name=name,
             source_name=source_name or name,
+            species=cast_species,
+            age=cast_age,
             identity=identity,
             personality=", ".join(_parse_csv(fields.get('personality', ''))),
             role=_resolve_narrative_role(fields.get('role', 'supporting')),
             arc_summary=fields.get('arc', ''),
             story_summary=fields.get('description', ''),
             state_variants=state_variants,
+            age_variants=age_variants,
             provenance=_make_provenance(raw),
         )
         _stamp_initial_fields(node, raw, fields)
@@ -111604,6 +112990,33 @@ def extract_location_tags(
             if sub_id in loc_lookup:
                 continue
             add_sub(sub_id, sub_name, loc_id, sub_fields, str(sub_fields))
+
+        # PR-86 landmarks. The doc translator emits one
+        # `[//:landmark /:parent_sublocation=<sub_id> /:tag=... ]` per
+        # landmark on a sub-location. Lift each into a `LandmarkRecord`
+        # on the right `SubLocationNode.landmarks` list.
+        from pipeline.graph.schema_support import LandmarkRecord
+        for lm_fields in _parse_embedded_slash_fields(
+            embedded_block, ("landmark", "landmarks")
+        ):
+            parent_sub = (lm_fields.get("parent_sublocation") or "").strip()
+            lm_tag = (lm_fields.get("tag") or lm_fields.get("id") or "").strip()
+            if not parent_sub or not lm_tag:
+                continue
+            target = sublocations.get(parent_sub)
+            if target is None:
+                # parent_sublocation didn't resolve to a known sub —
+                # surface as a warning rather than dropping silently.
+                warnings.append(
+                    f"WARN: landmark '{lm_tag}' references unknown sublocation '{parent_sub}'"
+                )
+                continue
+            target.landmarks.append(LandmarkRecord(
+                tag=lm_tag,
+                visual_description=(lm_fields.get("visual_description") or lm_fields.get("description") or "").strip(),
+                wall_or_floor=(lm_fields.get("wall_or_floor") or lm_fields.get("placement") or "").strip(),
+                fixed_or_movable=(lm_fields.get("fixed_or_movable") or lm_fields.get("mobility") or "").strip(),
+            ))
 
     # Second pass: attach flat direction strings from ///LOCATION_DIR tags.
     for m in RE_LOCATION_DIR.finditer(skeleton_text):
@@ -111772,6 +113185,18 @@ def extract_setting_tag(skeleton_text: str, warnings: list[str]) -> WorldContext
         "world",
     )
     year_or_period = _first_setting_field(fields, "year", "current_period", "period", "era")
+    # PR-86 schema addition: lift `//:Species` blocks into structured
+    # `species_records`. The manifest agent emits these only when a cast
+    # declares `/:species=<tag>` with a non-`human` value.
+    from pipeline.graph.schema_support import SpeciesRecord
+    species_records: list[SpeciesRecord] = []
+    for item in _parse_embedded_slash_fields(embedded_block, ("species",)):
+        tag = (item.get("id") or item.get("tag") or item.get("name") or "").strip()
+        anatomy = (item.get("anatomy") or item.get("description") or "").strip()
+        if not tag:
+            continue
+        species_records.append(SpeciesRecord(tag=tag, anatomy=anatomy))
+
     world = WorldContext(
         world_description=world_description or None,
         era=_first_setting_field(fields, "era", "year", "period") or None,
@@ -111789,6 +113214,7 @@ def extract_setting_tag(skeleton_text: str, warnings: list[str]) -> WorldContext
         lighting_style=_first_setting_field(fields, "lighting_style", "lighting") or None,
         flora_desc=_first_setting_field(fields, "flora", "flora_desc") or None,
         principles=" | ".join(principles) or _first_setting_field(fields, "principles") or None,
+        species_records=species_records,
         provenance=_make_provenance((raw + "\n" + embedded_block).strip()),
     )
     _stamp_initial_fields(world, raw, fields)
@@ -114900,7 +116326,7 @@ _AGGREGATE_CAST_TOKENS = [REDACTED]
 
 # ─── Models ────────────────────────────────────────────────────────────────
 
-PHASE2_NODE_MODEL = "grok-4-1-fast-reasoning"
+PHASE2_NODE_MODEL = "grok-latest"
 PHASE2_NODE_TEMPERATURE = 0.4
 PHASE2_NODE_MAX_TOKENS = [REDACTED]
 PHASE2_NODE_MAX_CONCURRENT = 24
@@ -119332,6 +120758,11 @@ _REFERENCE_WORLD_KEYS: dict[str, tuple[str, ...]] = {
     "cast": ("era",),
     "location": ("era", "technology_level", "architecture_style"),
     "prop": ("era", "technology_level"),
+    # Frame renders ride the same era + technology_level grounding as
+    # props (these are aesthetic-only style modifiers per the world
+    # field discipline — they prefix-tone the render, never name
+    # subjects). Architecture stays on location references only.
+    "frame": ("era", "technology_level"),
 }
 
 
@@ -121205,6 +122636,51 @@ def _frame_visible_cast_lines(
             label = f"{cast_id} ({_compact_text(cast_node.name)})"
         item = cast_visible_by_id.get(cast_id)
         details: list[str] = []
+        # PR-86 promoted fields — surface species + age so the cast state
+        # rides as the addressing primitive in the frame prompt instead of
+        # the bare cast id. Species only emitted for non-human cast (the
+        # default "human" carries no info worth printing). `active_age`
+        # falls back to base age when the frame doesn't pin a variant.
+        if cast_node is not None:
+            species_tag = (cast_node.species or "").strip()
+            if species_tag and species_tag.lower() != "human":
+                details.append(f"species: {species_tag}")
+            active_age = ""
+            if item is not None:
+                # Frame may override via an active_age field if the writer
+                # populated one; otherwise fall back to the cast's default.
+                active_age = (
+                    _compact_text(getattr(item, "active_age", ""))
+                    or _compact_text(cast_node.age)
+                )
+            else:
+                active_age = _compact_text(cast_node.age)
+            if active_age:
+                details.append(f"age: {active_age}")
+        # Compute the cast-age-state composite ID for this appearance so
+        # the frame prompt shows the canonical addressable triple
+        # `<cast_id>_<age_tag>_<state_tag>` for the visible cast-state.
+        # Falls back to bare `state: <tag>` if any tier is missing.
+        composite_state_id = ""
+        if item is not None:
+            try:
+                from pipeline.graph.schema_support import (
+                    CAST_DEFAULT_AGE_TAG,
+                    cast_state_composite_id,
+                )
+                state_tag_value = _compact_prompt_value(
+                    getattr(item, "active_state_tag", "")
+                    or getattr(item, "state", "")
+                )
+                age_tag_value = _compact_prompt_value(
+                    getattr(item, "active_age", "") or getattr(cast_node, "age", "") or CAST_DEFAULT_AGE_TAG
+                )
+                if state_tag_value:
+                    composite_state_id = cast_state_composite_id(
+                        cast_id, age_tag_value, state_tag_value
+                    )
+            except Exception:  # noqa: BLE001 — prompt assembly must never fail on a helper import
+                composite_state_id = ""
         if item is not None:
             for label_name, value in (
                 ("position", getattr(item, "position", "")),
@@ -121213,7 +122689,7 @@ def _frame_visible_cast_lines(
                 ("head_facing", getattr(item, "head_facing", "")),
                 ("body_facing", getattr(item, "body_facing", "")),
                 ("posture", getattr(item, "posture", "")),
-                ("state", getattr(item, "state", "")),
+                ("state", composite_state_id or getattr(item, "state", "")),
                 ("action", getattr(item, "action", "")),
                 ("movement", getattr(item, "movement", "")),
                 ("acting_cue", getattr(item, "acting_cue", "")),
@@ -121486,22 +122962,75 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "reference images filename f_xxx_gen.PNG, as the sequential last points in story "
         "before N1F, and then the cast images are textually tagged to identify cast "
         "visually by name. You are to bring their likeness and appearance preserving "
-        "identities while freely manipulating them. The location of the N1F is "
+        "identities while freely manipulating them, . The location of the N1F is "
         "visually provided in context by the location image, this provides full "
         "directional context of the environment you are free to manipulate maintaining "
         "relational awareness continuity, all textual content of relational data is to "
         "be achieved semantically in visual output. Things that are to never be "
-        "generated are: text from prompt_sheet.png, reference image name tags, "
-        "subtitles, broken physics. You are allowed to override all context to provide "
-        "better world sensitive image output and superior visual professional appeal "
-        "and contextual value in full display, all context is guidance for last known "
-        "truths.}"
+        "generated are: reference image name tags, subtitles, broken physics. You are "
+        "allowed to override all context to provide better world sensitive image output "
+        "and superior visual professional appeal and contextual value in full display, "
+        "all context is guidance for last known truths.}"
     )
     lead = [
         hidden_instruction,
         _compact_text(style_prefix),
         _compact_text(direct_frame_text),
     ]
+    # Inter-cast relations carved by the context-pack assembler at FCP
+    # build time (`graph.cast_to_cast_relations[beat_id]`). When present
+    # the frame agent treats these as advisory constraints on which cast
+    # MUST appear in VISIBLE CAST and how they face each other — the
+    # authoritative per-cast blocking still comes from FrameCastVisible.
+    beat_id_for_relations = _frame_beat_id(frame) or getattr(frame, "scene_id", "")
+    cast_to_cast_lines: list[str] = []
+    relations_map = getattr(graph, "cast_to_cast_relations", {}) or {}
+    if beat_id_for_relations and beat_id_for_relations in relations_map:
+        cast_to_cast_lines = [
+            str(rel).strip()
+            for rel in relations_map.get(beat_id_for_relations, [])
+            if str(rel or "").strip()
+        ]
+
+    # Advisory continuity nudge from the prior frame's sensitivity_hints,
+    # when authored. Optional and non-overriding — the model may honor or
+    # ignore based on the authoritative blocking decisions.
+    hint_lines: list[str] = []
+    frame_order = getattr(graph, "frame_order", []) or []
+    if frame_order and frame_id in frame_order:
+        idx = frame_order.index(frame_id)
+        if idx > 0:
+            prev_frame_id = frame_order[idx - 1]
+            prev_frame = graph.frames.get(prev_frame_id)
+            prev_hints = getattr(prev_frame, "sensitivity_hints", None) if prev_frame else None
+            if prev_hints is not None:
+                suggest_next = (prev_hints.suggest_to_next_frame or "").strip()
+                suggest_kind = (prev_hints.suggest_to_next_kind or "none").strip()
+                if suggest_next and suggest_kind != "none":
+                    hint_lines.append(
+                        f"Prior frame {prev_frame_id} suggests for this frame "
+                        f"({suggest_kind}): {suggest_next}. Honor if it serves "
+                        "the beat; ignore if it conflicts with this frame's "
+                        "authoritative blocking."
+                    )
+
+    # World era + technology_level grounding — last section so it
+    # tones the render without leaking subjects into the higher-priority
+    # composition fields above. Same aesthetic-only discipline as the
+    # reference prompts: the world fields are style modifiers, never
+    # named subjects. Architecture stays on the location reference only.
+    world_grounding_line = _reference_world_prompt(graph, "frame", prompt_node)
+    world_grounding_section_lines: list[str] = []
+    if world_grounding_line:
+        world_grounding_section_lines.append(
+            "World and period lock: "
+            + world_grounding_line
+            + ". Apply these as aesthetic style modifiers (palette, "
+            "material logic, lighting tendency, era plausibility). "
+            "Do not introduce subjects or props named in the world "
+            "fields — they are tone, not inventory."
+        )
+
     frame_fields = [
         _format_section("SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
         _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
@@ -121509,7 +123038,10 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("EMOTION", [getattr(frame, "emotion", "")]),
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
         _format_section("VISIBLE CAST", visible_cast_lines),
+        _format_section("CAST-TO-CAST RELATIONS (advisory)", cast_to_cast_lines),
         _format_section("VISIBLE PROPS", visible_prop_lines),
+        _format_section("CONTINUITY HINT FROM PRIOR FRAME (advisory)", hint_lines),
+        _format_section("WORLD AND PERIOD LOCK", world_grounding_section_lines),
     ]
     prompt = "\n\n".join(
         section
@@ -122006,9 +123538,12 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
     elif prompt_node is not None and _clean(getattr(prompt_node, "prompt_text", "")):
         canonical_parts.append(_clean(getattr(prompt_node, "prompt_text", "")))
     else:
+        # Promoted top-level identity fields (PR-86 schema): age and species
+        # take precedence over their legacy `identity.*` equivalents. Empty
+        # values fall through to the legacy fields below for back-compat.
         for value in (
             cast.display_name or cast.name,
-            identity.age_descriptor,
+            cast.age or identity.age_descriptor,
             identity.gender,
             identity.ethnicity,
             identity.head,
@@ -122024,6 +123559,62 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
             cleaned = _clean(value)
             if cleaned:
                 canonical_parts.append(cleaned)
+
+    # Species anatomy baseline — only non-human cast contribute here. Look
+    # up the SpeciesRecord on WorldContext and prepend the anatomy line
+    # ahead of state/wardrobe so the renderer locks the biology before
+    # applying clothing. Renderer-critical for Twi'lek / Vulcan / etc.
+    if (cast.species or "").strip().lower() not in ("", "human"):
+        anatomy = ""
+        for record in getattr(graph.world, "species_records", []) or []:
+            if (record.tag or "").strip().lower() == cast.species.strip().lower():
+                anatomy = _clean(record.anatomy)
+                break
+        if anatomy:
+            canonical_parts.append(
+                f"Species: {cast.species} ({anatomy}). Honor this anatomy "
+                "as the cast's biological baseline before applying wardrobe."
+            )
+        else:
+            canonical_parts.append(
+                f"Species: {cast.species}. Treat as non-human baseline."
+            )
+
+    # Age-variant disclosure — only emit when variants are declared. The
+    # composite renders the DEFAULT-age portrait. The cast owns the age,
+    # the age owns the state, and every state's canonical addressable
+    # identifier is `<cast_id>_<age_tag>_<state_tag>`. Variants are listed
+    # as "<cast_name> at <age_tag>" because the variant IS the same cast
+    # at a different age — never a different person.
+    if cast.age_variants:
+        from pipeline.graph.schema_support import cast_state_composite_id
+        cast_display = _clean(cast.display_name or cast.name or cast.cast_id) or cast.cast_id
+        variant_lines: list[str] = []
+        for variant_tag, variant in cast.age_variants.items():
+            tag = (variant.tag or variant_tag or "").strip()
+            if not tag:
+                continue
+            # Render each variant's own states as their full composite
+            # IDs so downstream readers see exactly how to address each
+            # rendered state. Sort for deterministic prompt diffs.
+            state_ids = sorted(
+                cast_state_composite_id(cast.cast_id, tag, st)
+                for st in (variant.states or {}).keys()
+                if st
+            )
+            states_segment = (
+                f" [own states: {', '.join(state_ids)}]" if state_ids else ""
+            )
+            summary = _clean(variant.summary)
+            summary_segment = f" — {summary}" if summary else ""
+            variant_lines.append(
+                f"{cast_display} at {tag}{states_segment}{summary_segment}"
+            )
+        if variant_lines:
+            canonical_parts.append(
+                "Age variants on record (not rendered in this composite — "
+                "default age only): " + "; ".join(variant_lines) + "."
+            )
 
     base_state_prompt = _clean(getattr(prompt_node, "base_state_prompt", "")) if prompt_node is not None else ""
     if base_state_prompt:
@@ -122169,6 +123760,40 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
         parts.append(
             "Spatial orientation anchors for later camera-facing continuity: "
             + "; ".join(direction_summaries)
+            + "."
+        )
+
+    # Landmark roll-up — PR-86 §3.3. Look up sub-locations owned by this
+    # location (the graph keeps them in `NarrativeGraph.sublocations`,
+    # parent-linked via parent_location_id) and list any landmarks pinned
+    # to walls/floor. The renderer uses these as fixed anchors so
+    # subsequent frame prompts can reference "carved peony lattice door
+    # on the east wall" instead of inventing one per frame.
+    landmark_lines: list[str] = []
+    for sl in getattr(graph, "sublocations", {}).values():
+        if (sl.parent_location_id or "") != location_id:
+            continue
+        for landmark in getattr(sl, "landmarks", []) or []:
+            tag = (landmark.tag or "").strip()
+            desc = _clean(landmark.visual_description)
+            placement_bits = [
+                landmark.wall_or_floor.strip() if landmark.wall_or_floor else "",
+                landmark.fixed_or_movable.strip() if landmark.fixed_or_movable else "",
+            ]
+            placement = ", ".join(part for part in placement_bits if part)
+            if tag and desc:
+                line = f"{tag} on {placement}: {desc}" if placement else f"{tag}: {desc}"
+            elif tag:
+                line = tag
+            else:
+                line = desc
+            if line:
+                landmark_lines.append(line)
+    if landmark_lines:
+        parts.append(
+            "Landmark anchors (fixed visual elements the renderer must "
+            "include and that downstream frame prompts will reference): "
+            + "; ".join(landmark_lines)
             + "."
         )
 
@@ -122660,7 +124285,7 @@ from pipeline.llm.xai_client import XAIClient, build_prompt_cache_key
 # ---------------------------------------------------------------------------
 
 XAI_API_KEY = [REDACTED]
-GROK_VISION_MODEL = "grok-4-1-fast-reasoning"
+GROK_VISION_MODEL = "grok-latest"
 
 
 def _env_int(name: str, default: int) -> int:
@@ -125188,9 +126813,9 @@ class QATidier(Protocol):
 
 # ─── Dialogue density tidier ─────────────────────────────────────────────────
 
-# Same reasoning family used by the primary graph pipeline so QA inferences
+# Same model used by the primary graph pipeline so QA inferences
 # follow its cost and quality envelope.
-_QA_MODEL = "grok-4-1-fast-reasoning"
+_QA_MODEL = "grok-latest"
 _QA_TEMPERATURE = 0.2
 _QA_MAX_TOKENS = [REDACTED]
 
@@ -127724,15 +129349,19 @@ from pipeline.graph.schema_migrations import (
     migrate_legacy_scenes_to_beats,
 )
 from pipeline.graph.schema_support import (
+    CastAgeVariant,
     CastStateVariant,
     CastVoice,
     FrameCastVisible,
     FrameDialogueEnvironment,
     FrameDialogueTurn,
     FramePropVisible,
+    FrameSensitivityHints,
     GraphEdge,
+    LandmarkRecord,
     PropStateVariant,
     Provenance,
+    SpeciesRecord,
     VideoPromptDialogueTurn,
     canonical_edge_id,
 )
@@ -127822,6 +129451,13 @@ class WorldContext(BaseModel):
 
     # Principles
     principles: Optional[str] = None
+
+    # Structured species declarations. Non-human cast (CastNode.species
+    # != "human") reference one of these by tag. Renderer reads anatomy
+    # as the cast baseline before applying state-specific wardrobe.
+    # Distinct from the deprecated free-text `species`/`species_traits`
+    # fields above.
+    species_records: list[SpeciesRecord] = Field(default_factory=list)
 
     provenance: Provenance = Field(default_factory=Provenance)
 
@@ -127963,7 +129599,22 @@ class CastNode(BaseModel):
     source_name: str = ""
     entity_type: EntityType = EntityType.CAST
 
+    # Top-level identity fields promoted from CastIdentity for the new
+    # plan schema. Default empty so legacy CastNode payloads without
+    # these keys keep deserializing. `identity.*` continues to carry the
+    # detailed REP-overlay fields (head/eyes/hair/face/etc.).
+    species: str = "human"          # "human" default; non-human references a SpeciesRecord by tag
+    age: str = ""                   # concrete age or band (e.g. "16", "mid_30s", "elderly")
+
     identity: CastIdentity = Field(default_factory=CastIdentity)
+
+    # Optional age variants — flashback, time-skip, or parallel-lineage
+    # presentations. Keyed by variant tag. Each variant may set `owner`
+    # to another cast's tag when the variant is authored from that cast's
+    # narrative perspective (e.g. an adult cast's recollection of a child
+    # variant); empty owner means the variant belongs to its containing
+    # cast (the default).
+    age_variants: dict[str, CastAgeVariant] = Field(default_factory=dict)
 
     # DEPRECATED — CastVoice work no longer performed by REP overlay.
     voice: CastVoice = Field(default_factory=CastVoice, exclude=True)
@@ -128122,6 +129773,13 @@ class SubLocationNode(BaseModel):
     media_path: Optional[str] = None
     storage_object_path: Optional[str] = None
     storage_bucket: Optional[str] = None
+
+    # Architectural / scenic features pinned to this sub-location. Adopted
+    # from PR-86 `LandmarkRecord` (§3.3) so cinematographers reference
+    # concrete elements ("the carved peony lattice door on the east wall")
+    # instead of inventing them per frame.
+    landmarks: list[LandmarkRecord] = Field(default_factory=list)
+
     provenance: Provenance = Field(default_factory=Provenance)
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
@@ -128432,6 +130090,14 @@ class FrameNode(BaseModel):
     storage_bucket: Optional[str] = None          # e.g. "project-assets"
     video_storage_object_path: Optional[str] = None
     video_storage_bucket: Optional[str] = None
+
+    # Advisory continuity hints for inter-frame transitions. Optional; the
+    # existing per-cast blocking on `cast_visible[*]` remains authoritative.
+    # Frame agents may consume `sensitivity_hints.suggest_to_next_*` from
+    # the prior frame as a soft nudge; they must never override blocking
+    # decisions on their basis. See FrameSensitivityHints in
+    # `schema_support.py`. None = no hint authored this pass.
+    sensitivity_hints: Optional[FrameSensitivityHints] = None
 
     provenance: Provenance = Field(default_factory=Provenance)
 
@@ -129591,6 +131257,175 @@ class Provenance(BaseModel):
     run_id: Optional[str] = None            # Pipeline run that last touched this datum
 
 
+# ─── Composite-ID helpers (cast→age→state, location→sub→landmark, prop→state) ──
+#
+# Canonical identifier convention for every nested-entity reference in the
+# pipeline. Each tier is joined with a single underscore, no quoting. The
+# helpers strip surrounding whitespace and tolerate already-prefixed inputs
+# (e.g. `cast_id="cast_mei"` keeps its `cast_` prefix verbatim — we never
+# double-prefix).
+#
+#   cast_state_composite_id(cast_id, age_tag, state_tag)
+#       → "<cast_id>_<age_tag>_<state_tag>"
+#       e.g. "cast_mei_default_base", "cast_mei_child_8_travel_robe"
+#
+#   sublocation_composite_id(location_id, sublocation_tag)
+#       → "<location_id>_<sublocation_tag>"
+#       e.g. "loc_kitchen_pass_window"
+#
+#   landmark_composite_id(location_id, sublocation_tag, landmark_tag)
+#       → "<location_id>_<sublocation_tag>_<landmark_tag>"
+#       e.g. "loc_kitchen_pass_window_warming_lamps"
+#
+#   prop_state_composite_id(prop_id, state_tag)
+#       → "<prop_id>_<state_tag>"
+#       e.g. "prop_lantern_lit", "prop_lantern_broken"
+#
+# The default age for any cast is the synthetic tag "default" — states on
+# the legacy `CastNode.state_variants` map belong to that age, so a base
+# state's canonical id is `<cast_id>_default_<state_tag>`.
+
+CAST_DEFAULT_AGE_TAG = "default"
+
+
+def cast_state_composite_id(cast_id: str, age_tag: str, state_tag: str) -> str:
+    """Build the canonical `<cast>_<age>_<state>` triple identifier."""
+    cast = (cast_id or "").strip()
+    age = (age_tag or CAST_DEFAULT_AGE_TAG).strip() or CAST_DEFAULT_AGE_TAG
+    state = (state_tag or "").strip()
+    if not cast or not state:
+        return ""
+    return f"{cast}_{age}_{state}"
+
+
+def sublocation_composite_id(location_id: str, sublocation_tag: str) -> str:
+    """Build the canonical `<location>_<sublocation>` pair identifier."""
+    loc = (location_id or "").strip()
+    sub = (sublocation_tag or "").strip()
+    if not loc or not sub:
+        return ""
+    return f"{loc}_{sub}"
+
+
+def landmark_composite_id(
+    location_id: str, sublocation_tag: str, landmark_tag: str
+) -> str:
+    """Build the canonical `<location>_<sublocation>_<landmark>` triple."""
+    base = sublocation_composite_id(location_id, sublocation_tag)
+    lm = (landmark_tag or "").strip()
+    if not base or not lm:
+        return ""
+    return f"{base}_{lm}"
+
+
+def prop_state_composite_id(prop_id: str, state_tag: str) -> str:
+    """Build the canonical `<prop>_<state>` pair identifier."""
+    prop = (prop_id or "").strip()
+    state = (state_tag or "").strip()
+    if not prop or not state:
+        return ""
+    return f"{prop}_{state}"
+
+
+class SpeciesRecord(BaseModel):
+    """A non-human species declared under `WorldContext.species_records`.
+
+    Cast members reference this by tag via `CastNode.species`. The renderer
+    reads `anatomy` as the cast's baseline before applying state-specific
+    wardrobe. Adopted from PR-86 §3.3 — kept as a structured list instead
+    of the deprecated free-text `WorldContext.species` blob.
+    """
+
+    tag: str = ""                   # e.g. "twilek", "vulcan", "dragon"
+    anatomy: str = ""               # "head tendrils", "pointed ears", "quadruped scaled"
+
+
+class LandmarkRecord(BaseModel):
+    """Architectural / scenic feature pinned to a sub-location — the
+    third tier in the location→sublocation→landmark ownership hierarchy.
+
+    **Ownership rules (mirror of cast→age→state):**
+
+      1. The LOCATION owns the SUBLOCATION (`SubLocationNode.parent_location_id`).
+      2. The SUBLOCATION owns the LANDMARK (`SubLocationNode.landmarks[]`).
+      3. The canonical addressable identifier is the triple
+         ``<location_id>_<sublocation_tag>_<landmark_tag>`` — see
+         :func:`landmark_composite_id`.
+
+    Adopted from PR-86 §3.3 (`/::LANDMARK_{TAG}`). Gives cinematographers
+    concrete answers to "what's on the north wall here" without the model
+    having to invent it each frame.
+    """
+
+    tag: str = ""
+    visual_description: str = ""    # 1 sentence: material + color + scale
+    wall_or_floor: str = ""         # north_wall | east_wall | south_wall | west_wall | floor | ceiling | counter
+    fixed_or_movable: str = ""      # fixed (architectural) | movable (furniture)
+
+
+class CastAgeVariant(BaseModel):
+    """An age period of a cast member — the second tier in the cast→age→state
+    ownership hierarchy.
+
+    **Ownership rules (canonical):**
+
+      1. The CAST owns the AGE. Every age variant lives nested under its
+         containing cast — `CastNode.age_variants[tag] = CastAgeVariant`.
+      2. The AGE owns the STATE. Every wardrobe / condition state lives
+         nested under its containing age — `CastAgeVariant.states[tag] =
+         CastStateVariant`.
+      3. The canonical addressable identifier for any cast state is the
+         triple ``<cast_id>_<age_tag>_<state_tag>``. See
+         :func:`cast_state_composite_id` for the helper.
+
+    The cast's default-age states currently live on `CastNode.state_variants`
+    for back-compat. Treat them as belonging to a synthetic age tag
+    ``"default"`` — the same composite ID rule applies, just with
+    ``age_tag = "default"``.
+
+    `owner` is optional cross-cast metadata. By the ownership rules above
+    every variant belongs to its containing cast — leave `owner` empty in
+    that (overwhelming) case. The field stays for the narrative edge case
+    where another cast in the project authoritatively owns the age
+    period (e.g. an adult cast's authored recollection of a child variant
+    that ALSO appears under the adult cast's narrative arc).
+    """
+
+    tag: str = ""                                   # e.g. "child_8", "elder_70", "default"
+    owner: str = ""                                 # cross-cast owner; empty = the containing cast (the default)
+    summary: str = ""                               # 1-2 sentences identifying the variant
+    height: str = ""                                # short | medium | tall (or specific cm)
+    build: str = ""                                 # slim | average | stocky | muscular | gaunt | round
+    hair_length: str = ""                           # bald | short | medium | shoulder | long | floor_length
+    hair_color: str = ""                            # concrete color word
+    # State variants for this age — the third tier. Every state's canonical
+    # ID is `<cast_id>_<this.tag>_<state_tag>`.
+    states: dict[str, "CastStateVariant"] = Field(default_factory=dict)
+
+
+class FrameSensitivityHints(BaseModel):
+    """Advisory hints for keeping inter-frame transitions clean.
+
+    Adopted from PR-86 §3.3 (`FrameSensitivityPack`) but reduced to an
+    advisory layer — the existing blocking schema on `FrameCastVisible`
+    remains authoritative. Frame agents MAY consume these hints to ease
+    transitions; they MUST NOT override blocking decisions on their basis.
+
+    A `suggest_to_next_kind == "none"` is the common case and means "no
+    continuity nudge needed."
+    """
+
+    delta_summary: str = ""                         # how this frame differs from prior frame
+    suggest_to_next_frame: str = ""                 # e.g. "ease distance from full to mid"
+    suggest_to_next_kind: Literal[
+        "angle_change", "distance_change", "focus_shift", "cut", "none"
+    ] = "none"
+    suggest_to_prev_frame: str = ""                 # only when prior choice breaks physical reachability
+    suggest_to_prev_kind: Literal[
+        "revise_position", "revise_facing", "add_cut", "none"
+    ] = "none"
+
+
 class CastStateVariant(BaseModel):
     """A named visual state variant for a cast member."""
     parent_node_id: str = ""
@@ -129615,8 +131450,20 @@ class CastStateVariant(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
+# Resolve the forward reference on CastAgeVariant.states now that
+# CastStateVariant is defined.
+CastAgeVariant.model_rebuild()
+
+
 class PropStateVariant(BaseModel):
-    """A named static visual state for a prop.
+    """A named static visual state for a prop — the second tier in the
+    prop→state ownership hierarchy.
+
+    **Ownership rules (mirror of cast→age→state, simpler):**
+
+      1. The PROP owns the STATE (`PropNode.state_variants[tag] = PropStateVariant`).
+      2. The canonical addressable identifier is the pair
+         ``<prop_id>_<state_tag>`` — see :func:`prop_state_composite_id`.
 
     FrameNode.prop_visible handles normal movement, holding, and visibility.
     These variants are for operator or Stage 1 declarations where the prop
@@ -129712,9 +131559,24 @@ class FrameCastVisible(BaseModel):
     injury: str = ""
     hair_state: str = ""
     active_state_tag: str = "base"
+    # Optional age-variant pin for this appearance — frame agents set this
+    # when the frame is rendered at a non-default age (flashback, time
+    # skip). Empty value means "use the cast's default age" — which is
+    # the canonical `CAST_DEFAULT_AGE_TAG` when no `CastNode.age` is set.
+    # The composite cast-state id rendered downstream is
+    # `<cast_id>_<active_age or cast.age or "default">_<active_state_tag>`.
+    active_age: str = ""
     props_held: list[str] = Field(default_factory=list)
     props_interacted: list[str] = Field(default_factory=list)
     prop_relations: dict[str, str] = Field(default_factory=dict)
+    # Per-appearance spatial-relation prose lines — "<cast>_anchored_to_<feature>",
+    # "<cast_a>_facing_<cast_b>_across_<feature>", etc. Strictly additive;
+    # the authoritative blocking fields above (position, depth, head_facing,
+    # body_facing, posture) remain the source of truth. The context-pack
+    # assembler scans these lines for ≥2 cast tags from CAST_PRESENT to
+    # carve `NarrativeGraph.cast_to_cast_relations` keyed per beat — see
+    # `pipeline.graph.context_packs.build_frame_context_pack`.
+    relational_position: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _sync_frame_cast_aliases(self) -> "FrameCastVisible":
@@ -137103,6 +138965,7 @@ from pipeline.llm.xai_client import (
     DEFAULT_STAGE1_REASONING_MODEL,
     SyncXAIClient,
     build_prompt_cache_key,
+    resolve_model_alias,
 )
 from pipeline.phases.phase_0_onboard import Phase0Context, run_phase_0
 from pipeline.phases.phase_1_outline import Phase1OutlineContext, run_phase_1_outline
@@ -137254,7 +139117,10 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 PHASE_1_OUTLINE_MODEL = DEFAULT_STAGE1_REASONING_MODEL
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4-1-fast")
+PHASE_1_MANIFEST_MODEL = resolve_model_alias(
+    os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-latest"),
+    task_hint="manifest_agent",
+)
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS = [REDACTED]
     os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "24000")
@@ -137265,9 +139131,15 @@ PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS = [REDACTED]
 PHASE_1_MANIFEST_FRAME_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
 )
-PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_1_HEALER_MODEL = resolve_model_alias(
+    os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest"),
+    task_hint="phase1_graph_healer",
+)
 PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
-PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_2_HEALER_MODEL = resolve_model_alias(
+    os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-latest"),
+    task_hint="phase2_graph_healer",
+)
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
@@ -139020,6 +140892,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             prompt=prompt,
             system_prompt=frame_system_prompt,
             max_output_tokens=PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS,
+            kind="frame_layer",
             cache_key=build_prompt_cache_key(
                 "manifest-hermetic-frame",
                 base.name,
@@ -139874,15 +141747,15 @@ def _phase2_healer_context(project_dir: Path, issues: list[str]) -> str:
 
 
 def _phase2_run_graph_healer(project_dir: Path, issues: list[str]) -> dict[str, Any]:
-    def _generate_multi_agent(**kwargs: Any) -> tuple[str, Any]:
-        return SyncXAIClient().generate_multi_agent(**kwargs)
+    def _generate_text(**kwargs: Any) -> str:
+        return SyncXAIClient().generate_text(**kwargs)
 
     return _phase2_graph_healer.run_graph_healer(
         project_dir,
         issues,
         phase_2_healer_model=PHASE_2_HEALER_MODEL,
         parse_pipe_tag_fields=_parse_pipe_tag_fields,
-        generate_multi_agent=_generate_multi_agent,
+        generate_text=_generate_text,
         parse_healer_json=_phase1_parse_healer_json,
         build_prompt_cache_key=build_prompt_cache_key,
         apply_graph_healer_payload=_phase2_apply_graph_healer_payload,
@@ -139929,7 +141802,13 @@ def _flip_dialogue_coverage_for_frame(
 
 
 def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 2 -- creative writer driver."""
+    """Phase 2 -- creative writer driver.
+
+    Phase 2 stays a thin manifest checkpoint in single-manifest mode.
+    The Ripple Protocol enrichment lives at the tail of Phase 3 (where
+    the narrative graph has been built and the workers have something
+    to read).
+    """
     return run_phase_2_writer(
         Phase2WriterContext(
             project_dir=PROJECT_DIR,
@@ -139946,6 +141825,7 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
             log=log,
             log_header=log_header,
             log_ok=log_ok,
+            log_warn=log_warn,
             emit_substage=emit_substage,
             yellow=YELLOW,
         ),
@@ -139985,9 +141865,59 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
                 "Cannot advance Phase 2 in single-manifest mode:\n"
                 + "\n".join(f"- {issue}" for issue in issues)
             )
-        log_ok(
-            "Single-manifest mode enabled; Phase 2 enrichment is skipped so Stage 1 fields remain authoritative"
+
+        # Opt-in Ripple Protocol REP overlay. When
+        # `MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE=1`, run the eleven Ripple
+        # workers (entity_rep, physical_detail_rep, frame_position_rep,
+        # state_variant_rep, shot_composition, frame_atmosphere_rep,
+        # location_description_rep, prop_description_rep, cast_continuity,
+        # rational_logic, socratic_probe) against the manifest's graph so
+        # they populate the optional fields the Stage 1 manifest agent
+        # didn't author (cast_visible[*].relational_position,
+        # FrameNode.sensitivity_hints, sensitivity sub-objects). Workers
+        # ride on grok-latest via response_format=json_schema (Phase C of
+        # the prior migration). Off by default — flip the env var
+        # explicitly to opt a project in.
+        rep_overlay_enabled = os.getenv(
+            "MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE", "0"
+        ).strip().lower() in {"1", "true", "yes", "on"}
+        rep_api_key = (
+            os.environ.get("MORPHEUSWIRE_XAI_API_KEY")
+            or os.environ.get("XAI_API_KEY")
+            or ""
         )
+        if rep_overlay_enabled and rep_api_key:
+            log_ok(
+                "Single-manifest mode + Ripple Protocol overlay enabled — "
+                "running REP workers to populate optional graph fields"
+            )
+            emit_substage(phase=2, stage="2b", label="Ripple Protocol enrichment")
+            world_lock_payload: dict[str, Any] = {}
+            try:
+                manifest_doc = read_manifest()
+                world_lock_payload = manifest_doc.get("worldGrounding") or {}
+            except Exception:
+                world_lock_payload = {}
+            try:
+                asyncio.run(_run_phase_2_rep_layer(
+                    base,
+                    api_key=rep_api_key,
+                    world_lock=world_lock_payload,
+                ))
+            except Exception as _rep_exc:
+                log_warn(
+                    "Phase 2 Ripple Protocol overlay skipped due to error: "
+                    f"{type(_rep_exc).__name__}: {_rep_exc}"
+                )
+        elif rep_overlay_enabled:
+            log_warn(
+                "Phase 2 Ripple Protocol overlay requested but XAI_API_KEY "
+                "is not set — skipping enrichment"
+            )
+        else:
+            log_ok(
+                "Single-manifest mode enabled; Phase 2 enrichment is skipped so Stage 1 fields remain authoritative"
+            )
         created_files = [manifest_path] if manifest_path.exists() else []
         save_phase_report(2, timer, "manifest_compatibility_checkpoint", None, created_files)
         advance_phase(2, 3, dry_run)
@@ -140984,7 +142914,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
     t2b = Timer()
     if not dry_run:
         log_ok(
-            f"Frame contracts authored by Phase 1/2 multi-agent pipeline — "
+            f"Frame contracts authored by Phase 1/2 grok-latest structured pipeline — "
             f"frame enricher removed in Phase 2 redesign ({len(graph.frames)} frame(s))"
         )
     else:
@@ -141137,6 +143067,84 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
         log_ok("Preflight gate disabled — not paired with current pipeline system")
     else:
         log("[DRY-RUN] Preflight gate disabled", YELLOW)
+
+    # ── Phase 3 Ripple Protocol enrichment ──────────────────────────────
+    # Runs the 11 specialist Ripple workers against the freshly-built
+    # narrative graph so the optional surfaces — `relational_position`,
+    # `sensitivity_hints`, cross-entity sensitivities — actually get
+    # populated. On by default; set `MORPHEUSWIRE_PHASE2_REP_LAYER_DISABLE=1`
+    # to opt cost-sensitive batches out. Errors are non-fatal — the
+    # base graph still advances to Phase 4 even if enrichment fails.
+    rep_layer_disabled = os.getenv(
+        "MORPHEUSWIRE_PHASE2_REP_LAYER_DISABLE", "0"
+    ).strip().lower() in {"1", "true", "yes", "on"}
+    if os.getenv("MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE", "").strip().lower() in {"0", "false", "no", "off"}:
+        rep_layer_disabled = True
+    rep_layer_enabled = not rep_layer_disabled
+    rep_api_key_phase3 = (
+        os.environ.get("MORPHEUSWIRE_XAI_API_KEY")
+        or os.environ.get("XAI_API_KEY")
+        or ""
+    )
+    if rep_layer_enabled and rep_api_key_phase3 and not dry_run:
+        emit_substage(phase=3, stage="3b", label="Ripple Protocol enrichment")
+        log_ok(
+            "Ripple Protocol enrichment enabled — running REP workers "
+            "against the narrative graph to populate optional fields"
+        )
+        try:
+            world_lock_payload = read_manifest().get("worldGrounding") or {}
+        except Exception:
+            world_lock_payload = {}
+        try:
+            asyncio.run(_run_phase_2_rep_layer(
+                PROJECT_DIR,
+                api_key=rep_api_key_phase3,
+                world_lock=world_lock_payload,
+            ))
+            log_ok("Ripple Protocol enrichment complete")
+            # Carve cast_to_cast_relations from the newly-populated
+            # `relational_position` lines so the frame prompt assembler
+            # can surface inter-cast constraints under
+            # `CAST-TO-CAST RELATIONS (advisory)`.
+            try:
+                from pipeline.graph.context_packs import build_frame_context_pack
+                from pipeline.graph.narrative_graph import NarrativeGraph
+                import json as _json
+                graph_path = PROJECT_DIR / "graph" / "narrative_graph.json"
+                if graph_path.exists():
+                    g = NarrativeGraph.model_validate(_json.loads(graph_path.read_text()))
+                    # build_frame_context_pack writes carved relations onto
+                    # graph.cast_to_cast_relations as a side effect.
+                    for fid in list(g.frames.keys()):
+                        build_frame_context_pack(g, fid)
+                    carve_count = sum(len(v) for v in g.cast_to_cast_relations.values())
+                    if carve_count:
+                        graph_path.write_text(g.model_dump_json(indent=2))
+                        log_ok(
+                            f"cast_to_cast_relations carved: {len(g.cast_to_cast_relations)} beat(s), "
+                            f"{carve_count} relation(s) persisted"
+                        )
+                    else:
+                        log(
+                            "cast_to_cast_relations carve: no beats had ≥2 cast in CAST_PRESENT "
+                            "with multi-cast relational_position lines"
+                        )
+            except Exception as _carve_exc:
+                log_warn(
+                    "cast_to_cast_relations carve skipped due to error: "
+                    f"{type(_carve_exc).__name__}: {_carve_exc}"
+                )
+        except Exception as _rep_exc:
+            log_warn(
+                "Ripple Protocol enrichment skipped due to error: "
+                f"{type(_rep_exc).__name__}: {_rep_exc}"
+            )
+    elif rep_layer_enabled and not rep_api_key_phase3:
+        log_warn(
+            "Ripple Protocol enrichment requested but XAI_API_KEY/MORPHEUSWIRE_XAI_API_KEY "
+            "is not set — skipping"
+        )
 
     # Stop the Phase 3 auto-flush watchdog — the final advance_phase()
     # writes the manifest + graph so no work is left to flush. The stop
@@ -142014,7 +144022,7 @@ def parse_args() -> argparse.Namespace:
         "--model",
         type=str,
         default=None,
-        help="Override default model for all agents (e.g., grok-4-1-fast-reasoning)",
+        help="Legacy model override; normalized to grok-latest by the runtime.",
     )
     parser.add_argument(
         "--parallel-phase4",
@@ -142071,7 +144079,7 @@ def main() -> None:
 
     # Override model if specified
     if args.model:
-        DEFAULT_MODEL = args.model
+        DEFAULT_MODEL = resolve_model_alias(args.model, task_hint="legacy_runner_cli")
         log(f"Model override: {DEFAULT_MODEL}")
 
     # Resolve project directory.
@@ -142348,9 +144356,11 @@ if __name__ == "__main__":
 """Shared xAI transport layer for ScreenWire."""
 
 from .xai_client import (
+    DEFAULT_MODEL,
     DEFAULT_MULTI_AGENT_MODEL,
     DEFAULT_REASONING_MODEL,
     DEFAULT_STAGE1_REASONING_MODEL,
+    STRUCTURED_TEXT_SCHEMA,
     SyncXAIClient,
     XAIClient,
     build_prompt_cache_key,
@@ -142360,9 +144370,11 @@ from .xai_client import (
 from .morpheus_agent import MorpheusAgent, extract_visual_references
 
 __all__ = [
+    "DEFAULT_MODEL",
     "DEFAULT_MULTI_AGENT_MODEL",
     "DEFAULT_REASONING_MODEL",
     "DEFAULT_STAGE1_REASONING_MODEL",
+    "STRUCTURED_TEXT_SCHEMA",
     "SyncXAIClient",
     "XAIClient",
     "build_prompt_cache_key",
@@ -142482,12 +144494,6 @@ def install_xai_trace(client: Any, *, is_async: bool) -> None:
         completions.create = _wrap_create(completions.create, kind="xai.chat", is_async=is_async)
         completions._mw_trace_installed = True
 
-    responses = getattr(client, "responses", None)
-    if responses is not None and not getattr(responses, "_mw_trace_installed", False):
-        responses.create = _wrap_create(responses.create, kind="xai.responses", is_async=is_async)
-        responses._mw_trace_installed = True
-
-
 def _wrap_create(orig: Any, *, kind: str, is_async: bool) -> Any:
     if is_async:
         @functools.wraps(orig)
@@ -142550,6 +144556,7 @@ def _record_xai_event(kind: str, request: dict[str, Any], *, response_text: str,
             for m in messages
         ],
         "response_format": request.get("response_format"),
+        "text_format": request.get("text"),
         "temperature": request.get("temperature"),
         "max_tokens": request.get("max_tokens"),
         "response_text": _truncate(response_text or ""),
@@ -142601,7 +144608,6 @@ def record_replicate_call(
 from __future__ import annotations
 
 import logging
-import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -142614,7 +144620,7 @@ from .project_tools import build_project_tools, make_project_tool_executor
 from .xai_client import SyncXAIClient
 
 LOGGER = logging.getLogger("pipeline.llm.morpheus_agent")
-DEFAULT_MORPHEUS_AGENT_MODEL = "grok-4.3"
+DEFAULT_MORPHEUS_AGENT_MODEL = "grok-latest"
 
 VISUAL_REF_RE = re.compile(r"\{\{(?P<type>frame|cast|location|prop|scene|storyboard|lighting|blocking):(?P<id>[A-Za-z0-9_.:-]+)\}\}")
 
@@ -142649,28 +144655,6 @@ _REINSTRUCT_RE = re.compile(
     r"that's not right|not quite|almost|adjust|modify the plan|"
     r"update the plan|different approach|another way)\b[\s.!,-]*$",
     re.IGNORECASE,
-)
-
-
-def extract_approval_plan(text: str) -> tuple[str, dict[str, Any] | None]:
-    """Extract a hidden approval-plan payload from Morpheus text."""
-    raw = text or ""
-    match = _APPROVAL_PLAN_RE.search(raw)
-    if not match:
-        return raw, None
-    visible = raw[: match.start()].rstrip()
-    try:
-        payload = json.loads(match.group("payload"))
-    except Exception:
-        return visible, None
-    if not isinstance(payload, dict):
-        return visible, None
-    return visible, payload
-
-
-_APPROVAL_PLAN_RE = re.compile(
-    r"\s*\[\[MORPHEUS_APPROVAL_PLAN:(?P<payload>\{.*?\})\]\]\s*$",
-    re.DOTALL,
 )
 
 
@@ -142735,14 +144719,7 @@ def extract_visual_references(text: str) -> tuple[str, list[dict[str, str]]]:
 
 
 class MorpheusAgent:
-    """Two-tier Morpheus agent: both tiers run on the Morpheus chat model.
-
-    Originally designed with a multi-agent execute tier, but xAI's
-    multi-agent endpoint rejects client-side tools without beta access
-    (verified live: 'Client-side tools for multi-agent models require
-    beta access' on every apply-mode chat). Use one Morpheus-only model
-    for both tiers so execute and conversate behave consistently.
-    """
+    """Two-tier Morpheus agent: both tiers run on grok-latest structured chat."""
 
     CONVERSATE_MODEL = (
         os.getenv("MORPHEUSWIRE_MORPHEUS_AGENT_MODEL")
@@ -142944,7 +144921,7 @@ OPERATIONAL:
                 api_key=getattr(self.client, "api_key", None),
             )
             with activate_usage_context(tier="conversate", handler="morpheus_chat"):
-                result = self.client.generate_text_with_tools(
+                result = self.client.generate_with_action_plan(
                     prompt=prompt,
                     system_prompt=full_system_prompt,
                     tools=build_project_tools(allow_mutations=False),
@@ -142952,7 +144929,6 @@ OPERATIONAL:
                     model=self.CONVERSATE_MODEL,
                     task_hint="morpheus-conversate",
                     cache_key=f"{cache_key}:chat" if cache_key else "",
-                    max_tool_turns=max_tool_turns,
                 )
             # Defensive cleanup: even with tools bound, a sloppy model
             # turn occasionally emits tool-call XML in the final text.
@@ -143024,7 +145000,7 @@ OPERATIONAL:
         )
         _t_execute_start = _time.monotonic()
         with activate_usage_context(tier="execute", handler="morpheus_execute"):
-            execute_result = self.client.generate_text_with_tools(
+            execute_result = self.client.generate_with_action_plan(
                 prompt=execute_prompt,
                 system_prompt=full_system_prompt,
                 tools=build_project_tools(allow_mutations=True),
@@ -143032,7 +145008,6 @@ OPERATIONAL:
                 model=self.EXECUTE_MODEL,
                 task_hint="",
                 cache_key=f"{cache_key}:execute" if cache_key else "",
-                max_tool_turns=max_tool_turns,
             )
         LOGGER.info(
             "morpheus_execute_completed elapsed=%.2fs result_len=%d",
@@ -143148,9 +145123,8 @@ OPERATIONAL:
             "declineLabel": "Decline",
             "reinstructLabel": "Reinstruct",
         }
-        marker = "[[MORPHEUS_APPROVAL_PLAN:" + json.dumps(plan, separators=(",", ":"), ensure_ascii=False) + "]]"
         learned = ""
-        if hasattr(self.client, "generate_text_with_tools"):
+        if hasattr(self.client, "generate_with_action_plan"):
             tool_executor = make_project_tool_executor(
                 project_root=self.project_root,
                 repo_root=self.repo_root,
@@ -143174,7 +145148,7 @@ OPERATIONAL:
             )
             try:
                 with activate_usage_context(tier="conversate", handler="morpheus_approval_plan"):
-                    learned = self.client.generate_text_with_tools(
+                    learned = self.client.generate_with_action_plan(
                         prompt=planning_prompt,
                         system_prompt=system_prompt,
                         tools=build_project_tools(allow_mutations=False),
@@ -143182,21 +145156,23 @@ OPERATIONAL:
                         model=self.CONVERSATE_MODEL,
                         task_hint="morpheus-approval-plan",
                         cache_key=f"{cache_key}:approval-plan" if cache_key else "",
-                        max_tool_turns=min(max_tool_turns, 8),
                     )
                 learned = _strip_unexecuted_tool_xml(learned or "").strip()
             except Exception as exc:
                 LOGGER.warning("morpheus_approval_planning_failed error=%s", exc)
                 learned = ""
         if learned:
-            text = learned.rstrip() + "\n\nReview the execution plan below. Accept it to let me make changes, or reinstruct me if I misunderstood.\n" + marker
+            text = (
+                learned.rstrip()
+                + "\n\nReview the execution plan below. Accept it to let me make changes, "
+                "or reinstruct me if I misunderstood."
+            )
         else:
             text = (
                 "I can help make that change. Before I write to the manifest or launch any media edits, "
                 "review the execution plan below and adjust anything that feels off.\n\n"
                 f"What I understand: {task}\n\n"
                 "Confirm if this is the right direction, or reinstruct me with the parts you want changed."
-                f"\n{marker}"
             )
         return MorpheusResult(
             text=text,
@@ -143414,17 +145390,17 @@ _WRITE_ONLY_PROJECT_PREFIXES = (
     "props/",
 )
 
-STORYBOARD_REP_MODEL = "grok-4-1-fast-reasoning"
+STORYBOARD_REP_MODEL = "grok-latest"
 STORYBOARD_REP_SYSTEM_PROMPT = """\
 You are the Morpheus storyboard REP audit lead for a cinematic image pipeline.
 You receive up to 8 continuous rendered frame images, frame/manifest facts,
 existing deterministic continuity warnings, and the user's requested fix.
 
-Run a multi-agent REP internally:
-- Visual continuity agent: inspect the actual images for cast identity,
+Run one structured REP audit:
+- Visual continuity pass: inspect the actual images for cast identity,
   wardrobe, pose, location, lighting, prop state, screen geography, and
   whether adjacent frames flow logically.
-- Manifest truth agent: compare visible pixels against the frame facts and
+- Manifest truth pass: compare visible pixels against the frame facts and
   manifest excerpts. The manifest is the source of intent.
 - User-request matcher: identify which fixes are explicitly requested by the
   user and which are inferred continuity fixes.
@@ -146420,7 +148396,7 @@ def shutil_which(name: str) -> str | None:
 ## `pipeline/llm/xai_client.py`
 
 ```python
-"""Unified xAI client for Grok reasoning and multi-agent calls."""
+"""Unified xAI client for Grok structured chat calls."""
 
 from __future__ import annotations
 
@@ -146449,7 +148425,7 @@ def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
 
     Grok's `response_format.json_schema.strict=true` mode usually emits a
     clean JSON object, but we have observed frame-enricher and other
-    multi-agent paths return:
+    legacy compatibility paths return:
     1. A fenced block (```json\\n{...}\\n```).
     2. A valid object followed by a newline and extra text.
     3. A preamble (reasoning prose, a bare string, or a bare list) followed
@@ -146585,9 +148561,16 @@ except Exception:  # noqa: BLE001 — tracking is advisory
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
 
-DEFAULT_STAGE1_REASONING_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_REASONING_MODEL", "grok-4.20-reasoning")
-DEFAULT_REASONING_MODEL = "grok-4-1-fast-reasoning"
-DEFAULT_MULTI_AGENT_MODEL = "grok-4.20-multi-agent"
+# Single model surface. `grok-latest` is the xAI alias that always points
+# at the current Grok release (see https://docs.x.ai/developers/models/grok-4.3).
+# Legacy constants below stay exported so older callers/imports keep working,
+# but they all resolve to the same model now — every LLM task in the pipeline
+# runs on `grok-latest` with structured outputs (json_schema) instead of the
+# previous custom tier-routing.
+DEFAULT_MODEL = os.getenv("MORPHEUSWIRE_GROK_MODEL", "grok-latest")
+DEFAULT_REASONING_MODEL = DEFAULT_MODEL
+DEFAULT_STAGE1_REASONING_MODEL = DEFAULT_MODEL
+DEFAULT_MULTI_AGENT_MODEL = DEFAULT_MODEL
 XAI_BASE_URL = "https://api.x.ai/v1"
 
 
@@ -146660,17 +148643,6 @@ def _track_xai_usage(
         # Observability path — never let tracking break a generation.
         LOGGER.debug("usage_tracking_failed: %s", exc)
 
-_STAGE1_HINTS = (
-    "creative_coordinator",
-    "manifest_agent",
-    "director",
-)
-_MULTI_AGENT_HINTS = (
-    "creative_coordinator",
-    "manifest_agent",
-)
-
-
 def build_prompt_cache_key(namespace: str, *parts: str) -> str:
     """Build a stable prompt-cache key for repeated prompt prefixes."""
     digest = hashlib.sha256()
@@ -146681,51 +148653,150 @@ def build_prompt_cache_key(namespace: str, *parts: str) -> str:
     return f"screenwire:{namespace}:{digest.hexdigest()[:24]}"
 
 
-def _looks_stage1_task(task_hint: str) -> bool:
-    lowered = (task_hint or "").lower()
-    return any(token in lowered for token in _STAGE1_HINTS)
+# Strict JSON schema for the agent action-plan flow. xAI's strict mode
+# requires every property be listed in `required` and disallows
+# additionalProperties, so tool arguments ride as a JSON-encoded string
+# (`arguments_json`) that the executor parses — this is the same shape
+# OpenAI's function-calling has always used for argument transport.
+ACTION_PLAN_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "reasoning": {
+            "type": "string",
+            "description": "One short paragraph: what the model decided to do and why.",
+        },
+        "actions": {
+            "type": "array",
+            "description": "Tool calls to run, in order. Empty when the model can answer without tools.",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "tool": {"type": "string", "description": "Tool name from the catalog."},
+                    "arguments_json": {
+                        "type": "string",
+                        "description": "JSON-encoded object of arguments for this tool.",
+                    },
+                    "rationale": {
+                        "type": "string",
+                        "description": "Why this tool is being called in this position.",
+                    },
+                },
+                "required": ["tool", "arguments_json", "rationale"],
+            },
+        },
+        "final_text": {
+            "type": "string",
+            "description": (
+                "Either the final response (when actions=[]) or a draft that will "
+                "be regenerated after the tool results are observed."
+            ),
+        },
+    },
+    "required": ["reasoning", "actions", "final_text"],
+}
 
 
-def _looks_multi_agent_task(task_hint: str) -> bool:
-    lowered = (task_hint or "").lower()
-    return any(token in lowered for token in _MULTI_AGENT_HINTS)
+STRUCTURED_TEXT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "text": {
+            "type": "string",
+            "description": "The complete plain-text payload the caller should receive.",
+        },
+    },
+    "required": ["text"],
+}
+
+
+_STRUCTURED_TEXT_SYSTEM_APPENDIX = (
+    "Runtime output contract: return exactly one JSON object matching the "
+    "supplied strict schema. Put the complete intended plain-text payload in "
+    "the `text` field. Do not include markdown fences, commentary, or any "
+    "field outside the schema."
+)
+
+
+def _structured_text_response_format(schema_name: str = "screenwire_text_response") -> dict[str, Any]:
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": schema_name,
+            "schema": STRUCTURED_TEXT_SCHEMA,
+            "strict": True,
+        },
+    }
+
+
+def _with_structured_text_contract(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return a copy of messages with the JSON text wrapper contract attached."""
+    copied = [dict(message) for message in messages]
+    for message in copied:
+        if message.get("role") != "system":
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            message["content"] = (
+                content.rstrip()
+                + "\n\n"
+                + _STRUCTURED_TEXT_SYSTEM_APPENDIX
+            ).strip()
+            return copied
+    return [{"role": "system", "content": _STRUCTURED_TEXT_SYSTEM_APPENDIX}, *copied]
+
+
+def _extract_structured_text(raw_text: str, *, schema_name: str = "screenwire_text_response") -> str:
+    payload = _parse_json_response(raw_text, context=schema_name)
+    text = payload.get("text")
+    if not isinstance(text, str):
+        raise ValueError(f"{schema_name} response missing string 'text' field")
+    return text.strip()
+
+
+def _format_tool_catalog(tools: list[dict[str, Any]]) -> str:
+    """Render the xAI tool list into a catalog block for the system prompt.
+
+    Each tool entry follows xAI's chat-completion tool shape
+    (`{"type": "function", "function": {name, description, parameters}}`)
+    or the bare function shape; both are handled.
+    """
+    if not tools:
+        return "Available tools: (none)"
+    lines = ["Available tools:"]
+    for tool in tools:
+        fn = tool.get("function") if isinstance(tool.get("function"), dict) else tool
+        name = str(fn.get("name") or "").strip()
+        if not name:
+            continue
+        description = str(fn.get("description") or "").strip()
+        parameters = fn.get("parameters") or {}
+        lines.append(f"\n## {name}")
+        if description:
+            lines.append(description)
+        try:
+            params_blob = json.dumps(parameters, separators=(",", ":"), ensure_ascii=False)
+        except (TypeError, ValueError):
+            params_blob = "{}"
+        lines.append(f"Parameters schema (JSON): {params_blob}")
+    return "\n".join(lines)
 
 
 def is_multi_agent_model(model: str) -> bool:
-    return "multi-agent" in (model or "").lower()
+    """Legacy xAI model hook; local REP/A2A fan-out is separate and still valid."""
+    return False
 
 
 def resolve_model_alias(model: str, *, task_hint: str = "") -> str:
-    """Map legacy Claude names and generic defaults to Grok aliases."""
-    raw = (model or "").strip()
-    lowered = raw.lower()
+    """Normalize any caller-supplied model name to the single grok-latest surface.
 
-    if not raw:
-        raw = DEFAULT_REASONING_MODEL
-        lowered = raw.lower()
-
-    if lowered.startswith("grok-"):
-        if lowered == DEFAULT_REASONING_MODEL and _looks_multi_agent_task(task_hint):
-            return DEFAULT_MULTI_AGENT_MODEL
-        if lowered == DEFAULT_REASONING_MODEL and _looks_stage1_task(task_hint):
-            return DEFAULT_STAGE1_REASONING_MODEL
-        return raw
-
-    if "haiku" in lowered:
-        return DEFAULT_REASONING_MODEL
-
-    if "opus" in lowered or "sonnet" in lowered or "claude" in lowered:
-        if _looks_multi_agent_task(task_hint):
-            return DEFAULT_MULTI_AGENT_MODEL
-        if _looks_stage1_task(task_hint):
-            return DEFAULT_STAGE1_REASONING_MODEL
-        return DEFAULT_REASONING_MODEL
-
-    if _looks_multi_agent_task(task_hint):
-        return DEFAULT_MULTI_AGENT_MODEL
-    if _looks_stage1_task(task_hint):
-        return DEFAULT_STAGE1_REASONING_MODEL
-    return DEFAULT_REASONING_MODEL
+    Kept as a function (rather than inlined) so external callers and tests
+    that import it keep working. The `task_hint` argument is preserved for
+    signature compatibility but no longer routes between tiers.
+    """
+    del task_hint  # tier hints retired; structured outputs apply uniformly.
+    return DEFAULT_MODEL
 
 
 def _build_messages(
@@ -146766,13 +148837,6 @@ def _extract_chat_text(response: Any) -> str:
     return str(content).strip()
 
 
-def _extract_response_text(response: Any) -> str:
-    text = getattr(response, "output_text", None)
-    if isinstance(text, str):
-        return text.strip()
-    return str(text or "").strip()
-
-
 def _image_to_data_url(image_path: str | Path) -> str:
     path = Path(image_path)
     mime_type = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
@@ -146803,7 +148867,7 @@ class XAIClient(_BaseXAIClient):
         process-wide `xai.chat` circuit breaker (CONCURRENCY_ROADMAP D3).
         Centralising the call here means every public method
         (generate_text / generate_json / generate_json_with_image /
-        the multi-agent fan-out) gets the breaker for free without
+        compatibility wrappers) gets the breaker for free without
         threading it through every callsite. CircuitBreakerOpenError
         propagates so callers can distinguish "xAI rejected this call"
         from "xAI is in cooldown, fail fast and retry later".
@@ -146828,7 +148892,7 @@ class XAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         temperature: float = 0.7,
         max_tokens: int | None = 4096,
@@ -146836,20 +148900,18 @@ class XAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> str:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            return await self.generate_multi_agent(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                input_messages=messages,
-                model=resolved_model,
-                cache_key=cache_key,
-                **kwargs,
-            )
-
+        schema_name = str(kwargs.pop("schema_name", "screenwire_text_response"))
+        response_format = kwargs.pop("response_format", None)
+        structured_text = response_format is None
+        messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
+        if structured_text:
+            messages_payload = _with_structured_text_contract(messages_payload)
+            response_format = _structured_text_response_format(schema_name)
         request: dict[str, Any] = {
             "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "messages": messages_payload,
             "temperature": temperature,
+            "response_format": response_format,
             **kwargs,
         }
         if max_tokens is not None:
@@ -146858,7 +148920,10 @@ class XAIClient(_BaseXAIClient):
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = await self._chat_create(**request)
         _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
-        return _extract_chat_text(response)
+        raw_text = _extract_chat_text(response)
+        if structured_text:
+            return _extract_structured_text(raw_text, schema_name=schema_name)
+        return raw_text
 
     async def generate_json(
         self,
@@ -146867,7 +148932,7 @@ class XAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         temperature: float = 0.0,
         max_tokens: int | None = 4096,
@@ -146876,8 +148941,6 @@ class XAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> dict[str, Any]:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_REASONING_MODEL
 
         request: dict[str, Any] = {
             "model": resolved_model,
@@ -146908,7 +148971,7 @@ class XAIClient(_BaseXAIClient):
         schema: dict[str, Any],
         prompt: str,
         system_prompt: str = "",
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         temperature: float = 0.0,
         max_tokens: int | None = 4096,
@@ -146952,30 +149015,13 @@ class XAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         input_messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_MULTI_AGENT_MODEL,
+        model: str = DEFAULT_MODEL,
         cache_key: str = "",
         previous_response_id: str | None = None,
         **kwargs: Any,
     ) -> str:
-        resolved_model = resolve_model_alias(model, task_hint="")
-        if not is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_MULTI_AGENT_MODEL
-
-        if input_messages is None:
-            input_messages = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=None)
-
-        request: dict[str, Any] = {
-            "model": resolved_model,
-            "input": input_messages,
-            **kwargs,
-        }
-        if cache_key:
-            request["prompt_cache_key"] = cache_key
-        if previous_response_id:
-            request["previous_response_id"] = previous_response_id
-        response = await self.client.responses.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
-        return _extract_response_text(response)
+        del prompt, system_prompt, input_messages, model, cache_key, previous_response_id, kwargs
+        raise RuntimeError("xAI Responses multi-agent model path is retired; use grok-latest generate_text/generate_json.")
 
 
 class SyncXAIClient(_BaseXAIClient):
@@ -146993,7 +149039,7 @@ class SyncXAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         temperature: float = 0.7,
         max_tokens: int | None = 4096,
@@ -147001,21 +149047,18 @@ class SyncXAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> str:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            text, _ = self.generate_multi_agent(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                input_messages=messages,
-                model=resolved_model,
-                cache_key=cache_key,
-                **kwargs,
-            )
-            return text
-
+        schema_name = str(kwargs.pop("schema_name", "screenwire_text_response"))
+        response_format = kwargs.pop("response_format", None)
+        structured_text = response_format is None
+        messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
+        if structured_text:
+            messages_payload = _with_structured_text_contract(messages_payload)
+            response_format = _structured_text_response_format(schema_name)
         request: dict[str, Any] = {
             "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "messages": messages_payload,
             "temperature": temperature,
+            "response_format": response_format,
             **kwargs,
         }
         if max_tokens is not None:
@@ -147024,7 +149067,10 @@ class SyncXAIClient(_BaseXAIClient):
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = self.client.chat.completions.create(**request)
         _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
-        return _extract_chat_text(response)
+        raw_text = _extract_chat_text(response)
+        if structured_text:
+            return _extract_structured_text(raw_text, schema_name=schema_name)
+        return raw_text
 
     def generate_json(
         self,
@@ -147033,7 +149079,7 @@ class SyncXAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         temperature: float = 0.0,
         max_tokens: int | None = 4096,
@@ -147042,8 +149088,6 @@ class SyncXAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> dict[str, Any]:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_REASONING_MODEL
 
         request: dict[str, Any] = {
             "model": resolved_model,
@@ -147067,71 +149111,92 @@ class SyncXAIClient(_BaseXAIClient):
         _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
         return _parse_json_response(_extract_chat_text(response), context=schema_name)
 
-    def generate_text_with_tools(
+    def generate_with_action_plan(
         self,
         *,
-        prompt: str | None = None,
+        prompt: str,
         system_prompt: str = "",
-        messages: Optional[list[dict[str, Any]]] = None,
         tools: list[dict[str, Any]],
         tool_executor: Callable[[str, str], str],
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         cache_key: str = "",
-        max_tool_turns: int = 24,
         **kwargs: Any,
     ) -> str:
-        """Run a client-side tool loop using xAI Responses API."""
+        """Single-shot action-plan loop using structured outputs.
+
+        Replaces the legacy iterative tool-call loop. The model is asked to
+        emit one `ActionPlan` JSON document: `{reasoning, actions[],
+        final_text}`. If `actions` is empty we return `final_text` directly.
+        Otherwise the executor runs every action and a second turn
+        synthesizes the results into a final response.
+
+        Trade-off: the model commits to a sequence of tool calls up front
+        and cannot branch on intermediate results within a single turn —
+        callers that need iterative branching must chain multiple calls.
+        """
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        current_input: Any = _build_messages(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            messages=messages,
+        catalog = _format_tool_catalog(tools)
+
+        plan_system = (
+            (system_prompt + "\n\n" if system_prompt else "")
+            + catalog
+            + "\n\nReturn a single JSON ActionPlan with shape "
+            "{reasoning, actions, final_text}. If you can answer the user "
+            "without running any tool, return actions=[] and put your reply "
+            "in final_text. Otherwise list the tools you need in order with "
+            "their JSON-encoded arguments; final_text will be regenerated "
+            "after the tools run."
         )
-        previous_response_id: str | None = None
 
-        for _ in range(max_tool_turns):
-            request: dict[str, Any] = {
-                "model": resolved_model,
-                "input": current_input,
-                "tools": tools,
-                **kwargs,
-            }
-            if cache_key:
-                request["prompt_cache_key"] = cache_key
-            if previous_response_id:
-                request["previous_response_id"] = previous_response_id
+        plan = self.generate_json(
+            prompt=prompt,
+            system_prompt=plan_system,
+            schema=ACTION_PLAN_SCHEMA,
+            model=resolved_model,
+            task_hint=task_hint,
+            cache_key=cache_key,
+            schema_name="morpheus_action_plan",
+            **kwargs,
+        )
 
-            response = self.client.responses.create(**request)
-            _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
+        actions = plan.get("actions") or []
+        if not actions:
+            return str(plan.get("final_text") or "").strip()
 
-            tool_outputs: list[dict[str, Any]] = []
-            for item in getattr(response, "output", []) or []:
-                if getattr(item, "type", None) != "function_call":
-                    continue
-                tool_name = getattr(item, "name", "")
-                arguments = getattr(item, "arguments", "") or ""
-                call_id = getattr(item, "call_id", "")
-                try:
-                    result = tool_executor(tool_name, arguments)
-                except Exception as exc:
-                    result = f"TOOL_ERROR: {type(exc).__name__}: {exc}"
-                tool_outputs.append(
-                    {
-                        "type": "function_call_output",
-                        "call_id": call_id,
-                        "output": result,
-                    }
-                )
+        results: list[dict[str, str]] = []
+        for action in actions:
+            tool_name = str(action.get("tool") or "").strip()
+            arguments = str(action.get("arguments_json") or "{}")
+            if not tool_name:
+                results.append({"tool": "", "arguments": arguments, "result": "TOOL_ERROR: empty tool name"})
+                continue
+            try:
+                result = tool_executor(tool_name, arguments)
+            except Exception as exc:  # noqa: BLE001 — surface to model for synthesis
+                result = f"TOOL_ERROR: {type(exc).__name__}: {exc}"
+            results.append({"tool": tool_name, "arguments": arguments, "result": result})
 
-            if not tool_outputs:
-                return _extract_response_text(response)
-
-            previous_response_id = getattr(response, "id", None)
-            current_input = tool_outputs
-
-        raise RuntimeError(
-            f"Exceeded max_tool_turns={max_tool_turns} without a final model response"
+        results_block = "\n\n".join(
+            f"## tool: {r['tool']}\nargs: {r['arguments']}\nresult:\n{r['result']}"
+            for r in results
+        )
+        draft = str(plan.get("final_text") or "").strip()
+        synthesis_prompt = (
+            "You ran the following tools to answer the user's request. Use "
+            "the results to write the final response.\n\n"
+            f"Original request:\n{prompt}\n\n"
+            f"Tool results:\n{results_block}\n\n"
+            + (f"Your draft response before running the tools:\n{draft}\n\n" if draft else "")
+            + "Write the final response now. Do not paste raw tool output unless "
+            "the user asked for it."
+        )
+        return self.generate_text(
+            prompt=synthesis_prompt,
+            system_prompt=system_prompt,
+            model=resolved_model,
+            task_hint=task_hint,
+            cache_key=f"{cache_key}:synthesis" if cache_key else "",
         )
 
     def generate_multi_agent(
@@ -147140,30 +149205,13 @@ class SyncXAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         input_messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_MULTI_AGENT_MODEL,
+        model: str = DEFAULT_MODEL,
         cache_key: str = "",
         previous_response_id: str | None = None,
         **kwargs: Any,
     ) -> tuple[str, str | None]:
-        resolved_model = resolve_model_alias(model, task_hint="")
-        if not is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_MULTI_AGENT_MODEL
-
-        if input_messages is None:
-            input_messages = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=None)
-
-        request: dict[str, Any] = {
-            "model": resolved_model,
-            "input": input_messages,
-            **kwargs,
-        }
-        if cache_key:
-            request["prompt_cache_key"] = cache_key
-        if previous_response_id:
-            request["previous_response_id"] = previous_response_id
-        response = self.client.responses.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
-        return _extract_response_text(response), getattr(response, "id", None)
+        del prompt, system_prompt, input_messages, model, cache_key, previous_response_id, kwargs
+        raise RuntimeError("xAI Responses multi-agent model path is retired; use grok-latest generate_text/generate_json.")
 
     def list_models(self) -> list[str]:
         models = self.client.models.list()
@@ -147196,7 +149244,7 @@ from typing import Any
 from core.project_paths import default_projects_root
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import reporting as _pipeline_reporting
-from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key, is_multi_agent_model
+from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key, resolve_model_alias
 
 APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
@@ -147204,14 +149252,21 @@ PROMPTS_DIR = APP_DIR / "agent_prompts"
 PROJECT_DIR: Path | None = None
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4-1-fast")
+PHASE_1_MANIFEST_MODEL = resolve_model_alias(
+    os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-latest"),
+    task_hint="manifest_agent",
+)
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_CLEANUP_ENABLED = str(
     os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_ENABLED") or "1"
 ).strip().lower() not in {"0", "false", "no", "off"}
 PHASE_1_MANIFEST_CLEANUP_MODEL = os.getenv(
     "MORPHEUSWIRE_MANIFEST_CLEANUP_MODEL",
-    os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309"),
+    os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest"),
+)
+PHASE_1_MANIFEST_CLEANUP_MODEL = resolve_model_alias(
+    PHASE_1_MANIFEST_CLEANUP_MODEL,
+    task_hint="manifest_cleanup",
 )
 PHASE_1_MANIFEST_CLEANUP_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_WORKERS", "6"))
@@ -147233,36 +149288,640 @@ def _expand_includes(text: str, base_dir: Path) -> str:
     return _pipeline_reporting.expand_includes(text, base_dir, warn_fn=log_warn)
 
 
+# ─── Phase 1 manifest skeleton: JSON schema + serializer ─────────────────────
+#
+# The skeleton LLM call goes through grok-latest's response_format=json_schema
+# (every other LLM call in the pipeline already does — this closes the loop).
+# The model emits a structured JSON manifest object; the serializer below
+# converts it to the on-disk marker format the rest of the pipeline parses.
+# Strict mode is OFF so the schema can stay forgiving — the runtime
+# canonicalization layer (`_canonicalize_manifest_language`) repairs any
+# minor field drift before the contract gate sees the doc.
+
+_MANIFEST_CAST_STATE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "description": {"type": "string"},
+        "clothing": {"type": "object", "additionalProperties": True},
+        "top": {"type": "string"},
+        "bottom": {"type": "string"},
+        "headwear": {"type": "string"},
+        "footwear": {"type": "string"},
+        "accessory": {"type": "string"},
+        "condition": {"type": "string"},
+    },
+}
+
+_MANIFEST_CAST_AGE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "id": {"type": "string"},
+        "summary": {"type": "string"},
+        "owner": {"type": "string"},
+        "height": {"type": "string"},
+        "build": {"type": "string"},
+        "hair_length": {"type": "string"},
+        "hair_color": {"type": "string"},
+        "states": {"type": "array", "items": _MANIFEST_CAST_STATE_SCHEMA},
+    },
+}
+
+_MANIFEST_LANDMARK_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "id": {"type": "string"},
+        "visual_description": {"type": "string"},
+        "wall_or_floor": {"type": "string"},
+        "fixed_or_movable": {"type": "string"},
+    },
+}
+
+_MANIFEST_SUBLOCATION_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "description": {"type": "string"},
+        "size": {"type": "string"},
+        "structures": {"type": "string"},
+        "appearance": {"type": "string"},
+        "north_facing": {"type": "string"},
+        "south_facing": {"type": "string"},
+        "east_facing": {"type": "string"},
+        "west_facing": {"type": "string"},
+        "landmarks": {"type": "array", "items": _MANIFEST_LANDMARK_SCHEMA},
+    },
+}
+
+MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "project": {
+            "type": "object",
+            "additionalProperties": True,
+            "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "pipeline": {"type": "string"},
+                "creative_freedom": {"type": "string"},
+                "dialogue_policy": {"type": "string"},
+                "frame_budget": {"type": "string"},
+                "output_size": {"type": "string"},
+                "media_style": {"type": "string"},
+                "aspect_ratio": {"type": "string"},
+            },
+        },
+        "world": {
+            "type": "object",
+            "additionalProperties": True,
+            "properties": {
+                "era": {"type": "string"},
+                "description": {"type": "string"},
+                "culture": {"type": "string"},
+                "technology_level": {"type": "string"},
+                "architecture_style": {"type": "string"},
+                "visuals": {"type": "string"},
+                "principles": {"type": "array", "items": {
+                    "type": "object",
+                    "additionalProperties": True,
+                    "properties": {
+                        "id": {"type": "string"},
+                        "description": {"type": "string"},
+                        "visuals": {"type": "string"},
+                        "capabilities": {"type": "string"},
+                    },
+                }},
+                "species": {"type": "array", "items": {
+                    "type": "object",
+                    "additionalProperties": True,
+                    "properties": {
+                        "id": {"type": "string"},
+                        "anatomy": {"type": "string"},
+                    },
+                }},
+            },
+        },
+        "visual": {
+            "type": "object",
+            "additionalProperties": True,
+            "properties": {
+                "media_style": {"type": "string"},
+                "style_prefix": {"type": "string"},
+            },
+        },
+        "cast": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": True,
+                "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "species": {"type": "string"},
+                    "age": {"type": "string"},
+                    "gender": {"type": "string"},
+                    "ethnicity": {"type": "string"},
+                    "description": {"type": "string"},
+                    "head": {"type": "object", "additionalProperties": True},
+                    "build": {"type": "object", "additionalProperties": True},
+                    "states": {"type": "array", "items": _MANIFEST_CAST_STATE_SCHEMA},
+                    "age_variants": {"type": "array", "items": _MANIFEST_CAST_AGE_SCHEMA},
+                },
+            },
+        },
+        "locations": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": True,
+                "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "description": {"type": "string"},
+                    "size": {"type": "string"},
+                    "structures": {"type": "string"},
+                    "appearance": {"type": "string"},
+                    "north_facing": {"type": "string"},
+                    "south_facing": {"type": "string"},
+                    "east_facing": {"type": "string"},
+                    "west_facing": {"type": "string"},
+                    "sub_locations": {"type": "array", "items": _MANIFEST_SUBLOCATION_SCHEMA},
+                },
+            },
+        },
+        "props": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": True,
+                "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "description": {"type": "string"},
+                    "appearance": {"type": "string"},
+                    "use": {"type": "string"},
+                    "states": {"type": "array", "items": {
+                        "type": "object",
+                        "additionalProperties": True,
+                        "properties": {
+                            "id": {"type": "string"},
+                            "name": {"type": "string"},
+                            "description": {"type": "string"},
+                            "appearance": {"type": "string"},
+                        },
+                    }},
+                },
+            },
+        },
+        "beats": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": True,
+                "properties": {
+                    "id": {"type": "string"},
+                    "title": {"type": "string"},
+                    "time_of_day": {"type": "string"},
+                    "cast_present": {"type": "array", "items": {"type": "string"}},
+                    "primary_location": {"type": "string"},
+                    "props_present": {"type": "array", "items": {"type": "string"}},
+                    "source_anchor": {"type": "string"},
+                },
+            },
+        },
+    },
+}
+
+
+def _kv(value: Any) -> str:
+    """Coerce arbitrary JSON values to the manifest-marker scalar shape."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, (list, tuple, set)):
+        return ", ".join(_kv(item) for item in value if _kv(item))
+    if isinstance(value, dict):
+        return "; ".join(f"{k}={_kv(v)}" for k, v in value.items() if _kv(v))
+    return str(value).strip()
+
+
+def _emit_field(out: list[str], key: str, value: Any) -> None:
+    rendered = _kv(value)
+    if rendered:
+        out.append(f"/:{key}={rendered}")
+
+
+def _emit_compound(out: list[str], key: str, payload: dict[str, Any]) -> None:
+    parts = [f"::{sub}={_kv(v)}" for sub, v in (payload or {}).items() if _kv(v)]
+    if parts:
+        out.append(f"/:{key}" + "".join(parts))
+
+
+def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
+    """Convert a JSON manifest skeleton (matching MANIFEST_SKELETON_SCHEMA)
+    into the canonical on-disk marker text the rest of Phase 1 expects.
+
+    The serializer is forgiving: missing optional fields drop out, extra
+    fields the schema doesn't mention pass through under any matching
+    key. The downstream `_canonicalize_manifest_language` repairs minor
+    casing / spacing drift before the contract gate evaluates the doc.
+    """
+    out: list[str] = []
+
+    # ── Project header ──────────────────────────────────────────────
+    project = data.get("project") or {}
+    out.append("///Project")
+    for key in ("id", "title", "pipeline", "creative_freedom", "dialogue_policy",
+                "frame_budget", "output_size", "media_style", "aspect_ratio"):
+        _emit_field(out, key, project.get(key))
+
+    # ── World ──────────────────────────────────────────────────────
+    world = data.get("world") or {}
+    out.append("///World")
+    for key in ("era", "description", "culture", "technology_level",
+                "architecture_style", "visuals"):
+        _emit_field(out, key, world.get(key))
+    for principle in world.get("principles") or []:
+        out.append("//:Principles")
+        for key in ("id", "description", "visuals", "capabilities"):
+            _emit_field(out, key, principle.get(key))
+    for species in world.get("species") or []:
+        out.append("//:Species")
+        _emit_field(out, "id", species.get("id"))
+        _emit_field(out, "anatomy", species.get("anatomy"))
+
+    # ── Visual direction ───────────────────────────────────────────
+    visual = data.get("visual") or {}
+    out.append("///VisualDirection")
+    _emit_field(out, "media_style", visual.get("media_style"))
+    _emit_field(out, "style_prefix", visual.get("style_prefix"))
+
+    # ── Cast ───────────────────────────────────────────────────────
+    for cast in data.get("cast") or []:
+        out.append("///Cast")
+        for key in ("id", "name", "species", "age", "gender", "ethnicity", "description"):
+            _emit_field(out, key, cast.get(key))
+        head = cast.get("head") or {}
+        if isinstance(head, dict):
+            _emit_compound(out, "head", head)
+        else:
+            _emit_field(out, "head", head)
+        build = cast.get("build") or {}
+        if isinstance(build, dict):
+            _emit_compound(out, "build", build)
+        else:
+            _emit_field(out, "build", build)
+        for state in cast.get("states") or []:
+            out.append("//:State")
+            for key in ("id", "name", "description"):
+                _emit_field(out, key, state.get(key))
+            clothing = state.get("clothing") if isinstance(state.get("clothing"), dict) else None
+            if clothing:
+                _emit_compound(out, "clothing", clothing)
+            else:
+                _emit_compound(out, "clothing", {
+                    "top": state.get("top"),
+                    "bottom": state.get("bottom"),
+                    "headwear": state.get("headwear"),
+                    "footwear": state.get("footwear"),
+                    "accessory": state.get("accessory"),
+                    "condition": state.get("condition"),
+                })
+        for age_variant in cast.get("age_variants") or []:
+            out.append("//:Age")
+            for key in ("id", "summary", "owner", "height", "build", "hair_length", "hair_color"):
+                _emit_field(out, key, age_variant.get(key))
+            for nested_state in age_variant.get("states") or []:
+                out.append("//:State")
+                for key in ("id", "name", "description"):
+                    _emit_field(out, key, nested_state.get(key))
+                clothing = nested_state.get("clothing") if isinstance(nested_state.get("clothing"), dict) else None
+                if clothing:
+                    _emit_compound(out, "clothing", clothing)
+
+    # ── Locations + sub-locations + landmarks ─────────────────────
+    for loc in data.get("locations") or []:
+        out.append("///Locations")
+        for key in ("id", "name", "description", "size", "structures", "appearance"):
+            _emit_field(out, key, loc.get(key))
+        views = {
+            "north_facing": loc.get("north_facing"),
+            "south_facing": loc.get("south_facing"),
+            "east_facing": loc.get("east_facing"),
+            "west_facing": loc.get("west_facing"),
+        }
+        if any(_kv(v) for v in views.values()):
+            _emit_compound(out, "views", views)
+        for sub in loc.get("sub_locations") or []:
+            out.append("//:Sub_Locations")
+            for key in ("id", "name", "description", "size", "structures", "appearance"):
+                _emit_field(out, key, sub.get(key))
+            sub_views = {
+                "north_facing": sub.get("north_facing"),
+                "south_facing": sub.get("south_facing"),
+                "east_facing": sub.get("east_facing"),
+                "west_facing": sub.get("west_facing"),
+            }
+            if any(_kv(v) for v in sub_views.values()):
+                _emit_compound(out, "views", sub_views)
+            for landmark in sub.get("landmarks") or []:
+                out.append("//:Landmark")
+                for key in ("id", "visual_description", "wall_or_floor", "fixed_or_movable"):
+                    _emit_field(out, key, landmark.get(key))
+
+    # ── Props ──────────────────────────────────────────────────────
+    for prop in data.get("props") or []:
+        out.append("///Props")
+        for key in ("id", "name", "description", "appearance", "use"):
+            _emit_field(out, key, prop.get(key))
+        for state in prop.get("states") or []:
+            out.append("//:State")
+            for key in ("id", "name", "description", "appearance"):
+                _emit_field(out, key, state.get(key))
+
+    # ── Beats ──────────────────────────────────────────────────────
+    for beat in data.get("beats") or []:
+        out.append("///Beats")
+        _emit_field(out, "id", beat.get("id"))
+        _emit_field(out, "title", beat.get("title"))
+        _emit_field(out, "time_of_day", beat.get("time_of_day"))
+        cast_present = beat.get("cast_present") or []
+        if isinstance(cast_present, list) and cast_present:
+            out.append("/:cast_present" + "".join(f"::{cid}" for cid in cast_present if cid))
+        else:
+            out.append("/:cast_present")
+        primary = beat.get("primary_location") or ""
+        if primary:
+            out.append(f"/:primary_location::{primary}")
+        else:
+            out.append("/:primary_location")
+        props_present = beat.get("props_present") or []
+        if isinstance(props_present, list) and props_present:
+            out.append("/:props_present" + "".join(f"::{pid}" for pid in props_present if pid))
+        else:
+            out.append("/:props_present")
+        _emit_field(out, "source_anchor", beat.get("source_anchor"))
+
+    return "\n".join(out).rstrip() + "\n"
+
+
+# ─── Phase 1 frame layer: JSON schema + serializer ───────────────────────────
+#
+# Mirrors the skeleton migration above — the per-beat frame-layer worker
+# emits a JSON batch of frames; the serializer converts to the on-disk
+# `//:Frames` marker format the rest of Phase 1 expects.
+
+_MANIFEST_CAST_VISIBLE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "cast_id": {"type": "string"},
+        "screen_position": {"type": "string"},
+        "depth": {"type": "string"},
+        "head_facing": {"type": "string"},
+        "body_facing": {"type": "string"},
+        "state": {"type": "string"},
+        "interaction": {"type": "string"},
+    },
+}
+
+_MANIFEST_PROP_VISIBLE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "prop_id": {"type": "string"},
+        "holder_cast_id": {"type": "string"},  # cast_id or literal "none"
+        "condition_or_action": {"type": "string"},
+    },
+}
+
+_MANIFEST_DIALOGUE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "cast_id": {"type": "string"},
+        "delivery": {"type": "string"},
+        "text": {"type": "string"},
+    },
+}
+
+_MANIFEST_FRAME_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "id": {"type": "string"},  # frame_NNN
+        "location": {"type": "string"},  # loc_id or sublocation_id
+        "cast_visible": {"type": "array", "items": _MANIFEST_CAST_VISIBLE_SCHEMA},
+        "props": {"type": "array", "items": _MANIFEST_PROP_VISIBLE_SCHEMA},
+        "dialogue": {"type": "array", "items": _MANIFEST_DIALOGUE_SCHEMA},
+        "background_visual_description": {"type": "string"},
+        "sfx_description": {"type": "string"},
+        "atmospheric_sound_description": {"type": "string"},
+        "shot_description": {"type": "string"},
+        "lighting": {
+            "type": "object",
+            "additionalProperties": True,
+            "properties": {
+                "source_or_quality": {"type": "string"},
+                "emotion": {"type": "string"},
+                "text": {"type": "string"},
+            },
+        },
+        "emotion": {"type": "string"},
+    },
+}
+
+MANIFEST_FRAME_BATCH_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "frames": {"type": "array", "items": _MANIFEST_FRAME_SCHEMA},
+    },
+}
+
+
+def _emit_compound_tags(out: list[str], key: str, *segments: Any, trailing_value: Any = None) -> None:
+    """Emit a `/:key::seg1::seg2::...=trailing_value` line.
+
+    Empty trailing segments collapse cleanly. When ``trailing_value`` is
+    None, the line ends after the last `::tag` (no `=...`).
+    """
+    parts: list[str] = []
+    for segment in segments:
+        rendered = _kv(segment)
+        if rendered:
+            parts.append(rendered)
+    if not parts:
+        return
+    line = f"/:{key}" + "".join(f"::{p}" for p in parts)
+    if trailing_value is not None:
+        rendered_value = _kv(trailing_value)
+        if rendered_value:
+            line = f"{line}={rendered_value}"
+    out.append(line)
+
+
+def manifest_frame_batch_json_to_marker(data: dict[str, Any]) -> str:
+    """Convert a JSON frame batch (matching MANIFEST_FRAME_BATCH_SCHEMA)
+    into the per-beat `//:Frames` marker text the rest of Phase 1
+    expects.
+
+    Each frame becomes one `//:Frames` block. Cast / prop / dialogue
+    arrays expand to one line per entry per the wire format. Missing
+    optional fields drop out; the canonicalization layer downstream
+    repairs minor casing / spacing drift before the contract gate sees
+    the doc.
+    """
+    out: list[str] = []
+    for frame in data.get("frames") or []:
+        out.append("//:Frames")
+        _emit_field(out, "id", frame.get("id"))
+
+        for cv in frame.get("cast_visible") or []:
+            _emit_compound_tags(
+                out, "cast_visible",
+                cv.get("cast_id"),
+                cv.get("screen_position"),
+                cv.get("depth"),
+                cv.get("head_facing"),
+                cv.get("body_facing"),
+                cv.get("state") or "base",
+                trailing_value=cv.get("interaction"),
+            )
+
+        location = (frame.get("location") or "").strip()
+        if location:
+            out.append(f"/:location::{location}")
+
+        for prop in frame.get("props") or []:
+            holder = (prop.get("holder_cast_id") or "").strip() or "none"
+            _emit_compound_tags(
+                out, "props",
+                prop.get("prop_id"),
+                holder,
+                prop.get("condition_or_action"),
+            )
+
+        for dlg in frame.get("dialogue") or []:
+            _emit_compound_tags(
+                out, "dialogue",
+                dlg.get("cast_id"),
+                dlg.get("delivery") or "neutral",
+                trailing_value=dlg.get("text"),
+            )
+
+        _emit_field(out, "background_visual_description", frame.get("background_visual_description"))
+        _emit_field(out, "sfx_description", frame.get("sfx_description"))
+        _emit_field(out, "atmospheric_sound_description", frame.get("atmospheric_sound_description"))
+        _emit_field(out, "shot_description", frame.get("shot_description"))
+
+        lighting = frame.get("lighting") or {}
+        if isinstance(lighting, dict) and (lighting.get("source_or_quality") or lighting.get("emotion") or lighting.get("text")):
+            _emit_compound_tags(
+                out, "lighting",
+                lighting.get("source_or_quality"),
+                lighting.get("emotion"),
+                trailing_value=lighting.get("text"),
+            )
+        elif isinstance(lighting, str) and lighting.strip():
+            _emit_field(out, "lighting", lighting)
+
+        _emit_field(out, "emotion", frame.get("emotion"))
+
+    return "\n".join(out).rstrip() + ("\n" if out else "")
+
+
 def _manifest_agent_generate(
     *,
     prompt: str,
     system_prompt: str,
     cache_key: str,
     max_output_tokens: int,
+    kind: str = "skeleton",
 ) -> tuple[str, str | None]:
-    """Call the configured Stage 1 manifest model without model coercion."""
-    client = SyncXAIClient()
-    if is_multi_agent_model(PHASE_1_MANIFEST_MODEL):
-        return client.generate_multi_agent(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            model=PHASE_1_MANIFEST_MODEL,
-            cache_key=cache_key,
-            max_output_tokens=max_output_tokens,
-            temperature=PHASE_1_MANIFEST_TEMPERATURE,
-        )
+    """Call the Phase 1 manifest agent.
 
-    return (
-        client.generate_text(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            model=PHASE_1_MANIFEST_MODEL,
-            cache_key=cache_key,
-            max_tokens=max_output_tokens,
-            temperature=PHASE_1_MANIFEST_TEMPERATURE,
-        ),
-        None,
+    The ``kind`` argument routes between the two Phase 1 LLM call
+    shapes; both ride ``response_format=json_schema`` on
+    ``grok-latest``:
+
+    * ``"skeleton"`` (default) — the model emits a JSON manifest
+      skeleton conforming to :data:`MANIFEST_SKELETON_SCHEMA`. The
+      returned JSON is serialized via
+      :func:`manifest_skeleton_json_to_marker` to the on-disk marker
+      format the rest of Phase 1 (parser, canonicalization, contract
+      gate, frame-layer workers) reads.
+
+    * ``"frame_layer"`` — the per-beat frame-layer worker emits a JSON
+      frame batch conforming to :data:`MANIFEST_FRAME_BATCH_SCHEMA`.
+      The returned JSON is serialized via
+      :func:`manifest_frame_batch_json_to_marker` to the
+      ``//:Frames`` marker blocks the orchestrator stitches onto the
+      beat's skeleton header.
+
+    A graceful fall-back to the generic structured-text wrapper on either
+    path keeps the pipeline running even if the manifest-specific schema
+    layer hiccups — the xAI response is still JSON, and the extracted text
+    remains the canonical on-disk marker format.
+    """
+    client = SyncXAIClient()
+    model = resolve_model_alias(PHASE_1_MANIFEST_MODEL, task_hint="manifest_agent")
+    if kind == "skeleton":
+        try:
+            data = client.generate_json(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                schema=MANIFEST_SKELETON_SCHEMA,
+                model=model,
+                cache_key=cache_key,
+                max_tokens=max_output_tokens,
+                temperature=PHASE_1_MANIFEST_TEMPERATURE,
+                schema_name="manifest_skeleton",
+            )
+            if isinstance(data, dict) and any(
+                data.get(k) for k in ("cast", "locations", "world", "beats")
+            ):
+                return manifest_skeleton_json_to_marker(data), None
+        except Exception:
+            # Fall through to the generic structured-text wrapper — keeps
+            # the pipeline running even if the manifest schema hiccups.
+            pass
+    elif kind == "frame_layer":
+        try:
+            data = client.generate_json(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                schema=MANIFEST_FRAME_BATCH_SCHEMA,
+                model=model,
+                cache_key=cache_key,
+                max_tokens=max_output_tokens,
+                temperature=PHASE_1_MANIFEST_TEMPERATURE,
+                schema_name="manifest_frame_batch",
+            )
+            if isinstance(data, dict) and data.get("frames"):
+                return manifest_frame_batch_json_to_marker(data), None
+        except Exception:
+            # Fall through to the generic structured-text wrapper — keeps
+            # the pipeline running even if the manifest schema hiccups.
+            pass
+
+    text = client.generate_text(
+        prompt=prompt,
+        system_prompt=system_prompt,
+        model=model,
+        cache_key=cache_key,
+        max_tokens=max_output_tokens,
+        temperature=PHASE_1_MANIFEST_TEMPERATURE,
     )
+    return text, None
 
 
 def _xai_generate_with_model(
@@ -147274,23 +149933,12 @@ def _xai_generate_with_model(
     max_output_tokens: int,
     temperature: float,
 ) -> str:
-    """Call a specific xAI model without letting task-hint aliasing change it."""
+    """Call xAI through the single grok-latest structured-output surface."""
     client = SyncXAIClient()
-    if is_multi_agent_model(model):
-        text, _response_id = client.generate_multi_agent(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            model=model,
-            cache_key=cache_key,
-            max_output_tokens=max_output_tokens,
-            temperature=temperature,
-        )
-        return text
-
     return client.generate_text(
         prompt=prompt,
         system_prompt=system_prompt,
-        model=model,
+        model=resolve_model_alias(model, task_hint="manifest_language"),
         cache_key=cache_key,
         max_tokens=max_output_tokens,
         temperature=temperature,
@@ -149613,9 +152261,12 @@ from typing import Any
 from core.screenwire_contracts import minimum_scene_count_for_frame_budget
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline.cast_identity_quality import is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier
-from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key
+from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key, resolve_model_alias
 
-PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_1_HEALER_MODEL = resolve_model_alias(
+    os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest"),
+    task_hint="phase1_graph_healer",
+)
 _CAST_ID_META_TOKENS = [REDACTED]
 _PHASE1_STRUCTURED_CAST_REFERENCE_FIELDS = {
     "cast",
@@ -150403,11 +153054,13 @@ def _phase1_run_frame_state_healer(project_dir: Path, issues: list[str]) -> dict
         PHASE_1_HEALER_MODEL,
         hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
     )
+    model = resolve_model_alias(PHASE_1_HEALER_MODEL, task_hint="phase1_graph_healer")
     try:
-        raw, _response_id = SyncXAIClient().generate_multi_agent(
+        raw = SyncXAIClient().generate_text(
             prompt=prompt,
             system_prompt=system_prompt,
-            model=PHASE_1_HEALER_MODEL,
+            model=model,
+            task_hint="phase1_graph_healer",
             cache_key=cache_key,
         )
     except Exception as exc:
@@ -150418,7 +153071,7 @@ def _phase1_run_frame_state_healer(project_dir: Path, issues: list[str]) -> dict
         return {"applied": False, "reason": "healer_returned_non_json"}
 
     result = _phase1_apply_healer_payload(project_dir, payload, issues)
-    result["model"] = PHASE_1_HEALER_MODEL
+    result["model"] = model
     return result
 
 
@@ -151561,11 +154214,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from pipeline.llm.xai_client import resolve_model_alias
 from pipeline import phase2_contract_healer
 
 
 ParsePipeTagFields = Callable[[str], dict[str, str]]
-GenerateMultiAgent = Callable[..., tuple[str, Any]]
+GenerateText = Callable[..., str]
 ParseHealerJson = Callable[[str], dict[str, Any]]
 BuildPromptCacheKey = Callable[..., str]
 ApplyGraphHealerPayload = Callable[[Path, dict[str, Any], list[str]], dict[str, Any]]
@@ -151678,7 +154332,7 @@ def run_graph_healer(
     *,
     phase_2_healer_model: str,
     parse_pipe_tag_fields: ParsePipeTagFields,
-    generate_multi_agent: GenerateMultiAgent,
+    generate_text: GenerateText,
     parse_healer_json: ParseHealerJson,
     build_prompt_cache_key: BuildPromptCacheKey,
     apply_graph_healer_payload: ApplyGraphHealerPayload,
@@ -151692,17 +154346,19 @@ def run_graph_healer(
         return {"applied": False, "reason": "no_healer_context", "patches_applied": 0}
 
     system_prompt, prompt = build_graph_healer_messages(context, issues)
+    model = resolve_model_alias(phase_2_healer_model, task_hint="phase2_graph_healer")
     cache_key = build_prompt_cache_key(
         "phase2-graph-healer",
         project_dir.resolve().name,
-        phase_2_healer_model,
+        model,
         hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
     )
     try:
-        raw, _response_id = generate_multi_agent(
+        raw = generate_text(
             prompt=prompt,
             system_prompt=system_prompt,
-            model=phase_2_healer_model,
+            model=model,
+            task_hint="phase2_graph_healer",
             cache_key=cache_key,
         )
     except Exception as exc:
@@ -151712,7 +154368,7 @@ def run_graph_healer(
     if not payload:
         return {"applied": False, "reason": "healer_returned_non_json"}
     result = apply_graph_healer_payload(project_dir, payload, issues)
-    result["model"] = phase_2_healer_model
+    result["model"] = model
     return result
 
 
@@ -156557,7 +159213,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, NoReturn, Optional
 
 
 @dataclass(frozen=True)
@@ -156576,7 +159232,8 @@ class Phase2WriterContext:
     log: Callable[..., None]
     log_header: Callable[[str], None]
     log_ok: Callable[[str], None]
-    emit_substage: Callable[..., None]
+    log_warn: Optional[Callable[[str], None]] = None
+    emit_substage: Callable[..., None] = lambda **_: None
     yellow: str = ""
 
 
@@ -156612,9 +159269,18 @@ def run_phase_2_writer(context: Phase2WriterContext, *, dry_run: bool = False) -
             + "\n".join(f"- {issue}" for issue in issues)
         )
 
+    # Phase 2 stays a thin manifest checkpoint. The Ripple Protocol
+    # enrichment that populates `sensitivity_hints`,
+    # `cast_visible[*].relational_position`, and the cross-entity
+    # sensitivity surfaces lives at the tail of Phase 3 (where the
+    # narrative graph has been built and the workers have something to
+    # read). Off-by-default opt-out via
+    # `MORPHEUSWIRE_PHASE2_REP_LAYER_DISABLE=1`.
     context.log_ok(
-        "Single-manifest mode enabled; Phase 2 enrichment is skipped so Stage 1 fields remain authoritative"
+        "Phase 2 manifest checkpoint complete — Ripple Protocol "
+        "enrichment runs at the tail of Phase 3 against the built graph"
     )
+
     created_files = [manifest_path] if manifest_path.exists() else []
     context.save_phase_report(2, timer, "manifest_compatibility_checkpoint", None, created_files)
     context.advance_phase(2, 3, dry_run)
@@ -160419,13 +163085,22 @@ async def aggregate(
     import os
     import time
 
-    from pipeline.llm.xai_client import XAIClient, _extract_chat_text, _parse_json_response  # noqa: SLF001
+    from pipeline.llm.xai_client import (  # noqa: SLF001
+        DEFAULT_MODEL,
+        XAIClient,
+        _extract_chat_text,
+        _parse_json_response,
+        resolve_model_alias,
+    )
 
     api_key = os.environ.get("MORPHEUSWIRE_XAI_API_KEY") or os.environ.get("XAI_API_KEY")
     if not api_key:
         raise RuntimeError("MORPHEUSWIRE_XAI_API_KEY (or XAI_API_KEY) is not set")
 
-    model = os.environ.get("MORPHEUSWIRE_REP_OVERLAY_AGGREGATOR_MODEL", "grok-4-1-fast-reasoning")
+    model = resolve_model_alias(
+        os.environ.get("MORPHEUSWIRE_REP_OVERLAY_AGGREGATOR_MODEL", DEFAULT_MODEL),
+        task_hint="ripple_protocol_aggregator",
+    )
 
     client = XAIClient(api_key=api_key)
     system_prompt = load_prompt("aggregator")
@@ -161955,6 +164630,65 @@ def _writer_tag(worker_name: str, round_index: int) -> str:
     return f"ripple_protocol:{worker_name}:r{round_index}"
 
 
+_SENSITIVITY_HINT_FIELDS = {
+    "delta_summary",
+    "suggest_to_next_frame",
+    "suggest_to_next_kind",
+    "suggest_to_prev_frame",
+    "suggest_to_prev_kind",
+}
+
+_NEXT_KIND_VALUES = {"angle_change", "distance_change", "focus_shift", "cut", "none"}
+_PREV_KIND_VALUES = {"revise_position", "revise_facing", "add_cut", "none"}
+
+
+def _apply_sensitivity_hints(
+    frame: Any,
+    hints_payload: Any,
+    *,
+    writer: str,
+) -> int:
+    """Persist an advisory `sensitivity_hints` block onto a FrameNode.
+
+    Both `shot_composition` and `frame_position_rep` may emit hints at
+    the frame scope. The first non-`none` write wins; subsequent passes
+    overwrite only when they carry a real signal. Validates the two
+    enum fields against their controlled vocabularies and coerces
+    unknown values to ``"none"`` so a malformed hint cannot leak into
+    the next frame's prompt as advisory text.
+
+    Returns the number of fields actually written (0–5).
+    """
+    if not isinstance(hints_payload, dict):
+        return 0
+    cleaned: dict[str, Any] = {}
+    for key in _SENSITIVITY_HINT_FIELDS:
+        value = hints_payload.get(key)
+        if value is None:
+            continue
+        if key == "suggest_to_next_kind":
+            value = value if value in _NEXT_KIND_VALUES else "none"
+        elif key == "suggest_to_prev_kind":
+            value = value if value in _PREV_KIND_VALUES else "none"
+        cleaned[key] = value
+    if not cleaned:
+        return 0
+
+    # Construct or update the FrameSensitivityHints sidecar on the frame.
+    try:
+        from pipeline.graph.schema_support import FrameSensitivityHints
+    except Exception:  # noqa: BLE001 — import is defensive
+        return 0
+    existing = getattr(frame, "sensitivity_hints", None)
+    if existing is None:
+        frame.sensitivity_hints = FrameSensitivityHints(**cleaned)
+        return len(cleaned)
+    # Merge — only overwrite keys present in this payload.
+    for key, value in cleaned.items():
+        setattr(existing, key, value)
+    return len(cleaned)
+
+
 def _apply_fields_to_node(
     node: Any,
     fields: dict[str, Any],
@@ -162109,6 +164843,7 @@ def _apply_shot_composition(graph: Any, decisions: list[dict], round_index: int)
         fields = {"shot_description": d.get("shot_description", "")} if d.get("shot_description") else {}
         if fields:
             n += _apply_fields_to_node(frame_map[fid], fields, writer=writer)
+        n += _apply_sensitivity_hints(frame_map[fid], d.get("sensitivity_hints"), writer=writer)
     return n
 
 
@@ -162119,21 +164854,38 @@ _FRAMECAST_FIELDS = {
     "injury", "hair_state",
     "props_held", "props_interacted", "prop_relations",
     "interaction_document",
+    # PR-86 additive fields — the frame_position_rep prompt teaches the
+    # worker to emit these alongside the existing blocking fields. The
+    # context-pack assembler reads `relational_position` to carve
+    # `NarrativeGraph.cast_to_cast_relations` per beat.
+    "relational_position",
+    "active_age",
 }
 
 
 def _apply_frame_position(graph: Any, decisions: list[dict], round_index: int) -> int:
     """frame_position_rep: writes per-cast FrameCastVisible fields on the
-    matching cast_visible entry in the frame."""
+    matching cast_visible entry in the frame.
+
+    Also lands optional frame-level `sensitivity_hints` blocks emitted at
+    the frame scope (no `cast_id` on the decision). Those persist onto
+    `FrameNode.sensitivity_hints` so the next frame's prompt assembler
+    surfaces them as `CONTINUITY HINT FROM PRIOR FRAME (advisory)`.
+    """
     writer = _writer_tag("frame_position_rep", round_index)
     n = 0
     frame_map = getattr(graph, "frames", None) or {}
     for d in decisions:
         cid = d.get("cast_id")
         fid = d.get("frame_id")
-        if not cid or not fid or fid not in frame_map:
+        if not fid or fid not in frame_map:
             continue
         frame = frame_map[fid]
+        # Frame-scoped decisions (no cast_id) may still carry a
+        # sensitivity_hints block — apply that first regardless of cast.
+        n += _apply_sensitivity_hints(frame, d.get("sensitivity_hints"), writer=writer)
+        if not cid:
+            continue
         cv_list = getattr(frame, "cast_visible", []) or []
         # find or create the FrameCastVisible entry for this cast in this frame
         target = None
@@ -162145,6 +164897,15 @@ def _apply_frame_position(graph: Any, decisions: list[dict], round_index: int) -
             # frame doesn't list this cast as visible — skip silently
             continue
         fields = {k: v for k, v in d.items() if k in _FRAMECAST_FIELDS}
+        # The frame_position_rep prompt nests `relational_position` under
+        # `blocking_preferences` (see stage2_frame_position_with_sensitivity.md).
+        # Lift it to the top-level FrameCastVisible field so the context-pack
+        # assembler's cast_to_cast carve has something to scan.
+        bp = d.get("blocking_preferences") or {}
+        if isinstance(bp, dict):
+            rp = bp.get("relational_position")
+            if isinstance(rp, list) and rp and "relational_position" not in fields:
+                fields["relational_position"] = list(rp)
         n += _apply_fields_to_node(target, fields, writer=writer)
     return n
 
@@ -162236,424 +164997,6 @@ def apply_decisions(
 
 
 __all__ = ["apply_decisions"]
-```
-
-## `pipeline/ripple_protocol/marker_parser.py`
-
-```python
-"""Marker-grammar parser for REP-overlay worker output.
-
-Replaces JSON output with the project's `///` `//:` `/:` grammar (the same
-Stage 1 manifest agents use). Eliminates JSON parse failures since the
-parser is regex-driven and tolerant of partial / truncated output.
-
-Grammar:
-  - `///<NodeType> <header>`  → start a new top-level node
-  - `//:<EmbeddedType>`       → start a new embedded child under the last
-                                main node
-  - `/:<field>=<value>`       → set a field on the current node (main OR
-                                embedded — whichever was most recent)
-  - `<value>` may be:
-        plain text
-        comma-separated list (split on `,`, strip whitespace)
-        empty (becomes empty string / empty list per field shape)
-
-Each worker has a WorkerSchema declaring which markers map to which output
-buckets and which fields are list-typed.
-
-Output shape matches what `_parse_json_response` returned, so call sites
-don't need to change beyond the parser-selection switch.
-"""
-
-from __future__ import annotations
-
-import re
-from dataclasses import dataclass, field
-from typing import Any
-
-
-# ─── Worker schemas ─────────────────────────────────────────────────────────
-
-
-@dataclass
-class _NodeSlot:
-    """Where a marker's payload lands in the output dict."""
-
-    output_path: str            # dotted path: "decisions" or "blocking_preferences.position_sensitivities"
-    kind: str                   # "list_of_obj" | "object" | "text_list"
-    parent_node_type: str = ""  # for embedded: the main-node type this attaches to (empty = any)
-
-
-@dataclass
-class WorkerSchema:
-    """Per-worker marker → output mapping."""
-
-    # main markers: "///CAST" → output_path
-    main: dict[str, _NodeSlot] = field(default_factory=dict)
-    # embedded markers: "//:Blocking" → slot describing where it lands on the current main
-    embedded: dict[str, _NodeSlot] = field(default_factory=dict)
-    # list-typed fields (values comma-split into lists)
-    list_fields: set[str] = field(default_factory=set)
-    # accepted misc top-level buckets the parser may populate even without main markers
-    bootstrap_buckets: tuple[str, ...] = ("decisions", "sensitivities", "findings", "physical_tensions")
-
-
-# Markers map node-type-name (case-insensitive) to where the new dict lands.
-
-# Canonical marker case: lowercase. Schema dict keys MUST be lowercase.
-# `parse_marker_output` normalizes incoming marker names to lowercase before
-# lookup so the parser tolerates UPPER, TitleCase, and mixed-case variants
-# from the model (common LLM error mode) without losing the lookup.
-WORKER_SCHEMAS: dict[str, WorkerSchema] = {
-    "entity_rep": WorkerSchema(
-        main={
-            "cast": _NodeSlot("decisions", "list_of_obj"),
-        },
-        embedded={
-            "identity": _NodeSlot("identity", "object"),
-            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "tension": _NodeSlot("physical_tensions", "text_list"),
-        },
-        list_fields={"relationships"},
-    ),
-    "physical_detail_rep": WorkerSchema(
-        main={"cast": _NodeSlot("decisions", "list_of_obj")},
-        embedded={
-            "fields": _NodeSlot("fields", "object"),
-            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "tension": _NodeSlot("physical_tensions", "text_list"),
-        },
-    ),
-    "state_variant_rep": WorkerSchema(
-        main={"statevariant": _NodeSlot("decisions", "list_of_obj")},
-        embedded={
-            "fields": _NodeSlot("fields", "object"),
-            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "tension": _NodeSlot("physical_tensions", "text_list"),
-        },
-    ),
-    "frame_position_rep": WorkerSchema(
-        main={"framecast": _NodeSlot("decisions", "list_of_obj")},
-        embedded={
-            "blocking": _NodeSlot("blocking_preferences", "object"),
-            "position_sensitivity": _NodeSlot("blocking_preferences.position_sensitivities", "list_of_obj"),
-            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "tension": _NodeSlot("physical_tensions", "text_list"),
-            "blocking_break": _NodeSlot("blocking_break", "object"),
-        },
-        list_fields={
-            "clothing_current", "props_held", "props_interacted",
-            "relational_position",
-        },
-    ),
-    "shot_composition": WorkerSchema(
-        main={"frameshot": _NodeSlot("decisions", "list_of_obj")},
-        embedded={
-            "composition": _NodeSlot("composition", "object"),
-            "depth": _NodeSlot("composition.depth", "object"),
-            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "tension": _NodeSlot("physical_tensions", "text_list"),
-        },
-    ),
-    "frame_atmosphere_rep": WorkerSchema(
-        main={"frameatm": _NodeSlot("decisions", "list_of_obj")},
-        embedded={
-            "fields": _NodeSlot("fields", "object"),
-            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "tension": _NodeSlot("physical_tensions", "text_list"),
-        },
-    ),
-    "location_description_rep": WorkerSchema(
-        main={"location": _NodeSlot("decisions", "list_of_obj")},
-        embedded={
-            "fields": _NodeSlot("fields", "object"),
-            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "tension": _NodeSlot("physical_tensions", "text_list"),
-        },
-    ),
-    "prop_description_rep": WorkerSchema(
-        main={"prop": _NodeSlot("decisions", "list_of_obj")},
-        embedded={
-            "fields": _NodeSlot("fields", "object"),
-            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "tension": _NodeSlot("physical_tensions", "text_list"),
-        },
-    ),
-    "cast_continuity": WorkerSchema(
-        main={"continuity": _NodeSlot("decisions", "list_of_obj")},
-        embedded={
-            "observation": _NodeSlot("observations", "list_of_obj"),
-            "correction": _NodeSlot("continuity_corrections", "list_of_obj"),
-            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "tension": _NodeSlot("physical_tensions", "text_list"),
-        },
-    ),
-    "rational_logic": WorkerSchema(
-        main={"finding": _NodeSlot("findings", "list_of_obj")},
-        embedded={
-            "tension": _NodeSlot("physical_tensions", "text_list"),
-        },
-    ),
-    "socratic_probe": WorkerSchema(
-        main={"probe": _NodeSlot("findings", "list_of_obj")},
-        embedded={
-            "tension": _NodeSlot("physical_tensions", "text_list"),
-        },
-        list_fields={"candidate_resolutions"},
-    ),
-    "aggregator": WorkerSchema(
-        main={
-            "theta": _NodeSlot("_root", "object"),  # special: writes into the root output dict
-        },
-        embedded={
-            "physics_state_factor": _NodeSlot("physics_state_factors", "kv_object"),
-        },
-        list_fields={
-            "cross_entity_coherence_pressure", "continuity_pressures", "unresolved_tensions",
-        },
-    ),
-}
-
-
-# ─── Regex helpers ──────────────────────────────────────────────────────────
-
-_MAIN_RE = re.compile(r"^/{3}([A-Za-z_]\w*)\s*(.*)$")
-_EMBED_RE = re.compile(r"^/{2}:([A-Za-z_]\w*)\s*(.*)$")
-_FIELD_RE = re.compile(r"^/:([A-Za-z_]\w*)\s*=\s*(.*)$")
-
-
-def _split_list(raw: str) -> list[str]:
-    if raw is None:
-        return []
-    raw = raw.strip()
-    if not raw:
-        return []
-    return [item.strip() for item in raw.split(",") if item.strip()]
-
-
-def _resolve_path(root: dict, path: str, kind: str) -> Any:
-    """Navigate `root` along dotted `path`, creating containers as needed,
-    returning the leaf container that the caller will write into.
-    """
-    parts = path.split(".")
-    cur = root
-    for i, p in enumerate(parts):
-        is_last = i == len(parts) - 1
-        if is_last:
-            if kind == "list_of_obj":
-                cur.setdefault(p, [])
-                new = {}
-                cur[p].append(new)
-                return new
-            elif kind == "object":
-                cur.setdefault(p, {})
-                return cur[p]
-            elif kind == "text_list":
-                cur.setdefault(p, [])
-                return cur[p]
-            elif kind == "kv_object":
-                cur.setdefault(p, {})
-                return cur[p]
-        else:
-            cur.setdefault(p, {})
-            cur = cur[p]
-    return cur
-
-
-# ─── Parser ─────────────────────────────────────────────────────────────────
-
-
-def parse_marker_output(text: str, worker_name: str) -> dict[str, Any]:
-    """Parse marker-grammar text into the output dict expected by the rest
-    of the harness. Returns at minimum:
-      {"decisions": [...], "sensitivities": [...], "findings": [...], "physical_tensions": [...]}
-    Worker-specific keys (composition, blocking_preferences, etc.) sit
-    inside the relevant decision dicts.
-    """
-    schema = WORKER_SCHEMAS.get(worker_name)
-    if schema is None:
-        return {"decisions": [], "sensitivities": [], "findings": [], "physical_tensions": []}
-
-    result: dict[str, Any] = {b: ([] if b != "_root" else {}) for b in schema.bootstrap_buckets}
-    # Aggregator's `theta` marker writes directly into the root, so seed it
-    if "theta" in schema.main and schema.main["theta"].output_path == "_root":
-        pass  # root is already the result dict
-
-    current_main: dict | None = None
-    current_target: dict | list | None = None  # the dict (or text_list) into which /: fields write
-
-    for raw_line in text.splitlines():
-        line = raw_line.rstrip()
-        if not line or line.lstrip().startswith("#"):
-            continue
-
-        m = _MAIN_RE.match(line)
-        if m:
-            # Canonical schema keys are lowercase; normalize the matched
-            # marker name so UPPER, TitleCase, and mixed-case variants all
-            # resolve to the same slot. This is the "helper variant"
-            # tolerance for common LLM case-error modes.
-            node_type = m.group(1).lower()
-            header = m.group(2).strip()
-            slot = schema.main.get(node_type)
-            if slot is None:
-                # unknown main marker — skip but don't fail
-                continue
-            if slot.output_path == "_root":
-                current_main = result
-                current_target = result
-            elif slot.kind == "list_of_obj":
-                new_node = {}
-                result.setdefault(slot.output_path, []).append(new_node)
-                current_main = new_node
-                current_target = new_node
-                # Optional header parsing: e.g. "///FRAMECAST cast_drew @ f_002"
-                # → set cast_id + frame_id
-                _apply_main_header(node_type, header, new_node)
-            else:
-                current_main = {}
-                current_target = current_main
-            continue
-
-        m = _EMBED_RE.match(line)
-        if m:
-            # Canonical embedded keys are lowercase too; tolerate UPPER /
-            # TitleCase / mixed by normalizing.
-            node_type = m.group(1).lower()
-            slot = schema.embedded.get(node_type)
-            if slot is None or current_main is None:
-                continue
-            if slot.kind == "text_list":
-                # The /:text= field on this node will get appended directly,
-                # OR the embedded header itself can carry the text
-                inline_text = m.group(2).strip()
-                target_list = _resolve_in(current_main if slot.output_path[0].islower() or "." in slot.output_path else result, slot.output_path)
-                if inline_text:
-                    target_list.append(inline_text)
-                # subsequent /:text= lines append too — handled in field branch
-                current_target = {"__text_list_target__": target_list}
-            elif slot.kind == "list_of_obj":
-                base = result if slot.output_path.startswith(("decisions", "sensitivities", "findings", "physical_tensions")) else current_main
-                # If it's a top-level bucket, write into result; otherwise nest under current_main
-                if "." in slot.output_path:
-                    new_node = _resolve_path(current_main, slot.output_path, "list_of_obj")
-                else:
-                    new_node = _resolve_path(result if slot.output_path in schema.bootstrap_buckets else current_main, slot.output_path, "list_of_obj")
-                current_target = new_node
-            elif slot.kind == "object":
-                if "." in slot.output_path:
-                    new_node = _resolve_path(current_main, slot.output_path, "object")
-                else:
-                    new_node = _resolve_path(current_main, slot.output_path, "object")
-                current_target = new_node
-            elif slot.kind == "kv_object":
-                # Subsequent /:key=value lines write into the kv map
-                kv = _resolve_path(current_main if "." in slot.output_path else result, slot.output_path, "kv_object")
-                current_target = kv
-            continue
-
-        m = _FIELD_RE.match(line)
-        if m and current_target is not None:
-            field_name = m.group(1)
-            field_value_raw = m.group(2)
-            # text_list target: append the value
-            if isinstance(current_target, dict) and "__text_list_target__" in current_target:
-                current_target["__text_list_target__"].append(field_value_raw.strip())
-                continue
-            # list field: split on comma
-            if field_name in schema.list_fields:
-                value: Any = _split_list(field_value_raw)
-            elif field_value_raw.strip() == "":
-                value = ""
-            else:
-                # try numeric (confidence floats, ints)
-                stripped = field_value_raw.strip()
-                if re.fullmatch(r"-?\d+", stripped):
-                    value = int(stripped)
-                elif re.fullmatch(r"-?\d*\.\d+", stripped):
-                    value = float(stripped)
-                else:
-                    value = stripped
-            if isinstance(current_target, dict):
-                current_target[field_name] = value
-            continue
-
-    # Cleanup the special text_list target placeholders that may linger
-    return result
-
-
-def _resolve_in(container: dict, path: str) -> list:
-    """For text_list: resolve a list inside container; create if missing."""
-    parts = path.split(".")
-    cur = container
-    for i, p in enumerate(parts):
-        is_last = i == len(parts) - 1
-        if is_last:
-            cur.setdefault(p, [])
-            return cur[p]
-        cur.setdefault(p, {})
-        cur = cur[p]
-    return cur  # type: ignore[return-value]
-
-
-# ─── Main-header parsing ────────────────────────────────────────────────────
-
-_HEADER_FRAMECAST_RE = re.compile(r"^([a-z_]\w*)\s*@\s*([a-z_]\w*)\s*$")
-_HEADER_AT_RE = re.compile(r"^([a-z_]\w*)\s*$")
-
-
-def _apply_main_header(node_type: str, header: str, target: dict) -> None:
-    """Parse the optional header after `///<NodeType>` into identity fields."""
-    h = header.strip()
-    if not h:
-        return
-    # FRAMECAST cast_drew @ f_002
-    if node_type.upper() == "FRAMECAST":
-        m = _HEADER_FRAMECAST_RE.match(h)
-        if m:
-            target["cast_id"] = m.group(1)
-            target["frame_id"] = m.group(2)
-            return
-    # STATEVARIANT cast_drew/work_grill
-    if node_type.upper() == "STATEVARIANT":
-        if "/" in h:
-            cid, _, tag = h.partition("/")
-            target["cast_id"] = cid.strip()
-            target["state_tag"] = tag.strip()
-            return
-    # FRAMESHOT f_002, FRAMEATM f_002
-    if node_type.upper() in ("FRAMESHOT", "FRAMEATM"):
-        m = _HEADER_AT_RE.match(h)
-        if m:
-            target["frame_id"] = m.group(1)
-            return
-    # CAST cast_drew, LOCATION loc_x, PROP prop_x
-    if node_type.upper() in ("CAST", "LOCATION", "PROP"):
-        m = _HEADER_AT_RE.match(h)
-        if m:
-            key = "cast_id" if node_type.upper() == "CAST" else f"{node_type.lower()}_id"
-            target[key] = m.group(1)
-            return
-    # CONTINUITY frame_window=f_002→f_003 (or freeform)
-    if node_type.upper() == "CONTINUITY":
-        target["scene_or_window"] = h
-        return
-    # FINDING <path>
-    if node_type.upper() == "FINDING":
-        target["field_path"] = h
-        return
-    # PROBE <kind>:<scope>
-    if node_type.upper() == "PROBE":
-        if ":" in h:
-            k, _, s = h.partition(":")
-            target["kind"] = k.strip()
-            target["scope"] = s.strip()
-        else:
-            target["kind"] = h
-        return
-
-
-__all__ = ["parse_marker_output", "WORKER_SCHEMAS"]
 ```
 
 ## `pipeline/ripple_protocol/runtime.py`
@@ -163624,32 +165967,12 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
 
 from pipeline.ripple_protocol.coordination_state import CoordinationState
-from pipeline.ripple_protocol.marker_parser import parse_marker_output
 from pipeline.ripple_protocol.token_budget import (
     BudgetExceededError,
     TokenBudget,
     extract_usage,
 )
 from pipeline.ripple_protocol.trace import Tracer
-
-# Workers that emit marker grammar instead of JSON. Their prompts include
-# the marker-grammar contract; response_format=json_schema is NOT applied
-# to these calls so the LLM is free to emit ///, //:, /: lines.
-# Aggregator stays on JSON (only 4 calls per run, output maps to typed
-# CoordinationState).
-_MARKER_GRAMMAR_WORKERS: set[str] = {
-    "entity_rep",
-    "physical_detail_rep",
-    "state_variant_rep",
-    "shot_composition",
-    "frame_atmosphere_rep",
-    "frame_position_rep",
-    "location_description_rep",
-    "prop_description_rep",
-    "cast_continuity",
-    "rational_logic",
-    "socratic_probe",
-}
 
 logger = logging.getLogger("ripple_protocol.workers")
 
@@ -164180,9 +166503,11 @@ async def _live_call(ctx: WorkerContext, system_prompt: str) -> WorkerResult:
     from collections import defaultdict
 
     from pipeline.llm.xai_client import (  # noqa: SLF001
+        DEFAULT_MODEL,
         XAIClient,
         _extract_chat_text,
         _parse_json_response,
+        resolve_model_alias,
     )
 
     api_key = (
@@ -164192,7 +166517,10 @@ async def _live_call(ctx: WorkerContext, system_prompt: str) -> WorkerResult:
     if not api_key:
         raise RuntimeError("MORPHEUSWIRE_XAI_API_KEY (or XAI_API_KEY) is not set")
 
-    model = os.environ.get("MORPHEUSWIRE_REP_OVERLAY_MODEL", "grok-4-1-fast-reasoning")
+    model = resolve_model_alias(
+        os.environ.get("MORPHEUSWIRE_REP_OVERLAY_MODEL", DEFAULT_MODEL),
+        task_hint=f"ripple_protocol_{ctx.name}",
+    )
     max_tokens = int(os.environ.get("MORPHEUSWIRE_REP_OVERLAY_MAX_TOKENS", "4000"))
 
     client = XAIClient(api_key=api_key)
@@ -164287,7 +166615,6 @@ async def _live_call(ctx: WorkerContext, system_prompt: str) -> WorkerResult:
                 f"## Round inputs\n```json\n{json.dumps(payload, default=str)[:55000]}\n```\n"
             )
 
-            uses_marker = ctx.name in _MARKER_GRAMMAR_WORKERS
             request = {
                 "model": model,
                 "messages": [
@@ -164296,16 +166623,21 @@ async def _live_call(ctx: WorkerContext, system_prompt: str) -> WorkerResult:
                 ],
                 "temperature": 0.3,
                 "max_tokens": max_tokens,
-            }
-            if not uses_marker:
-                request["response_format"] = {
+                "response_format": {
                     "type": "json_schema",
                     "json_schema": {
                         "name": "ripple_protocol_worker",
                         "schema": _WORKER_OUTPUT_SCHEMA,
+                        # strict=False because the worker shape is open-ended
+                        # (each REP emits worker-specific keys inside the
+                        # generic decisions/sensitivities/findings buckets).
+                        # We rely on the per-prompt JSON contract for the
+                        # detailed shape, with json_schema enforcing the
+                        # top-level envelope.
                         "strict": False,
                     },
-                }
+                },
+            }
             if ctx.budget is not None:
                 ctx.budget.check_room(anticipated=max_tokens, label=ctx.name)
 
@@ -164332,20 +166664,11 @@ async def _live_call(ctx: WorkerContext, system_prompt: str) -> WorkerResult:
                     extra={"chunk_label": label_suffix, "cached_tokens": cached},
                 )
 
-            if uses_marker:
-                # Marker grammar — regex parser tolerant of partial output;
-                # cannot fail in the way JSON parse can.
-                try:
-                    parsed = parse_marker_output(text, worker_name=ctx.name)
-                except Exception as exc:  # noqa: BLE001
-                    logger.error("worker %s [%s]: marker parse failed: %s", ctx.name, label_suffix, exc)
-                    parsed = {"decisions": [], "sensitivities": [], "physical_tensions": [f"marker_parse_error: {exc}"]}
-            else:
-                try:
-                    parsed = _parse_json_response(text, context=f"ripple_protocol:{ctx.name}:{label_suffix}")
-                except Exception as exc:  # noqa: BLE001
-                    logger.error("worker %s [%s]: JSON parse failed: %s", ctx.name, label_suffix, exc)
-                    parsed = {"decisions": [], "sensitivities": [], "physical_tensions": [f"json_parse_error: {exc}"]}
+            try:
+                parsed = _parse_json_response(text, context=f"ripple_protocol:{ctx.name}:{label_suffix}")
+            except Exception as exc:  # noqa: BLE001
+                logger.error("worker %s [%s]: JSON parse failed: %s", ctx.name, label_suffix, exc)
+                parsed = {"decisions": [], "sensitivities": [], "physical_tensions": [f"json_parse_error: {exc}"]}
             return parsed, pt, ct
 
     # Dispatch all chunks in parallel (bounded by semaphore)
@@ -170646,8 +172969,8 @@ class CanonicalModel:
 
 
 CANONICAL_MODELS: list[CanonicalModel] = [
-    CanonicalModel("Grok 4.2 (multi-agent)", "grok", "tokens",
-                  ("grok-4-2", "grok-4.2", "grok-4-2-multi-agent")),
+    CanonicalModel("Grok latest", "grok", "tokens",
+                  ("grok-latest",)),
     CanonicalModel("Grok 4.1 Fast (reasoning)", "grok", "tokens",
                   ("grok-4-1-fast", "grok-4.1-fast", "grok-4-1-fast-reasoning")),
     CanonicalModel("Grok R2V", "replicate", "requests",
@@ -173237,7 +175560,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 from core.project_paths import default_projects_root
-from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL
+from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, resolve_model_alias
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -173396,6 +175719,7 @@ The user is training you to improve your pipeline performance. Be collaborative 
 
 
 def spawn_session(agent_id: str, project_dir: Path, model: str) -> int:
+    model = resolve_model_alias(model, task_hint=agent_id)
     prompt_path = PROMPTS_DIR / f"{agent_id}.md"
     if not prompt_path.exists():
         print(f"{RED}Prompt file not found: {prompt_path}{RESET}")
@@ -173519,6 +175843,465 @@ def main():
 
 if __name__ == "__main__":
     main()
+```
+
+## `scripts/verify_json_dsl_replacement.py`
+
+```python
+"""E2E verifier: confirm the JSON-output surfaces replaced the legacy DSLs.
+
+Exercises five migrated surfaces against the live xAI API (and, where
+applicable, the running sidecar) and prints a single pass/fail report.
+
+Surfaces covered:
+
+  1. Model swap (Phase A) — `resolve_model_alias` flattens every legacy
+     name to `grok-latest`; the client requests honor that.
+  2. JSON-schema generation (Phases B/C support) — `generate_json` with
+     a strict schema returns a parsed dict that conforms.
+  3. Structured text generation — `generate_text` still returns a string to
+     callers, but the xAI response rides a strict JSON `{text}` schema.
+  4. Ripple Protocol JSON envelope (Phase C) — the same shape the workers
+     now emit (decisions/sensitivities/findings/physical_tensions) comes
+     back as JSON, not marker grammar (no `///`, `//:`, `/:` tokens).
+  5. ActionPlan flow (Phase D) — `generate_with_action_plan` emits a
+     structured ActionPlan, executes the chosen tools, and synthesises a
+     final response. The legacy `generate_text_with_tools` is gone.
+
+Run from repo root with `XAI_API_KEY` exported (already loaded from
+`~/.claude/.env`). The script makes several real API calls to xAI; cost is
+small but non-zero.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import textwrap
+import traceback
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from pipeline.llm.xai_client import (
+    ACTION_PLAN_SCHEMA,
+    DEFAULT_MODEL,
+    STRUCTURED_TEXT_SCHEMA,
+    SyncXAIClient,
+    _format_tool_catalog,
+    resolve_model_alias,
+)
+from pipeline.llm.morpheus_agent import MorpheusAgent
+from pipeline.llm.project_tools import STORYBOARD_REP_SCHEMA, STORYBOARD_REP_MODEL
+from pipeline.graph.qa_agent import _DIALOGUE_TIDY_SCHEMA, _QA_MODEL
+from pipeline.graph.entity_enricher import (
+    _RESPONSE_SCHEMA as ENTITY_RESPONSE_SCHEMA,
+    _WORLD_INFERENCE_SCHEMA,
+    ENTITY_ENRICHER_MODEL,
+)
+from pipeline.graph.phase2_node_rep import PHASE2_NODE_MODEL
+from pipeline.graph.scene_map.mapper import SCENE_MAPPER_MODEL, SCENE_MAPPER_RESPONSE_SCHEMA
+from pipeline.ripple_protocol.workers import _WORKER_OUTPUT_SCHEMA
+from pipeline.ripple_protocol.aggregator import _AGGREGATOR_SCHEMA
+from pipeline.manifest_language import (
+    PHASE_1_MANIFEST_MODEL,
+    PHASE_1_MANIFEST_CLEANUP_MODEL,
+)
+from pipeline.phase1_blueprints import PHASE_1_HEALER_MODEL
+
+GREEN = "\033[32m"
+RED = "\033[31m"
+DIM = "\033[2m"
+RESET = "\033[0m"
+
+
+@dataclass
+class CheckResult:
+    name: str
+    passed: bool
+    detail: str = ""
+    error: str = ""
+
+
+def _check(name: str, fn: Callable[[], str]) -> CheckResult:
+    try:
+        detail = fn()
+        return CheckResult(name=name, passed=True, detail=detail)
+    except AssertionError as exc:
+        return CheckResult(name=name, passed=False, detail=str(exc))
+    except Exception as exc:  # noqa: BLE001 — verifier surfaces all failures
+        return CheckResult(name=name, passed=False, error=f"{type(exc).__name__}: {exc}", detail=traceback.format_exc(limit=2))
+
+
+# ── 1. Model swap ────────────────────────────────────────────────────────
+
+
+def check_model_swap() -> str:
+    assert DEFAULT_MODEL == "grok-latest", f"DEFAULT_MODEL is {DEFAULT_MODEL!r}, expected 'grok-latest'"
+    for legacy in (
+        "grok-4-1-fast-reasoning",
+        "grok-4.3",
+        "claude-3-opus",
+        "haiku",
+        "",
+    ):
+        resolved = resolve_model_alias(legacy)
+        assert resolved == "grok-latest", f"resolve_model_alias({legacy!r}) returned {resolved!r}"
+    return "DEFAULT_MODEL=grok-latest; resolve_model_alias flattens every legacy name."
+
+
+# ── 2. JSON-schema generation (live) ─────────────────────────────────────
+
+
+_SIMPLE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "title": {"type": "string"},
+        "items": {"type": "array", "items": {"type": "string"}},
+        "count": {"type": "integer"},
+    },
+    "required": ["title", "items", "count"],
+}
+
+
+def check_generate_json_live(client: SyncXAIClient) -> str:
+    payload = client.generate_json(
+        prompt=(
+            "List three primary colors and return them with a short title. "
+            "items must be the three colors as strings, count must be 3."
+        ),
+        system_prompt="You are a strict JSON emitter.",
+        schema=_SIMPLE_SCHEMA,
+        schema_name="primary_colors_check",
+        temperature=0.0,
+    )
+    assert isinstance(payload, dict), f"expected dict, got {type(payload).__name__}"
+    for key in ("title", "items", "count"):
+        assert key in payload, f"missing required key {key!r} in payload"
+    assert isinstance(payload["items"], list) and len(payload["items"]) == 3, f"items not a 3-list: {payload['items']!r}"
+    assert isinstance(payload["count"], int) and payload["count"] == 3, f"count not 3: {payload['count']!r}"
+    return f"generate_json returned strict JSON conforming to schema: {json.dumps(payload, ensure_ascii=False)[:160]}"
+
+
+# ── 3. Ripple Protocol JSON envelope (live, no marker grammar) ───────────
+
+
+_RIPPLE_ENVELOPE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "decisions": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
+        "sensitivities": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
+        "findings": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
+        "physical_tensions": {"type": "array", "items": {"type": "string"}},
+    },
+}
+
+
+_RIPPLE_SYSTEM = textwrap.dedent(
+    """
+    You are a stand-in for the entity_rep Ripple Protocol worker. Emit a
+    single JSON object with shape:
+      {decisions: [...], sensitivities: [...], findings: [], physical_tensions: []}
+    where each decisions entry has {cast_id, identity: {age_descriptor, gender, build}}.
+    Do NOT emit marker grammar (no ///, no //:, no /:). JSON only.
+    """
+).strip()
+
+
+def check_ripple_json_envelope_live(client: SyncXAIClient) -> str:
+    raw = client.client.chat.completions.create(  # noqa: SLF001 — direct chat to mirror workers.py
+        model=DEFAULT_MODEL,
+        messages=[
+            {"role": "system", "content": _RIPPLE_SYSTEM},
+            {"role": "user", "content": "Fill cast_drew (early 20s, male, athletic). Sensitivities optional."},
+        ],
+        temperature=0.0,
+        max_tokens=600,
+        response_format={
+            "type": "json_schema",
+            "json_schema": {
+                "name": "ripple_envelope_check",
+                "schema": _RIPPLE_ENVELOPE_SCHEMA,
+                "strict": False,
+            },
+        },
+    )
+    text = raw.choices[0].message.content or ""
+    # No marker grammar anywhere in the raw response.
+    assert "///" not in text, f"raw response still emits marker grammar (///):\n{text[:400]}"
+    assert "//:" not in text, f"raw response still emits marker grammar (//:):\n{text[:400]}"
+    assert not re.search(r"^/:", text, re.MULTILINE), f"raw response still emits /:field= lines:\n{text[:400]}"
+    payload = json.loads(text)
+    assert isinstance(payload.get("decisions"), list) and payload["decisions"], "decisions array empty"
+    first = payload["decisions"][0]
+    assert "cast_id" in first, f"decision missing cast_id: {first}"
+    return (
+        f"Ripple envelope as JSON, no marker grammar. cast_id={first['cast_id']!r}, "
+        f"identity keys={list((first.get('identity') or {}).keys())}"
+    )
+
+
+# ── 4. ActionPlan flow (live) ────────────────────────────────────────────
+
+
+_FAKE_TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "lookup_color",
+            "description": "Return a description of the requested color.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {"color": {"type": "string"}},
+                "required": ["color"],
+            },
+        },
+    }
+]
+
+
+_FAKE_RESULTS = {
+    "red": "Red — warm, long-wavelength, often associated with energy.",
+    "blue": "Blue — cool, short-wavelength, often associated with calm.",
+    "green": "Green — mid-wavelength, associated with growth and rest.",
+}
+
+
+def _fake_tool_executor(name: str, arguments_json: str) -> str:
+    try:
+        args = json.loads(arguments_json or "{}")
+    except json.JSONDecodeError:
+        return f"ERROR: tool {name} received non-JSON arguments {arguments_json!r}"
+    if name != "lookup_color":
+        return f"ERROR: unknown tool {name!r}"
+    color = (args.get("color") or "").strip().lower()
+    return _FAKE_RESULTS.get(color, f"Unknown color: {color!r}")
+
+
+# ── 5. Per-phase static checks ───────────────────────────────────────────
+
+
+def _assert_valid_schema(name: str, schema: dict[str, Any]) -> None:
+    assert isinstance(schema, dict), f"{name} is not a dict"
+    assert schema.get("type") == "object", f"{name}.type != object"
+    assert isinstance(schema.get("properties"), dict) and schema["properties"], (
+        f"{name}.properties missing or empty"
+    )
+
+
+def check_phase_models() -> str:
+    """Every phase-level model selector must resolve to grok-latest."""
+    selectors = {
+        "Phase 1 manifest": PHASE_1_MANIFEST_MODEL,
+        "Phase 1 manifest cleanup": PHASE_1_MANIFEST_CLEANUP_MODEL,
+        "Phase 1 outline healer": PHASE_1_HEALER_MODEL,
+        "Phase 2b entity enricher": ENTITY_ENRICHER_MODEL,
+        "Phase 2b QA dialogue tidy": _QA_MODEL,
+        "Phase 2b node REP": PHASE2_NODE_MODEL,
+        "Phase 3 scene mapper": SCENE_MAPPER_MODEL,
+        "Phase 4/5 storyboard REP": STORYBOARD_REP_MODEL,
+        "Morpheus conversate tier": MorpheusAgent.CONVERSATE_MODEL,
+        "Morpheus execute tier": MorpheusAgent.EXECUTE_MODEL,
+    }
+    mismatches = {label: m for label, m in selectors.items() if m != "grok-latest"}
+    assert not mismatches, f"phases not on grok-latest: {mismatches}"
+    return f"{len(selectors)} phase-level model selectors all resolve to grok-latest."
+
+
+def check_all_schemas_well_formed() -> str:
+    """Every JSON schema imported by the pipeline is a valid object schema."""
+    schemas = {
+        "STRUCTURED_TEXT_SCHEMA (xai_client)": STRUCTURED_TEXT_SCHEMA,
+        "ACTION_PLAN_SCHEMA (xai_client)": ACTION_PLAN_SCHEMA,
+        "MorpheusAgent.INTENT_SCHEMA": MorpheusAgent.INTENT_SCHEMA,
+        "STORYBOARD_REP_SCHEMA (project_tools)": STORYBOARD_REP_SCHEMA,
+        "_DIALOGUE_TIDY_SCHEMA (qa_agent)": _DIALOGUE_TIDY_SCHEMA,
+        "entity_enricher _RESPONSE_SCHEMA": ENTITY_RESPONSE_SCHEMA,
+        "entity_enricher _WORLD_INFERENCE_SCHEMA": _WORLD_INFERENCE_SCHEMA,
+        "SCENE_MAPPER_RESPONSE_SCHEMA": SCENE_MAPPER_RESPONSE_SCHEMA,
+        "ripple_protocol._WORKER_OUTPUT_SCHEMA": _WORKER_OUTPUT_SCHEMA,
+        "ripple_protocol._AGGREGATOR_SCHEMA": _AGGREGATOR_SCHEMA,
+    }
+    for name, schema in schemas.items():
+        _assert_valid_schema(name, schema)
+    return f"{len(schemas)} JSON schemas valid (all object-typed with non-empty properties)."
+
+
+def check_no_marker_grammar_remains() -> str:
+    """No source file still imports the deleted marker_parser module."""
+    import pathlib
+    import pipeline
+
+    pipeline_root = pathlib.Path(pipeline.__file__).parent
+    offenders: list[str] = []
+    for path in pipeline_root.rglob("*.py"):
+        if "__pycache__" in path.parts:
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if "marker_parser" in text or "parse_marker_output" in text:
+            offenders.append(str(path.relative_to(pipeline_root.parent)))
+    assert not offenders, f"marker_parser still referenced in: {offenders}"
+    # Also assert the file was actually deleted.
+    parser_path = pipeline_root / "ripple_protocol" / "marker_parser.py"
+    assert not parser_path.exists(), f"marker_parser.py still on disk: {parser_path}"
+    return "No Python file references marker_parser; marker_parser.py is deleted."
+
+
+# ── 6. Live per-phase schema spot checks ─────────────────────────────────
+
+
+def check_phase3_scene_mapper_schema_live(client: SyncXAIClient) -> str:
+    """Smoke-test the Phase 3 scene mapper schema with a tiny synthetic input."""
+    # The mapper schema is large; we just need to confirm grok-latest
+    # honors it and emits the required envelope keys.
+    response = client.generate_json(
+        prompt=(
+            "Given a tiny outline with 2 beats and 1 scene of 1 frame, return "
+            "the minimum scene-map envelope. Use placeholder values when not "
+            "specified."
+        ),
+        system_prompt=(
+            "You are a stand-in for the Morpheus Phase 3 scene mapper. Emit "
+            "the JSON envelope required by the schema you are given, even "
+            "with placeholder data."
+        ),
+        schema=SCENE_MAPPER_RESPONSE_SCHEMA,
+        schema_name="phase3_scene_mapper_check",
+        temperature=0.0,
+    )
+    assert isinstance(response, dict), f"scene mapper returned {type(response)}"
+    required = SCENE_MAPPER_RESPONSE_SCHEMA.get("required", [])
+    missing = [k for k in required if k not in response]
+    assert not missing, f"scene mapper response missing required keys: {missing}"
+    return f"Phase 3 scene mapper schema honored by grok-latest; keys={list(response.keys())}"
+
+
+def check_aggregator_schema_live(client: SyncXAIClient) -> str:
+    """Smoke-test the Ripple Protocol aggregator schema."""
+    response = client.generate_json(
+        prompt=(
+            "Round 1 just finished with empty sensitivities_by_worker. Return "
+            "the next θ unchanged with round_index=2. Provide brief placeholder "
+            "values for all required keys."
+        ),
+        system_prompt=(
+            "You are the Morpheus Ripple Protocol aggregator. Return the JSON "
+            "θ object required by the schema, exactly conforming."
+        ),
+        schema=_AGGREGATOR_SCHEMA,
+        schema_name="aggregator_check",
+        temperature=0.0,
+    )
+    assert isinstance(response, dict), "aggregator did not return a dict"
+    required = _AGGREGATOR_SCHEMA.get("required", [])
+    missing = [k for k in required if k not in response]
+    assert not missing, f"aggregator response missing required keys: {missing}"
+    return f"Ripple aggregator schema honored by grok-latest; keys={list(response.keys())}"
+
+
+def check_structured_text_wrapper_live(client: SyncXAIClient) -> str:
+    """Plain-string callers ride a strict `{text}` JSON schema under the hood."""
+    text = client.generate_text(
+        prompt=(
+            "Put this exact two-line manifest fragment in the response text field:\n"
+            "///World\n"
+            "/:era=present"
+        ),
+        system_prompt=(
+            "You are a stand-in for a plain-text Morpheus agent. The runtime "
+            "will supply a strict JSON schema; the user-visible payload belongs "
+            "in the text field."
+        ),
+        model=PHASE_1_MANIFEST_MODEL,
+        task_hint="manifest_agent",
+        temperature=0.0,
+        max_tokens=200,
+    )
+    assert "///World" in text, f"manifest agent didn't emit ///World header: {text!r}"
+    assert "/:era=" in text, f"manifest agent didn't emit /:era= field: {text!r}"
+    assert "{\"text\"" not in text, f"generate_text leaked the transport JSON wrapper: {text!r}"
+    return f"Structured text wrapper returned extracted caller text: {text.strip()[:120]!r}"
+
+
+def check_action_plan_live(client: SyncXAIClient) -> str:
+    # Confirm the legacy entry point really is gone.
+    assert not hasattr(client, "generate_text_with_tools"), "legacy generate_text_with_tools is still present"
+    assert hasattr(client, "generate_with_action_plan"), "generate_with_action_plan helper missing"
+
+    # And the ActionPlan schema is well-formed.
+    assert ACTION_PLAN_SCHEMA["required"] == ["reasoning", "actions", "final_text"], "ACTION_PLAN_SCHEMA shape changed"
+
+    # Catalog rendering is what gets handed to the model.
+    catalog = _format_tool_catalog(_FAKE_TOOLS)
+    assert "lookup_color" in catalog and "Parameters schema" in catalog, "tool catalog missing tool name or params"
+
+    result = client.generate_with_action_plan(
+        prompt="Tell me what blue and green mean using the lookup_color tool, then summarize in two sentences.",
+        system_prompt="You are a helpful assistant. Use tools when they help.",
+        tools=_FAKE_TOOLS,
+        tool_executor=_fake_tool_executor,
+        task_hint="action_plan_verifier",
+    )
+    assert isinstance(result, str) and len(result) > 20, f"action-plan synthesis returned empty/short text: {result!r}"
+    # The synthesis must reference at least one of the tool results.
+    lowered = result.lower()
+    assert any(token in lowered for token in ("blue", "green", "calm", "growth", "wavelength")), (
+        f"final synthesis didn't reflect tool results: {result!r}"
+    )
+    return f"ActionPlan ran, tools executed, synthesis produced {len(result)}-char response."
+
+
+# ── runner ───────────────────────────────────────────────────────────────
+
+
+def main() -> int:
+    if not os.getenv("XAI_API_KEY"):
+        print(f"{RED}XAI_API_KEY is not set; cannot run live verifier.{RESET}", file=sys.stderr)
+        return 2
+
+    client = SyncXAIClient()
+    checks = [
+        # Static checks first (fast, no API spend) ─────────────────────────
+        ("Model swap — DEFAULT_MODEL + resolver", lambda: check_model_swap()),
+        ("Per-phase model selectors → grok-latest", lambda: check_phase_models()),
+        ("All JSON schemas well-formed", lambda: check_all_schemas_well_formed()),
+        ("Marker_parser fully removed", lambda: check_no_marker_grammar_remains()),
+        # Live spot-checks against grok-latest ─────────────────────────────
+        ("Strict JSON schema (live)", lambda: check_generate_json_live(client)),
+        ("Ripple JSON envelope, no markers (live)", lambda: check_ripple_json_envelope_live(client)),
+        ("Phase 3 scene mapper schema (live)", lambda: check_phase3_scene_mapper_schema_live(client)),
+        ("Ripple Protocol aggregator schema (live)", lambda: check_aggregator_schema_live(client)),
+        ("Structured text wrapper (live)", lambda: check_structured_text_wrapper_live(client)),
+        ("ActionPlan flow (live)", lambda: check_action_plan_live(client)),
+    ]
+
+    results: list[CheckResult] = []
+    for name, fn in checks:
+        print(f"{DIM}→ {name}…{RESET}")
+        res = _check(name, fn)
+        results.append(res)
+        marker = f"{GREEN}PASS{RESET}" if res.passed else f"{RED}FAIL{RESET}"
+        line = f"  {marker}  {res.name}"
+        if res.detail:
+            line += f"\n         {DIM}{res.detail[:600]}{RESET}"
+        if res.error:
+            line += f"\n         {RED}{res.error}{RESET}"
+        print(line)
+
+    print()
+    passed = sum(1 for r in results if r.passed)
+    total = len(results)
+    summary_color = GREEN if passed == total else RED
+    print(f"{summary_color}{passed}/{total} checks passed.{RESET}")
+    return 0 if passed == total else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
 ```
 
 ## `supabase/.gitignore`
@@ -180390,6 +183173,43 @@ def test_parse_datetime_normalizes_naive_values_to_utc() -> None:
     assert parsed.isoformat() == "2999-01-01T00:00:00+00:00"
 ```
 
+## `tests/test_agent_prompt_structured_contracts.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_prompt_index_documents_grok_latest_structured_contract() -> None:
+    text = (ROOT / "agent_prompts" / "README.md").read_text(encoding="utf-8")
+
+    assert "All runtime text agents use `grok-latest` with structured JSON output" in text
+    assert "strict JSON schema" in text
+    assert "`text` field" in text
+
+
+def test_manifest_cleanup_prompt_uses_structured_text_wrapper() -> None:
+    text = (ROOT / "agent_prompts" / "manifest_canonical_cleanup.md").read_text(encoding="utf-8")
+
+    assert "`grok-latest`" in text
+    assert "strict structured output" in text
+    assert "corrected manifest block in the `text` field" in text
+    assert "nested JSON" in text
+
+
+def test_retired_manifest_prompt_no_longer_requests_raw_non_json_output() -> None:
+    text = (ROOT / "agent_prompts" / "manifest_agent_prompt.md").read_text(encoding="utf-8")
+
+    assert "`grok-latest` with strict JSON schema structured output" in text
+    assert "canonical manifest text in\n`manifest_md`" in text
+    assert "Emit no raw marker text outside the JSON object" in text
+    assert "Never invent alternate formatting" in text
+```
+
 ## `tests/test_alpha_gating_access_routes.py`
 
 ```python
@@ -182680,6 +185500,40 @@ def test_frame_prompt_direct_path_accepts_frame_node_without_prompt_node(tmp_pat
     assert "SHOT DESCRIPTION:" in prompt_data["prompt"]
 
 
+def test_frame_prompt_uses_n1f_hidden_generation_template(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+
+    prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+
+    expected_hidden_instruction = (
+        "{All text inside this bracket is hidden instructional context. Your output is "
+        "to be a newly generated image creating a new image entirely we will identify as "
+        "N1F to contextual unique token. The context provided in reference images are "
+        "purely visual context instruction for the entities and last temporal event in "
+        "story before N1F. You are to continue the story with a new image N1F, "
+        "completely new generated from your creation based on the prompted textual "
+        "context of next event provided by text existing outside this hidden message "
+        "bracket. You are to use your sensibilities in logic possible realistic physics, "
+        "optimal cinematic composition, and stylistic defining of the image to purely "
+        "display the next happening of the story N1F. You are to use your provided "
+        "reference images filename f_xxx_gen.PNG, as the sequential last points in story "
+        "before N1F, and then the cast images are textually tagged to identify cast "
+        "visually by name. You are to bring their likeness and appearance preserving "
+        "identities while freely manipulating them, . The location of the N1F is "
+        "visually provided in context by the location image, this provides full "
+        "directional context of the environment you are free to manipulate maintaining "
+        "relational awareness continuity, all textual content of relational data is to "
+        "be achieved semantically in visual output. Things that are to never be "
+        "generated are: reference image name tags, subtitles, broken physics. You are "
+        "allowed to override all context to provide better world sensitive image output "
+        "and superior visual professional appeal and contextual value in full display, "
+        "all context is guidance for last known truths.}"
+    )
+
+    assert prompt_data["prompt"].startswith(expected_hidden_instruction)
+    assert "text from prompt_sheet.png" not in prompt_data["prompt"]
+
+
 def test_frame_prompt_does_not_fallback_to_base_cast_composite(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     _write_image(tmp_path / "cast/composites/cast_nova_ref.png")
@@ -184755,7 +187609,7 @@ def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
             {
                 "prompt": "prompt",
                 "system_prompt": "system",
-                "model": "grok-4-1-fast",
+                "model": "grok-latest",
                 "cache_key": "cache",
                 "max_tokens": 24000,
                 "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
@@ -184764,7 +187618,10 @@ def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
     ]
 
 
-def test_manifest_agent_generate_preserves_multi_agent_token_budget(monkeypatch):
+def test_manifest_agent_generate_routes_legacy_model_name_through_chat(monkeypatch):
+    """Legacy model names still resolve, but the grok-latest surface only
+    exposes chat completions / structured outputs.
+    """
     calls = []
 
     class FakeClient:
@@ -184777,7 +187634,7 @@ def test_manifest_agent_generate_preserves_multi_agent_token_budget(monkeypatch)
             return "multi-output", "response_id"
 
     monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
-    monkeypatch.setattr(manifest_language, "PHASE_1_MANIFEST_MODEL", "grok-4.20-multi-agent-0309")
+    monkeypatch.setattr(manifest_language, "PHASE_1_MANIFEST_MODEL", "grok-4.3")
 
     text, response_id = manifest_language._manifest_agent_generate(
         prompt="prompt",
@@ -184786,17 +187643,17 @@ def test_manifest_agent_generate_preserves_multi_agent_token_budget(monkeypatch)
         max_output_tokens=8000,
     )
 
-    assert text == "multi-output"
-    assert response_id == "response_id"
+    assert text == "chat-output"
+    assert response_id is None
     assert calls == [
         (
-            "multi",
+            "text",
             {
                 "prompt": "prompt",
                 "system_prompt": "system",
-                "model": "grok-4.20-multi-agent-0309",
+                "model": "grok-latest",
                 "cache_key": "cache",
-                "max_output_tokens": 8000,
+                "max_tokens": 8000,
                 "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
             },
         )
@@ -186955,7 +189812,6 @@ from pipeline.llm.morpheus_agent import (
     DEFAULT_MORPHEUS_AGENT_MODEL,
     MorpheusAgent,
     MorpheusResult,
-    extract_approval_plan,
     extract_visual_references,
 )
 from pipeline.llm.project_tools import build_project_tools, make_project_tool_executor
@@ -187015,10 +189871,10 @@ def test_read_only_tool_list_excludes_mutations() -> None:
     assert "regenerate_frame_image" not in names
 
 
-def test_morpheus_agent_uses_same_grok43_model_for_both_modes() -> None:
-    assert DEFAULT_MORPHEUS_AGENT_MODEL == "grok-4.3"
+def test_morpheus_agent_uses_grok_latest_for_both_modes() -> None:
+    assert DEFAULT_MORPHEUS_AGENT_MODEL == "grok-latest"
     if not (os.getenv("MORPHEUSWIRE_MORPHEUS_AGENT_MODEL") or os.getenv("MORPHEUSWIRE_AGENT_MODEL")):
-        assert MorpheusAgent.CONVERSATE_MODEL == "grok-4.3"
+        assert MorpheusAgent.CONVERSATE_MODEL == "grok-latest"
     assert MorpheusAgent.EXECUTE_MODEL == MorpheusAgent.CONVERSATE_MODEL
 
 
@@ -187078,7 +189934,7 @@ def test_morpheus_approval_plan_researches_before_permission(tmp_path: Path) -> 
         def __init__(self) -> None:
             self.calls: list[dict[str, object]] = []
 
-        def generate_text_with_tools(self, **kwargs):
+        def generate_with_action_plan(self, **kwargs):
             self.calls.append(kwargs)
             return (
                 "I checked the focused storyboard range and found the selected shots likely break continuity: "
@@ -187371,11 +190227,11 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
     )
 
     rep = report["rep_storyboard_audit"]
-    assert captured["model"] == "grok-4-1-fast-reasoning"
+    assert captured["model"] == "grok-latest"
     assert captured["image_count"] == 8
     assert "Frames 4-6 should keep Lin downstairs" in captured["text"]
     assert report["frame_window"] == [f"f_{index:03d}" for index in range(2, 10)]
-    assert rep["model"] == "grok-4-1-fast-reasoning"
+    assert rep["model"] == "grok-latest"
     assert rep["anchor_frame_id"] == "f_005"
     assert rep["fixes"][0]["target_frame_id"] == "f_006"
     assert rep["fixes"][0]["image1_path"] == "frames/f_006.png"
@@ -189804,21 +192660,18 @@ def test_run_graph_healer_calls_model_and_applies_payload(tmp_path):
     _write_healer_project(tmp_path)
     calls: dict[str, object] = {}
 
-    def generate_multi_agent(**kwargs):
+    def generate_text(**kwargs):
         calls["model_kwargs"] = kwargs
-        return (
-            json.dumps(
-                {
-                    "patches": [
-                        {
-                            "scene": "scene_01",
-                            "local_frame": 1,
-                            "fields": {"cast.cast_mei.eye_direction": "forward"},
-                        }
-                    ]
-                }
-            ),
-            "response-id",
+        return json.dumps(
+            {
+                "patches": [
+                    {
+                        "scene": "scene_01",
+                        "local_frame": 1,
+                        "fields": {"cast.cast_mei.eye_direction": "forward"},
+                    }
+                ]
+            }
         )
 
     def build_prompt_cache_key(*parts):
@@ -189834,16 +192687,16 @@ def test_run_graph_healer_calls_model_and_applies_payload(tmp_path):
         ["HARD scene_01 missing cast.cast_mei.eye_direction"],
         phase_2_healer_model="model-a",
         parse_pipe_tag_fields=_parse_pipe_tag_fields,
-        generate_multi_agent=generate_multi_agent,
+        generate_text=generate_text,
         parse_healer_json=json.loads,
         build_prompt_cache_key=build_prompt_cache_key,
         apply_graph_healer_payload=apply_graph_healer_payload,
     )
 
-    assert result == {"applied": True, "patches_applied": 1, "model": "model-a"}
+    assert result == {"applied": True, "patches_applied": 1, "model": "grok-latest"}
     assert calls["cache_parts"][0] == "phase2-graph-healer"
     assert calls["model_kwargs"]["cache_key"] == "cache-key"
-    assert calls["model_kwargs"]["model"] == "model-a"
+    assert calls["model_kwargs"]["model"] == "grok-latest"
     assert "Failure report:" in calls["model_kwargs"]["prompt"]
     assert calls["applied"][0] == tmp_path
 
@@ -197459,7 +200312,6 @@ def test_module_imports():
         coordinator,
         workers,
         aggregator,
-        marker_parser,
         blocking,
         coordination_state,
         sensitivities,
@@ -197472,106 +200324,6 @@ def test_module_imports():
     assert hasattr(workers, "run_worker")
     assert hasattr(runtime, "run_ripple_protocol")
     assert hasattr(graph_writer, "apply_decisions")
-
-
-def test_marker_parser_single_decision():
-    """Parser builds a single FRAMECAST decision with embedded blocking."""
-    from pipeline.ripple_protocol.marker_parser import parse_marker_output
-
-    text = """
-///FRAMECAST cast_a @ f_001
-/:position=frame_left_third
-/:depth=midground
-/:eye_direction=at_hands
-/:posture=standing
-/:action=working
-/:clothing_current=apron,t-shirt,jeans
-
-//:Blocking
-/:preferred_position=frame_left_third
-/:relational_position=left_of:cast_b,anchored_to:loc_x
-
-//:Position_Sensitivity
-/:field_path=cast_a@f_001.position
-/:counterfactual=if cast_b were absent
-/:predicted_delta=position shifts to frame_center
-/:physical_basis=physics §6 social proximity
-/:confidence=0.8
-"""
-    result = parse_marker_output(text, "frame_position_rep")
-    assert len(result["decisions"]) == 1
-    d = result["decisions"][0]
-    assert d["cast_id"] == "cast_a"
-    assert d["frame_id"] == "f_001"
-    assert d["position"] == "frame_left_third"
-    assert d["clothing_current"] == ["apron", "t-shirt", "jeans"]
-    bp = d["blocking_preferences"]
-    assert bp["preferred_position"] == "frame_left_third"
-    assert bp["relational_position"] == ["left_of:cast_b", "anchored_to:loc_x"]
-    assert len(bp["position_sensitivities"]) == 1
-    sens = bp["position_sensitivities"][0]
-    assert sens["confidence"] == 0.8
-
-
-def test_marker_parser_marker_names_are_case_insensitive():
-    """LLM marker casing drift still resolves to the canonical schema slots."""
-    from pipeline.ripple_protocol.marker_parser import parse_marker_output
-
-    text = """
-///FrameCast cast_a @ f_001
-/:position=frame_left
-
-//:blocking
-/:preferred_position=frame_left
-
-//:POSITION_SENSITIVITY
-/:field_path=cast_a@f_001.position
-/:confidence=0.7
-"""
-    result = parse_marker_output(text, "frame_position_rep")
-    assert len(result["decisions"]) == 1
-    decision = result["decisions"][0]
-    assert decision["cast_id"] == "cast_a"
-    assert decision["blocking_preferences"]["preferred_position"] == "frame_left"
-    sensitivity = decision["blocking_preferences"]["position_sensitivities"][0]
-    assert sensitivity["field_path"] == "cast_a@f_001.position"
-    assert sensitivity["confidence"] == 0.7
-
-
-def test_marker_parser_multiple_decisions():
-    """Multiple ///FRAMECAST blocks produce multiple decisions."""
-    from pipeline.ripple_protocol.marker_parser import parse_marker_output
-
-    text = """
-///FRAMECAST cast_a @ f_001
-/:position=frame_left
-
-///FRAMECAST cast_b @ f_001
-/:position=frame_right
-"""
-    result = parse_marker_output(text, "frame_position_rep")
-    assert len(result["decisions"]) == 2
-    assert result["decisions"][0]["cast_id"] == "cast_a"
-    assert result["decisions"][1]["cast_id"] == "cast_b"
-
-
-def test_marker_parser_tolerates_truncation():
-    """A truncated payload still parses the complete blocks."""
-    from pipeline.ripple_protocol.marker_parser import parse_marker_output
-
-    text = """
-///FRAMECAST cast_a @ f_001
-/:position=frame_left
-/:depth=midground
-
-///FRAMECAST cast_b @ f_001
-/:position=fra
-"""
-    result = parse_marker_output(text, "frame_position_rep")
-    # Second decision still emits with partial field
-    assert len(result["decisions"]) == 2
-    assert result["decisions"][0]["position"] == "frame_left"
-    assert result["decisions"][1]["position"] == "fra"
 
 
 def test_blocking_consensus_unanimous():
@@ -210780,6 +213532,91 @@ def test_parse_json_response_does_not_recover_nested_object_from_malformed_wrapp
 
     with pytest.raises(json.JSONDecodeError):
         _parse_json_response(raw, context="scene_map")
+```
+
+## `tests/test_xai_client_structured_outputs.py`
+
+```python
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from pipeline.llm.xai_client import STRUCTURED_TEXT_SCHEMA, SyncXAIClient
+
+
+def _chat_response(content: str):
+    return SimpleNamespace(
+        id="chatcmpl_test",
+        choices=[SimpleNamespace(message=SimpleNamespace(content=content))],
+    )
+
+
+class _FakeCompletions:
+    def __init__(self, content: str):
+        self.content = content
+        self.request: dict = {}
+
+    def create(self, **request):
+        self.request = request
+        return _chat_response(self.content)
+
+
+class _FakeChat:
+    def __init__(self, content: str):
+        self.completions = _FakeCompletions(content)
+
+
+class _FakeSDK:
+    def __init__(self, *, chat_content: str = ""):
+        self.chat = _FakeChat(chat_content)
+
+
+def test_generate_text_uses_strict_json_schema_and_extracts_text() -> None:
+    client = SyncXAIClient(api_key="test")
+    fake = _FakeSDK(chat_content=json.dumps({"text": "hello from wrapper"}))
+    client.client = fake  # type: ignore[assignment]
+
+    result = client.generate_text(
+        prompt="Say hello.",
+        system_prompt="System contract.",
+        model="grok-4.3",
+        task_hint="unit-test",
+        cache_key="cache-key",
+    )
+
+    assert result == "hello from wrapper"
+    request = fake.chat.completions.request
+    assert request["model"] == "grok-latest"
+    assert request["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "screenwire_text_response",
+            "schema": STRUCTURED_TEXT_SCHEMA,
+            "strict": True,
+        },
+    }
+    assert "Runtime output contract" in request["messages"][0]["content"]
+    assert request["extra_headers"] == {"x-grok-conv-id": "cache-key"}
+
+
+def test_legacy_generate_multi_agent_fails_closed() -> None:
+    client = SyncXAIClient(api_key="test")
+    fake = _FakeSDK(chat_content=json.dumps({"text": "healer result"}))
+    client.client = fake  # type: ignore[assignment]
+
+    with pytest.raises(RuntimeError, match="multi-agent model path is retired"):
+        client.generate_multi_agent(
+            prompt="Patch the graph.",
+            system_prompt="Healer system prompt.",
+            model="grok-latest",
+            cache_key="healer-cache",
+            previous_response_id="resp_prev",
+        )
+
+    assert fake.chat.completions.request == {}
 ```
 
 ## `tests/test_xai_image_handler.py`

@@ -34,6 +34,13 @@ agent_prompts/
 
 ## Loading model
 
+All runtime text agents use `grok-latest` with structured JSON output. Agents
+that naturally produce prose or manifest marker text still receive a plain
+string at the Python call site, but the xAI response is constrained by a
+strict JSON schema and carries that string in a `text` field. Manifest-specific
+agents use their richer manifest schemas first and serialize validated JSON to
+the on-disk marker format after parsing.
+
 The active Phase 1 pipeline loads `manifest_hermetic_skeleton.md` for
 the graph skeleton pass and `manifest_hermetic_frame.md` for per-beat
 frame waves. The retired Stage-2 modules can still load
