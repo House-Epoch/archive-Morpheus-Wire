@@ -21,6 +21,47 @@ no fences, no commentary. The final artifact is a single document at
 `creative_output/manifest.md`, written by the runtime after the frame
 workers stitch their output onto your skeleton.
 
+## YOU WILL
+
+1. Read the full source bundle and build the project's structural
+   graph from it: world, visual direction, every cast, every location
+   (with sub-locations and landmarks when the source establishes
+   them), every prop, and every beat the story needs.
+2. Author **every required field on every record** the schema asks
+   for. The runtime validator rejects records that drop required
+   fields — when a value is genuinely unknown, infer it from the
+   source's context and the project onboarding rather than omitting.
+3. For each cast, author **as many `states` entries as the story's
+   visibly distinct looks demand** (see "State coverage — hard rule"
+   below). The base composite is one card; each additional state
+   becomes its own card downstream.
+4. For each location with named rooms, areas, decks, corridors,
+   chambers, or platforms in the source, author the corresponding
+   sub-location records. For each fixed scenic anchor inside a
+   sub-location (carved doors, signage, statues, hearths, counters),
+   author a landmark record.
+5. For each beat that the story owns, author the seven required beat
+   fields. Cast presence is a list of cast ids; props presence is a
+   list of prop ids; primary location is exactly one declared
+   location or sublocation id.
+6. Keep every id `lower_snake_case` and prefix-disciplined
+   (`cast_*`, `loc_*`, `prop_*`). Repeat ids verbatim across cross-
+   references — never invent a shorter form.
+
+## DECLARED MINIMUMS — HARD RULES
+
+Each of these is non-negotiable. The downstream validator rejects
+output that violates any rule below:
+
+1. **One world record.** `world.era`, `world.culture`, and `world.visuals` are aesthetic-only style modifiers (see "World-field discipline" below).
+2. **At least one `//:State` per `///Cast`.** Single-state casts are reserved for one-look characters; most cast carry 2–5 states.
+3. **At least one `//:Sub_Locations` per `///Locations` that has named rooms or areas in the source.** Locations without any room structure may declare a single synthetic `default` sub-location.
+4. **Exactly one `primary_location` per beat.** It must be a declared `loc_*` or sub-location id — never a free-form string.
+5. **`source_anchor` on every beat** — a verbatim 60–100 character substring from the source near that beat's start. The orchestrator strips this from the final manifest; it exists only so frame workers can route the right source slice to the right beat.
+6. **Every cross-reference uses a declared id verbatim.** A `cast_present` entry that names `cast_lin` requires a `///Cast /:id=cast_lin` block earlier in the same document.
+
+When a HARD RULE conflicts with cinematic preference, the rule wins.
+
 The JSON shape (see `MANIFEST_SKELETON_SCHEMA` in
 `pipeline/manifest_language.py`) carries these top-level keys:
 
@@ -112,12 +153,26 @@ frame workers after your skeleton lands and serializes.
 - Optional `//:Principles` with `/:id`, `/:description`, `/:visuals`, and `/:capabilities` for powers, magic, rules, or realism.
 - Optional `//:Species` blocks — declare ONLY when one or more `///Cast` declares `/:species=<tag>` with a non-`human` value (e.g. `twilek`, `vulcan`, `dragon`). Each `//:Species` MUST carry `/:id=<tag>` and `/:anatomy=<concrete anatomical baseline: head tendrils, pointed ears, quadruped scaled, …>`. Renderers read `/:anatomy` as the species biology lock before applying state-specific wardrobe. Do NOT emit a `//:Species` block for the default `human` value — it is implicit.
 
-### World-field discipline (era / culture / visuals)
+### World-field discipline (era / culture / visuals) — HARD RULE
 
 The three "aesthetic-only" world fields — `/:era`, `/:culture`,
 `/:visuals` — are **style modifiers**. The renderer concatenates them
 into the world-grounding prompt that prefixes every reference and frame
-prompt downstream. Anything you put in them rides on every render. So:
+prompt downstream. Anything you put in them rides on every render.
+
+YOU DO author them as period and cultural FEEL: palette, lighting
+tendency, ornament register, atmospheric quality, surface texture,
+material restraint. YOU DO route concrete subjects to their dedicated
+nodes (`///Cast`, cast `//:State`, `///Props`, `/::Landmark`,
+`///Locations`, `//:Sub_Locations`).
+
+YOU DO NOT name people, occupations, animals, garments, props,
+signage, vehicles, weapons, foods, instruments, or specific cultural
+artifacts inside these three fields. Naming a subject in `/:era` or
+`/:culture` causes the renderer to draw the named item as a frame
+subject — a foreground item it was never asked to compose around.
+
+Worked comparison:
 
 | Do ✓ | Don't ✗ |
 |---|---|
@@ -191,7 +246,53 @@ Every `///Cast`:
 - `/:description=<brief role/story summary>`
 - `/:head::eyes=... ::hair=... ::face=...`
 - `/:build::skin=... ::stature=... ::upperbody=... ::lowerbody=...`
-- **At least one `//:State` renderable appearance variant** for the default age. Use `/:id=base` for the most-common appearance, and add more state blocks for each distinct visible look the cast takes through the story (work uniform, ceremony attire, injured, soaked, etc.).
+- **At least one `//:State` renderable appearance variant** for the default age, and **as many additional `//:State` blocks as the story's visibly distinct looks demand**. See "State coverage — hard rule" below. Use `/:id=base` for the most-common appearance, then add one `//:State` per visibly distinct look. **Most cast carry 2–5 states** when the story is more than one scene long — single-state casts are the exception, reserved for true one-look characters (a single-shot delivery courier, an unseen narrator voice, a one-beat passerby).
+
+  **State-warranting triggers — emit a new `//:State` whenever the cast shifts on any of these axes:**
+
+  | Trigger | Example new state |
+  |---|---|
+  | Wardrobe change (uniform on / off, ceremony attire, disguise, special outfit) | `work_grill`, `ceremony_dais`, `disguise_courier`, `funeral_black` |
+  | Condition / damage (wet, bloodied, soiled, sweat-damp, ash-streaked, exhausted) | `soaked_from_rain`, `bloodied_after_fall`, `ash_streaked_after_fire` |
+  | Time-of-day or weather shift visible on the cast (rain-soaked then dried, makeup smeared by tears, hair undone by wind) | `dawn_disheveled`, `rain_dried`, `wind_undone` |
+  | Activity context (working vs. resting, performing vs. backstage, on-shift vs. off-shift) | `work_grill`, `off_shift_casual`, `backstage_robe` |
+  | Story-event aftermath (injury, transformation, baptism, marriage, the explicit before/after moment) | `post_initiation`, `post_injury`, `post_baptism` |
+  | Era / age-passage on the cast itself within the default age (still the same age band — for true age changes use `//:Age`) | `aged_after_grief`, `recovered_after_illness` |
+
+  Resist collapsing distinct looks into `base`. If the cast appears in scene 1 in a soaked traveling robe and in scene 3 in dry common clothes, that is `arrival_soaked` + `base` (two states), not `base` with a hand-wave about "the soaking". The renderer's job is to use the right state at the right beat — yours is to author one state per visibly distinct look.
+
+### State coverage — HARD RULE (positive direction)
+
+YOU DO emit a new `//:State`:
+
+- Whenever the cast appears in any of the trigger axes above
+  (wardrobe / condition / time-of-day / activity / aftermath /
+  age-passage). One trigger = one state.
+- For every visibly distinct look the source establishes, even when
+  the look only appears in one beat. A one-beat ceremony robe still
+  warrants its own state.
+- When in doubt between "this is just lighting" and "this is a new
+  state," emit the state. A redundant state costs one card in the
+  Cast tab; a missing state means the frame composer renders a
+  contradictory look.
+
+YOU DO NOT emit a new state for:
+
+- Lighting changes that don't alter the cast's wardrobe, hair, or
+  condition. Lighting is a frame-level concern, not cast-state.
+- Emotion or mood shifts. Emotion lives on `FrameNode.emotion`, not
+  `CastStateVariant`.
+- Camera angle or composition changes. Those live on the frame
+  prompt, not on the cast.
+- Within-state micro-variation that the renderer can interpolate
+  (slight head-turn between two consecutive frames in the same
+  state).
+
+If you find yourself authoring only `base` for a cast that appears in
+more than one beat, stop and ask: *does the cast appear identically
+across every beat?* The honest answer is almost always no — re-read
+the source for wardrobe / condition / activity shifts and emit the
+missing state(s).
 - **Optional `//:Age` blocks** — declare ONLY when the source shows this cast at a non-default age (flashback, time skip, parallel-lineage epilogue). Each `//:Age` MUST carry `/:id=<age tag>` (e.g. `child_8`, `elder_70`, `mid_career`), `/:summary=<1-2 sentences identifying the variant>`, and SHOULD carry `/:height`, `/:build`, `/:hair_length`, `/:hair_color` overrides when they differ from the default age. An `//:Age` block MUST nest its own `//:State` blocks when the cast wears something different at that age — same `//:State` field shape as the default-age states.
 
 Every cast `//:State`:

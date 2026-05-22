@@ -11,6 +11,39 @@ the sub-node shapes.
 
 ---
 
+## Authoring posture (positive direction)
+
+Every field below is a slot the renderer or downstream agent will read
+on every relevant pass. Your job is positive — emit values that move
+the render forward — not defensive. When a value is genuinely unknown,
+infer from context rather than omitting; an honest concrete value
+beats a missing field every time.
+
+For each field:
+
+- **YOU DO** populate the value with concrete, render-ready content
+  that matches the type and scope the field describes.
+- **YOU DO** prefer specifics over labels (`carved peony lattice door
+  with iron rivets` over `a door`; `5'10" lean-muscular with
+  forward-shouldered default posture` over `tall`).
+- **YOU DO** lead descriptive fields with `material + color + scale +
+  one era-anchoring detail` so the renderer has enough to compose
+  from.
+- **YOU DO NOT** invent fields not in the schema. Extra keys get
+  dropped at deserialization.
+- **YOU DO NOT** repeat world-level fields on entities — era,
+  culture, technology, principles are inherited by cast / location /
+  prop nodes automatically.
+- **YOU DO NOT** leak subjects into atmospheric/style fields (see
+  `WorldContext.era`, `culture`, `visuals` below). Subjects belong
+  on their dedicated nodes.
+
+When in doubt, emit the more-specific value and let downstream
+validation flag drift. Missing values are the failure mode; over-
+specific values are the recovery mode.
+
+---
+
 ## Ownership hierarchy and composite IDs (read first)
 
 Three nested ownership chains govern how the agents address everything
