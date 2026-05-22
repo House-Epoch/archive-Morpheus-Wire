@@ -768,6 +768,18 @@ class ReferenceImageCollector:
                 entries.append((cs, self._to_absolute(media_path)))
                 continue
 
+            # Disk fallback: when phase 4 ran the new Morpheus variant flow,
+            # `_bridge_references_to_legacy_paths` copies the canonical variant
+            # to ``cast/composites/{cast_id}_ref.png``. Probe that path before
+            # giving up — keeps the new ref flow visible to legacy frame gen
+            # without requiring a full graph-node migration.
+            from media.paths import cast_composite_path
+
+            legacy_abs = self.project_dir / cast_composite_path(cs.cast_id)
+            if legacy_abs.exists():
+                entries.append((cs, legacy_abs))
+                continue
+
             logger.warning(
                 "Cast '%s' in frame '%s' has no frame-owned media_path; skipping cast reference",
                 cs.cast_id,

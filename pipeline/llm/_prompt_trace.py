@@ -144,6 +144,20 @@ def _trace_sync(orig: Any, kwargs: dict[str, Any], kind: str) -> Any:
 
 
 def _record_xai_event(kind: str, request: dict[str, Any], *, response_text: str, error: str | None = None) -> None:
+    # Plan §C — emit a structured audit entry independent of the legacy
+    # trace dir env gate.
+    try:
+        from core import api_audit
+        api_audit.log_api_call(
+            provider="xai",
+            endpoint=kind,
+            request_summary=api_audit.summarize_xai_request(kind, request),
+            response_summary=api_audit.summarize_xai_response(response_text, error),
+            error=error,
+        )
+    except Exception:
+        pass
+
     path = _trace_path()
     if path is None:
         return
@@ -191,6 +205,23 @@ def record_replicate_call(
     extra_headers: dict[str, str] | None = None,
     error: str | None = None,
 ) -> None:
+    # Plan §C — write a structured audit line independent of the legacy
+    # MORPHEUSWIRE_PROMPT_TRACE_DIR-gated trace. Cost/latency/URLs only,
+    # no raw image binaries or secrets.
+    try:
+        from core import api_audit
+        api_audit.log_api_call(
+            provider="replicate",
+            endpoint="predictions.create",
+            request_summary=api_audit.summarize_replicate_request(
+                model=model, pred_input=pred_input, extra_headers=extra_headers
+            ),
+            response_summary=api_audit.summarize_replicate_response(response),
+            error=error,
+        )
+    except Exception:
+        pass
+
     path = _trace_path()
     if path is None:
         return

@@ -168,6 +168,11 @@ class ActEntity(BaseModel):
     parent_chapter: str = ""
     summary: str = ""
     scene_ids: list[str] = Field(default_factory=list)
+    # Outline Agent allocates the JobInput.frameBudget across reserved scenes.
+    # Maps scene_id → frame_count; the sum across all acts must equal the
+    # operator-set frame budget. Story Agent then distributes each scene's
+    # allocation across its beats. Empty when no budget is set.
+    scene_frame_counts: dict[str, int] = Field(default_factory=dict)
 
 
 # ─── Scene / Beat ────────────────────────────────────────────────────────────
@@ -178,6 +183,10 @@ class BeatRecord(BaseModel):
     event: str = ""
     dialogue_cast_id: str = ""
     dialogue: str = ""
+    # Story Agent allocates frame budget per beat. Must sum across all beats
+    # to JobInput.frame_budget (see story_agent prompt). 0 means "use the
+    # FRAMES_PER_BEAT_DEFAULT fallback" — only valid when no frame budget set.
+    frame_count: int = 0
 
 
 class SceneEntity(BaseModel):
@@ -334,3 +343,9 @@ class FrameContextPack(BaseModel):
     tagged_props: list[dict[str, Any]] = Field(default_factory=list)
     media_references: dict[str, str] = Field(default_factory=dict)
     spatial_relations: list[str] = Field(default_factory=list)
+    # Cast-to-cast subset of spatial_relations — extracted at FCP assembly
+    # time so frame agents see inter-cast relations as their own constraint
+    # surface instead of buried in mixed spatial_relations. Each entry is the
+    # original lower_snake prose line; frame agents read them but never write
+    # them (relation ownership stays at location_tracker per §4.5.3).
+    cast_to_cast_relations: list[str] = Field(default_factory=list)

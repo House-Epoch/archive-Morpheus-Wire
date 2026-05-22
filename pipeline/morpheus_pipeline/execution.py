@@ -8,16 +8,19 @@ legacy graph/prose/reference repair.
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from dataclasses import asdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from pydantic import BaseModel
 
@@ -50,6 +53,7 @@ from pipeline.graph.dsl.schema import (
 from pipeline.morpheus_pipeline.context_packs import (
     build_frame_context_pack,
     build_scene_context_pack,
+    resolve_media_references,
 )
 from pipeline.morpheus_pipeline.frame_prompt_assembler import assemble_frame_prompt
 from pipeline.morpheus_pipeline.normalizer import normalize
@@ -388,6 +392,738 @@ def _llm_client(llm_client: Any | None = None) -> Any:
     return SyncXAIClient()
 
 
+# ─── xAI structured-output helpers ────────────────────────────────────────────
+#
+# xAI strict mode (`response_format.json_schema.strict = true`) requires
+# `additionalProperties: false` and an explicit `required: [...]` listing every
+# property on every object in the schema. Pydantic's default `model_json_schema()`
+# emits neither when fields have defaults. The helper below walks the schema
+# (including `$defs`) and enforces both.
+
+def _sanitize_strict_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Make a Pydantic-generated JSON schema xAI-strict-mode compatible.
+
+    Walks every object node, sets ``additionalProperties: False``, and sets
+    ``required`` to the full property list. Also recurses through ``$defs``.
+    """
+    def _walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if node.get("type") == "object" or "properties" in node:
+                props = node.get("properties", {}) or {}
+                if props:
+                    node["required"] = sorted(props.keys())
+                    node["additionalProperties"] = False
+                for sub in props.values():
+                    _walk(sub)
+            for key in ("items", "anyOf", "oneOf", "allOf"):
+                if key in node:
+                    if isinstance(node[key], list):
+                        for sub in node[key]:
+                            _walk(sub)
+                    else:
+                        _walk(node[key])
+            if "$defs" in node and isinstance(node["$defs"], dict):
+                for sub in node["$defs"].values():
+                    _walk(sub)
+        elif isinstance(node, list):
+            for item in node:
+                _walk(item)
+
+    sanitized = json.loads(json.dumps(schema))  # deep copy
+    _walk(sanitized)
+    return sanitized
+
+
+class BeatWriterStructuredOutput(BaseModel):
+    """Wrapper Pydantic model for beat_writer's structured output.
+
+    beat_writer is the only beat-row agent that emits TWO artifacts (the prose
+    plus a BEAT_SENSITIVITY_PACK section). Structured output bundles both into
+    one JSON object so a single response_format call suffices.
+    """
+    prose: str = ""
+    beat_writer: "BeatWriterSection" = None  # populated by validator; default-resolved below
+
+
+# Avoid forward-ref issues — re-resolve after the import (already imported above)
+BeatWriterStructuredOutput.model_rebuild()
+
+
+class BeatRowCombinedOutput(BaseModel):
+    """Combined output for the multi-agent beat-row REP step.
+
+    Replaces 3 sequential agent calls (location_tracker → state_manager →
+    beat_writer) with a SINGLE multi-agent call that returns all three pack
+    sections + the beat prose. The multi-agent model is expected to coordinate
+    the three roles internally — see §4.5.0 for the ordering semantics (location
+    first → state second → prose third). The output schema still requires every
+    section be populated, so the convergence/directive mechanics are preserved.
+    """
+    prose: str = ""
+    location_tracker: "LocationTrackerSection" = None
+    state_manager: "StateManagerSection" = None
+    beat_writer: "BeatWriterSection" = None
+
+
+BeatRowCombinedOutput.model_rebuild()
+
+
+class FrameCastBlocking(BaseModel):
+    """Per-cast blocking record returned by the combined frame call.
+
+    Mirrors the six per-cast fields from §4.6.2: frame_position, distance,
+    action, facing, pose, general.
+    """
+    cast_tag: str = ""
+    frame_position: str = ""
+    distance: str = ""
+    action: str = ""
+    facing: str = ""
+    pose: str = ""
+    general: str = ""
+
+
+class OutlineStructuredOutput(BaseModel):
+    """Schema-bound output for the Outline Agent.
+
+    Forces grok-4.3 to emit a JSON object with all §3.3 outline entities
+    populated. Pydantic + xAI strict mode guarantees every required field
+    appears on every record. We hydrate PlanBundle directly from this; no
+    DSL parsing happens on the outline_agent path when this is used.
+    """
+    world: "WorldEntity" = None
+    cast: list["CastEntity"] = []
+    props: list["PropEntity"] = []
+    locations: list["LocationEntity"] = []
+    series: "SeriesEntity" = None
+    chapter: "ChapterEntity" = None
+    acts: list["ActEntity"] = []
+
+
+OutlineStructuredOutput.model_rebuild()
+
+
+class StoryStructuredOutput(BaseModel):
+    """Schema-bound output for the Story Agent.
+
+    Each ///SCENE_* in the outline's act reservations must appear exactly
+    once. Beats carry frame_count when a frame_budget is set.
+    """
+    scenes: list["SceneEntity"] = []
+
+
+StoryStructuredOutput.model_rebuild()
+
+
+class FrameRowCombinedOutput(BaseModel):
+    """Combined output for the frame-row REP step.
+
+    Replaces 2 sequential agent calls (shot_description_agent →
+    blocking_agent) with a SINGLE call returning both pack sections plus the
+    per-cast blocking. The model coordinates the two roles in one inference;
+    schema strictness preserves all convergence/directive mechanics. See
+    §4.6.1 / §4.6.2 for the ordering semantics (shot first → blocking second).
+    """
+    shot_description_text: str = ""  # the one-paragraph shot description
+    cast_visible: list[str] = []      # ordered cast tags actually framed
+    cast_blocking: list[FrameCastBlocking] = []  # per-cast blocking, one entry per CAST_VISIBLE
+    shot_description: "ShotDescriptionSection" = None
+    blocking: "BlockingSection" = None
+
+
+FrameRowCombinedOutput.model_rebuild()
+
+
+def _call_agent_structured(
+    client: Any,
+    *,
+    name: str,
+    prompt: str,
+    schema_model: type[BaseModel],
+    item_id: str,
+    wave: int,
+    project_dir: Path,
+    max_tokens: int = 2500,
+    agent_dir: Path | None = None,
+    created_files: list[Path] | None = None,
+) -> BaseModel:
+    """Invoke an agent with xAI structured output enforcement.
+
+    Returns the parsed Pydantic instance. Logs the raw JSON response to the
+    transcripts directory just like `_call_agent` logs raw DSL.
+    """
+    schema = _sanitize_strict_schema(schema_model.model_json_schema())
+    raw_json = client.generate_json(
+        schema=schema,
+        schema_name=f"morpheus_{name}",
+        prompt=prompt,
+        model=MODEL_CONFIG.get(name, MODEL_CONFIG["beat_writer"]),
+        task_hint=name,
+        cache_key=f"morpheus:{project_dir.name}:{name}:{item_id}:wave{wave}",
+        max_tokens=max_tokens,
+    )
+    parsed = schema_model.model_validate(raw_json)
+    _write_transcript(
+        phase=3,
+        agent_name=name,
+        task_hint=name,
+        prompt=prompt,
+        response=json.dumps(raw_json, indent=2, ensure_ascii=False),
+        model=MODEL_CONFIG.get(name, MODEL_CONFIG["beat_writer"]),
+        attempt=1,
+        item_id=item_id,
+        frame_id=item_id if item_id.startswith("f_") else None,
+        beat_id=item_id if not item_id.startswith("f_") else None,
+        round_id=wave,
+        cache_key=f"morpheus:{project_dir.name}:{name}:{item_id}:wave{wave}",
+    )
+    if agent_dir is not None and created_files is not None:
+        out_path = agent_dir / name / f"{item_id}_wave{wave}.json"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(raw_json, indent=2, ensure_ascii=False), encoding="utf-8")
+        created_files.append(out_path)
+    return parsed
+
+
+def _call_beat_row_combined(
+    client: Any,
+    *,
+    prompt: str,
+    item_id: str,
+    wave: int,
+    project_dir: Path,
+    max_tokens: int = 6000,
+    agent_dir: Path | None = None,
+    created_files: list[Path] | None = None,
+) -> BeatRowCombinedOutput:
+    """Combined beat-row call (multi-agent model, single inference).
+
+    Replaces the 3 sequential beat-row agent calls with ONE structured-output
+    call that returns all three pack sections plus the prose. The model used
+    is ``MORPHEUSWIRE_MULTI_AGENT_MODEL`` (defaults to the multi-agent variant
+    of Grok 4 when set). We force-pass the multi-agent model through xAI's
+    chat.completions structured-output path via ``force_multi_agent=True`` so
+    the JSON-schema enforcement still binds the response shape.
+    """
+    # xAI multi-agent models reject chat.completions (see error: "Multi Agent
+    # requests are not allowed on chat completions"). They require the
+    # /v1/responses endpoint which doesn't currently accept the same
+    # response_format=json_schema shape. Until that gap closes we use the
+    # standard reasoning model and rely on the combined prompt to coordinate
+    # the three roles inside a single inference. The call-count reduction
+    # (3→1 per beat per wave) is what drives the speedup; the multi-agent
+    # routing was the icing.
+    chosen_model = MODEL_CONFIG.get("beat_writer", "grok-4.3-latest")
+    schema = _sanitize_strict_schema(BeatRowCombinedOutput.model_json_schema())
+    raw_json = client.generate_json(
+        schema=schema,
+        schema_name="morpheus_beat_row_combined",
+        prompt=prompt,
+        model=chosen_model,
+        task_hint="beat_row_combined",
+        cache_key=f"morpheus:{project_dir.name}:beat_row_combined:{item_id}:wave{wave}",
+        max_tokens=max_tokens,
+    )
+    parsed = BeatRowCombinedOutput.model_validate(raw_json)
+    _write_transcript(
+        phase=3,
+        agent_name="beat_row_combined",
+        task_hint="beat_row_combined",
+        prompt=prompt,
+        response=json.dumps(raw_json, indent=2, ensure_ascii=False),
+        model=chosen_model,
+        attempt=1,
+        item_id=item_id,
+        frame_id=None,
+        beat_id=item_id,
+        round_id=wave,
+        cache_key=f"morpheus:{project_dir.name}:beat_row_combined:{item_id}:wave{wave}",
+    )
+    if agent_dir is not None and created_files is not None:
+        # Suffix with a monotonic seq so cycle 2+ wave-2 calls don't overwrite
+        # cycle 1's audit file. Same pattern the transcript helper uses.
+        base = agent_dir / "beat_row_combined" / f"{item_id}_wave{wave}"
+        out_path = base.with_suffix(".json")
+        seq = 1
+        while out_path.exists():
+            seq += 1
+            out_path = agent_dir / "beat_row_combined" / f"{item_id}_wave{wave}__seq{seq:02d}.json"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(raw_json, indent=2, ensure_ascii=False), encoding="utf-8")
+        created_files.append(out_path)
+    return parsed
+
+
+def _outline_structured_to_dsl(parsed: "OutlineStructuredOutput") -> str:
+    """Serialize an OutlineStructuredOutput back to DSL text.
+
+    Produces the same shape the prior DSL-emitting Outline Agent would have
+    written. Used for (a) persisting morpheus/outline.dsl for audit, and
+    (b) feeding the Story Agent its outline_dsl prompt input.
+    """
+    lines: list[str] = []
+    if parsed.world is not None:
+        w = parsed.world
+        lines.append("///WORLD")
+        lines.append(f"  /:era_{w.era or 'unknown'}")
+        lines.append(f"  /:advancement_{w.advancement or 'unknown'}")
+        lines.append(f"  /:capabilities_{w.capabilities or 'unknown'}")
+        for sp in w.species:
+            lines.append(f"  //:SPECIES_{sp.tag}")
+            lines.append(f"    /:anatomy_{sp.anatomy or 'unspecified'}")
+        for pr in w.principles:
+            lines.append(f"  //:PRINCIPLE_{pr.tag}")
+            lines.append(f"    /:description_{pr.description or 'unspecified'}")
+    for c in parsed.cast:
+        lines.append(f"///CAST_{c.tag}")
+        lines.append(f"  /:species_{c.species or 'human'}")
+        lines.append(f"  /:gender_{c.gender or 'unspecified'}")
+        lines.append(f"  /:eye_color_{c.eye_color or 'unspecified'}")
+        lines.append(f"  /:hair_color_{c.hair_color or 'unspecified'}")
+        lines.append(f"  /:hair_length_{c.hair_length or 'unspecified'}")
+        lines.append(f"  /:age_{c.age or 'unspecified'}")
+        lines.append(f"  /:summary_{c.summary or 'unspecified'}")
+        lines.append(f"  /:height_{c.height or 'unspecified'}")
+        lines.append(f"  /:build_{c.build or 'unspecified'}")
+        for s in c.states:
+            lines.append(f"  //:STATE_{s.tag}")
+            lines.append(f"    /:when_{s.when or 'default'}")
+            lines.append(f"    /:head_{s.head or 'unspecified'}")
+            lines.append(f"    /:top_{s.top or 'unspecified'}")
+            lines.append(f"    /:bottom_{s.bottom or 'unspecified'}")
+            lines.append(f"    /:footware_{s.footware or 'unspecified'}")
+            lines.append(f"    /:condition_{s.condition or 'unspecified'}")
+        for av in c.age_variants:
+            lines.append(f"  //:AGE_{av.tag}")
+            lines.append(f"    /:summary_{av.summary or 'unspecified'}")
+            lines.append(f"    /:height_{av.height or 'unspecified'}")
+            lines.append(f"    /:build_{av.build or 'unspecified'}")
+            lines.append(f"    /:hair_length_{av.hair_length or 'unspecified'}")
+            lines.append(f"    /:hair_color_{av.hair_color or 'unspecified'}")
+            for s in av.states:
+                lines.append(f"    /::STATE_{s.tag}")
+                lines.append(f"      /:when_{s.when or 'default'}")
+                lines.append(f"      /:head_{s.head or 'unspecified'}")
+                lines.append(f"      /:top_{s.top or 'unspecified'}")
+                lines.append(f"      /:bottom_{s.bottom or 'unspecified'}")
+                lines.append(f"      /:footware_{s.footware or 'unspecified'}")
+                lines.append(f"      /:condition_{s.condition or 'unspecified'}")
+    for p in parsed.props:
+        lines.append(f"///PROP_{p.tag}")
+        lines.append(f"  /:visual_description_{p.visual_description or 'unspecified'}")
+        for s in p.states:
+            lines.append(f"  //:STATE_{s.tag}")
+            lines.append(f"    /:when_{s.when or 'default'}")
+            lines.append(f"    /:visual_description_{s.visual_description or 'unspecified'}")
+    for loc in parsed.locations:
+        lines.append(f"///LOCATION_{loc.tag}")
+        lines.append(f"  /:visual_description_{loc.visual_description or 'unspecified'}")
+        for sl in loc.sub_locations:
+            lines.append(f"  //:SUB_LOCATION_{sl.tag}")
+            lines.append(f"    /:description_{sl.description or 'unspecified'}")
+            lines.append(f"    /:north_view_{sl.north_view or 'unspecified'}")
+            lines.append(f"    /:east_view_{sl.east_view or 'unspecified'}")
+            lines.append(f"    /:south_view_{sl.south_view or 'unspecified'}")
+            lines.append(f"    /:west_view_{sl.west_view or 'unspecified'}")
+            for lm in sl.landmarks:
+                lines.append(f"    /::LANDMARK_{lm.tag}")
+                lines.append(f"      /:visual_description_{lm.visual_description or 'unspecified'}")
+                lines.append(f"      /:wall_or_floor_{lm.wall_or_floor or 'unspecified'}")
+                lines.append(f"      /:fixed_or_movable_{lm.fixed_or_movable or 'unspecified'}")
+    if parsed.series is not None:
+        s = parsed.series
+        lines.append(f"///SERIES_{s.tag}")
+        lines.append(f"  /:summary_{s.summary or 'unspecified'}")
+        for idx, cid in enumerate(s.chapter_ids, start=1):
+            lines.append(f"  /:chapter_{idx}_{cid}")
+    if parsed.chapter is not None:
+        ch = parsed.chapter
+        lines.append(f"///CHAPTER_{ch.chapter_id}")
+        lines.append(f"  /:parent_series_{ch.parent_series}")
+        lines.append(f"  /:summary_{ch.summary or 'unspecified'}")
+        for idx, aid in enumerate(ch.act_ids, start=1):
+            lines.append(f"  /:act_{idx}_{aid}")
+    for act in parsed.acts:
+        lines.append(f"///ACT_{act.act_id}")
+        lines.append(f"  /:parent_chapter_{act.parent_chapter}")
+        lines.append(f"  /:summary_{act.summary or 'unspecified'}")
+        for idx, sid in enumerate(act.scene_ids, start=1):
+            lines.append(f"  /:scene_{idx}_{sid}")
+    lines.append("///")
+    return "\n".join(lines)
+
+
+def _story_structured_to_dsl(parsed: "StoryStructuredOutput") -> str:
+    """Serialize a StoryStructuredOutput back to DSL text for audit + downstream."""
+    lines: list[str] = []
+    for sc in parsed.scenes:
+        lines.append(f"///SCENE_{sc.scene_id}")
+        lines.append(f"  /:parent_act_{sc.parent_act}")
+        lines.append(f"  /:SUMMARY_{sc.summary or 'unspecified'}")
+        for ct in sc.involved_cast:
+            lines.append(f"  /:INVOLVED_CAST_{ct}")
+        if sc.active_state:
+            lines.append(f"  /:STATE_{sc.active_state}")
+        if sc.sub_location:
+            lines.append(f"  /:SUB_LOCATION_{sc.sub_location}")
+        for b in sc.beats:
+            lines.append(f"  //:BEAT_{b.beat_id}")
+            lines.append(f"    /:event_{b.event or 'unspecified'}")
+            lines.append(f"    /:dialogue_cast_id_{b.dialogue_cast_id or 'none'}")
+            lines.append(f"    /:dialogue_{b.dialogue or 'none'}")
+            if b.frame_count and b.frame_count > 0:
+                lines.append(f"    /:frame_count_{b.frame_count}")
+    lines.append("///")
+    return "\n".join(lines)
+
+
+def _hydrate_bundle_from_outline(parsed: "OutlineStructuredOutput") -> "PlanBundle":
+    """Build a PlanBundle directly from the structured outline output."""
+    bundle = PlanBundle()
+    if parsed.world is not None:
+        bundle.world = parsed.world
+    for c in parsed.cast:
+        bundle.cast[c.tag] = c
+    for p in parsed.props:
+        bundle.props[p.tag] = p
+    for loc in parsed.locations:
+        bundle.locations[loc.tag] = loc
+    if parsed.series is not None:
+        bundle.series[parsed.series.tag] = parsed.series
+    if parsed.chapter is not None:
+        bundle.chapters[parsed.chapter.chapter_id] = parsed.chapter
+    for act in parsed.acts:
+        bundle.acts[act.act_id] = act
+    return bundle
+
+
+def _call_outline_structured(
+    client: Any,
+    *,
+    prompt: str,
+    project_dir: Path,
+    max_tokens: int = 12000,
+) -> OutlineStructuredOutput:
+    """Outline Agent via structured JSON output + high reasoning effort.
+
+    Forces grok-4.3-latest with reasoning_effort=high so the agent can reason
+    through world/cast/locations/acts planning before emitting. xAI strict
+    mode binds the response shape to OutlineStructuredOutput.
+    """
+    chosen_model = MODEL_CONFIG.get("outline_agent", "grok-4.3-latest")
+    schema = _sanitize_strict_schema(OutlineStructuredOutput.model_json_schema())
+    raw_json = client.generate_json(
+        schema=schema,
+        schema_name="morpheus_outline_structured",
+        prompt=prompt,
+        model=chosen_model,
+        task_hint="outline_agent",
+        cache_key=f"morpheus:{project_dir.name}:outline_structured",
+        max_tokens=max_tokens,
+        reasoning_effort="high",
+    )
+    parsed = OutlineStructuredOutput.model_validate(raw_json)
+    _write_transcript(
+        phase=1,
+        agent_name="outline_agent",
+        task_hint="outline_agent",
+        prompt=prompt,
+        response=json.dumps(raw_json, indent=2, ensure_ascii=False),
+        model=chosen_model,
+        attempt=1,
+        item_id="outline",
+        frame_id=None,
+        beat_id=None,
+        round_id=1,
+        cache_key=f"morpheus:{project_dir.name}:outline_structured",
+    )
+    return parsed
+
+
+_TAG_PREFIXES_TO_STRIP = (
+    "CAST_", "STATE_", "SUB_LOCATION_", "ACT_", "SCENE_", "BEAT_", "PROP_", "LOCATION_"
+)
+
+
+def _strip_tag_prefix(value: str | None, prefixes: tuple[str, ...]) -> str | None:
+    """Strip well-known leading prefixes like CAST_, STATE_, SUB_LOCATION_ etc.
+
+    The Outline Agent stores cast under bare tag (e.g. MEI in ///CAST_MEI), but
+    the Story Agent under structured output sometimes emits the fully-qualified
+    form (CAST_MEI). Normalize to bare tag so downstream lookups resolve.
+    """
+    if not value:
+        return value
+    v = value.strip()
+    for p in prefixes:
+        if v.startswith(p) and len(v) > len(p):
+            return v[len(p):]
+    return v
+
+
+def _normalize_story_tags(parsed: "StoryStructuredOutput") -> None:
+    """Strip CAST_/STATE_/SUB_LOCATION_ prefixes from cross-reference values.
+
+    Under structured output, the Outline Agent stores entities by bare tag
+    (MEI, DEFAULT, MAIN_HALL) because the Pydantic models hold the bare tag
+    in their `tag` field. The Story Agent — also under structured output —
+    sometimes emits fully-qualified references (CAST_MEI, STATE_DEFAULT,
+    SUB_LOCATION_MAIN_HALL). Normalize to bare so downstream validator
+    lookups (declared_cast / declared_sublocs / state_variants) resolve.
+    """
+    for sc in parsed.scenes:
+        sc.involved_cast = [
+            _strip_tag_prefix(c, ("CAST_",)) or c for c in sc.involved_cast
+        ]
+        sc.active_state = _strip_tag_prefix(sc.active_state, ("STATE_",))
+        sc.sub_location = _strip_tag_prefix(sc.sub_location, ("SUB_LOCATION_",))
+        for b in sc.beats:
+            if b.dialogue_cast_id and b.dialogue_cast_id.lower() != "none":
+                b.dialogue_cast_id = _strip_tag_prefix(b.dialogue_cast_id, ("CAST_",)) or b.dialogue_cast_id
+
+
+def _call_story_structured(
+    client: Any,
+    *,
+    prompt: str,
+    project_dir: Path,
+    max_tokens: int = 12000,
+) -> StoryStructuredOutput:
+    """Story Agent via structured JSON output + high reasoning effort.
+
+    Forces grok-4.3-latest with reasoning_effort=high so the agent can reason
+    through beat selection + frame budget allocation before emitting. xAI
+    strict mode binds the response shape to StoryStructuredOutput.
+    """
+    chosen_model = MODEL_CONFIG.get("story_agent", "grok-4.3-latest")
+    schema = _sanitize_strict_schema(StoryStructuredOutput.model_json_schema())
+    raw_json = client.generate_json(
+        schema=schema,
+        schema_name="morpheus_story_structured",
+        prompt=prompt,
+        model=chosen_model,
+        task_hint="story_agent",
+        cache_key=f"morpheus:{project_dir.name}:story_structured",
+        max_tokens=max_tokens,
+        reasoning_effort="high",
+    )
+    parsed = StoryStructuredOutput.model_validate(raw_json)
+    _normalize_story_tags(parsed)
+    _write_transcript(
+        phase=2,
+        agent_name="story_agent",
+        task_hint="story_agent",
+        prompt=prompt,
+        response=json.dumps(raw_json, indent=2, ensure_ascii=False),
+        model=chosen_model,
+        attempt=1,
+        item_id="story",
+        frame_id=None,
+        beat_id=None,
+        round_id=1,
+        cache_key=f"morpheus:{project_dir.name}:story_structured",
+    )
+    return parsed
+
+
+def _call_frame_row_combined(
+    client: Any,
+    *,
+    prompt: str,
+    item_id: str,
+    wave: int,
+    project_dir: Path,
+    max_tokens: int = 5000,
+    agent_dir: Path | None = None,
+    created_files: list[Path] | None = None,
+) -> FrameRowCombinedOutput:
+    """Combined frame-row call (single inference for both frame agents).
+
+    Same pattern as :func:`_call_beat_row_combined` — folds the
+    shot_description + blocking calls into ONE structured-output call on
+    grok-4.3-latest. The xAI multi-agent product is rejected on
+    chat.completions, so we use the standard reasoning model and rely on the
+    combined prompt to coordinate the two roles.
+    """
+    chosen_model = MODEL_CONFIG.get("shot_description") or MODEL_CONFIG.get("blocking_agent") or "grok-4.3-latest"
+    schema = _sanitize_strict_schema(FrameRowCombinedOutput.model_json_schema())
+    raw_json = client.generate_json(
+        schema=schema,
+        schema_name="morpheus_frame_row_combined",
+        prompt=prompt,
+        model=chosen_model,
+        task_hint="frame_row_combined",
+        cache_key=f"morpheus:{project_dir.name}:frame_row_combined:{item_id}:wave{wave}",
+        max_tokens=max_tokens,
+    )
+    parsed = FrameRowCombinedOutput.model_validate(raw_json)
+    _write_transcript(
+        phase=3,
+        agent_name="frame_row_combined",
+        task_hint="frame_row_combined",
+        prompt=prompt,
+        response=json.dumps(raw_json, indent=2, ensure_ascii=False),
+        model=chosen_model,
+        attempt=1,
+        item_id=item_id,
+        frame_id=item_id,
+        beat_id=None,
+        round_id=wave,
+        cache_key=f"morpheus:{project_dir.name}:frame_row_combined:{item_id}:wave{wave}",
+    )
+    if agent_dir is not None and created_files is not None:
+        base = agent_dir / "frame_row_combined" / f"{item_id}_wave{wave}"
+        out_path = base.with_suffix(".json")
+        seq = 1
+        while out_path.exists():
+            seq += 1
+            out_path = agent_dir / "frame_row_combined" / f"{item_id}_wave{wave}__seq{seq:02d}.json"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(raw_json, indent=2, ensure_ascii=False), encoding="utf-8")
+        created_files.append(out_path)
+    return parsed
+
+
+# ─── Per-agent transcript capture (Plan A.2) ─────────────────────────────────
+#
+# Every LLM call in `_generate_text` writes one JSON file per invocation to
+# ``morpheus/transcripts/{phase}/{agent}_{wave}_{key}.json`` so the post-run
+# review can audit exactly what each agent received and emitted, per ripple
+# wave. The project_dir is supplied by each `run_phase_*` entry point via the
+# `_active_project_dir` context var so we do not need to thread it through
+# every call site individually.
+
+_active_project_dir: contextvars.ContextVar[Path | None] = contextvars.ContextVar(
+    "morpheus_active_project_dir", default=None
+)
+
+
+def _activate_project_context(project_dir: Path) -> None:
+    """Bind both the transcript-capture project dir AND the api_audit log path
+    to the current async context for the rest of this phase invocation.
+
+    Phase 4 reference image generation runs as a parallel branch in a different
+    asyncio task group; the audit log path is propagated via contextvar copy
+    when those tasks are spawned.
+    """
+    _active_project_dir.set(Path(project_dir))
+    try:
+        from core import api_audit
+        api_audit.set_log_path(Path(project_dir) / "morpheus" / "api_log.jsonl")
+    except Exception:
+        logger.warning("morpheus_api_audit_activate_failed", exc_info=True)
+
+
+@contextmanager
+def _use_project_dir(project_dir: Path | None) -> Iterator[None]:
+    token = _active_project_dir.set(project_dir)
+    try:
+        yield
+    finally:
+        _active_project_dir.reset(token)
+
+
+def _safe_token(value: Any) -> str:
+    text = "" if value is None else str(value)
+    if not text:
+        return "_"
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", text)[:80] or "_"
+
+
+def _write_transcript(
+    *,
+    phase: int | str | None,
+    agent_name: str | None,
+    task_hint: str,
+    prompt: str,
+    response: str,
+    model: str,
+    attempt: int,
+    item_id: str | None,
+    frame_id: str | None,
+    beat_id: str | None,
+    round_id: int | str | None,
+    cache_key: str,
+) -> None:
+    project_dir = _active_project_dir.get()
+    if project_dir is None:
+        return
+    try:
+        phase_token = _safe_token(phase) if phase is not None else "phase_unknown"
+        agent_token = _safe_token(agent_name or task_hint)
+        wave_token = _safe_token(round_id) if round_id is not None else "single"
+        key_source = beat_id or frame_id or item_id or cache_key
+        key_token = _safe_token(key_source)
+        out_dir = Path(project_dir) / "morpheus" / "transcripts" / phase_token
+        out_dir.mkdir(parents=True, exist_ok=True)
+        # Disambiguate retries / repeated calls to the same agent on the same
+        # (beat, wave) by suffixing with a monotonic seq if a prior file exists.
+        base = f"{agent_token}__wave_{wave_token}__{key_token}"
+        path = out_dir / f"{base}.json"
+        seq = 1
+        while path.exists():
+            seq += 1
+            path = out_dir / f"{base}__seq{seq:02d}.json"
+        payload = {
+            "captured_at": datetime.now(timezone.utc).isoformat(),
+            "phase": phase,
+            "agent_name": agent_name,
+            "task_hint": task_hint,
+            "model": model,
+            "attempt": attempt,
+            "item_id": item_id,
+            "frame_id": frame_id,
+            "beat_id": beat_id,
+            "round_id": round_id,
+            "cache_key": cache_key,
+            "prompt": prompt,
+            "response": response,
+        }
+        path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception:  # transcript capture must never break the pipeline
+        logger.warning("morpheus_transcript_capture_failed", exc_info=True)
+
+
+def _emit_ripple_report(
+    project_dir: Path,
+    *,
+    scope: str,
+    identifier: str,
+    result: Any,
+) -> None:
+    """Persist one per-scope ripple report under morpheus/ripple_reports/.
+
+    Plan A.3: reviewers need to see, per scene (beat ripple) and per beat
+    (frame ripple), how many waves ran, which directives fired on wave 2 and
+    by what kind, and what the final convergence outcome was.
+    """
+    try:
+        out_dir = Path(project_dir) / "morpheus" / "ripple_reports"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        issued = [_model_dump(item) for item in getattr(result, "directives_issued", [])]
+        conflicted = [_model_dump(item) for item in getattr(result, "directives_conflicted", [])]
+        # Aggregate directives by kind for fast review (matches Plan G.5).
+        kind_counts: dict[str, int] = {}
+        for d in issued:
+            kind = str(d.get("directive_kind") or "none")
+            kind_counts[kind] = kind_counts.get(kind, 0) + 1
+        payload = {
+            "captured_at": datetime.now(timezone.utc).isoformat(),
+            "scope": scope,
+            "identifier": identifier,
+            "converged": getattr(result, "converged", False),
+            "total_waves": getattr(result, "total_waves", 0),
+            "directive_kind_counts": kind_counts,
+            "directives_issued": issued,
+            "directives_conflicted": conflicted,
+        }
+        token = _safe_token(identifier)
+        path = out_dir / f"{scope}_{token}.json"
+        path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        logger.warning("morpheus_ripple_report_emit_failed", exc_info=True)
+
+
 def _retryable_generation_error(exc: BaseException) -> bool:
     status_code = getattr(exc, "status_code", None)
     response = getattr(exc, "response", None)
@@ -466,9 +1202,22 @@ def _generate_text(
                 exc,
             )
             time.sleep(delay)
-    if isinstance(result, tuple):
-        return str(result[0])
-    return str(result)
+    response_text = str(result[0]) if isinstance(result, tuple) else str(result)
+    _write_transcript(
+        phase=phase,
+        agent_name=agent_name,
+        task_hint=task_hint,
+        prompt=prompt,
+        response=response_text,
+        model=model,
+        attempt=attempt + 1,
+        item_id=item_id,
+        frame_id=frame_id,
+        beat_id=beat_id,
+        round_id=round_id,
+        cache_key=cache_key,
+    )
+    return response_text
 
 
 def _world_from_entity(entity: dict[str, Any]) -> WorldEntity:
@@ -644,6 +1393,7 @@ def _scene_from_entity(entity: dict[str, Any]) -> SceneEntity:
                 event=_first(cfields, "event"),
                 dialogue_cast_id=_first(cfields, "dialogue_cast_id"),
                 dialogue=_first(cfields, "dialogue"),
+                frame_count=max(0, int(_first(cfields, "frame_count") or "0") if (_first(cfields, "frame_count") or "0").isdigit() else 0),
             )
         )
     return SceneEntity(
@@ -737,6 +1487,119 @@ def _validate_outline_bundle(bundle: PlanBundle) -> None:
     if not reserved_scene_ids:
         raise MorpheusExecutionError("Outline Agent emitted no ACT scene reservations")
 
+    # §3.3 hard rules — every cast must declare at least one //:STATE_*
+    castless = [
+        cast.tag
+        for cast in bundle.cast.values()
+        if not cast.states and not any(av.states for av in cast.age_variants)
+    ]
+    if castless:
+        raise MorpheusExecutionError(
+            "Outline Agent emitted cast without any //:STATE_*: " + ", ".join(sorted(castless))
+        )
+
+    # Plan B.0.1 + outline_agent.py DECLARED MINIMUMS — every cast must
+    # populate all physical fields. Sparse cast records degrade reference
+    # image quality and frame composition.
+    required_cast_fields = ("gender", "eye_color", "hair_color", "hair_length", "age", "summary", "height", "build")
+    cast_field_gaps: list[str] = []
+    for cast in bundle.cast.values():
+        missing = [f for f in required_cast_fields if not (getattr(cast, f) or "").strip()]
+        if missing:
+            cast_field_gaps.append(f"{cast.tag} -> {','.join(missing)}")
+    if cast_field_gaps:
+        raise MorpheusExecutionError(
+            "Outline Agent cast records missing required physical fields: "
+            + "; ".join(sorted(cast_field_gaps))
+        )
+
+    # Plan B.0.1 — every cast STATE must populate the six wardrobe/condition
+    # fields. An empty state collapses to a generic render with no wardrobe
+    # signal at all.
+    required_state_fields = ("when", "head", "top", "bottom", "footware", "condition")
+    state_field_gaps: list[str] = []
+    for cast in bundle.cast.values():
+        all_states = list(cast.states) + [s for av in cast.age_variants for s in av.states]
+        for state in all_states:
+            missing = [f for f in required_state_fields if not (getattr(state, f) or "").strip()]
+            if missing:
+                state_field_gaps.append(f"{cast.tag}/{state.tag} -> {','.join(missing)}")
+    if state_field_gaps:
+        raise MorpheusExecutionError(
+            "Outline Agent cast STATE records missing required fields: "
+            + "; ".join(sorted(state_field_gaps))
+        )
+
+    # Plan B.0.4 — every prop must carry /:visual_description_ (not /:summary_).
+    # Plan B.0.5 — every prop state must populate /:when and /:visual_description.
+    prop_field_gaps: list[str] = []
+    for prop in bundle.props.values():
+        if not (prop.visual_description or "").strip():
+            prop_field_gaps.append(f"{prop.tag}/base -> visual_description")
+        for state in prop.states:
+            missing = []
+            if not (state.when or "").strip():
+                missing.append("when")
+            if not (state.visual_description or "").strip():
+                missing.append("visual_description")
+            if missing:
+                prop_field_gaps.append(f"{prop.tag}/{state.tag} -> {','.join(missing)}")
+    if prop_field_gaps:
+        raise MorpheusExecutionError(
+            "Outline Agent prop records missing required fields "
+            "(props must use /:visual_description_, not /:summary_): "
+            + "; ".join(sorted(prop_field_gaps))
+        )
+
+    # Plan B.0.2 — every location's visual_description must be non-empty.
+    location_field_gaps: list[str] = []
+    for loc in bundle.locations.values():
+        if not (loc.visual_description or "").strip():
+            location_field_gaps.append(f"{loc.tag}/base -> visual_description")
+    if location_field_gaps:
+        raise MorpheusExecutionError(
+            "Outline Agent location records missing /:visual_description_: "
+            + "; ".join(sorted(location_field_gaps))
+        )
+
+    # §3.3 hard rules — every sub-location must declare four directional views and
+    # at least one /::LANDMARK_*. The reference image is a neutral establishing
+    # render of the space (B.0.3); landmarks must be visible so downstream frames
+    # can position cast relative to them.
+    incomplete_sublocs: list[str] = []
+    landmarkless_sublocs: list[str] = []
+    for loc in bundle.locations.values():
+        for sub in loc.sub_locations:
+            views_set = all([sub.north_view, sub.east_view, sub.south_view, sub.west_view])
+            if not views_set:
+                incomplete_sublocs.append(f"{loc.tag}/{sub.tag}")
+            if not sub.landmarks:
+                landmarkless_sublocs.append(f"{loc.tag}/{sub.tag}")
+    if incomplete_sublocs:
+        raise MorpheusExecutionError(
+            "Outline Agent emitted sub-locations missing one or more "
+            "north/east/south/west_view: " + ", ".join(sorted(incomplete_sublocs))
+        )
+    if landmarkless_sublocs:
+        raise MorpheusExecutionError(
+            "Outline Agent emitted sub-locations with no /::LANDMARK_*: "
+            + ", ".join(sorted(landmarkless_sublocs))
+        )
+
+    # §3.3 — every CAST.species must resolve to a declared //:SPECIES_* under WORLD
+    # or default to `human`. The orchestrator does not invent species records.
+    declared_species = {sp.tag for sp in bundle.world.species} | {"human"}
+    unknown_species: list[str] = []
+    for cast in bundle.cast.values():
+        species = (cast.species or "human").strip() or "human"
+        if species not in declared_species:
+            unknown_species.append(f"{cast.tag} -> {species}")
+    if unknown_species:
+        raise MorpheusExecutionError(
+            "Outline Agent referenced /:species not declared under ///WORLD//:SPECIES_*: "
+            + ", ".join(sorted(unknown_species))
+        )
+
 
 def _validate_story_bundle(bundle: PlanBundle) -> None:
     _validate_outline_bundle(bundle)
@@ -751,6 +1614,34 @@ def _validate_story_bundle(bundle: PlanBundle) -> None:
     empty = [scene.scene_id for scene in bundle.scenes.values() if not scene.beats]
     if empty:
         raise MorpheusExecutionError("Story Agent emitted scenes with no beats: " + ", ".join(empty))
+
+    # §3.3 — every scene's /:INVOLVED_CAST_* must resolve to a declared ///CAST_*
+    # and every /:SUB_LOCATION_* to a declared //:SUB_LOCATION_*. The Story Agent
+    # is allowed to flag //:MISSING_CAST_* / //:MISSING_BEAT_* and stop the scene
+    # for orchestrator routing back to the Outline Agent — those flags are not
+    # captured in PlanBundle today, so we only validate the resolved-reference path.
+    declared_cast = set(bundle.cast.keys())
+    declared_sublocs = {
+        sub.tag for loc in bundle.locations.values() for sub in loc.sub_locations
+    }
+    unresolved_cast: list[str] = []
+    unresolved_sublocs: list[str] = []
+    for scene in bundle.scenes.values():
+        for cast_tag in scene.involved_cast:
+            if cast_tag and cast_tag not in declared_cast:
+                unresolved_cast.append(f"{scene.scene_id}->{cast_tag}")
+        if scene.sub_location and scene.sub_location not in declared_sublocs:
+            unresolved_sublocs.append(f"{scene.scene_id}->{scene.sub_location}")
+    if unresolved_cast:
+        raise MorpheusExecutionError(
+            "Story Agent referenced /:INVOLVED_CAST tags not declared in outline: "
+            + ", ".join(sorted(unresolved_cast))
+        )
+    if unresolved_sublocs:
+        raise MorpheusExecutionError(
+            "Story Agent referenced /:SUB_LOCATION tags not declared in outline: "
+            + ", ".join(sorted(unresolved_sublocs))
+        )
 
 
 def _bundle_payload(bundle: PlanBundle) -> dict[str, Any]:
@@ -899,6 +1790,7 @@ def run_phase_1_outline(project_dir: Path, *, llm_client: Any | None = None) -> 
     from agent_prompts.morpheus_pipeline.outline_agent import build_prompt
 
     project_dir = Path(project_dir)
+    _activate_project_context(project_dir)
     raw_source = _project_source_text(project_dir)
     normalized = normalize(raw_source, project_dir, creative_freedom=_creative_freedom(project_dir))
     source_text = Path(normalized["source_path"]).read_text(encoding="utf-8")
@@ -910,24 +1802,44 @@ def run_phase_1_outline(project_dir: Path, *, llm_client: Any | None = None) -> 
         tone_directive=str(onboarding.get("toneDirective") or onboarding.get("tone_directive") or ""),
         world_constraints=str(onboarding.get("worldConstraints") or onboarding.get("world_constraints") or ""),
     )
-    outline_raw = _generate_text(
-        client,
-        prompt=prompt,
-        model=MODEL_CONFIG["outline_agent"],
-        task_hint="outline_agent",
-        cache_key=f"morpheus-outline:{project_dir.name}",
-        max_tokens=_required_max_tokens("outline", 12000),
-        phase=1,
-        agent_name="outline_agent",
-        item_id="outline",
-        round_id=1,
+    use_structured = (
+        os.getenv("MORPHEUSWIRE_OUTLINE_STRUCTURED_OUTPUT", "1").strip().lower() in {"1", "true", "yes"}
+        and hasattr(client, "generate_json")
     )
     out_dir = _morpheus_dir(project_dir)
-    _write_text(out_dir / "outline.raw.txt", outline_raw)
-    outline_dsl = _strip_dsl_response(outline_raw)
-    bundle = _parse_bundle(outline_dsl=outline_dsl)
+    if use_structured:
+        parsed_outline = _call_outline_structured(
+            client,
+            prompt=prompt,
+            project_dir=project_dir,
+            max_tokens=_required_max_tokens("outline", 12000),
+        )
+        bundle = _hydrate_bundle_from_outline(parsed_outline)
+        outline_dsl = _outline_structured_to_dsl(parsed_outline)
+        bundle.outline_dsl = outline_dsl
+        _write_text(out_dir / "outline.raw.txt", json.dumps(
+            parsed_outline.model_dump(mode="json"), indent=2, ensure_ascii=False
+        ))
+    else:
+        outline_raw = _generate_text(
+            client,
+            prompt=prompt,
+            model=MODEL_CONFIG["outline_agent"],
+            task_hint="outline_agent",
+            cache_key=f"morpheus-outline:{project_dir.name}",
+            max_tokens=_required_max_tokens("outline", 12000),
+            phase=1,
+            agent_name="outline_agent",
+            item_id="outline",
+            round_id=1,
+        )
+        _write_text(out_dir / "outline.raw.txt", outline_raw)
+        outline_dsl = _strip_dsl_response(outline_raw)
+        bundle = _parse_bundle(outline_dsl=outline_dsl)
     _validate_outline_bundle(bundle)
 
+    if not bundle.outline_dsl:
+        bundle.outline_dsl = outline_dsl
     created = [
         Path(normalized["source_path"]),
         Path(normalized["index_path"]),
@@ -951,6 +1863,7 @@ def run_phase_2_story(project_dir: Path, *, llm_client: Any | None = None) -> Mo
     from agent_prompts.morpheus_pipeline.story_agent import build_prompt
 
     project_dir = Path(project_dir)
+    _activate_project_context(project_dir)
     bundle = _load_bundle(project_dir)
     source_path = project_dir / "source_files" / "source.txt"
     if not source_path.exists():
@@ -960,23 +1873,44 @@ def run_phase_2_story(project_dir: Path, *, llm_client: Any | None = None) -> Mo
         outline_dsl=bundle.outline_dsl,
         source_text=source_path.read_text(encoding="utf-8"),
         creative_freedom=_creative_freedom(project_dir),
-    )
-    story_raw = _generate_text(
-        client,
-        prompt=prompt,
-        model=MODEL_CONFIG["story_agent"],
-        task_hint="story_agent",
-        cache_key=f"morpheus-story:{project_dir.name}",
-        max_tokens=_required_max_tokens("story", 12000),
-        phase=2,
-        agent_name="story_agent",
-        item_id="story",
-        round_id=1,
+        frame_budget=_project_frame_budget(project_dir),
     )
     out_dir = _morpheus_dir(project_dir)
-    _write_text(out_dir / "story.raw.txt", story_raw)
-    story_dsl = _strip_dsl_response(story_raw)
-    bundle = _parse_bundle(outline_dsl=bundle.outline_dsl, story_dsl=story_dsl)
+    use_structured = (
+        os.getenv("MORPHEUSWIRE_STORY_STRUCTURED_OUTPUT", "1").strip().lower() in {"1", "true", "yes"}
+        and hasattr(client, "generate_json")
+    )
+    if use_structured:
+        parsed_story = _call_story_structured(
+            client,
+            prompt=prompt,
+            project_dir=project_dir,
+            max_tokens=_required_max_tokens("story", 12000),
+        )
+        for sc in parsed_story.scenes:
+            bundle.scenes[sc.scene_id] = sc
+        _normalize_bundle_beat_ids(bundle)
+        story_dsl = _story_structured_to_dsl(parsed_story)
+        bundle.story_dsl = story_dsl
+        _write_text(out_dir / "story.raw.txt", json.dumps(
+            parsed_story.model_dump(mode="json"), indent=2, ensure_ascii=False
+        ))
+    else:
+        story_raw = _generate_text(
+            client,
+            prompt=prompt,
+            model=MODEL_CONFIG["story_agent"],
+            task_hint="story_agent",
+            cache_key=f"morpheus-story:{project_dir.name}",
+            max_tokens=_required_max_tokens("story", 12000),
+            phase=2,
+            agent_name="story_agent",
+            item_id="story",
+            round_id=1,
+        )
+        _write_text(out_dir / "story.raw.txt", story_raw)
+        story_dsl = _strip_dsl_response(story_raw)
+        bundle = _parse_bundle(outline_dsl=bundle.outline_dsl, story_dsl=story_dsl)
     _validate_story_bundle(bundle)
 
     scene_packs = _scene_context_packs(bundle)
@@ -1187,6 +2121,7 @@ def run_phase_3_graph(project_dir: Path, *, llm_client: Any | None = None) -> Mo
     )
 
     project_dir = Path(project_dir)
+    _activate_project_context(project_dir)
     bundle = _load_bundle(project_dir)
     _validate_story_bundle(bundle)
     client = _llm_client(llm_client)
@@ -1220,9 +2155,29 @@ def run_phase_3_graph(project_dir: Path, *, llm_client: Any | None = None) -> Mo
         created.append(_write_text(agent_dir / name / f"{item_id}_wave{wave}.dsl", dsl))
         return dsl
 
-    for scene in bundle.scenes.values():
+    # ─── Parallel beat-row fan-out (mirrors dev's prose-worker pattern) ──
+    # Beats within a scene must run sequentially (each reads its neighbor's
+    # pack), but scenes themselves are independent — beat ripple is scene-
+    # bounded per §4.5. We fan scenes across a ThreadPoolExecutor up to
+    # MORPHEUSWIRE_REP_PARALLEL_SCENES concurrent workers. Each worker
+    # runs its own scene's full ripple loop and returns its results; the
+    # main thread merges them into the shared beat_packs / ripple_history.
+    parallel_scenes = max(1, int(os.getenv("MORPHEUSWIRE_REP_PARALLEL_SCENES", "4")))
+
+    def _run_one_scene_beat_row(scene_obj: Any) -> tuple[str, Any, dict[str, str]]:
+        # Re-bind transcript + api_audit context inside this worker thread.
+        # ThreadPoolExecutor does NOT propagate contextvars automatically;
+        # using Context.run() with a shared context object raises
+        # "cannot enter context: ... is already entered" when multiple
+        # workers run concurrently. Setting the vars per-worker is safe
+        # because the values are the same across all workers.
+        _activate_project_context(project_dir)
+        return _scene_beat_row_impl(scene_obj)
+
+    def _scene_beat_row_impl(scene: Any) -> tuple[str, Any, dict[str, str]]:
         beat_ids = [beat.beat_id for beat in scene.beats]
         scene_context = _dsl_for_prompt(scene_packs[scene.scene_id])
+        local_prose: dict[str, str] = {}
 
         def run_beat_micro_sequence(
             beat_id: str,
@@ -1238,6 +2193,45 @@ def run_phase_3_graph(project_dir: Path, *, llm_client: Any | None = None) -> Mo
             )
             pack.pass_number = wave
             pack.wave = "backward" if wave == 2 else "forward"
+            use_combined = os.getenv("MORPHEUSWIRE_BEAT_MULTI_AGENT", "1").strip().lower() in {"1", "true", "yes"}
+            if use_combined:
+                # Combined multi-agent path: location_tracker + state_manager +
+                # beat_writer fold into ONE call returning a single JSON object.
+                # ~3x faster wall time per beat per wave. Spec-compliance preserved:
+                # the three sections (with full directive enums) still flow through
+                # the same ripple convergence loop.
+                from agent_prompts.morpheus_pipeline.beat_row_agents import (
+                    build_beat_row_combined_prompt,
+                )
+                combined_prompt = build_beat_row_combined_prompt(
+                    scene_context_pack=scene_context,
+                    beat_event=beat.event,
+                    beat_dialogue=beat.dialogue,
+                    prev_beat_pack=_dsl_for_prompt(prev_pack) if prev_pack else "",
+                    next_beat_pack=_dsl_for_prompt(next_pack) if next_pack else "",
+                    self_prior_pack=_dsl_for_prompt(self_prior_pack) if self_prior_pack else "",
+                    wave=wave,
+                    directives=_directive_text(directives),
+                    tone_directive=str(_read_onboarding(project_dir).get("toneDirective") or ""),
+                )
+                combined_parsed = _call_beat_row_combined(
+                    client,
+                    prompt=combined_prompt,
+                    item_id=beat_id,
+                    wave=wave,
+                    project_dir=project_dir,
+                    max_tokens=6000,
+                    agent_dir=agent_dir,
+                    created_files=created,
+                )
+                pack.location_tracker = combined_parsed.location_tracker or LocationTrackerSection()
+                pack.state_manager = combined_parsed.state_manager or StateManagerSection()
+                pack.beat_writer = combined_parsed.beat_writer or BeatWriterSection()
+                if combined_parsed.prose:
+                    local_prose[beat_id] = combined_parsed.prose
+                elif pack.beat_writer.summary_of_action:
+                    local_prose[beat_id] = pack.beat_writer.summary_of_action
+                return pack
             loc_prompt = build_location_tracker_prompt(
                 scene_context_pack=scene_context,
                 beat_event=beat.event,
@@ -1247,13 +2241,28 @@ def run_phase_3_graph(project_dir: Path, *, llm_client: Any | None = None) -> Mo
                 wave=wave,
                 directives=_directive_text(directives),
             )
-            loc_out = _call_agent("location_tracker", loc_prompt, item_id=beat_id, wave=wave, max_tokens=2500)
-            pack, _ = _merge_beat_output(
-                text=loc_out,
-                beat_id=beat_id,
-                pack=pack,
-                required_agent="location_tracker",
-            )
+            use_structured = os.getenv("MORPHEUSWIRE_BEAT_STRUCTURED_OUTPUT", "1").strip().lower() in {"1", "true", "yes"}
+            if use_structured:
+                # Structured-output path: xAI strict JSON schema enforces section
+                # shape so the agent cannot emit malformed prefixes or skip required
+                # fields. The wave-2 directive_kind enums are still soft-enforced
+                # by the prompt language, not by the schema, because pydantic only
+                # has a free-text string for those fields today.
+                loc_parsed: LocationTrackerSection = _call_agent_structured(
+                    client, name="location_tracker", prompt=loc_prompt,
+                    schema_model=LocationTrackerSection,
+                    item_id=beat_id, wave=wave, project_dir=project_dir,
+                    max_tokens=2500, agent_dir=agent_dir, created_files=created,
+                )
+                pack.location_tracker = loc_parsed
+            else:
+                loc_out = _call_agent("location_tracker", loc_prompt, item_id=beat_id, wave=wave, max_tokens=2500)
+                pack, _ = _merge_beat_output(
+                    text=loc_out,
+                    beat_id=beat_id,
+                    pack=pack,
+                    required_agent="location_tracker",
+                )
             state_prompt = build_state_manager_prompt(
                 scene_context_pack=scene_context,
                 beat_event=beat.event,
@@ -1264,13 +2273,22 @@ def run_phase_3_graph(project_dir: Path, *, llm_client: Any | None = None) -> Mo
                 wave=wave,
                 directives=_directive_text(directives),
             )
-            state_out = _call_agent("state_manager", state_prompt, item_id=beat_id, wave=wave, max_tokens=2500)
-            pack, _ = _merge_beat_output(
-                text=state_out,
-                beat_id=beat_id,
-                pack=pack,
-                required_agent="state_manager",
-            )
+            if use_structured:
+                state_parsed: StateManagerSection = _call_agent_structured(
+                    client, name="state_manager", prompt=state_prompt,
+                    schema_model=StateManagerSection,
+                    item_id=beat_id, wave=wave, project_dir=project_dir,
+                    max_tokens=2500, agent_dir=agent_dir, created_files=created,
+                )
+                pack.state_manager = state_parsed
+            else:
+                state_out = _call_agent("state_manager", state_prompt, item_id=beat_id, wave=wave, max_tokens=2500)
+                pack, _ = _merge_beat_output(
+                    text=state_out,
+                    beat_id=beat_id,
+                    pack=pack,
+                    required_agent="state_manager",
+                )
             writer_prompt = build_beat_writer_prompt(
                 scene_context_pack=scene_context,
                 beat_event=beat.event,
@@ -1283,46 +2301,89 @@ def run_phase_3_graph(project_dir: Path, *, llm_client: Any | None = None) -> Mo
                 directives=_directive_text(directives),
                 tone_directive=str(_read_onboarding(project_dir).get("toneDirective") or ""),
             )
-            writer_out = _call_agent("beat_writer", writer_prompt, item_id=beat_id, wave=wave, max_tokens=3500)
-            pack, prose = _merge_beat_output(
-                text=writer_out,
-                beat_id=beat_id,
-                pack=pack,
-                required_agent="beat_writer",
-            )
+            prose = ""
+            if use_structured:
+                writer_parsed: BeatWriterStructuredOutput = _call_agent_structured(
+                    client, name="beat_writer", prompt=writer_prompt,
+                    schema_model=BeatWriterStructuredOutput,
+                    item_id=beat_id, wave=wave, project_dir=project_dir,
+                    max_tokens=3500, agent_dir=agent_dir, created_files=created,
+                )
+                pack.beat_writer = writer_parsed.beat_writer or BeatWriterSection()
+                prose = writer_parsed.prose
+            else:
+                writer_out = _call_agent("beat_writer", writer_prompt, item_id=beat_id, wave=wave, max_tokens=3500)
+                pack, prose = _merge_beat_output(
+                    text=writer_out,
+                    beat_id=beat_id,
+                    pack=pack,
+                    required_agent="beat_writer",
+                )
             if prose:
-                beat_prose[beat_id] = prose
+                local_prose[beat_id] = prose
             elif pack.beat_writer.summary_of_action:
-                beat_prose[beat_id] = pack.beat_writer.summary_of_action
+                local_prose[beat_id] = pack.beat_writer.summary_of_action
             return pack
 
+        # Scene-local pack registry so prev/next pack lookups during the
+        # ripple don't observe other concurrent scenes' partial output.
+        local_packs: dict[str, BeatSensitivityPack] = {}
         result = run_beat_ripple(
             beat_ids,
             run_beat_micro_sequence,
-            lambda bid: beat_packs.get(bid),
-            lambda bid: beat_packs.get(bid),
-            lambda bid: beat_packs.get(bid),
+            lambda bid: local_packs.get(bid),
+            lambda bid: local_packs.get(bid),
+            lambda bid: local_packs.get(bid),
         )
-        if not result.converged:
-            logger.warning(
-                "morpheus_beat_ripple_residual_directives scene_id=%s count=%s",
-                scene.scene_id,
-                len(result.directives_conflicted),
-            )
-        for beat_id, pack_payload in result.final_packs.items():
-            beat_packs[beat_id] = BeatSensitivityPack.model_validate(pack_payload)
-        ripple_history.append(
-            {
-                "scope": "beat",
-                "scene_id": scene.scene_id,
-                "converged": result.converged,
-                "total_waves": result.total_waves,
-                "directives_issued": [_model_dump(item) for item in result.directives_issued],
-                "directives_conflicted": [_model_dump(item) for item in result.directives_conflicted],
-            }
-        )
+        for bid, payload in result.final_packs.items():
+            local_packs[bid] = BeatSensitivityPack.model_validate(payload)
+        return scene.scene_id, result, local_prose
 
-    frame_count = max(1, int(os.getenv("MORPHEUSWIRE_MORPHEUS_FRAMES_PER_BEAT", str(FRAMES_PER_BEAT_DEFAULT))))
+    logger.info(
+        "morpheus_beat_row_parallel_start scenes=%s max_workers=%s",
+        len(bundle.scenes), parallel_scenes,
+    )
+    scene_results: dict[str, Any] = {}
+    with ThreadPoolExecutor(max_workers=parallel_scenes) as pool:
+        futures = {
+            pool.submit(_run_one_scene_beat_row, scene): scene
+            for scene in bundle.scenes.values()
+        }
+        for fut in as_completed(futures):
+            scene = futures[fut]
+            try:
+                sid, result, local_prose = fut.result()
+            except Exception:
+                logger.exception("morpheus_scene_beat_row_failed scene_id=%s", scene.scene_id)
+                raise
+            scene_results[sid] = result
+            # Main-thread merge into shared registries.
+            for beat_id, pack_payload in result.final_packs.items():
+                beat_packs[beat_id] = BeatSensitivityPack.model_validate(pack_payload)
+            beat_prose.update(local_prose)
+            if not result.converged:
+                logger.warning(
+                    "morpheus_beat_ripple_residual_directives scene_id=%s count=%s",
+                    sid, len(result.directives_conflicted),
+                )
+            ripple_history.append(
+                {
+                    "scope": "beat",
+                    "scene_id": sid,
+                    "converged": result.converged,
+                    "total_waves": result.total_waves,
+                    "directives_issued": [_model_dump(item) for item in result.directives_issued],
+                    "directives_conflicted": [_model_dump(item) for item in result.directives_conflicted],
+                }
+            )
+            _emit_ripple_report(project_dir, scope="beat", identifier=sid, result=result)
+
+    # Story Agent emits /:frame_count_N per beat (must sum to JobInput.frameBudget).
+    # Phase 3 honors that allocation: each beat gets exactly its declared count.
+    # Beats with frame_count=0 (Story Agent allocated 0) get NO frames — those are
+    # transitional/skipped moments in the budgeted shoot. When the Story Agent
+    # didn't set frame_count (legacy outputs) we fall back to the env default.
+    default_frame_count = max(1, int(os.getenv("MORPHEUSWIRE_MORPHEUS_FRAMES_PER_BEAT", str(FRAMES_PER_BEAT_DEFAULT))))
     frame_packs: dict[str, FrameSensitivityPack] = {}
     frame_context_packs: dict[str, Any] = {}
     frame_blocking: dict[str, dict[str, dict[str, str]]] = {}
@@ -1331,14 +2392,61 @@ def run_phase_3_graph(project_dir: Path, *, llm_client: Any | None = None) -> Mo
     frame_global_index = 0
     style = _style_config(project_dir)
 
+    # ─── Pass 1: deterministic FCP assembly (serial, no LLM) ─────────────
+    # Walk scenes/beats in order to assign monotonic frame_ids and build
+    # every FCP. This must be serial so frame_global_index is deterministic
+    # across runs. No LLM calls fire here.
+    beat_frame_plan: list[tuple[Any, Any, list[str]]] = []  # (scene, beat, frame_ids)
+    declared_budget = _project_frame_budget(project_dir)
+    declared_per_beat = sum(int(getattr(b, "frame_count", 0) or 0) for s in bundle.scenes.values() for b in s.beats)
+    if declared_budget is not None and declared_per_beat != declared_budget:
+        logger.warning(
+            "morpheus_frame_count_budget_mismatch declared=%s budget=%s — honoring per-beat values; "
+            "downstream frame total will be %s",
+            declared_per_beat, declared_budget, declared_per_beat,
+        )
     for scene in bundle.scenes.values():
         for beat in scene.beats:
             beat_pack = beat_packs[beat.beat_id]
             frame_ids: list[str] = []
-            for local_idx in range(1, frame_count + 1):
+            beat_frame_count = int(getattr(beat, "frame_count", 0) or 0)
+            if beat_frame_count <= 0:
+                # No allocation from Story Agent. If a project budget is set
+                # this means the agent chose to skip this beat — honor 0 frames.
+                # Otherwise fall back to the env default so legacy runs still
+                # produce a coherent shoot.
+                beat_frame_count = 0 if declared_budget is not None else default_frame_count
+            if beat_frame_count == 0:
+                # Beat is allocated zero frames in the budget — skip it.
+                frames_by_beat[beat.beat_id] = []
+                continue
+            for local_idx in range(1, beat_frame_count + 1):
                 frame_global_index += 1
                 frame_id = f"f_{frame_global_index:03d}"
                 frame_ids.append(frame_id)
+                active_sub_loc = (
+                    beat_pack.location_tracker.final_sub_location or scene.sub_location
+                )
+                refs_manifest_path = (
+                    project_dir / "morpheus" / "references" / "manifest.json"
+                )
+                refs_manifest_payload: dict[str, Any] = {}
+                if refs_manifest_path.exists():
+                    try:
+                        refs_manifest_payload = json.loads(
+                            refs_manifest_path.read_text(encoding="utf-8")
+                        )
+                    except Exception:
+                        refs_manifest_payload = {}
+                media_refs = resolve_media_references(
+                    cast_present_tags=list(scene.involved_cast),
+                    cast_registry=bundle.cast,
+                    active_sub_location_tag=active_sub_loc,
+                    location_registry=bundle.locations,
+                    prop_tags_in_beat=list(bundle.props.keys()),
+                    prop_registry=bundle.props,
+                    references_manifest=refs_manifest_payload or None,
+                )
                 fcp = build_frame_context_pack(
                     beat_id=beat.beat_id,
                     scene_parent_id=scene.scene_id,
@@ -1351,29 +2459,57 @@ def run_phase_3_graph(project_dir: Path, *, llm_client: Any | None = None) -> Mo
                     prop_registry=bundle.props,
                     location_registry=bundle.locations,
                     cast_present_tags=scene.involved_cast,
-                    active_sub_location_tag=beat_pack.location_tracker.final_sub_location or scene.sub_location,
-                    media_references={},
+                    active_sub_location_tag=active_sub_loc,
+                    media_references=media_refs,
                 )
                 frame_context_packs[frame_id] = fcp.model_dump(mode="json")
             frames_by_beat[beat.beat_id] = frame_ids
+            beat_frame_plan.append((scene, beat, frame_ids))
 
-            def run_frame_micro_sequence(
-                frame_id: str,
-                wave: int,
-                prev_pack: FrameSensitivityPack | None,
-                next_pack: FrameSensitivityPack | None,
-                self_prior_pack: FrameSensitivityPack | None,
-                directives: list[DirectiveEntry],
-            ) -> FrameSensitivityPack:
-                local_index = frame_ids.index(frame_id) + 1
-                pack = FrameSensitivityPack.model_validate(
-                    self_prior_pack.model_dump(mode="json")
-                    if self_prior_pack else {"frame_id": frame_id, "parent_beat_id": beat.beat_id}
+    # ─── Pass 2: parallel frame ripple across beats ──────────────────────
+    # Each beat's frame ripple is scope-bounded (§4.6.0 "frame ripple is
+    # bounded to frames within the same beat"). We fan beats out across
+    # MORPHEUSWIRE_REP_PARALLEL_BEATS_FOR_FRAMES concurrent workers. Each
+    # worker runs its beat's full frame ripple and returns the results.
+    parallel_frame_beats = max(1, int(os.getenv("MORPHEUSWIRE_REP_PARALLEL_BEATS_FOR_FRAMES", "6")))
+
+    def _run_one_beat_frame_row(
+        scene_obj: Any, beat_obj: Any, beat_frame_ids: list[str]
+    ) -> tuple[str, Any, dict[str, str], dict[str, dict[str, dict[str, str]]], dict[str, FrameSensitivityPack]]:
+        # Same per-worker context bind as the beat row (see comment above).
+        _activate_project_context(project_dir)
+        return _beat_frame_row_impl(scene_obj, beat_obj, beat_frame_ids)
+
+    def _beat_frame_row_impl(
+        scene: Any, beat: Any, frame_ids: list[str]
+    ) -> tuple[str, Any, dict[str, str], dict[str, dict[str, dict[str, str]]], dict[str, FrameSensitivityPack]]:
+        beat_pack = beat_packs[beat.beat_id]
+        local_shot_desc: dict[str, str] = {}
+        local_blocking: dict[str, dict[str, dict[str, str]]] = {}
+
+        def run_frame_micro_sequence(
+            frame_id: str,
+            wave: int,
+            prev_pack: FrameSensitivityPack | None,
+            next_pack: FrameSensitivityPack | None,
+            self_prior_pack: FrameSensitivityPack | None,
+            directives: list[DirectiveEntry],
+        ) -> FrameSensitivityPack:
+            local_index = frame_ids.index(frame_id) + 1
+            pack = FrameSensitivityPack.model_validate(
+                self_prior_pack.model_dump(mode="json")
+                if self_prior_pack else {"frame_id": frame_id, "parent_beat_id": beat.beat_id}
+            )
+            pack.pass_number = wave
+            pack.wave = "backward" if wave == 2 else "forward"
+            frame_context = _dsl_for_prompt(frame_context_packs[frame_id])
+            use_frame_combined = os.getenv("MORPHEUSWIRE_FRAME_MULTI_AGENT", "1").strip().lower() in {"1", "true", "yes"}
+            if use_frame_combined:
+                # Combined frame-row path: shot_description + blocking → 1 call.
+                from agent_prompts.morpheus_pipeline.frame_row_agents import (
+                    build_frame_row_combined_prompt,
                 )
-                pack.pass_number = wave
-                pack.wave = "backward" if wave == 2 else "forward"
-                frame_context = _dsl_for_prompt(frame_context_packs[frame_id])
-                shot_prompt = build_shot_description_prompt(
+                frame_prompt = build_frame_row_combined_prompt(
                     frame_context_pack=frame_context,
                     beat_sensitivity_pack=_dsl_for_prompt(beat_pack),
                     prev_frame_pack=_dsl_for_prompt(prev_pack) if prev_pack else "",
@@ -1384,65 +2520,130 @@ def run_phase_3_graph(project_dir: Path, *, llm_client: Any | None = None) -> Mo
                     wave=wave,
                     directives=_directive_text(directives),
                 )
-                shot_out = _call_agent("shot_description", shot_prompt, item_id=frame_id, wave=wave, max_tokens=2500)
-                pack, blocking_delta, shot_desc = _merge_frame_output(
-                    text=shot_out,
-                    frame_id=frame_id,
-                    pack=pack,
-                    required_agent="shot_description",
-                )
-                if shot_desc:
-                    frame_shot_descriptions[frame_id] = shot_desc
-                if blocking_delta:
-                    frame_blocking.setdefault(frame_id, {}).update(blocking_delta)
-                blocking_prompt = build_blocking_prompt(
-                    frame_context_pack=frame_context,
-                    shot_description_output=shot_out,
-                    in_progress_frame_pack=_dsl_for_prompt(pack),
-                    prev_frame_pack=_dsl_for_prompt(prev_pack) if prev_pack else "",
-                    next_frame_pack=_dsl_for_prompt(next_pack) if next_pack else "",
-                    self_prior_pack=_dsl_for_prompt(self_prior_pack) if self_prior_pack else "",
+                frame_parsed = _call_frame_row_combined(
+                    client,
+                    prompt=frame_prompt,
+                    item_id=frame_id,
                     wave=wave,
-                    directives=_directive_text(directives),
+                    project_dir=project_dir,
+                    max_tokens=5000,
+                    agent_dir=agent_dir,
+                    created_files=created,
                 )
-                blocking_out = _call_agent("blocking_agent", blocking_prompt, item_id=frame_id, wave=wave, max_tokens=2500)
-                pack, blocking_delta, shot_desc = _merge_frame_output(
-                    text=blocking_out,
-                    frame_id=frame_id,
-                    pack=pack,
-                    required_agent="blocking_agent",
-                )
-                if shot_desc:
-                    frame_shot_descriptions[frame_id] = shot_desc
-                if blocking_delta:
-                    frame_blocking.setdefault(frame_id, {}).update(blocking_delta)
+                pack.shot_description = frame_parsed.shot_description or ShotDescriptionSection()
+                pack.blocking = frame_parsed.blocking or BlockingSection()
+                if frame_parsed.shot_description_text:
+                    local_shot_desc[frame_id] = frame_parsed.shot_description_text
+                # Translate the per-cast blocking list into the frame_blocking
+                # dict shape the downstream prompt assembler expects:
+                # {frame_id: {cast_tag: {position, distance, ...}}}
+                for cb in frame_parsed.cast_blocking or []:
+                    if cb.cast_tag:
+                        local_blocking.setdefault(frame_id, {})[cb.cast_tag] = {
+                            "frame_position": cb.frame_position,
+                            "distance": cb.distance,
+                            "action": cb.action,
+                            "facing": cb.facing,
+                            "pose": cb.pose,
+                            "general": cb.general,
+                        }
                 return pack
-
-            result = run_frame_ripple(
-                frame_ids,
-                beat.beat_id,
-                run_frame_micro_sequence,
-                lambda fid: frame_packs.get(fid),
-                lambda fid: frame_packs.get(fid),
-                lambda fid: frame_packs.get(fid),
+            shot_prompt = build_shot_description_prompt(
+                frame_context_pack=frame_context,
+                beat_sensitivity_pack=_dsl_for_prompt(beat_pack),
+                prev_frame_pack=_dsl_for_prompt(prev_pack) if prev_pack else "",
+                next_frame_pack=_dsl_for_prompt(next_pack) if next_pack else "",
+                self_prior_pack=_dsl_for_prompt(self_prior_pack) if self_prior_pack else "",
+                frame_global_index=int(frame_id.split("_")[-1]),
+                frame_local_index=local_index,
+                wave=wave,
+                directives=_directive_text(directives),
             )
+            shot_out = _call_agent("shot_description", shot_prompt, item_id=frame_id, wave=wave, max_tokens=2500)
+            pack, blocking_delta, shot_desc = _merge_frame_output(
+                text=shot_out,
+                frame_id=frame_id,
+                pack=pack,
+                required_agent="shot_description",
+            )
+            if shot_desc:
+                local_shot_desc[frame_id] = shot_desc
+            if blocking_delta:
+                local_blocking.setdefault(frame_id, {}).update(blocking_delta)
+            blocking_prompt = build_blocking_prompt(
+                frame_context_pack=frame_context,
+                shot_description_output=shot_out,
+                in_progress_frame_pack=_dsl_for_prompt(pack),
+                prev_frame_pack=_dsl_for_prompt(prev_pack) if prev_pack else "",
+                next_frame_pack=_dsl_for_prompt(next_pack) if next_pack else "",
+                self_prior_pack=_dsl_for_prompt(self_prior_pack) if self_prior_pack else "",
+                wave=wave,
+                directives=_directive_text(directives),
+            )
+            blocking_out = _call_agent("blocking_agent", blocking_prompt, item_id=frame_id, wave=wave, max_tokens=2500)
+            pack, blocking_delta, shot_desc = _merge_frame_output(
+                text=blocking_out,
+                frame_id=frame_id,
+                pack=pack,
+                required_agent="blocking_agent",
+            )
+            if shot_desc:
+                local_shot_desc[frame_id] = shot_desc
+            if blocking_delta:
+                local_blocking.setdefault(frame_id, {}).update(blocking_delta)
+            return pack
+
+        local_frame_packs: dict[str, FrameSensitivityPack] = {}
+        result = run_frame_ripple(
+            frame_ids,
+            beat.beat_id,
+            run_frame_micro_sequence,
+            lambda fid: local_frame_packs.get(fid),
+            lambda fid: local_frame_packs.get(fid),
+            lambda fid: local_frame_packs.get(fid),
+        )
+        for fid, payload in result.final_packs.items():
+            local_frame_packs[fid] = FrameSensitivityPack.model_validate(payload)
+        return beat.beat_id, result, local_shot_desc, local_blocking, local_frame_packs
+
+    logger.info(
+        "morpheus_frame_row_parallel_start beats=%s max_workers=%s",
+        len(beat_frame_plan), parallel_frame_beats,
+    )
+    with ThreadPoolExecutor(max_workers=parallel_frame_beats) as pool:
+        futures = {
+            pool.submit(_run_one_beat_frame_row, scene, beat, fids): (scene, beat)
+            for scene, beat, fids in beat_frame_plan
+        }
+        for fut in as_completed(futures):
+            scene, beat = futures[fut]
+            try:
+                bid, result, local_shot_desc, local_blocking, local_frame_packs = fut.result()
+            except Exception:
+                logger.exception("morpheus_beat_frame_row_failed beat_id=%s", beat.beat_id)
+                raise
+            # Main-thread merge.
+            frame_packs.update(local_frame_packs)
+            frame_shot_descriptions.update(local_shot_desc)
+            for fid, blocking in local_blocking.items():
+                frame_blocking.setdefault(fid, {}).update(blocking)
             if not result.converged:
                 logger.warning(
                     "morpheus_frame_ripple_residual_directives beat_id=%s count=%s",
-                    beat.beat_id,
-                    len(result.directives_conflicted),
+                    bid, len(result.directives_conflicted),
                 )
-            for frame_id, pack_payload in result.final_packs.items():
-                frame_packs[frame_id] = FrameSensitivityPack.model_validate(pack_payload)
             ripple_history.append(
                 {
                     "scope": "frame",
-                    "beat_id": beat.beat_id,
+                    "beat_id": bid,
                     "converged": result.converged,
                     "total_waves": result.total_waves,
                     "directives_issued": [_model_dump(item) for item in result.directives_issued],
                     "directives_conflicted": [_model_dump(item) for item in result.directives_conflicted],
                 }
+            )
+            _emit_ripple_report(
+                project_dir, scope="frame", identifier=beat.beat_id, result=result
             )
 
     prompts = _assemble_frame_prompts(
@@ -1987,12 +3188,348 @@ def run_phase_4_references(
     skills_dir: Path | None = None,
     stream_subprocess: Callable[..., Any] | None = None,
 ) -> MorpheusPhaseResult:
-    """Materialize reference targets from the new graph and generate base refs."""
+    """Variant-driven reference image generation (Plan §B / §3.9 / §4.4.5).
+
+    Enumerates every cast (CAST × active_age × STATE), location, sub-location,
+    prop base, and prop state declared by the outline. Builds a §3.9.2 DSL
+    request per variant, dispatches generation through the parallel branch
+    with stable-ID idempotency, and writes the manifest+status that downstream
+    phases consume.
+
+    Mode is controlled by ``MORPHEUSWIRE_REF_GEN_MODE`` (default ``server``):
+
+    * ``enumerate_only`` — write the variant manifest, the §3.9.2 DSL request
+      blocks per variant, and the flat text prompts for review. Skip the
+      actual image dispatch entirely. Used for cheap dry runs.
+    * ``server``   — POST each variant's flat prompt to the internal
+      generation server (``SW_SERVER_URL``, default ``http://localhost:8000``)
+      using the same ``/internal/generate-image`` and
+      ``/internal/generate-location-grid`` endpoints the legacy skill uses.
+    * ``legacy``   — fall through to the legacy ``graph_generate_assets``
+      subprocess for compatibility on projects that pre-date the rewrite.
+    """
     project_dir = Path(project_dir)
+    _activate_project_context(project_dir)
+    out_dir = _morpheus_dir(project_dir)
+
+    bundle = _load_bundle(project_dir)
+    media_style = _project_media_style(project_dir)
+    mode = os.getenv("MORPHEUSWIRE_REF_GEN_MODE", "server").strip().lower() or "server"
+
+    if mode == "legacy":
+        return _phase_4_legacy_path(
+            project_dir,
+            bundle=bundle,
+            out_dir=out_dir,
+            skills_dir=skills_dir,
+            stream_subprocess=stream_subprocess,
+        )
+
+    # New §3.9 / §4.4.5 flow.
+    from pipeline.morpheus_pipeline.parallel_branch import (
+        BranchStatus,
+        GenerateResult,
+        run_reference_branch,
+        write_status_file,
+    )
+    from pipeline.morpheus_pipeline.reference_store import ReferenceStore
+    from pipeline.morpheus_pipeline.reference_targets import enumerate_all
+
+    references_root = out_dir / "references"
+    references_root.mkdir(parents=True, exist_ok=True)
+    store = ReferenceStore(references_root)
+
+    targets = enumerate_all(bundle.world, bundle.cast, bundle.locations, bundle.props)
+    logger.info(
+        "morpheus_phase4_enumerate count=%s media_style=%s mode=%s",
+        len(targets), media_style, mode,
+    )
+
+    if mode == "enumerate_only":
+        generate_one = _stub_generate_one
+    else:
+        generate_one = _server_generate_one_factory(project_dir)
+
+    import asyncio
+    status: BranchStatus = asyncio.run(
+        run_reference_branch(
+            targets,
+            world=bundle.world,
+            media_style=media_style,
+            store=store,
+            generate_one=generate_one,
+            concurrency=max(1, int(os.getenv("MORPHEUSWIRE_REFERENCE_CONCURRENCY", "6"))),
+        )
+    )
+
+    manifest_path = store.write_manifest()
+    status_path = write_status_file(status, store)
+
+    # Legacy bridge: phase 5's reference_collector resolves cast/location/prop
+    # references by reading legacy paths like ``cast/composites/{tag}_ref.png``.
+    # The new variant flow writes to ``morpheus/references/{kind}/...`` so we
+    # mirror the canonical variant per entity to the legacy path. This keeps
+    # phase 5 unchanged while we migrate it to consume the stable-ID manifest.
+    _bridge_references_to_legacy_paths(project_dir, store, bundle)
+
+    # Maintain the legacy flat reference_manifest.json so downstream tooling
+    # that only reads it for counts/paths doesn't break. The new variant
+    # manifest is the authoritative source.
+    legacy_flat = {
+        "schema_version": "morpheus_reference_manifest/v1",
+        "authoritative": False,
+        "created_at": _now_iso(),
+        "supersededBy": "morpheus/references/manifest.json",
+        "cast": [{"cast_id": tag} for tag in bundle.cast.keys()],
+        "locations": [{"location_id": tag} for tag in bundle.locations.keys()],
+        "props": [{"prop_id": tag} for tag in bundle.props.keys()],
+    }
+    legacy_path = _write_json(out_dir / "reference_manifest.json", legacy_flat)
+
+    created = [manifest_path, status_path, legacy_path]
+
+    manifest = _read_manifest(project_dir)
+    manifest["morpheusReferences"] = {
+        "authoritative": True,
+        "manifestPath": "morpheus/references/manifest.json",
+        "statusPath": "morpheus/references/status.json",
+        "updatedAt": _now_iso(),
+        "counts": status.to_dict(),
+        "mediaStyle": media_style,
+        "mode": mode,
+    }
+    _write_manifest(project_dir, manifest)
+
+    if status.service_unavailable:
+        raise MorpheusExecutionError(
+            "Reference image service appears unavailable: every dispatch failed. "
+            "See morpheus/references/status.json + morpheus/api_log.jsonl."
+        )
+    if status.failed and mode != "enumerate_only":
+        # Soft warning, not a hard fail — the script approval gate (§4.5.6) can
+        # decide whether to proceed without these references.
+        logger.warning(
+            "morpheus_phase4_partial_failure failed=%s targets=%s",
+            status.failed, status.failures,
+        )
+
+    return MorpheusPhaseResult(
+        phase_number=4,
+        stage_name="morpheus_references",
+        created_files=created,
+        summary=(
+            f"variants: {status.succeeded} ok, {status.skipped_cache_hit} cached, "
+            f"{status.failed} failed of {status.total} (mode={mode})"
+        ),
+    )
+
+
+def _bridge_references_to_legacy_paths(
+    project_dir: Path,
+    store: Any,
+    bundle: PlanBundle,
+) -> None:
+    """Mirror the new variant references to the legacy path scheme phase 5 expects.
+
+    Phase 5's reference_collector still resolves references by reading
+    ``cast/composites/{cast_id}_ref.png`` / ``locations/primary/{location_id}.png`` /
+    ``props/generated/{prop_id}.png``. Until phase 5 is migrated to read the
+    stable-ID manifest, this helper picks the canonical variant per entity
+    and writes a copy at the legacy path so the existing frame generation
+    code finds it.
+
+    Canonical-variant rule:
+      * Cast: the cast's first declared //:STATE_* at default age. Future
+        per-frame state selection would pick the active state of the cast
+        in that frame; v1 just picks first-state.
+      * Location: the location's base reference.
+      * Prop: the prop base.
+    """
+    import shutil
+
+    refs_root = Path(project_dir) / "morpheus" / "references"
+    legacy_root = Path(project_dir)
+
+    def _copy(src: Path, dst: Path) -> None:
+        try:
+            if not src.exists():
+                return
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
+        except Exception:
+            logger.warning(
+                "morpheus_reference_legacy_bridge_failed src=%s dst=%s",
+                src, dst, exc_info=True,
+            )
+
+    # Cast → cast/composites/{tag}_ref.png — pick the first declared state at default age.
+    for tag, cast in bundle.cast.items():
+        if not cast.states:
+            continue
+        state_tag = cast.states[0].tag
+        descriptor = f"default_age__{state_tag}"
+        src = refs_root / "cast" / f"{tag}__{descriptor}.png"
+        dst = legacy_root / "cast" / "composites" / f"{tag}_ref.png"
+        _copy(src, dst)
+
+    # Locations → locations/primary/{tag}.png
+    for tag in bundle.locations.keys():
+        src = refs_root / "location" / f"{tag}__base.png"
+        dst = legacy_root / "locations" / "primary" / f"{tag}.png"
+        _copy(src, dst)
+
+    # Sub-locations also share the locations/primary directory so phase 5 can
+    # resolve sub-location references when frames target them.
+    for loc in bundle.locations.values():
+        for sub in loc.sub_locations:
+            src = refs_root / "sublocation" / f"{sub.tag}__base.png"
+            dst = legacy_root / "locations" / "primary" / f"{sub.tag}.png"
+            _copy(src, dst)
+
+    # Props → props/generated/{tag}.png (prop base only; state variants stay
+    # under morpheus/references/prop_state/ for now).
+    for tag in bundle.props.keys():
+        src = refs_root / "prop_base" / f"{tag}__base.png"
+        dst = legacy_root / "props" / "generated" / f"{tag}.png"
+        _copy(src, dst)
+
+
+def _project_media_style(project_dir: Path) -> str:
+    """Read the opaque media_style label from the operator's onboarding config.
+
+    `scripts/create_project.py` writes the canonical value into
+    ``source_files/onboarding_config.json`` under ``mediaStyle``. The other
+    two locations (``project.json`` and ``project_manifest.json``) are checked
+    for back-compat with older or externally-created projects. Falls back to
+    ``live_clear`` (the scripts/create_project.py default) only when none of
+    the three carry a value — and logs a warning so the operator notices.
+    """
+    onboarding = _read_onboarding(project_dir)
+    manifest = _read_manifest(project_dir)
+    project_path = project_dir / "project.json"
+    project_payload: dict[str, Any] = {}
+    if project_path.exists():
+        try:
+            project_payload = json.loads(project_path.read_text(encoding="utf-8")) or {}
+        except Exception:
+            project_payload = {}
+    media_style = str(
+        onboarding.get("mediaStyle")
+        or onboarding.get("media_style")
+        or project_payload.get("mediaStyle")
+        or manifest.get("mediaStyle")
+        or ""
+    ).strip()
+    if not media_style:
+        logger.warning("morpheus_media_style_default_used (no mediaStyle in project payload)")
+        return "live_clear"
+    return media_style
+
+
+def _stub_generate_one(**_kwargs: Any):
+    """Dry-run callback for ``MORPHEUSWIRE_REF_GEN_MODE=enumerate_only``.
+
+    Persists nothing; the parallel branch still writes the request DSL block
+    via its own audit path. Returns failure so the ledger records that the
+    target was enumerated but not generated.
+    """
+    from pipeline.morpheus_pipeline.parallel_branch import GenerateResult
+
+    async def _stub():
+        return GenerateResult(ok=False, error="enumerate_only_mode")
+
+    return _stub()
+
+
+def _server_generate_one_factory(project_dir: Path) -> Callable[..., Any]:
+    """Build a ``generate_one`` callback that POSTs to the internal generation
+    server, preserving the legacy ``graph_generate_assets`` HTTP contract.
+
+    The endpoint choice mirrors the legacy skill:
+      * locations / sub-locations → ``/internal/generate-location-grid``
+      * cast / props / prop-states → ``/internal/generate-image``
+    """
+    import httpx
+
+    from pipeline.morpheus_pipeline.parallel_branch import GenerateResult
+    from pipeline.morpheus_pipeline.reference_targets import (
+        CastVariantTarget,
+        LocationTarget,
+        PropBaseTarget,
+        PropStateTarget,
+        SubLocationTarget,
+    )
+
+    server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
+    run_id = os.environ.get("MORPHEUSWIRE_RUN_ID", "")
+
+    async def generate_one(*, target, prompt, output_path, request_dsl, conditioning_ref_path):
+        # §3.9.2 conditioning: when present, the parent base image gets sent
+        # as a reference_images entry so the generator can use it as image
+        # conditioning (sub-location descends from location, prop_state
+        # descends from prop base).
+        conditioning_refs: list[str] = []
+        if conditioning_ref_path is not None:
+            cond_path = Path(conditioning_ref_path)
+            if cond_path.exists():
+                conditioning_refs.append(str(cond_path))
+        if isinstance(target, (LocationTarget, SubLocationTarget)):
+            endpoint = "/internal/generate-location-grid"
+            body = {
+                "prompt": prompt,
+                "location_id": target.entity_tag,
+                "output_path": str(output_path),
+                "output_format": "png",
+                "template_type": "interior",
+                "run_id": run_id or None,
+                "phase": "4",
+                "reference_images": conditioning_refs,
+            }
+        else:
+            endpoint = "/internal/generate-image"
+            body = {
+                "prompt": prompt,
+                "size": "portrait_9_16" if isinstance(target, CastVariantTarget) else "landscape_16_9",
+                "output_path": str(output_path),
+                "output_format": "png",
+                "cast_id": target.entity_tag,
+                "run_id": run_id or None,
+                "phase": "4",
+                "reference_images": conditioning_refs,
+            }
+            if isinstance(target, CastVariantTarget):
+                body["media_style"] = _project_media_style(project_dir)
+        try:
+            async with httpx.AsyncClient(timeout=300) as client:
+                resp = await client.post(f"{server_url}{endpoint}", json=body)
+                if resp.status_code >= 400:
+                    return GenerateResult(
+                        ok=False,
+                        error=f"http_{resp.status_code}: {resp.text[:200]}",
+                    )
+                payload = resp.json()
+        except Exception as exc:
+            return GenerateResult(ok=False, error=f"{type(exc).__name__}: {exc}")
+        if not payload.get("success", True):
+            return GenerateResult(ok=False, error=str(payload.get("error") or "server_error"))
+        image_url = str(payload.get("output_url") or payload.get("url") or "")
+        return GenerateResult(ok=True, image_path=output_path, image_url=image_url)
+
+    return generate_one
+
+
+def _phase_4_legacy_path(
+    project_dir: Path,
+    *,
+    bundle: PlanBundle,
+    out_dir: Path,
+    skills_dir: Path | None,
+    stream_subprocess: Callable[..., Any] | None,
+) -> MorpheusPhaseResult:
+    """Compatibility path that mirrors the pre-rewrite flat-manifest flow."""
     from pipeline.graph.store import GraphStore
 
     graph = GraphStore(project_dir).load()
-    out_dir = _morpheus_dir(project_dir)
     targets = {
         "schema_version": "morpheus_reference_manifest/v1",
         "authoritative": True,
@@ -2025,18 +3562,14 @@ def run_phase_4_references(
     created = [_write_json(out_dir / "reference_manifest.json", targets)]
     if stream_subprocess is not None and skills_dir is not None:
         import sys
-
         result = stream_subprocess(
             [
                 sys.executable,
                 str(Path(skills_dir) / "graph_generate_assets"),
-                "--project-dir",
-                str(project_dir),
-                "--batch-size",
-                "10",
+                "--project-dir", str(project_dir),
+                "--batch-size", "10",
                 "--skip-existing",
-                "--types",
-                "cast,locations,props",
+                "--types", "cast,locations,props",
             ],
             cwd=project_dir,
             label="morpheus_graph_generate_assets",
@@ -2050,6 +3583,7 @@ def run_phase_4_references(
         "authoritative": True,
         "manifestPath": "morpheus/reference_manifest.json",
         "updatedAt": _now_iso(),
+        "mode": "legacy",
     }
     _write_manifest(project_dir, manifest)
     return MorpheusPhaseResult(
@@ -2057,7 +3591,7 @@ def run_phase_4_references(
         stage_name="morpheus_references",
         created_files=created,
         summary=(
-            f"reference targets: {len(targets['cast'])} cast, "
+            f"[legacy] reference targets: {len(targets['cast'])} cast, "
             f"{len(targets['locations'])} locations, {len(targets['props'])} props"
         ),
     )

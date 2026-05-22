@@ -72,6 +72,7 @@ _KNOWN_FIELD_NAMES = {
     "final_sub_location",
     "fixed_or_movable",
     "footware",
+    "frame_count",
     "frame_id",
     "frame_position",
     "gender",

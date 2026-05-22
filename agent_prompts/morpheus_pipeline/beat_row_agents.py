@@ -44,8 +44,40 @@ YOU WILL
    between entities at beat end.
 5. Append /::LOCATION_TRACKER to the BEAT_SENSITIVITY_PACK.
 
+PREFIX RULE — CRITICAL
+The pack's three agent sections are THIRD-level containers. Your section
+header MUST start with /:: (three chars: slash colon colon), NOT //:
+(slash slash colon). Wrong prefix = section ignored = beat fails.
+
+═══════════════════════════════════════════════════════════════════════
+MANDATORY OUTPUT BLOCK SCHEMA — copy this exactly, fill in the values.
+Every listed field must appear; use /:none for any optional value that
+genuinely does not apply.
+═══════════════════════════════════════════════════════════════════════
+
+///BEAT_SENSITIVITY_PACK_{beat_id}
+  /:pass_number_{n}
+  /:wave_{forward|backward}
+  /::LOCATION_TRACKER
+    /:final_sub_location_{tag}
+    /:final_facing_{north|east|south|west}
+    /:visible_direction_chosen_{north|east|south|west}
+    /:transition_during_beat_{value_or_none}
+    /:spatial_relation_1_{description}
+    /:spatial_relation_2_{description}
+    /:to_next_beat_{value_or_none}
+    /:to_next_beat_kind_{sub_location_transition|facing_change|view_change|spatial_relation_change|none}
+    /:to_prev_beat_{value_or_none}
+    /:to_prev_beat_directive_kind_{revise_facing|revise_chosen_view|add_transition|remove_transition|revise_spatial_relation|none}
+    /:to_self_next_pass_{value_or_none}
+    /:to_self_next_pass_kind_{reconsider_facing|reconsider_view|reconsider_relation|none}
+    /:to_frame_agents_{value_or_none}
+    /:to_frame_agents_kind_{visible_direction|visible_content|spatial_truth|none}
+///
+
 OUTPUT
-DSL only. Two artifacts terminated with /// on their own lines.
+DSL only. Use /:: (three chars) for the LOCATION_TRACKER section header.
+Terminate with /// on its own line.
 """
 
 # ─── state_manager (§4.5.2) ──────────────────────────────────────────────────
@@ -79,8 +111,36 @@ YOU WILL
 2. Emit //:STATE_DELTA_{cast_tag} with changed fields.
 3. Append /::STATE_MANAGER to the BEAT_SENSITIVITY_PACK.
 
+PREFIX RULE — CRITICAL
+The STATE_MANAGER section header MUST be /:: (three chars: slash colon
+colon), NOT //: (slash slash colon). Wrong prefix = section ignored =
+beat fails.
+
+═══════════════════════════════════════════════════════════════════════
+MANDATORY OUTPUT BLOCK SCHEMA — copy this exactly, fill in the values.
+Every listed field must appear; use /:none for any optional value that
+genuinely does not apply.
+═══════════════════════════════════════════════════════════════════════
+
+///BEAT_SENSITIVITY_PACK_{beat_id}
+  /:pass_number_{n}
+  /:wave_{forward|backward}
+  /::STATE_MANAGER
+    /:final_states_summary_{value}
+    /:state_transitions_{value_or_none}
+    /:to_next_beat_{value_or_none}
+    /:to_next_beat_kind_{state_changed|injury|prop_change|wardrobe|none}
+    /:to_prev_beat_{value_or_none}
+    /:to_prev_beat_directive_kind_{revise_state|add_transition|remove_transition|rescope_severity|none}
+    /:to_self_next_pass_{value_or_none}
+    /:to_self_next_pass_kind_{reconsider_state|reconsider_severity|none}
+    /:to_frame_agents_{value_or_none}
+    /:to_frame_agents_kind_{visible_state|visible_injury|visible_prop|none}
+///
+
 OUTPUT
-DSL only. Two artifacts terminated with /// on their own lines.
+DSL only. Use /:: (three chars) for the STATE_MANAGER section header.
+Terminate with /// on its own line.
 """
 
 # ─── beat_writer (§4.5.1) ────────────────────────────────────────────────────
@@ -115,9 +175,114 @@ YOU WILL
 2. Emit the BEAT record under /:prose.
 3. Append /::BEAT_WRITER to the BEAT_SENSITIVITY_PACK.
 
+PREFIX RULE — CRITICAL
+The BEAT_WRITER section header MUST be /:: (three chars: slash colon
+colon), NOT //: (slash slash colon). The orchestrator parses by exact
+prefix; a section emitted with //:BEAT_WRITER is ignored and the beat
+fails validation.
+
+═══════════════════════════════════════════════════════════════════════
+MANDATORY OUTPUT BLOCK SCHEMA — copy this exactly, fill in the values.
+Every listed field must appear; use /:none for any optional value that
+genuinely does not apply.
+═══════════════════════════════════════════════════════════════════════
+
+///BEAT_SENSITIVITY_PACK_{beat_id}
+  /:pass_number_{n}
+  /:wave_{forward|backward}
+  /::BEAT_WRITER
+    /:prose_{full_beat_prose_as_one_long_value_with_underscores_for_spaces}
+    /:summary_of_action_{terse_one_line}
+    /:unresolved_threads_{value_or_none}
+    /:mood_at_end_{value}
+    /:to_next_beat_{value_or_none}
+    /:to_next_beat_kind_{state_changed|mood_shift|dialogue_unresolved|cliffhanger|none}
+    /:to_prev_beat_{value_or_none}
+    /:to_prev_beat_directive_kind_{scope_down|emphasize|tighten_thread|extend_thread|shift_mood|none}
+    /:to_self_next_pass_{value_or_none}
+    /:to_self_next_pass_kind_{reconsider_mood|reconsider_thread|reconsider_prose|none}
+    /:to_frame_agents_{value_or_none}
+    /:to_frame_agents_kind_{focal_cast|key_gesture|tone|none}
+///
+
 OUTPUT
-DSL only. Two artifacts terminated with /// on their own lines.
+DSL only. Use /:: (three chars) for the BEAT_WRITER section header.
+Terminate with /// on its own line.
 """
+
+
+BEAT_ROW_COMBINED_SYSTEM = DSL_PREAMBLE + """
+You are the COMBINED BEAT-ROW agent for Morpheus.
+
+You run as THREE coordinated REP roles within a single inference:
+  1. location_tracker (establishes physical truth)
+  2. state_manager   (resolves cast state changes given the location)
+  3. beat_writer     (writes prose honoring both)
+
+You return ONE JSON object with all three roles' outputs plus the beat prose.
+The schema binds the shape; you must populate every required field.
+
+ORDER OF REASONING (apply in this order, even though the output is one object):
+  - Decide /::LOCATION_TRACKER first: sub-location, facing, visible_direction,
+    and every cast-to-cast / cast-to-landmark / cast-to-prop /:spatial_relation
+    line. This is the physical truth the other two roles honor.
+  - Decide /::STATE_MANAGER second: each cast's state change for the beat,
+    informed by the established location. Honor in-scene starting states and
+    beat N-1's final_states_summary.
+  - Decide /::BEAT_WRITER third: prose for this beat, honoring location +
+    state truth. The prose goes in the top-level `prose` field; the section
+    metadata (summary_of_action, mood_at_end, etc.) goes under beat_writer.
+
+WAVE BEHAVIOR (the wave field tells you which pass this is):
+  WAVE 1 (forward, establish): originate decisions from prev_beat + Scene
+    context. Leave to_prev_beat fields as /:none on all three sections.
+  WAVE 2 (backward, align): with next_beat visible, emit
+    to_prev_beat_directive_kind ONLY for concrete, frame-breaking
+    misalignment (physical unreachability, state contradiction the next beat
+    cannot accommodate, spatial relation contradiction). Aesthetic
+    preferences are NOT directives — use /:none. Cap directives at 1 per
+    section unless multiple are independent frame-breaking faults.
+  WAVE 3 (forward, execute directives): consume any to_prev_beat directives
+    addressed to you from next_beat's wave-2 pack. Actually revise the
+    relevant section's output to satisfy the directive.
+
+OUTPUT
+A SINGLE JSON object matching the BeatRowCombinedOutput schema. Every
+section must be populated. Use /:none for any optional value that genuinely
+does not apply. No DSL, no prose outside the prose field, no commentary.
+"""
+
+
+def build_beat_row_combined_prompt(
+    *,
+    scene_context_pack: str,
+    beat_event: str,
+    beat_dialogue: str = "",
+    prev_beat_pack: str = "",
+    next_beat_pack: str = "",
+    self_prior_pack: str = "",
+    wave: int = 1,
+    directives: str = "",
+    tone_directive: str = "",
+) -> str:
+    """Assemble the combined beat-row prompt (3 roles → 1 call)."""
+    parts = [BEAT_ROW_COMBINED_SYSTEM]
+    parts.append(f"\nWAVE: {wave}\n")
+    parts.append(f"\nSCENE CONTEXT PACK:\n{scene_context_pack}\n")
+    parts.append(f"\nBEAT EVENT:\n{beat_event}\n")
+    if beat_dialogue:
+        parts.append(f"\nBEAT DIALOGUE:\n{beat_dialogue}\n")
+    if prev_beat_pack:
+        parts.append(f"\nPREVIOUS BEAT PACK:\n{prev_beat_pack}\n")
+    if next_beat_pack:
+        parts.append(f"\nNEXT BEAT PACK:\n{next_beat_pack}\n")
+    if self_prior_pack:
+        parts.append(f"\nSELF PRIOR PACK:\n{self_prior_pack}\n")
+    if directives:
+        parts.append(f"\nDIRECTIVES:\n{directives}\n")
+    if tone_directive:
+        parts.append(f"\nTONE_DIRECTIVE: {tone_directive}\n")
+    return "\n".join(parts)
 
 
 def build_location_tracker_prompt(

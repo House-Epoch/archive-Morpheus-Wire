@@ -76,6 +76,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "delete_project_storage_list_failed",
     "delete_project_table_failed",
     "ensure_project_slug_conflict_retry",
+    "ensure_project_export_sync_skipped",
     "fetch_user_project_approvals_failed",
     "failed_queue_job_lookup_failed",
     "frame_export_asset_read_failed",

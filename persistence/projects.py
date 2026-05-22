@@ -98,7 +98,17 @@ class Projects(SupabaseClient):
         project_dir: Path,
         *,
         include_graph_snapshot: bool = False,
+        _sync_export: bool = True,
     ) -> dict[str, Any]:
+        """Upsert the project row and (optionally) mirror its export mp4.
+
+        ``_sync_export`` is an internal guard. The mirror of the export mp4 is
+        done via :meth:`ensure_asset_synced`, which in turn calls
+        :meth:`ensure_project` to make sure the parent project row exists. To
+        prevent infinite mutual recursion the asset-side call passes
+        ``_sync_export=False`` so we upsert the row and return without trying
+        to mirror the export again.
+        """
         payload = project_metadata_from_dir(project_dir)
         existing = await self.fetch_project(payload["id"])
         existing_slug = str((existing or {}).get("slug") or "").strip()
@@ -127,12 +137,29 @@ class Projects(SupabaseClient):
             rows = await self.upsert_rows(SCREENWIRE_PROJECTS_TABLE, payload, on_conflict="id")
         if include_graph_snapshot and (project_dir / "graph" / "narrative_graph.json").exists():
             await self.upsert_graph_snapshot(project_dir, reason="project_ensure")
-        manifest = _read_json(project_dir / "project_manifest.json", {})
-        export_rel = str(manifest.get("exportPath") or "").strip()
-        if export_rel:
-            export_path = project_dir / export_rel
-            if export_path.exists():
-                await self.ensure_asset_synced(project_dir, export_rel, local_path=export_path)
+        if _sync_export:
+            manifest = _read_json(project_dir / "project_manifest.json", {})
+            export_rel = str(manifest.get("exportPath") or "").strip()
+            if export_rel:
+                export_path = project_dir / export_rel
+                if export_path.exists():
+                    try:
+                        await self.ensure_asset_synced(project_dir, export_rel, local_path=export_path)
+                    except Exception as exc:
+                        # Storage backends impose object-size limits (e.g. Supabase
+                        # default ~50 MB). Mirroring is best-effort — surface a warning
+                        # and continue so a too-large export doesn't block the
+                        # sidecar bootstrap or downstream phase work. The mp4 still
+                        # exists locally; the operator can sync via a dedicated upload
+                        # tool if needed.
+                        log_event(
+                            LOGGER,
+                            logging.WARNING,
+                            "ensure_project_export_sync_skipped",
+                            project_id=project_dir.name,
+                            export_rel=export_rel,
+                            reason=str(exc)[:200],
+                        )
         return rows[0] if rows else payload
 
     async def fetch_project(self, project_id: str) -> dict[str, Any] | None:

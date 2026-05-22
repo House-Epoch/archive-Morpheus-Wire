@@ -191,6 +191,18 @@ def build_frame_context_pack(
     # Spatial relations from location_tracker
     spatial_relations = list(loc_tracker.spatial_relations)
 
+    # Extract cast-to-cast subset: relations that mention two or more cast
+    # tags from this beat's CAST_PRESENT. These get a dedicated FCP section
+    # so frame agents treat inter-cast relations as a first-class constraint
+    # rather than something to discover in a mixed list.
+    cast_tags_lower = {ctag.lower() for ctag in cast_present_tags if ctag}
+    cast_to_cast_relations: list[str] = []
+    for rel in spatial_relations:
+        rel_lower = (rel or "").lower()
+        mentioned = sum(1 for ctag in cast_tags_lower if ctag and ctag in rel_lower)
+        if mentioned >= 2:
+            cast_to_cast_relations.append(rel)
+
     return FrameContextPack(
         beat_id=beat_id,
         scene_parent_id=scene_parent_id,
@@ -208,4 +220,79 @@ def build_frame_context_pack(
         tagged_props=tagged_props,
         media_references=media_references or {},
         spatial_relations=spatial_relations,
+        cast_to_cast_relations=cast_to_cast_relations,
     )
+
+
+# ─── Stable-ID resolution for /::MEDIA_REFERENCES (§4.5.5 / B.0.7) ───────────
+
+
+def resolve_media_references(
+    *,
+    cast_present_tags: list[str],
+    cast_registry: dict[str, CastEntity],
+    active_sub_location_tag: str,
+    location_registry: dict[str, LocationEntity],
+    prop_tags_in_beat: list[str],
+    prop_registry: dict[str, PropEntity],
+    references_manifest: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    """Resolve the stable image IDs the frame agents inherit for this beat.
+
+    Returns a dict with the keys the §4.5.5 /::MEDIA_REFERENCES block expects:
+
+        cast_1, cast_2, ...      → ref:cast:{TAG}:{active_age}:{STATE_TAG}
+        location                 → ref:location:{PARENT_LOC_TAG}
+        sub_location             → ref:sublocation:{SUB_LOC_TAG}
+        prop_1, prop_2, ...      → ref:prop:{TAG}:{STATE_TAG_or_base}
+
+    The references_manifest argument is the parsed payload from
+    ``morpheus/references/manifest.json`` (phase 4 output) — when supplied we
+    verify each constructed ID actually has a corresponding entry. When the
+    manifest is absent we still construct the IDs (phase 3 may run before
+    phase 4 finishes under the parallel branch); downstream frame gen will
+    resolve them at consumption time.
+    """
+    refs: dict[str, str] = {}
+    valid_ids: set[str] = set()
+    if references_manifest:
+        valid_ids = set(references_manifest.get("references", {}).keys())
+
+    # Cast variant IDs — pick the cast's first declared STATE at default age as
+    # a fallback when state_manager hasn't told us otherwise.
+    for idx, ctag in enumerate(cast_present_tags, start=1):
+        cast = cast_registry.get(ctag)
+        if cast is None:
+            continue
+        state_tag = cast.states[0].tag if cast.states else ""
+        if not state_tag:
+            continue
+        ref_id = f"ref:cast:{ctag}:default_age:{state_tag}"
+        if valid_ids and ref_id not in valid_ids:
+            # Fall through — still record the constructed ID; the frame layer
+            # can decide what to do with an unresolved reference.
+            pass
+        refs[f"cast_{idx}"] = ref_id
+
+    # Location + sub-location.
+    if active_sub_location_tag:
+        parent_loc_tag = ""
+        for loc in location_registry.values():
+            for sl in loc.sub_locations:
+                if sl.tag == active_sub_location_tag:
+                    parent_loc_tag = loc.tag
+                    break
+            if parent_loc_tag:
+                break
+        if parent_loc_tag:
+            refs["location"] = f"ref:location:{parent_loc_tag}"
+        refs["sub_location"] = f"ref:sublocation:{active_sub_location_tag}"
+
+    # Props — only those present in the beat. v1 emits the prop in its base
+    # state; a later patch will let state_manager select a specific state.
+    for idx, ptag in enumerate(prop_tags_in_beat, start=1):
+        if ptag not in prop_registry:
+            continue
+        refs[f"prop_{idx}"] = f"ref:prop:{ptag}:base"
+
+    return refs

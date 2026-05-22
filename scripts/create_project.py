@@ -75,6 +75,9 @@ def slugify(name: str) -> str:
     return name.lower().replace(" ", "-").replace("'", "").replace('"', "")
 
 
+APPROVAL_MODES = ("required", "auto")
+
+
 def create_project(
     project_id: str,
     project_name: str,
@@ -83,6 +86,7 @@ def create_project(
     frame_budget: int | str | None = None,
     media_style: str = "live_clear",
     pipeline_type: str = "story_upload",
+    approval_mode: str = "required",
 ) -> Path:
     project_dir = PROJECTS_DIR / project_id
 
@@ -111,6 +115,11 @@ def create_project(
     # Validate media style
     if media_style not in MEDIA_STYLE_PREFIX:
         print(f"ERROR: Media style must be one of {list(MEDIA_STYLE_PREFIX.keys())}, got '{media_style}'")
+        sys.exit(1)
+
+    # Validate approval mode
+    if approval_mode not in APPROVAL_MODES:
+        print(f"ERROR: Approval mode must be one of {list(APPROVAL_MODES)}, got '{approval_mode}'")
         sys.exit(1)
 
     # Copy template
@@ -148,6 +157,7 @@ def create_project(
         "frameBudget": "auto" if normalized_budget is None else normalized_budget,
         "mediaStyle": media_style,
         "mediaStylePrefix": MEDIA_STYLE_PREFIX[media_style],
+        "approvalMode": approval_mode,
         "pipeline": pipeline_type,
         "aspectRatio": "16:9",
         "style": [],
@@ -221,6 +231,11 @@ def main():
     parser.add_argument("--pipeline-type", default="story_upload",
                         choices=["story_upload", "pitch_idea", "music_video"],
                         help="Pipeline entry type")
+    parser.add_argument("--approval-mode", default="required",
+                        choices=list(APPROVAL_MODES),
+                        help=("Morpheus §4.3.5/§4.5.6 approval gate mode. "
+                              "'required' halts at each gate; 'auto' clears "
+                              "them so the run proceeds straight through."))
     args = parser.parse_args()
 
     frame_budget = args.frame_budget
@@ -233,6 +248,7 @@ def main():
         frame_budget=frame_budget,
         media_style=args.media_style,
         pipeline_type=args.pipeline_type,
+        approval_mode=args.approval_mode,
     )
 
 

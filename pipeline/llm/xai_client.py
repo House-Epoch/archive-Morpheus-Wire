@@ -788,7 +788,13 @@ class SyncXAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> dict[str, Any]:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
+        # Multi-agent models are routed through chat.completions for structured
+        # output. The fallback to DEFAULT_REASONING_MODEL is only triggered for
+        # callers that pass `task_hint` and don't explicitly want multi-agent
+        # role coordination. Beat-row REP combined-mode passes the multi-agent
+        # model name directly and DOES want multi-agent — so we honor it.
+        force_multi_agent = kwargs.pop("force_multi_agent", False)
+        if is_multi_agent_model(resolved_model) and not force_multi_agent:
             resolved_model = DEFAULT_REASONING_MODEL
 
         request: dict[str, Any] = {

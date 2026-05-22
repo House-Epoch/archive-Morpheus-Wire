@@ -38,7 +38,7 @@ def test_supabase_project_asset_upload_uses_video_content_type(tmp_path) -> None
     )
     uploaded: dict[str, str] = {}
 
-    async def fake_ensure_project(project_dir_arg, *, include_graph_snapshot=False):
+    async def fake_ensure_project(project_dir_arg, *, include_graph_snapshot=False, _sync_export=True):
         return {}
 
     async def fake_get_asset_by_rel_path(project_id, rel_path):

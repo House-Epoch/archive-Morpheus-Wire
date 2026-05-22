@@ -451,7 +451,9 @@ class Assets(Usage):
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         normalized_rel = _normalize_rel_path(rel_path)
-        await self.ensure_project(project_dir)
+        # Pass _sync_export=False to break the ensure_project ↔ ensure_asset_synced
+        # mutual recursion that fires when the asset being synced IS the export mp4.
+        await self.ensure_project(project_dir, _sync_export=False)
         # Compatibility no-op for older graph persistence hooks.
         if normalized_rel == "graph/narrative_graph.json":
             _lift_world_lock_pre_persist(project_dir)
