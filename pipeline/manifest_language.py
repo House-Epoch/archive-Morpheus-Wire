@@ -436,6 +436,172 @@ def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
+# ─── Phase 1 frame layer: JSON schema + serializer ───────────────────────────
+#
+# Mirrors the skeleton migration above — the per-beat frame-layer worker
+# emits a JSON batch of frames; the serializer converts to the on-disk
+# `//:Frames` marker format the rest of Phase 1 expects.
+
+_MANIFEST_CAST_VISIBLE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "cast_id": {"type": "string"},
+        "screen_position": {"type": "string"},
+        "depth": {"type": "string"},
+        "head_facing": {"type": "string"},
+        "body_facing": {"type": "string"},
+        "state": {"type": "string"},
+        "interaction": {"type": "string"},
+    },
+}
+
+_MANIFEST_PROP_VISIBLE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "prop_id": {"type": "string"},
+        "holder_cast_id": {"type": "string"},  # cast_id or literal "none"
+        "condition_or_action": {"type": "string"},
+    },
+}
+
+_MANIFEST_DIALOGUE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "cast_id": {"type": "string"},
+        "delivery": {"type": "string"},
+        "text": {"type": "string"},
+    },
+}
+
+_MANIFEST_FRAME_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "id": {"type": "string"},  # frame_NNN
+        "location": {"type": "string"},  # loc_id or sublocation_id
+        "cast_visible": {"type": "array", "items": _MANIFEST_CAST_VISIBLE_SCHEMA},
+        "props": {"type": "array", "items": _MANIFEST_PROP_VISIBLE_SCHEMA},
+        "dialogue": {"type": "array", "items": _MANIFEST_DIALOGUE_SCHEMA},
+        "background_visual_description": {"type": "string"},
+        "sfx_description": {"type": "string"},
+        "atmospheric_sound_description": {"type": "string"},
+        "shot_description": {"type": "string"},
+        "lighting": {
+            "type": "object",
+            "additionalProperties": True,
+            "properties": {
+                "source_or_quality": {"type": "string"},
+                "emotion": {"type": "string"},
+                "text": {"type": "string"},
+            },
+        },
+        "emotion": {"type": "string"},
+    },
+}
+
+MANIFEST_FRAME_BATCH_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "frames": {"type": "array", "items": _MANIFEST_FRAME_SCHEMA},
+    },
+}
+
+
+def _emit_compound_tags(out: list[str], key: str, *segments: Any, trailing_value: Any = None) -> None:
+    """Emit a `/:key::seg1::seg2::...=trailing_value` line.
+
+    Empty trailing segments collapse cleanly. When ``trailing_value`` is
+    None, the line ends after the last `::tag` (no `=...`).
+    """
+    parts: list[str] = []
+    for segment in segments:
+        rendered = _kv(segment)
+        if rendered:
+            parts.append(rendered)
+    if not parts:
+        return
+    line = f"/:{key}" + "".join(f"::{p}" for p in parts)
+    if trailing_value is not None:
+        rendered_value = _kv(trailing_value)
+        if rendered_value:
+            line = f"{line}={rendered_value}"
+    out.append(line)
+
+
+def manifest_frame_batch_json_to_marker(data: dict[str, Any]) -> str:
+    """Convert a JSON frame batch (matching MANIFEST_FRAME_BATCH_SCHEMA)
+    into the per-beat `//:Frames` marker text the rest of Phase 1
+    expects.
+
+    Each frame becomes one `//:Frames` block. Cast / prop / dialogue
+    arrays expand to one line per entry per the wire format. Missing
+    optional fields drop out; the canonicalization layer downstream
+    repairs minor casing / spacing drift before the contract gate sees
+    the doc.
+    """
+    out: list[str] = []
+    for frame in data.get("frames") or []:
+        out.append("//:Frames")
+        _emit_field(out, "id", frame.get("id"))
+
+        for cv in frame.get("cast_visible") or []:
+            _emit_compound_tags(
+                out, "cast_visible",
+                cv.get("cast_id"),
+                cv.get("screen_position"),
+                cv.get("depth"),
+                cv.get("head_facing"),
+                cv.get("body_facing"),
+                cv.get("state") or "base",
+                trailing_value=cv.get("interaction"),
+            )
+
+        location = (frame.get("location") or "").strip()
+        if location:
+            out.append(f"/:location::{location}")
+
+        for prop in frame.get("props") or []:
+            holder = (prop.get("holder_cast_id") or "").strip() or "none"
+            _emit_compound_tags(
+                out, "props",
+                prop.get("prop_id"),
+                holder,
+                prop.get("condition_or_action"),
+            )
+
+        for dlg in frame.get("dialogue") or []:
+            _emit_compound_tags(
+                out, "dialogue",
+                dlg.get("cast_id"),
+                dlg.get("delivery") or "neutral",
+                trailing_value=dlg.get("text"),
+            )
+
+        _emit_field(out, "background_visual_description", frame.get("background_visual_description"))
+        _emit_field(out, "sfx_description", frame.get("sfx_description"))
+        _emit_field(out, "atmospheric_sound_description", frame.get("atmospheric_sound_description"))
+        _emit_field(out, "shot_description", frame.get("shot_description"))
+
+        lighting = frame.get("lighting") or {}
+        if isinstance(lighting, dict) and (lighting.get("source_or_quality") or lighting.get("emotion") or lighting.get("text")):
+            _emit_compound_tags(
+                out, "lighting",
+                lighting.get("source_or_quality"),
+                lighting.get("emotion"),
+                trailing_value=lighting.get("text"),
+            )
+        elif isinstance(lighting, str) and lighting.strip():
+            _emit_field(out, "lighting", lighting)
+
+        _emit_field(out, "emotion", frame.get("emotion"))
+
+    return "\n".join(out).rstrip() + ("\n" if out else "")
+
+
 def _manifest_agent_generate(
     *,
     prompt: str,
@@ -447,26 +613,26 @@ def _manifest_agent_generate(
     """Call the Phase 1 manifest agent.
 
     The ``kind`` argument routes between the two Phase 1 LLM call
-    shapes:
+    shapes; both ride ``response_format=json_schema`` on
+    ``grok-latest``:
 
     * ``"skeleton"`` (default) — the model emits a JSON manifest
       skeleton conforming to :data:`MANIFEST_SKELETON_SCHEMA`. The
       returned JSON is serialized via
       :func:`manifest_skeleton_json_to_marker` to the on-disk marker
       format the rest of Phase 1 (parser, canonicalization, contract
-      gate, frame-layer workers) reads. This closes the loop on the
-      JSON-direct migration — every LLM call in the pipeline now rides
-      ``response_format=json_schema``.
+      gate, frame-layer workers) reads.
 
-    * ``"frame_layer"`` — the per-beat frame-layer worker still emits
-      marker text. Its output shape is a streaming list of ``//:Frames``
-      blocks too irregular for strict JSON schema enforcement; keeping
-      it on chat completions avoids losing frames to schema friction.
-      Migration to JSON is a follow-up.
+    * ``"frame_layer"`` — the per-beat frame-layer worker emits a JSON
+      frame batch conforming to :data:`MANIFEST_FRAME_BATCH_SCHEMA`.
+      The returned JSON is serialized via
+      :func:`manifest_frame_batch_json_to_marker` to the
+      ``//:Frames`` marker blocks the orchestrator stitches onto the
+      beat's skeleton header.
 
-    A graceful fall-back from JSON to chat completions on the skeleton
-    path keeps the pipeline running even if the schema layer hiccups —
-    the on-disk marker format stays canonical either way.
+    A graceful fall-back from JSON to chat completions on either path
+    keeps the pipeline running even if the schema layer hiccups — the
+    on-disk marker format stays canonical either way.
     """
     client = SyncXAIClient()
     if kind == "skeleton":
@@ -485,6 +651,24 @@ def _manifest_agent_generate(
                 data.get(k) for k in ("cast", "locations", "world", "beats")
             ):
                 return manifest_skeleton_json_to_marker(data), None
+        except Exception:
+            # Fall through to text completion — keeps the pipeline running
+            # even if the schema layer hiccups.
+            pass
+    elif kind == "frame_layer":
+        try:
+            data = client.generate_json(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                schema=MANIFEST_FRAME_BATCH_SCHEMA,
+                model=PHASE_1_MANIFEST_MODEL,
+                cache_key=cache_key,
+                max_tokens=max_output_tokens,
+                temperature=PHASE_1_MANIFEST_TEMPERATURE,
+                schema_name="manifest_frame_batch",
+            )
+            if isinstance(data, dict) and data.get("frames"):
+                return manifest_frame_batch_json_to_marker(data), None
         except Exception:
             # Fall through to text completion — keeps the pipeline running
             # even if the schema layer hiccups.
