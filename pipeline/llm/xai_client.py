@@ -180,6 +180,13 @@ DEFAULT_MULTI_AGENT_MODEL = os.getenv(
     DEFAULT_XAI_LANGUAGE_MODEL,
 )
 XAI_BASE_URL = "https://api.x.ai/v1"
+DEFAULT_XAI_REASONING_EFFORT = os.getenv("MORPHEUSWIRE_XAI_REASONING_EFFORT", "none").strip().lower()
+_XAI_REASONING_EFFORTS = {"none", "low", "medium", "high"}
+_GROK43_REASONING_ALIASES = {
+    "grok-4.3",
+    "grok-4.3-latest",
+    "grok-latest",
+}
 
 
 def _utc_now_iso() -> str:
@@ -364,6 +371,38 @@ def is_multi_agent_model(model: str) -> bool:
     return "multi-agent" in (model or "").lower()
 
 
+def _supports_grok43_reasoning_control(model: str) -> bool:
+    lowered = (model or "").strip().lower()
+    return lowered in _GROK43_REASONING_ALIASES
+
+
+def _xai_reasoning_effort(model: str) -> str | None:
+    if not _supports_grok43_reasoning_control(model):
+        return None
+    if DEFAULT_XAI_REASONING_EFFORT not in _XAI_REASONING_EFFORTS:
+        logger.warning(
+            "Ignoring invalid MORPHEUSWIRE_XAI_REASONING_EFFORT=%r; expected one of %s",
+            DEFAULT_XAI_REASONING_EFFORT,
+            sorted(_XAI_REASONING_EFFORTS),
+        )
+        return None
+    return DEFAULT_XAI_REASONING_EFFORT
+
+
+def _apply_chat_reasoning_control(request: dict[str, Any], model: str) -> None:
+    effort = _xai_reasoning_effort(model)
+    if effort is None or "reasoning_effort" in request:
+        return
+    request["reasoning_effort"] = effort
+
+
+def _apply_responses_reasoning_control(request: dict[str, Any], model: str) -> None:
+    effort = _xai_reasoning_effort(model)
+    if effort is None or "reasoning" in request:
+        return
+    request["reasoning"] = {"effort": effort}
+
+
 def resolve_model_alias(model: str, *, task_hint: str = "") -> str:
     """Map legacy Claude names and generic defaults to Grok aliases."""
     raw = (model or "").strip()
@@ -477,6 +516,8 @@ class XAIClient(_BaseXAIClient):
         propagates so callers can distinguish "xAI rejected this call"
         from "xAI is in cooldown, fail fast and retry later".
         """
+        model = str(request.get("model") or "")
+        _apply_chat_reasoning_control(request, model)
         try:
             from core.circuit_breaker import get_breaker
             breaker = get_breaker(
@@ -525,6 +566,7 @@ class XAIClient(_BaseXAIClient):
             request["max_tokens"] = max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
+        _apply_chat_reasoning_control(request, resolved_model)
         response = await self._chat_create(**request)
         text = _extract_chat_text(response)
         _track_xai_usage(
@@ -574,6 +616,7 @@ class XAIClient(_BaseXAIClient):
             request["max_tokens"] = max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
+        _apply_chat_reasoning_control(request, resolved_model)
         response = await self._chat_create(**request)
         text = _extract_chat_text(response)
         _track_xai_usage(
@@ -658,6 +701,7 @@ class XAIClient(_BaseXAIClient):
             request["prompt_cache_key"] = cache_key
         if previous_response_id:
             request["previous_response_id"] = previous_response_id
+        _apply_responses_reasoning_control(request, resolved_model)
         response = await self.client.responses.create(**request)
         text = _extract_response_text(response)
         _track_xai_usage(
@@ -715,6 +759,7 @@ class SyncXAIClient(_BaseXAIClient):
             request["max_tokens"] = max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
+        _apply_chat_reasoning_control(request, resolved_model)
         response = self.client.chat.completions.create(**request)
         text = _extract_chat_text(response)
         _track_xai_usage(
@@ -764,6 +809,7 @@ class SyncXAIClient(_BaseXAIClient):
             request["max_tokens"] = max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
+        _apply_chat_reasoning_control(request, resolved_model)
         response = self.client.chat.completions.create(**request)
         text = _extract_chat_text(response)
         _track_xai_usage(
@@ -810,6 +856,7 @@ class SyncXAIClient(_BaseXAIClient):
                 request["prompt_cache_key"] = cache_key
             if previous_response_id:
                 request["previous_response_id"] = previous_response_id
+            _apply_responses_reasoning_control(request, resolved_model)
 
             response = self.client.responses.create(**request)
             response_text = _extract_response_text(response)
@@ -878,6 +925,7 @@ class SyncXAIClient(_BaseXAIClient):
             request["prompt_cache_key"] = cache_key
         if previous_response_id:
             request["previous_response_id"] = previous_response_id
+        _apply_responses_reasoning_control(request, resolved_model)
         response = self.client.responses.create(**request)
         text = _extract_response_text(response)
         _track_xai_usage(
