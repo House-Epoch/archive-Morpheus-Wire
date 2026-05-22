@@ -77,33 +77,73 @@ Do not emit any `//:Frames` block.
 - `/:media_style=<style id or natural style label>`
 - `/:style_prefix=<short prompt style prefix>`
 
+## Cast → Age → State — ownership and time semantics
+
+Cast nesting is a strict three-tier ownership chain:
+
+1. **The CAST owns the AGE.** A cast is the persistent identity — face,
+   build, voice, role. Every age period that identity passes through
+   belongs to that cast. The cast's *default* age is `/:age` on the
+   top-level `///Cast` block. Additional `//:Age` blocks declare
+   non-default ages (flashback, time skip, parallel-lineage epilogue,
+   etc.) that the same cast steps into.
+2. **The AGE owns the STATE.** Every visible appearance — wardrobe,
+   grooming, condition, prop carry — lives inside an age. The cast's
+   default-age states are `//:State` blocks at the top-level of
+   `///Cast`. A non-default `//:Age` may carry its own `//:State` set
+   when the cast wears something different at that age.
+3. **States are how the cast appears CLOTHED AT DIFFERENT TIMES inside
+   that age.** A state is a temporal slice of the cast's visible look:
+   the work uniform during a shift, the ceremony robe during the wedding,
+   the bloodied state after the fight, the rain-soaked state during the
+   storm. One cast at one age commonly has 1–5 states across the story.
+
+**Canonical state id (used by every downstream reference):**
+`<cast_id>_<age_tag>_<state_tag>`. The default-age states use the synthetic
+age tag `default` — so a base state's full id is
+`<cast_id>_default_<state_tag>`. The renderer addresses states by this
+triple; downstream agents (frame composition, blocking, continuity)
+write the triple, never the bare state tag.
+
+When the source shows the cast at one age throughout, declare 1–5
+`//:State` blocks under the cast and let the synthetic `default` age
+hold them. When the source shows multiple ages (a flashback, a
+60-years-later epilogue, a young/old framing structure), declare an
+`//:Age` block for each non-default age and nest that age's wardrobe
+states inside it.
+
 Every `///Cast`:
 
 - `/:id=cast_<source_spelling>`
 - `/:name=<source spelling>`
 - `/:species=<human|tag-of-a-//:Species-declared-under-///World>` — Optional. Defaults to `human` when omitted. Emit a non-`human` value ONLY for non-human cast (e.g. `/:species=twilek`); the value MUST match an `/:id` declared on a `//:Species` block under `///World`.
-- `/:age=<source implied or operator supplied>` — the cast's default age. Concrete age or band (e.g. `16`, `mid_30s`, `elderly`).
+- `/:age=<source implied or operator supplied>` — the cast's **default age** (the age at which the cast appears in most frames). Concrete age or band (e.g. `16`, `mid_30s`, `elderly`). All `//:State` blocks at the top-level of this cast belong to this default age.
 - `/:gender=<source implied or operator supplied>`
 - `/:ethnicity=<source/reference implied cultural or ethnic presentation when knowable; otherwise omit rather than stereotype>`
 - `/:description=<brief role/story summary>`
 - `/:head::eyes=... ::hair=... ::face=...`
 - `/:build::skin=... ::stature=... ::upperbody=... ::lowerbody=...`
-- At least one `//:State` renderable appearance variant.
-- Optional `//:Age` blocks — declare ONLY when the source shows this cast at a non-default age (flashback, time skip, parallel-lineage epilogue). Each `//:Age` MUST carry `/:id=<age tag>` (e.g. `child_8`, `elder_70`, `mid_career`), `/:summary=<1-2 sentences identifying the variant>`, and SHOULD carry `/:height`, `/:build`, `/:hair_length`, `/:hair_color` overrides when they differ from the default age. An `//:Age` block MAY embed its own `//:State` entries when the variant has its own wardrobe set (e.g. a `child_8` variant wearing different clothes than the adult default).
+- **At least one `//:State` renderable appearance variant** for the default age. Use `/:id=base` for the most-common appearance, and add more state blocks for each distinct visible look the cast takes through the story (work uniform, ceremony attire, injured, soaked, etc.).
+- **Optional `//:Age` blocks** — declare ONLY when the source shows this cast at a non-default age (flashback, time skip, parallel-lineage epilogue). Each `//:Age` MUST carry `/:id=<age tag>` (e.g. `child_8`, `elder_70`, `mid_career`), `/:summary=<1-2 sentences identifying the variant>`, and SHOULD carry `/:height`, `/:build`, `/:hair_length`, `/:hair_color` overrides when they differ from the default age. An `//:Age` block MUST nest its own `//:State` blocks when the cast wears something different at that age — same `//:State` field shape as the default-age states.
 
 Every cast `//:State`:
 
-- `/:id=<state tag; use base for the default visible outfit/appearance when there is only one>`
+- `/:id=<state tag; use base for the most-common appearance, then add tags like work_grill, ceremony_dais, injured, soaked, etc. for each visibly distinct look the cast takes through the story>`
 - `/:name=<display state name>`
-- `/:description=<what this outfit/appearance state means in the story>`
+- `/:description=<when in the story this state applies and what's visually distinct: "On-shift line cook; sweat-streaked apron over kitchen tee", "Wedding day; red silk bridal robe with phoenix embroidery">`
 - `/:clothing::top=... ::bottom=... ::headwear=... ::footwear=... ::accessory=... ::condition=...`
+
+A state is **temporal**, not metaphysical — it captures how the cast
+appears clothed during a specific stretch of the story. The frame layer
+references states by the composite id `<cast_id>_<age_tag>_<state_tag>`
+so the renderer always knows which clothed look to use for which beat.
 
 Every cast `//:Age` (only when declared):
 
-- `/:id=<age tag>` — lower_snake. The canonical addressable cast-state id is then `<cast_id>_<age_tag>_<state_tag>` for any `//:State` declared inside this `//:Age` block.
-- `/:summary=<1-2 sentence identification of the variant>`
+- `/:id=<age tag>` — lower_snake. The canonical addressable cast-state id is then `<cast_id>_<age_tag>_<state_tag>` for any `//:State` declared inside this `//:Age` block. The synthetic tag `default` is reserved for the cast's default-age states declared directly under `///Cast` — never reuse it as an `//:Age` id.
+- `/:summary=<1-2 sentence identification of the variant: when in the story this age appears and what makes it visually distinct>`
 - Optional `/:height`, `/:build`, `/:hair_length`, `/:hair_color` overrides when the variant differs from the default age.
-- Optional embedded `//:State` blocks with the same field set as base-cast states (`/:id`, `/:name`, `/:description`, `/:clothing::...`).
+- Embedded `//:State` blocks — same field shape as default-age states. **The age owns these states**; they describe how the cast appears clothed during the stretch of the story spent at this age (e.g. an `//:Age /:id=child_8` block on `cast_mei` might contain `//:State /:id=arrival_robe` for her arriving soaked at the gates and `//:State /:id=lesson_robe` for her in early calligraphy lessons).
 - Optional `/:owner=<other-cast-id>` — leave empty / omit in the overwhelming common case. Only set when ANOTHER cast in the project authoritatively owns this age period (e.g. an adult cast's authored recollection of a child variant that appears under their narrative arc). The cast that contains the `//:Age` block is the default owner; agents do NOT need to populate `/:owner` unless this cross-cast relationship is explicit in the source.
 
 Cast identity describes permanent physiology and persona only: face, head, eyes,

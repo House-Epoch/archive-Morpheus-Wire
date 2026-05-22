@@ -109,7 +109,7 @@ Composite-ID helpers live in `pipeline/graph/schema_support.py`:
 - **age** — concrete age or age band (`16`, `mid_30s`, `young_adult`, `elderly`). This is the **default age** the composite renders and the active age every frame inherits unless a variant overrides.
 - **age_variants** — `dict[tag → CastAgeVariant]`. The second tier of the cast→age→state ownership chain — every age period this cast steps through. The **cast owns the age**, the **age owns its states**, and every state is addressed by the composite ID `<cast_id>_<age_tag>_<state_tag>`. Declare a variant here whenever a flashback, time-skip, or parallel-lineage scene shows this cast at a non-default age; declare its `states` map so each age has its own wardrobe set. Variants are not rendered in the default composite — they ride forward via context packs and the cast composite lists them as "Age variants on record" in the form `<cast_name> at <age_tag> [own states: <state_tags>] — <summary>`.
 - **identity** — `CastIdentity` sub-node. The detailed REP-overlay fields (head, eyes, hair, face, build, etc.). `age_descriptor` here is the legacy field; the top-level `age` above wins when both are present.
-- **state_variants** — `dict[state_tag → CastStateVariant]`. **The cast state is the addressing primitive** — every frame's `cast_visible[*].state` references a tag here, and downstream context packs treat `(cast_id, state_tag)` as the unit.
+- **state_variants** — `dict[state_tag → CastStateVariant]`. The cast's default-age states (the synthetic age tag `default` in the composite id). Each entry is a **temporal slice of how the cast appears clothed** at a specific stretch of the story — wardrobe + condition + accessories at that moment. A cast at one age commonly has 1–5 states (base + work uniform + ceremony + injured + soaked, etc.). **The cast-state is the addressing primitive** — every frame's `cast_visible[*].state` references a tag here, and downstream context packs treat the composite `<cast_id>_<age_tag>_<state_tag>` as the unit, never a bare `cast_id`.
 
 ## CastIdentity
 
@@ -131,18 +131,30 @@ Composite-ID helpers live in `pipeline/graph/schema_support.py`:
 
 ## CastStateVariant
 
+A **CastStateVariant is a temporal slice of the cast's visible look** —
+how the cast appears clothed during a specific stretch of the story.
+The third tier in the cast→age→state ownership chain. Every state is
+addressed by the composite id `<cast_id>_<age_tag>_<state_tag>`; the
+synthetic age tag `default` holds the cast's default-age states.
+
+A cast at one age commonly has 1–5 states: a base (most-common
+appearance), plus one per visibly distinct look the cast takes through
+the story (work uniform during a shift, ceremony attire, injured,
+soaked, etc.). States are not personalities or moods — they are
+*outfit + condition + accessory at a specific time*.
+
 - **parent_node_id** — cast_id this state belongs to.
-- **state_tag** — lower_snake tag uniquely identifying this state on the cast (`base`, `work_grill`, `injured`, `ceremony_dais`).
-- **description** — 1–2 sentences: when this state applies and what the audience sees that's distinct from base.
-- **clothing** — full wardrobe roll-up (specific material + color + cut).
-- **top** — torso garment. Be specific: `red_silk_bridal_robe`, not `robe`.
-- **bottom** — legwear (skirt, trousers, etc.) — specific material + cut.
+- **state_tag** — lower_snake tag uniquely identifying this state on the cast (`base`, `work_grill`, `injured`, `ceremony_dais`, `arrival_robe`).
+- **description** — 1–2 sentences: **when in the story** this state applies and what the audience sees that's distinct from the cast's base look. E.g. "On-shift line cook; sweat-streaked apron over kitchen tee", "Wedding day; red silk bridal robe with phoenix embroidery at the hem", "After the fall; left sleeve torn, blood streaking forehead".
+- **clothing** — full wardrobe roll-up for this state (specific material + color + cut, comma-joined when summarising).
+- **top** — torso garment **as worn in this state**. Be specific: `red_silk_bridal_robe`, not `robe`.
+- **bottom** — legwear in this state (skirt, trousers, etc.) — specific material + cut.
 - **headwear** — hat, hood, hairpiece, or `none`.
 - **footwear** — shoes / boots / barefoot — specific.
-- **accessory** — what's worn or carried that pins this appearance to its context.
-- **condition** — overall state (`clean`, `wet`, `bloodied`, `ash_streaked`, `sweat_damp`) + accessory notes.
-- **derived_from** — parent state if this one is a delta off another (`base`).
-- **trigger_frame** — the frame_id where this state begins to apply.
+- **accessory** — what's worn or carried that pins this appearance to its context (apron, name tag, dance bag, work-belt, lantern).
+- **condition** — overall state of the look (`clean`, `wet`, `bloodied`, `ash_streaked`, `sweat_damp`, `dust_streaked`) plus accessory notes. This is the time-bound texture layer.
+- **derived_from** — parent state if this one is a delta off another (defaults to `base`).
+- **trigger_frame** — the frame_id where this state begins to apply (cast continues in this state until another state's trigger fires).
 
 ## CastAgeVariant
 
@@ -151,6 +163,13 @@ cast→age→state ownership hierarchy. The cast owns the age; the age
 owns its states. Canonical state ID inside this variant is
 `<cast_id>_<this.tag>_<state_tag>`.
 
+Declare an age variant when the source shows the cast at a non-default
+age (flashback, time skip, parallel-lineage epilogue). The variant's
+own `states` then describe **how the cast appears clothed at different
+times within that age** — a child variant might carry an
+`arrival_robe` state and a `lesson_robe` state distinct from anything
+the adult-default cast wears.
+
 - **tag** — lower_snake age tag (`default`, `child_8`, `elder_70`, `mid_career`). The default-age states (those that currently live on `CastNode.state_variants`) belong to the synthetic age tag `default`.
 - **owner** — optional cross-cast owner. Leave empty (`""`) in the overwhelming common case — the variant belongs to its containing cast by virtue of nesting. The field stays available only for the narrative edge case where another cast in the project is the authoritative owner of this age period; agents do NOT need to populate it.
 - **summary** — 1–2 sentences identifying the variant: when in the story it applies and what's visually distinct.
@@ -158,7 +177,7 @@ owns its states. Canonical state ID inside this variant is
 - **build** — `slim | average | stocky | muscular | gaunt | round`.
 - **hair_length** — `bald | short | medium | shoulder | long | floor_length`.
 - **hair_color** — concrete color word.
-- **states** — `dict[state_tag → CastStateVariant]`. The **third tier** of the ownership chain. Each state's canonical addressable identifier is `<cast_id>_<this.tag>_<state_tag>`. Use this whenever a variant has its own wardrobe set (e.g. a child variant wears different clothes than the adult default).
+- **states** — `dict[state_tag → CastStateVariant]`. The **third tier** of the ownership chain — the wardrobe/condition slices this cast steps through *while at this age*. Each state's canonical addressable identifier is `<cast_id>_<this.tag>_<state_tag>`. Declare states here whenever the cast wears something distinct at this age (a child variant in child-sized travel robes, an elder variant in mourning whites, etc.).
 
 ## SpeciesRecord
 
