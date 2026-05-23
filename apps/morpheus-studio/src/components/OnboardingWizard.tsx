@@ -17,7 +17,7 @@ import {
   ChevronDown,
   Loader2
 } from 'lucide-react';
-import type { CreativityLevel, MediaStyle, SourceDocument } from '../types';
+import type { CreativityLevel, MediaStyle, SourceDocument, VisualReferenceSeed, VisualReferenceType } from '../types';
 import { MEDIA_STYLES } from '../types';
 import { PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
 
@@ -102,15 +102,37 @@ const ALLOWED_FILE_TYPES = [
   'text/plain',
   'image/png',
   'image/jpeg',
+  'image/webp',
 ];
 
-const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.md', '.txt', '.png', '.jpg', '.jpeg'];
+const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.md', '.txt', '.png', '.jpg', '.jpeg', '.webp'];
+const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'];
+const MAX_VISUAL_REFERENCES = 14;
+const VISUAL_REFERENCE_TYPES: Array<{ value: Exclude<VisualReferenceType, ''>; label: string }> = [
+  { value: 'location', label: 'Location' },
+  { value: 'aesthetic', label: 'Aesthetic' },
+  { value: 'prop', label: 'Prop' },
+  { value: 'cast', label: 'Cast' },
+];
 
 interface UploadedFile {
+  id: string;
   name: string;
   type: string;
   size: number;
   file?: File;
+  previewUrl?: string;
+  referenceLabel: string;
+  referenceType: VisualReferenceType;
+}
+
+function isImageLike(type: string, name: string): boolean {
+  const lowerName = name.toLowerCase();
+  return type.startsWith('image/') || IMAGE_EXTENSIONS.some((extension) => lowerName.endsWith(extension));
+}
+
+function uploadId(file: File): string {
+  return `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2)}`;
 }
 
 // Media style preview colors (fallback when no thumbnail image is provided)
@@ -154,6 +176,19 @@ export function OnboardingWizard() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const selectedStyle = MEDIA_STYLES.find((style) => style.id === selectedMediaStyle) ?? MEDIA_STYLES[0];
+  const uploadedFilesRef = useRef<UploadedFile[]>([]);
+
+  useEffect(() => {
+    uploadedFilesRef.current = uploadedFiles;
+  }, [uploadedFiles]);
+
+  useEffect(() => () => {
+    for (const upload of uploadedFilesRef.current) {
+      if (upload.previewUrl) {
+        URL.revokeObjectURL(upload.previewUrl);
+      }
+    }
+  }, []);
 
   // Refresh the pre-fill when the user enters the wizard for a different
   // project (or after currentProject hydrates post-create). Only do this when
@@ -192,40 +227,77 @@ export function OnboardingWizard() {
     setIsDragging(false);
   }, []);
 
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(false);
-    
-    const files = Array.from(e.dataTransfer.files);
+  const appendUploadFiles = useCallback((files: File[]) => {
     const validFiles = files.filter(file => {
       const extension = '.' + file.name.split('.').pop()?.toLowerCase();
       return ALLOWED_FILE_TYPES.includes(file.type) || ALLOWED_EXTENSIONS.includes(extension);
     });
 
-    const newFiles = validFiles.map(file => ({
-      name: file.name,
-      type: file.type,
-      size: file.size,
-      file,
-    }));
-
-    setUploadedFiles(prev => [...prev, ...newFiles]);
+    setUploadedFiles(prev => {
+      let visualSlots = MAX_VISUAL_REFERENCES - prev.filter((file) => isImageLike(file.type, file.name)).length;
+      let skippedVisuals = 0;
+      const additions: UploadedFile[] = [];
+      for (const file of validFiles) {
+        const isImage = isImageLike(file.type, file.name);
+        if (isImage && visualSlots <= 0) {
+          skippedVisuals += 1;
+          continue;
+        }
+        if (isImage) {
+          visualSlots -= 1;
+        }
+        additions.push({
+          id: uploadId(file),
+          name: file.name,
+          type: file.type,
+          size: file.size,
+          file,
+          previewUrl: isImage ? URL.createObjectURL(file) : undefined,
+          referenceLabel: '',
+          referenceType: '',
+        });
+      }
+      if (skippedVisuals > 0) {
+        window.setTimeout(() => {
+          toast.warning(`Visual references are capped at ${MAX_VISUAL_REFERENCES} images.`);
+        }, 0);
+      }
+      return [...prev, ...additions];
+    });
   }, []);
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+
+    const files = Array.from(e.dataTransfer.files);
+    appendUploadFiles(files);
+  }, [appendUploadFiles]);
 
   const handleFileInput = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
-    const newFiles = files.map(file => ({
-      name: file.name,
-      type: file.type,
-      size: file.size,
-      file,
-    }));
-    setUploadedFiles(prev => [...prev, ...newFiles]);
-  }, []);
+    appendUploadFiles(files);
+    e.target.value = '';
+  }, [appendUploadFiles]);
 
   const removeFile = (index: number) => {
-    setUploadedFiles(prev => prev.filter((_, i) => i !== index));
+    setUploadedFiles(prev => {
+      const target = prev[index];
+      if (target?.previewUrl) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((_, i) => i !== index);
+    });
+  };
+
+  const updateVisualReference = (
+    index: number,
+    patch: Partial<Pick<UploadedFile, 'referenceLabel' | 'referenceType'>>,
+  ) => {
+    setUploadedFiles(prev => prev.map((upload, uploadIndex) =>
+      uploadIndex === index ? { ...upload, ...patch } : upload,
+    ));
   };
 
   const handleNext = async () => {
@@ -256,10 +328,21 @@ export function OnboardingWizard() {
       try {
         const uploadedTextBlocks: string[] = [];
         const uploadedSourceDocuments: SourceDocument[] = [];
+        const visualReferences: VisualReferenceSeed[] = [];
         for (const upload of uploadedFiles) {
           if (upload.file) {
             const uploaded = await API.concept.uploadFile(currentProject.id, upload.file);
-            if (uploaded.text?.trim()) {
+            if (isImageLike(upload.type, upload.name)) {
+              visualReferences.push({
+                path: uploaded.path || upload.name,
+                filename: upload.name,
+                label: upload.referenceLabel.trim(),
+                name: upload.referenceLabel.trim(),
+                type: upload.referenceType || undefined,
+                source: 'onboarding',
+                imageUrl: uploaded.imageUrl || undefined,
+              });
+            } else if (uploaded.text?.trim()) {
               const text = uploaded.text.trim();
               uploadedTextBlocks.push(`# ${upload.name}\n${text}`);
               uploadedSourceDocuments.push({
@@ -281,6 +364,7 @@ export function OnboardingWizard() {
           synopsis: sourceTextForSubmit || concept.synopsis,
           sourceText: sourceTextForSubmit,
           sourceDocuments: uploadedSourceDocuments,
+          visualReferences,
         });
 
         const savedConcept = await API.concept.set(currentProject.id, {
@@ -290,6 +374,7 @@ export function OnboardingWizard() {
             ? 'auto'
             : Math.max(1, Math.floor(Number(frameCount) || 1)),
           creativityLevel,
+          visualReferences,
         });
         setCreativeConcept(savedConcept);
 
@@ -350,7 +435,7 @@ export function OnboardingWizard() {
   };
 
   const getFileIcon = (type: string, name: string) => {
-    if (type.startsWith('image/') || name.match(/\.(png|jpg|jpeg)$/i)) {
+    if (isImageLike(type, name)) {
       return <Image size={16} />;
     }
     return <FileText size={16} />;
@@ -361,6 +446,12 @@ export function OnboardingWizard() {
     if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
     return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
   };
+  const visualUploads = uploadedFiles
+    .map((file, index) => ({ file, index }))
+    .filter(({ file }) => isImageLike(file.type, file.name));
+  const documentUploads = uploadedFiles
+    .map((file, index) => ({ file, index }))
+    .filter(({ file }) => !isImageLike(file.type, file.name));
 
   // Responsive grid for creativity cards
   const creativityGridCols = isMobile ? 1 : width < 900 ? 2 : 2;
@@ -432,24 +523,79 @@ export function OnboardingWizard() {
                     data-testid="onboarding-file-input"
                     type="file"
                     multiple
-                    accept=".pdf,.docx,.md,.txt,.png,.jpg,.jpeg"
+                    accept=".pdf,.docx,.md,.txt,.png,.jpg,.jpeg,.webp"
                     style={{ display: 'none' }}
                     onChange={handleFileInput}
                   />
                   <span className="story-upload-caption">
-                    PDF, DOCX, MD, TXT, PNG, JPG
+                    PDF, DOCX, MD, TXT, PNG, JPG, WEBP
                   </span>
                 </div>
               </div>
 
-              {uploadedFiles.length > 0 && (
+              {visualUploads.length > 0 && (
+                <div className="visual-reference-pack">
+                  <div className="visual-reference-pack-head">
+                    <p className="wizard-field-label">
+                      Visual references ({visualUploads.length}/{MAX_VISUAL_REFERENCES})
+                    </p>
+                  </div>
+                  <div className="visual-reference-grid">
+                    {visualUploads.map(({ file, index }) => (
+                      <article key={file.id} className="visual-reference-card">
+                        <div className="visual-reference-preview">
+                          {file.previewUrl ? (
+                            <img src={file.previewUrl} alt={file.referenceLabel || file.name} />
+                          ) : (
+                            <Image size={18} />
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => removeFile(index)}
+                            className="visual-reference-remove"
+                            aria-label={`Remove ${file.name}`}
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                        <input
+                          value={file.referenceLabel}
+                          onChange={(event) => updateVisualReference(index, { referenceLabel: event.target.value })}
+                          placeholder="namebox"
+                          className="visual-reference-namebox"
+                          aria-label={`Namebox for ${file.name}`}
+                        />
+                        <div className="visual-reference-types" aria-label={`Type for ${file.name}`}>
+                          {VISUAL_REFERENCE_TYPES.map((typeOption) => {
+                            const selected = file.referenceType === typeOption.value;
+                            return (
+                              <button
+                                key={typeOption.value}
+                                type="button"
+                                className={selected ? 'selected' : ''}
+                                onClick={() => updateVisualReference(index, {
+                                  referenceType: selected ? '' : typeOption.value,
+                                })}
+                              >
+                                {typeOption.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {documentUploads.length > 0 && (
                 <div className="upload-list">
                   <p className="wizard-field-label">
-                    Reference pack ({uploadedFiles.length})
+                    Source documents ({documentUploads.length})
                   </p>
                   <div className="upload-list-body">
-                    {uploadedFiles.map((file, index) => (
-                      <div key={index} className="upload-item">
+                    {documentUploads.map(({ file, index }) => (
+                      <div key={file.id} className="upload-item">
                         <span className="upload-item-icon">
                           {getFileIcon(file.type, file.name)}
                         </span>

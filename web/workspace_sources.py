@@ -26,7 +26,7 @@ def _build_source_documents(project_dir: Path) -> list[dict[str, Any]]:
     if not source_dir.is_dir():
         return []
 
-    system_names = {"onboarding_config.json", "scene_map.json", "context_review.md"}
+    system_names = {"onboarding_config.json", "scene_map.json", "context_review.md", "visual_references.md"}
     onboarding = load_json(source_dir / "onboarding_config.json", {})
     declared_paths: list[Path] = []
     seen_declared: set[Path] = set()

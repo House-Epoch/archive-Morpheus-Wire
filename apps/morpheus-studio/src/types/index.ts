@@ -23,6 +23,8 @@ export type GenerationMode = 'guided' | 'assisted' | 'open';
 
 export type MediaView = 'prompt' | 'image' | 'video';
 
+export type VisualReferenceType = '' | 'cast' | 'location' | 'prop' | 'aesthetic';
+
 export type MediaStyle = 
   | 'new_digital_anime'
   | 'live_retro_grain'
@@ -66,6 +68,7 @@ export interface CreativeConcept {
   genre: string;
   sourceText?: string;
   sourceDocuments?: SourceDocument[];
+  visualReferences?: VisualReferenceSeed[];
 }
 
 export interface SourceDocument {
@@ -74,6 +77,17 @@ export interface SourceDocument {
   size: number;
   text: string;
   truncated?: boolean;
+}
+
+export interface VisualReferenceSeed {
+  id?: string;
+  path: string;
+  filename?: string;
+  label?: string;
+  name?: string;
+  type?: VisualReferenceType;
+  source?: string;
+  imageUrl?: string | null;
 }
 
 export interface CreativeOutlineSummary {

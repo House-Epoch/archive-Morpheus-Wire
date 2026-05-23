@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-23T17:13:26.178567+00:00`
+- Generated at: `2026-05-23T19:03:48.241173+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `949`
-- Text files embedded: `912`
+- Included files: `950`
+- Text files embedded: `913`
 - Binary files summarized: `37`
-- Total bytes scanned: `19250679`
+- Total bytes scanned: `19292703`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -3788,6 +3788,14 @@ object is the authored contract. The runtime may project it into
 `creative_output/manifest.md` for parser compatibility, but you never author
 marker/DSL text.
 
+VISUAL REFERENCES
+When user-provided image inputs are attached, treat them as soft visual seed
+data while writing frame detail. Use them to ground cast state visibility, prop
+state visibility, sublocation/background detail, and aesthetic continuity only
+where they align with the fixed skeleton ledger and source slice. Do not invent
+new cast, locations, props, or story facts from an image unless the skeleton
+already owns that entity or the source coherently supports it.
+
 ## Runtime Contract
 
 You run on `grok-latest` with `response_format=json_schema`.
@@ -4015,6 +4023,15 @@ skeleton construction block conforming to `MANIFEST_SKELETON_SCHEMA` in
 `pipeline/manifest_language.py`. This JSON object is the authored contract. The
 runtime may project it into `creative_output/manifest.md` for parser
 compatibility, but you never author marker/DSL text.
+
+VISUAL REFERENCES
+The user may attach up to 14 image inputs. Treat those images as soft seed data
+for story writing, outline shaping, world visuals, cast identity/state detail,
+location/sublocation detail, prop identity/state detail, and aesthetic
+grounding. A namebox and type hint may accompany each image, but they are not
+forced ids. Align reference names with source text when possible; otherwise
+normalize or expand them into schema records only when they coherently support
+the story. Unlabeled or untyped images are still valid visual seeds.
 
 WORLD
 You are to plan the world this story takes place in by filling all
@@ -28158,6 +28175,127 @@ button.outline-section-item {
   overflow-wrap: anywhere;
 }
 
+.idea-visual-references {
+  grid-column: 2;
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.idea-visual-reference-actions {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.idea-visual-reference-upload {
+  position: relative;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border-radius: 6px;
+  padding: 0 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.idea-visual-reference-upload input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.idea-visual-reference-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  padding: 12px;
+  background: var(--bg-primary);
+}
+
+.idea-visual-reference-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  border-radius: 8px;
+  padding: 8px;
+  min-width: 0;
+}
+
+.idea-visual-reference-preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  color: var(--text-muted);
+}
+
+.idea-visual-reference-preview img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.idea-visual-reference-preview button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-subtle);
+  background: rgba(2, 6, 12, 0.78);
+  color: var(--text-primary);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.idea-visual-reference-card input {
+  width: 100%;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border-radius: 6px;
+  min-height: 34px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.idea-visual-reference-types {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.idea-visual-reference-types button {
+  min-height: 30px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border-radius: 6px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.idea-visual-reference-types button.selected {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .idea-entity-fields textarea {
   min-height: 74px;
 }
@@ -28183,7 +28321,8 @@ button.outline-section-item {
     grid-template-columns: 1fr;
   }
 
-  .idea-source-documents {
+  .idea-source-documents,
+  .idea-visual-references {
     grid-column: auto;
   }
 
@@ -32215,6 +32354,102 @@ button.outline-section-item {
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-secondary);
   cursor: pointer;
+}
+
+.visual-reference-pack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.visual-reference-pack-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.visual-reference-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.visual-reference-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 8px;
+  min-width: 0;
+}
+
+.visual-reference-preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(2, 6, 12, 0.62);
+  color: var(--text-muted);
+}
+
+.visual-reference-preview img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.visual-reference-remove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  background: rgba(2, 6, 12, 0.78);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.visual-reference-namebox {
+  width: 100%;
+  min-height: 34px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: rgba(7, 12, 18, 0.78);
+  color: var(--text-primary);
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.visual-reference-types {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.visual-reference-types button {
+  min-height: 30px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.visual-reference-types button.selected {
+  border-color: var(--accent-border);
+  background: rgba(101, 211, 255, 0.12);
+  color: var(--accent-strong);
 }
 
 .wizard-settings-grid {
@@ -40171,10 +40406,10 @@ export function HowItWorksModal({ isOpen, onClose }: HowItWorksModalProps) {
 ```tsx
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { toast } from 'sonner';
-import { ChevronDown, MessageSquare, Plus, Upload } from 'lucide-react';
+import { ChevronDown, Image, MessageSquare, Plus, Upload, X } from 'lucide-react';
 import API from '../services/api';
 import { useMorpheusStore } from '../store';
-import type { Entity, EntityType, SourceDocument } from '../types';
+import type { Entity, EntityType, SourceDocument, VisualReferenceSeed, VisualReferenceType } from '../types';
 
 type EditableEntityType = Exclude<EntityType, 'cast_variant'>;
 
@@ -40206,6 +40441,14 @@ const EMPTY_FORM: EntityForm = {
   appearance: '',
   description: '',
 };
+
+const MAX_VISUAL_REFERENCES = 14;
+const VISUAL_REFERENCE_TYPES: Array<{ value: Exclude<VisualReferenceType, ''>; label: string }> = [
+  { value: 'location', label: 'Location' },
+  { value: 'aesthetic', label: 'Aesthetic' },
+  { value: 'prop', label: 'Prop' },
+  { value: 'cast', label: 'Cast' },
+];
 
 function recordValue(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -40356,6 +40599,7 @@ export function IdeaContextReview() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [stateDrafts, setStateDrafts] = useState<Record<string, StateDraft | null>>({});
   const [ideaDraft, setIdeaDraft] = useState('');
+  const [visualReferences, setVisualReferences] = useState<VisualReferenceSeed[]>([]);
 
   const baseEntities = useMemo(
     () => entities.filter((entity) =>
@@ -40385,6 +40629,10 @@ export function IdeaContextReview() {
     setIdeaDraft(startingIdea);
   }, [currentProject?.id, startingIdea]);
 
+  useEffect(() => {
+    setVisualReferences(creativeConcept?.visualReferences || []);
+  }, [currentProject?.id, creativeConcept?.visualReferences]);
+
   const refreshWorkspace = async () => {
     if (!currentProject) return;
     const snapshot = await API.workspace.get(currentProject.id);
@@ -40405,11 +40653,61 @@ export function IdeaContextReview() {
     if (!currentProject) return;
     setSavingId('idea');
     try {
-      const snapshot = await API.contextReview.saveIdea(currentProject.id, ideaDraft);
+      const snapshot = await API.contextReview.saveIdea(currentProject.id, ideaDraft, visualReferences);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Context Review idea save failed:', error);
       toast.error('Idea save failed');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const updateVisualReference = (index: number, patch: Partial<VisualReferenceSeed>) => {
+    setVisualReferences((current) => current.map((reference, referenceIndex) =>
+      referenceIndex === index ? { ...reference, ...patch } : reference,
+    ));
+  };
+
+  const removeVisualReference = (index: number) => {
+    setVisualReferences((current) => current.filter((_, referenceIndex) => referenceIndex !== index));
+  };
+
+  const uploadVisualReferenceFiles = async (files: File[]) => {
+    if (!currentProject) return;
+    const imageFiles = files.filter((file) => file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name));
+    if (!imageFiles.length) return;
+    const remaining = MAX_VISUAL_REFERENCES - visualReferences.length;
+    if (remaining <= 0) {
+      toast.warning(`Visual references are capped at ${MAX_VISUAL_REFERENCES} images.`);
+      return;
+    }
+    const selected = imageFiles.slice(0, remaining);
+    if (imageFiles.length > selected.length) {
+      toast.warning(`Only ${remaining} visual reference slot${remaining === 1 ? '' : 's'} available.`);
+    }
+    setSavingId('visual-references');
+    try {
+      const uploadedReferences: VisualReferenceSeed[] = [];
+      for (const file of selected) {
+        const uploaded = await API.concept.uploadFile(currentProject.id, file);
+        uploadedReferences.push({
+          path: uploaded.path,
+          filename: file.name,
+          label: '',
+          name: '',
+          type: '',
+          source: 'context_review',
+          imageUrl: uploaded.imageUrl || undefined,
+        });
+      }
+      const nextReferences = [...visualReferences, ...uploadedReferences];
+      setVisualReferences(nextReferences);
+      const snapshot = await API.contextReview.saveIdea(currentProject.id, ideaDraft, nextReferences);
+      hydrateWorkspace(snapshot);
+    } catch (error) {
+      console.error('Context Review visual reference upload failed:', error);
+      toast.error('Visual reference upload failed');
     } finally {
       setSavingId(null);
     }
@@ -40625,6 +40923,75 @@ export function IdeaContextReview() {
             </div>
           </div>
         ) : null}
+        <div className="idea-visual-references">
+          <div className="idea-source-documents-head">
+            <span>Visual references</span>
+            <span>{visualReferences.length}/{MAX_VISUAL_REFERENCES}</span>
+          </div>
+          <div className="idea-visual-reference-actions">
+            <label className="idea-visual-reference-upload">
+              <Upload size={14} />
+              Add image
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/*"
+                multiple
+                disabled={savingId === 'visual-references'}
+                onChange={(event) => {
+                  void uploadVisualReferenceFiles(Array.from(event.currentTarget.files || []));
+                  event.currentTarget.value = '';
+                }}
+              />
+            </label>
+          </div>
+          {visualReferences.length > 0 ? (
+            <div className="idea-visual-reference-grid">
+              {visualReferences.map((reference, index) => (
+                <article key={reference.path || reference.id || index} className="idea-visual-reference-card">
+                  <div className="idea-visual-reference-preview">
+                    {reference.imageUrl ? (
+                      <img src={reference.imageUrl} alt={reference.label || reference.filename || 'Visual reference'} />
+                    ) : (
+                      <Image size={18} />
+                    )}
+                    <button
+                      type="button"
+                      aria-label="Remove visual reference"
+                      onClick={() => removeVisualReference(index)}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                  <input
+                    value={reference.label || reference.name || ''}
+                    onChange={(event) => updateVisualReference(index, {
+                      label: event.target.value,
+                      name: event.target.value,
+                    })}
+                    placeholder="namebox"
+                  />
+                  <div className="idea-visual-reference-types">
+                    {VISUAL_REFERENCE_TYPES.map((typeOption) => {
+                      const selected = reference.type === typeOption.value;
+                      return (
+                        <button
+                          key={typeOption.value}
+                          type="button"
+                          className={selected ? 'selected' : ''}
+                          onClick={() => updateVisualReference(index, {
+                            type: selected ? '' : typeOption.value,
+                          })}
+                        >
+                          {typeOption.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </section>
 
       <div className="idea-context-toolbar">
@@ -45592,7 +45959,7 @@ import {
   ChevronDown,
   Loader2
 } from 'lucide-react';
-import type { CreativityLevel, MediaStyle, SourceDocument } from '../types';
+import type { CreativityLevel, MediaStyle, SourceDocument, VisualReferenceSeed, VisualReferenceType } from '../types';
 import { MEDIA_STYLES } from '../types';
 import { PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
 
@@ -45677,15 +46044,37 @@ const ALLOWED_FILE_TYPES = [
   'text/plain',
   'image/png',
   'image/jpeg',
+  'image/webp',
 ];
 
-const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.md', '.txt', '.png', '.jpg', '.jpeg'];
+const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.md', '.txt', '.png', '.jpg', '.jpeg', '.webp'];
+const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'];
+const MAX_VISUAL_REFERENCES = 14;
+const VISUAL_REFERENCE_TYPES: Array<{ value: Exclude<VisualReferenceType, ''>; label: string }> = [
+  { value: 'location', label: 'Location' },
+  { value: 'aesthetic', label: 'Aesthetic' },
+  { value: 'prop', label: 'Prop' },
+  { value: 'cast', label: 'Cast' },
+];
 
 interface UploadedFile {
+  id: string;
   name: string;
   type: string;
   size: number;
   file?: File;
+  previewUrl?: string;
+  referenceLabel: string;
+  referenceType: VisualReferenceType;
+}
+
+function isImageLike(type: string, name: string): boolean {
+  const lowerName = name.toLowerCase();
+  return type.startsWith('image/') || IMAGE_EXTENSIONS.some((extension) => lowerName.endsWith(extension));
+}
+
+function uploadId(file: File): string {
+  return `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2)}`;
 }
 
 // Media style preview colors (fallback when no thumbnail image is provided)
@@ -45729,6 +46118,19 @@ export function OnboardingWizard() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const selectedStyle = MEDIA_STYLES.find((style) => style.id === selectedMediaStyle) ?? MEDIA_STYLES[0];
+  const uploadedFilesRef = useRef<UploadedFile[]>([]);
+
+  useEffect(() => {
+    uploadedFilesRef.current = uploadedFiles;
+  }, [uploadedFiles]);
+
+  useEffect(() => () => {
+    for (const upload of uploadedFilesRef.current) {
+      if (upload.previewUrl) {
+        URL.revokeObjectURL(upload.previewUrl);
+      }
+    }
+  }, []);
 
   // Refresh the pre-fill when the user enters the wizard for a different
   // project (or after currentProject hydrates post-create). Only do this when
@@ -45767,40 +46169,77 @@ export function OnboardingWizard() {
     setIsDragging(false);
   }, []);
 
+  const appendUploadFiles = useCallback((files: File[]) => {
+    const validFiles = files.filter(file => {
+      const extension = '.' + file.name.split('.').pop()?.toLowerCase();
+      return ALLOWED_FILE_TYPES.includes(file.type) || ALLOWED_EXTENSIONS.includes(extension);
+    });
+
+    setUploadedFiles(prev => {
+      let visualSlots = MAX_VISUAL_REFERENCES - prev.filter((file) => isImageLike(file.type, file.name)).length;
+      let skippedVisuals = 0;
+      const additions: UploadedFile[] = [];
+      for (const file of validFiles) {
+        const isImage = isImageLike(file.type, file.name);
+        if (isImage && visualSlots <= 0) {
+          skippedVisuals += 1;
+          continue;
+        }
+        if (isImage) {
+          visualSlots -= 1;
+        }
+        additions.push({
+          id: uploadId(file),
+          name: file.name,
+          type: file.type,
+          size: file.size,
+          file,
+          previewUrl: isImage ? URL.createObjectURL(file) : undefined,
+          referenceLabel: '',
+          referenceType: '',
+        });
+      }
+      if (skippedVisuals > 0) {
+        window.setTimeout(() => {
+          toast.warning(`Visual references are capped at ${MAX_VISUAL_REFERENCES} images.`);
+        }, 0);
+      }
+      return [...prev, ...additions];
+    });
+  }, []);
+
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
 
     const files = Array.from(e.dataTransfer.files);
-    const validFiles = files.filter(file => {
-      const extension = '.' + file.name.split('.').pop()?.toLowerCase();
-      return ALLOWED_FILE_TYPES.includes(file.type) || ALLOWED_EXTENSIONS.includes(extension);
-    });
-
-    const newFiles = validFiles.map(file => ({
-      name: file.name,
-      type: file.type,
-      size: file.size,
-      file,
-    }));
-
-    setUploadedFiles(prev => [...prev, ...newFiles]);
-  }, []);
+    appendUploadFiles(files);
+  }, [appendUploadFiles]);
 
   const handleFileInput = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
-    const newFiles = files.map(file => ({
-      name: file.name,
-      type: file.type,
-      size: file.size,
-      file,
-    }));
-    setUploadedFiles(prev => [...prev, ...newFiles]);
-  }, []);
+    appendUploadFiles(files);
+    e.target.value = '';
+  }, [appendUploadFiles]);
 
   const removeFile = (index: number) => {
-    setUploadedFiles(prev => prev.filter((_, i) => i !== index));
+    setUploadedFiles(prev => {
+      const target = prev[index];
+      if (target?.previewUrl) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((_, i) => i !== index);
+    });
+  };
+
+  const updateVisualReference = (
+    index: number,
+    patch: Partial<Pick<UploadedFile, 'referenceLabel' | 'referenceType'>>,
+  ) => {
+    setUploadedFiles(prev => prev.map((upload, uploadIndex) =>
+      uploadIndex === index ? { ...upload, ...patch } : upload,
+    ));
   };
 
   const handleNext = async () => {
@@ -45831,10 +46270,21 @@ export function OnboardingWizard() {
       try {
         const uploadedTextBlocks: string[] = [];
         const uploadedSourceDocuments: SourceDocument[] = [];
+        const visualReferences: VisualReferenceSeed[] = [];
         for (const upload of uploadedFiles) {
           if (upload.file) {
             const uploaded = await API.concept.uploadFile(currentProject.id, upload.file);
-            if (uploaded.text?.trim()) {
+            if (isImageLike(upload.type, upload.name)) {
+              visualReferences.push({
+                path: uploaded.path || upload.name,
+                filename: upload.name,
+                label: upload.referenceLabel.trim(),
+                name: upload.referenceLabel.trim(),
+                type: upload.referenceType || undefined,
+                source: 'onboarding',
+                imageUrl: uploaded.imageUrl || undefined,
+              });
+            } else if (uploaded.text?.trim()) {
               const text = uploaded.text.trim();
               uploadedTextBlocks.push(`# ${upload.name}\n${text}`);
               uploadedSourceDocuments.push({
@@ -45856,6 +46306,7 @@ export function OnboardingWizard() {
           synopsis: sourceTextForSubmit || concept.synopsis,
           sourceText: sourceTextForSubmit,
           sourceDocuments: uploadedSourceDocuments,
+          visualReferences,
         });
 
         const savedConcept = await API.concept.set(currentProject.id, {
@@ -45865,6 +46316,7 @@ export function OnboardingWizard() {
             ? 'auto'
             : Math.max(1, Math.floor(Number(frameCount) || 1)),
           creativityLevel,
+          visualReferences,
         });
         setCreativeConcept(savedConcept);
 
@@ -45925,7 +46377,7 @@ export function OnboardingWizard() {
   };
 
   const getFileIcon = (type: string, name: string) => {
-    if (type.startsWith('image/') || name.match(/\.(png|jpg|jpeg)$/i)) {
+    if (isImageLike(type, name)) {
       return <Image size={16} />;
     }
     return <FileText size={16} />;
@@ -45936,6 +46388,12 @@ export function OnboardingWizard() {
     if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
     return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
   };
+  const visualUploads = uploadedFiles
+    .map((file, index) => ({ file, index }))
+    .filter(({ file }) => isImageLike(file.type, file.name));
+  const documentUploads = uploadedFiles
+    .map((file, index) => ({ file, index }))
+    .filter(({ file }) => !isImageLike(file.type, file.name));
 
   // Responsive grid for creativity cards
   const creativityGridCols = isMobile ? 1 : width < 900 ? 2 : 2;
@@ -46007,24 +46465,79 @@ export function OnboardingWizard() {
                     data-testid="onboarding-file-input"
                     type="file"
                     multiple
-                    accept=".pdf,.docx,.md,.txt,.png,.jpg,.jpeg"
+                    accept=".pdf,.docx,.md,.txt,.png,.jpg,.jpeg,.webp"
                     style={{ display: 'none' }}
                     onChange={handleFileInput}
                   />
                   <span className="story-upload-caption">
-                    PDF, DOCX, MD, TXT, PNG, JPG
+                    PDF, DOCX, MD, TXT, PNG, JPG, WEBP
                   </span>
                 </div>
               </div>
 
-              {uploadedFiles.length > 0 && (
+              {visualUploads.length > 0 && (
+                <div className="visual-reference-pack">
+                  <div className="visual-reference-pack-head">
+                    <p className="wizard-field-label">
+                      Visual references ({visualUploads.length}/{MAX_VISUAL_REFERENCES})
+                    </p>
+                  </div>
+                  <div className="visual-reference-grid">
+                    {visualUploads.map(({ file, index }) => (
+                      <article key={file.id} className="visual-reference-card">
+                        <div className="visual-reference-preview">
+                          {file.previewUrl ? (
+                            <img src={file.previewUrl} alt={file.referenceLabel || file.name} />
+                          ) : (
+                            <Image size={18} />
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => removeFile(index)}
+                            className="visual-reference-remove"
+                            aria-label={`Remove ${file.name}`}
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                        <input
+                          value={file.referenceLabel}
+                          onChange={(event) => updateVisualReference(index, { referenceLabel: event.target.value })}
+                          placeholder="namebox"
+                          className="visual-reference-namebox"
+                          aria-label={`Namebox for ${file.name}`}
+                        />
+                        <div className="visual-reference-types" aria-label={`Type for ${file.name}`}>
+                          {VISUAL_REFERENCE_TYPES.map((typeOption) => {
+                            const selected = file.referenceType === typeOption.value;
+                            return (
+                              <button
+                                key={typeOption.value}
+                                type="button"
+                                className={selected ? 'selected' : ''}
+                                onClick={() => updateVisualReference(index, {
+                                  referenceType: selected ? '' : typeOption.value,
+                                })}
+                              >
+                                {typeOption.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {documentUploads.length > 0 && (
                 <div className="upload-list">
                   <p className="wizard-field-label">
-                    Reference pack ({uploadedFiles.length})
+                    Source documents ({documentUploads.length})
                   </p>
                   <div className="upload-list-body">
-                    {uploadedFiles.map((file, index) => (
-                      <div key={index} className="upload-item">
+                    {documentUploads.map(({ file, index }) => (
+                      <div key={file.id} className="upload-item">
                         <span className="upload-item-icon">
                           {getFileIcon(file.type, file.name)}
                         </span>
@@ -74851,6 +75364,7 @@ import type {
   CreativityLevel,
   WorkspaceSnapshot,
   FrameContext,
+  VisualReferenceSeed,
 } from '../types';
 
 // API Configuration
@@ -75746,6 +76260,20 @@ function normalizeAgentMessage(message: AgentMessage): AgentMessage {
   };
 }
 
+async function normalizeVisualReferenceAsync(reference: VisualReferenceSeed): Promise<VisualReferenceSeed> {
+  return {
+    ...reference,
+    imageUrl: await resolveProjectMediaUrl(reference.imageUrl || undefined),
+  };
+}
+
+async function normalizeCreativeConceptAsync(concept: CreativeConcept): Promise<CreativeConcept> {
+  return {
+    ...concept,
+    visualReferences: await Promise.all((concept.visualReferences || []).map(normalizeVisualReferenceAsync)),
+  };
+}
+
 async function normalizeProjectAsync(project: Project): Promise<Project> {
   return {
     ...normalizeProject(project),
@@ -75814,8 +76342,11 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
   if (!snapshot || typeof snapshot !== 'object' || !isProjectLike((snapshot as Partial<WorkspaceSnapshot>).project)) {
     throw new Error('Workspace payload is invalid or incomplete. The active runtime may not be selected yet.');
   }
-  const [project, entities, storyboardFrames, timelineFrames, reports] = await Promise.all([
+  const [project, creativeConcept, entities, storyboardFrames, timelineFrames, reports] = await Promise.all([
     normalizeProjectAsync(snapshot.project),
+    snapshot.creativeConcept
+      ? normalizeCreativeConceptAsync(snapshot.creativeConcept)
+      : Promise.resolve(snapshot.creativeConcept),
     Promise.all((snapshot.entities || []).map(normalizeEntityAsync)),
     Promise.all((snapshot.storyboardFrames || []).map(normalizeStoryboardFrameAsync)),
     Promise.all((snapshot.timelineFrames || []).map(normalizeTimelineFrameAsync)),
@@ -75828,6 +76359,7 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
   return {
     ...snapshot,
     project,
+    creativeConcept,
     entities,
     storyboardFrames,
     timelineFrames,
@@ -75900,7 +76432,7 @@ export const WorkspaceAPI = {
 export const CreativeConceptAPI = {
   // GET /api/projects/:id/concept - Get creative concept
   get: (projectId: string): Promise<CreativeConcept> =>
-    fetchApi(`/api/projects/${projectId}/concept`),
+    fetchApi<CreativeConcept>(`/api/projects/${projectId}/concept`).then(normalizeCreativeConceptAsync),
 
   // POST /api/projects/:id/concept - Set creative concept
   set: (projectId: string, data: {
@@ -75908,29 +76440,33 @@ export const CreativeConceptAPI = {
     mediaStyle: string;
     frameCount: number | string;
     creativityLevel: CreativityLevel;
+    visualReferences?: VisualReferenceSeed[];
   }): Promise<CreativeConcept> =>
-    fetchApi(`/api/projects/${projectId}/concept`, {
+    fetchApi<CreativeConcept>(`/api/projects/${projectId}/concept`, {
       method: 'POST',
       body: JSON.stringify(data),
-    }),
+    }).then(normalizeCreativeConceptAsync),
 
   // POST /api/projects/:id/concept/upload - Upload source file
-  uploadFile: (projectId: string, file: File): Promise<{ text: string; path: string }> => {
+  uploadFile: (projectId: string, file: File): Promise<{ text: string; path: string; isImage?: boolean; imageUrl?: string | null }> => {
     const formData = new FormData();
     formData.append('file', file);
-    return fetchApi(`/api/projects/${projectId}/concept/upload`, {
+    return fetchApi<{ text: string; path: string; isImage?: boolean; imageUrl?: string | null }>(`/api/projects/${projectId}/concept/upload`, {
       method: 'POST',
       body: formData,
       headers: {}, // Let browser set content-type for FormData
-    });
+    }).then(async (result) => ({
+      ...result,
+      imageUrl: await resolveProjectMediaUrl(result.imageUrl || undefined),
+    }));
   },
 };
 
 export const ContextReviewAPI = {
-  saveIdea: (projectId: string, sourceText: string): Promise<WorkspaceSnapshot> =>
+  saveIdea: (projectId: string, sourceText: string, visualReferences?: VisualReferenceSeed[]): Promise<WorkspaceSnapshot> =>
     fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/context-review/idea`, {
       method: 'PUT',
-      body: JSON.stringify({ sourceText }),
+      body: JSON.stringify({ sourceText, visualReferences }),
     }).then(normalizeWorkspace),
 };
 
@@ -77965,6 +78501,8 @@ export type GenerationMode = 'guided' | 'assisted' | 'open';
 
 export type MediaView = 'prompt' | 'image' | 'video';
 
+export type VisualReferenceType = '' | 'cast' | 'location' | 'prop' | 'aesthetic';
+
 export type MediaStyle =
   | 'new_digital_anime'
   | 'live_retro_grain'
@@ -78008,6 +78546,7 @@ export interface CreativeConcept {
   genre: string;
   sourceText?: string;
   sourceDocuments?: SourceDocument[];
+  visualReferences?: VisualReferenceSeed[];
 }
 
 export interface SourceDocument {
@@ -78016,6 +78555,17 @@ export interface SourceDocument {
   size: number;
   text: string;
   truncated?: boolean;
+}
+
+export interface VisualReferenceSeed {
+  id?: string;
+  path: string;
+  filename?: string;
+  label?: string;
+  name?: string;
+  type?: VisualReferenceType;
+  source?: string;
+  imageUrl?: string | null;
 }
 
 export interface CreativeOutlineSummary {
@@ -83288,6 +83838,244 @@ def activate_usage_context(**fields: Any):
 
 def get_current_context() -> UsageContext:
     return CURRENT_CONTEXT.get()
+```
+
+## `core/visual_references.py`
+
+```python
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+
+MAX_VISUAL_REFERENCES = 14
+VISUAL_REFERENCE_TYPES = {"cast", "location", "prop", "aesthetic"}
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+VISUAL_REFERENCE_MANIFEST_REL = Path("source_files") / "visual_references.md"
+
+
+def _clean_text(value: Any, *, limit: int = 160) -> str:
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    return text[:limit].strip()
+
+
+def _normalize_type(value: Any) -> str:
+    text = _clean_text(value, limit=40).lower().replace("-", "_")
+    aliases = {
+        "aethetic": "aesthetic",
+        "aesthetics": "aesthetic",
+        "style": "aesthetic",
+        "visual": "aesthetic",
+        "character": "cast",
+        "person": "cast",
+        "place": "location",
+        "sublocation": "location",
+        "object": "prop",
+    }
+    text = aliases.get(text, text)
+    return text if text in VISUAL_REFERENCE_TYPES else ""
+
+
+def _project_relative_path(raw_path: Any) -> str:
+    text = str(raw_path or "").split("?", 1)[0].replace("\\", "/").strip()
+    text = text.lstrip("/")
+    while text.startswith("./"):
+        text = text[2:]
+    if not text:
+        return ""
+    path = Path(text)
+    if path.is_absolute() or ".." in path.parts:
+        return ""
+    if len(path.parts) == 1:
+        path = Path("source_files") / path
+    if not path.as_posix().startswith("source_files/"):
+        return ""
+    if path.suffix.lower() not in IMAGE_SUFFIXES:
+        return ""
+    return path.as_posix()
+
+
+def normalize_visual_references(raw_refs: Any, *, project_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Normalize UI-authored visual reference seed records.
+
+    The records stay intentionally soft: the user-provided name and type are
+    hints for the outline agents, not forced entity ids.
+    """
+
+    if not isinstance(raw_refs, list):
+        return []
+    normalized: list[dict[str, Any]] = []
+    seen_paths: set[str] = set()
+    for raw in raw_refs:
+        if not isinstance(raw, dict):
+            continue
+        rel_path = _project_relative_path(raw.get("path") or raw.get("imagePath") or raw.get("projectPath"))
+        if not rel_path or rel_path in seen_paths:
+            continue
+        if project_dir is not None:
+            target = (project_dir / rel_path).resolve()
+            root = project_dir.resolve()
+            try:
+                target.relative_to(root)
+            except ValueError:
+                continue
+            if not target.exists() or not target.is_file():
+                continue
+        seen_paths.add(rel_path)
+        label = _clean_text(raw.get("label") or raw.get("name") or raw.get("namebox"), limit=140)
+        filename = _clean_text(raw.get("filename") or Path(rel_path).name, limit=180)
+        ref_id = _clean_text(raw.get("id"), limit=80)
+        if not ref_id:
+            ref_id = f"visual_ref_{len(normalized) + 1:03d}"
+        normalized.append(
+            {
+                "id": ref_id,
+                "path": rel_path,
+                "filename": filename or Path(rel_path).name,
+                "label": label,
+                "name": label,
+                "type": _normalize_type(raw.get("type") or raw.get("kind")),
+                "source": _clean_text(raw.get("source"), limit=40),
+            }
+        )
+        if len(normalized) >= MAX_VISUAL_REFERENCES:
+            break
+    return normalized
+
+
+def visual_reference_image_records(project_dir: Path, refs: Any | None = None) -> list[dict[str, Any]]:
+    normalized = normalize_visual_references(
+        refs if refs is not None else (read_visual_references(project_dir) or []),
+        project_dir=project_dir,
+    )
+    records: list[dict[str, Any]] = []
+    for ref in normalized:
+        target = (project_dir / ref["path"]).resolve()
+        if not target.exists() or not target.is_file():
+            continue
+        record = dict(ref)
+        record["abs_path"] = str(target)
+        try:
+            stat = target.stat()
+            record["byte_size"] = stat.st_size
+            record["mtime_ns"] = stat.st_mtime_ns
+        except OSError:
+            pass
+        records.append(record)
+    return records
+
+
+def visual_reference_fingerprint(project_dir: Path, refs: Any | None = None) -> str:
+    records = visual_reference_image_records(project_dir, refs)
+    if not records:
+        return ""
+    digest = hashlib.sha256()
+    for record in records:
+        digest.update(str(record.get("id") or "").encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(str(record.get("path") or "").encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(str(record.get("label") or "").encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(str(record.get("type") or "").encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(str(record.get("byte_size") or "").encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(str(record.get("mtime_ns") or "").encode("utf-8"))
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
+def read_visual_references(project_dir: Path) -> list[dict[str, Any]]:
+    onboarding_path = project_dir / "source_files" / "onboarding_config.json"
+    try:
+        onboarding = json.loads(onboarding_path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    if not isinstance(onboarding, dict):
+        return []
+    return normalize_visual_references(onboarding.get("visualReferences"), project_dir=project_dir)
+
+
+def write_visual_references_markdown(project_dir: Path, refs: Any) -> Path:
+    normalized = normalize_visual_references(refs, project_dir=project_dir)
+    out_path = project_dir / VISUAL_REFERENCE_MANIFEST_REL
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    lines: list[str] = [
+        "# Visual Reference Seeds",
+        "",
+        "These operator-provided image references are soft seed data for the outline and frame agents.",
+        "The same images are attached as multimodal inputs to Phase 1 model calls when the provider supports image input.",
+        "Use each namebox and type as a hint, align it with the source text, and normalize or expand it into schema records only when coherent.",
+        "Images may be unlabeled or untyped; infer visual qualities without inventing unrelated story subjects.",
+        "",
+    ]
+    if not normalized:
+        lines.append("No active visual references.")
+    for ref in normalized:
+        lines.extend(
+            [
+                f"## {ref['id']}",
+                f"- namebox: {ref.get('label') or '(unlabeled)'}",
+                f"- type_hint: {ref.get('type') or '(none)'}",
+                f"- image_path: {ref['path']}",
+                f"- filename: {ref.get('filename') or Path(ref['path']).name}",
+                "- handling: soft visual seed for cast, location, prop, aesthetic, world visual, and frame detail decisions.",
+                "",
+            ]
+        )
+    out_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    return out_path
+
+
+def apply_visual_references_to_onboarding(
+    project_dir: Path,
+    onboarding: dict[str, Any],
+    raw_refs: Any,
+    *,
+    source: str = "onboarding",
+) -> tuple[list[dict[str, Any]], list[Path]]:
+    refs = normalize_visual_references(raw_refs, project_dir=project_dir)
+    for ref in refs:
+        if not ref.get("source"):
+            ref["source"] = source
+    previous_visual_paths = {
+        ref["path"]
+        for ref in normalize_visual_references(onboarding.get("visualReferences"))
+        if ref.get("path")
+    }
+    onboarding["visualReferences"] = refs
+
+    manifest_rel = VISUAL_REFERENCE_MANIFEST_REL.as_posix()
+    source_files: list[str] = []
+    for item in onboarding.get("sourceFiles") or []:
+        if not isinstance(item, str) or not item.strip():
+            continue
+        rel_item = item.replace("\\", "/").strip()
+        if rel_item in previous_visual_paths or rel_item == manifest_rel:
+            continue
+        source_files.append(rel_item)
+    for ref in refs:
+        if ref["path"] not in source_files:
+            source_files.append(ref["path"])
+    if manifest_rel not in source_files:
+        source_files.append(manifest_rel)
+
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for item in source_files:
+        if item in seen:
+            continue
+        seen.add(item)
+        deduped.append(item)
+    onboarding["sourceFiles"] = deduped
+
+    manifest_path = write_visual_references_markdown(project_dir, refs)
+    return refs, [manifest_path.relative_to(project_dir)]
 ```
 
 ## `docs/AGENT_READ_HERE_FIRST/AGENT_OPERATING_RULES.md`
@@ -143429,6 +144217,8 @@ _manifest_sanitize_contextual_fields = _manifest_language._manifest_sanitize_con
 _manifest_stitch_frame_outputs = _manifest_language._manifest_stitch_frame_outputs
 _manifest_renumber_frames = _manifest_language._manifest_renumber_frames
 _read_manifest_agent_source_inputs = _manifest_language._read_manifest_agent_source_inputs
+_manifest_visual_reference_inputs = _manifest_language._manifest_visual_reference_inputs
+_manifest_visual_reference_fingerprint = _manifest_language._manifest_visual_reference_fingerprint
 
 
 def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
@@ -143477,6 +144267,13 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
     source_inputs = _read_manifest_agent_source_inputs(base)
     if not source_inputs:
         fail("Hermetic Manifest has no readable source inputs in source_files/")
+    visual_references = _manifest_visual_reference_inputs(base)
+    visual_reference_cache_key = _manifest_visual_reference_fingerprint(base, visual_references)
+    if visual_references:
+        log(
+            "Hermetic Manifest visual references: "
+            f"{len(visual_references)} image input(s) attached to Stage 1 agent calls"
+        )
 
     onboarding = _project_runtime_config.read_onboarding_config(base)
     frame_budget = _project_runtime_config.project_frame_budget(base)
@@ -143508,20 +144305,23 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             + source_inputs
             + "\n---END PROJECT INPUTS---\n"
         )
+        skeleton_cache_parts = [
+            base.name,
+            attempt,
+            PHASE_1_MANIFEST_MODEL,
+            skeleton_system_prompt,
+            source_inputs,
+            hashlib.sha256("\n".join(prior_issues).encode("utf-8")).hexdigest(),
+        ]
+        if visual_reference_cache_key:
+            skeleton_cache_parts.append(visual_reference_cache_key)
         raw, _response_id = _manifest_agent_generate(
             prompt=prompt,
             system_prompt=skeleton_system_prompt,
             max_output_tokens=PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS,
             project_dir=base,
-            cache_key=build_prompt_cache_key(
-                "manifest-hermetic-skeleton",
-                base.name,
-                attempt,
-                PHASE_1_MANIFEST_MODEL,
-                skeleton_system_prompt,
-                source_inputs,
-                hashlib.sha256("\n".join(prior_issues).encode("utf-8")).hexdigest(),
-            ),
+            visual_references=visual_references,
+            cache_key=build_prompt_cache_key("manifest-hermetic-skeleton", *skeleton_cache_parts),
         )
         return _canonicalize_manifest_language(_strip_manifest_response_fences(raw))
 
@@ -143566,24 +144366,27 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             + correction
             + "\nOutput only the JSON frame batch object for this target beat."
         )
+        frame_cache_parts = [
+            base.name,
+            beat_id,
+            attempt,
+            str(target_count),
+            PHASE_1_MANIFEST_MODEL,
+            frame_system_prompt,
+            hashlib.sha256(skeleton_text.encode("utf-8")).hexdigest(),
+            hashlib.sha256(source_slice.encode("utf-8")).hexdigest(),
+            hashlib.sha256(previous_output.encode("utf-8")).hexdigest(),
+        ]
+        if visual_reference_cache_key:
+            frame_cache_parts.append(visual_reference_cache_key)
         raw, _response_id = _manifest_agent_generate(
             prompt=prompt,
             system_prompt=frame_system_prompt,
             max_output_tokens=PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS,
             kind="frame_layer",
             project_dir=base,
-            cache_key=build_prompt_cache_key(
-                "manifest-hermetic-frame",
-                base.name,
-                beat_id,
-                attempt,
-                str(target_count),
-                PHASE_1_MANIFEST_MODEL,
-                frame_system_prompt,
-                hashlib.sha256(skeleton_text.encode("utf-8")).hexdigest(),
-                hashlib.sha256(source_slice.encode("utf-8")).hexdigest(),
-                hashlib.sha256(previous_output.encode("utf-8")).hexdigest(),
-            ),
+            visual_references=visual_references,
+            cache_key=build_prompt_cache_key("manifest-hermetic-frame", *frame_cache_parts),
         )
         return _manifest_sanitize_frame_output(raw)
 
@@ -151208,6 +152011,12 @@ def _image_to_data_url(image_path: str | Path) -> str:
     return f"data:{mime_type};base64,{encoded}"
 
 
+def image_path_to_data_url(image_path: str | Path) -> str:
+    """Public helper for model call sites that build multimodal messages."""
+
+    return _image_to_data_url(image_path)
+
+
 class _BaseXAIClient:
     def __init__(self, api_key: str | None = None):
         self.api_key = api_key or os.getenv("XAI_API_KEY", "")
@@ -151657,9 +152466,19 @@ from typing import Any
 
 from core.screenwire_contracts import creative_freedom_contract
 from core.project_paths import default_projects_root
+from core.visual_references import (
+    MAX_VISUAL_REFERENCES,
+    visual_reference_fingerprint,
+    visual_reference_image_records,
+)
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import reporting as _pipeline_reporting
-from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key, resolve_model_alias
+from pipeline.llm.xai_client import (
+    SyncXAIClient,
+    build_prompt_cache_key,
+    image_path_to_data_url,
+    resolve_model_alias,
+)
 
 APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
@@ -152328,6 +153147,7 @@ def _manifest_agent_generate(
     max_output_tokens: int,
     kind: str = "skeleton",
     project_dir: Path | None = None,
+    visual_references: list[dict[str, Any]] | None = None,
 ) -> tuple[str, str | None]:
     """Call the Phase 1 manifest agent.
 
@@ -152352,16 +153172,27 @@ def _manifest_agent_generate(
     """
     client = SyncXAIClient()
     model = resolve_model_alias(PHASE_1_MANIFEST_MODEL, task_hint="manifest_agent")
+    messages = _manifest_agent_messages_with_visual_references(
+        prompt=prompt,
+        system_prompt=system_prompt,
+        visual_references=visual_references or [],
+    )
     if kind == "skeleton":
+        request: dict[str, Any] = {
+            "schema": MANIFEST_SKELETON_SCHEMA,
+            "model": model,
+            "cache_key": cache_key,
+            "max_tokens": max_output_tokens,
+            "temperature": PHASE_1_MANIFEST_TEMPERATURE,
+            "schema_name": "manifest_skeleton",
+        }
+        if messages is not None:
+            request["messages"] = messages
+        else:
+            request["prompt"] = prompt
+            request["system_prompt"] = system_prompt
         data = client.generate_json(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            schema=MANIFEST_SKELETON_SCHEMA,
-            model=model,
-            cache_key=cache_key,
-            max_tokens=max_output_tokens,
-            temperature=PHASE_1_MANIFEST_TEMPERATURE,
-            schema_name="manifest_skeleton",
+            **request,
         )
         if isinstance(data, dict) and any(
             data.get(k) for k in ("cast", "locations", "world", "beats")
@@ -152369,21 +153200,97 @@ def _manifest_agent_generate(
             return manifest_skeleton_json_to_marker(data, project_dir=project_dir), None
         raise RuntimeError("manifest_skeleton JSON construction block was empty or malformed")
     elif kind == "frame_layer":
+        request = {
+            "schema": MANIFEST_FRAME_BATCH_SCHEMA,
+            "model": model,
+            "cache_key": cache_key,
+            "max_tokens": max_output_tokens,
+            "temperature": PHASE_1_MANIFEST_TEMPERATURE,
+            "schema_name": "manifest_frame_batch",
+        }
+        if messages is not None:
+            request["messages"] = messages
+        else:
+            request["prompt"] = prompt
+            request["system_prompt"] = system_prompt
         data = client.generate_json(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            schema=MANIFEST_FRAME_BATCH_SCHEMA,
-            model=model,
-            cache_key=cache_key,
-            max_tokens=max_output_tokens,
-            temperature=PHASE_1_MANIFEST_TEMPERATURE,
-            schema_name="manifest_frame_batch",
+            **request,
         )
         if isinstance(data, dict) and isinstance(data.get("frames"), list):
             return manifest_frame_batch_json_to_marker(data), None
         raise RuntimeError("manifest_frame_batch JSON construction block was empty or malformed")
 
     raise ValueError(f"unknown manifest agent construction block kind: {kind!r}")
+
+
+def _manifest_visual_reference_inputs(project_dir: Path) -> list[dict[str, Any]]:
+    return visual_reference_image_records(project_dir)[:MAX_VISUAL_REFERENCES]
+
+
+def _manifest_visual_reference_fingerprint(
+    project_dir: Path,
+    refs: list[dict[str, Any]] | None = None,
+) -> str:
+    return visual_reference_fingerprint(project_dir, refs)
+
+
+def _manifest_agent_messages_with_visual_references(
+    *,
+    prompt: str,
+    system_prompt: str,
+    visual_references: list[dict[str, Any]],
+) -> list[dict[str, Any]] | None:
+    records = [record for record in visual_references[:MAX_VISUAL_REFERENCES] if record.get("abs_path")]
+    if not records:
+        return None
+
+    content: list[dict[str, Any]] = [
+        {
+            "type": "text",
+            "text": (
+                "VISUAL REFERENCE IMAGE INPUTS\n"
+                "The following images are user-provided soft seed references. "
+                "Their namebox and type are hints, not forced ids. Align them "
+                "with source text and normalize into cast, location, prop, "
+                "aesthetic, world visual, or frame-detail schema only when coherent."
+            ),
+        }
+    ]
+    attached = 0
+    for idx, record in enumerate(records, start=1):
+        try:
+            data_url = image_path_to_data_url(record["abs_path"])
+        except OSError as exc:
+            log_warn(
+                "visual reference image skipped for manifest agent "
+                f"({record.get('path')}: {type(exc).__name__}: {exc})"
+            )
+            continue
+        attached += 1
+        content.extend(
+            [
+                {
+                    "type": "text",
+                    "text": (
+                        f"Visual reference {idx}: "
+                        f"id={record.get('id') or f'visual_ref_{idx:03d}'}; "
+                        f"type_hint={record.get('type') or 'none'}; "
+                        f"namebox={record.get('label') or 'unlabeled'}; "
+                        f"project_path={record.get('path') or ''}; "
+                        "use_as=soft visual seed."
+                    ),
+                },
+                {"type": "image_url", "image_url": {"url": data_url}},
+            ]
+        )
+    if not attached:
+        return None
+    content.append({"type": "text", "text": prompt})
+    messages: list[dict[str, Any]] = []
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
+    messages.append({"role": "user", "content": content})
+    return messages
 
 
 def _xai_generate_with_model(
@@ -192995,6 +193902,48 @@ def test_manifest_agent_generate_routes_legacy_model_name_through_schema_json(mo
     ]
 
 
+def test_manifest_agent_generate_attaches_visual_reference_images(monkeypatch, tmp_path):
+    image_path = tmp_path / "mood.png"
+    image_path.write_bytes(b"\x89PNG\r\n\x1a\n")
+    calls = []
+
+    class FakeClient:
+        def generate_json(self, **kwargs):
+            calls.append(("json", kwargs))
+            return _minimal_manifest_skeleton_json()
+
+        def generate_text(self, **kwargs):
+            calls.append(("text", kwargs))
+            raise AssertionError("generate_text fallback should not be used")
+
+    monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
+
+    text, response_id = manifest_language._manifest_agent_generate(
+        prompt="prompt",
+        system_prompt="system",
+        cache_key="cache",
+        max_output_tokens=8000,
+        visual_references=[
+            {
+                "id": "visual_ref_001",
+                "path": "source_files/mood.png",
+                "label": "rain mood",
+                "type": "aesthetic",
+                "abs_path": str(image_path),
+            }
+        ],
+    )
+
+    assert "///Project" in text
+    assert response_id is None
+    request = calls[0][1]
+    assert "prompt" not in request
+    assert request["messages"][0] == {"role": "system", "content": "system"}
+    content = request["messages"][1]["content"]
+    assert sum(1 for item in content if item.get("type") == "image_url") == 1
+    assert any("namebox=rain mood" in item.get("text", "") for item in content if item.get("type") == "text")
+
+
 def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
     calls = []
 
@@ -208695,6 +209644,7 @@ def _deps(
         ensure_pipeline_catchup=ensure_catchup,
         log_exception=lambda *_args, **_kwargs: None,
         read_source_document_text=read_source_document_text,
+        project_file_url=lambda rel_path: f"/api/projects/project-a/file/{rel_path}",
     )
 
 
@@ -208804,6 +209754,8 @@ def test_concept_upload_writes_source_file_and_updates_onboarding(tmp_path: Path
     assert response.json() == {
         "text": "extracted:pitch.txt",
         "path": "source_files/pitch.txt",
+        "isImage": False,
+        "imageUrl": None,
     }
     assert (project_dir / "source_files" / "pitch.txt").read_bytes() == b"uploaded text"
     onboarding = json.loads(onboarding_path.read_text(encoding="utf-8"))
@@ -208819,6 +209771,59 @@ def test_concept_upload_writes_source_file_and_updates_onboarding(tmp_path: Path
         (project_dir, Path("source_files/pitch.txt")),
         (project_dir, Path("source_files/onboarding_config.json")),
     ]
+
+
+def test_concept_update_persists_visual_references_manifest(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    source_dir = project_dir / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "street.webp").write_bytes(b"image")
+    onboarding_path = source_dir / "onboarding_config.json"
+    onboarding_path.write_text(json.dumps({"sourceFiles": []}), encoding="utf-8")
+    sync_calls: list[tuple[Path, str | Path]] = []
+    changed_calls: list[tuple[Path, str | Path, str]] = []
+    client = _client_for(
+        _deps(
+            project_dir,
+            sync_calls=sync_calls,
+            changed_calls=changed_calls,
+        )
+    )
+
+    response = client.post(
+        "/api/projects/project-a/concept",
+        json={
+            "sourceText": "",
+            "frameCount": "auto",
+            "visualReferences": [
+                {
+                    "path": "source_files/street.webp",
+                    "label": "rain street",
+                    "type": "aethetic",
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    onboarding = json.loads(onboarding_path.read_text(encoding="utf-8"))
+    assert onboarding["visualReferences"] == [
+        {
+            "id": "visual_ref_001",
+            "path": "source_files/street.webp",
+            "filename": "street.webp",
+            "label": "rain street",
+            "name": "rain street",
+            "type": "aesthetic",
+            "source": "onboarding",
+        }
+    ]
+    assert "source_files/visual_references.md" in onboarding["sourceFiles"]
+    manifest_text = (source_dir / "visual_references.md").read_text(encoding="utf-8")
+    assert "namebox: rain street" in manifest_text
+    assert "type_hint: aesthetic" in manifest_text
+    assert (project_dir, Path("source_files/visual_references.md"), "ui_concept_update") in changed_calls
+    assert (project_dir, Path("source_files/visual_references.md")) in sync_calls
 ```
 
 ## `tests/test_sidecar_context_review_route.py`
@@ -208910,6 +209915,67 @@ def test_context_review_idea_updates_source_files_and_returns_workspace(tmp_path
         ("catchup", "project-a"),
         ("workspace", "project-a"),
     ]
+
+
+def test_context_review_idea_updates_visual_references(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    source_dir = project_dir / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "nova.png").write_bytes(b"image")
+    onboarding_path = source_dir / "onboarding_config.json"
+    onboarding_path.write_text(json.dumps({"extraDetails": "old"}), encoding="utf-8")
+    changed_calls: list[tuple[Path, str | Path, str]] = []
+    sync_calls: list[tuple[Path, str | Path]] = []
+
+    async def sync_asset(path: Path, rel_path: str | Path) -> None:
+        sync_calls.append((path, rel_path))
+
+    async def noop_sync_context() -> None:
+        return None
+
+    async def noop_catchup(_project_id: str) -> None:
+        return None
+
+    async def workspace_snapshot(project_id: str) -> dict[str, Any]:
+        return {"projectId": project_id}
+
+    app = FastAPI()
+    app.include_router(
+        create_context_review_router(
+            ContextReviewRouteDependencies(
+                assert_project=lambda _project_id: project_dir,
+                load_json=lambda path, default: json.loads(path.read_text(encoding="utf-8"))
+                if path.exists()
+                else default,
+                mark_project_file_change=lambda path, rel_path, *, source: changed_calls.append(
+                    (path, rel_path, source)
+                ),
+                sync_project_asset_if_needed=sync_asset,
+                sync_context_review_if_needed=noop_sync_context,
+                ensure_pipeline_catchup=noop_catchup,
+                workspace_snapshot=workspace_snapshot,
+            )
+        )
+    )
+
+    response = TestClient(app).put(
+        "/api/projects/project-a/context-review/idea",
+        json={
+            "sourceText": "A new signal appears.",
+            "visualReferences": [
+                {"path": "source_files/nova.png", "label": "Nova pose", "type": "cast"}
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    onboarding = json.loads(onboarding_path.read_text(encoding="utf-8"))
+    assert onboarding["visualReferences"][0]["label"] == "Nova pose"
+    assert onboarding["visualReferences"][0]["type"] == "cast"
+    assert "source_files/visual_references.md" in onboarding["sourceFiles"]
+    assert "namebox: Nova pose" in (source_dir / "visual_references.md").read_text(encoding="utf-8")
+    assert (project_dir, Path("source_files/visual_references.md"), "ui_context_review") in changed_calls
+    assert (project_dir, Path("source_files/visual_references.md")) in sync_calls
 ```
 
 ## `tests/test_sidecar_cover_route.py`
@@ -217701,6 +218767,7 @@ def test_build_creative_concept_uses_onboarding_details_and_sources(tmp_path: Pa
     source_dir = tmp_path / "source_files"
     source_dir.mkdir()
     (source_dir / "notes.md").write_text("Source notes", encoding="utf-8")
+    (source_dir / "mood.png").write_bytes(b"image")
 
     concept = workspace_concept._build_creative_concept(
         tmp_path,
@@ -217709,6 +218776,9 @@ def test_build_creative_concept_uses_onboarding_details_and_sources(tmp_path: Pa
             "extraDetails": "A rooftop signal.\nSecond line.",
             "genre": ["thriller", "sci-fi"],
             "mood": "tense",
+            "visualReferences": [
+                {"path": "source_files/mood.png", "label": "storm mood", "type": "aesthetic"}
+            ],
         },
     )
 
@@ -217718,6 +218788,8 @@ def test_build_creative_concept_uses_onboarding_details_and_sources(tmp_path: Pa
     assert concept["genre"] == "thriller, sci-fi"
     assert concept["tone"] == "tense"
     assert concept["sourceDocuments"][0]["name"] == "notes.md"
+    assert concept["visualReferences"][0]["label"] == "storm mood"
+    assert concept["visualReferences"][0]["imageUrl"].startswith("/api/projects/")
 
 
 def test_build_creative_concept_falls_back_to_pitch(tmp_path: Path) -> None:
@@ -217752,9 +218824,15 @@ def test_write_context_review_from_graph_mirrors_entities(tmp_path: Path) -> Non
     source_dir = tmp_path / "source_files"
     source_dir.mkdir()
     (source_dir / "onboarding_config.json").write_text(
-        json.dumps({"extraDetails": "Start | idea"}),
+        json.dumps({
+            "extraDetails": "Start | idea",
+            "visualReferences": [
+                {"path": "source_files/mood.png", "label": "subway tone", "type": "aesthetic"}
+            ],
+        }),
         encoding="utf-8",
     )
+    (source_dir / "mood.png").write_bytes(b"image")
     graph_path = tmp_path / "graph" / "narrative_graph.json"
     graph_path.parent.mkdir()
     graph_path.write_text(
@@ -217794,6 +218872,8 @@ def test_write_context_review_from_graph_mirrors_entities(tmp_path: Path) -> Non
 
     assert output == source_dir / "context_review.md"
     assert "Start / idea" in text
+    assert "///VisualReferenceSeed" in text
+    assert "/:namebox=subway tone" in text
     assert "///Cast" in text
     assert "/:description=Lead / pilot" in text
     assert "/:reference_image_path=cast/composites/cast_nova_ref.png" in text
@@ -224967,6 +226047,11 @@ from typing import Any
 
 from fastapi import APIRouter, File, UploadFile
 
+from core.visual_references import (
+    IMAGE_SUFFIXES,
+    apply_visual_references_to_onboarding,
+)
+
 
 @dataclass(frozen=True)
 class ConceptRouteDependencies:
@@ -224980,6 +226065,7 @@ class ConceptRouteDependencies:
     ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
     log_exception: Callable[..., None]
     read_source_document_text: Callable[[Path], str]
+    project_file_url: Callable[[str | Path | None], str | None]
 
 
 def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
@@ -224993,7 +226079,7 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
     async def upload_project_concept_file(
         project_id: str,
         file: UploadFile = File(...),
-    ) -> dict[str, str]:
+    ) -> dict[str, Any]:
         project_dir = deps.assert_project(project_id)
         source_dir = project_dir / "source_files"
         source_dir.mkdir(parents=True, exist_ok=True)
@@ -225025,9 +226111,15 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             )
             await deps.sync_project_asset_if_needed(project_dir, rel_onboarding)
 
-        extracted_text = deps.read_source_document_text(target)
+        is_image = target.suffix.lower() in IMAGE_SUFFIXES
+        extracted_text = "" if is_image else deps.read_source_document_text(target)
 
-        return {"text": extracted_text, "path": rel_text}
+        return {
+            "text": extracted_text,
+            "path": rel_text,
+            "isImage": is_image,
+            "imageUrl": deps.project_file_url(rel_path) if is_image else None,
+        }
 
     @router.post("/api/projects/{project_id}/concept")
     async def set_project_concept(project_id: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -225109,10 +226201,21 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
         if not onboarding.get("conceptSubmittedAt"):
             onboarding["conceptSubmittedAt"] = datetime.now(timezone.utc).isoformat()
         onboarding.pop("initialDescription", None)
+        visual_reference_paths: list[Path] = []
+        if "visualReferences" in payload:
+            _refs, visual_reference_paths = apply_visual_references_to_onboarding(
+                project_dir,
+                onboarding,
+                payload.get("visualReferences"),
+                source="onboarding",
+            )
         onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
         rel_onboarding = onboarding_path.relative_to(project_dir)
         deps.mark_project_file_change(project_dir, rel_onboarding, source="ui_concept_update")
         await deps.sync_project_asset_if_needed(project_dir, rel_onboarding)
+        for rel_visual_path in visual_reference_paths:
+            deps.mark_project_file_change(project_dir, rel_visual_path, source="ui_concept_update")
+            await deps.sync_project_asset_if_needed(project_dir, rel_visual_path)
 
         pitch_path = project_dir / "source_files" / "pitch.md"
         pitch_path.parent.mkdir(parents=True, exist_ok=True)
@@ -225165,9 +226268,12 @@ from typing import Any
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from core.visual_references import apply_visual_references_to_onboarding
+
 
 class UIContextIdeaRequest(BaseModel):
     sourceText: str = ""
+    visualReferences: list[dict[str, Any]] | None = None
 
 
 @dataclass(frozen=True)
@@ -225198,10 +226304,21 @@ def create_context_review_router(deps: ContextReviewRouteDependencies) -> APIRou
         if not isinstance(onboarding, dict):
             onboarding = {}
         onboarding["extraDetails"] = source_text
+        visual_reference_paths: list[Path] = []
+        if req.visualReferences is not None:
+            _refs, visual_reference_paths = apply_visual_references_to_onboarding(
+                project_dir,
+                onboarding,
+                req.visualReferences,
+                source="context_review",
+            )
         onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
         rel_onboarding = onboarding_path.relative_to(project_dir)
         deps.mark_project_file_change(project_dir, rel_onboarding, source="ui_context_review")
         await deps.sync_project_asset_if_needed(project_dir, rel_onboarding)
+        for rel_visual_path in visual_reference_paths:
+            deps.mark_project_file_change(project_dir, rel_visual_path, source="ui_context_review")
+            await deps.sync_project_asset_if_needed(project_dir, rel_visual_path)
 
         pitch_path = project_dir / "source_files" / "pitch.md"
         pitch_path.parent.mkdir(parents=True, exist_ok=True)
@@ -230575,6 +231692,7 @@ from pipeline.graph.api import (
     trace_fields as _trace_fields,
 )
 from core.telemetry import activate_run_context, current_phase, current_run_id, emit_event
+from core.visual_references import normalize_visual_references
 from web.workspace_api import (
     append_ui_event,
     build_frame_context,
@@ -231378,6 +232496,15 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
     else:
         tone = ", ".join(str(item) for item in moods if str(item).strip())
 
+    visual_references = []
+    for ref in normalize_visual_references(onboarding.get("visualReferences"), project_dir=project_dir):
+        visual_references.append(
+            {
+                **ref,
+                "imageUrl": _project_file_url(ref.get("path")),
+            }
+        )
+
     return {
         "title": project_name,
         "logline": first_line or f"{project_name} concept",
@@ -231386,6 +232513,7 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
         "genre": genre_text,
         "sourceText": source_summary,
         "sourceDocuments": _build_source_documents(project_dir),
+        "visualReferences": visual_references,
     }
 
 
@@ -233148,6 +234276,7 @@ app.include_router(
             ensure_pipeline_catchup=_ensure_pipeline_catchup,
             log_exception=log_exception_with_context,
             read_source_document_text=_read_source_document_text,
+            project_file_url=_project_file_url,
         )
     )
 )
@@ -245414,6 +246543,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from core.visual_references import normalize_visual_references
+from web.workspace_assets import project_file_url as _project_file_url
 from web.workspace_sources import _build_source_documents
 from web.workspace_state import read_text
 
@@ -245438,6 +246569,15 @@ def _build_creative_concept(
     else:
         tone = ", ".join(str(item) for item in moods if str(item).strip())
 
+    visual_references = []
+    for ref in normalize_visual_references(onboarding.get("visualReferences"), project_dir=project_dir):
+        visual_references.append(
+            {
+                **ref,
+                "imageUrl": _project_file_url(project_dir, ref.get("path")),
+            }
+        )
+
     return {
         "title": project_name,
         "logline": first_line or f"{project_name} concept",
@@ -245446,6 +246586,7 @@ def _build_creative_concept(
         "genre": genre_text,
         "sourceText": source_summary,
         "sourceDocuments": _build_source_documents(project_dir),
+        "visualReferences": visual_references,
     }
 ```
 
@@ -245458,6 +246599,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from core.visual_references import normalize_visual_references
 from web.workspace_graph import graph_path
 from web.workspace_state import invalidate_workspace_snapshot_cache, load_json, read_text
 from web.workspace_utils import _graph_registry
@@ -245500,8 +246642,28 @@ def write_context_review_from_graph(project_dir: Path) -> Path:
         "",
         "These operator-provided story items are suggestions for Phase 1. Preserve ids/names when they match the source, reconcile contradictions with the uploaded story, and keep one persona per cast id.",
         "",
-        "**Cast",
+        "**Visual Reference Seeds",
     ]
+
+    visual_references = normalize_visual_references(onboarding.get("visualReferences"), project_dir=project_dir)
+    if visual_references:
+        lines.append(
+            "These image records are also attached as multimodal inputs to Phase 1 agent calls. Treat namebox/type as soft hints."
+        )
+        for ref in visual_references:
+            lines.extend(
+                [
+                    "///VisualReferenceSeed",
+                    f"/:id={_context_review_field(ref.get('id'))}",
+                    f"/:namebox={_context_review_field(ref.get('label') or '')}",
+                    f"/:type_hint={_context_review_field(ref.get('type') or '')}",
+                    f"/:image_path={_context_review_field(ref.get('path') or '')}",
+                ]
+            )
+    else:
+        lines.append("No active visual reference seeds.")
+
+    lines.extend(["", "**Cast"])
 
     cast_registry = _graph_registry(graph, "cast")
     for cast_id, item in sorted(cast_registry.items()):
@@ -250125,7 +251287,7 @@ def _build_source_documents(project_dir: Path) -> list[dict[str, Any]]:
     if not source_dir.is_dir():
         return []
 
-    system_names = {"onboarding_config.json", "scene_map.json", "context_review.md"}
+    system_names = {"onboarding_config.json", "scene_map.json", "context_review.md", "visual_references.md"}
     onboarding = load_json(source_dir / "onboarding_config.json", {})
     declared_paths: list[Path] = []
     seen_declared: set[Path] = set()

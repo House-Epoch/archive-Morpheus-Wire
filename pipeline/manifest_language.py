@@ -13,9 +13,19 @@ from typing import Any
 
 from core.screenwire_contracts import creative_freedom_contract
 from core.project_paths import default_projects_root
+from core.visual_references import (
+    MAX_VISUAL_REFERENCES,
+    visual_reference_fingerprint,
+    visual_reference_image_records,
+)
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import reporting as _pipeline_reporting
-from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key, resolve_model_alias
+from pipeline.llm.xai_client import (
+    SyncXAIClient,
+    build_prompt_cache_key,
+    image_path_to_data_url,
+    resolve_model_alias,
+)
 
 APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
@@ -684,6 +694,7 @@ def _manifest_agent_generate(
     max_output_tokens: int,
     kind: str = "skeleton",
     project_dir: Path | None = None,
+    visual_references: list[dict[str, Any]] | None = None,
 ) -> tuple[str, str | None]:
     """Call the Phase 1 manifest agent.
 
@@ -708,16 +719,27 @@ def _manifest_agent_generate(
     """
     client = SyncXAIClient()
     model = resolve_model_alias(PHASE_1_MANIFEST_MODEL, task_hint="manifest_agent")
+    messages = _manifest_agent_messages_with_visual_references(
+        prompt=prompt,
+        system_prompt=system_prompt,
+        visual_references=visual_references or [],
+    )
     if kind == "skeleton":
+        request: dict[str, Any] = {
+            "schema": MANIFEST_SKELETON_SCHEMA,
+            "model": model,
+            "cache_key": cache_key,
+            "max_tokens": max_output_tokens,
+            "temperature": PHASE_1_MANIFEST_TEMPERATURE,
+            "schema_name": "manifest_skeleton",
+        }
+        if messages is not None:
+            request["messages"] = messages
+        else:
+            request["prompt"] = prompt
+            request["system_prompt"] = system_prompt
         data = client.generate_json(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            schema=MANIFEST_SKELETON_SCHEMA,
-            model=model,
-            cache_key=cache_key,
-            max_tokens=max_output_tokens,
-            temperature=PHASE_1_MANIFEST_TEMPERATURE,
-            schema_name="manifest_skeleton",
+            **request,
         )
         if isinstance(data, dict) and any(
             data.get(k) for k in ("cast", "locations", "world", "beats")
@@ -725,21 +747,97 @@ def _manifest_agent_generate(
             return manifest_skeleton_json_to_marker(data, project_dir=project_dir), None
         raise RuntimeError("manifest_skeleton JSON construction block was empty or malformed")
     elif kind == "frame_layer":
+        request = {
+            "schema": MANIFEST_FRAME_BATCH_SCHEMA,
+            "model": model,
+            "cache_key": cache_key,
+            "max_tokens": max_output_tokens,
+            "temperature": PHASE_1_MANIFEST_TEMPERATURE,
+            "schema_name": "manifest_frame_batch",
+        }
+        if messages is not None:
+            request["messages"] = messages
+        else:
+            request["prompt"] = prompt
+            request["system_prompt"] = system_prompt
         data = client.generate_json(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            schema=MANIFEST_FRAME_BATCH_SCHEMA,
-            model=model,
-            cache_key=cache_key,
-            max_tokens=max_output_tokens,
-            temperature=PHASE_1_MANIFEST_TEMPERATURE,
-            schema_name="manifest_frame_batch",
+            **request,
         )
         if isinstance(data, dict) and isinstance(data.get("frames"), list):
             return manifest_frame_batch_json_to_marker(data), None
         raise RuntimeError("manifest_frame_batch JSON construction block was empty or malformed")
 
     raise ValueError(f"unknown manifest agent construction block kind: {kind!r}")
+
+
+def _manifest_visual_reference_inputs(project_dir: Path) -> list[dict[str, Any]]:
+    return visual_reference_image_records(project_dir)[:MAX_VISUAL_REFERENCES]
+
+
+def _manifest_visual_reference_fingerprint(
+    project_dir: Path,
+    refs: list[dict[str, Any]] | None = None,
+) -> str:
+    return visual_reference_fingerprint(project_dir, refs)
+
+
+def _manifest_agent_messages_with_visual_references(
+    *,
+    prompt: str,
+    system_prompt: str,
+    visual_references: list[dict[str, Any]],
+) -> list[dict[str, Any]] | None:
+    records = [record for record in visual_references[:MAX_VISUAL_REFERENCES] if record.get("abs_path")]
+    if not records:
+        return None
+
+    content: list[dict[str, Any]] = [
+        {
+            "type": "text",
+            "text": (
+                "VISUAL REFERENCE IMAGE INPUTS\n"
+                "The following images are user-provided soft seed references. "
+                "Their namebox and type are hints, not forced ids. Align them "
+                "with source text and normalize into cast, location, prop, "
+                "aesthetic, world visual, or frame-detail schema only when coherent."
+            ),
+        }
+    ]
+    attached = 0
+    for idx, record in enumerate(records, start=1):
+        try:
+            data_url = image_path_to_data_url(record["abs_path"])
+        except OSError as exc:
+            log_warn(
+                "visual reference image skipped for manifest agent "
+                f"({record.get('path')}: {type(exc).__name__}: {exc})"
+            )
+            continue
+        attached += 1
+        content.extend(
+            [
+                {
+                    "type": "text",
+                    "text": (
+                        f"Visual reference {idx}: "
+                        f"id={record.get('id') or f'visual_ref_{idx:03d}'}; "
+                        f"type_hint={record.get('type') or 'none'}; "
+                        f"namebox={record.get('label') or 'unlabeled'}; "
+                        f"project_path={record.get('path') or ''}; "
+                        "use_as=soft visual seed."
+                    ),
+                },
+                {"type": "image_url", "image_url": {"url": data_url}},
+            ]
+        )
+    if not attached:
+        return None
+    content.append({"type": "text", "text": prompt})
+    messages: list[dict[str, Any]] = []
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
+    messages.append({"role": "user", "content": content})
+    return messages
 
 
 def _xai_generate_with_model(

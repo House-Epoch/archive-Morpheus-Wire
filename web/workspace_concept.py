@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from core.visual_references import normalize_visual_references
+from web.workspace_assets import project_file_url as _project_file_url
 from web.workspace_sources import _build_source_documents
 from web.workspace_state import read_text
 
@@ -27,6 +29,15 @@ def _build_creative_concept(
     else:
         tone = ", ".join(str(item) for item in moods if str(item).strip())
 
+    visual_references = []
+    for ref in normalize_visual_references(onboarding.get("visualReferences"), project_dir=project_dir):
+        visual_references.append(
+            {
+                **ref,
+                "imageUrl": _project_file_url(project_dir, ref.get("path")),
+            }
+        )
+
     return {
         "title": project_name,
         "logline": first_line or f"{project_name} concept",
@@ -35,4 +46,5 @@ def _build_creative_concept(
         "genre": genre_text,
         "sourceText": source_summary,
         "sourceDocuments": _build_source_documents(project_dir),
+        "visualReferences": visual_references,
     }

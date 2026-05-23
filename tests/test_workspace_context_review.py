@@ -11,9 +11,15 @@ def test_write_context_review_from_graph_mirrors_entities(tmp_path: Path) -> Non
     source_dir = tmp_path / "source_files"
     source_dir.mkdir()
     (source_dir / "onboarding_config.json").write_text(
-        json.dumps({"extraDetails": "Start | idea"}),
+        json.dumps({
+            "extraDetails": "Start | idea",
+            "visualReferences": [
+                {"path": "source_files/mood.png", "label": "subway tone", "type": "aesthetic"}
+            ],
+        }),
         encoding="utf-8",
     )
+    (source_dir / "mood.png").write_bytes(b"image")
     graph_path = tmp_path / "graph" / "narrative_graph.json"
     graph_path.parent.mkdir()
     graph_path.write_text(
@@ -53,6 +59,8 @@ def test_write_context_review_from_graph_mirrors_entities(tmp_path: Path) -> Non
 
     assert output == source_dir / "context_review.md"
     assert "Start / idea" in text
+    assert "///VisualReferenceSeed" in text
+    assert "/:namebox=subway tone" in text
     assert "///Cast" in text
     assert "/:description=Lead / pilot" in text
     assert "/:reference_image_path=cast/composites/cast_nova_ref.png" in text

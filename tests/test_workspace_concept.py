@@ -10,6 +10,7 @@ def test_build_creative_concept_uses_onboarding_details_and_sources(tmp_path: Pa
     source_dir = tmp_path / "source_files"
     source_dir.mkdir()
     (source_dir / "notes.md").write_text("Source notes", encoding="utf-8")
+    (source_dir / "mood.png").write_bytes(b"image")
 
     concept = workspace_concept._build_creative_concept(
         tmp_path,
@@ -18,6 +19,9 @@ def test_build_creative_concept_uses_onboarding_details_and_sources(tmp_path: Pa
             "extraDetails": "A rooftop signal.\nSecond line.",
             "genre": ["thriller", "sci-fi"],
             "mood": "tense",
+            "visualReferences": [
+                {"path": "source_files/mood.png", "label": "storm mood", "type": "aesthetic"}
+            ],
         },
     )
 
@@ -27,6 +31,8 @@ def test_build_creative_concept_uses_onboarding_details_and_sources(tmp_path: Pa
     assert concept["genre"] == "thriller, sci-fi"
     assert concept["tone"] == "tense"
     assert concept["sourceDocuments"][0]["name"] == "notes.md"
+    assert concept["visualReferences"][0]["label"] == "storm mood"
+    assert concept["visualReferences"][0]["imageUrl"].startswith("/api/projects/")
 
 
 def test_build_creative_concept_falls_back_to_pitch(tmp_path: Path) -> None:

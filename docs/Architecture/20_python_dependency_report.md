@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-23T17:13:26.221461+00:00`
+- Generated at: `2026-05-23T19:03:48.283934+00:00`
 - Repo root: `REPO_ROOT`
-- Python modules indexed: `536`
-- Internal dependency edges: `1101`
+- Python modules indexed: `537`
+- Internal dependency edges: `1108`
 - Standard-library modules referenced: `56`
 - Third-party packages referenced: `24`
 
@@ -13,18 +13,18 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Highest Fan-Out Modules
 
-- `web.sidecar_app` -> `69` internal imports
+- `web.sidecar_app` -> `70` internal imports
 - `pipeline.legacy_runner` -> `66` internal imports
 - `web.gateway_app` -> `42` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `20` internal imports
-- `web.workspace_snapshot` -> `14` internal imports
 - `tests.test_team_console_split` -> `14` internal imports
-- `workers.supabase_pipeline_worker` -> `13` internal imports
+- `web.workspace_snapshot` -> `14` internal imports
 - `tests.test_ripple_protocol` -> `13` internal imports
-- `scripts.verify_json_dsl_replacement` -> `12` internal imports
-- `persistence` -> `12` internal imports
+- `workers.supabase_pipeline_worker` -> `13` internal imports
 - `persistence.runtime` -> `12` internal imports
+- `persistence` -> `12` internal imports
+- `scripts.verify_json_dsl_replacement` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
 - `pipeline.handlers.base` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
@@ -32,7 +32,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `web.workspace_phase_status` -> `7` internal imports
-- `pipeline.handlers` -> `7` internal imports
+- `pipeline.graph.validators.continuity` -> `7` internal imports
 
 ## Highest Fan-In Modules
 
@@ -45,36 +45,36 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline` <- `23` internal dependents
 - `pipeline.llm.xai_client` <- `21` internal dependents
 - `web.workspace_state` <- `19` internal dependents
-- `core.project_paths` <- `14` internal dependents
 - `pipeline.graph.api` <- `14` internal dependents
+- `core.project_paths` <- `14` internal dependents
 - `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
-- `core.screenwire_contracts` <- `11` internal dependents
-- `web.workspace_utils` <- `11` internal dependents
-- `core.logging` <- `11` internal dependents
 - `web.gateway_app` <- `11` internal dependents
-- `pipeline.graph.parser` <- `10` internal dependents
+- `core.screenwire_contracts` <- `11` internal dependents
+- `core.logging` <- `11` internal dependents
+- `web.workspace_utils` <- `11` internal dependents
 - `persistence.runtime` <- `10` internal dependents
-- `pipeline.graph.frame_dialogue` <- `9` internal dependents
+- `pipeline.graph.parser` <- `10` internal dependents
+- `web.workspace_assets` <- `10` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `472` time(s)
-- `pathlib` referenced `337` time(s)
-- `typing` referenced `330` time(s)
-- `json` referenced `159` time(s)
+- `__future__` referenced `473` time(s)
+- `pathlib` referenced `338` time(s)
+- `typing` referenced `331` time(s)
+- `json` referenced `160` time(s)
 - `dataclasses` referenced `128` time(s)
 - `os` referenced `107` time(s)
 - `logging` referenced `102` time(s)
 - `asyncio` referenced `97` time(s)
 - `datetime` referenced `96` time(s)
-- `re` referenced `83` time(s)
+- `re` referenced `84` time(s)
 - `collections` referenced `81` time(s)
 - `sys` referenced `58` time(s)
 - `time` referenced `53` time(s)
 - `subprocess` referenced `31` time(s)
+- `hashlib` referenced `27` time(s)
 - `argparse` referenced `27` time(s)
-- `hashlib` referenced `26` time(s)
 - `types` referenced `19` time(s)
 - `urllib` referenced `16` time(s)
 - `math` referenced `12` time(s)
@@ -150,6 +150,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.telemetry` -> `core/telemetry.py`
 - `core.trace_cache` -> `core/trace_cache.py`
 - `core.usage_tracking` -> `core/usage_tracking.py`
+- `core.visual_references` -> `core/visual_references.py`
 - `media.downsample` -> `media/downsample.py`
 - `media.ffmpeg_runner` -> `media/ffmpeg_runner.py`
 - `media.image_tagger` -> `media/image_tagger.py`
@@ -954,6 +955,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.llm.xai_client` -> `pipeline.llm._prompt_trace`
 - `pipeline.manifest_language` -> `core.project_paths`
 - `pipeline.manifest_language` -> `core.screenwire_contracts`
+- `pipeline.manifest_language` -> `core.visual_references`
 - `pipeline.manifest_language` -> `pipeline`
 - `pipeline.manifest_language` -> `pipeline.llm.xai_client`
 - `pipeline.manifest_language` -> `pipeline.project_runtime_config`
@@ -1522,7 +1524,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.gateway_app` -> `web.ws`
 - `web.gateway_project_summary` -> `web.workspace_api`
 - `web.routes.concept` -> `core.screenwire_contracts`
+- `web.routes.concept` -> `core.visual_references`
 - `web.routes.concept` -> `pipeline.graph.prompt_assembler`
+- `web.routes.context_review` -> `core.visual_references`
 - `web.routes.entities` -> `media.image_tagger`
 - `web.routes.gateway_auth` -> `web.auth_middleware`
 - `web.routes.gateway_bridge_media` -> `media.paths`
@@ -1534,6 +1538,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_app` -> `core.quotas`
 - `web.sidecar_app` -> `core.telemetry`
 - `web.sidecar_app` -> `core.usage_tracking`
+- `web.sidecar_app` -> `core.visual_references`
 - `web.sidecar_app` -> `media.paths`
 - `web.sidecar_app` -> `persistence`
 - `web.sidecar_app` -> `persistence.assets`
@@ -1689,8 +1694,11 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.workspace_api` -> `web.workspace_utils`
 - `web.workspace_assets` -> `media.paths`
 - `web.workspace_chat` -> `web.workspace_state`
+- `web.workspace_concept` -> `core.visual_references`
+- `web.workspace_concept` -> `web.workspace_assets`
 - `web.workspace_concept` -> `web.workspace_sources`
 - `web.workspace_concept` -> `web.workspace_state`
+- `web.workspace_context_review` -> `core.visual_references`
 - `web.workspace_context_review` -> `web.workspace_graph`
 - `web.workspace_context_review` -> `web.workspace_state`
 - `web.workspace_context_review` -> `web.workspace_utils`

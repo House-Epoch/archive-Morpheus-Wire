@@ -1822,6 +1822,8 @@ _manifest_sanitize_contextual_fields = _manifest_language._manifest_sanitize_con
 _manifest_stitch_frame_outputs = _manifest_language._manifest_stitch_frame_outputs
 _manifest_renumber_frames = _manifest_language._manifest_renumber_frames
 _read_manifest_agent_source_inputs = _manifest_language._read_manifest_agent_source_inputs
+_manifest_visual_reference_inputs = _manifest_language._manifest_visual_reference_inputs
+_manifest_visual_reference_fingerprint = _manifest_language._manifest_visual_reference_fingerprint
 
 
 def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
@@ -1870,6 +1872,13 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
     source_inputs = _read_manifest_agent_source_inputs(base)
     if not source_inputs:
         fail("Hermetic Manifest has no readable source inputs in source_files/")
+    visual_references = _manifest_visual_reference_inputs(base)
+    visual_reference_cache_key = _manifest_visual_reference_fingerprint(base, visual_references)
+    if visual_references:
+        log(
+            "Hermetic Manifest visual references: "
+            f"{len(visual_references)} image input(s) attached to Stage 1 agent calls"
+        )
 
     onboarding = _project_runtime_config.read_onboarding_config(base)
     frame_budget = _project_runtime_config.project_frame_budget(base)
@@ -1901,20 +1910,23 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             + source_inputs
             + "\n---END PROJECT INPUTS---\n"
         )
+        skeleton_cache_parts = [
+            base.name,
+            attempt,
+            PHASE_1_MANIFEST_MODEL,
+            skeleton_system_prompt,
+            source_inputs,
+            hashlib.sha256("\n".join(prior_issues).encode("utf-8")).hexdigest(),
+        ]
+        if visual_reference_cache_key:
+            skeleton_cache_parts.append(visual_reference_cache_key)
         raw, _response_id = _manifest_agent_generate(
             prompt=prompt,
             system_prompt=skeleton_system_prompt,
             max_output_tokens=PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS,
             project_dir=base,
-            cache_key=build_prompt_cache_key(
-                "manifest-hermetic-skeleton",
-                base.name,
-                attempt,
-                PHASE_1_MANIFEST_MODEL,
-                skeleton_system_prompt,
-                source_inputs,
-                hashlib.sha256("\n".join(prior_issues).encode("utf-8")).hexdigest(),
-            ),
+            visual_references=visual_references,
+            cache_key=build_prompt_cache_key("manifest-hermetic-skeleton", *skeleton_cache_parts),
         )
         return _canonicalize_manifest_language(_strip_manifest_response_fences(raw))
 
@@ -1959,24 +1971,27 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             + correction
             + "\nOutput only the JSON frame batch object for this target beat."
         )
+        frame_cache_parts = [
+            base.name,
+            beat_id,
+            attempt,
+            str(target_count),
+            PHASE_1_MANIFEST_MODEL,
+            frame_system_prompt,
+            hashlib.sha256(skeleton_text.encode("utf-8")).hexdigest(),
+            hashlib.sha256(source_slice.encode("utf-8")).hexdigest(),
+            hashlib.sha256(previous_output.encode("utf-8")).hexdigest(),
+        ]
+        if visual_reference_cache_key:
+            frame_cache_parts.append(visual_reference_cache_key)
         raw, _response_id = _manifest_agent_generate(
             prompt=prompt,
             system_prompt=frame_system_prompt,
             max_output_tokens=PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS,
             kind="frame_layer",
             project_dir=base,
-            cache_key=build_prompt_cache_key(
-                "manifest-hermetic-frame",
-                base.name,
-                beat_id,
-                attempt,
-                str(target_count),
-                PHASE_1_MANIFEST_MODEL,
-                frame_system_prompt,
-                hashlib.sha256(skeleton_text.encode("utf-8")).hexdigest(),
-                hashlib.sha256(source_slice.encode("utf-8")).hexdigest(),
-                hashlib.sha256(previous_output.encode("utf-8")).hexdigest(),
-            ),
+            visual_references=visual_references,
+            cache_key=build_prompt_cache_key("manifest-hermetic-frame", *frame_cache_parts),
         )
         return _manifest_sanitize_frame_output(raw)
 

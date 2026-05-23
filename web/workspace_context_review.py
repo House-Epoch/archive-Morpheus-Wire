@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from core.visual_references import normalize_visual_references
 from web.workspace_graph import graph_path
 from web.workspace_state import invalidate_workspace_snapshot_cache, load_json, read_text
 from web.workspace_utils import _graph_registry
@@ -46,8 +47,28 @@ def write_context_review_from_graph(project_dir: Path) -> Path:
         "",
         "These operator-provided story items are suggestions for Phase 1. Preserve ids/names when they match the source, reconcile contradictions with the uploaded story, and keep one persona per cast id.",
         "",
-        "**Cast",
+        "**Visual Reference Seeds",
     ]
+
+    visual_references = normalize_visual_references(onboarding.get("visualReferences"), project_dir=project_dir)
+    if visual_references:
+        lines.append(
+            "These image records are also attached as multimodal inputs to Phase 1 agent calls. Treat namebox/type as soft hints."
+        )
+        for ref in visual_references:
+            lines.extend(
+                [
+                    "///VisualReferenceSeed",
+                    f"/:id={_context_review_field(ref.get('id'))}",
+                    f"/:namebox={_context_review_field(ref.get('label') or '')}",
+                    f"/:type_hint={_context_review_field(ref.get('type') or '')}",
+                    f"/:image_path={_context_review_field(ref.get('path') or '')}",
+                ]
+            )
+    else:
+        lines.append("No active visual reference seeds.")
+
+    lines.extend(["", "**Cast"])
 
     cast_registry = _graph_registry(graph, "cast")
     for cast_id, item in sorted(cast_registry.items()):

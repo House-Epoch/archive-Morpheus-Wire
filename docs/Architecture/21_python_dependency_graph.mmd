@@ -20,6 +20,7 @@ graph TD
     core_telemetry["core.telemetry"]
     core_trace_cache["core.trace_cache"]
     core_usage_tracking["core.usage_tracking"]
+    core_visual_references["core.visual_references"]
     media_downsample["media.downsample"]
     media_ffmpeg_runner["media.ffmpeg_runner"]
     media_image_tagger["media.image_tagger"]
@@ -821,6 +822,7 @@ graph TD
     pipeline_llm_xai_client --> pipeline_llm__prompt_trace
     pipeline_manifest_language --> core_project_paths
     pipeline_manifest_language --> core_screenwire_contracts
+    pipeline_manifest_language --> core_visual_references
     pipeline_manifest_language --> pipeline
     pipeline_manifest_language --> pipeline_llm_xai_client
     pipeline_manifest_language --> pipeline_project_runtime_config
@@ -1389,7 +1391,9 @@ graph TD
     web_gateway_app --> web_ws
     web_gateway_project_summary --> web_workspace_api
     web_routes_concept --> core_screenwire_contracts
+    web_routes_concept --> core_visual_references
     web_routes_concept --> pipeline_graph_prompt_assembler
+    web_routes_context_review --> core_visual_references
     web_routes_entities --> media_image_tagger
     web_routes_gateway_auth --> web_auth_middleware
     web_routes_gateway_bridge_media --> media_paths
@@ -1401,6 +1405,7 @@ graph TD
     web_sidecar_app --> core_quotas
     web_sidecar_app --> core_telemetry
     web_sidecar_app --> core_usage_tracking
+    web_sidecar_app --> core_visual_references
     web_sidecar_app --> media_paths
     web_sidecar_app --> persistence
     web_sidecar_app --> persistence_assets
@@ -1556,8 +1561,11 @@ graph TD
     web_workspace_api --> web_workspace_utils
     web_workspace_assets --> media_paths
     web_workspace_chat --> web_workspace_state
+    web_workspace_concept --> core_visual_references
+    web_workspace_concept --> web_workspace_assets
     web_workspace_concept --> web_workspace_sources
     web_workspace_concept --> web_workspace_state
+    web_workspace_context_review --> core_visual_references
     web_workspace_context_review --> web_workspace_graph
     web_workspace_context_review --> web_workspace_state
     web_workspace_context_review --> web_workspace_utils

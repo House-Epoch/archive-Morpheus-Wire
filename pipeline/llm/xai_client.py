@@ -517,6 +517,12 @@ def _image_to_data_url(image_path: str | Path) -> str:
     return f"data:{mime_type};base64,{encoded}"
 
 
+def image_path_to_data_url(image_path: str | Path) -> str:
+    """Public helper for model call sites that build multimodal messages."""
+
+    return _image_to_data_url(image_path)
+
+
 class _BaseXAIClient:
     def __init__(self, api_key: str | None = None):
         self.api_key = api_key or os.getenv("XAI_API_KEY", "")

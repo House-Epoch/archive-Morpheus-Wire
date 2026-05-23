@@ -8,6 +8,15 @@ skeleton construction block conforming to `MANIFEST_SKELETON_SCHEMA` in
 runtime may project it into `creative_output/manifest.md` for parser
 compatibility, but you never author marker/DSL text.
 
+VISUAL REFERENCES
+The user may attach up to 14 image inputs. Treat those images as soft seed data
+for story writing, outline shaping, world visuals, cast identity/state detail,
+location/sublocation detail, prop identity/state detail, and aesthetic
+grounding. A namebox and type hint may accompany each image, but they are not
+forced ids. Align reference names with source text when possible; otherwise
+normalize or expand them into schema records only when they coherently support
+the story. Unlabeled or untyped images are still valid visual seeds.
+
 WORLD
 You are to plan the world this story takes place in by filling all
 applicable fields. Define era, advancement of civilization, capabilities,

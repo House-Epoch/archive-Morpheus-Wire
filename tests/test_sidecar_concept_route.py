@@ -58,6 +58,7 @@ def _deps(
         ensure_pipeline_catchup=ensure_catchup,
         log_exception=lambda *_args, **_kwargs: None,
         read_source_document_text=read_source_document_text,
+        project_file_url=lambda rel_path: f"/api/projects/project-a/file/{rel_path}",
     )
 
 
@@ -167,6 +168,8 @@ def test_concept_upload_writes_source_file_and_updates_onboarding(tmp_path: Path
     assert response.json() == {
         "text": "extracted:pitch.txt",
         "path": "source_files/pitch.txt",
+        "isImage": False,
+        "imageUrl": None,
     }
     assert (project_dir / "source_files" / "pitch.txt").read_bytes() == b"uploaded text"
     onboarding = json.loads(onboarding_path.read_text(encoding="utf-8"))
@@ -182,3 +185,56 @@ def test_concept_upload_writes_source_file_and_updates_onboarding(tmp_path: Path
         (project_dir, Path("source_files/pitch.txt")),
         (project_dir, Path("source_files/onboarding_config.json")),
     ]
+
+
+def test_concept_update_persists_visual_references_manifest(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    source_dir = project_dir / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "street.webp").write_bytes(b"image")
+    onboarding_path = source_dir / "onboarding_config.json"
+    onboarding_path.write_text(json.dumps({"sourceFiles": []}), encoding="utf-8")
+    sync_calls: list[tuple[Path, str | Path]] = []
+    changed_calls: list[tuple[Path, str | Path, str]] = []
+    client = _client_for(
+        _deps(
+            project_dir,
+            sync_calls=sync_calls,
+            changed_calls=changed_calls,
+        )
+    )
+
+    response = client.post(
+        "/api/projects/project-a/concept",
+        json={
+            "sourceText": "",
+            "frameCount": "auto",
+            "visualReferences": [
+                {
+                    "path": "source_files/street.webp",
+                    "label": "rain street",
+                    "type": "aethetic",
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    onboarding = json.loads(onboarding_path.read_text(encoding="utf-8"))
+    assert onboarding["visualReferences"] == [
+        {
+            "id": "visual_ref_001",
+            "path": "source_files/street.webp",
+            "filename": "street.webp",
+            "label": "rain street",
+            "name": "rain street",
+            "type": "aesthetic",
+            "source": "onboarding",
+        }
+    ]
+    assert "source_files/visual_references.md" in onboarding["sourceFiles"]
+    manifest_text = (source_dir / "visual_references.md").read_text(encoding="utf-8")
+    assert "namebox: rain street" in manifest_text
+    assert "type_hint: aesthetic" in manifest_text
+    assert (project_dir, Path("source_files/visual_references.md"), "ui_concept_update") in changed_calls
+    assert (project_dir, Path("source_files/visual_references.md")) in sync_calls

@@ -615,6 +615,48 @@ def test_manifest_agent_generate_routes_legacy_model_name_through_schema_json(mo
     ]
 
 
+def test_manifest_agent_generate_attaches_visual_reference_images(monkeypatch, tmp_path):
+    image_path = tmp_path / "mood.png"
+    image_path.write_bytes(b"\x89PNG\r\n\x1a\n")
+    calls = []
+
+    class FakeClient:
+        def generate_json(self, **kwargs):
+            calls.append(("json", kwargs))
+            return _minimal_manifest_skeleton_json()
+
+        def generate_text(self, **kwargs):
+            calls.append(("text", kwargs))
+            raise AssertionError("generate_text fallback should not be used")
+
+    monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
+
+    text, response_id = manifest_language._manifest_agent_generate(
+        prompt="prompt",
+        system_prompt="system",
+        cache_key="cache",
+        max_output_tokens=8000,
+        visual_references=[
+            {
+                "id": "visual_ref_001",
+                "path": "source_files/mood.png",
+                "label": "rain mood",
+                "type": "aesthetic",
+                "abs_path": str(image_path),
+            }
+        ],
+    )
+
+    assert "///Project" in text
+    assert response_id is None
+    request = calls[0][1]
+    assert "prompt" not in request
+    assert request["messages"][0] == {"role": "system", "content": "system"}
+    content = request["messages"][1]["content"]
+    assert sum(1 for item in content if item.get("type") == "image_url") == 1
+    assert any("namebox=rain mood" in item.get("text", "") for item in content if item.get("type") == "text")
+
+
 def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
     calls = []
 

@@ -9,9 +9,12 @@ from typing import Any
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from core.visual_references import apply_visual_references_to_onboarding
+
 
 class UIContextIdeaRequest(BaseModel):
     sourceText: str = ""
+    visualReferences: list[dict[str, Any]] | None = None
 
 
 @dataclass(frozen=True)
@@ -42,10 +45,21 @@ def create_context_review_router(deps: ContextReviewRouteDependencies) -> APIRou
         if not isinstance(onboarding, dict):
             onboarding = {}
         onboarding["extraDetails"] = source_text
+        visual_reference_paths: list[Path] = []
+        if req.visualReferences is not None:
+            _refs, visual_reference_paths = apply_visual_references_to_onboarding(
+                project_dir,
+                onboarding,
+                req.visualReferences,
+                source="context_review",
+            )
         onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
         rel_onboarding = onboarding_path.relative_to(project_dir)
         deps.mark_project_file_change(project_dir, rel_onboarding, source="ui_context_review")
         await deps.sync_project_asset_if_needed(project_dir, rel_onboarding)
+        for rel_visual_path in visual_reference_paths:
+            deps.mark_project_file_change(project_dir, rel_visual_path, source="ui_context_review")
+            await deps.sync_project_asset_if_needed(project_dir, rel_visual_path)
 
         pitch_path = project_dir / "source_files" / "pitch.md"
         pitch_path.parent.mkdir(parents=True, exist_ok=True)
