@@ -569,8 +569,7 @@ function FeaturedDemoTour({
         <section className="featured-demo-tour-step">
           <TourStepCopy
             title="Onboard the project"
-            body="Bring in the script, treatment or outline. Pick the visual style and the project starts with one clear creative direction."
-            result="The demo shows the same intake surface the studio uses before extraction begins."
+            body="Share your idea, input a prompt or your script, and simply select your visual style to start your production."
           />
             <div className="featured-demo-tour-panel featured-demo-tour-onboarding-panel">
             <div className="onboarding-wizard featured-demo-onboarding-mini">
@@ -638,8 +637,7 @@ function FeaturedDemoTour({
         <section className="featured-demo-tour-step">
           <TourStepCopy
             title="Organize references"
-            body="Let Morpheus generate your story materials or use your own. A portrait drops into an open cast card, then the rest of the cast begins filling in."
-            result="Morpheus is generating the supporting character cards while your uploaded reference stays connected to the project."
+            body="BYOA. Bring your own assets. Simply drag and drop your reference images to use, or let Morpheus generate them from your story."
           />
           <div className="featured-demo-tour-panel featured-demo-project-panel">
             <div className="detail-content">
@@ -669,7 +667,6 @@ function FeaturedDemoTour({
           <TourStepCopy
             title="Review storyboard and dialogue"
             body="Frames become a storyboard you can scan. Dialogue stays under the frame timeline so the shot and line stay connected."
-            result="The storyboard and timeline are pulled from the selected project, not a separate mockup."
           />
           <div className="featured-demo-tour-panel featured-demo-project-panel">
             <div className="detail-content">
@@ -688,8 +685,7 @@ function FeaturedDemoTour({
         <section className="featured-demo-tour-step">
           <TourStepCopy
             title="Preview video and clip timeline"
-            body="The same project turns into a muted clip preview. The clip timeline underneath keeps the frame sequence visible while the video plays."
-            result="A finished project becomes a quiet walkthrough of the production flow."
+            body="See your story come to life with motion picture and agentic tailoring."
           />
           <div className="featured-demo-tour-panel featured-demo-project-panel">
             <div className="detail-content detail-content-video featured-demo-video-detail">
@@ -737,13 +733,13 @@ function TourStepCopy({
 }: {
   title: string;
   body: string;
-  result: string;
+  result?: string;
 }) {
   return (
     <div className="featured-demo-tour-copy">
       <h3>{title}</h3>
       <p>{body}</p>
-      <small>{result}</small>
+      {result ? <small>{result}</small> : null}
     </div>
   );
 }

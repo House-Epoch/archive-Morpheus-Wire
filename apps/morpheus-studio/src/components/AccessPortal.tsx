@@ -161,9 +161,6 @@ export function AccessPortal({
               <h1 className="access-hero-title">
                 Direct films the way you <em>dream</em> them.
               </h1>
-              <p className="access-hero-sub">
-                MorpheusWire is a continuity-aware pipeline for AI filmmaking.
-              </p>
               <div className="access-hero-ctas">
                 {isAuthenticatedLanding ? (
                   <button
@@ -178,14 +175,14 @@ export function AccessPortal({
                     Request access <span aria-hidden="true">→</span>
                   </a>
                 )}
-                <a className="access-landing-btn access-landing-btn-ghost" href="#pipeline">
+                <a className="access-landing-btn access-landing-btn-ghost" href="#onboarding-walkthrough">
                   See the journey
                 </a>
               </div>
               <div className="access-hero-meta" aria-label="Morpheus Wire capabilities">
-                <span>Prompt to film</span>
-                <span>Script to visuals</span>
-                <span>Reference aware</span>
+                <span>Natural Language Directing</span>
+                <span>Video Generation</span>
+                <span>Asset Management</span>
               </div>
             </div>
 
@@ -217,12 +214,8 @@ export function AccessPortal({
           <div className="access-container">
             <p className="access-section-eyebrow">Project timeline</p>
             <h2 className="access-section-title">
-              Bring a script. Leave with a <em>production</em>.
+              Bring a <em>dream</em>.
             </h2>
-            <p className="access-section-lede">
-              The selected demo project renders as a real studio timeline: composed frames, story
-              beats, visible cast, location, props, and a hover-scrolling frame rail.
-            </p>
 
             <FeaturedDemoPreview mode="timeline" />
           </div>
@@ -234,13 +227,10 @@ export function AccessPortal({
             <h2 className="access-section-title">
               Prompt to film and <em>script to visuals</em> in one room.
             </h2>
-            <p className="access-section-lede">
-              Follow the selected project through the real studio surfaces: onboarding, media style
-              selection, reference panels, storyboard review, timeline dialogue and muted video clip
-              playback.
-            </p>
 
-            <FeaturedDemoPreview mode="tour" />
+            <div id="onboarding-walkthrough">
+              <FeaturedDemoPreview mode="tour" />
+            </div>
           </div>
         </section>
 
