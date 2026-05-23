@@ -60,13 +60,7 @@ manifest marker tokens such as `///`, `//:`, or `/:`.
       "background_visual_description": "scene behind staged action",
       "sfx_description": "specific punctuating sound events",
       "atmospheric_sound_description": "sustained ambient bed",
-      "shot_description": "lens, framing, camera move, and composition",
-      "lighting": {
-        "source_or_quality": "low_warm_lamp",
-        "emotion": "dominant lighting mood",
-        "text": "visible lighting description"
-      },
-      "emotion": "dominant emotional read"
+      "shot_description": "driving visual prompt: the overall composition, what is happening, where the camera is relative to cast/props/location, what is visible, and why this shot was selected"
     }
   ]
 }
@@ -199,14 +193,13 @@ radio burst, shoe squeak, impact, machinery hit.
 `atmospheric_sound_description` describes sustained ambience: crowd murmur,
 wind bed, hum, rain wash, distant traffic, room tone.
 
-`shot_description` describes the camera and composition: shot size, lens feel,
-movement, blocking, eyeline, foreground/midground/background relation.
-
-`lighting` must include source/quality, emotion, and visible text. Keep it
-specific enough for frame rendering.
-
-`emotion` is the dominant emotional read of the full frame, not only the
-speaker.
+`shot_description` is the driving visual prompt for frame image generation. It
+must describe the overall composition in visually descriptive language: what is
+happening, which cast/props/location details are visible, where the camera is
+in relation to cast and action, screen geography, shot size, lens feel,
+movement, blocking, eyeline, foreground/midground/background relation, and why
+this shot was selected to show this moment. Do not treat it as a small camera
+note; it is the primary visual description of the frame.
 
 ## Final Self-Check
 

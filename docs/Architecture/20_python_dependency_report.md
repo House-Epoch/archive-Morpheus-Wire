@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-23T11:09:45.329916+00:00`
+- Generated at: `2026-05-23T12:14:22.436531+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `534`
 - Internal dependency edges: `1097`
@@ -18,19 +18,19 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.gateway_app` -> `42` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `20` internal imports
-- `web.workspace_snapshot` -> `14` internal imports
 - `tests.test_team_console_split` -> `14` internal imports
-- `workers.supabase_pipeline_worker` -> `13` internal imports
+- `web.workspace_snapshot` -> `14` internal imports
 - `tests.test_ripple_protocol` -> `13` internal imports
-- `scripts.verify_json_dsl_replacement` -> `12` internal imports
-- `persistence` -> `12` internal imports
+- `workers.supabase_pipeline_worker` -> `13` internal imports
 - `persistence.runtime` -> `12` internal imports
+- `persistence` -> `12` internal imports
+- `scripts.verify_json_dsl_replacement` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
 - `pipeline.handlers.base` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.quality_gates` -> `8` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
+- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `web.workspace_phase_status` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
 
@@ -49,13 +49,13 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.api` <- `14` internal dependents
 - `core.project_paths` <- `14` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
-- `web.gateway_app` <- `11` internal dependents
-- `web.workspace_utils` <- `11` internal dependents
 - `core.screenwire_contracts` <- `11` internal dependents
+- `web.gateway_app` <- `11` internal dependents
 - `core.logging` <- `11` internal dependents
+- `web.workspace_utils` <- `11` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
 - `persistence.runtime` <- `10` internal dependents
-- `core.telemetry` <- `9` internal dependents
+- `pipeline.graph.frame_dialogue` <- `9` internal dependents
 
 ## Standard Library Modules
 

@@ -29,8 +29,6 @@ def test_phase_3_simplified_contract_detects_legacy_shaped_graph(tmp_path) -> No
             "f_001": SimpleNamespace(
                 shot_description="",
                 background_visual_description="",
-                lighting="",
-                emotion="",
                 cast_visible=[],
                 cast_ids=[],
             )
@@ -58,8 +56,6 @@ def test_phase_3_simplified_contract_accepts_populated_graph(tmp_path) -> None:
             "f_001": SimpleNamespace(
                 shot_description="shot",
                 background_visual_description="background",
-                lighting="lighting",
-                emotion="emotion",
                 cast_visible=[object()],
                 cast_ids=["cast_a"],
             )

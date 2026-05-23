@@ -571,16 +571,6 @@ _MANIFEST_FRAME_SCHEMA = {
         "sfx_description": {"type": "string"},
         "atmospheric_sound_description": {"type": "string"},
         "shot_description": {"type": "string"},
-        "lighting": {
-            "type": "object",
-            "additionalProperties": True,
-            "properties": {
-                "source_or_quality": {"type": "string"},
-                "emotion": {"type": "string"},
-                "text": {"type": "string"},
-            },
-        },
-        "emotion": {"type": "string"},
     },
 }
 
@@ -670,19 +660,6 @@ def manifest_frame_batch_json_to_marker(data: dict[str, Any]) -> str:
         _emit_field(out, "sfx_description", frame.get("sfx_description"))
         _emit_field(out, "atmospheric_sound_description", frame.get("atmospheric_sound_description"))
         _emit_field(out, "shot_description", frame.get("shot_description"))
-
-        lighting = frame.get("lighting") or {}
-        if isinstance(lighting, dict) and (lighting.get("source_or_quality") or lighting.get("emotion") or lighting.get("text")):
-            _emit_compound_tags(
-                out, "lighting",
-                lighting.get("source_or_quality"),
-                lighting.get("emotion"),
-                trailing_value=lighting.get("text"),
-            )
-        elif isinstance(lighting, str) and lighting.strip():
-            _emit_field(out, "lighting", lighting)
-
-        _emit_field(out, "emotion", frame.get("emotion"))
 
     return "\n".join(out).rstrip() + ("\n" if out else "")
 

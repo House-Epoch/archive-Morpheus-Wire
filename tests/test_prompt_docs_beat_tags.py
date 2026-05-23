@@ -97,6 +97,10 @@ def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers
     assert "Creative and unbounded invented dialogue appears only when the tier allows it" in text
     assert "No legacy marker/DSL tokens appear anywhere in the response" in text
     assert '"active_age": "default_or_declared_age_variant_id"' in text
+    assert '"lighting"' not in text
+    assert '"emotion"' not in text
+    assert "driving visual prompt" in text
+    assert "where the camera is\nin relation to cast and action" in text
     assert "Each `cast_visible[]` entry is the frame-owned equivalent of legacy" in text
     assert "If `active_age` is an age variant id, `state` must exist in that\nage variant's `states[]`" in text
 

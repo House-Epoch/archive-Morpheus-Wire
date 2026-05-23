@@ -468,8 +468,6 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
                     ],
                     "background_visual_description": "The lower floor fountain glints behind Sarah.",
                     "shot_description": "medium memory shot",
-                    "lighting": {"source_or_quality": "soft_skylight", "emotion": "memory", "text": "soft mall light"},
-                    "emotion": "wistful",
                 }
             ]
         }
@@ -480,6 +478,8 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
         {"scene_01": frame_text},
     )
     assert "/:cast_active_age::cast_sarah::child_8" in manifest_text
+    assert "/:lighting" not in manifest_text
+    assert "/:emotion" not in manifest_text
 
     creative_dir = tmp_path / "creative_output"
     creative_dir.mkdir()
@@ -628,12 +628,6 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
                         "sfx_description": "fountain water and footsteps",
                         "atmospheric_sound_description": "warm mall ambience",
                         "shot_description": "wide shot across the mall court",
-                        "lighting": {
-                            "source_or_quality": "soft_mall_light",
-                            "emotion": "busy",
-                            "text": "Soft interior mall light.",
-                        },
-                        "emotion": "hurried",
                     }
                 ]
             }
@@ -655,6 +649,8 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
     assert "//:Frames" in text
     assert "/:cast_visible::cast_sarah" in text
     assert "/:cast_active_age::cast_sarah::default" in text
+    assert "/:lighting" not in text
+    assert "/:emotion" not in text
     assert response_id is None
     assert calls[0][0] == "json"
     assert calls[0][1]["schema"] == manifest_language.MANIFEST_FRAME_BATCH_SCHEMA
@@ -1151,6 +1147,7 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
                 "/:culture=classical Chinese courtly etiquette",
                 "/:technology_level=preindustrial handcraft",
                 "/:architecture_style=carved timber screens and silk drapery",
+                "/:visuals=lantern haze and restrained silk palette",
                 "",
                 "///Cast",
                 "/:id=cast_mei",
@@ -1211,6 +1208,7 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
     cast_world_fields = graph.cast_prompt_nodes["cast_mei"].world_fields
     location_world_fields = graph.location_prompt_nodes["loc_flower_house"].world_fields
     prop_world_fields = graph.prop_prompt_nodes["prop_white_flower"].world_fields
+    frame_world_fields = graph.frame_prompt_nodes["f_001"].world_fields
     assert set(cast_world_fields) == {"era", "media_style", "style_prefix"}
     assert cast_world_fields["era"] == "Tang Dynasty China"
     assert set(location_world_fields) == {
@@ -1223,6 +1221,16 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
     assert location_world_fields["technology_level"] == "preindustrial handcraft"
     assert set(prop_world_fields) == {"era", "technology_level", "media_style", "style_prefix"}
     assert "architecture_style" not in prop_world_fields
+    assert set(frame_world_fields) == {
+        "visuals",
+        "technology_level",
+        "architecture_style",
+        "media_style",
+        "style_prefix",
+    }
+    assert frame_world_fields["visuals"] == "lantern haze and restrained silk palette"
+    assert "era" not in frame_world_fields
+    assert "culture" not in frame_world_fields
 
     materialize_location_profiles(graph, tmp_path)
     materialize_prop_profiles(graph, tmp_path)
@@ -1260,6 +1268,9 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
     assert "carved timber screens" not in cast_prompt_lower
     assert "period courtesan drama" not in cast_prompt_lower
     assert "classical chinese courtly etiquette" not in cast_prompt_lower
+    assert "layered silk hanfu robe" not in cast_prompt_lower
+    assert "identity pass only" in cast_prompt_lower
+    assert "layered silk hanfu robe" in graph.cast_prompt_nodes["cast_mei"].base_state_prompt.lower()
     assert "preindustrial handcraft" in location_prompt_lower
     assert "silk drapery" in location_prompt_lower
     assert "preindustrial handcraft" in prop_prompt_lower
@@ -1267,7 +1278,6 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
 
     combined = "\n".join([cast_prompt, location_prompt, prop_prompt]).lower()
     assert "tang dynasty china" in combined
-    assert "layered silk hanfu robe" in combined
     assert "carved timber screens" in combined
     assert "modern black cocktail dress" not in combined
     assert "modern stilettos" not in combined

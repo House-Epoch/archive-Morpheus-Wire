@@ -88,19 +88,22 @@ Image prompts must not use:
 
 ## Cast Identity And State Variants
 
-`CastNode` is permanent cast identity only: face, head, eyes, hair, skin,
-build, stature, body proportions, age, gender, source name, role, and story
-summary.
+`CastNode` is permanent cast identity only: species, face, head, eyes, hair,
+skin, build, stature, body proportions, age, gender, source name, role, and
+story summary. `CastIdentity.species` is authoritative for biology; non-human
+tags must resolve to `WorldContext.species_records[]`.
 
 Outfits and appearance states belong to `CastStateVariant`, not `CastNode`.
 Every cast must have at least one state variant. If a character only appears in
 one outfit, that outfit is still a `base` state variant with full
 clothing/appearance details.
 
-Frame rendering must resolve visible cast through `FrameNode.cast_visible.state`
-and the matching `CastStateVariant` reference. The cast base/identity composite
-is an identity lock for generating state variants; it is not the frame-render
-reference image.
+Frame rendering must resolve visible cast through
+`FrameNode.cast_visible.active_age` plus `FrameNode.cast_visible.state` and the
+matching `CastStateVariant` reference. Phase 4 generates a CastIdentity image
+for each age first, then derives each CastStateVariant image from that age
+identity. The identity image is not the frame-render reference image unless no
+state image exists yet.
 
 ## Video Generation Contract
 

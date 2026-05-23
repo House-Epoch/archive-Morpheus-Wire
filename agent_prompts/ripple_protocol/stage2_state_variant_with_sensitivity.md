@@ -91,10 +91,10 @@ physiological identity.
 ### Hard contract (read this first)
 
 **Every cast appearance in a frame implicates exactly one state variant.**
-The CastNode is the physiological invariant (build, age, ethnicity, base
-proportions, base wardrobe) — it does NOT define what the character is
-wearing or in what condition they appear in any specific frame. That is
-the state variant's job.
+The CastNode/CastIdentity tier is the physiological invariant (species, build,
+age, ethnicity, proportions) — it does NOT define what the character is wearing
+or in what condition they appear in any specific frame. That is the state
+variant's job.
 
 Look at every `frame.cast_visible[i]` in the run input. The `state` field
 on each entry pins that appearance to a CastStateVariant by `state_tag`.

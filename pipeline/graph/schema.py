@@ -97,8 +97,8 @@ class WorldContext(BaseModel):
     """Global world parameters. One per project.
 
     ACTIVE FIELDS (REP-overlay tracks + agents fulfill):
-      era, culture, technology_level, world_description, architecture_style,
-      principles
+      era, culture, technology_level, world_description, visuals,
+      architecture_style, principles
     DEPRECATED (excluded from operational schema; not tracked by REP overlay;
     kept here for backward-compat with downstream code):
       current_period, calendar_system, clothing_norms, traditions, social_norms,
@@ -141,6 +141,7 @@ class WorldContext(BaseModel):
 
     # Tone
     world_description: Optional[str] = None
+    visuals: Optional[str] = None
     genre: Optional[str] = Field(default=None, exclude=True)
     mood: Optional[str] = Field(default=None, exclude=True)
     themes: Optional[str] = Field(default=None, exclude=True)
@@ -237,7 +238,7 @@ class CastIdentity(BaseModel):
     """Static identity fields — physical appearance.
 
     ACTIVE FIELDS (REP-overlay tracks):
-      age_descriptor, gender, ethnicity, build, skin, hair_length,
+      species, age_descriptor, gender, ethnicity, build, skin, hair_length,
       hair_style, hair_color, physical_description, era, cultural_grounding,
       head, eyes, hair, face, stature, upperbody, lowerbody
     DEPRECATED (excluded from operational schema):
@@ -247,6 +248,7 @@ class CastIdentity(BaseModel):
     """
 
     # Physical (from Lucid Lines EntityFields)
+    species: str = "human"
     age_descriptor: Optional[str] = None    # "30s", "early 20s", "50-year-old"
     gender: Optional[str] = None
     ethnicity: Optional[str] = None
@@ -369,6 +371,16 @@ class CastNode(BaseModel):
             self.source_name = self.name or self.display_name
         if not self.name:
             self.name = self.display_name or self.source_name
+        species = (self.species or "").strip()
+        identity_species = (getattr(self.identity, "species", "") or "").strip()
+        if species and species.lower() != "human":
+            resolved_species = species
+        elif identity_species and identity_species.lower() != "human":
+            resolved_species = identity_species
+        else:
+            resolved_species = species or identity_species or "human"
+        self.species = resolved_species
+        self.identity.species = resolved_species
         return self
 
 
@@ -797,12 +809,11 @@ class FrameNode(BaseModel):
     video_storage_object_path: Optional[str] = None
     video_storage_bucket: Optional[str] = None
 
-    # Advisory continuity hints for inter-frame transitions. Optional; the
-    # existing per-cast blocking on `cast_visible[*]` remains authoritative.
-    # Frame agents may consume `sensitivity_hints.suggest_to_next_*` from
-    # the prior frame as a soft nudge; they must never override blocking
-    # decisions on their basis. See FrameSensitivityHints in
-    # `schema_support.py`. None = no hint authored this pass.
+    # Advisory continuity hints for inter-frame transitions. Optional graph
+    # telemetry only; frame prompt assembly does not surface prior-frame
+    # hints. The existing per-cast blocking on `cast_visible[*]` remains
+    # authoritative. See FrameSensitivityHints in `schema_support.py`.
+    # None = no hint authored this pass.
     sensitivity_hints: Optional[FrameSensitivityHints] = None
 
     provenance: Provenance = Field(default_factory=Provenance)
@@ -906,8 +917,6 @@ class VideoPromptNode(BaseModel):
         "sfx_description",
         "atmospheric_sound_description",
         "shot_description",
-        "lighting",
-        "emotion",
     ])
     motion_prompt: str = ""
     prompt_text: str = ""

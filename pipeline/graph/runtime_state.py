@@ -121,6 +121,7 @@ def mark_cast_variant_asset(
     state_tag: str,
     path_value: str | Path,
     *,
+    age_tag: str = "",
     run_id: str = "",
     actor: str = "",
     phase: str = "",
@@ -131,17 +132,71 @@ def mark_cast_variant_asset(
     tag = str(state_tag or "").strip()
     if not tag:
         raise ValueError(f"Missing cast variant state tag for {cast_id}")
-    variant = cast.state_variants.get(tag)
-    if variant is None:
+    age = str(age_tag or "").strip()
+    if age and age != "default":
+        from .schema import CastAgeVariant, CastStateVariant
+
+        age_variant = cast.age_variants.get(age)
+        if age_variant is None:
+            age_variant = CastAgeVariant(tag=age)
+            cast.age_variants[age] = age_variant
+        age_variant.tag = age_variant.tag or age
+        variants = age_variant.states
+    else:
         from .schema import CastStateVariant
 
-        variant = CastStateVariant(state_tag=tag, derived_from="base")
-        cast.state_variants[tag] = variant
+        variants = cast.state_variants
+        age = ""
+    variant = variants.get(tag)
+    if variant is None:
+        variant = CastStateVariant(parent_node_id=cast_id, state_tag=tag, derived_from="base")
+        variants[tag] = variant
+    variant.parent_node_id = variant.parent_node_id or cast_id
     variant.state_tag = tag
     variant.derived_from = variant.derived_from or "base"
-    media_path = validate_graph_media_path("cast_variant", cast_id, path_value, state_tag=tag)
+    media_path = validate_graph_media_path("cast_variant", cast_id, path_value, state_tag=tag, age_tag=age)
     variant.media_path = media_path
     variant.image_path = media_path
+    touch_provenance(cast.provenance, run_id=run_id, actor=actor, phase=phase)
+    return True
+
+
+def mark_cast_age_identity_asset(
+    graph: NarrativeGraph,
+    cast_id: str,
+    age_tag: str,
+    path_value: str | Path,
+    *,
+    run_id: str = "",
+    actor: str = "",
+    phase: str = "",
+) -> bool:
+    """Record a generated identity-only cast reference for one age tier."""
+    age = str(age_tag or "").strip()
+    if not age or age == "default":
+        mark_cast_asset(
+            graph,
+            cast_id,
+            path_value,
+            run_id=run_id,
+            actor=actor,
+            phase=phase,
+        )
+        return graph.cast.get(cast_id) is not None
+
+    cast = graph.cast.get(cast_id)
+    if cast is None:
+        return False
+    from .schema import CastAgeVariant
+
+    age_variant = cast.age_variants.get(age)
+    if age_variant is None:
+        age_variant = CastAgeVariant(tag=age)
+        cast.age_variants[age] = age_variant
+    age_variant.tag = age_variant.tag or age
+    media_path = validate_graph_media_path("cast_age_identity", cast_id, path_value, age_tag=age)
+    age_variant.media_path = media_path
+    age_variant.image_path = media_path
     touch_provenance(cast.provenance, run_id=run_id, actor=actor, phase=phase)
     return True
 
@@ -151,11 +206,17 @@ def _state_tag_text(value: object) -> str:
     return text or "base"
 
 
-def _cast_state_media_path(cast: object | None, state_tag: str) -> str:
+def _cast_state_media_path(cast: object | None, state_tag: str, *, age_tag: str = "") -> str:
     if cast is None:
         return ""
     tag = _state_tag_text(state_tag)
-    variant = (getattr(cast, "state_variants", None) or {}).get(tag)
+    age = str(age_tag or "").strip()
+    age_variant = None
+    if age and age != "default":
+        age_variant = (getattr(cast, "age_variants", None) or {}).get(age)
+        variant = (getattr(age_variant, "states", None) or {}).get(tag)
+    else:
+        variant = (getattr(cast, "state_variants", None) or {}).get(tag)
     for value in (
         getattr(variant, "media_path", None) if variant is not None else None,
         getattr(variant, "image_path", None) if variant is not None else None,
@@ -163,6 +224,14 @@ def _cast_state_media_path(cast: object | None, state_tag: str) -> str:
         text = str(value or "").strip()
         if text:
             return text
+    if age_variant is not None and tag == "base":
+        for value in (
+            getattr(age_variant, "media_path", None),
+            getattr(age_variant, "image_path", None),
+        ):
+            text = str(value or "").strip()
+            if text:
+                return text
     if tag == "base":
         return str(getattr(cast, "composite_path", "") or "").strip()
     return ""
@@ -191,8 +260,9 @@ def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
                 or getattr(visible, "active_state_tag", "")
                 or getattr(visible, "clothing_state", "")
             )
+            age_tag = str(getattr(visible, "active_age", "") or "").strip()
             cast = (getattr(graph, "cast", {}) or {}).get(cast_id)
-            desired = _cast_state_media_path(cast, state_tag)
+            desired = _cast_state_media_path(cast, state_tag, age_tag=age_tag)
             if not desired:
                 continue
             current = str(getattr(visible, "media_path", "") or "").strip()

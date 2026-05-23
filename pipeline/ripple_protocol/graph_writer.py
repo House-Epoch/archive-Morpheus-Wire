@@ -267,8 +267,8 @@ def _apply_frame_position(graph: Any, decisions: list[dict], round_index: int) -
 
     Also lands optional frame-level `sensitivity_hints` blocks emitted at
     the frame scope (no `cast_id` on the decision). Those persist onto
-    `FrameNode.sensitivity_hints` so the next frame's prompt assembler
-    surfaces them as `CONTINUITY HINT FROM PRIOR FRAME (advisory)`.
+    `FrameNode.sensitivity_hints` as graph telemetry only; frame prompt
+    assembly does not surface prior-frame hints.
     """
     writer = _writer_tag("frame_position_rep", round_index)
     n = 0

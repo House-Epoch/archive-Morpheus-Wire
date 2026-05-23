@@ -167,6 +167,8 @@ class CastAgeVariant(BaseModel):
     build: str = ""                                 # slim | average | stocky | muscular | gaunt | round
     hair_length: str = ""                           # bald | short | medium | shoulder | long | floor_length
     hair_color: str = ""                            # concrete color word
+    image_path: Optional[str] = Field(default=None, exclude=True)
+    media_path: Optional[str] = None
     # State variants for this age — the third tier. Every state's canonical
     # ID is `<cast_id>_<this.tag>_<state_tag>`.
     states: dict[str, "CastStateVariant"] = Field(default_factory=dict)

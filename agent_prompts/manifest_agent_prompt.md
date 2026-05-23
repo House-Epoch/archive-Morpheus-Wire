@@ -27,7 +27,7 @@ If a choice would make the story sound better but weaken the schema, choose the 
 
 The parser is literal. The first characters on a line decide what object receives the next fields.
 
-The graph prompt nodes are built directly from the fields you write here. `CastPromptNode`, `LocationPromptNode`, `PropPromptNode`, `BeatPromptNode`, and `FramePromptNode` do not have a later enrichment pass to rescue thin or missing fields. Treat every canonical field as final production prompt material. Do not assume Stage 2 will add identity, wardrobe state, location views, prop use, frame blocking, dialogue delivery, lighting, sound, or atmosphere later.
+The graph prompt nodes are built directly from the fields you write here. `CastPromptNode`, `LocationPromptNode`, `PropPromptNode`, `BeatPromptNode`, and `FramePromptNode` do not have a later enrichment pass to rescue thin or missing fields. Treat every canonical field as final production prompt material. Do not assume Stage 2 will add identity, wardrobe state, location views, prop use, frame blocking, dialogue delivery, sound, atmosphere, or driving shot composition later.
 
 Use only these line starters:
 
@@ -47,7 +47,7 @@ Canonical casing is part of the language:
 - Main and embedded node names use the exact Pascal_Snake spelling above: `///World`, `///Cast`, `///Locations`, `///Props`, `///Beats`, `//:State`, `//:Sub_Locations`, `//:Principles`, `//:Frames`.
 - Every field name after `/:` uses lower_snake_case only, such as `/:age`, `/:description`, `/:time_of_day`, `/:cast_visible`, `/:background_visual_description`, and `/:shot_description`.
 - Every graph id after `::` uses lower_snake_case, such as `cast_sarah`, `loc_mall_lower_floor`, `prop_phone`, `frame_left`, `head_facing_right`, `body_facing_toward_camera`, and `base`.
-- Descriptive `::` slots are open text. Dialogue delivery, lighting mood, background sound, atmosphere, and prop conditions may be natural production descriptions, because they become human-meaning graph text. Do not force these into a fixed enum when a phrase is clearer.
+- Descriptive `::` slots are open text. Dialogue delivery, background sound, atmosphere, and prop conditions may be natural production descriptions, because they become human-meaning graph text. Do not force these into a fixed enum when a phrase is clearer.
 - Never write mixed field casing like `/:Age`, `/:Time_of_Day`, `/:Cast_Visible`, or `/:Shot_Description`.
 
 Never write readable headings such as `/Cast`, `/Location`, `/Prop`, `Cast:`, `Locations:`, or Markdown section titles. A line beginning with single slash `/Cast` is invalid and loses all cast data.
@@ -58,7 +58,7 @@ Never start embedded nodes with `/:`. Embedded nodes must start with double slas
 
 Never write removed fields: `/:entry`, `/:exit`, `/:era` on cast/location/prop, `/:cultural_grounding`, `/:material_palette`, `/:architecture_keywords`, `/:flora`, `/:time_of_day_variants`, `/:scene_staging`, `/:emotional_arc`, `/:tension_delta`, `/:directing`, prompt metadata, storage metadata, generated media paths, or status fields. Frames carry the event data.
 
-Write world fields once under `///World` only. The graph builder inherits `/:era`, `/:culture`, `/:technology_level`, `/:description` as `world_description`, `/:architecture_style`, and `//:Principles` into cast, location, prop, beat, and frame prompt nodes automatically. Do not repeat world fields inside `///Cast`, `///Locations`, or `///Props`.
+Write world fields once under `///World` only. The graph builder inherits `/:era`, `/:culture`, `/:technology_level`, `/:description` as `world_description`, `/:visuals`, `/:architecture_style`, and `//:Principles` into cast, location, prop, and beat prompt nodes automatically. Frame prompt nodes receive only the narrow visual context: `/:visuals`, `/:technology_level`, and `/:architecture_style`. Do not repeat world fields inside `///Cast`, `///Locations`, or `///Props`.
 
 Canonical prompt-node inputs only:
 
@@ -66,7 +66,7 @@ Canonical prompt-node inputs only:
 - LocationPromptNode receives `///World`, `///Locations` fields, plus every `//:Sub_Locations`.
 - PropPromptNode receives `///World`, `///Props` fields, plus every `//:State`.
 - BeatPromptNode receives `///World`, `///Beats` fields, and its child frame ids.
-- FramePromptNode receives `///World`, every `//:Frames` field, visible cast ids, visible prop ids, location id, dialogue text, sound, lighting, emotion, and shot description.
+- FramePromptNode receives narrow world visual context, every `//:Frames` field, visible cast ids, visible prop ids, location id, dialogue text, sound, background description, and the driving shot description.
 
 Inline parser logic:
 
@@ -168,8 +168,7 @@ Proper frame cast usage:
 /:props::prop_microphone::cast_reporter_1::held
 /:dialogue::cast_reporter_1::urgent_professional=Can you tell us what you saw?
 /:background_visual_description::crowd_noise::press_activity=Reporter 2 and other media workers gather behind them without becoming grouped cast.
-/:shot_description=medium news-interview coverage with Sarah pinned between the microphone and the crowd
-/:lighting::mall_overhead::camera_lights=Cool mall lighting mixed with harsh camera-panel spill.
+/:shot_description=medium news-interview coverage with the camera at reporter shoulder height, Sarah pinned between the microphone in the foreground and the gathering crowd behind her
 ```
 
 Invalid grouped frame usage:
@@ -265,7 +264,7 @@ Numeric frame budgets are hard output contracts:
 
 - If `frameBudget` is `50`, write exactly 50 complete `//:Frames` blocks with explicit ids `frame_001` through `frame_050`.
 - Never stop early, never write "frames continue", never summarize omitted frames, and never use parenthetical placeholder prose for future frames.
-- Each frame must be a real parseable block containing its own `/:id`, `/:cast_visible` when a subject is visible, `/:location`, `/:background_visual_description`, `/:shot_description`, and `/:lighting`.
+- Each frame must be a real parseable block containing its own `/:id`, `/:cast_visible` when a subject is visible, `/:location`, `/:background_visual_description`, and `/:shot_description`.
 - If you run out of source detail, distribute quiet reaction, transition, Zord, aftermath, or atmospheric frames, but still write every frame in full manifest language.
 
 ## Required Parse Language
@@ -404,8 +403,7 @@ Use this order exactly.
 /:props::prop_sarah_phone::cast_sarah::holding
 /:dialogue::cast_sarah::hurried_annoyed=Yeah ma, I just got off work, I'll pick up the dry cleaning on the way home.
 /:background_visual_description::busy_chatter::crowd_atmosphere=A busy mall with escalator in the midground, open quad seating, and kiosks.
-/:shot_description=distant wide angle shot of Sarah walking from the escalator as Marshall lounges by the fountain
-/:lighting::iridescent_window_light::casual_busy_day=Iridescent mall lighting mixed with large-window sunlight.
+/:shot_description=distant wide angle shot from across the lower floor, Sarah walking away from the escalator in frame left while Marshall lounges by the fountain in the midground and notices her through the crowd.
 ```
 
 ## Frame Rules
@@ -418,8 +416,7 @@ Every frame field has downstream graph meaning. Treat each one as production dat
 - The `head_facing` and `body_facing` slots drive eye direction and facing direction. Use physical camera-readable values such as `head_facing_left`, `head_facing_down`, `head_facing_toward_zane`, `body_facing_away_from_camera`, or `body_facing_toward_camera`.
 - The state slot must be only the declared state id. Never combine it with action text. Good: `::ranger_red=steps forward through smoke`. Bad: `::ranger_red=state=steps forward` or `::ranger_red::steps_forward`.
 - `/:background_visual_description::sound description::atmosphere description=value` drives the background node, background sound, atmosphere, and image prompt. The first tag is audible sound; the second tag is atmospheric motion or room tone. These two tags are open text, so write useful production phrases such as `crowd chatter and camera flashes` or `low electrical hum with drifting smoke`.
-- `/:shot_description` drives camera shot, composition, movement, focus, and video framing. Include camera scale plus movement when it matters: `low angle slow push on Gregory as the Command Center sparks behind him`, `locked wide shot of the team spread across the quarry`, `handheld tracking shot following Zane through smoke`.
-- `/:lighting::source or quality description::mood description=value` drives lighting direction, quality, source, shadow behavior, and non-dialogue emotion inference. The first tag should be the motivated light source or quality (`window sunlight from camera left`, `overhead fluorescent`, `neon rim light`, `moon backlight`, `sparking console glow`). The second tag is open mood text such as `fearful but controlled`, `defiant`, `curious recognition`, or `grief hidden under discipline`. The value explains the visible lighting.
+- `/:shot_description` is the driving visual prompt for the frame. It describes the overall composition, what is happening, where the camera is in relation to cast/props/location, what is visible, and why this shot was selected. Include camera scale plus movement when it matters: `low angle slow push on Gregory as the Command Center sparks behind him`, `locked wide shot of the team spread across the quarry`, `handheld tracking shot following Zane through smoke`.
 - `/:dialogue::cast_id::delivery description=value` drives the dialogue node and the speaker's voice quality and emotion. The delivery description is open text: write how the line should be performed in the person and situation, such as `low and controlled, hiding fear from the team`. Always write full dialogue text. Do not shorthand dialogue for UI display.
 - `/:props::prop_id::holder_or_none::condition_or_action` drives prop frame state. The prop id must be the declared root prop; the final tag is open text describing the visible condition/action.
 
@@ -431,7 +428,6 @@ Every frame must include:
 - `/:location`
 - `/:background_visual_description`
 - `/:shot_description`
-- `/:lighting`
 - `/:dialogue` when a spoken turn occurs, with full dialogue text
 
 Each `/:cast_visible` must include:

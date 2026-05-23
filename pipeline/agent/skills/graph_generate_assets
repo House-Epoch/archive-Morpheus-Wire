@@ -24,11 +24,13 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 
 from pipeline.graph.prompt_assembler import (
+    assemble_cast_identity_prompt,
     assemble_composite_prompt,
     assemble_location_prompt,
     assemble_prop_prompt,
 )
 from pipeline.graph.runtime_state import (
+    mark_cast_age_identity_asset,
     mark_cast_asset,
     mark_cast_variant_asset,
     mark_location_asset,
@@ -36,9 +38,9 @@ from pipeline.graph.runtime_state import (
     project_relative_path,
     save_graph_projection,
 )
-from pipeline.graph.schema import CastStateVariant
+from pipeline.graph.schema import CastAgeVariant, CastStateVariant
 from pipeline.graph.store import GraphStore
-from media.paths import cast_composite_path, cast_variant_path, entity_image_candidates
+from media.paths import cast_age_identity_path, cast_composite_path, cast_variant_path, entity_image_candidates
 from core.telemetry import current_phase, current_run_id
 
 
@@ -76,6 +78,7 @@ def _emit_marker(marker_type: str, **fields: object) -> None:
 
 _SUBSTAGE_LABELS = {
     "cast": ("3a", "Cast composites"),
+    "cast_age_identity": ("3a", "Cast age identities"),
     "locations": ("3a", "Location grids"),
     "props": ("3a", "Prop references"),
 }
@@ -136,7 +139,11 @@ def _dedupe_generation_work_items(items: list[dict], *, include_variant: bool = 
         key = (
             str(item.get("category") or ""),
             str(item.get("entity_id") or ""),
-            str(item.get("variant_tag") or "") if include_variant else "",
+            (
+                f"{item.get('age_tag') or ''}:{item.get('variant_tag') or ''}"
+                if include_variant
+                else str(item.get("age_tag") or "")
+            ),
         )
         if key in seen:
             print(
@@ -415,6 +422,7 @@ async def generate_one(
     prompt_data = item["prompt_data"]
     category = item["category"]
     entity_id = item["entity_id"]
+    age_tag = str(item.get("age_tag") or "")
     out_abs: Path = item["out_abs"]
     out_abs.parent.mkdir(parents=True, exist_ok=True)
 
@@ -446,7 +454,7 @@ async def generate_one(
             "run_id": run_id or None,
             "phase": phase,
         }
-        if category == "cast":
+        if category in {"cast", "cast_age_identity"}:
             media_style = prompt_data.get("media_style")
             if media_style:
                 body["media_style"] = media_style
@@ -490,6 +498,7 @@ async def generate_one(
                 "success": False,
                 "category": category,
                 "entity_id": entity_id,
+                "age_tag": age_tag,
                 "path": str(out_abs),
                 "error": detail,
             }
@@ -517,6 +526,7 @@ async def generate_one(
             "success": True,
             "category": category,
             "entity_id": entity_id,
+            "age_tag": age_tag,
             "path": str(out_abs),
             "locked_reference": bool(response_payload.get("locked_reference")),
         }
@@ -534,6 +544,7 @@ async def generate_one(
             "success": False,
             "category": category,
             "entity_id": entity_id,
+            "age_tag": age_tag,
             "path": str(out_abs),
             "error": str(exc),
         }
@@ -613,44 +624,62 @@ def _world_prompt_for_cast_reference(graph) -> str:
     return str(getattr(world, "era", "") or "").strip()
 
 
-def _variant_edit_prompt(cast, variant: CastStateVariant, *, world_prompt: str = "") -> str:
+def _variant_detail_text(variant: CastStateVariant) -> str:
+    parts = [
+        str(getattr(variant, "description", "") or "").strip(),
+        str(getattr(variant, "clothing", "") or "").strip(),
+        str(getattr(variant, "top", "") or "").strip(),
+        str(getattr(variant, "bottom", "") or "").strip(),
+        str(getattr(variant, "headwear", "") or "").strip(),
+        str(getattr(variant, "footwear", "") or "").strip(),
+        str(getattr(variant, "accessory", "") or "").strip(),
+        str(getattr(variant, "condition", "") or "").strip(),
+    ]
+    return "; ".join(part for part in parts if part)
+
+
+def _variant_edit_prompt(cast, variant: CastStateVariant, *, age_tag: str = "default", world_prompt: str = "") -> str:
     tag = str(variant.state_tag or "").strip() or "base"
-    description = str(variant.description or "").strip()
-    instruction = description or _CAST_STATE_EDIT_INSTRUCTIONS.get(
+    details = _variant_detail_text(variant)
+    instruction = details or _CAST_STATE_EDIT_INSTRUCTIONS.get(
         tag,
-        f"make the character appear in the '{_humanize_tag(tag)}' state while preserving identity, wardrobe silhouette, face, body proportions, and art style",
+        f"make the character appear in the '{_humanize_tag(tag)}' state while preserving identity, face, body proportions, and art style",
     )
     name = _cast_display_name(cast) or "this character"
+    age = str(age_tag or "").strip() or "default"
+    age_line = "" if age == "default" else f"Active age identity source: '{_humanize_tag(age)}'. Preserve this age tier exactly.\n"
     world_line = (
-        "World and period lock: "
+        "State-era grounding: "
         + world_prompt
-        + ". Apply this era as a period constraint for grooming, textile logic, hair styling, uniform logic, and social role. Do not modernize clothing, tailoring, military dress, shoes, cosmetics, or hair. Do not add shared-world props, technology, vehicles, signage, architecture, headphones, electronics, weapons, documents, or background locations unless explicitly required by this state variant.\n"
+        + ". Use this only for plausible grooming, textile, footwear, and accessory logic. Do not add shared-world props, technology, vehicles, signage, architecture, weapons, documents, or background locations unless explicitly required by this state variant.\n"
         if world_prompt
         else ""
     )
     return (
         f"Create one portrait-format full-body image of {name}: state '{_humanize_tag(tag)}'.\n"
         f"Edit instruction: {instruction}.\n"
+        + age_line
         + world_line
-        + "Use the source image as the identity lock. Preserve the same character, face, body proportions, "
-        "core wardrobe design, pose readability, background simplicity, and visual style. Only change the "
-        "appearance details required by this state variant. Output exactly one person, one centered character only, one body, one pose, "
+        + "Use the source image as the CastIdentity lock for this age. Preserve the same character, species anatomy, face, body proportions, "
+        "age tier, pose readability, background simplicity, and visual style. Apply only the wardrobe, accessory, hair, injury, condition, "
+        "or surface details required by this CastStateVariant. Output exactly one person, one centered character only, one body, one pose, "
         "plain background, no contact-sheet layout. No companions, duplicate bodies, alternate versions, team lineup, "
         "front-back turnarounds, split panels, poster layout, nameplate, caption, typography, logo, watermark, UI, "
         "annotation panel, or readable text anywhere in the image."
     )
 
 
-def _collect_frame_state_tags(graph, cast_id: str) -> dict[str, str]:
-    tags: dict[str, str] = {}
+def _collect_frame_state_tags(graph, cast_id: str) -> dict[tuple[str, str], str]:
+    tags: dict[tuple[str, str], str] = {}
     for frame in graph.frames.values():
         for state in getattr(frame, "cast_visible", []) or []:
             if state.cast_id != cast_id:
                 continue
-            tag = str(state.active_state_tag or state.state or "").strip()
-            if not tag or tag == "base":
+            tag = str(state.active_state_tag or state.state or "base").strip() or "base"
+            age = str(getattr(state, "active_age", "") or "").strip() or "default"
+            if age == "default" and tag == "base":
                 continue
-            tags.setdefault(tag, frame.frame_id)
+            tags.setdefault((age, tag), frame.frame_id)
     return tags
 
 
@@ -665,13 +694,34 @@ def _ensure_cast_state_variants_from_frames(graph) -> int:
             )
             created += 1
     for cast_id, cast in graph.cast.items():
-        for tag, frame_id in _collect_frame_state_tags(graph, cast_id).items():
+        for (age_tag, tag), frame_id in _collect_frame_state_tags(graph, cast_id).items():
+            if age_tag != "default":
+                age_variant = cast.age_variants.get(age_tag)
+                if age_variant is None:
+                    age_variant = CastAgeVariant(tag=age_tag)
+                    cast.age_variants[age_tag] = age_variant
+                    created += 1
+                if tag in age_variant.states:
+                    variant = age_variant.states[tag]
+                    if not variant.trigger_frame:
+                        variant.trigger_frame = frame_id
+                    continue
+                age_variant.states[tag] = CastStateVariant(
+                    parent_node_id=cast_id,
+                    state_tag=tag,
+                    description="",
+                    derived_from="base",
+                    trigger_frame=frame_id,
+                )
+                created += 1
+                continue
             if tag in cast.state_variants:
                 variant = cast.state_variants[tag]
                 if not variant.trigger_frame:
                     variant.trigger_frame = frame_id
                 continue
             cast.state_variants[tag] = CastStateVariant(
+                parent_node_id=cast_id,
                 state_tag=tag,
                 description="",
                 derived_from="base",
@@ -684,6 +734,17 @@ def _ensure_cast_state_variants_from_frames(graph) -> int:
 def _cast_base_reference_path(project_dir: Path, cast_id: str, cast) -> Path:
     rel = str(cast.composite_path or "").strip() or cast_composite_path(cast_id)
     return project_dir / rel
+
+
+def _cast_identity_reference_path(project_dir: Path, cast_id: str, cast, *, age_tag: str = "default") -> Path:
+    age = str(age_tag or "").strip() or "default"
+    if age == "default":
+        return _cast_base_reference_path(project_dir, cast_id, cast)
+    age_variant = (getattr(cast, "age_variants", {}) or {}).get(age)
+    rel = ""
+    if age_variant is not None:
+        rel = str(getattr(age_variant, "media_path", "") or getattr(age_variant, "image_path", "") or "").strip()
+    return project_dir / (rel or cast_age_identity_path(cast_id, age))
 
 
 def _project_base_cast_variant_assets(
@@ -753,71 +814,103 @@ def _project_base_cast_variant_assets(
     return projected
 
 
+def _build_cast_age_identity_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
+    work_items: list[dict] = []
+    projected_results: list[dict] = []
+
+    for cast_id, cast in sorted(graph.cast.items()):
+        for age_tag, age_variant in sorted((cast.age_variants or {}).items()):
+            age = str(getattr(age_variant, "tag", "") or age_tag or "").strip()
+            if not age or age == "default":
+                continue
+            prompt_data = assemble_cast_identity_prompt(graph, cast_id, age_tag=age)
+            out_rel = prompt_data["out_path"]
+            out_abs = project_dir / out_rel
+
+            existing_media_path = str(getattr(age_variant, "media_path", "") or getattr(age_variant, "image_path", "") or "").strip()
+            existing_path = project_dir / existing_media_path if existing_media_path else out_abs
+            if skip_existing and _is_decodable_entity_asset(existing_path):
+                projected_results.append(
+                    {
+                        "success": True,
+                        "existing": True,
+                        "category": "cast_age_identity",
+                        "entity_id": cast_id,
+                        "age_tag": age,
+                        "path": str(existing_path),
+                    }
+                )
+                continue
+
+            work_items.append(
+                {
+                    "project_dir": project_dir,
+                    "category": "cast_age_identity",
+                    "entity_id": cast_id,
+                    "age_tag": age,
+                    "prompt_data": prompt_data,
+                    "out_rel": out_rel,
+                    "out_abs": out_abs,
+                }
+            )
+
+    return work_items, projected_results
+
+
+def _iter_cast_state_variants(cast) -> list[tuple[str, str, CastStateVariant]]:
+    variants: list[tuple[str, str, CastStateVariant]] = []
+    for tag, variant in sorted((getattr(cast, "state_variants", {}) or {}).items()):
+        state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip() or "base"
+        variants.append(("default", state_tag, variant))
+    for age_tag, age_variant in sorted((getattr(cast, "age_variants", {}) or {}).items()):
+        age = str(getattr(age_variant, "tag", "") or age_tag or "").strip()
+        if not age or age == "default":
+            continue
+        for tag, variant in sorted((getattr(age_variant, "states", {}) or {}).items()):
+            state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip() or "base"
+            variants.append((age, state_tag, variant))
+    return variants
+
+
 def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
     work_items: list[dict] = []
     projected_results: list[dict] = []
     world_prompt = _world_prompt_for_cast_reference(graph)
 
     for cast_id, cast in sorted(graph.cast.items()):
-        base_path = _cast_base_reference_path(project_dir, cast_id, cast)
-        if not base_path.exists():
-            # Variants depend on the base composite as the image-edit
-            # input. If the base never landed (Replicate 502, model
-            # rejection, prompt error, etc.), every variant for this
-            # cast member is silently dropped — which is the live
-            # symptom we surfaced 2026-04-28: a project's graph
-            # has `cast_X.state_variants = {wonderstruck, contemplative}`
-            # but `screenwire_project_assets` has neither the base
-            # `_ref.png` nor any `<tag>_ref.png` rows. The user sees
-            # "no variants exist" with no telemetry to explain why.
-            #
-            # Emit a CHECKPOINT marker per skipped variant so the UI's
-            # Recent Failures strip + the events table both surface
-            # the cause. Use status="skipped" so circuit-breaker /
-            # retry logic doesn't treat this as a generation failure
-            # — the variant didn't fail, it never ran.
-            skipped_tags = sorted(
-                tag for tag, variant in cast.state_variants.items()
-                if str(tag or variant.state_tag or "").strip() not in ("", "base")
-            )
-            if skipped_tags:
+        for age_tag, tag, variant in _iter_cast_state_variants(cast):
+            base_path = _cast_identity_reference_path(project_dir, cast_id, cast, age_tag=age_tag)
+            if not _is_decodable_entity_asset(base_path):
+                id_suffix = f"{age_tag}:{tag}" if age_tag != "default" else tag
                 print(
-                    f"  SKIP: {len(skipped_tags)} cast variant(s) for {cast_id} — "
-                    f"missing base composite {base_path}. Tags: {skipped_tags}"
+                    f"  SKIP: cast variant {cast_id}:{id_suffix} — "
+                    f"missing age identity reference {base_path}"
                 )
-                for tag in skipped_tags:
-                    _emit_marker(
-                        "CHECKPOINT",
-                        kind="cast_variant",
-                        id=f"{cast_id}:{tag}",
-                        status="skipped",
-                        reason="base_composite_missing",
-                        base_path=str(base_path),
-                        duration_ms=0,
-                    )
-            else:
-                # No variants requested for this cast member — nothing
-                # to skip and no need to clutter logs.
-                pass
-            continue
-
-        for tag, variant in sorted(cast.state_variants.items()):
-            tag = str(tag or variant.state_tag or "").strip()
-            if not tag or tag == "base":
+                _emit_marker(
+                    "CHECKPOINT",
+                    kind="cast_variant",
+                    id=f"{cast_id}:{id_suffix}",
+                    status="skipped",
+                    reason="age_identity_missing",
+                    base_path=str(base_path),
+                    duration_ms=0,
+                )
                 continue
             variant.state_tag = tag
-            out_rel = cast_variant_path(cast_id, tag)
+            variant.parent_node_id = variant.parent_node_id or cast_id
+            out_rel = cast_variant_path(cast_id, tag, age_tag=age_tag)
             out_abs = project_dir / out_rel
 
             existing_media_path = (variant.media_path or variant.image_path or "").strip()
             existing_path = project_dir / existing_media_path if existing_media_path else out_abs
-            if skip_existing and _is_valid_asset(existing_path):
+            if skip_existing and _is_decodable_entity_asset(existing_path):
                 projected_results.append(
                     {
                         "success": True,
                         "existing": True,
                         "category": "cast_variant",
                         "entity_id": cast_id,
+                        "age_tag": age_tag,
                         "variant_tag": tag,
                         "path": str(existing_path),
                     }
@@ -829,11 +922,12 @@ def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: b
                     "project_dir": project_dir,
                     "category": "cast_variant",
                     "entity_id": cast_id,
+                    "age_tag": age_tag,
                     "variant_tag": tag,
                     "base_abs": base_path,
                     "out_rel": out_rel,
                     "out_abs": out_abs,
-                    "prompt": _variant_edit_prompt(cast, variant, world_prompt=world_prompt),
+                    "prompt": _variant_edit_prompt(cast, variant, age_tag=age_tag, world_prompt=world_prompt),
                 }
             )
 
@@ -851,6 +945,8 @@ async def generate_cast_variant_one(
 
     cast_id = item["entity_id"]
     tag = item["variant_tag"]
+    age_tag = str(item.get("age_tag") or "default")
+    marker_id = f"{cast_id}:{age_tag}:{tag}" if age_tag != "default" else f"{cast_id}:{tag}"
     out_abs: Path = item["out_abs"]
     out_abs.parent.mkdir(parents=True, exist_ok=True)
     started = _time.monotonic()
@@ -858,7 +954,7 @@ async def generate_cast_variant_one(
     _emit_marker(
         "ACTIVITY",
         kind="cast_variant",
-        id=f"{cast_id}:{tag}",
+        id=marker_id,
         action="edit",
         endpoint="edit-image",
     )
@@ -893,7 +989,7 @@ async def generate_cast_variant_one(
             _emit_marker(
                 "CHECKPOINT",
                 kind="cast_variant",
-                id=f"{cast_id}:{tag}",
+                id=marker_id,
                 status="failed",
                 error_type=error_type,
                 duration_ms=duration_ms,
@@ -902,6 +998,7 @@ async def generate_cast_variant_one(
                 "success": False,
                 "category": "cast_variant",
                 "entity_id": cast_id,
+                "age_tag": age_tag,
                 "variant_tag": tag,
                 "path": str(out_abs),
                 "error": detail,
@@ -915,7 +1012,7 @@ async def generate_cast_variant_one(
         _emit_marker(
             "CHECKPOINT",
             kind="cast_variant",
-            id=f"{cast_id}:{tag}",
+            id=marker_id,
             status="succeeded",
             path=item["out_rel"],
             model=model_used,
@@ -925,6 +1022,7 @@ async def generate_cast_variant_one(
             "success": True,
             "category": "cast_variant",
             "entity_id": cast_id,
+            "age_tag": age_tag,
             "variant_tag": tag,
             "path": str(out_abs),
         }
@@ -933,7 +1031,7 @@ async def generate_cast_variant_one(
         _emit_marker(
             "CHECKPOINT",
             kind="cast_variant",
-            id=f"{cast_id}:{tag}",
+            id=marker_id,
             status="failed",
             error_type=type(exc).__name__,
             duration_ms=duration_ms,
@@ -942,6 +1040,7 @@ async def generate_cast_variant_one(
             "success": False,
             "category": "cast_variant",
             "entity_id": cast_id,
+            "age_tag": age_tag,
             "variant_tag": tag,
             "path": str(out_abs),
             "error": str(exc),
@@ -961,15 +1060,15 @@ async def generate_cast_variant_batch(
     results: list[dict] = []
     grouped: dict[str, list[dict]] = defaultdict(list)
     for item in items:
-        grouped[str(item.get("entity_id") or "")].append(item)
+        grouped[f"{item.get('entity_id') or ''}:{item.get('age_tag') or 'default'}"].append(item)
     cast_groups = list(grouped.items())
 
     async def generate_variant_group(client: httpx.AsyncClient, group_items: list[dict]) -> list[dict]:
-        # A cast may have several state variants, but identity-lock edits
-        # should not race each other for the same source composite. Running
-        # one prompt at a time per cast keeps logs, output paths, and model
-        # context deterministic while still allowing different cast members
-        # to render in parallel.
+        # A cast age may have several state variants, but identity-lock edits
+        # should not race each other for the same source identity image.
+        # Running one prompt at a time per cast-age keeps logs, output paths,
+        # and model context deterministic while still allowing different age
+        # sources to render in parallel.
         group_results: list[dict] = []
         for group_item in group_items:
             group_results.append(await generate_cast_variant_one(client, group_item, run_id=run_id, phase=phase))
@@ -983,7 +1082,7 @@ async def generate_cast_variant_batch(
             prompt_count = sum(len(group_items) for _, group_items in batch)
             print(
                 f"  Variant batch {batch_num}/{total_batches} — dispatching "
-                f"{prompt_count} item(s) across {len(batch)} cast member(s)"
+                f"{prompt_count} item(s) across {len(batch)} cast-age group(s)"
             )
             tasks = [
                 asyncio.create_task(generate_variant_group(client, group_items))
@@ -1000,7 +1099,7 @@ async def generate_cast_variant_batch(
                         batch_success += 1
                         print(
                             f"  OK: {Path(result['path']).name} "
-                            f"({completed_idx}/{len(batch)} cast group in variant batch)"
+                            f"({completed_idx}/{len(batch)} cast-age group in variant batch)"
                         )
                     else:
                         failed += 1
@@ -1222,13 +1321,74 @@ def main() -> None:
             graph_updates += 1
 
         if category == "cast":
-            graph_updates += _project_base_cast_variant_assets(
+            age_work_items, age_projected_results = _build_cast_age_identity_work_items(
                 graph,
                 project_dir,
-                run_id=run_id,
-                phase=phase,
                 skip_existing=args.skip_existing,
             )
+            age_work_items = _dedupe_generation_work_items(age_work_items)
+            age_total = len(age_work_items) + len(age_projected_results)
+            if age_total:
+                _emit_marker(
+                    "SUBSTAGE",
+                    phase=3,
+                    stage="3a",
+                    label="Cast age identities",
+                    total=age_total,
+                    existing=len(age_projected_results),
+                    pending=len(age_work_items),
+                )
+                print(f"\n--- Cast Age Identities ({age_total}) ---")
+
+                for result in age_projected_results:
+                    age_tag = str(result.get("age_tag") or "default")
+                    print(f"  OK: {Path(result['path']).name} (existing)")
+                    _emit_marker(
+                        "CHECKPOINT",
+                        kind="cast_age_identity",
+                        id=f"{result.get('entity_id', '')}:{age_tag}",
+                        status="succeeded",
+                        path=Path(result["path"]).name,
+                        existing="true",
+                        duration_ms=0,
+                    )
+
+                age_success = len(age_projected_results)
+                age_failed = 0
+                generated_age_results: list[dict] = []
+                if age_work_items:
+                    batch_success, batch_failed, generated_age_results = asyncio.run(
+                        generate_batch(
+                            age_work_items,
+                            batch_size=args.batch_size,
+                            run_id=run_id,
+                            phase=phase,
+                        )
+                    )
+                    age_success += batch_success
+                    age_failed += batch_failed
+
+                for result in age_projected_results + generated_age_results:
+                    if not result.get("success"):
+                        continue
+                    rel_path = project_relative_path(project_dir, result["path"])
+                    if not rel_path:
+                        continue
+                    if mark_cast_age_identity_asset(
+                        graph,
+                        str(result.get("entity_id") or ""),
+                        str(result.get("age_tag") or "default"),
+                        rel_path,
+                        run_id=run_id,
+                        actor="graph_generate_assets",
+                        phase=phase,
+                    ):
+                        graph_updates += 1
+
+                total += age_total
+                success += age_success
+                failed += age_failed
+
             variant_work_items, variant_projected_results = _build_cast_variant_work_items(
                 graph,
                 project_dir,
@@ -1249,11 +1409,17 @@ def main() -> None:
                 print(f"\n--- Cast State Variants ({variant_total}) ---")
 
                 for result in variant_projected_results:
+                    age_tag = str(result.get("age_tag") or "default")
+                    id_suffix = (
+                        f"{age_tag}:{result.get('variant_tag', '')}"
+                        if age_tag != "default"
+                        else str(result.get("variant_tag", ""))
+                    )
                     print(f"  OK: {Path(result['path']).name} (existing)")
                     _emit_marker(
                         "CHECKPOINT",
                         kind="cast_variant",
-                        id=f"{result.get('entity_id', '')}:{result.get('variant_tag', '')}",
+                        id=f"{result.get('entity_id', '')}:{id_suffix}",
                         status="succeeded",
                         path=Path(result["path"]).name,
                         existing="true",
@@ -1286,6 +1452,7 @@ def main() -> None:
                         str(result.get("entity_id") or ""),
                         str(result.get("variant_tag") or ""),
                         rel_path,
+                        age_tag=str(result.get("age_tag") or "default"),
                         run_id=run_id,
                         actor="graph_generate_assets",
                         phase=phase,

@@ -12,13 +12,14 @@ from PIL import Image
 import web.sidecar_app as server
 import web.workspace_api as workspace_api
 import web.workspace_graph as workspace_graph
-from pipeline.graph.prompt_assembler import assemble_composite_prompt
+from pipeline.graph.prompt_assembler import assemble_cast_identity_prompt, assemble_composite_prompt
 from pipeline.graph.runtime_state import (
+    mark_cast_age_identity_asset,
     mark_cast_variant_asset,
     mark_cast_asset,
     save_graph_projection,
 )
-from pipeline.graph.schema import CastStateVariant, FramePromptNode
+from pipeline.graph.schema import CastAgeVariant, CastIdentity, CastNode, CastStateVariant, FramePromptNode, SpeciesRecord
 from pipeline.graph.store import GraphStore
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
@@ -243,6 +244,39 @@ def test_cast_variant_asset_marks_media_path(tmp_path: Path) -> None:
     assert variant.image_path == "cast/variants/cast_nova_rain_drenched.png"
 
 
+def test_cast_age_variant_assets_mark_nested_media_paths(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    graph.cast["cast_nova"].age_variants["child_8"] = CastAgeVariant(
+        tag="child_8",
+        summary="Nova as a child",
+        states={
+            "school_uniform": CastStateVariant(
+                parent_node_id="cast_nova",
+                state_tag="school_uniform",
+                top="blue blazer",
+            )
+        },
+    )
+
+    assert mark_cast_age_identity_asset(
+        graph,
+        "cast_nova",
+        "child_8",
+        "cast/composites/cast_nova_child_8_ref.png",
+    )
+    assert mark_cast_variant_asset(
+        graph,
+        "cast_nova",
+        "school_uniform",
+        "cast/variants/cast_nova_child_8_school_uniform.png",
+        age_tag="child_8",
+    )
+
+    age_variant = graph.cast["cast_nova"].age_variants["child_8"]
+    assert age_variant.media_path == "cast/composites/cast_nova_child_8_ref.png"
+    assert age_variant.states["school_uniform"].media_path == "cast/variants/cast_nova_child_8_school_uniform.png"
+
+
 def test_phase4_projects_base_cast_variant_for_frame_owned_refs(tmp_path: Path) -> None:
     module = _load_graph_generate_assets_module()
     graph = build_live_smoke_graph(tmp_path)
@@ -294,6 +328,41 @@ def test_save_graph_projection_fills_frame_cast_media_paths_from_variants(tmp_pa
     assert saved.frame_prompt_nodes["f_001"].cast_media_paths["cast_nova"] == "cast/variants/cast_nova_base.png"
 
 
+def test_save_graph_projection_uses_active_age_cast_state_paths(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    graph.cast["cast_nova"].age_variants["child_8"] = CastAgeVariant(
+        tag="child_8",
+        states={
+            "school_uniform": CastStateVariant(
+                parent_node_id="cast_nova",
+                state_tag="school_uniform",
+                media_path="cast/variants/cast_nova_child_8_school_uniform.png",
+            )
+        },
+    )
+    frame = graph.frames["f_001"]
+    frame.cast_visible[0].active_age = "child_8"
+    frame.cast_visible[0].active_state_tag = "school_uniform"
+    frame.cast_visible[0].state = "school_uniform"
+    frame.cast_visible[0].media_path = ""
+    graph.frame_prompt_nodes["f_001"] = FramePromptNode(
+        frame_id="f_001",
+        parent_beat_id=frame.parent_beat_id,
+        visible_cast_ids=["cast_nova"],
+        frame=frame,
+    )
+    graph.frame_prompt_nodes["f_001"].cast_media_paths = {}
+
+    save_graph_projection(graph, tmp_path)
+
+    saved = GraphStore(tmp_path).load()
+    assert saved.frames["f_001"].cast_visible[0].media_path == "cast/variants/cast_nova_child_8_school_uniform.png"
+    assert (
+        saved.frame_prompt_nodes["f_001"].cast_media_paths["cast_nova"]
+        == "cast/variants/cast_nova_child_8_school_uniform.png"
+    )
+
+
 def test_cast_reference_prompts_forbid_labels_and_extra_people(tmp_path: Path) -> None:
     module = _load_graph_generate_assets_module()
     graph = build_live_smoke_graph(tmp_path)
@@ -312,3 +381,78 @@ def test_cast_reference_prompts_forbid_labels_and_extra_people(tmp_path: Path) -
         assert "no companions" in text
         assert "readable text" in text
         assert "nameplate" in text
+
+
+def test_cast_identity_prompt_is_species_owned_and_state_free_per_age(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    cast = graph.cast["cast_nova"]
+    cast.species = "auroran"
+    schema_node = CastNode(cast_id="cast_luma", name="Luma", species="auroran", identity=CastIdentity())
+    assert schema_node.identity.species == "auroran"
+    graph.world.species_records.append(
+        SpeciesRecord(tag="auroran", anatomy="translucent throat fan and pearl-gray skin")
+    )
+    cast.age_variants["child_8"] = CastAgeVariant(
+        tag="child_8",
+        summary="small child with softer cheeks and wary eyes",
+        height="short",
+        build="slight",
+        hair_length="chin-length",
+        hair_color="auburn",
+        states={
+            "school_uniform": CastStateVariant(
+                parent_node_id="cast_nova",
+                state_tag="school_uniform",
+                top="blue blazer",
+                condition="muddy knees",
+            )
+        },
+    )
+
+    payload = assemble_cast_identity_prompt(graph, "cast_nova", age_tag="child_8")
+    prompt = payload["prompt"].lower()
+
+    assert payload["out_path"] == "cast/composites/cast_nova_child_8_ref.png"
+    assert "species: auroran" in prompt
+    assert "translucent throat fan" in prompt
+    assert "active age tag: child_8" in prompt
+    assert "small child with softer cheeks" in prompt
+    assert "blue blazer" not in prompt
+    assert "muddy knees" not in prompt
+    assert "identity pass only" in prompt
+
+
+def test_phase4_cast_state_work_items_derive_from_matching_age_identity(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+    graph = build_live_smoke_graph(tmp_path)
+    cast = graph.cast["cast_nova"]
+    cast.state_variants["base"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="base",
+        clothing="weatherproof black coat",
+    )
+    cast.age_variants["child_8"] = CastAgeVariant(
+        tag="child_8",
+        summary="Nova as a child",
+        states={
+            "school_uniform": CastStateVariant(
+                parent_node_id="cast_nova",
+                state_tag="school_uniform",
+                top="blue blazer",
+            )
+        },
+    )
+    _write_image(tmp_path / "cast/composites/cast_nova_ref.png")
+    _write_image(tmp_path / "cast/composites/cast_nova_child_8_ref.png")
+
+    work_items, projected = module._build_cast_variant_work_items(graph, tmp_path, skip_existing=False)
+
+    assert projected == []
+    by_key = {
+        (item["age_tag"], item["variant_tag"]): item
+        for item in work_items
+    }
+    assert by_key[("default", "base")]["base_abs"] == tmp_path / "cast/composites/cast_nova_ref.png"
+    assert by_key[("default", "base")]["out_rel"] == "cast/variants/cast_nova_base.png"
+    assert by_key[("child_8", "school_uniform")]["base_abs"] == tmp_path / "cast/composites/cast_nova_child_8_ref.png"
+    assert by_key[("child_8", "school_uniform")]["out_rel"] == "cast/variants/cast_nova_child_8_school_uniform.png"

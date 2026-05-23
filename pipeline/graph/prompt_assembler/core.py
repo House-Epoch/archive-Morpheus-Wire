@@ -40,7 +40,7 @@ from pipeline.graph.reference_collector import (
 
 from pipeline.graph.store import GraphStore
 from core.telemetry import current_run_id
-from media.paths import cast_composite_path, frame_image_path, location_primary_path, prop_image_path
+from media.paths import cast_age_identity_path, cast_composite_path, frame_image_path, location_primary_path, prop_image_path
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -64,9 +64,9 @@ from media.paths import cast_composite_path, frame_image_path, location_primary_
 # 3D), film stock / grain, render aesthetic, color-grade contour
 # (high-contrast vs soft, neutral vs warm), and shallow-depth-of-field
 # language. Specific lighting direction, palette colors, skin-tone
-# bias, and time-of-day mood are now exclusively driven by the
-# directing layer (POSITION BLOCKS / ACTING / CAMERA / environment
-# lighting fields on each frame).
+# bias, and time-of-day mood are now driven by the authored frame
+# composition surface: driving shot description, background, position
+# blocks, acting, and camera context.
 MEDIA_STYLE_PREFIX = {
     "new_digital_anime":  "anime modern, a high-fidelity, polished 2D digital anime illustration aesthetic with clean, defined linework, smooth gradient shading, and advanced photorealistic material rendering. ",
     "live_retro_grain":   "live action, refined fine-grain vintage analog film emulation. ",
@@ -283,6 +283,7 @@ def _world_grounding_prompt(graph: NarrativeGraph) -> str:
         "culture",
         "technology_level",
         "world_description",
+        "visuals",
         "architecture_style",
         "principles",
     ):
@@ -302,11 +303,9 @@ _REFERENCE_WORLD_KEYS: dict[str, tuple[str, ...]] = {
     "cast": ("era",),
     "location": ("era", "technology_level", "architecture_style"),
     "prop": ("era", "technology_level"),
-    # Frame renders ride the same era + technology_level grounding as
-    # props (these are aesthetic-only style modifiers per the world
-    # field discipline — they prefix-tone the render, never name
-    # subjects). Architecture stays on location references only.
-    "frame": ("era", "technology_level"),
+    # Frame renders receive only aesthetic world context. These fields
+    # tone palette/material/era plausibility and must not add subjects.
+    "frame": ("visuals", "technology_level", "architecture_style"),
 }
 
 
@@ -2505,8 +2504,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
     direct_frame_text = _direct_prompt_join(
         getattr(frame, "shot_description", ""),
         getattr(frame, "background_visual_description", ""),
-        getattr(frame, "lighting", ""),
-        getattr(frame, "emotion", ""),
     )
     visible_cast_ids = _frame_visible_cast_ids(graph, frame, prompt_node)
     visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
@@ -2556,56 +2553,14 @@ def _assemble_image_prompt_from_frame_prompt_node(
             if str(rel or "").strip()
         ]
 
-    # Advisory continuity nudge from the prior frame's sensitivity_hints,
-    # when authored. Optional and non-overriding — the model may honor or
-    # ignore based on the authoritative blocking decisions.
-    hint_lines: list[str] = []
-    frame_order = getattr(graph, "frame_order", []) or []
-    if frame_order and frame_id in frame_order:
-        idx = frame_order.index(frame_id)
-        if idx > 0:
-            prev_frame_id = frame_order[idx - 1]
-            prev_frame = graph.frames.get(prev_frame_id)
-            prev_hints = getattr(prev_frame, "sensitivity_hints", None) if prev_frame else None
-            if prev_hints is not None:
-                suggest_next = (prev_hints.suggest_to_next_frame or "").strip()
-                suggest_kind = (prev_hints.suggest_to_next_kind or "none").strip()
-                if suggest_next and suggest_kind != "none":
-                    hint_lines.append(
-                        f"Prior frame {prev_frame_id} suggests for this frame "
-                        f"({suggest_kind}): {suggest_next}. Honor if it serves "
-                        "the beat; ignore if it conflicts with this frame's "
-                        "authoritative blocking."
-                    )
-
-    # World era + technology_level grounding — last section so it
-    # tones the render without leaking subjects into the higher-priority
-    # composition fields above. Same aesthetic-only discipline as the
-    # reference prompts: the world fields are style modifiers, never
-    # named subjects. Architecture stays on the location reference only.
-    world_grounding_line = _reference_world_prompt(graph, "frame", prompt_node)
-    world_grounding_section_lines: list[str] = []
-    if world_grounding_line:
-        world_grounding_section_lines.append(
-            "World and period lock: "
-            + world_grounding_line
-            + ". Apply these as aesthetic style modifiers (palette, "
-            "material logic, lighting tendency, era plausibility). "
-            "Do not introduce subjects or props named in the world "
-            "fields — they are tone, not inventory."
-        )
-
     frame_fields = [
-        _format_section("SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
+        _format_section("DRIVING SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
         _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
-        _format_section("LIGHTING", [getattr(frame, "lighting", "")]),
-        _format_section("EMOTION", [getattr(frame, "emotion", "")]),
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
         _format_section("VISIBLE CAST", visible_cast_lines),
         _format_section("CAST-TO-CAST RELATIONS (advisory)", cast_to_cast_lines),
         _format_section("VISIBLE PROPS", visible_prop_lines),
-        _format_section("CONTINUITY HINT FROM PRIOR FRAME (advisory)", hint_lines),
-        _format_section("WORLD AND PERIOD LOCK", world_grounding_section_lines),
+        _format_section("WORLD VISUAL CONTEXT", [_reference_world_prompt(graph, "frame", prompt_node)]),
     ]
     prompt = "\n\n".join(
         section
@@ -3010,8 +2965,6 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             _format_section("FRAME VISUAL", [
                 frame_scalar("shot_description"),
                 frame_scalar("background_visual_description"),
-                frame_scalar("lighting"),
-                frame_scalar("emotion"),
             ]),
             _format_section("FRAME AUDIO", [
                 frame_scalar("sfx_description"),
@@ -3082,8 +3035,6 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "sfx_description": frame_scalar("sfx_description"),
         "atmospheric_sound_description": frame_scalar("atmospheric_sound_description"),
         "shot_description": frame_scalar("shot_description"),
-        "lighting": frame_scalar("lighting"),
-        "emotion": frame_scalar("emotion"),
         "voice_delivery": dialogue_delivery,
         "dialogue_pacing": dialogue_pacing,
         "voice_tempo": primary_voice_tempo,
@@ -3115,8 +3066,8 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
-    """Build a cast composite image prompt from canonical cast prompt fields."""
+def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_tag: str = "default") -> dict:
+    """Build an identity-only cast reference prompt for one age tier."""
     cast = graph.cast.get(cast_id)
     if not cast:
         raise KeyError(f"Cast {cast_id} not found")
@@ -3125,7 +3076,8 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
 
     identity = cast.identity
     prompt_node = getattr(graph, "cast_prompt_nodes", {}).get(cast_id) if getattr(graph, "cast_prompt_nodes", None) else None
-    base_state = (cast.state_variants or {}).get("base")
+    requested_age = str(age_tag or "").strip() or "default"
+    active_age_variant = None if requested_age == "default" else (cast.age_variants or {}).get(requested_age)
 
     def _clean(value: object) -> str:
         if value is None:
@@ -3135,17 +3087,18 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
         return str(value).strip()
 
     canonical_parts: list[str] = []
-    if prompt_node is not None and _clean(getattr(prompt_node, "identity_prompt", "")):
+    if requested_age == "default" and prompt_node is not None and _clean(getattr(prompt_node, "identity_prompt", "")):
         canonical_parts.append(_clean(getattr(prompt_node, "identity_prompt", "")))
-    elif prompt_node is not None and _clean(getattr(prompt_node, "prompt_text", "")):
+    elif requested_age == "default" and prompt_node is not None and _clean(getattr(prompt_node, "prompt_text", "")):
         canonical_parts.append(_clean(getattr(prompt_node, "prompt_text", "")))
     else:
         # Promoted top-level identity fields (PR-86 schema): age and species
         # take precedence over their legacy `identity.*` equivalents. Empty
         # values fall through to the legacy fields below for back-compat.
+        age_text = (cast.age or identity.age_descriptor) if requested_age == "default" else identity.age_descriptor
         for value in (
             cast.display_name or cast.name,
-            cast.age or identity.age_descriptor,
+            age_text,
             identity.gender,
             identity.ethnicity,
             identity.head,
@@ -3157,88 +3110,62 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
             identity.stature,
             identity.upperbody,
             identity.lowerbody,
+            identity.physical_description,
         ):
             cleaned = _clean(value)
             if cleaned:
                 canonical_parts.append(cleaned)
 
-    # Species anatomy baseline — only non-human cast contribute here. Look
-    # up the SpeciesRecord on WorldContext and prepend the anatomy line
-    # ahead of state/wardrobe so the renderer locks the biology before
-    # applying clothing. Renderer-critical for Twi'lek / Vulcan / etc.
-    if (cast.species or "").strip().lower() not in ("", "human"):
+    identity_species = _clean(getattr(identity, "species", ""))
+    cast_species = _clean(getattr(cast, "species", ""))
+    if cast_species and cast_species.lower() != "human":
+        species = cast_species
+    elif identity_species and identity_species.lower() != "human":
+        species = identity_species
+    else:
+        species = identity_species or cast_species or "human"
+    # Species anatomy is part of identity, not state. Emit it for every
+    # cast so downstream state renders inherit the same biology.
+    if species.lower() not in ("", "human"):
         anatomy = ""
         for record in getattr(graph.world, "species_records", []) or []:
-            if (record.tag or "").strip().lower() == cast.species.strip().lower():
+            if (record.tag or "").strip().lower() == species.lower():
                 anatomy = _clean(record.anatomy)
                 break
         if anatomy:
             canonical_parts.append(
-                f"Species: {cast.species} ({anatomy}). Honor this anatomy "
-                "as the cast's biological baseline before applying wardrobe."
+                f"Species: {species} ({anatomy}). Honor this anatomy as the cast's biological baseline."
             )
         else:
-            canonical_parts.append(
-                f"Species: {cast.species}. Treat as non-human baseline."
-            )
+            canonical_parts.append(f"Species: {species}. Treat this as the biological baseline.")
+    else:
+        canonical_parts.append("Species: human.")
 
-    # Age-variant disclosure — only emit when variants are declared. The
-    # composite renders the DEFAULT-age portrait. The cast owns the age,
-    # the age owns the state, and every state's canonical addressable
-    # identifier is `<cast_id>_<age_tag>_<state_tag>`. Variants are listed
-    # as "<cast_name> at <age_tag>" because the variant IS the same cast
-    # at a different age — never a different person.
-    if cast.age_variants:
-        from pipeline.graph.schema_support import cast_state_composite_id
-        cast_display = _clean(cast.display_name or cast.name or cast.cast_id) or cast.cast_id
-        variant_lines: list[str] = []
-        for variant_tag, variant in cast.age_variants.items():
-            tag = (variant.tag or variant_tag or "").strip()
-            if not tag:
-                continue
-            # Render each variant's own states as their full composite
-            # IDs so downstream readers see exactly how to address each
-            # rendered state. Sort for deterministic prompt diffs.
-            state_ids = sorted(
-                cast_state_composite_id(cast.cast_id, tag, st)
-                for st in (variant.states or {}).keys()
-                if st
-            )
-            states_segment = (
-                f" [own states: {', '.join(state_ids)}]" if state_ids else ""
-            )
-            summary = _clean(variant.summary)
-            summary_segment = f" — {summary}" if summary else ""
-            variant_lines.append(
-                f"{cast_display} at {tag}{states_segment}{summary_segment}"
-            )
-        if variant_lines:
-            canonical_parts.append(
-                "Age variants on record (not rendered in this composite — "
-                "default age only): " + "; ".join(variant_lines) + "."
-            )
-
-    base_state_prompt = _clean(getattr(prompt_node, "base_state_prompt", "")) if prompt_node is not None else ""
-    if base_state_prompt:
-        canonical_parts.append(f"Base state: {base_state_prompt}.")
-    elif base_state is not None:
-        state_parts = [
-            _clean(getattr(base_state, "description", "")),
-            _clean(getattr(base_state, "clothing", "")),
-            _clean(getattr(base_state, "top", "")),
-            _clean(getattr(base_state, "bottom", "")),
-            _clean(getattr(base_state, "headwear", "")),
-            _clean(getattr(base_state, "footwear", "")),
-            _clean(getattr(base_state, "accessory", "")),
-            _clean(getattr(base_state, "condition", "")),
+    if active_age_variant is not None:
+        age_parts = [
+            f"active age tag: {requested_age}",
+            _clean(active_age_variant.summary),
+            _clean(active_age_variant.height),
+            _clean(active_age_variant.build),
+            _clean(active_age_variant.hair_length),
+            _clean(active_age_variant.hair_color),
         ]
-        state_text = "; ".join(part for part in state_parts if part)
-        if state_text:
-            canonical_parts.append(f"Base state: {state_text}.")
+        age_text = "; ".join(part for part in age_parts if part)
+        if age_text:
+            canonical_parts.append(
+                "Active age identity override: "
+                + age_text
+                + ". This age identity is authoritative over any default-age wording."
+            )
+    elif requested_age != "default":
+        canonical_parts.append(
+            f"Active age identity override: active age tag: {requested_age}. "
+            "This age identity is authoritative over any default-age wording."
+        )
 
     parts = [
         style_prefix
-        + "Portrait-format full-body studio image of exactly one person, centered and standing alone. "
+        + "Portrait-format full-body studio identity reference of exactly one person, centered and standing alone. "
         "Render one continuous body in one pose, front-facing or slight natural angle, head to toe visible. "
         "Use a plain clean background with no design panels and no layout divisions."
     ]
@@ -3249,11 +3176,15 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
     world_context = _reference_world_prompt(graph, "cast", prompt_node)
     if world_context:
         parts.append(
-            "World and period lock: "
+            "Identity-era grounding: "
             + world_context
-            + ". Apply this era as a period constraint for grooming, textile logic, hair styling, uniform logic, and social role. Do not modernize clothing, tailoring, military dress, shoes, cosmetics, or hair. Do not depict shared-world props, technology, vehicles, signage, architecture, headphones, electronics, weapons, documents, or background locations unless they are explicitly listed in this cast state's clothing, headwear, footwear, or accessory fields."
+            + ". Use this only for plausible grooming, body presentation, and neutral reference garment plausibility. Do not add world props, vehicles, signage, architecture, weapons, documents, or background locations."
         )
 
+    parts.append(
+        "Identity pass only: no authored wardrobe state, costume variant, injury, dirt, wetness, blood, carried prop, held object, or scene action. "
+        "Use plain neutral coverage garments only as needed to show the full-body identity."
+    )
     parts.append("Neutral background, soft key light, natural standing pose, professional full-body portrait framing.")
     parts.append(
         "Output one person only. No companions, duplicate bodies, alternate versions, front-back turnarounds, "
@@ -3264,10 +3195,21 @@ def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
 
     return {
         "cast_id": cast_id,
+        "age_tag": requested_age,
         "prompt": " ".join(parts),
         "size": "portrait_9_16",  # canonical schema key — cast composites are always portrait_9_16
-        "out_path": cast_composite_path(cast_id),
+        "out_path": cast_age_identity_path(cast_id, requested_age),
     }
+
+
+def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
+    """Build the default-age CastIdentity reference prompt.
+
+    The historical function name is kept for callers, but the prompt is now
+    identity-only. CastStateVariant images are generated as a second pass from
+    the matching age identity reference.
+    """
+    return assemble_cast_identity_prompt(graph, cast_id, age_tag="default")
 
 
 # Common unrenderable-script phrases that diffusion image models botch

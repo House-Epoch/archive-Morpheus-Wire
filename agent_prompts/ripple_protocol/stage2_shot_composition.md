@@ -96,10 +96,9 @@ the next agent may honor to keep transitions clean.
   prior frame's choice makes this frame physically unreachable, breaks
   a 180-line without a declared cut, or contradicts a cast-to-cast
   relation both frames inherit.
-- The downstream frame prompt assembler surfaces the prior frame's
-  `suggest_to_next_*` payload to this frame's prompt under
-  `CONTINUITY HINT FROM PRIOR FRAME (advisory)`. It NEVER rewrites the
-  authoritative blocking fields on `FrameCastVisible`.
+- The downstream frame prompt assembler does not surface prior-frame
+  `suggest_to_next_*` payloads. Hints are retained as graph telemetry only and
+  NEVER rewrite the authoritative blocking fields on `FrameCastVisible`.
 
 ## Composition thinking (defaults)
 

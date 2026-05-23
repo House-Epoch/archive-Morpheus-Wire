@@ -31,7 +31,7 @@ from pipeline.graph.prompt_assembler import (
 from pipeline.graph.store import GraphStore
 
 
-REQUIRED_FRAME_DIRECTION_FIELDS = ("shot_description", "lighting", "background_visual_description")
+REQUIRED_FRAME_DIRECTION_FIELDS = ("shot_description", "background_visual_description")
 OPTIONAL_SOUND_FIELDS = ("sfx_description", "atmospheric_sound_description")
 HIGH_TENSION_MAX_POSE_RATIO = 0.40
 _SHOT_SCALE_KEYWORDS = (
@@ -327,18 +327,6 @@ def _infer_shot_description(graph, frame) -> str:
     primary = _primary_visible_cast_state(graph, frame.frame_id)
     subject = _display_cast_name(graph, primary.cast_id) if primary else "the scene"
     return f"Medium eye-level static shot holds on {subject}; {_frame_story_text(frame)}"
-
-
-def _infer_lighting(frame) -> str:
-    for candidate in (
-        getattr(frame, "lighting", None),
-        getattr(frame, "location_lighting_override", None),
-        getattr(frame, "location_atmosphere_override", None),
-    ):
-        text = (candidate or "").strip()
-        if text and len(text) >= 4:
-            return text[:180]
-    return "motivated scene lighting from the established location"
 
 
 def _infer_background_visual_description(frame) -> str:
@@ -660,12 +648,11 @@ def main():
         # canonical surface used by prompt assembly and video generation.
         _direction_inferers = {
             "shot_description": lambda: _infer_shot_description(graph, frame),
-            "lighting": lambda: _infer_lighting(frame),
             "background_visual_description": lambda: _infer_background_visual_description(frame),
         }
         for field_name in REQUIRED_FRAME_DIRECTION_FIELDS:
             value = getattr(frame, field_name, None)
-            min_len = 10 if field_name != "lighting" else 4
+            min_len = 10
             if not value or len(str(value).strip()) < min_len:
                 if args.fix:
                     healed = _direction_inferers[field_name]()

@@ -170,14 +170,15 @@ belong on their dedicated nodes (`CastNode`, `CastStateVariant`,
 - **display_name** — what the studio UI shows (defaults to `name`).
 - **source_name** — original spelling from the source script (kept for forensics).
 - **entity_type** — always `cast` for `CastNode`.
-- **species** — defaults to `"human"`; for non-human cast set this to a tag declared in `WorldContext.species_records` (e.g. `twilek`, `vulcan`, `dragon`). The cast composite prompt prepends the matching `SpeciesRecord.anatomy` so the renderer locks anatomy before applying wardrobe.
+- **species** — defaults to `"human"`; for non-human cast set this to a tag declared in `WorldContext.species_records` (e.g. `twilek`, `vulcan`, `dragon`). `CastIdentity.species` carries the same resolved tag so the renderer locks biology before any age or state pass.
 - **age** — concrete age or age band (`16`, `mid_30s`, `young_adult`, `elderly`). This is the **default age** the composite renders and the active age every frame inherits unless a variant overrides.
-- **age_variants** — `dict[tag → CastAgeVariant]`. The second tier of the cast→age→state ownership chain — every age period this cast steps through. The **cast owns the age**, the **age owns its states**, and every state is addressed by the composite ID `<cast_id>_<age_tag>_<state_tag>`. Declare a variant here whenever a flashback, time-skip, or parallel-lineage scene shows this cast at a non-default age; declare its `states` map so each age has its own wardrobe set. Variants are not rendered in the default composite — they ride forward via context packs and the cast composite lists them as "Age variants on record" in the form `<cast_name> at <age_tag> [own states: <state_tags>] — <summary>`.
+- **age_variants** — `dict[tag → CastAgeVariant]`. The second tier of the cast→age→state ownership chain — every age period this cast steps through. The **cast owns the age**, the **age owns its states**, and every state is addressed by the composite ID `<cast_id>_<age_tag>_<state_tag>`. Declare a variant here whenever a flashback, time-skip, or parallel-lineage scene shows this cast at a non-default age; declare its `states` map so each age has its own wardrobe set. Phase 4 renders a CastIdentity image for each age first, then renders each age-owned CastStateVariant from that age identity lock.
 - **identity** — `CastIdentity` sub-node. The detailed REP-overlay fields (head, eyes, hair, face, build, etc.). `age_descriptor` here is the legacy field; the top-level `age` above wins when both are present.
 - **state_variants** — `dict[state_tag → CastStateVariant]`. The cast's default-age states (the synthetic age tag `default` in the composite id). Each entry is a **temporal slice of how the cast appears clothed** at a specific stretch of the story — wardrobe + condition + accessories at that moment. A cast at one age commonly has 1–5 states (base + work uniform + ceremony + injured + soaked, etc.). **The cast-state is the addressing primitive** — every frame's `cast_visible[*].state` references a tag here, and downstream context packs treat the composite `<cast_id>_<age_tag>_<state_tag>` as the unit, never a bare `cast_id`.
 
 ## CastIdentity
 
+- **species** — resolved biological tag copied from `CastNode.species`; this is part of identity, not wardrobe or state.
 - **age_descriptor** —
 - **gender** —
 - **ethnicity** —
@@ -378,9 +379,7 @@ variant's canonical addressable identifier is `<prop_id>_<state_tag>`.
 - **background_visual_description** — what appears in the background visually
 - **sfx_description** — what sound can be heard
 - **atmospheric_sound_description** — ambient sound description (crowd in cafeteria, birds chirping, etc.)
-- **shot_description** — composition of this shot: angle, level, depth, wideness / zoom
-- **lighting** — consistent state of the lighting from near frames
-- **emotion** — emotion tension
+- **shot_description** — the driving visual prompt for this frame: overall composition, visible action, camera relationship to cast/props/location, screen geography, shot size, lens feel, movement, blocking, eyeline, depth layers, and why this shot was selected.
 
 ### Location override (per-frame deviations from base LocationNode)
 
@@ -402,7 +401,11 @@ variant's canonical addressable identifier is `<prop_id>_<state_tag>`.
 
 ### Advisory continuity hints (inter-frame)
 
-- **sensitivity_hints** — optional `FrameSensitivityHints`. Soft directives the worker may emit alongside its sensitivities to coach the next/prev frame agent on smooth transitions. **Advisory only** — frame agents may consume these as suggestions but must never override the authoritative blocking on `cast_visible[*]` on the strength of a hint.
+- **sensitivity_hints** — optional `FrameSensitivityHints`. Soft graph
+  telemetry the worker may emit alongside its sensitivities for review and
+  measurement. Frame prompt assembly does not surface prior-frame hints; the
+  authoritative blocking on `cast_visible[*]` remains the only frame-to-frame
+  control surface.
 
 ### Misc
 

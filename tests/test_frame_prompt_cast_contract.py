@@ -10,7 +10,7 @@ from pipeline.graph.prompt_assembler import (
     assemble_video_prompt,
     frame_prompt_node_to_handler_prompt,
 )
-from pipeline.graph.schema import FrameCastVisible, FrameDialogueTurn, FramePromptNode
+from pipeline.graph.schema import FrameCastVisible, FrameDialogueTurn, FramePromptNode, FrameSensitivityHints
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -312,6 +312,41 @@ def test_frame_prompt_keeps_audio_fields_out_of_image_prompt(tmp_path: Path) -> 
     assert frame.sfx_description not in image_prompt["prompt"]
     assert frame.atmospheric_sound_description not in image_prompt["prompt"]
     assert frame.dialogue[0].text not in image_prompt["prompt"]
+
+
+def test_frame_prompt_uses_narrow_world_visual_context_and_omits_prior_hints(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    graph.world.visuals = "rain-slick high contrast realism"
+    graph.world.technology_level = "analog relay electronics"
+    graph.world.architecture_style = "brutalist rooftop utility"
+    graph.world.era = "forbidden broad era"
+    graph.world.culture = "forbidden culture"
+    graph.world.world_description = "forbidden world description"
+    graph.world.principles = "forbidden principle"
+    graph.frames["f_001"].sensitivity_hints = FrameSensitivityHints(
+        suggest_to_next_frame="forbidden prior-frame camera nudge",
+        suggest_to_next_kind="focus_shift",
+    )
+    if "f_002" in graph.frame_prompt_nodes:
+        graph.frame_prompt_nodes["f_002"].world_fields = {
+            "visuals": "rain-slick high contrast realism",
+            "technology_level": "analog relay electronics",
+            "architecture_style": "brutalist rooftop utility",
+        }
+
+    image_prompt = assemble_image_prompt(graph, "f_002", project_dir=tmp_path)
+    prompt = image_prompt["prompt"]
+
+    assert "WORLD VISUAL CONTEXT:" in prompt
+    assert "visuals: rain-slick high contrast realism" in prompt
+    assert "technology level: analog relay electronics" in prompt
+    assert "architecture style: brutalist rooftop utility" in prompt
+    assert "CONTINUITY HINT FROM PRIOR FRAME" not in prompt
+    assert "forbidden prior-frame camera nudge" not in prompt
+    assert "forbidden broad era" not in prompt
+    assert "forbidden culture" not in prompt
+    assert "forbidden world description" not in prompt
+    assert "forbidden principle" not in prompt
 
 
 def test_assemble_all_prompts_does_not_emit_storyboard_prompts(tmp_path: Path) -> None:

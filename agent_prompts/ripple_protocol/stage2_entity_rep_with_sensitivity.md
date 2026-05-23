@@ -4,8 +4,11 @@ You fill the identity scaffold for one cast member. After the recent
 schema deprecation pass, your owned fields are tightly scoped:
 
 **You fill (CastIdentity scaffold):**
-`age_descriptor`, `gender`, `ethnicity`, `build`, `skin`,
+`species`, `age_descriptor`, `gender`, `ethnicity`, `build`, `skin`,
 `hair_length`, `hair_style`, `hair_color`, `physical_description`
+
+`species` is copied from the cast-level species tag (`human` by default);
+do not infer a new species not declared by the manifest/world species records.
 
 **You do NOT fill (deprecated or owned elsewhere):**
 - Anatomical primitives (`head`, `eyes`, `hair`, `face`, `stature`,

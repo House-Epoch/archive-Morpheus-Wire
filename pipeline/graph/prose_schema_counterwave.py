@@ -21,7 +21,6 @@ REQUIRED_FRAME_CONTRACT_KEYS = {
     "visual_flow_element",
     "emotional_arc",
     "shot_description",
-    "lighting",
     "background_visual_description",
     "sfx_description",
     "atmospheric_sound_description",

@@ -110,11 +110,10 @@ Rules:
 
 - Default to `/:none` and empty strings. Hints exist for **concrete
   continuity nudges**, not aesthetic preferences.
-- The hint is advisory only — the downstream frame prompt assembler
-  surfaces a non-`none` `suggest_to_next_*` under
-  `CONTINUITY HINT FROM PRIOR FRAME (advisory)` on the very next
-  frame's prompt. It NEVER rewrites the authoritative blocking fields
-  on `FrameCastVisible`.
+- The hint is advisory graph telemetry only — the downstream frame prompt
+  assembler does not surface a non-`none` `suggest_to_next_*` on the very next
+  frame's prompt. It NEVER rewrites the authoritative blocking fields on
+  `FrameCastVisible`.
 - `suggest_to_prev_frame` is reserved for physically-unreachable
   setups, 180-line breaks without a declared cut, or contradictions
   with `cast_to_cast_relations`.

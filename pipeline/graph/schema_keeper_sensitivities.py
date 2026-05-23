@@ -104,7 +104,7 @@ SCHEMA_KEEPER_AGENTS: tuple[SchemaKeeperSensitivity, ...] = (
         rule=(
             "Every `///FRAME_CONTRACT:` block MUST emit these required "
             "lines (one per line, in any order, exact key spelling): "
-            "shot_description, lighting, background_visual_description, "
+            "shot_description, background_visual_description, "
             "sfx_description, atmospheric_sound_description, emotional_arc, "
             "visual_flow_element, dialogue.coverage, suggested_duration. "
             "Missing any of these is a hard fail. The schema is "

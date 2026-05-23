@@ -1405,6 +1405,7 @@ def _manifest_translate_entities(
                 f"culture={_manifest_first(world, 'Culture')}",
                 f"technology_level={_manifest_first(world, 'technology_level', 'technology')}",
                 f"architecture_style={_manifest_first(world, 'architecture_style')}",
+                f"visuals={_manifest_first(world, 'visuals', 'visual_style', 'visual_aesthetic')}",
             ]
             if not part.endswith("=")
         )
@@ -2999,6 +3000,7 @@ def extract_setting_tag(skeleton_text: str, warnings: list[str]) -> WorldContext
 
     world = WorldContext(
         world_description=world_description or None,
+        visuals=_first_setting_field(fields, "visuals", "visual_style", "visual_aesthetic") or None,
         era=_first_setting_field(fields, "era", "year", "period") or None,
         current_period=year_or_period or None,
         culture=_first_setting_field(fields, "culture") or None,
@@ -3781,6 +3783,7 @@ _WORLD_INHERITED_FIELD_NAMES = (
     "culture",
     "technology_level",
     "world_description",
+    "visuals",
     "architecture_style",
     "principles",
 )
@@ -4175,10 +4178,19 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         prop_world_fields,
         world_keys=("era", "technology_level"),
     )
-    frame_world_fields = _prompt_node_fields(graph, world_fields, world_keys=_WORLD_INHERITED_FIELD_NAMES)
+    beat_world_fields = _prompt_node_fields(graph, world_fields, world_keys=_WORLD_INHERITED_FIELD_NAMES)
+    beat_world_prompt = _prompt_node_world_prompt(
+        beat_world_fields,
+        world_keys=_WORLD_INHERITED_FIELD_NAMES,
+    )
+    frame_world_fields = _prompt_node_fields(
+        graph,
+        world_fields,
+        world_keys=("visuals", "technology_level", "architecture_style"),
+    )
     frame_world_prompt = _prompt_node_world_prompt(
         frame_world_fields,
-        world_keys=_WORLD_INHERITED_FIELD_NAMES,
+        world_keys=("visuals", "technology_level", "architecture_style"),
     )
     for cast_id, cast_node in (graph.cast or {}).items():
         identity = cast_node.identity
@@ -4356,8 +4368,8 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             continue
         graph.beat_prompt_nodes[beat_id] = BeatPromptNode(
             beat_id=beat.beat_id,
-            world_prompt=frame_world_prompt,
-            world_fields=frame_world_fields,
+            world_prompt=beat_world_prompt,
+            world_fields=beat_world_fields,
             prompt_text=_join_prompt_parts(
                 beat.time_of_day,
                 beat.primary_location,

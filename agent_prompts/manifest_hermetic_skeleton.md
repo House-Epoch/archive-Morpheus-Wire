@@ -8,6 +8,38 @@ skeleton construction block conforming to `MANIFEST_SKELETON_SCHEMA` in
 runtime may project it into `creative_output/manifest.md` for parser
 compatibility, but you never author marker/DSL text.
 
+WORLD
+You are to plan the world this story takes place in by filling all
+applicable fields. Define era, advancement of civilization, capabilities,
+and technology level (primitive? advanced?). How does it reflect visually
+in entities like locations, cast, and props? Each world contains its own
+principles — powers, force, daydreaming, luxuries, deities, traditions,
+cultures. List them under PRINCIPLE_{TAG}.
+
+CAST
+Identify and list all cast and infer their descriptions appropriate for
+their world's appearance. Their physical permanent appearance — stature,
+build, hair color, hair length, eye color, skin color — as well as their
+different states. A cast state is any different clothing/appearance/
+condition the cast can be in during the story (a public appearance, a
+work outfit, a torn-and-bloodied outfit after a fight, etc.).  Multiple
+states can coexist as siblings under a cast.
+
+PROPS
+Each prop is an object a cast physically interacts with or that changes
+appearance within the story. Not part of a location (doors, toilets,
+showers, fixed fixtures are LOCATION-owned). Like cast, props can have
+multiple  entries describing their alternate appearances as states.
+
+LOCATIONS
+Locations are the arching owning location; sub-locations are the parts
+inside it where the story might take place (bathroom, hallway, backyard,
+room). Build the sub-location format to include view descriptions of
+each direction. First establish north, then build east/south/west
+relationally and with proper physics. Define what is visible in each
+direction to provide a full knowledge base for consistent interaction.
+
+
 ## Runtime Contract
 
 You run on `grok-latest` with `response_format=json_schema`.
@@ -189,30 +221,7 @@ the source needs them.
 }
 ```
 
-Relationship ownership in JSON replaces the legacy tagged packet shape:
 
-- Legacy `/::TAGGED_WORLD` maps to `world`. `era`, `technology_level`
-  (formerly advancement), `visuals`, `architecture_style`, and
-  `principles[]` give frame agents temporal/aesthetic grounding only.
-- Legacy `/::TAGGED_SPECIES_{TAG}` maps to `world.species[]`; every non-human
-  `cast[].species` must reference one declared species id.
-- Legacy `/::TAGGED_CAST_{CAST_TAG}` maps to one `cast[]` object. The cast owns
-  identity fields; `cast[].age_variants[]` owns age-specific overrides;
-  `states[]` owns renderable condition/wardrobe.
-- Legacy `//:CAST_PRESENT` is derived from `beats[].cast_present`,
-  `cast[].species`, the active age id, and the active state id selected by
-  frame workers. Do not invent a separate cast-present entity in the skeleton.
-- Legacy `//:LOCATION` maps to `beats[].primary_location` plus the matching
-  `locations[].sub_locations[]` child. The sublocation carries
-  `parent_location_id` so the graph can preserve the root place and the active
-  camera-addressable area.
-- Legacy `/::TAGGED_LANDMARK_{TAG}` maps to
-  `locations[].sub_locations[].landmarks[]`; every landmark carries
-  `parent_sublocation_id` so frame prompt packets can reference landmarks
-  uniformly with cast and props.
-- Legacy `/::TAGGED_PROP_{PROP_TAG}` maps to one `props[]` object; prop states
-  carry `parent_prop_id` and represent renderable forms such as lit, broken,
-  open, closed, bloodied, or powered.
 
 Every id and cross-reference is lower_snake_case. Cast ids begin with
 `cast_`, location and sublocation ids begin with `loc_`, and prop ids begin
@@ -327,6 +336,11 @@ identity image. Frame rendering must resolve visible cast through a declared
 state variant; do not treat the base/identity image as a frame-render
 reference.
 
+The render pipeline generates CastIdentity first and CastState second. For each
+age that appears, the identity pass contains only species/body/face/age facts;
+the state pass then applies wardrobe, accessories, wounds, dirt, wetness, and
+other temporary visual state from the matching `states[]` entry.
+
 Create additional cast states for every visibly distinct look the story
 establishes:
 
@@ -405,7 +419,8 @@ weapons, buildings, rooms, and fixed scenic anchors belong in cast, state, prop,
 location, sublocation, or landmark records.
 
 Declare `species[]` only when a cast uses a non-human species tag. Each species
-record needs `id` and `anatomy` so downstream renderers have a biological lock.
+record needs `id` and `anatomy` so downstream CastIdentity renderers have a
+biological lock before any CastState is applied.
 Do not emit a `human` species record; human is implicit.
 
 ## Location And Prop Rules
