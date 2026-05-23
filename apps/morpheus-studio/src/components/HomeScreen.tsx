@@ -112,6 +112,9 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
   }, []);
   const [newProjectName, setNewProjectName] = useState('');
   const [displayProjects, setDisplayProjects] = useState<Project[]>(projects);
+  const [isInitialProjectListLoading, setIsInitialProjectListLoading] = useState(() =>
+    bridgeService.isAvailable(),
+  );
   const [actionError, setActionError] = useState<string | null>(() =>
     consumeSessionValue(HOME_ACTION_ERROR_SESSION_KEY),
   );
@@ -235,6 +238,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
       if (!bridgeService.isAvailable()) {
         if (!cancelled) {
           setDisplayProjects(projects);
+          setIsInitialProjectListLoading(false);
         }
         return;
       }
@@ -242,6 +246,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
         const page = await bridgeService.listProjects();
         if (!cancelled) {
           setDisplayProjects(page.items);
+          setIsInitialProjectListLoading(false);
         }
       } catch (error) {
         console.error('Failed to load Morpheus builds:', error);
@@ -250,6 +255,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
             setActionError('Failed to load web projects.');
           }
           setDisplayProjects(projects);
+          setIsInitialProjectListLoading(false);
         }
       }
     }
@@ -449,6 +455,8 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
     [featuredProject?.id, sortedProjects],
   );
   const visibleProjects = recentProjects;
+  const shouldShowHomeLoading = showSplash || isInitialProjectListLoading;
+  const shouldFadeHomeLoading = showSplash && isSplashFading && !isInitialProjectListLoading;
 
   const getProjectCover = (index: number) => PROJECT_COVERS[index % PROJECT_COVERS.length];
   const coverForProject = (project: Project, index: number) => {
@@ -642,8 +650,12 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
 
   return (
     <div className="home-screen home-directory-screen">
-      {showSplash ? (
-        <section className={`home-splash ${isSplashFading ? 'is-fading' : ''}`.trim()}>
+      {shouldShowHomeLoading ? (
+        <section
+          className={`home-splash ${shouldFadeHomeLoading ? 'is-fading' : ''}`.trim()}
+          aria-busy="true"
+          data-testid="home-projects-loading"
+        >
           <div className="home-splash-background">
             <img src="/hero-lighthouse.jpg" alt="Morpheus Studio splash" />
           </div>
@@ -661,15 +673,17 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
         </section>
       ) : null}
 
-      <section className={`project-directory ${showSplash ? 'is-obscured' : 'is-ready'}`.trim()}>
+      <section className={`project-directory ${shouldShowHomeLoading ? 'is-obscured' : 'is-ready'}`.trim()}>
         {actionError ? (
           <div className="inline-alert" data-testid="home-action-error">
             {actionError}
           </div>
         ) : null}
 
-        {featuredProject ? (
-          <div className="project-directory-top three-col">
+        {!shouldShowHomeLoading ? (
+          <>
+            {featuredProject ? (
+              <div className="project-directory-top three-col">
             {/* LEFT: portrait card showing the last/selected project. */}
             <button
               type="button"
@@ -770,9 +784,9 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
                 })}
               </ul>
             </aside>
-          </div>
-        ) : (
-          <div className="directory-empty-state glass-panel">
+              </div>
+            ) : (
+              <div className="directory-empty-state glass-panel">
             <span className="workspace-empty-kicker">Dream queue empty</span>
             <h2>Start with an idea.</h2>
             <p>Share a prompt, script, or reference images. Morpheus Wire will build the first visual workspace from there.</p>
@@ -789,9 +803,9 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
               ) : null}
             </div>
           </div>
-        )}
+            )}
 
-        <section className={`directory-recent-section glass-panel${isManageMode ? ' is-managing' : ''}`}>
+            <section className={`directory-recent-section glass-panel${isManageMode ? ' is-managing' : ''}`}>
           <div className="directory-section-header">
             <div>
               <span className="section-kicker">All film builds</span>
@@ -818,7 +832,9 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
               <p>The featured project is currently the only project in the directory.</p>
             </div>
           ) : null}
-        </section>
+            </section>
+          </>
+        ) : null}
       </section>
 
       {showNewProjectModal ? (

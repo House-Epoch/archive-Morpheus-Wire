@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { TimelineFrame, DialogueBlock } from '../types';
 import { MediaImage } from './MediaImage';
+import { dialogueCaptionForFrame, dialoguesForFrame } from '../lib/dialogueDisplay';
 
 const PX_PER_SECOND = 50;
 const MIN_DURATION = 2;
@@ -393,44 +394,7 @@ export function TimelineBar() {
     : -1;
 
   const getDialoguesForFrame = (frame: TimelineFrame): DialogueBlock[] => {
-    // Collect every dialogue id the frame claims. Prefer the new
-    // `dialogueIds` array (server-side every graph-linked DLG, not
-    // just the first) and fall back to the legacy single dialogueId
-    // so older workspace snapshots still render something.
-    const frameDialogueIds = new Set<string>();
-    for (const did of frame.dialogueIds ?? []) {
-      if (did) frameDialogueIds.add(did);
-    }
-    if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
-
-    return dialogueBlocks.filter((dialogue) => {
-      // Prefer authoritative linkage: the dialogue's linkedFrameIds
-      // list OR the frame's dialogueIds list. The server populates
-      // at least one of these for every post-2026-01 snapshot. If
-      // EITHER side is populated, trust it exclusively — don't fall
-      // back to the sequence-range check, which over-includes
-      // intermediate frames whenever a dialogue spans a gap
-      // (linkedFrameIds = [f_001, f_003], startFrame=1, endFrame=3
-      // → sequence check wrongly matches f_002). That was the
-      // "triple dialogue shots" bug.
-      const hasAuthoritativeLinkage =
-        (dialogue.linkedFrameIds?.length ?? 0) > 0 ||
-        frameDialogueIds.size > 0;
-
-      if (hasAuthoritativeLinkage) {
-        return (
-          dialogue.linkedFrameIds?.includes(frame.id) === true ||
-          frameDialogueIds.has(dialogue.id)
-        );
-      }
-
-      // Legacy fallback for old snapshots with no explicit linkage —
-      // only here do we consult the sequence range.
-      return (
-        frame.sequence >= dialogue.startFrame &&
-        frame.sequence <= dialogue.endFrame
-      );
-    });
+    return dialoguesForFrame(frame, dialogueBlocks);
   };
 
   // Return the caption chunk that should render on a given frame for a
@@ -450,19 +414,7 @@ export function TimelineBar() {
   // is linked but doesn't have a segment, it's again a reaction/
   // listener frame and renders no caption.
   const captionTextForFrame = (frame: TimelineFrame, dialogue: DialogueBlock): string | null => {
-    const segments = dialogue.frameSegments;
-    if (segments && segments.length) {
-      const match = segments.find((seg) => seg.frameId === frame.id);
-      return match ? match.text : null;
-    }
-    // No segments → short line. Only render on the primary visual
-    // frame (lip-sync frame). If that isn't set, fall back to
-    // matching `startFrame` sequence so legacy snapshots that never
-    // populated primaryVisualFrameId still show the line once.
-    if (dialogue.primaryVisualFrameId) {
-      return dialogue.primaryVisualFrameId === frame.id ? dialogue.text : null;
-    }
-    return frame.sequence === dialogue.startFrame ? dialogue.text : null;
+    return dialogueCaptionForFrame(frame, dialogue);
   };
 
   const setTimelineSelection = useCallback((frameId: string) => {

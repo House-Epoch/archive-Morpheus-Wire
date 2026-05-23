@@ -1,20 +1,48 @@
 import { expect, test, type Page } from '@playwright/test';
 
 async function mountNewProjectWorkspace(page: Page) {
+  await page.route('**/', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: `<!doctype html>
+        <html>
+          <head>
+            <title>E2E workspace</title>
+            <script type="module">
+              import RefreshRuntime from '/@react-refresh';
+              RefreshRuntime.injectIntoGlobalHook(window);
+              window.$RefreshReg$ = () => {};
+              window.$RefreshSig$ = () => (type) => type;
+              window.__vite_plugin_react_preamble_installed__ = true;
+            </script>
+          </head>
+          <body><div id="e2e-root"></div></body>
+        </html>`,
+    });
+  });
   await page.goto('/');
+  await page.unroute('**/');
   await page.evaluate(async () => {
     const ReactModule = await import('/node_modules/.vite/deps/react.js');
     const React = ReactModule.default || ReactModule;
     const ReactDOMClient = await import('/node_modules/.vite/deps/react-dom_client.js');
     const createRoot = ReactDOMClient.createRoot || ReactDOMClient.default?.createRoot;
-    const { LeftPanel } = await import('/src/components/LeftPanel.tsx');
-    const { DetailPanel } = await import('/src/components/DetailPanel.tsx');
-    const { useMorpheusStore } = await import('/src/store/index.ts');
 
     window.localStorage.clear();
-    document.body.innerHTML = '<div id="e2e-root"></div>';
 
-    useMorpheusStore.setState({
+    const { LeftPanel } = await import('/src/components/LeftPanel.tsx');
+    const { DetailPanel } = await import('/src/components/DetailPanel.tsx');
+    const { VideoExportWizard } = await import('/src/components/VideoExportWizard.tsx');
+    const storeModuleUrl =
+      performance
+        .getEntriesByType('resource')
+        .map((entry) => entry.name)
+        .find((name) => name.includes('/src/store/index.ts')) || '/src/store/index.ts';
+    const { useMorpheusStore } = await import(storeModuleUrl);
+    (window as Window & { __morpheusStore?: typeof useMorpheusStore }).__morpheusStore = useMorpheusStore;
+
+    const workspaceState = {
       activeTab: 'outline',
       currentProject: {
         id: 'proj-e2e-new-project',
@@ -39,22 +67,105 @@ async function mountNewProjectWorkspace(page: Page) {
                 sceneId: 'scene-platform',
                 sceneNumber: 1,
                 localFrame: 1,
+                frameId: 'f_001',
                 shotTypeTag: 'medium',
                 shotDescription: 'Nova checks the signal relay.',
                 description: 'Nova checks the signal relay.',
                 locationId: 'loc_platform',
                 cast: ['Nova Vale'],
                 props: ['signal relay'],
+                dialogueLines: [
+                  {
+                    speaker: 'Nova',
+                    line: "They're early.",
+                    dialogueId: 'dlg_f_001_01',
+                  },
+                ],
+              },
+              {
+                sceneId: 'scene-platform',
+                sceneNumber: 1,
+                localFrame: 2,
+                frameId: 'f_002',
+                shotTypeTag: 'reaction',
+                shotDescription: 'Orin listens from the far gate.',
+                description: 'Orin listens from the far gate.',
+                locationId: 'loc_platform',
+                cast: ['Orin Kade'],
+                dialogueLines: [
+                  {
+                    speaker: 'Nova',
+                    line: "They're early.",
+                    dialogueId: 'dlg_f_001_01',
+                  },
+                ],
               },
             ],
           },
         ],
       },
       scriptText: 'Nova checks the signal relay.',
-      dialogueBlocks: [],
-      storyboardFrames: [],
-      timelineFrames: [],
-      reports: {},
+      dialogueBlocks: [
+        {
+          id: 'dlg_f_001_01',
+          text: "They're early.",
+          character: 'Nova',
+          startFrame: 1,
+          endFrame: 2,
+          duration: 4,
+          linkedFrameIds: ['f_001', 'f_002'],
+          primaryVisualFrameId: 'f_001',
+          reactionFrameIds: ['f_002'],
+          frameSegments: [],
+        },
+      ],
+      storyboardFrames: [
+        {
+          id: 'f_001',
+          sceneId: 'scene-platform',
+          sequence: 1,
+          description: 'Nova checks the signal relay.',
+          shotType: 'Medium',
+          status: 'complete',
+        },
+        {
+          id: 'f_002',
+          sceneId: 'scene-platform',
+          sequence: 2,
+          description: 'Orin listens from the far gate.',
+          shotType: 'Reaction',
+          status: 'complete',
+        },
+      ],
+      timelineFrames: [
+        {
+          id: 'f_001',
+          storyboardId: 'f_001',
+          sceneId: 'scene-platform',
+          sequence: 1,
+          prompt: 'Nova checks the signal relay.',
+          status: 'complete',
+          duration: 4,
+          dialogueId: 'dlg_f_001_01',
+          dialogueIds: ['dlg_f_001_01'],
+          videoUrl: '/api/projects/proj-e2e-new-project/file/video/clips/f_001.mp4',
+        },
+        {
+          id: 'f_002',
+          storyboardId: 'f_002',
+          sceneId: 'scene-platform',
+          sequence: 2,
+          prompt: 'Orin listens from the far gate.',
+          status: 'complete',
+          duration: 4,
+          dialogueId: 'dlg_f_001_01',
+          dialogueIds: ['dlg_f_001_01'],
+          videoUrl: '/api/projects/proj-e2e-new-project/file/video/clips/f_002.mp4',
+        },
+      ],
+      reports: {
+        finalExport: '/api/projects/proj-e2e-new-project/file/video/export/final.mp4',
+      },
       entities: [
         {
           id: 'cast_nova',
@@ -114,7 +225,8 @@ async function mountNewProjectWorkspace(page: Page) {
           },
         },
       ],
-    });
+    };
+    useMorpheusStore.setState(workspaceState);
 
     createRoot(document.getElementById('e2e-root')).render(
       React.createElement(
@@ -128,32 +240,144 @@ async function mountNewProjectWorkspace(page: Page) {
             { className: 'workspace-main' },
             React.createElement(LeftPanel),
             React.createElement(DetailPanel),
+            React.createElement(VideoExportWizard),
           ),
         ),
       ),
     );
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+    useMorpheusStore.setState(workspaceState);
   });
   await expect(page.locator('.left-panel')).toBeVisible();
+}
+
+async function mountHomeScreen(page: Page) {
+  await page.route('**/', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: `<!doctype html>
+        <html>
+          <head>
+            <title>E2E home</title>
+            <script type="module">
+              import RefreshRuntime from '/@react-refresh';
+              RefreshRuntime.injectIntoGlobalHook(window);
+              window.$RefreshReg$ = () => {};
+              window.$RefreshSig$ = () => (type) => type;
+              window.__vite_plugin_react_preamble_installed__ = true;
+            </script>
+          </head>
+          <body><div id="e2e-root"></div></body>
+        </html>`,
+    });
+  });
+  await page.goto('/');
+  await page.unroute('**/');
+  await page.evaluate(async () => {
+    const ReactModule = await import('/node_modules/.vite/deps/react.js');
+    const React = ReactModule.default || ReactModule;
+    const ReactDOMClient = await import('/node_modules/.vite/deps/react-dom_client.js');
+    const createRoot = ReactDOMClient.createRoot || ReactDOMClient.default?.createRoot;
+
+    window.localStorage.clear();
+    window.sessionStorage.setItem('morpheus-home-splash-seen', '1');
+
+    await import('/src/App.css');
+    const { HomeScreen } = await import('/src/components/HomeScreen.tsx');
+
+    createRoot(document.getElementById('e2e-root')).render(React.createElement(HomeScreen));
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+  });
 }
 
 test.describe('@smoke new project workspace rendering', () => {
   test('script review avoids duplicate raw text and cast tab renders deduped state cards', async ({ page }) => {
     await mountNewProjectWorkspace(page);
 
-    await page.locator('.left-panel').getByRole('button', { name: 'Script' }).click();
-    await expect(page.locator('.shot-list-card')).toHaveCount(1);
+    await page.evaluate(async () => {
+      const store = (window as Window & {
+        __morpheusStore?: { setState: (state: { activeTab: string }) => void };
+      }).__morpheusStore;
+      store?.setState({ activeTab: 'script' });
+    });
+    await expect(page.locator('.shot-list-card')).toHaveCount(2);
     await expect(page.getByText('Nova checks the signal relay.', { exact: true })).toHaveCount(1);
+    await expect(page.getByText("They're early.", { exact: true })).toHaveCount(1);
     await expect(page.locator('.shot-list-raw')).toHaveCount(0);
     await expect(page.getByText('Show raw')).toHaveCount(0);
     await expect(page.getByText('Raw creative output')).toHaveCount(0);
     await expect(page.getByText('FADE IN:')).toHaveCount(0);
     await expect(page.getByText('ELENA VOSS')).toHaveCount(0);
 
-    await page.locator('.left-panel').getByRole('button', { name: 'Cast' }).click();
+    await page.evaluate(async () => {
+      const store = (window as Window & {
+        __morpheusStore?: { setState: (state: { activeTab: string }) => void };
+      }).__morpheusStore;
+      store?.setState({ activeTab: 'cast' });
+    });
     await expect(page.locator('.cast-state-group')).toHaveCount(2);
     await expect(page.locator('.cast-state-card')).toHaveCount(5);
     await expect(page.locator('.cast-state-card[data-state-tag="formal_gala"]')).toHaveCount(1);
     await expect(page.locator('.cast-state-card[data-state-tag="rain_drenched"]')).toHaveCount(1);
     await expect(page.locator('.cast-state-card[data-state-tag="travel_cloak"]')).toHaveCount(1);
+
+    await page.evaluate(async () => {
+      const store = (window as Window & {
+        __morpheusStore?: { setState: (state: { isExportWizardOpen: boolean }) => void };
+      }).__morpheusStore;
+      store?.setState({ isExportWizardOpen: true });
+    });
+    await expect(page.getByTestId('video-export-wizard')).toBeVisible();
+    await expect(page.getByText('Final video', { exact: true })).toBeVisible();
+    await expect(page.getByText('Individual clips ZIP', { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('@smoke home project loading', () => {
+  test('keeps the loading page visible until the project list completes', async ({ page }) => {
+    let releaseProjects!: () => void;
+    const projectsReady = new Promise<void>((resolve) => {
+      releaseProjects = resolve;
+    });
+    await page.route('**/bridge/projects?*', async (route) => {
+      await projectsReady;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items: [
+            {
+              id: 'the_orchids_test_6_1779494830639',
+              name: 'The orchids test 6',
+              description: 'Regression project for loading behavior.',
+              status: 'entity_review',
+              createdAt: '2026-05-23T00:33:31.488Z',
+              updatedAt: '2026-05-23T00:45:35.507Z',
+              creativityLevel: 'balanced',
+              generationMode: 'assisted',
+              progress: 44,
+              coverImageUrl: null,
+              coverSummary: null,
+            },
+          ],
+          total: 1,
+          limit: 20,
+          offset: 0,
+          nextOffset: null,
+        }),
+      });
+    });
+
+    await mountHomeScreen(page);
+    await expect(page.getByTestId('home-projects-loading')).toBeVisible();
+    await expect(page.getByText('Dream queue empty')).toHaveCount(0);
+
+    releaseProjects();
+    await expect(page.getByTestId('home-projects-loading')).toHaveCount(0);
+    await expect(
+      page.getByTestId('featured-project-the_orchids_test_6_1779494830639'),
+    ).toBeVisible();
+    await expect(page.getByText('Dream queue empty')).toHaveCount(0);
   });
 });

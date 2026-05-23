@@ -1387,6 +1387,11 @@ export const VideoAPI = {
   getExports: (projectId: string): Promise<VideoExport[]> =>
     fetchApi(`/api/projects/${projectId}/video/exports`),
 
+  downloadClipsZipUrl: (projectId: string): string =>
+    normalizeAssetUrl(`/api/projects/${projectId}/video/clips.zip`) || `/api/projects/${projectId}/video/clips.zip`,
+  downloadClipsZip: (projectId: string): Promise<{ blob: Blob; filename?: string }> =>
+    fetchApiBlob(`/api/projects/${projectId}/video/clips.zip`),
+
   // GET /api/video/jobs/:jobId/status - Get generation status
   getJobStatus: (jobId: string): Promise<{
     status: 'pending' | 'processing' | 'completed' | 'failed';

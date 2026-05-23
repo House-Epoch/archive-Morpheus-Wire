@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { IdeaContextReview } from './IdeaContextReview';
 import { ShotListView } from './ShotListView';
+import { dialogueCaptionEntriesForFrame } from '../lib/dialogueDisplay';
 
 function textField(item: Record<string, unknown>, ...keys: string[]): string {
   for (const key of keys) {
@@ -445,39 +446,8 @@ export function MainStage() {
               </div>
             )}
 
-            {/* Dialogue Overlay — renders the frame-specific caption chunk.
-                Uses the authoritative linkage (dialogue.linkedFrameIds
-                OR selectedFrame.dialogueIds) so reaction / listener
-                frames the line is audible on don't echo its text.
-                When no segment matches this frame, only the primary
-                visual frame gets the full text; other linked frames
-                (reactions) render silently. Falls back to the sequence
-                range only when no authoritative linkage exists. */}
-            {selectedFrame && dialogueBlocks
-              .filter(d => {
-                const frameDialogueIds = new Set<string>(selectedFrame.dialogueIds ?? []);
-                if (selectedFrame.dialogueId) frameDialogueIds.add(selectedFrame.dialogueId);
-                const hasAuthoritative =
-                  (d.linkedFrameIds?.length ?? 0) > 0 || frameDialogueIds.size > 0;
-                if (hasAuthoritative) {
-                  return (
-                    d.linkedFrameIds?.includes(selectedFrame.id) === true ||
-                    frameDialogueIds.has(d.id)
-                  );
-                }
-                return d.startFrame <= selectedFrame.sequence && d.endFrame >= selectedFrame.sequence;
-              })
-              .map(dialogue => {
-                const segments = dialogue.frameSegments;
-                let chunk: string | null;
-                if (segments && segments.length) {
-                  chunk = segments.find(seg => seg.frameId === selectedFrame.id)?.text ?? null;
-                } else if (dialogue.primaryVisualFrameId) {
-                  chunk = dialogue.primaryVisualFrameId === selectedFrame.id ? dialogue.text : null;
-                } else {
-                  chunk = selectedFrame.sequence === dialogue.startFrame ? dialogue.text : null;
-                }
-                if (!chunk) return null;
+            {selectedFrame && dialogueCaptionEntriesForFrame(selectedFrame, dialogueBlocks)
+              .map(({ dialogue, character, text }) => {
                 return (
                   <div
                     key={dialogue.id}
@@ -494,10 +464,10 @@ export function MainStage() {
                     }}
                   >
                     <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
-                      {dialogue.character}
+                      {character}
                     </p>
                     <p style={{ fontFamily: 'IBM Plex Serif, serif', fontSize: '15px' }}>
-                      "{chunk}"
+                      "{text}"
                     </p>
                   </div>
                 );
@@ -628,6 +598,7 @@ function FullVideoPreview({
   onExportClick,
 }: FullVideoPreviewProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hasVideoClips = timelineFrames.some((frame) => Boolean(frame.videoUrl));
 
   // Poster: first frame that has an image so the player isn't empty
   // while the final-export .mp4 is still buffering.
@@ -781,15 +752,15 @@ function FullVideoPreview({
           type="button"
           className="btn-accent"
           onClick={onExportClick}
-          disabled={!fullVideoUrl}
+          disabled={!fullVideoUrl && !hasVideoClips}
           style={{
             padding: '10px 18px',
             borderRadius: '8px',
-            opacity: fullVideoUrl ? 1 : 0.5,
-            cursor: fullVideoUrl ? 'pointer' : 'not-allowed',
+            opacity: fullVideoUrl || hasVideoClips ? 1 : 0.5,
+            cursor: fullVideoUrl || hasVideoClips ? 'pointer' : 'not-allowed',
           }}
         >
-          Export final video
+          Export video
         </button>
       </div>
     </div>

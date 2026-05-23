@@ -1,10 +1,10 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-22T23:57:47.626373+00:00`
+- Generated at: `2026-05-23T01:01:16.838834+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `528`
 - Internal dependency edges: `1091`
-- Standard-library modules referenced: `54`
+- Standard-library modules referenced: `55`
 - Third-party packages referenced: `24`
 
 ## Mermaid Graph
@@ -20,11 +20,11 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.team_console_api` -> `19` internal imports
 - `tests.test_team_console_split` -> `14` internal imports
 - `web.workspace_snapshot` -> `14` internal imports
-- `workers.supabase_pipeline_worker` -> `13` internal imports
 - `tests.test_ripple_protocol` -> `13` internal imports
+- `workers.supabase_pipeline_worker` -> `13` internal imports
+- `persistence.runtime` -> `12` internal imports
 - `scripts.verify_json_dsl_replacement` -> `12` internal imports
 - `persistence` -> `12` internal imports
-- `persistence.runtime` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
 - `pipeline.handlers.base` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
@@ -39,23 +39,23 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.workspace_api` <- `32` internal dependents
 - `pipeline.graph.schema` <- `30` internal dependents
 - `media.paths` <- `29` internal dependents
-- `pipeline.graph.store` <- `25` internal dependents
 - `persistence` <- `25` internal dependents
+- `pipeline.graph.store` <- `25` internal dependents
 - `web` <- `24` internal dependents
 - `pipeline` <- `23` internal dependents
 - `pipeline.llm.xai_client` <- `21` internal dependents
 - `web.workspace_state` <- `19` internal dependents
-- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `pipeline.graph.api` <- `14` internal dependents
+- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `core.project_paths` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
+- `web.gateway_app` <- `11` internal dependents
 - `core.logging` <- `11` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
-- `web.gateway_app` <- `11` internal dependents
-- `core.screenwire_contracts` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
 - `persistence.runtime` <- `10` internal dependents
-- `core.telemetry` <- `9` internal dependents
+- `core.screenwire_contracts` <- `10` internal dependents
+- `web.workspace_assets` <- `9` internal dependents
 
 ## Standard Library Modules
 
@@ -68,7 +68,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `logging` referenced `102` time(s)
 - `datetime` referenced `95` time(s)
 - `asyncio` referenced `95` time(s)
-- `re` referenced `81` time(s)
+- `re` referenced `82` time(s)
 - `collections` referenced `80` time(s)
 - `sys` referenced `58` time(s)
 - `time` referenced `51` time(s)

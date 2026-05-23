@@ -4,8 +4,10 @@ import asyncio
 import hashlib
 import logging
 import os
+import re
 import tempfile
 import time
+import unicodedata
 from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
@@ -109,6 +111,29 @@ def _parse_iso_timestamp_seconds(value: str) -> float | None:
 
 def _normalize_rel_path(value: str | Path) -> str:
     return Path(value).as_posix().lstrip("./")
+
+
+_STORAGE_COMPONENT_UNICODE_ALIASES = {
+    "θ": "theta",
+    "Θ": "Theta",
+}
+_STORAGE_COMPONENT_UNSAFE_RE = re.compile(r"[^A-Za-z0-9._=-]+")
+_STORAGE_COMPONENT_REPEAT_RE = re.compile(r"_+")
+
+
+def _storage_safe_component(value: str) -> str:
+    text = str(value or "").strip()
+    for source, replacement in _STORAGE_COMPONENT_UNICODE_ALIASES.items():
+        text = text.replace(source, replacement)
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    text = _STORAGE_COMPONENT_UNSAFE_RE.sub("_", text)
+    text = _STORAGE_COMPONENT_REPEAT_RE.sub("_", text).strip("._ ")
+    return text or "asset"
+
+
+def _storage_safe_object_path(value: str | Path) -> str:
+    normalized = _normalize_rel_path(value)
+    return "/".join(_storage_safe_component(part) for part in normalized.split("/") if part)
 
 
 def guess_asset_kind(rel_path: str | Path) -> str:
@@ -264,6 +289,12 @@ class Assets(Usage):
         # update-existing semantics by then. PUT collapses both paths into
         # one idempotent upsert that matches what every caller actually
         # wants.
+        bucket = str(bucket or "").strip()
+        object_path = str(object_path or "").strip().lstrip("/")
+        if not bucket:
+            raise ValueError("_upload_storage_object refusing empty storage bucket")
+        if not object_path:
+            raise ValueError(f"_upload_storage_object refusing empty object path for bucket {bucket}")
         if not content:
             # Empty payloads were the second observed failure mode — Supabase
             # / its WAF rejects 0-byte POST bodies before reaching the storage
@@ -468,7 +499,7 @@ class Assets(Usage):
 
         asset_kind = guess_asset_kind(normalized_rel)
         bucket = self.settings.export_bucket if asset_kind == "video_export" else self.settings.asset_bucket
-        object_path = f"{project_dir.name}/{normalized_rel}"
+        object_path = _storage_safe_object_path(f"{project_dir.name}/{normalized_rel}")
         content_type = media_content_type(resolved_local)
         if (
             row

@@ -147,6 +147,37 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
     assert prompt_data["dialogue_coverage_roles"] == ["dlg_direct_001"]
 
 
+def test_image_and_video_prompts_resolve_dialogue_from_frame_coordinates(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    frame = graph.frames["f_001"]
+    frame.dialogue = []
+    frame.dialogue_ids = ["dlg_legacy_001"]
+    frame.is_dialogue = True
+    graph.dialogue["dlg_legacy_001"] = {
+        "speaker": "Nova",
+        "cast_id": "cast_nova",
+        "line": "Coordinate-backed dialogue lands here.",
+        "performance_direction": "measured urgency",
+        "primary_visual_frame": "f_001",
+        "start_frame": "f_001",
+        "end_frame": "f_001",
+        "order": 0,
+    }
+    if "dlg_legacy_001" not in graph.dialogue_order:
+        graph.dialogue_order.append("dlg_legacy_001")
+
+    image_prompt = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+    video_prompt = assemble_video_prompt(graph, "f_001", project_dir=tmp_path)
+
+    assert image_prompt["dialogue_present"] is True
+    assert image_prompt["dialogue_coverage_roles"] == ["dlg_legacy_001"]
+    assert "Coordinate-backed dialogue lands here" not in image_prompt["prompt"]
+    assert video_prompt["dialogue_present"] is True
+    assert video_prompt["dialogue_coverage_roles"] == ["dlg_legacy_001"]
+    assert video_prompt["dialogue_line"] == "Coordinate-backed dialogue lands here."
+    assert 'Nova: "Coordinate-backed dialogue lands here."' in video_prompt["prompt"]
+
+
 def test_frame_prompt_direct_path_accepts_frame_node_without_prompt_node(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
 

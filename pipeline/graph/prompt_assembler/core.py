@@ -28,7 +28,11 @@ from pipeline.graph.schema import (
     Posture, EmotionalArc,
     FramePromptNode,
 )
-from pipeline.graph.frame_dialogue import dialogue_records_by_id
+from pipeline.graph.frame_dialogue import (
+    dialogue_records_by_id,
+    frame_dialogue_ids,
+    frame_dialogue_records,
+)
 from pipeline.graph.reference_collector import (
     ReferenceImageCollector,
     cast_bible_snapshot_for_frame,
@@ -2148,14 +2152,34 @@ def _frame_dialogue_present(frame: FrameNode) -> bool:
 
 
 def _frame_dialogue_coordinates(frame: FrameNode) -> list[str]:
-    return [
-        coord
-        for coord in (
-            _compact_text(str(getattr(turn, "text_coordinate", "") or ""))
-            for turn in _frame_dialogue_turns(frame)
-        )
-        if coord
-    ]
+    return frame_dialogue_ids(frame)
+
+
+def _dialogue_record_text(record: dict[str, Any]) -> str:
+    return _compact_text(str(
+        record.get("line")
+        or record.get("raw_line")
+        or record.get("text")
+        or ""
+    ))
+
+
+def _dialogue_records_for_prompt(graph: NarrativeGraph, frame_id: str) -> list[dict[str, Any]]:
+    records = frame_dialogue_records(graph, frame_id)
+    if not records:
+        return []
+
+    frame = graph.frames.get(frame_id)
+    preferred_ids = _frame_dialogue_coordinates(frame) if frame is not None else []
+    order_by_id = {dialogue_id: index for index, dialogue_id in enumerate(preferred_ids)}
+    return sorted(
+        records,
+        key=lambda record: (
+            order_by_id.get(str(record.get("dialogue_id") or ""), 10_000),
+            int(record.get("order", 0) or 0),
+            str(record.get("dialogue_id") or ""),
+        ),
+    )
 
 
 def _frame_visible_cast_lines(
@@ -2609,7 +2633,7 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "size": SIZE_PRESET_MAP.get(graph.project.aspect_ratio, "landscape_16_9"),
         "out_path": frame_image_path(frame_id),
         "style_prefix_used": style_prefix,
-        "dialogue_present": bool(getattr(frame, "dialogue", []) or []),
+        "dialogue_present": _frame_dialogue_present(frame),
         "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
         "directing": {},
         "assembled_from": "frame_prompt_node",
@@ -2787,8 +2811,8 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     prompt_node = _prompt_node_for_frame(graph, frame_id)
     visible_cast_ids = _frame_visible_cast_ids(graph, frame, prompt_node)
     visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
-    dialogue_turns = _frame_dialogue_turns(frame)
-    dialogue_present = _frame_dialogue_present(frame)
+    dialogue_records = _dialogue_records_for_prompt(graph, frame_id)
+    dialogue_present = _frame_dialogue_present(frame) or bool(dialogue_records)
 
     reference_images: list[str] = []
     collector = ReferenceImageCollector(graph, Path(project_dir)) if project_dir else None
@@ -2833,11 +2857,11 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         for item in (getattr(env, "atmosphere", []) or [])
         if _compact_text(str(item))
     ]
-    for turn in dialogue_turns:
-        cast_id = _compact_text(str(getattr(turn, "cast_id", "") or ""))
+    for dialogue_record in dialogue_records:
+        cast_id = _compact_text(str(dialogue_record.get("cast_id") or ""))
         cast_node = graph.cast.get(cast_id)
         speaker_name = (
-            _compact_text(str(getattr(turn, "speaker_tag", "") or ""))
+            _compact_text(str(dialogue_record.get("speaker") or ""))
             or _compact_text(str(getattr(cast_node, "name", "") or ""))
             or cast_id
             or "Character"
@@ -2852,12 +2876,24 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             "tempo": getattr(voice, "tempo", "") if voice else "",
             "personality": getattr(cast_node, "personality", "") if cast_node else "",
         }
+        record_env_medium = _compact_text(str(dialogue_record.get("env_medium") or env_medium))
+        record_env_intensity = _compact_text(str(dialogue_record.get("env_intensity") or env_intensity))
+        record_env_atmosphere_raw = dialogue_record.get("env_atmosphere")
+        record_env_atmosphere = (
+            [
+                _compact_text(str(item))
+                for item in (record_env_atmosphere_raw or [])
+                if _compact_text(str(item))
+            ]
+            if isinstance(record_env_atmosphere_raw, list)
+            else env_atmosphere
+        )
         delivery, tempo = _build_dialogue_delivery({
-            "performance_direction": getattr(turn, "tone_delivery", ""),
-            "env_intensity": env_intensity,
-            "env_distance": "",
-            "env_medium": env_medium,
-            "env_atmosphere": env_atmosphere,
+            "performance_direction": str(dialogue_record.get("performance_direction") or ""),
+            "env_intensity": record_env_intensity,
+            "env_distance": str(dialogue_record.get("env_distance") or ""),
+            "env_medium": record_env_medium,
+            "env_atmosphere": record_env_atmosphere,
         }, speaker_voice)
         if not primary_voice_tempo:
             primary_voice_tempo = tempo
@@ -2865,7 +2901,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             dialogue_delivery = delivery
         if delivery and delivery not in tone_delivery_values:
             tone_delivery_values.append(delivery)
-        line_text = _compact_text(str(getattr(turn, "text", "") or ""))
+        line_text = _dialogue_record_text(dialogue_record)
         if line_text:
             dialogue_line_all.append(line_text)
             detail = f'{speaker_name}: "{line_text}"'
@@ -2897,20 +2933,46 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         duration_candidates.append(("dialogue_timing", float(dialogue_timing["recommended_duration"])))
     duration_reason, recommended_duration_float = max(duration_candidates, key=lambda item: item[1])
 
-    dialogue_extension_required = bool(getattr(frame, "video_extension_required", False))
+    dialogue_extension_required = bool(
+        getattr(frame, "video_extension_required", False)
+        or any(bool(record.get("video_extension_required", False)) for record in dialogue_records)
+    )
     dialogue_extension_plans: list[dict[str, object]] = []
     if dialogue_extension_required:
-        primary_duration = float(getattr(frame, "primary_clip_duration_sec", 0.0) or MIN_VIDEO_DURATION_SECONDS)
+        primary_record = next(
+            (record for record in dialogue_records if bool(record.get("video_extension_required", False))),
+            dialogue_records[0] if dialogue_records else {},
+        )
+        primary_duration = float(
+            getattr(frame, "primary_clip_duration_sec", 0.0)
+            or primary_record.get("primary_clip_duration_sec")
+            or MIN_VIDEO_DURATION_SECONDS
+        )
         recommended_duration_float = max(MIN_VIDEO_DURATION_SECONDS, primary_duration)
         duration_reason = "dialogue_primary_clip_for_extension"
         dialogue_extension_plans.append({
-            "dialogue_id": _frame_dialogue_coordinates(frame)[0] if _frame_dialogue_coordinates(frame) else frame_id,
+            "dialogue_id": (
+                str(primary_record.get("dialogue_id") or "")
+                or (_frame_dialogue_coordinates(frame)[0] if _frame_dialogue_coordinates(frame) else frame_id)
+            ),
             "dialogue_text": " ".join(dialogue_line_all),
             "speaker": ", ".join(speaker_tags),
             "primary_clip_duration_sec": primary_duration,
-            "extension_count": int(getattr(frame, "video_extension_count", 0) or 0),
-            "extension_total_duration_sec": float(getattr(frame, "video_extension_total_duration_sec", 0.0) or 0.0),
-            "extension_prompts": list(getattr(frame, "video_extension_prompts", []) or []),
+            "extension_count": int(
+                getattr(frame, "video_extension_count", 0)
+                or primary_record.get("video_extension_count", 0)
+                or 0
+            ),
+            "extension_total_duration_sec": float(
+                getattr(frame, "video_extension_total_duration_sec", 0.0)
+                or primary_record.get("video_extension_total_duration_sec", 0.0)
+                or 0.0
+            ),
+            "extension_prompts": list(
+                getattr(frame, "video_extension_prompts", [])
+                or primary_record.get("video_extension_prompts", [])
+                or []
+            ),
         })
 
     actual_duration = int(min(MAX_VIDEO_DURATION_SECONDS, max(MIN_VIDEO_DURATION_SECONDS, math.ceil(recommended_duration_float))))

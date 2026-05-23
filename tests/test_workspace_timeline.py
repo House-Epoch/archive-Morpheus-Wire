@@ -89,6 +89,32 @@ def test_materialized_manifest_frames_merge_graph_storage_and_graph_only_frames(
     assert frames[1]["dialogueRef"] == "dlg_001"
 
 
+def test_materialized_manifest_frames_reads_frame_owned_dialogue_coordinates():
+    graph = {
+        "frame_order": ["f_001"],
+        "frames": {
+            "f_001": {
+                "frame_id": "f_001",
+                "scene_id": "scene_1",
+                "sequence_index": 1,
+                "dialogue": [
+                    {
+                        "speaker_tag": "Nova",
+                        "cast_id": "cast_nova",
+                        "text": "Coordinates should feed the UI.",
+                        "text_coordinate": "dlg_f_001_01",
+                    }
+                ],
+            },
+        },
+    }
+
+    frames = workspace_timeline._materialized_manifest_frames({"frames": []}, graph)
+
+    assert frames[0]["dialogueIds"] == ["dlg_f_001_01"]
+    assert frames[0]["dialogueRef"] == "dlg_f_001_01"
+
+
 def test_build_timeline_frames_uses_graph_prompts_and_storage_paths(tmp_path):
     _write_json(
         tmp_path / "graph/narrative_graph.json",

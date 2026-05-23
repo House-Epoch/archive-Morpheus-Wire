@@ -186,6 +186,95 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
             headers={"Cache-Control": "no-store"},
         )
 
+    @router.get("/api/projects/{project_id}/video/clips.zip")
+    async def download_project_video_clips(project_id: str) -> FileResponse:
+        project_dir = deps.assert_project(project_id)
+        await deps.refresh_project_scaffold(project_id, force=True)
+        snapshot = deps.workspace_snapshot(project_id)
+        frames = sorted(
+            [
+                frame
+                for frame in (snapshot.get("timelineFrames") or [])
+                if isinstance(frame, dict)
+            ],
+            key=lambda item: int(item.get("sequence") or 0),
+        )
+        persistence = deps.get_assets_persistence()
+        tmp = tempfile.NamedTemporaryFile(
+            prefix=f"{_zip_safe_name(project_id, 'project')}_clips_",
+            suffix=".zip",
+            delete=False,
+        )
+        tmp_path = Path(tmp.name)
+        tmp.close()
+
+        seen_sources: set[str] = set()
+        index_rows: list[dict[str, Any]] = []
+        missing: list[dict[str, Any]] = []
+        clip_count = 0
+        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for idx, frame in enumerate(frames, start=1):
+                frame_id = str(frame.get("id") or f"frame_{idx:03d}")
+                video_rel = deps.timeline_image_rel_from_url(str(frame.get("videoUrl") or ""))
+                if not video_rel or video_rel in seen_sources:
+                    continue
+                seen_sources.add(video_rel)
+                data = await _read_project_export_asset(
+                    project_dir,
+                    video_rel,
+                    persistence,
+                    should_persist_rel_path=deps.should_persist_rel_path,
+                    log_exception=deps.log_exception,
+                )
+                ext = Path(video_rel or "").suffix.lower()
+                if ext not in {".mp4", ".mov", ".webm", ".m4v"}:
+                    ext = ".mp4"
+                entry_name = f"clips/{idx:03d}_{_zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}"
+                row = {
+                    "sequence": frame.get("sequence") or idx,
+                    "frameId": frame_id,
+                    "videoPath": entry_name if data else None,
+                    "sourceVideoRel": video_rel,
+                    "duration": frame.get("duration"),
+                }
+                index_rows.append(row)
+                if not data:
+                    missing.append(row)
+                    continue
+                archive.writestr(entry_name, data)
+                clip_count += 1
+
+            archive.writestr(
+                "clip_index.json",
+                json.dumps(
+                    {
+                        "projectId": project_id,
+                        "projectName": (snapshot.get("project") or {}).get("name") or project_id,
+                        "generatedAt": datetime.now(timezone.utc).isoformat(),
+                        "clipCount": clip_count,
+                        "missingCount": len(missing),
+                        "clips": index_rows,
+                        "missing": missing,
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                )
+                + "\n",
+            )
+
+        if clip_count <= 0:
+            _cleanup_temp_file(tmp_path)
+            raise HTTPException(status_code=404, detail="No video clips are available to export yet.")
+
+        project_name = _zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
+        return FileResponse(
+            tmp_path,
+            media_type="application/zip",
+            filename=f"{project_name}_video_clips.zip",
+            background=BackgroundTask(_cleanup_temp_file, tmp_path),
+            headers={"Cache-Control": "no-store"},
+        )
+
     @router.post("/api/projects/{project_id}/storyboard/generate")
     async def generate_project_storyboard(project_id: str) -> Any:
         deps.assert_project(project_id)

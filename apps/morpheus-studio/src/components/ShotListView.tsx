@@ -1,5 +1,9 @@
 import type { DialogueBlock, SkeletonPlan, StoryboardFrame, TimelineFrame } from '../types';
-import { fullDialogueForOutlineItem } from '../lib/dialogueDisplay';
+import {
+  dialogueCaptionEntriesForOutlineItem,
+  hasDialogueLinkForOutlineItem,
+  fullDialogueForOutlineItem,
+} from '../lib/dialogueDisplay';
 
 interface ShotListViewProps {
   skeletonPlan?: SkeletonPlan | null;
@@ -89,6 +93,21 @@ function dialogueTurnsForItem(
   storyboardFrames: StoryboardFrame[],
   timelineFrames: TimelineFrame[],
 ): ScriptDialogueTurn[] {
+  const fromDialogueBlocks = dialogueCaptionEntriesForOutlineItem(
+    item,
+    dialogueBlocks,
+    storyboardFrames,
+    timelineFrames,
+  ).map((entry) => ({
+    speaker: entry.character,
+    tone: '',
+    text: entry.text,
+  }));
+  if (fromDialogueBlocks.length > 0) return fromDialogueBlocks;
+  if (hasDialogueLinkForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames)) {
+    return [];
+  }
+
   const fromRecords = dialogueTurnsFromRecords(item.dialogueLines);
   if (fromRecords.length > 0) return fromRecords;
   const dialogue =

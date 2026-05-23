@@ -31,13 +31,16 @@ def _load_jsons(run_dir: Path) -> dict[str, Any]:
     }
     summary_path = run_dir / "run_summary.json"
     graph_path = run_dir / "narrative_graph.json"
-    theta_path = run_dir / "θ_history.json"
+    theta_path = run_dir / "theta_history.json"
+    legacy_theta_path = run_dir / "θ_history.json"
     if summary_path.exists():
         out["summary"] = json.loads(summary_path.read_text(encoding="utf-8"))
     if graph_path.exists():
         out["graph"] = json.loads(graph_path.read_text(encoding="utf-8"))
     if theta_path.exists():
         out["theta_history"] = json.loads(theta_path.read_text(encoding="utf-8"))
+    elif legacy_theta_path.exists():
+        out["theta_history"] = json.loads(legacy_theta_path.read_text(encoding="utf-8"))
 
     decisions_dir = run_dir / "decisions"
     if decisions_dir.exists():

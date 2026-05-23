@@ -248,6 +248,7 @@ export interface StoryboardFrame {
 export interface TimelineFrame {
   id: string;
   storyboardId: string;
+  sceneId?: string;
   sequence: number;
   imageUrl?: string;
   thumbnailUrl?: string;

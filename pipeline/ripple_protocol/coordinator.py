@@ -221,7 +221,7 @@ async def run_coordinator(
     end_ts = datetime.now(timezone.utc).isoformat()
 
     # Final artifacts
-    _write_json(out_dir / "θ_history.json", theta_history)
+    _write_json(out_dir / "theta_history.json", theta_history)
     _write_json(out_dir / "narrative_graph.json", graph)
     _write_json(out_dir / "budget.json", budget.to_dict())
     trace_summary = tracer.summarize()

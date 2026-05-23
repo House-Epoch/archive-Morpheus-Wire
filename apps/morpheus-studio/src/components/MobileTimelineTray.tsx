@@ -3,19 +3,20 @@ import { createPortal } from 'react-dom';
 import { useMorpheusStore } from '../store';
 import { useLongPress } from '../hooks/useLongPress';
 import { X, Image, FileText, Play } from 'lucide-react';
-import type { DialogueBlock, MediaView, TimelineFrame } from '../types';
+import type { MediaView, TimelineFrame } from '../types';
 import { MediaImage } from './MediaImage';
+import { dialogueCaptionEntriesForFrame } from '../lib/dialogueDisplay';
 
 function TimelineFrameCard({
   frame,
-  dialogue,
+  dialogueCaption,
   selectedFrameId,
   mediaView,
   onLongPress,
   onSelect,
 }: {
   frame: TimelineFrame;
-  dialogue?: DialogueBlock;
+  dialogueCaption?: string;
   selectedFrameId: string | null;
   mediaView: MediaView;
   onLongPress: (frame: TimelineFrame) => void;
@@ -116,13 +117,8 @@ function TimelineFrameCard({
             {frame.duration}s
           </span>
         </div>
-        {dialogue && (() => {
-          // Show this frame's caption chunk when the line was split;
-          // fall back to the full line for short ones.
-          const chunk =
-            dialogue.frameSegments?.find(seg => seg.frameId === frame.id)?.text
-            ?? dialogue.text;
-          const preview = chunk.length > 40 ? `${chunk.substring(0, 40)}...` : chunk;
+        {dialogueCaption && (() => {
+          const preview = dialogueCaption.length > 40 ? `${dialogueCaption.substring(0, 40)}...` : dialogueCaption;
           return (
             <p style={{
               fontSize: '10px',
@@ -175,27 +171,8 @@ export function MobileTimelineTray() {
     injectFocusToChat,
   } = useMorpheusStore();
 
-  const getDialogueForFrame = (frame: typeof timelineFrames[0]) => {
-    // Prefer authoritative linkage (linkedFrameIds or the frame's
-    // dialogueIds) over the sequence range. The old sequence-only
-    // check pulled dialogue onto every frame between startFrame and
-    // endFrame, which over-included reaction frames and caused
-    // duplicated "triple dialogue shots" on neighbouring frames.
-    const frameDialogueIds = new Set<string>(frame.dialogueIds ?? []);
-    if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
-
-    return dialogueBlocks.find((d) => {
-      const hasAuthoritative =
-        (d.linkedFrameIds?.length ?? 0) > 0 || frameDialogueIds.size > 0;
-      if (hasAuthoritative) {
-        return (
-          d.linkedFrameIds?.includes(frame.id) === true ||
-          frameDialogueIds.has(d.id)
-        );
-      }
-      return d.startFrame <= frame.sequence && d.endFrame >= frame.sequence;
-    });
-  };
+  const getDialogueCaptionForFrame = (frame: typeof timelineFrames[0]) =>
+    dialogueCaptionEntriesForFrame(frame, dialogueBlocks)[0]?.text || '';
 
   const handleFrameLongPress = (frame: typeof timelineFrames[0]) => {
     injectFocusToChat({
@@ -317,7 +294,7 @@ export function MobileTimelineTray() {
               <TimelineFrameCard
                 key={frame.id}
                 frame={frame}
-                dialogue={getDialogueForFrame(frame)}
+                dialogueCaption={getDialogueCaptionForFrame(frame)}
                 selectedFrameId={selectedFrameId}
                 mediaView={mediaView}
                 onLongPress={handleFrameLongPress}

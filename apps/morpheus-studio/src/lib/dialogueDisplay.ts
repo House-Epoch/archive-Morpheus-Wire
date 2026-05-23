@@ -1,5 +1,18 @@
 import type { DialogueBlock, StoryboardFrame, TimelineFrame } from '../types';
 
+interface DialogueFrame {
+  id: string;
+  sequence: number;
+  dialogueId?: string;
+  dialogueIds?: string[];
+}
+
+export interface DialogueCaptionEntry {
+  dialogue: DialogueBlock;
+  character: string;
+  text: string;
+}
+
 function textValue(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (Array.isArray(value)) return value.map(textValue).filter(Boolean).join(', ');
@@ -39,25 +52,115 @@ function frameIdForOutlineItem(
   return timelineMatch?.id || '';
 }
 
+function frameForOutlineItem(
+  item: Record<string, unknown>,
+  storyboardFrames: StoryboardFrame[] = [],
+  timelineFrames: TimelineFrame[] = [],
+): DialogueFrame | null {
+  const frameId = frameIdForOutlineItem(item, storyboardFrames, timelineFrames);
+  if (!frameId) return null;
+
+  const timelineMatch = timelineFrames.find((frame) => frame.id === frameId || frame.sourceFrameId === frameId);
+  if (timelineMatch) return timelineMatch;
+
+  const storyboardMatch = storyboardFrames.find((frame) => frame.id === frameId);
+  if (storyboardMatch) return { id: storyboardMatch.id, sequence: storyboardMatch.sequence };
+
+  return {
+    id: frameId,
+    sequence:
+      safeNumber(item.sequence) ??
+      safeNumber(item.sequenceIndex) ??
+      safeNumber(item.localFrame) ??
+      0,
+  };
+}
+
+export function dialoguesForFrame(
+  frame: DialogueFrame,
+  dialogueBlocks: DialogueBlock[] = [],
+): DialogueBlock[] {
+  const frameDialogueIds = new Set<string>();
+  for (const dialogueId of frame.dialogueIds ?? []) {
+    if (dialogueId) frameDialogueIds.add(dialogueId);
+  }
+  if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
+
+  return dialogueBlocks.filter((dialogue) => {
+    const hasAuthoritativeLinkage =
+      (dialogue.linkedFrameIds?.length ?? 0) > 0 ||
+      frameDialogueIds.size > 0;
+
+    if (hasAuthoritativeLinkage) {
+      return (
+        dialogue.linkedFrameIds?.includes(frame.id) === true ||
+        frameDialogueIds.has(dialogue.id)
+      );
+    }
+
+    return frame.sequence >= dialogue.startFrame && frame.sequence <= dialogue.endFrame;
+  });
+}
+
+export function dialogueCaptionForFrame(
+  frame: DialogueFrame,
+  dialogue: DialogueBlock,
+): string | null {
+  const segments = dialogue.frameSegments;
+  if (segments && segments.length) {
+    const match = segments.find((segment) => segment.frameId === frame.id);
+    return match ? textValue(match.text) : null;
+  }
+
+  if (dialogue.primaryVisualFrameId) {
+    return dialogue.primaryVisualFrameId === frame.id ? textValue(dialogue.text) : null;
+  }
+
+  return frame.sequence === dialogue.startFrame ? textValue(dialogue.text) : null;
+}
+
+export function dialogueCaptionEntriesForFrame(
+  frame: DialogueFrame,
+  dialogueBlocks: DialogueBlock[] = [],
+): DialogueCaptionEntry[] {
+  return dialoguesForFrame(frame, dialogueBlocks)
+    .map((dialogue) => ({
+      dialogue,
+      character: textValue(dialogue.character),
+      text: dialogueCaptionForFrame(frame, dialogue) ?? '',
+    }))
+    .filter((entry): entry is DialogueCaptionEntry => Boolean(entry.text));
+}
+
+export function hasDialogueLinkForOutlineItem(
+  item: Record<string, unknown>,
+  dialogueBlocks: DialogueBlock[] = [],
+  storyboardFrames: StoryboardFrame[] = [],
+  timelineFrames: TimelineFrame[] = [],
+): boolean {
+  const frame = frameForOutlineItem(item, storyboardFrames, timelineFrames);
+  return Boolean(frame && dialoguesForFrame(frame, dialogueBlocks).length > 0);
+}
+
+export function dialogueCaptionEntriesForOutlineItem(
+  item: Record<string, unknown>,
+  dialogueBlocks: DialogueBlock[] = [],
+  storyboardFrames: StoryboardFrame[] = [],
+  timelineFrames: TimelineFrame[] = [],
+): DialogueCaptionEntry[] {
+  const frame = frameForOutlineItem(item, storyboardFrames, timelineFrames);
+  if (!frame) return [];
+  return dialogueCaptionEntriesForFrame(frame, dialogueBlocks);
+}
+
 export function fullDialogueForOutlineItem(
   item: Record<string, unknown>,
   dialogueBlocks: DialogueBlock[] = [],
   storyboardFrames: StoryboardFrame[] = [],
   timelineFrames: TimelineFrame[] = [],
 ): string {
-  const frameId = frameIdForOutlineItem(item, storyboardFrames, timelineFrames);
-  if (!frameId) return '';
-  return dialogueBlocks
-    .filter((block) =>
-      block.linkedFrameIds?.includes(frameId) ||
-      block.primaryVisualFrameId === frameId ||
-      block.reactionFrameIds?.includes(frameId),
-    )
-    .map((block) => {
-      const character = textValue(block.character);
-      const text = textValue(block.text);
-      return [character, text].filter(Boolean).join(': ');
-    })
+  return dialogueCaptionEntriesForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames)
+    .map((entry) => [entry.character, entry.text].filter(Boolean).join(': '))
     .filter(Boolean)
     .join(' ');
 }

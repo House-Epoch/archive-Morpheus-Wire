@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-22T23:57:47.585966+00:00`
+- Generated at: `2026-05-23T01:01:16.797331+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `938`
-- Text files embedded: `901`
+- Included files: `939`
+- Text files embedded: `902`
 - Binary files summarized: `37`
-- Total bytes scanned: `18990939`
+- Total bytes scanned: `19017185`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -10526,20 +10526,48 @@ test.describe('@smoke Navigation & Layout', () => {
 import { expect, test, type Page } from '@playwright/test';
 
 async function mountNewProjectWorkspace(page: Page) {
+  await page.route('**/', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: `<!doctype html>
+        <html>
+          <head>
+            <title>E2E workspace</title>
+            <script type="module">
+              import RefreshRuntime from '/@react-refresh';
+              RefreshRuntime.injectIntoGlobalHook(window);
+              window.$RefreshReg$ = () => {};
+              window.$RefreshSig$ = () => (type) => type;
+              window.__vite_plugin_react_preamble_installed__ = true;
+            </script>
+          </head>
+          <body><div id="e2e-root"></div></body>
+        </html>`,
+    });
+  });
   await page.goto('/');
+  await page.unroute('**/');
   await page.evaluate(async () => {
     const ReactModule = await import('/node_modules/.vite/deps/react.js');
     const React = ReactModule.default || ReactModule;
     const ReactDOMClient = await import('/node_modules/.vite/deps/react-dom_client.js');
     const createRoot = ReactDOMClient.createRoot || ReactDOMClient.default?.createRoot;
-    const { LeftPanel } = await import('/src/components/LeftPanel.tsx');
-    const { DetailPanel } = await import('/src/components/DetailPanel.tsx');
-    const { useMorpheusStore } = await import('/src/store/index.ts');
 
     window.localStorage.clear();
-    document.body.innerHTML = '<div id="e2e-root"></div>';
 
-    useMorpheusStore.setState({
+    const { LeftPanel } = await import('/src/components/LeftPanel.tsx');
+    const { DetailPanel } = await import('/src/components/DetailPanel.tsx');
+    const { VideoExportWizard } = await import('/src/components/VideoExportWizard.tsx');
+    const storeModuleUrl =
+      performance
+        .getEntriesByType('resource')
+        .map((entry) => entry.name)
+        .find((name) => name.includes('/src/store/index.ts')) || '/src/store/index.ts';
+    const { useMorpheusStore } = await import(storeModuleUrl);
+    (window as Window & { __morpheusStore?: typeof useMorpheusStore }).__morpheusStore = useMorpheusStore;
+
+    const workspaceState = {
       activeTab: 'outline',
       currentProject: {
         id: 'proj-e2e-new-project',
@@ -10564,22 +10592,105 @@ async function mountNewProjectWorkspace(page: Page) {
                 sceneId: 'scene-platform',
                 sceneNumber: 1,
                 localFrame: 1,
+                frameId: 'f_001',
                 shotTypeTag: 'medium',
                 shotDescription: 'Nova checks the signal relay.',
                 description: 'Nova checks the signal relay.',
                 locationId: 'loc_platform',
                 cast: ['Nova Vale'],
                 props: ['signal relay'],
+                dialogueLines: [
+                  {
+                    speaker: 'Nova',
+                    line: "They're early.",
+                    dialogueId: 'dlg_f_001_01',
+                  },
+                ],
+              },
+              {
+                sceneId: 'scene-platform',
+                sceneNumber: 1,
+                localFrame: 2,
+                frameId: 'f_002',
+                shotTypeTag: 'reaction',
+                shotDescription: 'Orin listens from the far gate.',
+                description: 'Orin listens from the far gate.',
+                locationId: 'loc_platform',
+                cast: ['Orin Kade'],
+                dialogueLines: [
+                  {
+                    speaker: 'Nova',
+                    line: "They're early.",
+                    dialogueId: 'dlg_f_001_01',
+                  },
+                ],
               },
             ],
           },
         ],
       },
       scriptText: 'Nova checks the signal relay.',
-      dialogueBlocks: [],
-      storyboardFrames: [],
-      timelineFrames: [],
-      reports: {},
+      dialogueBlocks: [
+        {
+          id: 'dlg_f_001_01',
+          text: "They're early.",
+          character: 'Nova',
+          startFrame: 1,
+          endFrame: 2,
+          duration: 4,
+          linkedFrameIds: ['f_001', 'f_002'],
+          primaryVisualFrameId: 'f_001',
+          reactionFrameIds: ['f_002'],
+          frameSegments: [],
+        },
+      ],
+      storyboardFrames: [
+        {
+          id: 'f_001',
+          sceneId: 'scene-platform',
+          sequence: 1,
+          description: 'Nova checks the signal relay.',
+          shotType: 'Medium',
+          status: 'complete',
+        },
+        {
+          id: 'f_002',
+          sceneId: 'scene-platform',
+          sequence: 2,
+          description: 'Orin listens from the far gate.',
+          shotType: 'Reaction',
+          status: 'complete',
+        },
+      ],
+      timelineFrames: [
+        {
+          id: 'f_001',
+          storyboardId: 'f_001',
+          sceneId: 'scene-platform',
+          sequence: 1,
+          prompt: 'Nova checks the signal relay.',
+          status: 'complete',
+          duration: 4,
+          dialogueId: 'dlg_f_001_01',
+          dialogueIds: ['dlg_f_001_01'],
+          videoUrl: '/api/projects/proj-e2e-new-project/file/video/clips/f_001.mp4',
+        },
+        {
+          id: 'f_002',
+          storyboardId: 'f_002',
+          sceneId: 'scene-platform',
+          sequence: 2,
+          prompt: 'Orin listens from the far gate.',
+          status: 'complete',
+          duration: 4,
+          dialogueId: 'dlg_f_001_01',
+          dialogueIds: ['dlg_f_001_01'],
+          videoUrl: '/api/projects/proj-e2e-new-project/file/video/clips/f_002.mp4',
+        },
+      ],
+      reports: {
+        finalExport: '/api/projects/proj-e2e-new-project/file/video/export/final.mp4',
+      },
       entities: [
         {
           id: 'cast_nova',
@@ -10639,7 +10750,8 @@ async function mountNewProjectWorkspace(page: Page) {
           },
         },
       ],
-    });
+    };
+    useMorpheusStore.setState(workspaceState);
 
     createRoot(document.getElementById('e2e-root')).render(
       React.createElement(
@@ -10653,33 +10765,145 @@ async function mountNewProjectWorkspace(page: Page) {
             { className: 'workspace-main' },
             React.createElement(LeftPanel),
             React.createElement(DetailPanel),
+            React.createElement(VideoExportWizard),
           ),
         ),
       ),
     );
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+    useMorpheusStore.setState(workspaceState);
   });
   await expect(page.locator('.left-panel')).toBeVisible();
+}
+
+async function mountHomeScreen(page: Page) {
+  await page.route('**/', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: `<!doctype html>
+        <html>
+          <head>
+            <title>E2E home</title>
+            <script type="module">
+              import RefreshRuntime from '/@react-refresh';
+              RefreshRuntime.injectIntoGlobalHook(window);
+              window.$RefreshReg$ = () => {};
+              window.$RefreshSig$ = () => (type) => type;
+              window.__vite_plugin_react_preamble_installed__ = true;
+            </script>
+          </head>
+          <body><div id="e2e-root"></div></body>
+        </html>`,
+    });
+  });
+  await page.goto('/');
+  await page.unroute('**/');
+  await page.evaluate(async () => {
+    const ReactModule = await import('/node_modules/.vite/deps/react.js');
+    const React = ReactModule.default || ReactModule;
+    const ReactDOMClient = await import('/node_modules/.vite/deps/react-dom_client.js');
+    const createRoot = ReactDOMClient.createRoot || ReactDOMClient.default?.createRoot;
+
+    window.localStorage.clear();
+    window.sessionStorage.setItem('morpheus-home-splash-seen', '1');
+
+    await import('/src/App.css');
+    const { HomeScreen } = await import('/src/components/HomeScreen.tsx');
+
+    createRoot(document.getElementById('e2e-root')).render(React.createElement(HomeScreen));
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+  });
 }
 
 test.describe('@smoke new project workspace rendering', () => {
   test('script review avoids duplicate raw text and cast tab renders deduped state cards', async ({ page }) => {
     await mountNewProjectWorkspace(page);
 
-    await page.locator('.left-panel').getByRole('button', { name: 'Script' }).click();
-    await expect(page.locator('.shot-list-card')).toHaveCount(1);
+    await page.evaluate(async () => {
+      const store = (window as Window & {
+        __morpheusStore?: { setState: (state: { activeTab: string }) => void };
+      }).__morpheusStore;
+      store?.setState({ activeTab: 'script' });
+    });
+    await expect(page.locator('.shot-list-card')).toHaveCount(2);
     await expect(page.getByText('Nova checks the signal relay.', { exact: true })).toHaveCount(1);
+    await expect(page.getByText("They're early.", { exact: true })).toHaveCount(1);
     await expect(page.locator('.shot-list-raw')).toHaveCount(0);
     await expect(page.getByText('Show raw')).toHaveCount(0);
     await expect(page.getByText('Raw creative output')).toHaveCount(0);
     await expect(page.getByText('FADE IN:')).toHaveCount(0);
     await expect(page.getByText('ELENA VOSS')).toHaveCount(0);
 
-    await page.locator('.left-panel').getByRole('button', { name: 'Cast' }).click();
+    await page.evaluate(async () => {
+      const store = (window as Window & {
+        __morpheusStore?: { setState: (state: { activeTab: string }) => void };
+      }).__morpheusStore;
+      store?.setState({ activeTab: 'cast' });
+    });
     await expect(page.locator('.cast-state-group')).toHaveCount(2);
     await expect(page.locator('.cast-state-card')).toHaveCount(5);
     await expect(page.locator('.cast-state-card[data-state-tag="formal_gala"]')).toHaveCount(1);
     await expect(page.locator('.cast-state-card[data-state-tag="rain_drenched"]')).toHaveCount(1);
     await expect(page.locator('.cast-state-card[data-state-tag="travel_cloak"]')).toHaveCount(1);
+
+    await page.evaluate(async () => {
+      const store = (window as Window & {
+        __morpheusStore?: { setState: (state: { isExportWizardOpen: boolean }) => void };
+      }).__morpheusStore;
+      store?.setState({ isExportWizardOpen: true });
+    });
+    await expect(page.getByTestId('video-export-wizard')).toBeVisible();
+    await expect(page.getByText('Final video', { exact: true })).toBeVisible();
+    await expect(page.getByText('Individual clips ZIP', { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('@smoke home project loading', () => {
+  test('keeps the loading page visible until the project list completes', async ({ page }) => {
+    let releaseProjects!: () => void;
+    const projectsReady = new Promise<void>((resolve) => {
+      releaseProjects = resolve;
+    });
+    await page.route('**/bridge/projects?*', async (route) => {
+      await projectsReady;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items: [
+            {
+              id: 'the_orchids_test_6_1779494830639',
+              name: 'The orchids test 6',
+              description: 'Regression project for loading behavior.',
+              status: 'entity_review',
+              createdAt: '2026-05-23T00:33:31.488Z',
+              updatedAt: '2026-05-23T00:45:35.507Z',
+              creativityLevel: 'balanced',
+              generationMode: 'assisted',
+              progress: 44,
+              coverImageUrl: null,
+              coverSummary: null,
+            },
+          ],
+          total: 1,
+          limit: 20,
+          offset: 0,
+          nextOffset: null,
+        }),
+      });
+    });
+
+    await mountHomeScreen(page);
+    await expect(page.getByTestId('home-projects-loading')).toBeVisible();
+    await expect(page.getByText('Dream queue empty')).toHaveCount(0);
+
+    releaseProjects();
+    await expect(page.getByTestId('home-projects-loading')).toHaveCount(0);
+    await expect(
+      page.getByTestId('featured-project-the_orchids_test_6_1779494830639'),
+    ).toBeVisible();
+    await expect(page.getByText('Dream queue empty')).toHaveCount(0);
   });
 });
 ```
@@ -11068,7 +11292,7 @@ Place in `public/` directory:
         {
           "title": "@smoke new project workspace rendering",
           "file": "workspace-rendering.spec.ts",
-          "line": 139,
+          "line": 294,
           "column": 6,
           "specs": [
             {
@@ -11089,12 +11313,12 @@ Place in `public/` directory:
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1143,
+                      "duration": 398,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-05-22T23:52:40.883Z",
+                      "startTime": "2026-05-23T01:00:49.371Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -11104,7 +11328,51 @@ Place in `public/` directory:
               ],
               "id": "a73f081d6b6a30ca0bd1-df3ff137383ebed6ae46",
               "file": "workspace-rendering.spec.ts",
-              "line": 140,
+              "line": 295,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "@smoke home project loading",
+          "file": "workspace-rendering.spec.ts",
+          "line": 337,
+          "column": 6,
+          "specs": [
+            {
+              "title": "keeps the loading page visible until the project list completes",
+              "ok": true,
+              "tags": [
+                "smoke"
+              ],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 371,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-05-23T01:00:49.832Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a73f081d6b6a30ca0bd1-f3afe8a614cc3c66c37c",
+              "file": "workspace-rendering.spec.ts",
+              "line": 338,
               "column": 3
             }
           ]
@@ -11114,9 +11382,9 @@ Place in `public/` directory:
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-05-22T23:52:40.623Z",
-    "duration": 1494.888,
-    "expected": 1,
+    "startTime": "2026-05-23T01:00:49.007Z",
+    "duration": 1229.845,
+    "expected": 2,
     "skipped": 0,
     "unexpected": 0,
     "flaky": 0
@@ -20486,7 +20754,7 @@ Error generating stack: `+l.message+`
     <div id='root'></div>
   </body>
 </html>
-<template id="playwrightReportBase64">data:application/zip;base64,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</template>
+<template id="playwrightReportBase64">data:application/zip;base64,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</template>
 ```
 
 ## `apps/morpheus-studio/playwright.config.ts`
@@ -38876,6 +39144,9 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
   }, []);
   const [newProjectName, setNewProjectName] = useState('');
   const [displayProjects, setDisplayProjects] = useState<Project[]>(projects);
+  const [isInitialProjectListLoading, setIsInitialProjectListLoading] = useState(() =>
+    bridgeService.isAvailable(),
+  );
   const [actionError, setActionError] = useState<string | null>(() =>
     consumeSessionValue(HOME_ACTION_ERROR_SESSION_KEY),
   );
@@ -38999,6 +39270,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
       if (!bridgeService.isAvailable()) {
         if (!cancelled) {
           setDisplayProjects(projects);
+          setIsInitialProjectListLoading(false);
         }
         return;
       }
@@ -39006,6 +39278,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
         const page = await bridgeService.listProjects();
         if (!cancelled) {
           setDisplayProjects(page.items);
+          setIsInitialProjectListLoading(false);
         }
       } catch (error) {
         console.error('Failed to load Morpheus builds:', error);
@@ -39014,6 +39287,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
             setActionError('Failed to load web projects.');
           }
           setDisplayProjects(projects);
+          setIsInitialProjectListLoading(false);
         }
       }
     }
@@ -39213,6 +39487,8 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
     [featuredProject?.id, sortedProjects],
   );
   const visibleProjects = recentProjects;
+  const shouldShowHomeLoading = showSplash || isInitialProjectListLoading;
+  const shouldFadeHomeLoading = showSplash && isSplashFading && !isInitialProjectListLoading;
 
   const getProjectCover = (index: number) => PROJECT_COVERS[index % PROJECT_COVERS.length];
   const coverForProject = (project: Project, index: number) => {
@@ -39406,8 +39682,12 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
 
   return (
     <div className="home-screen home-directory-screen">
-      {showSplash ? (
-        <section className={`home-splash ${isSplashFading ? 'is-fading' : ''}`.trim()}>
+      {shouldShowHomeLoading ? (
+        <section
+          className={`home-splash ${shouldFadeHomeLoading ? 'is-fading' : ''}`.trim()}
+          aria-busy="true"
+          data-testid="home-projects-loading"
+        >
           <div className="home-splash-background">
             <img src="/hero-lighthouse.jpg" alt="Morpheus Studio splash" />
           </div>
@@ -39425,15 +39705,17 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
         </section>
       ) : null}
 
-      <section className={`project-directory ${showSplash ? 'is-obscured' : 'is-ready'}`.trim()}>
+      <section className={`project-directory ${shouldShowHomeLoading ? 'is-obscured' : 'is-ready'}`.trim()}>
         {actionError ? (
           <div className="inline-alert" data-testid="home-action-error">
             {actionError}
           </div>
         ) : null}
 
-        {featuredProject ? (
-          <div className="project-directory-top three-col">
+        {!shouldShowHomeLoading ? (
+          <>
+            {featuredProject ? (
+              <div className="project-directory-top three-col">
             {/* LEFT: portrait card showing the last/selected project. */}
             <button
               type="button"
@@ -39534,9 +39816,9 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
                 })}
               </ul>
             </aside>
-          </div>
-        ) : (
-          <div className="directory-empty-state glass-panel">
+              </div>
+            ) : (
+              <div className="directory-empty-state glass-panel">
             <span className="workspace-empty-kicker">Dream queue empty</span>
             <h2>Start with an idea.</h2>
             <p>Share a prompt, script, or reference images. Morpheus Wire will build the first visual workspace from there.</p>
@@ -39553,9 +39835,9 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
               ) : null}
             </div>
           </div>
-        )}
+            )}
 
-        <section className={`directory-recent-section glass-panel${isManageMode ? ' is-managing' : ''}`}>
+            <section className={`directory-recent-section glass-panel${isManageMode ? ' is-managing' : ''}`}>
           <div className="directory-section-header">
             <div>
               <span className="section-kicker">All film builds</span>
@@ -39582,7 +39864,9 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
               <p>The featured project is currently the only project in the directory.</p>
             </div>
           ) : null}
-        </section>
+            </section>
+          </>
+        ) : null}
       </section>
 
       {showNewProjectModal ? (
@@ -41724,6 +42008,7 @@ import {
 } from 'lucide-react';
 import { IdeaContextReview } from './IdeaContextReview';
 import { ShotListView } from './ShotListView';
+import { dialogueCaptionEntriesForFrame } from '../lib/dialogueDisplay';
 
 function textField(item: Record<string, unknown>, ...keys: string[]): string {
   for (const key of keys) {
@@ -42155,39 +42440,8 @@ export function MainStage() {
               </div>
             )}
 
-            {/* Dialogue Overlay — renders the frame-specific caption chunk.
-                Uses the authoritative linkage (dialogue.linkedFrameIds
-                OR selectedFrame.dialogueIds) so reaction / listener
-                frames the line is audible on don't echo its text.
-                When no segment matches this frame, only the primary
-                visual frame gets the full text; other linked frames
-                (reactions) render silently. Falls back to the sequence
-                range only when no authoritative linkage exists. */}
-            {selectedFrame && dialogueBlocks
-              .filter(d => {
-                const frameDialogueIds = new Set<string>(selectedFrame.dialogueIds ?? []);
-                if (selectedFrame.dialogueId) frameDialogueIds.add(selectedFrame.dialogueId);
-                const hasAuthoritative =
-                  (d.linkedFrameIds?.length ?? 0) > 0 || frameDialogueIds.size > 0;
-                if (hasAuthoritative) {
-                  return (
-                    d.linkedFrameIds?.includes(selectedFrame.id) === true ||
-                    frameDialogueIds.has(d.id)
-                  );
-                }
-                return d.startFrame <= selectedFrame.sequence && d.endFrame >= selectedFrame.sequence;
-              })
-              .map(dialogue => {
-                const segments = dialogue.frameSegments;
-                let chunk: string | null;
-                if (segments && segments.length) {
-                  chunk = segments.find(seg => seg.frameId === selectedFrame.id)?.text ?? null;
-                } else if (dialogue.primaryVisualFrameId) {
-                  chunk = dialogue.primaryVisualFrameId === selectedFrame.id ? dialogue.text : null;
-                } else {
-                  chunk = selectedFrame.sequence === dialogue.startFrame ? dialogue.text : null;
-                }
-                if (!chunk) return null;
+            {selectedFrame && dialogueCaptionEntriesForFrame(selectedFrame, dialogueBlocks)
+              .map(({ dialogue, character, text }) => {
                 return (
                   <div
                     key={dialogue.id}
@@ -42204,10 +42458,10 @@ export function MainStage() {
                     }}
                   >
                     <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
-                      {dialogue.character}
+                      {character}
                     </p>
                     <p style={{ fontFamily: 'IBM Plex Serif, serif', fontSize: '15px' }}>
-                      "{chunk}"
+                      "{text}"
                     </p>
                   </div>
                 );
@@ -42338,6 +42592,7 @@ function FullVideoPreview({
   onExportClick,
 }: FullVideoPreviewProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hasVideoClips = timelineFrames.some((frame) => Boolean(frame.videoUrl));
 
   // Poster: first frame that has an image so the player isn't empty
   // while the final-export .mp4 is still buffering.
@@ -42491,15 +42746,15 @@ function FullVideoPreview({
           type="button"
           className="btn-accent"
           onClick={onExportClick}
-          disabled={!fullVideoUrl}
+          disabled={!fullVideoUrl && !hasVideoClips}
           style={{
             padding: '10px 18px',
             borderRadius: '8px',
-            opacity: fullVideoUrl ? 1 : 0.5,
-            cursor: fullVideoUrl ? 'pointer' : 'not-allowed',
+            opacity: fullVideoUrl || hasVideoClips ? 1 : 0.5,
+            cursor: fullVideoUrl || hasVideoClips ? 'pointer' : 'not-allowed',
           }}
         >
-          Export final video
+          Export video
         </button>
       </div>
     </div>
@@ -44092,19 +44347,20 @@ import { createPortal } from 'react-dom';
 import { useMorpheusStore } from '../store';
 import { useLongPress } from '../hooks/useLongPress';
 import { X, Image, FileText, Play } from 'lucide-react';
-import type { DialogueBlock, MediaView, TimelineFrame } from '../types';
+import type { MediaView, TimelineFrame } from '../types';
 import { MediaImage } from './MediaImage';
+import { dialogueCaptionEntriesForFrame } from '../lib/dialogueDisplay';
 
 function TimelineFrameCard({
   frame,
-  dialogue,
+  dialogueCaption,
   selectedFrameId,
   mediaView,
   onLongPress,
   onSelect,
 }: {
   frame: TimelineFrame;
-  dialogue?: DialogueBlock;
+  dialogueCaption?: string;
   selectedFrameId: string | null;
   mediaView: MediaView;
   onLongPress: (frame: TimelineFrame) => void;
@@ -44205,13 +44461,8 @@ function TimelineFrameCard({
             {frame.duration}s
           </span>
         </div>
-        {dialogue && (() => {
-          // Show this frame's caption chunk when the line was split;
-          // fall back to the full line for short ones.
-          const chunk =
-            dialogue.frameSegments?.find(seg => seg.frameId === frame.id)?.text
-            ?? dialogue.text;
-          const preview = chunk.length > 40 ? `${chunk.substring(0, 40)}...` : chunk;
+        {dialogueCaption && (() => {
+          const preview = dialogueCaption.length > 40 ? `${dialogueCaption.substring(0, 40)}...` : dialogueCaption;
           return (
             <p style={{
               fontSize: '10px',
@@ -44264,27 +44515,8 @@ export function MobileTimelineTray() {
     injectFocusToChat,
   } = useMorpheusStore();
 
-  const getDialogueForFrame = (frame: typeof timelineFrames[0]) => {
-    // Prefer authoritative linkage (linkedFrameIds or the frame's
-    // dialogueIds) over the sequence range. The old sequence-only
-    // check pulled dialogue onto every frame between startFrame and
-    // endFrame, which over-included reaction frames and caused
-    // duplicated "triple dialogue shots" on neighbouring frames.
-    const frameDialogueIds = new Set<string>(frame.dialogueIds ?? []);
-    if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
-
-    return dialogueBlocks.find((d) => {
-      const hasAuthoritative =
-        (d.linkedFrameIds?.length ?? 0) > 0 || frameDialogueIds.size > 0;
-      if (hasAuthoritative) {
-        return (
-          d.linkedFrameIds?.includes(frame.id) === true ||
-          frameDialogueIds.has(d.id)
-        );
-      }
-      return d.startFrame <= frame.sequence && d.endFrame >= frame.sequence;
-    });
-  };
+  const getDialogueCaptionForFrame = (frame: typeof timelineFrames[0]) =>
+    dialogueCaptionEntriesForFrame(frame, dialogueBlocks)[0]?.text || '';
 
   const handleFrameLongPress = (frame: typeof timelineFrames[0]) => {
     injectFocusToChat({
@@ -44406,7 +44638,7 @@ export function MobileTimelineTray() {
               <TimelineFrameCard
                 key={frame.id}
                 frame={frame}
-                dialogue={getDialogueForFrame(frame)}
+                dialogueCaption={getDialogueCaptionForFrame(frame)}
                 selectedFrameId={selectedFrameId}
                 mediaView={mediaView}
                 onLongPress={handleFrameLongPress}
@@ -47397,7 +47629,11 @@ export function SceneOutlineCard({
 
 ```tsx
 import type { DialogueBlock, SkeletonPlan, StoryboardFrame, TimelineFrame } from '../types';
-import { fullDialogueForOutlineItem } from '../lib/dialogueDisplay';
+import {
+  dialogueCaptionEntriesForOutlineItem,
+  hasDialogueLinkForOutlineItem,
+  fullDialogueForOutlineItem,
+} from '../lib/dialogueDisplay';
 
 interface ShotListViewProps {
   skeletonPlan?: SkeletonPlan | null;
@@ -47487,6 +47723,21 @@ function dialogueTurnsForItem(
   storyboardFrames: StoryboardFrame[],
   timelineFrames: TimelineFrame[],
 ): ScriptDialogueTurn[] {
+  const fromDialogueBlocks = dialogueCaptionEntriesForOutlineItem(
+    item,
+    dialogueBlocks,
+    storyboardFrames,
+    timelineFrames,
+  ).map((entry) => ({
+    speaker: entry.character,
+    tone: '',
+    text: entry.text,
+  }));
+  if (fromDialogueBlocks.length > 0) return fromDialogueBlocks;
+  if (hasDialogueLinkForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames)) {
+    return [];
+  }
+
   const fromRecords = dialogueTurnsFromRecords(item.dialogueLines);
   if (fromRecords.length > 0) return fromRecords;
   const dialogue =
@@ -48469,6 +48720,7 @@ import {
 } from 'lucide-react';
 import type { TimelineFrame, DialogueBlock } from '../types';
 import { MediaImage } from './MediaImage';
+import { dialogueCaptionForFrame, dialoguesForFrame } from '../lib/dialogueDisplay';
 
 const PX_PER_SECOND = 50;
 const MIN_DURATION = 2;
@@ -48842,44 +49094,7 @@ export function TimelineBar() {
     : -1;
 
   const getDialoguesForFrame = (frame: TimelineFrame): DialogueBlock[] => {
-    // Collect every dialogue id the frame claims. Prefer the new
-    // `dialogueIds` array (server-side every graph-linked DLG, not
-    // just the first) and fall back to the legacy single dialogueId
-    // so older workspace snapshots still render something.
-    const frameDialogueIds = new Set<string>();
-    for (const did of frame.dialogueIds ?? []) {
-      if (did) frameDialogueIds.add(did);
-    }
-    if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
-
-    return dialogueBlocks.filter((dialogue) => {
-      // Prefer authoritative linkage: the dialogue's linkedFrameIds
-      // list OR the frame's dialogueIds list. The server populates
-      // at least one of these for every post-2026-01 snapshot. If
-      // EITHER side is populated, trust it exclusively — don't fall
-      // back to the sequence-range check, which over-includes
-      // intermediate frames whenever a dialogue spans a gap
-      // (linkedFrameIds = [f_001, f_003], startFrame=1, endFrame=3
-      // → sequence check wrongly matches f_002). That was the
-      // "triple dialogue shots" bug.
-      const hasAuthoritativeLinkage =
-        (dialogue.linkedFrameIds?.length ?? 0) > 0 ||
-        frameDialogueIds.size > 0;
-
-      if (hasAuthoritativeLinkage) {
-        return (
-          dialogue.linkedFrameIds?.includes(frame.id) === true ||
-          frameDialogueIds.has(dialogue.id)
-        );
-      }
-
-      // Legacy fallback for old snapshots with no explicit linkage —
-      // only here do we consult the sequence range.
-      return (
-        frame.sequence >= dialogue.startFrame &&
-        frame.sequence <= dialogue.endFrame
-      );
-    });
+    return dialoguesForFrame(frame, dialogueBlocks);
   };
 
   // Return the caption chunk that should render on a given frame for a
@@ -48899,19 +49114,7 @@ export function TimelineBar() {
   // is linked but doesn't have a segment, it's again a reaction/
   // listener frame and renders no caption.
   const captionTextForFrame = (frame: TimelineFrame, dialogue: DialogueBlock): string | null => {
-    const segments = dialogue.frameSegments;
-    if (segments && segments.length) {
-      const match = segments.find((seg) => seg.frameId === frame.id);
-      return match ? match.text : null;
-    }
-    // No segments → short line. Only render on the primary visual
-    // frame (lip-sync frame). If that isn't set, fall back to
-    // matching `startFrame` sequence so legacy snapshots that never
-    // populated primaryVisualFrameId still show the line once.
-    if (dialogue.primaryVisualFrameId) {
-      return dialogue.primaryVisualFrameId === frame.id ? dialogue.text : null;
-    }
-    return frame.sequence === dialogue.startFrame ? dialogue.text : null;
+    return dialogueCaptionForFrame(frame, dialogue);
   };
 
   const setTimelineSelection = useCallback((frameId: string) => {
@@ -50251,6 +50454,7 @@ import {
   FileText,
   Play
 } from 'lucide-react';
+import { dialogueCaptionEntriesForFrame } from '../lib/dialogueDisplay';
 
 export function TimelinePanel() {
   const {
@@ -50281,43 +50485,8 @@ export function TimelinePanel() {
   };
 
   const renderDialogueForFrame = (frame: typeof timelineFrames[0]) => {
-    // Tightened to use authoritative linkage only when available —
-    // same fix as TimelineBar/MainStage/MobileTimelineTray. Sequence
-    // range was over-including intermediate frames that shouldn't
-    // show this dialogue.
-    const frameDialogueIds = new Set<string>(frame.dialogueIds ?? []);
-    if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
-
-    const dialogues = dialogueBlocks.filter((d) => {
-      const hasAuthoritative =
-        (d.linkedFrameIds?.length ?? 0) > 0 || frameDialogueIds.size > 0;
-      if (hasAuthoritative) {
-        return (
-          d.linkedFrameIds?.includes(frame.id) === true ||
-          frameDialogueIds.has(d.id)
-        );
-      }
-      return d.startFrame <= frame.sequence && d.endFrame >= frame.sequence;
-    });
-
-    // Resolve each dialogue's per-frame chunk. Returns null on
-    // reaction/listener frames so this panel doesn't echo the line
-    // across neighbouring frames.
-    const captionFor = (d: typeof dialogues[number]): string | null => {
-      const segments = d.frameSegments;
-      if (segments && segments.length) {
-        const match = segments.find((seg) => seg.frameId === frame.id);
-        return match ? match.text : null;
-      }
-      if (d.primaryVisualFrameId) {
-        return d.primaryVisualFrameId === frame.id ? d.text : null;
-      }
-      return frame.sequence === d.startFrame ? d.text : null;
-    };
-
-    const paired = dialogues
-      .map((dialogue) => ({ dialogue, chunk: captionFor(dialogue) }))
-      .filter((pair): pair is { dialogue: typeof dialogues[number]; chunk: string } => Boolean(pair.chunk));
+    const paired = dialogueCaptionEntriesForFrame(frame, dialogueBlocks)
+      .map((entry) => ({ dialogue: entry.dialogue, chunk: entry.text }));
 
     if (paired.length === 0) return null;
 
@@ -50833,8 +51002,8 @@ export const TUTORIAL_COMPLETED_KEY = TOUR_STORAGE_KEY;
 
 ```tsx
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Film, Play, X } from 'lucide-react';
-import { backendConfig } from '../services/api';
+import { Archive, Download, Film, X } from 'lucide-react';
+import API, { backendConfig } from '../services/api';
 import { useMorpheusStore } from '../store';
 
 type ExportSourceOption = {
@@ -50882,6 +51051,7 @@ export function VideoExportWizard() {
   const {
     currentProject,
     reports,
+    timelineFrames,
     isExportWizardOpen,
     setIsExportWizardOpen,
   } = useMorpheusStore();
@@ -50890,18 +51060,11 @@ export function VideoExportWizard() {
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
-  // Export wizard is FULL-video only. Single-clip preview belongs to
-  // the timeline clip modal (TimelineBar → activeClipFrame portal) so
-  // the two concerns stay separated: this dialog downloads the
-  // assembled program, the timeline modal previews an individual
-  // clip. Removing the clip option also drops the selected-frame
-  // dependency that forced users to select a frame before they could
-  // export the final render.
   const exportSources = useMemo<ExportSourceOption[]>(() => {
-    if (!reports.finalExport) return [];
-    const extension = inferExtension(reports.finalExport);
-    return [
-      {
+    const sources: ExportSourceOption[] = [];
+    if (reports.finalExport) {
+      const extension = inferExtension(reports.finalExport);
+      sources.push({
         id: 'final-export',
         label: 'Final video',
         title: currentProject?.name || 'Final video',
@@ -50909,9 +51072,22 @@ export function VideoExportWizard() {
         extension,
         url: reports.finalExport,
         defaultFilename: `${sanitizeFilename(currentProject?.name || 'morpheus')}-final-export.${extension}`,
-      },
-    ];
-  }, [currentProject?.name, reports.finalExport]);
+      });
+    }
+    const clipCount = timelineFrames.filter((frame) => Boolean(frame.videoUrl)).length;
+    if (currentProject && clipCount > 0) {
+      sources.push({
+        id: 'clips-zip',
+        label: 'Individual clips ZIP',
+        title: `${clipCount} rendered clip${clipCount === 1 ? '' : 's'}`,
+        description: 'Every available timeline clip as separate files, plus a clip_index.json manifest.',
+        extension: 'zip',
+        url: API.video.downloadClipsZipUrl(currentProject.id),
+        defaultFilename: `${sanitizeFilename(currentProject.name || currentProject.id)}-video-clips.zip`,
+      });
+    }
+    return sources;
+  }, [currentProject, reports.finalExport, timelineFrames]);
 
   const selectedSource =
     exportSources.find((source) => source.id === selectedSourceId) ??
@@ -51001,7 +51177,7 @@ export function VideoExportWizard() {
             <span className="export-wizard-kicker">Export Wizard</span>
             <h3 id="video-export-wizard-title" className="modal-title">Export video</h3>
             <p className="modal-subtitle">
-              Download the full assembled program. To preview a single clip, click it in the timeline.
+              Download the assembled program or a ZIP of individual rendered clips.
             </p>
           </div>
           <button
@@ -51031,7 +51207,7 @@ export function VideoExportWizard() {
                     >
                       <div className="export-source-card-head">
                         <span className="export-source-card-icon">
-                          {source.id === 'final-export' ? <Film size={16} /> : <Play size={14} fill="currentColor" />}
+                          {source.id === 'final-export' ? <Film size={16} /> : <Archive size={15} />}
                         </span>
                         <span className="export-source-card-badge">{source.extension.toUpperCase()}</span>
                       </div>
@@ -51099,7 +51275,7 @@ export function VideoExportWizard() {
           <>
             <div className="export-wizard-empty">
               <Film size={20} />
-              <p>The final assembled video isn't ready yet. Finish rendering every approved clip, then return here to export the full program.</p>
+              <p>No rendered clips or final assembled video are ready yet. Finish rendering approved clips, then return here to export.</p>
             </div>
             <div className="modal-actions export-wizard-actions">
               <button type="button" className="btn-accent export-wizard-download" onClick={() => setIsExportWizardOpen(false)}>
@@ -69132,6 +69308,19 @@ export function clearRecoveryLocation(nextPath = '/') {
 ```typescript
 import type { DialogueBlock, StoryboardFrame, TimelineFrame } from '../types';
 
+interface DialogueFrame {
+  id: string;
+  sequence: number;
+  dialogueId?: string;
+  dialogueIds?: string[];
+}
+
+export interface DialogueCaptionEntry {
+  dialogue: DialogueBlock;
+  character: string;
+  text: string;
+}
+
 function textValue(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (Array.isArray(value)) return value.map(textValue).filter(Boolean).join(', ');
@@ -69171,25 +69360,115 @@ function frameIdForOutlineItem(
   return timelineMatch?.id || '';
 }
 
+function frameForOutlineItem(
+  item: Record<string, unknown>,
+  storyboardFrames: StoryboardFrame[] = [],
+  timelineFrames: TimelineFrame[] = [],
+): DialogueFrame | null {
+  const frameId = frameIdForOutlineItem(item, storyboardFrames, timelineFrames);
+  if (!frameId) return null;
+
+  const timelineMatch = timelineFrames.find((frame) => frame.id === frameId || frame.sourceFrameId === frameId);
+  if (timelineMatch) return timelineMatch;
+
+  const storyboardMatch = storyboardFrames.find((frame) => frame.id === frameId);
+  if (storyboardMatch) return { id: storyboardMatch.id, sequence: storyboardMatch.sequence };
+
+  return {
+    id: frameId,
+    sequence:
+      safeNumber(item.sequence) ??
+      safeNumber(item.sequenceIndex) ??
+      safeNumber(item.localFrame) ??
+      0,
+  };
+}
+
+export function dialoguesForFrame(
+  frame: DialogueFrame,
+  dialogueBlocks: DialogueBlock[] = [],
+): DialogueBlock[] {
+  const frameDialogueIds = new Set<string>();
+  for (const dialogueId of frame.dialogueIds ?? []) {
+    if (dialogueId) frameDialogueIds.add(dialogueId);
+  }
+  if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
+
+  return dialogueBlocks.filter((dialogue) => {
+    const hasAuthoritativeLinkage =
+      (dialogue.linkedFrameIds?.length ?? 0) > 0 ||
+      frameDialogueIds.size > 0;
+
+    if (hasAuthoritativeLinkage) {
+      return (
+        dialogue.linkedFrameIds?.includes(frame.id) === true ||
+        frameDialogueIds.has(dialogue.id)
+      );
+    }
+
+    return frame.sequence >= dialogue.startFrame && frame.sequence <= dialogue.endFrame;
+  });
+}
+
+export function dialogueCaptionForFrame(
+  frame: DialogueFrame,
+  dialogue: DialogueBlock,
+): string | null {
+  const segments = dialogue.frameSegments;
+  if (segments && segments.length) {
+    const match = segments.find((segment) => segment.frameId === frame.id);
+    return match ? textValue(match.text) : null;
+  }
+
+  if (dialogue.primaryVisualFrameId) {
+    return dialogue.primaryVisualFrameId === frame.id ? textValue(dialogue.text) : null;
+  }
+
+  return frame.sequence === dialogue.startFrame ? textValue(dialogue.text) : null;
+}
+
+export function dialogueCaptionEntriesForFrame(
+  frame: DialogueFrame,
+  dialogueBlocks: DialogueBlock[] = [],
+): DialogueCaptionEntry[] {
+  return dialoguesForFrame(frame, dialogueBlocks)
+    .map((dialogue) => ({
+      dialogue,
+      character: textValue(dialogue.character),
+      text: dialogueCaptionForFrame(frame, dialogue) ?? '',
+    }))
+    .filter((entry): entry is DialogueCaptionEntry => Boolean(entry.text));
+}
+
+export function hasDialogueLinkForOutlineItem(
+  item: Record<string, unknown>,
+  dialogueBlocks: DialogueBlock[] = [],
+  storyboardFrames: StoryboardFrame[] = [],
+  timelineFrames: TimelineFrame[] = [],
+): boolean {
+  const frame = frameForOutlineItem(item, storyboardFrames, timelineFrames);
+  return Boolean(frame && dialoguesForFrame(frame, dialogueBlocks).length > 0);
+}
+
+export function dialogueCaptionEntriesForOutlineItem(
+  item: Record<string, unknown>,
+  dialogueBlocks: DialogueBlock[] = [],
+  storyboardFrames: StoryboardFrame[] = [],
+  timelineFrames: TimelineFrame[] = [],
+): DialogueCaptionEntry[] {
+  const frame = frameForOutlineItem(item, storyboardFrames, timelineFrames);
+  if (!frame) return [];
+  return dialogueCaptionEntriesForFrame(frame, dialogueBlocks);
+}
+
 export function fullDialogueForOutlineItem(
   item: Record<string, unknown>,
   dialogueBlocks: DialogueBlock[] = [],
   storyboardFrames: StoryboardFrame[] = [],
   timelineFrames: TimelineFrame[] = [],
 ): string {
-  const frameId = frameIdForOutlineItem(item, storyboardFrames, timelineFrames);
-  if (!frameId) return '';
-  return dialogueBlocks
-    .filter((block) =>
-      block.linkedFrameIds?.includes(frameId) ||
-      block.primaryVisualFrameId === frameId ||
-      block.reactionFrameIds?.includes(frameId),
-    )
-    .map((block) => {
-      const character = textValue(block.character);
-      const text = textValue(block.text);
-      return [character, text].filter(Boolean).join(': ');
-    })
+  return dialogueCaptionEntriesForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames)
+    .map((entry) => [entry.character, entry.text].filter(Boolean).join(': '))
     .filter(Boolean)
     .join(' ');
 }
@@ -75691,6 +75970,11 @@ export const VideoAPI = {
   getExports: (projectId: string): Promise<VideoExport[]> =>
     fetchApi(`/api/projects/${projectId}/video/exports`),
 
+  downloadClipsZipUrl: (projectId: string): string =>
+    normalizeAssetUrl(`/api/projects/${projectId}/video/clips.zip`) || `/api/projects/${projectId}/video/clips.zip`,
+  downloadClipsZip: (projectId: string): Promise<{ blob: Blob; filename?: string }> =>
+    fetchApiBlob(`/api/projects/${projectId}/video/clips.zip`),
+
   // GET /api/video/jobs/:jobId/status - Get generation status
   getJobStatus: (jobId: string): Promise<{
     status: 'pending' | 'processing' | 'completed' | 'failed';
@@ -77653,6 +77937,7 @@ export interface StoryboardFrame {
 export interface TimelineFrame {
   id: string;
   storyboardId: string;
+  sceneId?: string;
   sequence: number;
   imageUrl?: string;
   thumbnailUrl?: string;
@@ -92999,8 +93284,10 @@ import asyncio
 import hashlib
 import logging
 import os
+import re
 import tempfile
 import time
+import unicodedata
 from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
@@ -93104,6 +93391,29 @@ def _parse_iso_timestamp_seconds(value: str) -> float | None:
 
 def _normalize_rel_path(value: str | Path) -> str:
     return Path(value).as_posix().lstrip("./")
+
+
+_STORAGE_COMPONENT_UNICODE_ALIASES = {
+    "θ": "theta",
+    "Θ": "Theta",
+}
+_STORAGE_COMPONENT_UNSAFE_RE = re.compile(r"[^A-Za-z0-9._=-]+")
+_STORAGE_COMPONENT_REPEAT_RE = re.compile(r"_+")
+
+
+def _storage_safe_component(value: str) -> str:
+    text = str(value or "").strip()
+    for source, replacement in _STORAGE_COMPONENT_UNICODE_ALIASES.items():
+        text = text.replace(source, replacement)
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    text = _STORAGE_COMPONENT_UNSAFE_RE.sub("_", text)
+    text = _STORAGE_COMPONENT_REPEAT_RE.sub("_", text).strip("._ ")
+    return text or "asset"
+
+
+def _storage_safe_object_path(value: str | Path) -> str:
+    normalized = _normalize_rel_path(value)
+    return "/".join(_storage_safe_component(part) for part in normalized.split("/") if part)
 
 
 def guess_asset_kind(rel_path: str | Path) -> str:
@@ -93259,6 +93569,12 @@ class Assets(Usage):
         # update-existing semantics by then. PUT collapses both paths into
         # one idempotent upsert that matches what every caller actually
         # wants.
+        bucket = str(bucket or "").strip()
+        object_path = str(object_path or "").strip().lstrip("/")
+        if not bucket:
+            raise ValueError("_upload_storage_object refusing empty storage bucket")
+        if not object_path:
+            raise ValueError(f"_upload_storage_object refusing empty object path for bucket {bucket}")
         if not content:
             # Empty payloads were the second observed failure mode — Supabase
             # / its WAF rejects 0-byte POST bodies before reaching the storage
@@ -93463,7 +93779,7 @@ class Assets(Usage):
 
         asset_kind = guess_asset_kind(normalized_rel)
         bucket = self.settings.export_bucket if asset_kind == "video_export" else self.settings.asset_bucket
-        object_path = f"{project_dir.name}/{normalized_rel}"
+        object_path = _storage_safe_object_path(f"{project_dir.name}/{normalized_rel}")
         content_type = media_content_type(resolved_local)
         if (
             row
@@ -120488,7 +120804,11 @@ from pipeline.graph.schema import (
     Posture, EmotionalArc,
     FramePromptNode,
 )
-from pipeline.graph.frame_dialogue import dialogue_records_by_id
+from pipeline.graph.frame_dialogue import (
+    dialogue_records_by_id,
+    frame_dialogue_ids,
+    frame_dialogue_records,
+)
 from pipeline.graph.reference_collector import (
     ReferenceImageCollector,
     cast_bible_snapshot_for_frame,
@@ -122608,14 +122928,34 @@ def _frame_dialogue_present(frame: FrameNode) -> bool:
 
 
 def _frame_dialogue_coordinates(frame: FrameNode) -> list[str]:
-    return [
-        coord
-        for coord in (
-            _compact_text(str(getattr(turn, "text_coordinate", "") or ""))
-            for turn in _frame_dialogue_turns(frame)
-        )
-        if coord
-    ]
+    return frame_dialogue_ids(frame)
+
+
+def _dialogue_record_text(record: dict[str, Any]) -> str:
+    return _compact_text(str(
+        record.get("line")
+        or record.get("raw_line")
+        or record.get("text")
+        or ""
+    ))
+
+
+def _dialogue_records_for_prompt(graph: NarrativeGraph, frame_id: str) -> list[dict[str, Any]]:
+    records = frame_dialogue_records(graph, frame_id)
+    if not records:
+        return []
+
+    frame = graph.frames.get(frame_id)
+    preferred_ids = _frame_dialogue_coordinates(frame) if frame is not None else []
+    order_by_id = {dialogue_id: index for index, dialogue_id in enumerate(preferred_ids)}
+    return sorted(
+        records,
+        key=lambda record: (
+            order_by_id.get(str(record.get("dialogue_id") or ""), 10_000),
+            int(record.get("order", 0) or 0),
+            str(record.get("dialogue_id") or ""),
+        ),
+    )
 
 
 def _frame_visible_cast_lines(
@@ -123069,7 +123409,7 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "size": SIZE_PRESET_MAP.get(graph.project.aspect_ratio, "landscape_16_9"),
         "out_path": frame_image_path(frame_id),
         "style_prefix_used": style_prefix,
-        "dialogue_present": bool(getattr(frame, "dialogue", []) or []),
+        "dialogue_present": _frame_dialogue_present(frame),
         "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
         "directing": {},
         "assembled_from": "frame_prompt_node",
@@ -123247,8 +123587,8 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     prompt_node = _prompt_node_for_frame(graph, frame_id)
     visible_cast_ids = _frame_visible_cast_ids(graph, frame, prompt_node)
     visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
-    dialogue_turns = _frame_dialogue_turns(frame)
-    dialogue_present = _frame_dialogue_present(frame)
+    dialogue_records = _dialogue_records_for_prompt(graph, frame_id)
+    dialogue_present = _frame_dialogue_present(frame) or bool(dialogue_records)
 
     reference_images: list[str] = []
     collector = ReferenceImageCollector(graph, Path(project_dir)) if project_dir else None
@@ -123293,11 +123633,11 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         for item in (getattr(env, "atmosphere", []) or [])
         if _compact_text(str(item))
     ]
-    for turn in dialogue_turns:
-        cast_id = _compact_text(str(getattr(turn, "cast_id", "") or ""))
+    for dialogue_record in dialogue_records:
+        cast_id = _compact_text(str(dialogue_record.get("cast_id") or ""))
         cast_node = graph.cast.get(cast_id)
         speaker_name = (
-            _compact_text(str(getattr(turn, "speaker_tag", "") or ""))
+            _compact_text(str(dialogue_record.get("speaker") or ""))
             or _compact_text(str(getattr(cast_node, "name", "") or ""))
             or cast_id
             or "Character"
@@ -123312,12 +123652,24 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             "tempo": getattr(voice, "tempo", "") if voice else "",
             "personality": getattr(cast_node, "personality", "") if cast_node else "",
         }
+        record_env_medium = _compact_text(str(dialogue_record.get("env_medium") or env_medium))
+        record_env_intensity = _compact_text(str(dialogue_record.get("env_intensity") or env_intensity))
+        record_env_atmosphere_raw = dialogue_record.get("env_atmosphere")
+        record_env_atmosphere = (
+            [
+                _compact_text(str(item))
+                for item in (record_env_atmosphere_raw or [])
+                if _compact_text(str(item))
+            ]
+            if isinstance(record_env_atmosphere_raw, list)
+            else env_atmosphere
+        )
         delivery, tempo = _build_dialogue_delivery({
-            "performance_direction": getattr(turn, "tone_delivery", ""),
-            "env_intensity": env_intensity,
-            "env_distance": "",
-            "env_medium": env_medium,
-            "env_atmosphere": env_atmosphere,
+            "performance_direction": str(dialogue_record.get("performance_direction") or ""),
+            "env_intensity": record_env_intensity,
+            "env_distance": str(dialogue_record.get("env_distance") or ""),
+            "env_medium": record_env_medium,
+            "env_atmosphere": record_env_atmosphere,
         }, speaker_voice)
         if not primary_voice_tempo:
             primary_voice_tempo = tempo
@@ -123325,7 +123677,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             dialogue_delivery = delivery
         if delivery and delivery not in tone_delivery_values:
             tone_delivery_values.append(delivery)
-        line_text = _compact_text(str(getattr(turn, "text", "") or ""))
+        line_text = _dialogue_record_text(dialogue_record)
         if line_text:
             dialogue_line_all.append(line_text)
             detail = f'{speaker_name}: "{line_text}"'
@@ -123357,20 +123709,46 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         duration_candidates.append(("dialogue_timing", float(dialogue_timing["recommended_duration"])))
     duration_reason, recommended_duration_float = max(duration_candidates, key=lambda item: item[1])
 
-    dialogue_extension_required = bool(getattr(frame, "video_extension_required", False))
+    dialogue_extension_required = bool(
+        getattr(frame, "video_extension_required", False)
+        or any(bool(record.get("video_extension_required", False)) for record in dialogue_records)
+    )
     dialogue_extension_plans: list[dict[str, object]] = []
     if dialogue_extension_required:
-        primary_duration = float(getattr(frame, "primary_clip_duration_sec", 0.0) or MIN_VIDEO_DURATION_SECONDS)
+        primary_record = next(
+            (record for record in dialogue_records if bool(record.get("video_extension_required", False))),
+            dialogue_records[0] if dialogue_records else {},
+        )
+        primary_duration = float(
+            getattr(frame, "primary_clip_duration_sec", 0.0)
+            or primary_record.get("primary_clip_duration_sec")
+            or MIN_VIDEO_DURATION_SECONDS
+        )
         recommended_duration_float = max(MIN_VIDEO_DURATION_SECONDS, primary_duration)
         duration_reason = "dialogue_primary_clip_for_extension"
         dialogue_extension_plans.append({
-            "dialogue_id": _frame_dialogue_coordinates(frame)[0] if _frame_dialogue_coordinates(frame) else frame_id,
+            "dialogue_id": (
+                str(primary_record.get("dialogue_id") or "")
+                or (_frame_dialogue_coordinates(frame)[0] if _frame_dialogue_coordinates(frame) else frame_id)
+            ),
             "dialogue_text": " ".join(dialogue_line_all),
             "speaker": ", ".join(speaker_tags),
             "primary_clip_duration_sec": primary_duration,
-            "extension_count": int(getattr(frame, "video_extension_count", 0) or 0),
-            "extension_total_duration_sec": float(getattr(frame, "video_extension_total_duration_sec", 0.0) or 0.0),
-            "extension_prompts": list(getattr(frame, "video_extension_prompts", []) or []),
+            "extension_count": int(
+                getattr(frame, "video_extension_count", 0)
+                or primary_record.get("video_extension_count", 0)
+                or 0
+            ),
+            "extension_total_duration_sec": float(
+                getattr(frame, "video_extension_total_duration_sec", 0.0)
+                or primary_record.get("video_extension_total_duration_sec", 0.0)
+                or 0.0
+            ),
+            "extension_prompts": list(
+                getattr(frame, "video_extension_prompts", [])
+                or primary_record.get("video_extension_prompts", [])
+                or []
+            ),
         })
 
     actual_duration = int(min(MAX_VIDEO_DURATION_SECONDS, max(MIN_VIDEO_DURATION_SECONDS, math.ceil(recommended_duration_float))))
@@ -163839,7 +164217,7 @@ async def run_coordinator(
     end_ts = datetime.now(timezone.utc).isoformat()
 
     # Final artifacts
-    _write_json(out_dir / "θ_history.json", theta_history)
+    _write_json(out_dir / "theta_history.json", theta_history)
     _write_json(out_dir / "narrative_graph.json", graph)
     _write_json(out_dir / "budget.json", budget.to_dict())
     trace_summary = tracer.summarize()
@@ -163985,13 +164363,16 @@ def _load_jsons(run_dir: Path) -> dict[str, Any]:
     }
     summary_path = run_dir / "run_summary.json"
     graph_path = run_dir / "narrative_graph.json"
-    theta_path = run_dir / "θ_history.json"
+    theta_path = run_dir / "theta_history.json"
+    legacy_theta_path = run_dir / "θ_history.json"
     if summary_path.exists():
         out["summary"] = json.loads(summary_path.read_text(encoding="utf-8"))
     if graph_path.exists():
         out["graph"] = json.loads(graph_path.read_text(encoding="utf-8"))
     if theta_path.exists():
         out["theta_history"] = json.loads(theta_path.read_text(encoding="utf-8"))
+    elif legacy_theta_path.exists():
+        out["theta_history"] = json.loads(legacy_theta_path.read_text(encoding="utf-8"))
 
     decisions_dir = run_dir / "decisions"
     if decisions_dir.exists():
@@ -182174,6 +182555,60 @@ comment on table public.api_rate_limits is
   'Internal rate-limit counter store. RLS enabled; service-role/backend access only.';
 ```
 
+## `supabase/migrations/20260523010000_project_storage_write_policies.sql`
+
+```
+insert into storage.buckets (id, name, public)
+values
+  ('project-assets', 'project-assets', false),
+  ('project-exports', 'project-exports', false)
+on conflict (id) do update set public = excluded.public;
+
+drop policy if exists "project members can read stored project assets" on storage.objects;
+create policy "project members can read stored project assets"
+on storage.objects
+for select
+to authenticated
+using (
+  bucket_id in ('project-assets', 'project-exports')
+  and public.is_screenwire_project_member((storage.foldername(name))[1], auth.uid())
+);
+
+drop policy if exists "project members can upload stored project assets" on storage.objects;
+create policy "project members can upload stored project assets"
+on storage.objects
+for insert
+to authenticated
+with check (
+  bucket_id in ('project-assets', 'project-exports')
+  and public.is_screenwire_project_member((storage.foldername(name))[1], auth.uid())
+);
+
+drop policy if exists "project members can update stored project assets" on storage.objects;
+create policy "project members can update stored project assets"
+on storage.objects
+for update
+to authenticated
+using (
+  bucket_id in ('project-assets', 'project-exports')
+  and public.is_screenwire_project_member((storage.foldername(name))[1], auth.uid())
+)
+with check (
+  bucket_id in ('project-assets', 'project-exports')
+  and public.is_screenwire_project_member((storage.foldername(name))[1], auth.uid())
+);
+
+drop policy if exists "project members can delete stored project assets" on storage.objects;
+create policy "project members can delete stored project assets"
+on storage.objects
+for delete
+to authenticated
+using (
+  bucket_id in ('project-assets', 'project-exports')
+  and public.is_screenwire_project_member((storage.foldername(name))[1], auth.uid())
+);
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -185488,6 +185923,37 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
     assert "soft relay hum" not in prompt_data["prompt"]
     assert "quiet room tone" not in prompt_data["prompt"]
     assert prompt_data["dialogue_coverage_roles"] == ["dlg_direct_001"]
+
+
+def test_image_and_video_prompts_resolve_dialogue_from_frame_coordinates(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    frame = graph.frames["f_001"]
+    frame.dialogue = []
+    frame.dialogue_ids = ["dlg_legacy_001"]
+    frame.is_dialogue = True
+    graph.dialogue["dlg_legacy_001"] = {
+        "speaker": "Nova",
+        "cast_id": "cast_nova",
+        "line": "Coordinate-backed dialogue lands here.",
+        "performance_direction": "measured urgency",
+        "primary_visual_frame": "f_001",
+        "start_frame": "f_001",
+        "end_frame": "f_001",
+        "order": 0,
+    }
+    if "dlg_legacy_001" not in graph.dialogue_order:
+        graph.dialogue_order.append("dlg_legacy_001")
+
+    image_prompt = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+    video_prompt = assemble_video_prompt(graph, "f_001", project_dir=tmp_path)
+
+    assert image_prompt["dialogue_present"] is True
+    assert image_prompt["dialogue_coverage_roles"] == ["dlg_legacy_001"]
+    assert "Coordinate-backed dialogue lands here" not in image_prompt["prompt"]
+    assert video_prompt["dialogue_present"] is True
+    assert video_prompt["dialogue_coverage_roles"] == ["dlg_legacy_001"]
+    assert video_prompt["dialogue_line"] == "Coordinate-backed dialogue lands here."
+    assert 'Nova: "Coordinate-backed dialogue lands here."' in video_prompt["prompt"]
 
 
 def test_frame_prompt_direct_path_accepts_frame_node_without_prompt_node(tmp_path: Path) -> None:
@@ -189422,6 +189888,54 @@ def test_supabase_project_asset_upload_uses_video_content_type(tmp_path) -> None
     assert row["content_type"] == "video/mp4"
 
 
+def test_supabase_project_asset_upload_sanitizes_storage_object_key(tmp_path) -> None:
+    project_dir = tmp_path / "project_1"
+    artifact = project_dir / "logs" / "ripple_protocol" / "run_001" / "θ_history.json"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_bytes(b'{"ok":true}')
+
+    client = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    uploaded: dict[str, str] = {}
+
+    async def fake_ensure_project(project_dir_arg, *, include_graph_snapshot=False):
+        return {}
+
+    async def fake_get_asset_by_rel_path(project_id, rel_path):
+        return None
+
+    async def fake_upload_storage_object(bucket, object_path, content, *, content_type, cache_control="3600"):
+        uploaded["bucket"] = bucket
+        uploaded["object_path"] = object_path
+        uploaded["content_type"] = content_type
+
+    async def fake_verify_upload_cache_control(bucket, object_path, expected):
+        return None
+
+    async def fake_upsert_rows(table, payload, *, on_conflict):
+        return [payload]
+
+    client.ensure_project = fake_ensure_project
+    client.get_asset_by_rel_path = fake_get_asset_by_rel_path
+    client._upload_storage_object = fake_upload_storage_object
+    client._verify_upload_cache_control = fake_verify_upload_cache_control
+    client.upsert_rows = fake_upsert_rows
+
+    row = asyncio.run(client.ensure_asset_synced(project_dir, "logs/ripple_protocol/run_001/θ_history.json"))
+
+    assert uploaded["bucket"] == "project-assets"
+    assert uploaded["object_path"] == "project_1/logs/ripple_protocol/run_001/theta_history.json"
+    assert row["logical_path"] == "logs/ripple_protocol/run_001/θ_history.json"
+    assert row["storage_object_path"] == "project_1/logs/ripple_protocol/run_001/theta_history.json"
+
+
 def test_project_asset_signed_url_preserves_video_content_type(tmp_path) -> None:
     project_dir = tmp_path / "project_1"
     project_dir.mkdir()
@@ -189508,6 +190022,8 @@ def test_default_csp_allows_supabase_video_media() -> None:
     assert "media-src 'self' blob:" in csp
     assert "media-src 'self' blob: https://example.supabase.co" in csp
     assert "connect-src 'self' https://example.supabase.co wss://*.supabase.co" in csp
+    assert "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com" in csp
+    assert "font-src 'self' data: https://fonts.gstatic.com" in csp
 
 
 def test_bridge_media_signed_url_preserves_project_asset_content_type(monkeypatch, tmp_path) -> None:
@@ -204028,6 +204544,40 @@ def test_frame_review_downloads_frame_images_zip(tmp_path: Path) -> None:
     assert index["imageCount"] == 1
     assert index["missingCount"] == 0
     assert side_effects == [("refresh", "project-a")]
+
+
+def test_frame_review_downloads_video_clips_zip(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    clip_path = project_dir / "video" / "clips" / "f_001.mp4"
+    clip_path.parent.mkdir(parents=True)
+    clip_path.write_bytes(b"mp4-bytes")
+    side_effects: list[tuple[str, str | None]] = []
+    snapshot = {
+        "project": {"name": "Demo Project"},
+        "storyboardFrames": [],
+        "timelineFrames": [
+            {
+                "id": "f_001",
+                "sequence": 1,
+                "duration": 4,
+                "videoUrl": "/api/project/file/video/clips/f_001.mp4",
+            }
+        ],
+    }
+
+    response = _client_for(project_dir, snapshot=snapshot, side_effects=side_effects).get(
+        "/api/projects/project-a/video/clips.zip"
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.read("clips/001_f_001.mp4") == b"mp4-bytes"
+        index = json.loads(archive.read("clip_index.json").decode("utf-8"))
+    assert index["projectId"] == "project-a"
+    assert index["clipCount"] == 1
+    assert index["missingCount"] == 0
+    assert side_effects == [("refresh", "project-a")]
 ```
 
 ## `tests/test_sidecar_graph_route.py`
@@ -213238,6 +213788,32 @@ def test_materialized_manifest_frames_merge_graph_storage_and_graph_only_frames(
     assert frames[1]["dialogueRef"] == "dlg_001"
 
 
+def test_materialized_manifest_frames_reads_frame_owned_dialogue_coordinates():
+    graph = {
+        "frame_order": ["f_001"],
+        "frames": {
+            "f_001": {
+                "frame_id": "f_001",
+                "scene_id": "scene_1",
+                "sequence_index": 1,
+                "dialogue": [
+                    {
+                        "speaker_tag": "Nova",
+                        "cast_id": "cast_nova",
+                        "text": "Coordinates should feed the UI.",
+                        "text_coordinate": "dlg_f_001_01",
+                    }
+                ],
+            },
+        },
+    }
+
+    frames = workspace_timeline._materialized_manifest_frames({"frames": []}, graph)
+
+    assert frames[0]["dialogueIds"] == ["dlg_f_001_01"]
+    assert frames[0]["dialogueRef"] == "dlg_f_001_01"
+
+
 def test_build_timeline_frames_uses_graph_prompts_and_storage_paths(tmp_path):
     _write_json(
         tmp_path / "graph/narrative_graph.json",
@@ -219851,6 +220427,95 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
             headers={"Cache-Control": "no-store"},
         )
 
+    @router.get("/api/projects/{project_id}/video/clips.zip")
+    async def download_project_video_clips(project_id: str) -> FileResponse:
+        project_dir = deps.assert_project(project_id)
+        await deps.refresh_project_scaffold(project_id, force=True)
+        snapshot = deps.workspace_snapshot(project_id)
+        frames = sorted(
+            [
+                frame
+                for frame in (snapshot.get("timelineFrames") or [])
+                if isinstance(frame, dict)
+            ],
+            key=lambda item: int(item.get("sequence") or 0),
+        )
+        persistence = deps.get_assets_persistence()
+        tmp = tempfile.NamedTemporaryFile(
+            prefix=f"{_zip_safe_name(project_id, 'project')}_clips_",
+            suffix=".zip",
+            delete=False,
+        )
+        tmp_path = Path(tmp.name)
+        tmp.close()
+
+        seen_sources: set[str] = set()
+        index_rows: list[dict[str, Any]] = []
+        missing: list[dict[str, Any]] = []
+        clip_count = 0
+        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for idx, frame in enumerate(frames, start=1):
+                frame_id = str(frame.get("id") or f"frame_{idx:03d}")
+                video_rel = deps.timeline_image_rel_from_url(str(frame.get("videoUrl") or ""))
+                if not video_rel or video_rel in seen_sources:
+                    continue
+                seen_sources.add(video_rel)
+                data = await _read_project_export_asset(
+                    project_dir,
+                    video_rel,
+                    persistence,
+                    should_persist_rel_path=deps.should_persist_rel_path,
+                    log_exception=deps.log_exception,
+                )
+                ext = Path(video_rel or "").suffix.lower()
+                if ext not in {".mp4", ".mov", ".webm", ".m4v"}:
+                    ext = ".mp4"
+                entry_name = f"clips/{idx:03d}_{_zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}"
+                row = {
+                    "sequence": frame.get("sequence") or idx,
+                    "frameId": frame_id,
+                    "videoPath": entry_name if data else None,
+                    "sourceVideoRel": video_rel,
+                    "duration": frame.get("duration"),
+                }
+                index_rows.append(row)
+                if not data:
+                    missing.append(row)
+                    continue
+                archive.writestr(entry_name, data)
+                clip_count += 1
+
+            archive.writestr(
+                "clip_index.json",
+                json.dumps(
+                    {
+                        "projectId": project_id,
+                        "projectName": (snapshot.get("project") or {}).get("name") or project_id,
+                        "generatedAt": datetime.now(timezone.utc).isoformat(),
+                        "clipCount": clip_count,
+                        "missingCount": len(missing),
+                        "clips": index_rows,
+                        "missing": missing,
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                )
+                + "\n",
+            )
+
+        if clip_count <= 0:
+            _cleanup_temp_file(tmp_path)
+            raise HTTPException(status_code=404, detail="No video clips are available to export yet.")
+
+        project_name = _zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
+        return FileResponse(
+            tmp_path,
+            media_type="application/zip",
+            filename=f"{project_name}_video_clips.zip",
+            background=BackgroundTask(_cleanup_temp_file, tmp_path),
+            headers={"Cache-Control": "no-store"},
+        )
+
     @router.post("/api/projects/{project_id}/storyboard/generate")
     async def generate_project_storyboard(project_id: str) -> Any:
         deps.assert_project(project_id)
@@ -224240,7 +224905,8 @@ def _build_default_csp(supabase_origin: str) -> str:
     parts = [
         "default-src 'self'",
         "script-src 'self' 'unsafe-inline'",
-        "style-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com",
         f"img-src 'self' data: blob: {supabase_origin}".strip(),
         f"media-src 'self' blob: {supabase_origin}".strip(),
         f"connect-src 'self' {supabase_origin} wss://*.supabase.co".strip(),
@@ -239248,8 +239914,15 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
     # hasn't been updated to carry startFrameId/endFrameId yet.
     legacy_frames_by_dialogue: dict[str, list[str]] = {}
     for frame in timeline_frames:
-        dialogue_id = frame.get("dialogueId")
+        dialogue_ids = [
+            str(dialogue_id).strip()
+            for dialogue_id in (frame.get("dialogueIds") or [])
+            if str(dialogue_id).strip()
+        ]
+        dialogue_id = str(frame.get("dialogueId") or "").strip()
         if dialogue_id:
+            dialogue_ids.insert(0, dialogue_id)
+        for dialogue_id in dict.fromkeys(dialogue_ids):
             legacy_frames_by_dialogue.setdefault(dialogue_id, []).append(frame["id"])
 
     blocks: list[dict[str, Any]] = []
@@ -243922,6 +244595,31 @@ def _prop_ids_for_frame(graph: dict[str, Any], frame_id: str) -> list[str]:
     return sorted(dict.fromkeys(ids))
 
 
+def _dialogue_ids_for_graph_frame(frame: dict[str, Any]) -> list[str]:
+    ids = [
+        str(dialogue_id).strip()
+        for dialogue_id in (frame.get("dialogue_ids") or [])
+        if str(dialogue_id).strip()
+    ]
+    turns = frame.get("dialogue") or []
+    if not isinstance(turns, list):
+        turns = [turns]
+    for index, turn in enumerate(turns, start=1):
+        if isinstance(turn, dict):
+            dialogue_id = str(
+                turn.get("text_coordinate")
+                or turn.get("dialogue_id")
+                or ""
+            ).strip()
+            line = str(turn.get("text") or turn.get("raw_line") or turn.get("line") or "").strip()
+            cast_id = str(turn.get("cast_id") or "").strip()
+            if not dialogue_id and (line or cast_id):
+                dialogue_id = f"{str(frame.get('frame_id') or '').strip()}_dialogue_{index:02d}"
+            if dialogue_id:
+                ids.append(dialogue_id)
+    return list(dict.fromkeys(ids))
+
+
 def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any]) -> list[dict[str, Any]]:
     graph_frames = _graph_registry(graph, "frames")
     manifest_frames: list[dict[str, Any]] = []
@@ -243932,6 +244630,17 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
         frame_id = str(frame.get("frameId") or "").strip()
         graph_frame = graph_frames.get(frame_id) or {}
         if isinstance(graph_frame, dict):
+            graph_dialogue_ids = _dialogue_ids_for_graph_frame(graph_frame)
+            materialized_dialogue_ids = [
+                str(dialogue_id).strip()
+                for dialogue_id in (materialized.get("dialogueIds") or [])
+                if str(dialogue_id).strip()
+            ]
+            dialogue_ids = list(dict.fromkeys(materialized_dialogue_ids + graph_dialogue_ids))
+            if dialogue_ids:
+                materialized["dialogueIds"] = dialogue_ids
+                if not materialized.get("dialogueRef"):
+                    materialized["dialogueRef"] = dialogue_ids[0]
             if not materialized.get("generatedImagePath") and graph_frame.get("composed_image_path"):
                 materialized["generatedImagePath"] = graph_frame.get("composed_image_path")
             if not materialized.get("videoPath") and graph_frame.get("video_path"):
@@ -243961,6 +244670,7 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
         scene = scene_registry.get(str(frame.get("scene_id") or ""), {})
         cast_ids = _visible_cast_ids_for_frame(graph, frame_id) or list(scene.get("cast_present") or [])
         prop_ids = _prop_ids_for_frame(graph, frame_id)
+        dialogue_ids = _dialogue_ids_for_graph_frame(frame)
         manifest_frames.append(
             {
                 "frameId": frame_id,
@@ -243972,8 +244682,8 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 "narrativeBeat": frame.get("narrative_beat") or frame.get("source_text") or "",
                 "actionSummary": frame.get("action_summary") or "",
                 "suggestedDuration": frame.get("suggested_duration") or 5,
-                "dialogueIds": list(frame.get("dialogue_ids") or []),
-                "dialogueRef": (frame.get("dialogue_ids") or [None])[0],
+                "dialogueIds": dialogue_ids,
+                "dialogueRef": dialogue_ids[0] if dialogue_ids else None,
                 "sourceText": frame.get("source_text") or "",
                 "shotDescription": frame.get("shot_description") or "",
                 "backgroundVisualDescription": frame.get("background_visual_description") or "",
