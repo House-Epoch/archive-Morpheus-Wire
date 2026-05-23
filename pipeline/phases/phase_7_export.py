@@ -121,7 +121,15 @@ def run_phase_7_export(context: Phase7ExportContext, *, dry_run: bool = False) -
     if not ordered_clips and not dry_run:
         ordered_clips = sorted(clips_dir.rglob("*.mp4"))
         if not ordered_clips:
-            context.log_warn(f"No clips found in {context.video_clips_dir()}/ -- export will be skipped")
+            # Fail loud — the rest of the pipeline assumes at least one clip
+            # exists. Without this guard we proceed into normalize / concat
+            # with an empty list and only fail several steps later with a
+            # cryptic ffmpeg error.
+            context.log_err(f"No clips found in {context.video_clips_dir()}/ -- cannot export")
+            raise RuntimeError(
+                "Phase 7 export blocked: no video clips found. "
+                "Phase 6 must produce clips before export can run."
+            )
         context.log_warn(
             f"manifest.frames[] had no clip refs -- using {len(ordered_clips)} "
             f"clips found in {context.video_clips_dir()}/ (alphabetical order)."
@@ -336,13 +344,22 @@ def run_phase_7_export(context: Phase7ExportContext, *, dry_run: bool = False) -
         fmt = probe_data.get("format", {})
         streams = probe_data.get("streams", [])
 
+        # Hard gates: the export is the deliverable. A missing or empty
+        # file, or a stream with no video, must surface as an error — not
+        # a log line buried in the build feed. The frontend export route
+        # downstream reads the final file directly and would return 404
+        # to the user; better to block here.
         if not final_path.exists():
-            context.log_warn("Export file does not exist after ffprobe -- export may have failed")
-            file_size = 0
-        else:
-            file_size = final_path.stat().st_size
+            raise RuntimeError(
+                "Phase 7 export failed: final file is missing after ffmpeg loudnorm + ffprobe. "
+                "Check ffmpeg loudnorm step logs."
+            )
+        file_size = final_path.stat().st_size
         if file_size == 0:
-            context.log_warn("Export file is 0 bytes -- export may have failed silently")
+            raise RuntimeError(
+                f"Phase 7 export failed: final file {final_path.name} is 0 bytes. "
+                "ffmpeg loudnorm did not write a valid stream."
+            )
 
         duration = float(fmt.get("duration", 0))
         video_streams = [
@@ -357,9 +374,15 @@ def run_phase_7_export(context: Phase7ExportContext, *, dry_run: bool = False) -
         ]
 
         if not video_streams:
-            context.log_warn("No recognized video stream found in export.")
+            raise RuntimeError(
+                "Phase 7 export failed: no recognized video stream in the final file. "
+                "Phase 6 clips were likely audio-only or corrupted."
+            )
         if not audio_streams:
-            context.log_warn("No recognized audio stream found in export.")
+            # Audio-only is a softer condition — many silent shorts are
+            # legitimately mute. Surface as a warning so the user can
+            # decide whether to revisit dialogue generation.
+            context.log_warn("Final export has no audio track.")
 
         video_stream = video_streams[0] if video_streams else {}
         audio_stream = audio_streams[0] if audio_streams else {}

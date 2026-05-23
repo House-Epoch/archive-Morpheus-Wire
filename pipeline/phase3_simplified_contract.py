@@ -8,6 +8,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
+from pipeline.frame_contract import frame_missing_fields
+
 
 def write_parser_seed_sidecar(store: Any, graph: Any, *, log_warn: Callable[[str], None]) -> None:
     """Persist the raw parser output next to the master graph."""
@@ -65,17 +67,16 @@ def phase_3_simplified_contract_gaps(project_dir: Path, graph: Any) -> list[str]
     if not (getattr(graph, "beat_prompt_nodes", {}) or {}):
         gaps.append("graph.beat_prompt_nodes is empty")
 
-    missing_counts = {
-        "shot_description": sum(1 for frame in frames if not str(getattr(frame, "shot_description", "") or "").strip()),
-        "background_visual_description": sum(
-            1 for frame in frames if not str(getattr(frame, "background_visual_description", "") or "").strip()
-        ),
-        "lighting": sum(1 for frame in frames if not str(getattr(frame, "lighting", "") or "").strip()),
-        "emotion": sum(1 for frame in frames if not str(getattr(frame, "emotion", "") or "").strip()),
-    }
+    # Per-frame field checks come from the canonical contract in
+    # `pipeline.frame_contract`. Both this pipeline-side validator AND the
+    # web workspace gate import from the same module so the cache fast-path
+    # and the UI gate can never disagree on what "ready" means.
+    missing_counts: dict[str, int] = {}
+    for frame in frames:
+        for field in frame_missing_fields(frame):
+            missing_counts[field] = missing_counts.get(field, 0) + 1
     for field, count in missing_counts.items():
-        if count:
-            gaps.append(f"{count}/{len(frames)} frame(s) missing {field}")
+        gaps.append(f"{count}/{len(frames)} frame(s) missing {field}")
 
     cast_visible_count = sum(1 for frame in frames if getattr(frame, "cast_visible", None) or getattr(frame, "cast_ids", None))
     if frames and cast_visible_count == 0:

@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from pipeline.frame_contract import frame_is_ready
 from web.workspace_entities import (
     _completed_reference_entity_count,
     _expected_reference_entity_count,
@@ -223,30 +224,14 @@ def _lookup_nested(data: dict[str, Any], *paths: tuple[str, ...]) -> Any:
 
 
 def _frame_has_core_enrichment(frame: dict[str, Any]) -> bool:
-    action_summary = _lookup_nested(frame, ("action_summary",), ("actionSummary",))
-    if not str(action_summary or "").strip():
-        return False
-
-    prompt_block = _lookup_nested(
-        frame,
-        ("video_optimized_prompt_block",),
-        ("videoOptimizedPromptBlock",),
-    )
-    if not str(prompt_block or "").strip():
-        return False
-
-    visual_flow = _lookup_nested(frame, ("visual_flow_element",), ("visualFlowElement",))
-    if not visual_flow:
-        return False
-
-    required_flat_fields = (
-        _lookup_nested(frame, ("shot_description",), ("shotDescription",)),
-        _lookup_nested(frame, ("background_visual_description",), ("backgroundVisualDescription",)),
-        _lookup_nested(frame, ("sfx_description",), ("sfxDescription",)),
-        _lookup_nested(frame, ("atmospheric_sound_description",), ("atmosphericSoundDescription",)),
-        _lookup_nested(frame, ("lighting",)),
-    )
-    return all(str(value or "").strip() for value in required_flat_fields)
+    # Single source of truth for "frame is ready" lives in
+    # `pipeline.frame_contract`. The previous local implementation gated on
+    # `action_summary`, `video_optimized_prompt_block`, and
+    # `visual_flow_element`, which are `exclude=True` on the FrameNode model
+    # and therefore never survive a graph save/load cycle. That guaranteed
+    # any cached graph would fail this check and roll the workspace back,
+    # producing an infinite loop with the pipeline fast-path.
+    return frame_is_ready(frame)
 
 
 def _sub_progress(phase_number: int, done: int, expected: int) -> dict[str, Any] | None:
@@ -406,7 +391,7 @@ def _compute_active_phase_detail(
     graph_data = graph if graph is not None else _graph_data(project_dir)
 
     if active_phase == 0:
-        return _phase_progress_value(0, 0.5), "Verifying project scaffold...", None
+        return _phase_progress_value(0, 0.5), "Setting up your project...", None
 
     if active_phase == 1:
         checkpoint = load_phase_checkpoint(project_dir, 1)
@@ -423,19 +408,19 @@ def _compute_active_phase_detail(
         )
         scene_packs_ready = (project_dir / "scene_packs" / "manifest.json").exists()
         if skeleton_exists and bible_ready and scene_packs_ready:
-            return _phase_progress_value(1, 0.98), "Creative outline ready for review.", None
+            return _phase_progress_value(1, 0.98), "Story outline ready for review.", None
         if skeleton_exists or stage == "skeleton_complete":
-            return _phase_progress_value(1, 0.75), "Extracting Bible and Scene Packs...", None
+            return _phase_progress_value(1, 0.75), "Organizing characters and scenes...", None
         if stage == "phase_1_start":
-            return _phase_progress_value(1, 0.08), "Building creative outline...", None
-        return _phase_progress_value(1, 0.15), "Building creative outline...", None
+            return _phase_progress_value(1, 0.08), "Drafting the story outline...", None
+        return _phase_progress_value(1, 0.15), "Drafting the story outline...", None
 
     if active_phase == 2:
         checkpoint = load_phase_checkpoint(project_dir, 2) or load_phase_checkpoint(project_dir, 1)
         stage = str(checkpoint.get("stage") or "").strip().lower()
         manifest_doc = project_dir / "creative_output" / "manifest.md"
         if manifest_doc.exists() and manifest_doc.stat().st_size > 0:
-            return _phase_progress_value(2, 0.9), "Validating manifest checkpoint...", None
+            return _phase_progress_value(2, 0.9), "Locking in the screenplay...", None
         expected_scene_count, completed_scene_count, skeleton_exists, creative_output_exists = _phase_1_scene_state(
             project_dir,
             checkpoint,
@@ -446,16 +431,16 @@ def _compute_active_phase_detail(
         if stage in {"assembly_complete", "assembly_rebuilt"} or (
             creative_output_exists and expected_scene_count > 0 and completed_scene_count >= expected_scene_count
         ):
-            return _phase_progress_value(2, 0.95), "Assembling creative output...", sub
+            return _phase_progress_value(2, 0.95), "Stitching scenes together...", sub
         if skeleton_exists and expected_scene_count > 0:
             if completed_scene_count < expected_scene_count:
                 return (
                     _phase_progress_value(2, ratio),
-                    f"Writing scene prose ({completed_scene_count}/{expected_scene_count} scenes complete)...",
+                    f"Writing scene {completed_scene_count + 1} of {expected_scene_count}...",
                     sub,
                 )
-            return _phase_progress_value(2, 0.9), "Assembling creative output...", sub
-        return _phase_progress_value(2, 0.12), "Writing scene prose with REP coordination...", sub
+            return _phase_progress_value(2, 0.9), "Stitching scenes together...", sub
+        return _phase_progress_value(2, 0.12), "Writing scenes...", sub
 
     if active_phase == 3:
         frames = graph_data.get("frames") if isinstance(graph_data.get("frames"), dict) else {}
@@ -467,14 +452,14 @@ def _compute_active_phase_detail(
             if enriched_count < frame_count:
                 return (
                     _phase_progress_value(3, 0.2 + (0.65 * ratio)),
-                    f"Resolving frame contracts ({enriched_count}/{frame_count})...",
+                    f"Detailing shots ({enriched_count} of {frame_count})...",
                     sub,
                 )
-            # All frames carry core writer/schema contract fields. The
-            # remaining graphing steps (tagging, continuity, prompt materialization)
-            # used to share one "Finalizing..." label and go silent for
-            # 35-80s; fan them out from filesystem + graph signals so the
-            # UI can narrate which sub-step is running.
+            # All frames carry the canonical fields. The remaining graphing
+            # steps (tagging, continuity, prompt materialization) used to
+            # share one "Finalizing..." label and go silent for 35-80s;
+            # fan them out from filesystem + graph signals so the UI can
+            # narrate which sub-step is running.
             direction_count = sum(
                 1
                 for frame in frames.values()
@@ -487,17 +472,17 @@ def _compute_active_phase_detail(
             if direction_count < frame_count:
                 return (
                     _phase_progress_value(3, 0.86),
-                    f"Resolving frame shot descriptions ({direction_count}/{frame_count})...",
+                    f"Refining shot direction ({direction_count} of {frame_count})...",
                     sub,
                 )
             if not dialogue_ready:
-                return _phase_progress_value(3, 0.9), "Validating continuity...", sub
+                return _phase_progress_value(3, 0.9), "Checking continuity...", sub
             if not prompts_ready:
-                return _phase_progress_value(3, 0.94), "Assembling prompts and materializing graph...", sub
-            return _phase_progress_value(3, 0.97), "Assembling prompts and materializing graph...", sub
+                return _phase_progress_value(3, 0.94), "Preparing visuals...", sub
+            return _phase_progress_value(3, 0.97), "Preparing visuals...", sub
         # No frames yet — scene count is not a progress signal during
         # Phase 3 (scenes were written in Phase 2); don't imply it is.
-        return _phase_progress_value(3, 0.12), "Building narrative graph...", None
+        return _phase_progress_value(3, 0.12), "Building the shot list...", None
 
     if active_phase == 4:
         reference_expected = _expected_reference_entity_count(project_dir, manifest, graph_data)
@@ -507,10 +492,10 @@ def _compute_active_phase_detail(
             ratio = _safe_ratio(reference_ready, reference_expected)
             return (
                 _phase_progress_value(4, ratio),
-                f"Populating reference images ({reference_ready}/{reference_expected} complete)...",
+                f"Generating references ({reference_ready} of {reference_expected})...",
                 sub,
             )
-        return _phase_progress_value(4, 0.6), "Populating reference images...", None
+        return _phase_progress_value(4, 0.6), "Generating references...", None
 
     artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph_data)
     expected_frame_count = _safe_int(artifact_progress.get("expectedFrameCount"), 0)
@@ -523,16 +508,16 @@ def _compute_active_phase_detail(
             phase_five = ((manifest.get("phases") or {}).get("phase_5") or {})
             phase_five_complete = str(phase_five.get("status") or "").strip().lower() == "complete"
             if phase_five_complete and composed_frame_count < expected_frame_count:
-                # Phase 5 was already approved/advanced once and we're healing
-                # partial artifacts. Keep the progress bar in the late-phase
-                # band instead of snapping back to the start of frame compose.
+                # Phase 5 was already approved/advanced once and we're
+                # healing partial artifacts. Keep the progress bar in the
+                # late-phase band instead of snapping back to the start.
                 ratio = 0.6 + (0.4 * ratio)
             return (
                 _phase_progress_value(5, ratio),
-                f"Generating approved frames ({composed_frame_count}/{expected_frame_count} complete)...",
+                f"Composing frames ({composed_frame_count} of {expected_frame_count})...",
                 sub,
             )
-        return _phase_progress_value(5, 0.4), "Generating approved frames...", None
+        return _phase_progress_value(5, 0.4), "Composing frames...", None
 
     if active_phase == 6:
         clip_count = _safe_int(artifact_progress.get("clipCount"), 0)
@@ -541,10 +526,10 @@ def _compute_active_phase_detail(
             ratio = _safe_ratio(clip_count, expected_frame_count)
             return (
                 _phase_progress_value(6, ratio),
-                f"Generating approved video clips ({clip_count}/{expected_frame_count} complete)...",
+                f"Rendering video ({clip_count} of {expected_frame_count})...",
                 sub,
             )
-        return _phase_progress_value(6, 0.4), "Generating approved video clips...", None
+        return _phase_progress_value(6, 0.4), "Rendering video...", None
 
     final_export = _resolve_existing_rel_path(
         project_dir,
@@ -559,8 +544,8 @@ def _compute_active_phase_detail(
         _manifest_export_path(manifest),
     )
     if final_export:
-        return _phase_progress_value(7, 1.0), "Final export completed.", None
-    return _phase_progress_value(7, 0.55), "Exporting final sequence...", None
+        return _phase_progress_value(7, 1.0), "Export complete.", None
+    return _phase_progress_value(7, 0.55), "Exporting your film...", None
 
 
 def pipeline_runtime_progress(

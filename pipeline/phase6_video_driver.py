@@ -78,7 +78,7 @@ def run_phase6_video_generation_pipeline(
 ) -> None:
     """Run the populated Phase 6 video generation path."""
     context.log_header("PHASE 6 -- Video Generation (Pipelined REP Prompt -> Generate)")
-    context.emit_substage(phase=6, stage="6", label="Generating video clips")
+    context.emit_substage(phase=6, stage="6", label="Rendering video")
     timer = context.timer_factory()
     context.phase_timers["phase_6"] = timer
     base = context.project_dir

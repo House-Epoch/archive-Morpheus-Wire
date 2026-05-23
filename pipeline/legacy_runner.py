@@ -1844,7 +1844,7 @@ _read_manifest_agent_source_inputs = _manifest_language._read_manifest_agent_sou
 def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
     """Phase 1 -- hermetic skeleton + per-beat frame waves -> manifest.md."""
     log_header("PHASE 1 -- Hermetic Manifest")
-    emit_substage(phase=1, stage="1", label="Writing the manifest")
+    emit_substage(phase=1, stage="1", label="Drafting the story outline")
     timer = Timer()
     phase_timers["phase_1"] = timer
 
@@ -2202,6 +2202,7 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
     parallel Grok prose workers write prose per scene, then CC assembles."""
     log_header("PHASE 1 -- Narrative (Contracts + Parallel Prose)")
     emit_substage(phase=1, stage="1", label="Writing the script")
+    # ^ kept short and user-facing; previously verbose label leaked Phase IDs.
     timer = Timer()
     phase_timers["phase_1"] = timer
 
@@ -2934,7 +2935,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
     prompt_file = str(PROMPTS_DIR / "creative_writer_rep.md")
 
     if _single_manifest_mode_enabled():
-        emit_substage(phase=2, stage="2", label="Validating manifest checkpoint")
+        emit_substage(phase=2, stage="2", label="Locking in the screenplay")
         manifest_path = _manifest_doc_path(base)
         if dry_run:
             log("[DRY-RUN] Would validate manifest and advance Phase 2 without enrichment", YELLOW)
@@ -2978,7 +2979,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
                 "Single-manifest mode + Ripple Protocol overlay enabled — "
                 "running REP workers to populate optional graph fields"
             )
-            emit_substage(phase=2, stage="2b", label="Ripple Protocol enrichment")
+            emit_substage(phase=2, stage="2b", label="Polishing scenes")
             world_lock_payload: dict[str, Any] = {}
             try:
                 manifest_doc = read_manifest()
@@ -3011,7 +3012,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
         log_ok(f"Phase 2 manifest checkpoint complete in {timer.elapsed_str()}")
         return
 
-    emit_substage(phase=2, stage="2", label="Writing scenes with REP coordination")
+    emit_substage(phase=2, stage="2", label="Writing scenes")
     if dry_run:
         log("[DRY-RUN] Would run REP-coordinated prose workers and assemble creative_output.md", YELLOW)
         advance_phase(2, 3, dry_run)
@@ -3850,7 +3851,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
     Step 3d:   Prompt assembly + materialization (existing deterministic post-processing).
     """
     log_header("PHASE 3 -- Graphing (Parser -> Writer Contracts -> Deterministic Tags -> Validator)")
-    emit_substage(phase=3, stage="3", label="Building the narrative graph")
+    emit_substage(phase=3, stage="3", label="Building the shot list")
     timer = Timer()
     phase_timers["phase_3"] = timer
 
@@ -3902,7 +3903,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
                             emit_substage(
                                 phase=3,
                                 stage="3_cached",
-                                label=f"Phase 3 cached — {len(frames)} frame(s)",
+                                label=f"Reusing your shot list ({len(frames)} shots)",
                             )
                             log_ok(
                                 f"Phase 3 fast-path: graph already validated "
@@ -4174,7 +4175,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
         or ""
     )
     if rep_layer_enabled and rep_api_key_phase3 and not dry_run:
-        emit_substage(phase=3, stage="3b", label="Ripple Protocol enrichment")
+        emit_substage(phase=3, stage="3b", label="Refining shot direction")
         log_ok(
             "Ripple Protocol enrichment enabled — running REP workers "
             "against the narrative graph to populate optional fields"

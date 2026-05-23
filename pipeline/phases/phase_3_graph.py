@@ -31,7 +31,7 @@ class Phase3GraphContext:
 
 def _run_phase_3_dry_run(context: Phase3GraphContext, timer: Any) -> None:
     context.log_header("PHASE 3 -- Graphing (Parser -> Writer Contracts -> Deterministic Tags -> Validator)")
-    context.emit_substage(phase=3, stage="3", label="Building the narrative graph")
+    context.emit_substage(phase=3, stage="3", label="Building the shot list")
     context.phase_timers["phase_3"] = timer
 
     context.log_header("  STEP 3a -- CC Parser (deterministic)")
@@ -90,11 +90,11 @@ def _try_phase_3_fast_path(context: Phase3GraphContext, *, dry_run: bool) -> boo
         timer = context.timer_factory()
         context.phase_timers["phase_3"] = timer
         context.log_header("PHASE 3 -- Graphing (Parser -> Writer Contracts -> Deterministic Tags -> Validator)")
-        context.emit_substage(phase=3, stage="3", label="Building the narrative graph")
+        context.emit_substage(phase=3, stage="3", label="Building the shot list")
         context.emit_substage(
             phase=3,
             stage="3_cached",
-            label=f"Phase 3 cached -- {len(frames)} frame(s)",
+            label=f"Reusing your shot list ({len(frames)} shots)",
         )
         context.log_ok(
             f"Phase 3 fast-path: graph already validated "

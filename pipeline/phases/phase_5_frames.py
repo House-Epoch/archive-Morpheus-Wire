@@ -75,7 +75,7 @@ def _phase_5_world_lock_check(context: Phase5FramesContext) -> None:
 def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -> None:
     """Run Phase 5 final frame generation and post-generation reporting."""
     context.log_header("PHASE 5 -- Final Frame Generation")
-    context.emit_substage(phase=5, stage="5", label="Generating final frames")
+    context.emit_substage(phase=5, stage="5", label="Composing frames")
     timer = context.timer_factory()
     context.phase_timers["phase_5"] = timer
     base = context.project_dir
