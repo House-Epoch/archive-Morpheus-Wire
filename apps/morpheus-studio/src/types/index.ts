@@ -48,6 +48,7 @@ export const MEDIA_STYLES: { id: MediaStyle; name: string; description: string; 
 
 export interface Project {
   id: string;
+  ulid?: string | null;
   name: string;
   description: string;
   status: ProjectStatus;

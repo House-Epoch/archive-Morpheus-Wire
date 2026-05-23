@@ -119,8 +119,8 @@ USER_PROJECT_APPROVAL_COLUMNS = {
     "videoApprovedAt": "video_approved_at",
 }
 USER_PROJECT_SELECT_COLUMNS = (
-    "id,owner_user_id,owner_email,name,description,status,progress,concept,"
-    "manifest_summary,cover_image_url,current_gate,skeleton_approved_at,"
+    "id,ulid,owner_user_id,owner_email,name,description,status,progress,concept,"
+    "manifest_summary,cover_image_url,storage_prefix,current_gate,skeleton_approved_at,"
     "pre_assets_approved_at,references_approved_at,timeline_approved_at,"
     "video_approved_at,created_at,updated_at,last_opened_at"
 )
@@ -753,9 +753,12 @@ async def upsert_user_project_row(
     manifest_summary: dict[str, Any] | None = None,
     cover_image_url: str | None = None,
     current_gate: str | None = None,
+    ulid: str | None = None,
+    storage_prefix: str | None = None,
 ) -> dict[str, Any]:
     body = {
         "id": project_id,
+        "ulid": ulid,
         "owner_user_id": owner_user_id,
         "owner_email": owner_email,
         "name": name,
@@ -765,6 +768,7 @@ async def upsert_user_project_row(
         "concept": concept or {},
         "manifest_summary": manifest_summary or {},
         "cover_image_url": cover_image_url,
+        "storage_prefix": storage_prefix or f"{owner_user_id}/{project_id}",
         "current_gate": current_gate,
     }
     # on_conflict=id upserts by primary key, keeping row stable across saves.
@@ -786,6 +790,7 @@ async def upsert_user_project_row(
         await _mirror_project_to_team_console(
             owner_user_id=owner_user_id,
             project_id=project_id,
+            ulid=ulid,
             name=name,
             status=status,
         )
@@ -803,6 +808,7 @@ async def _mirror_project_to_team_console(
     *,
     owner_user_id: str,
     project_id: str,
+    ulid: str | None = None,
     name: str,
     status: str,
 ) -> None:
@@ -836,10 +842,11 @@ async def _mirror_project_to_team_console(
         "slug": project_id,
         "name": name or project_id,
         "manifest_project_id": project_id,
+        "ulid": ulid,
         "owner_user_id": owner_user_id,
         "team_id": team_id,
         "status": status or "ready",
-        "storage_prefix": project_id,
+        "storage_prefix": f"{owner_user_id}/{project_id}",
     }
     await supabase_rest_write(
         "POST",
@@ -1910,10 +1917,43 @@ def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
     )
 
 
+async def _featured_demo_project_asset_urls(project_id: str) -> dict[str, str]:
+    persistence = get_assets_persistence(None)
+    if persistence is None:
+        return {}
+    rows = await persistence.list_project_assets(project_id)
+    allowed_suffixes = _gateway_public.IMAGE_SUFFIXES | _gateway_public.VIDEO_SUFFIXES
+    grouped: dict[str, list[tuple[str, str]]] = {}
+    for row in rows:
+        logical_path = str(row.get("logical_path") or "").strip().lstrip("/")
+        object_path = str(row.get("storage_object_path") or "").strip().lstrip("/")
+        bucket = str(row.get("storage_bucket") or "").strip()
+        content_type = str(row.get("content_type") or "").strip().lower()
+        if not logical_path or not object_path or not bucket:
+            continue
+        if Path(logical_path).suffix.lower() not in allowed_suffixes:
+            continue
+        if not (content_type.startswith("image/") or content_type.startswith("video/")):
+            continue
+        grouped.setdefault(bucket, []).append((logical_path, object_path))
+
+    urls: dict[str, str] = {}
+    for bucket, items in grouped.items():
+        signed = await persistence.create_signed_urls(bucket, [object_path for _, object_path in items])
+        for logical_path, object_path in items:
+            url = signed.get(object_path)
+            if url:
+                urls[logical_path] = url
+    return urls
+
+
 def _gateway_public_dependencies() -> _gateway_public.GatewayPublicDependencies:
     return _gateway_public.GatewayPublicDependencies(
         supabase_rest_select=supabase_rest_select,
         gateway_log=gateway_log,
+        user_project_dir=user_project_dir,
+        read_json_if_exists=read_json_if_exists,
+        project_asset_urls=_featured_demo_project_asset_urls,
     )
 
 

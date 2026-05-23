@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-23T21:30:18.765834+00:00`
+- Generated at: `2026-05-23T23:07:09.102260+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `540`
-- Internal dependency edges: `1116`
+- Internal dependency edges: `1117`
 - Standard-library modules referenced: `56`
 - Third-party packages referenced: `24`
 
@@ -22,17 +22,17 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_team_console_split` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
 - `tests.test_ripple_protocol` -> `13` internal imports
-- `persistence` -> `12` internal imports
 - `scripts.verify_json_dsl_replacement` -> `12` internal imports
+- `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
 - `pipeline.handlers.base` -> `10` internal imports
-- `pipeline.quality_gates` -> `9` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `tests.test_entity_media_canonicalization` -> `8` internal imports
+- `pipeline.quality_gates` -> `9` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
-- `pipeline.handlers` -> `7` internal imports
+- `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `pipeline.manifest_language` -> `7` internal imports
+- `pipeline.handlers` -> `7` internal imports
 
 ## Highest Fan-In Modules
 
@@ -45,14 +45,14 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline` <- `23` internal dependents
 - `pipeline.llm.xai_client` <- `21` internal dependents
 - `web.workspace_state` <- `19` internal dependents
+- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `pipeline.graph.api` <- `14` internal dependents
 - `core.project_paths` <- `14` internal dependents
-- `pipeline.graph.prompt_assembler` <- `14` internal dependents
-- `core.usage_tracking` <- `12` internal dependents
 - `web.gateway_app` <- `12` internal dependents
-- `web.workspace_utils` <- `11` internal dependents
+- `core.usage_tracking` <- `12` internal dependents
 - `core.logging` <- `11` internal dependents
 - `core.screenwire_contracts` <- `11` internal dependents
+- `web.workspace_utils` <- `11` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
 - `web.workspace_assets` <- `10` internal dependents
 - `persistence.runtime` <- `10` internal dependents
@@ -66,8 +66,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `dataclasses` referenced `128` time(s)
 - `os` referenced `108` time(s)
 - `logging` referenced `102` time(s)
+- `asyncio` referenced `98` time(s)
 - `datetime` referenced `97` time(s)
-- `asyncio` referenced `97` time(s)
 - `re` referenced `84` time(s)
 - `collections` referenced `81` time(s)
 - `sys` referenced `59` time(s)
@@ -1477,6 +1477,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.admin_console.news_posts` -> `web.admin_console.postgrest`
 - `web.admin_console.postgrest` -> `web.admin_console.state`
 - `web.admin_console.postgrest` -> `web.gateway_app`
+- `web.admin_console.projects` -> `core.ulid`
 - `web.admin_console.projects` -> `web.admin_console.api`
 - `web.admin_console.projects` -> `web.admin_console.auth`
 - `web.admin_console.projects` -> `web.admin_console.postgrest`

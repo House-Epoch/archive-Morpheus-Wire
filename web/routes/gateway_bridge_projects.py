@@ -13,6 +13,8 @@ from typing import Any, Awaitable, Callable
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
+from core.ulid import new_ulid
+
 
 class BridgeCreateProjectRequest(BaseModel):
     name: str
@@ -129,6 +131,7 @@ def summary_from_row(
     manifest_summary = summary if isinstance(summary, dict) else {}
     return {
         "id": project_id or row.get("id"),
+        "ulid": row.get("ulid"),
         "name": row.get("name") or row.get("id"),
         "description": (
             manifest_summary.get("description")
@@ -162,7 +165,8 @@ async def bridge_create_project(
     if not payload.name.strip():
         raise HTTPException(status_code=400, detail="Project name is required.")
 
-    project_id = deps.slugify_project_id(payload.name)
+    project_ulid = new_ulid()
+    project_id = f"{deps.slugify_project_id(payload.name)}_{project_ulid.lower()}"
     owner_root = (deps.projects_root / owner_user_id).resolve()
     owner_root.mkdir(parents=True, exist_ok=True)
 
@@ -216,6 +220,8 @@ async def bridge_create_project(
         description=summary["description"],
         status=summary["status"],
         progress=int(summary["progress"] or 0),
+        ulid=project_ulid,
+        storage_prefix=f"{owner_user_id}/{project_id}",
         concept=deps.read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {}),
         manifest_summary={"coverSummary": summary.get("coverSummary")},
         cover_image_url=summary.get("coverImageUrl"),

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-23T21:30:18.723675+00:00`
+- Generated at: `2026-05-23T23:07:09.057183+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `967`
-- Text files embedded: `919`
+- Included files: `969`
+- Text files embedded: `921`
 - Binary files summarized: `48`
-- Total bytes scanned: `19505422`
+- Total bytes scanned: `19823014`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -639,6 +639,656 @@ experimenting/
 %SystemDrive%/
 # Media cache
 media/__pycache__/
+```
+
+## `.local/logs/gateway-3001.log`
+
+```
+{"ts": "2026-05-23T22:48:37.865280+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "gateway", "message": "otel_fastapi_instrument_failed error=No module named 'opentelemetry.instrumentation'"}
+INFO:     Started server process [596238]
+INFO:     Waiting for application startup.
+{"ts": "2026-05-23T22:48:37.959286+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "gateway_startup", "event": "gateway_startup", "fields": {"projects_root": "/home/nikoles16/.morpheuse-local-data/projects", "template_root": "/home/nikoles16/Documents/Morpheus-Wire-IO/pipeline/project_template", "allowed_origins": ["https://app.morpheuswire.io", "https://web-production-8fa2c.up.railway.app"]}}
+{"ts": "2026-05-23T22:48:38.206743+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/bucket \"HTTP/1.1 400 Bad Request\""}
+{"ts": "2026-05-23T22:48:38.207224+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "media_mirror_bucket_check_failed", "event": "media_mirror_bucket_check_failed", "fields": {"error": "Storage ensure-bucket failed: HTTP 400 {\"statusCode\":\"409\",\"error\":\"Duplicate\",\"message\":\"The resource already exists\"}"}}
+{"ts": "2026-05-23T22:48:38.361547+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/rpc/prune_idempotency_cache \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-23T22:48:38.362056+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "idempotency_cache_startup_prune", "event": "idempotency_cache_startup_prune", "fields": {"deleted": 533}}
+{"ts": "2026-05-23T22:48:38.362474+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "alerts_breaker_listeners_wired", "event": "alerts_breaker_listeners_wired", "fields": {"count": 0}}
+{"ts": "2026-05-23T22:48:38.362654+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "stalled_sweep_started", "event": "stalled_sweep_started", "fields": {"interval_seconds": 300, "threshold_minutes": 10}}
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:3001 (Press CTRL+C to quit)
+{"ts": "2026-05-23T22:48:46.537199+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=113b5b18e4a34ed29ed804b1a5bf55cf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "113b5b18e4a34ed29ed804b1a5bf55cf"}
+{"ts": "2026-05-23T22:48:46.769460+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=113b5b18e4a34ed29ed804b1a5bf55cf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "113b5b18e4a34ed29ed804b1a5bf55cf"}
+{"ts": "2026-05-23T22:48:46.918216+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=113b5b18e4a34ed29ed804b1a5bf55cf] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "113b5b18e4a34ed29ed804b1a5bf55cf"}
+{"ts": "2026-05-23T22:49:06.654068+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9595c1e93b3042e098758e733d37c9f8] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "9595c1e93b3042e098758e733d37c9f8"}
+{"ts": "2026-05-23T22:49:06.656962+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9d25e81c195d4a31b4476ed6fe10b5c1] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "9d25e81c195d4a31b4476ed6fe10b5c1"}
+{"ts": "2026-05-23T22:49:06.657431+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=86eaa1be174d444c896a62191df302cf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "86eaa1be174d444c896a62191df302cf"}
+{"ts": "2026-05-23T22:49:06.870080+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9d25e81c195d4a31b4476ed6fe10b5c1] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "9d25e81c195d4a31b4476ed6fe10b5c1"}
+{"ts": "2026-05-23T22:49:06.870538+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9595c1e93b3042e098758e733d37c9f8] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "9595c1e93b3042e098758e733d37c9f8"}
+{"ts": "2026-05-23T22:49:06.870900+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=86eaa1be174d444c896a62191df302cf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "86eaa1be174d444c896a62191df302cf"}
+{"ts": "2026-05-23T22:49:07.011849+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9d25e81c195d4a31b4476ed6fe10b5c1] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "9d25e81c195d4a31b4476ed6fe10b5c1"}
+{"ts": "2026-05-23T22:49:07.014135+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9595c1e93b3042e098758e733d37c9f8] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "9595c1e93b3042e098758e733d37c9f8"}
+{"ts": "2026-05-23T22:49:07.129000+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=de95fa2bb32545e59325aa9699806a37] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "de95fa2bb32545e59325aa9699806a37"}
+{"ts": "2026-05-23T22:49:07.129887+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3772a671b3764a9bbfda3f5a7808c9b0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "3772a671b3764a9bbfda3f5a7808c9b0"}
+{"ts": "2026-05-23T22:49:07.130498+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=39192f512dc24fe2a98e1082af1b1ce9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "39192f512dc24fe2a98e1082af1b1ce9"}
+{"ts": "2026-05-23T22:49:07.194168+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=86eaa1be174d444c896a62191df302cf] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "86eaa1be174d444c896a62191df302cf"}
+{"ts": "2026-05-23T22:49:07.308259+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=de95fa2bb32545e59325aa9699806a37] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "de95fa2bb32545e59325aa9699806a37"}
+{"ts": "2026-05-23T22:49:07.350904+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=39192f512dc24fe2a98e1082af1b1ce9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "39192f512dc24fe2a98e1082af1b1ce9"}
+{"ts": "2026-05-23T22:49:07.358747+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3772a671b3764a9bbfda3f5a7808c9b0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "3772a671b3764a9bbfda3f5a7808c9b0"}
+{"ts": "2026-05-23T22:49:07.440360+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=de95fa2bb32545e59325aa9699806a37] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "de95fa2bb32545e59325aa9699806a37"}
+{"ts": "2026-05-23T22:49:07.494317+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=39192f512dc24fe2a98e1082af1b1ce9] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "39192f512dc24fe2a98e1082af1b1ce9"}
+{"ts": "2026-05-23T22:49:07.504020+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3772a671b3764a9bbfda3f5a7808c9b0] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "3772a671b3764a9bbfda3f5a7808c9b0"}
+{"ts": "2026-05-23T22:49:07.520244+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=d5b2535dba7947d38a55863061f8b5c1] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "d5b2535dba7947d38a55863061f8b5c1"}
+{"ts": "2026-05-23T22:49:07.698204+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=718905858dcc4176ade392d3ab536357] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "718905858dcc4176ade392d3ab536357"}
+{"ts": "2026-05-23T22:49:07.916362+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=d465c26c79d74c6d9bbf6d526d1fa38f] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "d465c26c79d74c6d9bbf6d526d1fa38f"}
+{"ts": "2026-05-23T22:49:08.127837+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=fe0949bc90f74f508348775a182ffb10] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "fe0949bc90f74f508348775a182ffb10"}
+{"ts": "2026-05-23T22:49:43.260771+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=014889bac755419fbf168bf9f6dc2c30] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "014889bac755419fbf168bf9f6dc2c30"}
+{"ts": "2026-05-23T22:49:43.272406+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db1f0f7ef24a4d1ea254718c1cad8c5e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "db1f0f7ef24a4d1ea254718c1cad8c5e"}
+{"ts": "2026-05-23T22:49:43.277128+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9c34ff34445144d8acc297a68433c6cd] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "9c34ff34445144d8acc297a68433c6cd"}
+{"ts": "2026-05-23T22:49:43.416207+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=370dfa9ad61d4b3b9a1fe3debb15fdbb] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "370dfa9ad61d4b3b9a1fe3debb15fdbb"}
+{"ts": "2026-05-23T22:49:43.417057+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6d3160f4cfca4237b8d0ca3ae6f36210] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6d3160f4cfca4237b8d0ca3ae6f36210"}
+{"ts": "2026-05-23T22:49:43.422412+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=53344dcf1e7949968b537a7be6505ba9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "53344dcf1e7949968b537a7be6505ba9"}
+{"ts": "2026-05-23T22:49:43.466709+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=014889bac755419fbf168bf9f6dc2c30] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "014889bac755419fbf168bf9f6dc2c30"}
+{"ts": "2026-05-23T22:49:43.480291+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db1f0f7ef24a4d1ea254718c1cad8c5e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "db1f0f7ef24a4d1ea254718c1cad8c5e"}
+{"ts": "2026-05-23T22:49:43.488685+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9c34ff34445144d8acc297a68433c6cd] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "9c34ff34445144d8acc297a68433c6cd"}
+{"ts": "2026-05-23T22:49:43.612696+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=014889bac755419fbf168bf9f6dc2c30] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "014889bac755419fbf168bf9f6dc2c30"}
+{"ts": "2026-05-23T22:49:43.620775+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db1f0f7ef24a4d1ea254718c1cad8c5e] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "db1f0f7ef24a4d1ea254718c1cad8c5e"}
+{"ts": "2026-05-23T22:49:43.637904+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6d3160f4cfca4237b8d0ca3ae6f36210] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "6d3160f4cfca4237b8d0ca3ae6f36210"}
+{"ts": "2026-05-23T22:49:43.641092+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=53344dcf1e7949968b537a7be6505ba9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "53344dcf1e7949968b537a7be6505ba9"}
+{"ts": "2026-05-23T22:49:43.641432+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=370dfa9ad61d4b3b9a1fe3debb15fdbb] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "370dfa9ad61d4b3b9a1fe3debb15fdbb"}
+{"ts": "2026-05-23T22:49:43.641848+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9c34ff34445144d8acc297a68433c6cd] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "9c34ff34445144d8acc297a68433c6cd"}
+{"ts": "2026-05-23T22:49:43.782457+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=53344dcf1e7949968b537a7be6505ba9] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "53344dcf1e7949968b537a7be6505ba9"}
+{"ts": "2026-05-23T22:49:43.790627+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=370dfa9ad61d4b3b9a1fe3debb15fdbb] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "370dfa9ad61d4b3b9a1fe3debb15fdbb"}
+{"ts": "2026-05-23T22:49:43.804956+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3d474fffc3884d45940fda77ec5a6098] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "3d474fffc3884d45940fda77ec5a6098"}
+{"ts": "2026-05-23T22:49:43.811961+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6d3160f4cfca4237b8d0ca3ae6f36210] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "6d3160f4cfca4237b8d0ca3ae6f36210"}
+{"ts": "2026-05-23T22:49:44.000929+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e762f239cc85496ebbf9053b0df4d612] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "e762f239cc85496ebbf9053b0df4d612"}
+{"ts": "2026-05-23T22:49:44.219892+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6dc3accc82ae496b9652868ecd5036a6] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6dc3accc82ae496b9652868ecd5036a6"}
+{"ts": "2026-05-23T22:49:44.403890+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c474906f81234827a74f9f72e134c8e9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "c474906f81234827a74f9f72e134c8e9"}
+{"ts": "2026-05-23T22:50:51.855132+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=499a2f724f394b088348e6413e2ce80a] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "499a2f724f394b088348e6413e2ce80a"}
+{"ts": "2026-05-23T22:50:51.858351+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=fae34447aeb64ba693a5d9ad4aa5e927] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "fae34447aeb64ba693a5d9ad4aa5e927"}
+{"ts": "2026-05-23T22:50:52.068525+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=499a2f724f394b088348e6413e2ce80a] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "499a2f724f394b088348e6413e2ce80a"}
+{"ts": "2026-05-23T22:50:52.069930+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=fae34447aeb64ba693a5d9ad4aa5e927] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "fae34447aeb64ba693a5d9ad4aa5e927"}
+{"ts": "2026-05-23T22:50:52.207077+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=fae34447aeb64ba693a5d9ad4aa5e927] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "fae34447aeb64ba693a5d9ad4aa5e927"}
+{"ts": "2026-05-23T22:50:52.309625+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4ac1fbb581f84e998eb9d41e983f382d] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "4ac1fbb581f84e998eb9d41e983f382d"}
+{"ts": "2026-05-23T22:50:52.391678+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=499a2f724f394b088348e6413e2ce80a] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "499a2f724f394b088348e6413e2ce80a"}
+{"ts": "2026-05-23T22:50:52.482470+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4ac1fbb581f84e998eb9d41e983f382d] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "4ac1fbb581f84e998eb9d41e983f382d"}
+{"ts": "2026-05-23T22:50:52.590281+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3774d8b2f9e84c79863acc77720a7116] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "3774d8b2f9e84c79863acc77720a7116"}
+{"ts": "2026-05-23T22:50:52.612439+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4ac1fbb581f84e998eb9d41e983f382d] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "4ac1fbb581f84e998eb9d41e983f382d"}
+{"ts": "2026-05-23T22:50:52.715119+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2a1b67bf7e7b4506998e07d9d3619eb5] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "2a1b67bf7e7b4506998e07d9d3619eb5"}
+{"ts": "2026-05-23T22:50:52.776479+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3774d8b2f9e84c79863acc77720a7116] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "3774d8b2f9e84c79863acc77720a7116"}
+{"ts": "2026-05-23T22:50:52.894377+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2a1b67bf7e7b4506998e07d9d3619eb5] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "2a1b67bf7e7b4506998e07d9d3619eb5"}
+{"ts": "2026-05-23T22:50:52.901511+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3774d8b2f9e84c79863acc77720a7116] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "3774d8b2f9e84c79863acc77720a7116"}
+{"ts": "2026-05-23T22:50:53.003844+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=54e7598a220e42c9a38db4d837ab9dc8] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "54e7598a220e42c9a38db4d837ab9dc8"}
+{"ts": "2026-05-23T22:50:53.026678+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2a1b67bf7e7b4506998e07d9d3619eb5] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "2a1b67bf7e7b4506998e07d9d3619eb5"}
+{"ts": "2026-05-23T22:50:53.125732+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=69aa7fad0c1a46bfb6bdaa1b5567d861] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "69aa7fad0c1a46bfb6bdaa1b5567d861"}
+{"ts": "2026-05-23T22:50:53.182562+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=54e7598a220e42c9a38db4d837ab9dc8] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "54e7598a220e42c9a38db4d837ab9dc8"}
+{"ts": "2026-05-23T22:50:53.299478+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=69aa7fad0c1a46bfb6bdaa1b5567d861] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "69aa7fad0c1a46bfb6bdaa1b5567d861"}
+{"ts": "2026-05-23T22:50:53.312714+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=54e7598a220e42c9a38db4d837ab9dc8] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "54e7598a220e42c9a38db4d837ab9dc8"}
+{"ts": "2026-05-23T22:50:53.415954+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6cbbeea627414e39a2a128ccb30bb4fb] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6cbbeea627414e39a2a128ccb30bb4fb"}
+{"ts": "2026-05-23T22:50:53.430284+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=69aa7fad0c1a46bfb6bdaa1b5567d861] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "69aa7fad0c1a46bfb6bdaa1b5567d861"}
+{"ts": "2026-05-23T22:50:53.593976+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6cbbeea627414e39a2a128ccb30bb4fb] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "6cbbeea627414e39a2a128ccb30bb4fb"}
+{"ts": "2026-05-23T22:50:53.634227+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=42dd1285f5a54e4eabde62e70ddf5952] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "42dd1285f5a54e4eabde62e70ddf5952"}
+{"ts": "2026-05-23T22:50:53.810422+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6cbbeea627414e39a2a128ccb30bb4fb] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "6cbbeea627414e39a2a128ccb30bb4fb"}
+{"ts": "2026-05-23T22:53:01.544103+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8c0bd867de424225847ba9b9fee68d99] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "8c0bd867de424225847ba9b9fee68d99"}
+{"ts": "2026-05-23T22:53:01.546778+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=ea35f17d739241dd84c0a2b02a7d2e74] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "ea35f17d739241dd84c0a2b02a7d2e74"}
+{"ts": "2026-05-23T22:53:38.544273+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_pipeline_jobs?select=id%2Cproject_id%2Cjob_key%2Cstatus%2Cupdated_at%2Ccreated_at%2Cworker_name&status=eq.running&updated_at=lt.2026-05-23T22%3A43%3A38Z&order=updated_at.asc&limit=100 \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-23T22:53:40.029781+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=413a7a58e8614132b7550d97e0a6dd55] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "413a7a58e8614132b7550d97e0a6dd55"}
+{"ts": "2026-05-23T22:53:40.206071+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=413a7a58e8614132b7550d97e0a6dd55] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "413a7a58e8614132b7550d97e0a6dd55"}
+{"ts": "2026-05-23T22:53:40.306233+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=edc35a2590a346d7b8a7215315d931b2] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "edc35a2590a346d7b8a7215315d931b2"}
+{"ts": "2026-05-23T22:53:40.345181+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=413a7a58e8614132b7550d97e0a6dd55] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "413a7a58e8614132b7550d97e0a6dd55"}
+{"ts": "2026-05-23T22:53:40.517346+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5c235e7e07564cf185a9b5b2a00705a3] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "5c235e7e07564cf185a9b5b2a00705a3"}
+{"ts": "2026-05-23T22:53:40.521243+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=edc35a2590a346d7b8a7215315d931b2] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "edc35a2590a346d7b8a7215315d931b2"}
+{"ts": "2026-05-23T22:53:40.693407+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5c235e7e07564cf185a9b5b2a00705a3] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "5c235e7e07564cf185a9b5b2a00705a3"}
+{"ts": "2026-05-23T22:53:40.700532+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=edc35a2590a346d7b8a7215315d931b2] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "edc35a2590a346d7b8a7215315d931b2"}
+{"ts": "2026-05-23T22:53:40.828438+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5c235e7e07564cf185a9b5b2a00705a3] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "5c235e7e07564cf185a9b5b2a00705a3"}
+{"ts": "2026-05-23T22:53:40.917498+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c3de6860e4b84e70835954ae502361c0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "c3de6860e4b84e70835954ae502361c0"}
+{"ts": "2026-05-23T22:53:41.073584+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=612d0b48552f457180910f2b87a52e21] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "612d0b48552f457180910f2b87a52e21"}
+{"ts": "2026-05-23T22:53:41.097309+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c3de6860e4b84e70835954ae502361c0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "c3de6860e4b84e70835954ae502361c0"}
+{"ts": "2026-05-23T22:53:41.232744+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c3de6860e4b84e70835954ae502361c0] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "c3de6860e4b84e70835954ae502361c0"}
+{"ts": "2026-05-23T22:53:41.249487+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=612d0b48552f457180910f2b87a52e21] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "612d0b48552f457180910f2b87a52e21"}
+{"ts": "2026-05-23T22:53:41.384601+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=612d0b48552f457180910f2b87a52e21] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "612d0b48552f457180910f2b87a52e21"}
+{"ts": "2026-05-23T22:53:41.481099+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6326a9feeabf4c0fa158d572775e1f4b] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6326a9feeabf4c0fa158d572775e1f4b"}
+{"ts": "2026-05-23T22:53:41.589279+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5936866b941d4e9b948863375614ab0f] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "5936866b941d4e9b948863375614ab0f"}
+{"ts": "2026-05-23T22:53:41.660700+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6326a9feeabf4c0fa158d572775e1f4b] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "6326a9feeabf4c0fa158d572775e1f4b"}
+{"ts": "2026-05-23T22:53:41.767992+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5936866b941d4e9b948863375614ab0f] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "5936866b941d4e9b948863375614ab0f"}
+{"ts": "2026-05-23T22:53:41.789983+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6326a9feeabf4c0fa158d572775e1f4b] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "6326a9feeabf4c0fa158d572775e1f4b"}
+{"ts": "2026-05-23T22:53:41.957214+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=22429f0d9fcd41d58d658d9e8e839352] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "22429f0d9fcd41d58d658d9e8e839352"}
+{"ts": "2026-05-23T22:53:41.966170+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5936866b941d4e9b948863375614ab0f] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "5936866b941d4e9b948863375614ab0f"}
+{"ts": "2026-05-23T22:53:42.134212+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=22429f0d9fcd41d58d658d9e8e839352] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "22429f0d9fcd41d58d658d9e8e839352"}
+{"ts": "2026-05-23T22:53:42.298291+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=22429f0d9fcd41d58d658d9e8e839352] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "22429f0d9fcd41d58d658d9e8e839352"}
+{"ts": "2026-05-23T22:53:42.303656+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=136ee1b317ed4c96b96b6276a4a3e049] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "136ee1b317ed4c96b96b6276a4a3e049"}
+{"ts": "2026-05-23T22:53:42.622690+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3642b8bab931498e8a0fedbd3ab9975a] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "3642b8bab931498e8a0fedbd3ab9975a"}
+{"ts": "2026-05-23T22:53:42.798375+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=172d99a06fae413e8975c52e00dba674] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "172d99a06fae413e8975c52e00dba674"}
+{"ts": "2026-05-23T22:54:30.250672+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=bca5aa37994346418d76ea87a94b1584] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "bca5aa37994346418d76ea87a94b1584"}
+{"ts": "2026-05-23T22:54:30.459544+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=bca5aa37994346418d76ea87a94b1584] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "bca5aa37994346418d76ea87a94b1584"}
+{"ts": "2026-05-23T22:54:30.609269+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=bca5aa37994346418d76ea87a94b1584] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "bca5aa37994346418d76ea87a94b1584"}
+{"ts": "2026-05-23T22:54:30.622692+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=b50895d1195c4c9197ddaedfdd7d7acb] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "b50895d1195c4c9197ddaedfdd7d7acb"}
+{"ts": "2026-05-23T22:54:30.831341+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=b50895d1195c4c9197ddaedfdd7d7acb] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "b50895d1195c4c9197ddaedfdd7d7acb"}
+{"ts": "2026-05-23T22:54:30.855812+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=77ba3e3fa3bb49d3a1bf7e8bab932658] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "77ba3e3fa3bb49d3a1bf7e8bab932658"}
+{"ts": "2026-05-23T22:54:30.977198+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=b50895d1195c4c9197ddaedfdd7d7acb] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "b50895d1195c4c9197ddaedfdd7d7acb"}
+{"ts": "2026-05-23T22:54:31.032728+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=77ba3e3fa3bb49d3a1bf7e8bab932658] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "77ba3e3fa3bb49d3a1bf7e8bab932658"}
+{"ts": "2026-05-23T22:54:31.079352+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f8e64a6c47434e1d83a4d185a35e5365] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "f8e64a6c47434e1d83a4d185a35e5365"}
+{"ts": "2026-05-23T22:54:31.182513+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=77ba3e3fa3bb49d3a1bf7e8bab932658] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "77ba3e3fa3bb49d3a1bf7e8bab932658"}
+{"ts": "2026-05-23T22:54:31.253081+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f8e64a6c47434e1d83a4d185a35e5365] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "f8e64a6c47434e1d83a4d185a35e5365"}
+{"ts": "2026-05-23T22:54:31.294835+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8c2c02d233804ff78e0d8c01b92c7833] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "8c2c02d233804ff78e0d8c01b92c7833"}
+{"ts": "2026-05-23T22:54:31.471573+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8c2c02d233804ff78e0d8c01b92c7833] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "8c2c02d233804ff78e0d8c01b92c7833"}
+{"ts": "2026-05-23T22:54:31.600855+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8c2c02d233804ff78e0d8c01b92c7833] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "8c2c02d233804ff78e0d8c01b92c7833"}
+{"ts": "2026-05-23T22:54:31.612179+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f8e64a6c47434e1d83a4d185a35e5365] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "f8e64a6c47434e1d83a4d185a35e5365"}
+{"ts": "2026-05-23T22:54:31.775293+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=88670fbaa4b04439b9ef1a4f0958299d] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "88670fbaa4b04439b9ef1a4f0958299d"}
+{"ts": "2026-05-23T22:54:31.827615+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8dea954ed541426fb6bcd192288fa997] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "8dea954ed541426fb6bcd192288fa997"}
+{"ts": "2026-05-23T22:54:31.951404+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=88670fbaa4b04439b9ef1a4f0958299d] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "88670fbaa4b04439b9ef1a4f0958299d"}
+{"ts": "2026-05-23T22:54:32.002352+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8dea954ed541426fb6bcd192288fa997] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "8dea954ed541426fb6bcd192288fa997"}
+{"ts": "2026-05-23T22:54:32.265765+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=88670fbaa4b04439b9ef1a4f0958299d] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "88670fbaa4b04439b9ef1a4f0958299d"}
+{"ts": "2026-05-23T22:54:32.316552+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8dea954ed541426fb6bcd192288fa997] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "8dea954ed541426fb6bcd192288fa997"}
+{"ts": "2026-05-23T22:54:32.518223+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=24b5e8a2718a4ebdbd9d367abca326d3] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "24b5e8a2718a4ebdbd9d367abca326d3"}
+{"ts": "2026-05-23T22:54:32.528367+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db60cab6f62a4bf386bad9c53fec4219] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "db60cab6f62a4bf386bad9c53fec4219"}
+{"ts": "2026-05-23T22:54:32.698942+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=680e45fc58654b61ab97fe4959659614] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "680e45fc58654b61ab97fe4959659614"}
+{"ts": "2026-05-23T22:54:32.701636+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db60cab6f62a4bf386bad9c53fec4219] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "db60cab6f62a4bf386bad9c53fec4219"}
+{"ts": "2026-05-23T22:54:32.825608+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db60cab6f62a4bf386bad9c53fec4219] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "db60cab6f62a4bf386bad9c53fec4219"}
+{"ts": "2026-05-23T22:54:33.019227+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f4d6ff91565544478da57dc5790c1756] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "f4d6ff91565544478da57dc5790c1756"}
+{"ts": "2026-05-23T22:57:25.806221+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=311716ef87e04f7f98b5c2f64edf9af6] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "311716ef87e04f7f98b5c2f64edf9af6"}
+{"ts": "2026-05-23T22:57:26.004547+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c57a827c6819409e84013fb7955046a0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "c57a827c6819409e84013fb7955046a0"}
+{"ts": "2026-05-23T22:57:26.014015+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=311716ef87e04f7f98b5c2f64edf9af6] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "311716ef87e04f7f98b5c2f64edf9af6"}
+{"ts": "2026-05-23T22:57:26.219416+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c57a827c6819409e84013fb7955046a0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "c57a827c6819409e84013fb7955046a0"}
+{"ts": "2026-05-23T22:57:26.330340+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=311716ef87e04f7f98b5c2f64edf9af6] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "311716ef87e04f7f98b5c2f64edf9af6"}
+{"ts": "2026-05-23T22:57:26.431045+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c57a827c6819409e84013fb7955046a0] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "c57a827c6819409e84013fb7955046a0"}
+{"ts": "2026-05-23T22:57:26.523034+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2f10e7e4d2c04a12b60c0ba95d066baf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "2f10e7e4d2c04a12b60c0ba95d066baf"}
+{"ts": "2026-05-23T22:57:26.634221+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4fc2703e097e401a84a13059bb8a2029] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "4fc2703e097e401a84a13059bb8a2029"}
+{"ts": "2026-05-23T22:57:26.701279+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2f10e7e4d2c04a12b60c0ba95d066baf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "2f10e7e4d2c04a12b60c0ba95d066baf"}
+{"ts": "2026-05-23T22:57:26.809244+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4fc2703e097e401a84a13059bb8a2029] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "4fc2703e097e401a84a13059bb8a2029"}
+{"ts": "2026-05-23T22:57:26.900871+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2f10e7e4d2c04a12b60c0ba95d066baf] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "2f10e7e4d2c04a12b60c0ba95d066baf"}
+{"ts": "2026-05-23T22:57:26.938866+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4fc2703e097e401a84a13059bb8a2029] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "4fc2703e097e401a84a13059bb8a2029"}
+{"ts": "2026-05-23T22:57:27.044352+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2575682fb89c4794b136731acfce60b5] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "2575682fb89c4794b136731acfce60b5"}
+{"ts": "2026-05-23T22:57:27.073634+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=abb5f48c03084e3880438e432b56215b] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "abb5f48c03084e3880438e432b56215b"}
+{"ts": "2026-05-23T22:57:27.217292+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2575682fb89c4794b136731acfce60b5] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "2575682fb89c4794b136731acfce60b5"}
+{"ts": "2026-05-23T22:57:27.247472+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=abb5f48c03084e3880438e432b56215b] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "abb5f48c03084e3880438e432b56215b"}
+{"ts": "2026-05-23T22:57:27.471434+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=abb5f48c03084e3880438e432b56215b] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "abb5f48c03084e3880438e432b56215b"}
+{"ts": "2026-05-23T22:57:27.495363+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2575682fb89c4794b136731acfce60b5] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "2575682fb89c4794b136731acfce60b5"}
+{"ts": "2026-05-23T22:57:27.641665+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=0fc5559b52ed4a0299a124593fb21cf9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "0fc5559b52ed4a0299a124593fb21cf9"}
+{"ts": "2026-05-23T22:57:27.701344+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=89ae478dcd3d4310bf8fdf4aaaa2c917] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "89ae478dcd3d4310bf8fdf4aaaa2c917"}
+{"ts": "2026-05-23T22:57:27.814051+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=0fc5559b52ed4a0299a124593fb21cf9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "0fc5559b52ed4a0299a124593fb21cf9"}
+{"ts": "2026-05-23T22:57:27.877471+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=89ae478dcd3d4310bf8fdf4aaaa2c917] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "89ae478dcd3d4310bf8fdf4aaaa2c917"}
+{"ts": "2026-05-23T22:57:27.950983+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=0fc5559b52ed4a0299a124593fb21cf9] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "0fc5559b52ed4a0299a124593fb21cf9"}
+{"ts": "2026-05-23T22:57:28.026454+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=89ae478dcd3d4310bf8fdf4aaaa2c917] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "89ae478dcd3d4310bf8fdf4aaaa2c917"}
+{"ts": "2026-05-23T22:57:28.116880+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=b5abd7be3df0447b93d763bd256a83d3] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "b5abd7be3df0447b93d763bd256a83d3"}
+{"ts": "2026-05-23T22:57:28.302441+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e56d109f1ec845dc943b5970784799dd] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "e56d109f1ec845dc943b5970784799dd"}
+{"ts": "2026-05-23T22:57:28.303789+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=467a255eb04f4812a4dcff2e9e148df1] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "467a255eb04f4812a4dcff2e9e148df1"}
+{"ts": "2026-05-23T22:57:28.500939+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=a18856022a8a4215bacb131ec2f37c9b] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "a18856022a8a4215bacb131ec2f37c9b"}
+{"ts": "2026-05-23T22:57:57.800023+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9da494c5368e4532ba6c9dc9046a0c5e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "9da494c5368e4532ba6c9dc9046a0c5e"}
+{"ts": "2026-05-23T22:58:38.723651+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_pipeline_jobs?select=id%2Cproject_id%2Cjob_key%2Cstatus%2Cupdated_at%2Ccreated_at%2Cworker_name&status=eq.running&updated_at=lt.2026-05-23T22%3A48%3A38Z&order=updated_at.asc&limit=100 \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-23T23:02:51.239682+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=74b1fba5c2c4476f8d006afd3e996359] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "74b1fba5c2c4476f8d006afd3e996359"}
+{"ts": "2026-05-23T23:02:51.461804+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=74b1fba5c2c4476f8d006afd3e996359] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "74b1fba5c2c4476f8d006afd3e996359"}
+{"ts": "2026-05-23T23:02:51.717839+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=74b1fba5c2c4476f8d006afd3e996359] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "74b1fba5c2c4476f8d006afd3e996359"}
+{"ts": "2026-05-23T23:02:51.893487+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=75c77fb39d1848b49c77b6593e92b24b] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "75c77fb39d1848b49c77b6593e92b24b"}
+{"ts": "2026-05-23T23:02:52.073837+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=75c77fb39d1848b49c77b6593e92b24b] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "75c77fb39d1848b49c77b6593e92b24b"}
+{"ts": "2026-05-23T23:02:52.274202+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=75c77fb39d1848b49c77b6593e92b24b] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "75c77fb39d1848b49c77b6593e92b24b"}
+{"ts": "2026-05-23T23:03:01.141679+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7bdf954975fb450095cefbeb762be16f] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "7bdf954975fb450095cefbeb762be16f"}
+{"ts": "2026-05-23T23:03:01.359772+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7bdf954975fb450095cefbeb762be16f] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "7bdf954975fb450095cefbeb762be16f"}
+{"ts": "2026-05-23T23:03:01.678523+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7bdf954975fb450095cefbeb762be16f] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "7bdf954975fb450095cefbeb762be16f"}
+{"ts": "2026-05-23T23:03:01.956552+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e8d4b3876a074a2a8bd3b8a423d91b92] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "e8d4b3876a074a2a8bd3b8a423d91b92"}
+{"ts": "2026-05-23T23:03:02.130899+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e8d4b3876a074a2a8bd3b8a423d91b92] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "e8d4b3876a074a2a8bd3b8a423d91b92"}
+{"ts": "2026-05-23T23:03:02.250538+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e8d4b3876a074a2a8bd3b8a423d91b92] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "e8d4b3876a074a2a8bd3b8a423d91b92"}
+{"ts": "2026-05-23T23:03:12.243806+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2ab58cd1d5744e0da53608d2e2f4c9ea] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "2ab58cd1d5744e0da53608d2e2f4c9ea"}
+{"ts": "2026-05-23T23:03:12.247033+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=43f046216b33461da0797dd63e5928c0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "43f046216b33461da0797dd63e5928c0"}
+{"ts": "2026-05-23T23:03:12.455769+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=43f046216b33461da0797dd63e5928c0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "43f046216b33461da0797dd63e5928c0"}
+{"ts": "2026-05-23T23:03:12.464896+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2ab58cd1d5744e0da53608d2e2f4c9ea] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "2ab58cd1d5744e0da53608d2e2f4c9ea"}
+{"ts": "2026-05-23T23:03:12.632441+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=43f046216b33461da0797dd63e5928c0] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "43f046216b33461da0797dd63e5928c0"}
+{"ts": "2026-05-23T23:03:12.826739+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2ab58cd1d5744e0da53608d2e2f4c9ea] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "2ab58cd1d5744e0da53608d2e2f4c9ea"}
+{"ts": "2026-05-23T23:03:24.049611+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f283504f81604cea96e9e6723b57f119] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "f283504f81604cea96e9e6723b57f119"}
+{"ts": "2026-05-23T23:03:24.265623+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f283504f81604cea96e9e6723b57f119] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "f283504f81604cea96e9e6723b57f119"}
+{"ts": "2026-05-23T23:03:24.620370+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f283504f81604cea96e9e6723b57f119] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "f283504f81604cea96e9e6723b57f119"}
+{"ts": "2026-05-23T23:03:24.797553+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=59acd707947649368d63fa21b4f8f74c] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "59acd707947649368d63fa21b4f8f74c"}
+{"ts": "2026-05-23T23:03:24.970868+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=59acd707947649368d63fa21b4f8f74c] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "59acd707947649368d63fa21b4f8f74c"}
+{"ts": "2026-05-23T23:03:25.104076+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=59acd707947649368d63fa21b4f8f74c] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "59acd707947649368d63fa21b4f8f74c"}
+{"ts": "2026-05-23T23:03:38.851774+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_pipeline_jobs?select=id%2Cproject_id%2Cjob_key%2Cstatus%2Cupdated_at%2Ccreated_at%2Cworker_name&status=eq.running&updated_at=lt.2026-05-23T22%3A53%3A38Z&order=updated_at.asc&limit=100 \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-23T23:03:44.194109+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7cef84218381439d851b140a4ecb08f8] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "7cef84218381439d851b140a4ecb08f8"}
+{"ts": "2026-05-23T23:03:44.414571+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7cef84218381439d851b140a4ecb08f8] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "7cef84218381439d851b140a4ecb08f8"}
+{"ts": "2026-05-23T23:03:44.635722+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7cef84218381439d851b140a4ecb08f8] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "7cef84218381439d851b140a4ecb08f8"}
+{"ts": "2026-05-23T23:03:44.807944+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6f9316f6292a4e238fff1e0792d9d939] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6f9316f6292a4e238fff1e0792d9d939"}
+{"ts": "2026-05-23T23:03:44.985219+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6f9316f6292a4e238fff1e0792d9d939] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "6f9316f6292a4e238fff1e0792d9d939"}
+{"ts": "2026-05-23T23:03:45.134572+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6f9316f6292a4e238fff1e0792d9d939] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "6f9316f6292a4e238fff1e0792d9d939"}
+{"ts": "2026-05-23T23:03:45.241552+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=de930bb8eb0a4171ad8a2b2d24c297aa] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "de930bb8eb0a4171ad8a2b2d24c297aa"}
+{"ts": "2026-05-23T23:03:45.422432+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=de930bb8eb0a4171ad8a2b2d24c297aa] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "de930bb8eb0a4171ad8a2b2d24c297aa"}
+{"ts": "2026-05-23T23:03:45.633265+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=de930bb8eb0a4171ad8a2b2d24c297aa] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "de930bb8eb0a4171ad8a2b2d24c297aa"}
+{"ts": "2026-05-23T23:03:45.805397+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6350da3a268b4a0e96e4355e4d90dde7] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6350da3a268b4a0e96e4355e4d90dde7"}
+{"ts": "2026-05-23T23:03:45.988138+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6350da3a268b4a0e96e4355e4d90dde7] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "6350da3a268b4a0e96e4355e4d90dde7"}
+{"ts": "2026-05-23T23:03:46.209065+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6350da3a268b4a0e96e4355e4d90dde7] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "6350da3a268b4a0e96e4355e4d90dde7"}
+{"ts": "2026-05-23T23:03:46.428654+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8d459bf9e3b44d5b9e1e256e25e177fb] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "8d459bf9e3b44d5b9e1e256e25e177fb"}
+{"ts": "2026-05-23T23:04:04.987006+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6c0a39c0b8b94ee6b041838b0abb9618] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6c0a39c0b8b94ee6b041838b0abb9618"}
+{"ts": "2026-05-23T23:04:05.197424+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6c0a39c0b8b94ee6b041838b0abb9618] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "6c0a39c0b8b94ee6b041838b0abb9618"}
+{"ts": "2026-05-23T23:04:05.335461+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6c0a39c0b8b94ee6b041838b0abb9618] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "6c0a39c0b8b94ee6b041838b0abb9618"}
+{"ts": "2026-05-23T23:04:05.443467+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=bebc752d7c514488809653d2878d89d2] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "bebc752d7c514488809653d2878d89d2"}
+{"ts": "2026-05-23T23:04:05.624179+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=bebc752d7c514488809653d2878d89d2] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "bebc752d7c514488809653d2878d89d2"}
+{"ts": "2026-05-23T23:04:05.791592+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=bebc752d7c514488809653d2878d89d2] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "bebc752d7c514488809653d2878d89d2"}
+{"ts": "2026-05-23T23:04:06.007723+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4d26399c45cb4fd6a7d5136d250c129a] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "4d26399c45cb4fd6a7d5136d250c129a"}
+{"ts": "2026-05-23T23:04:06.182345+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4d26399c45cb4fd6a7d5136d250c129a] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "4d26399c45cb4fd6a7d5136d250c129a"}
+{"ts": "2026-05-23T23:04:06.309505+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4d26399c45cb4fd6a7d5136d250c129a] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "4d26399c45cb4fd6a7d5136d250c129a"}
+{"ts": "2026-05-23T23:04:06.561500+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2cdc290ac7c24386aadfe241adbe09e9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "2cdc290ac7c24386aadfe241adbe09e9"}
+{"ts": "2026-05-23T23:04:06.738178+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2cdc290ac7c24386aadfe241adbe09e9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "2cdc290ac7c24386aadfe241adbe09e9"}
+{"ts": "2026-05-23T23:04:06.866635+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2cdc290ac7c24386aadfe241adbe09e9] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "2cdc290ac7c24386aadfe241adbe09e9"}
+{"ts": "2026-05-23T23:04:07.034415+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2673f3d811d44fdfab2d89061f442bed] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "2673f3d811d44fdfab2d89061f442bed"}
+{"ts": "2026-05-23T23:04:07.201244+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=27d3628531a645eea8897735a68c8341] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "27d3628531a645eea8897735a68c8341"}
+{"ts": "2026-05-23T23:05:17.688733+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=0513bdf0dcd64843a455399aa8af9660] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "0513bdf0dcd64843a455399aa8af9660"}
+{"ts": "2026-05-23T23:05:17.909892+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=0513bdf0dcd64843a455399aa8af9660] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "0513bdf0dcd64843a455399aa8af9660"}
+{"ts": "2026-05-23T23:05:18.237007+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=0513bdf0dcd64843a455399aa8af9660] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "0513bdf0dcd64843a455399aa8af9660"}
+{"ts": "2026-05-23T23:05:18.435795+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=d8e106b2c8854a91ad9e975f26e2118e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "d8e106b2c8854a91ad9e975f26e2118e"}
+{"ts": "2026-05-23T23:05:18.620917+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=d8e106b2c8854a91ad9e975f26e2118e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "d8e106b2c8854a91ad9e975f26e2118e"}
+{"ts": "2026-05-23T23:05:18.757919+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=d8e106b2c8854a91ad9e975f26e2118e] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "d8e106b2c8854a91ad9e975f26e2118e"}
+{"ts": "2026-05-23T23:05:18.928201+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8bc297e4aed44e3dbc2f23c2b5894c30] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "8bc297e4aed44e3dbc2f23c2b5894c30"}
+{"ts": "2026-05-23T23:05:19.106064+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8bc297e4aed44e3dbc2f23c2b5894c30] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "8bc297e4aed44e3dbc2f23c2b5894c30"}
+{"ts": "2026-05-23T23:05:19.232207+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8bc297e4aed44e3dbc2f23c2b5894c30] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "8bc297e4aed44e3dbc2f23c2b5894c30"}
+{"ts": "2026-05-23T23:05:19.479400+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7fc7a33860b24ae498b9378e77ad620e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "7fc7a33860b24ae498b9378e77ad620e"}
+{"ts": "2026-05-23T23:05:19.660895+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7fc7a33860b24ae498b9378e77ad620e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "7fc7a33860b24ae498b9378e77ad620e"}
+{"ts": "2026-05-23T23:05:19.806949+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7fc7a33860b24ae498b9378e77ad620e] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "7fc7a33860b24ae498b9378e77ad620e"}
+{"ts": "2026-05-23T23:05:19.937411+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2fd3718f9eb243b8ba1806826138bdf5] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "2fd3718f9eb243b8ba1806826138bdf5"}
+{"ts": "2026-05-23T23:05:20.094312+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4118de90dcd14b29bdc396001e6dd201] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "4118de90dcd14b29bdc396001e6dd201"}
+{"ts": "2026-05-23T23:05:34.383175+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=aff78b3ce7bc4f4194ed410aa6de7dcf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "aff78b3ce7bc4f4194ed410aa6de7dcf"}
+{"ts": "2026-05-23T23:05:34.593179+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=aff78b3ce7bc4f4194ed410aa6de7dcf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "aff78b3ce7bc4f4194ed410aa6de7dcf"}
+{"ts": "2026-05-23T23:05:34.764194+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=aff78b3ce7bc4f4194ed410aa6de7dcf] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "aff78b3ce7bc4f4194ed410aa6de7dcf"}
+{"ts": "2026-05-23T23:05:34.963199+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db3bde1085a34814bad32c035e7734ea] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "db3bde1085a34814bad32c035e7734ea"}
+{"ts": "2026-05-23T23:05:35.137070+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db3bde1085a34814bad32c035e7734ea] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "db3bde1085a34814bad32c035e7734ea"}
+{"ts": "2026-05-23T23:05:35.275147+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db3bde1085a34814bad32c035e7734ea] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "db3bde1085a34814bad32c035e7734ea"}
+{"ts": "2026-05-23T23:05:35.380676+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6121ef75b8d94e57aea0e3e6a52c4714] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6121ef75b8d94e57aea0e3e6a52c4714"}
+{"ts": "2026-05-23T23:05:35.554881+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6121ef75b8d94e57aea0e3e6a52c4714] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "6121ef75b8d94e57aea0e3e6a52c4714"}
+{"ts": "2026-05-23T23:05:35.763990+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6121ef75b8d94e57aea0e3e6a52c4714] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "6121ef75b8d94e57aea0e3e6a52c4714"}
+{"ts": "2026-05-23T23:05:35.933919+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=62b442968a294072a3cdfc55932a9eaa] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "62b442968a294072a3cdfc55932a9eaa"}
+{"ts": "2026-05-23T23:05:36.107167+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=62b442968a294072a3cdfc55932a9eaa] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "62b442968a294072a3cdfc55932a9eaa"}
+{"ts": "2026-05-23T23:05:36.237992+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=62b442968a294072a3cdfc55932a9eaa] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "62b442968a294072a3cdfc55932a9eaa"}
+{"ts": "2026-05-23T23:05:36.360057+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=98bc7aa3851b42b790894ce32f7ae01e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "98bc7aa3851b42b790894ce32f7ae01e"}
+{"ts": "2026-05-23T23:05:36.469417+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c341cd5ff96c488587397bb06a816d27] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "c341cd5ff96c488587397bb06a816d27"}
+{"ts": "2026-05-23T23:06:40.040327+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c931e1bc68364ded9371b018d644fda9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "c931e1bc68364ded9371b018d644fda9"}
+{"ts": "2026-05-23T23:06:40.249514+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c931e1bc68364ded9371b018d644fda9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "c931e1bc68364ded9371b018d644fda9"}
+{"ts": "2026-05-23T23:06:40.568719+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c931e1bc68364ded9371b018d644fda9] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "c931e1bc68364ded9371b018d644fda9"}
+{"ts": "2026-05-23T23:06:40.794809+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=ca700a55e5f64b3989fe6950809d57c6] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "ca700a55e5f64b3989fe6950809d57c6"}
+{"ts": "2026-05-23T23:06:40.971608+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=ca700a55e5f64b3989fe6950809d57c6] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "ca700a55e5f64b3989fe6950809d57c6"}
+{"ts": "2026-05-23T23:06:41.327723+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=ca700a55e5f64b3989fe6950809d57c6] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "ca700a55e5f64b3989fe6950809d57c6"}
+{"ts": "2026-05-23T23:06:41.527777+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3eaa40cecac44f95a5743b100e5e4617] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "3eaa40cecac44f95a5743b100e5e4617"}
+{"ts": "2026-05-23T23:06:41.701104+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3eaa40cecac44f95a5743b100e5e4617] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "3eaa40cecac44f95a5743b100e5e4617"}
+{"ts": "2026-05-23T23:06:42.011764+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3eaa40cecac44f95a5743b100e5e4617] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "3eaa40cecac44f95a5743b100e5e4617"}
+{"ts": "2026-05-23T23:06:42.217120+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e0cd3f67882245018f87d8a65f6909c6] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "e0cd3f67882245018f87d8a65f6909c6"}
+{"ts": "2026-05-23T23:06:42.393097+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e0cd3f67882245018f87d8a65f6909c6] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "e0cd3f67882245018f87d8a65f6909c6"}
+{"ts": "2026-05-23T23:06:42.522947+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e0cd3f67882245018f87d8a65f6909c6] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "e0cd3f67882245018f87d8a65f6909c6"}
+{"ts": "2026-05-23T23:06:42.702656+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=146105a2d84f411f88d2fa8cd368cedf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "146105a2d84f411f88d2fa8cd368cedf"}
+{"ts": "2026-05-23T23:06:42.901211+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=ec9c0a11857046849c64788db8b75466] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "ec9c0a11857046849c64788db8b75466"}
+{"ts": "2026-05-23T23:07:01.657506+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f7f0b6eb000f4b27ad8b2cd2b6468bf1] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "f7f0b6eb000f4b27ad8b2cd2b6468bf1"}
+```
+
+## `.local/logs/screenwire-runtime.log`
+
+```
+{"ts": "2026-05-23T22:38:52.848597+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "gateway", "message": "otel_fastapi_instrument_failed error=No module named 'opentelemetry.instrumentation'"}
+{"ts": "2026-05-23T22:39:09.095557+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "gateway", "message": "otel_fastapi_instrument_failed error=No module named 'opentelemetry.instrumentation'"}
+{"ts": "2026-05-23T22:39:09.194987+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "gateway_startup", "event": "gateway_startup", "fields": {"projects_root": "/home/nikoles16/.morpheuse-local-data/projects", "template_root": "/home/nikoles16/Documents/Morpheus-Wire-IO/pipeline/project_template", "allowed_origins": ["https://app.morpheuswire.io", "https://web-production-8fa2c.up.railway.app"]}}
+{"ts": "2026-05-23T22:39:09.532317+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/bucket \"HTTP/1.1 400 Bad Request\""}
+{"ts": "2026-05-23T22:39:09.532815+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "media_mirror_bucket_check_failed", "event": "media_mirror_bucket_check_failed", "fields": {"error": "Storage ensure-bucket failed: HTTP 400 {\"statusCode\":\"409\",\"error\":\"Duplicate\",\"message\":\"The resource already exists\"}"}}
+{"ts": "2026-05-23T22:39:09.845504+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/rpc/prune_idempotency_cache \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-23T22:39:09.846111+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "idempotency_cache_startup_prune", "event": "idempotency_cache_startup_prune", "fields": {"deleted": 2112}}
+{"ts": "2026-05-23T22:39:09.846419+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "alerts_breaker_listeners_wired", "event": "alerts_breaker_listeners_wired", "fields": {"count": 0}}
+{"ts": "2026-05-23T22:39:09.846525+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "stalled_sweep_started", "event": "stalled_sweep_started", "fields": {"interval_seconds": 300, "threshold_minutes": 10}}
+{"ts": "2026-05-23T22:39:15.669448+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=ebd8dde7ff6b417a97d43677033bf9ce] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "ebd8dde7ff6b417a97d43677033bf9ce"}
+{"ts": "2026-05-23T22:39:15.672249+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e7d845da2c854a31b0db776e90087c21] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "e7d845da2c854a31b0db776e90087c21"}
+{"ts": "2026-05-23T22:39:15.676520+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=75948983d0c6470690deb64fb4f248ae] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "75948983d0c6470690deb64fb4f248ae"}
+{"ts": "2026-05-23T22:39:16.819173+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=bab56a1086554ac2b1da179da283521c] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "bab56a1086554ac2b1da179da283521c"}
+{"ts": "2026-05-23T22:39:17.025089+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=bab56a1086554ac2b1da179da283521c] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "bab56a1086554ac2b1da179da283521c"}
+{"ts": "2026-05-23T22:39:17.341784+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=bab56a1086554ac2b1da179da283521c] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "bab56a1086554ac2b1da179da283521c"}
+{"ts": "2026-05-23T22:39:25.676545+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4cb5e29355c94741baab4dca7ab3453a] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "4cb5e29355c94741baab4dca7ab3453a"}
+{"ts": "2026-05-23T22:39:25.677685+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=0873bb765e174a0bbb113a349714d0af] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "0873bb765e174a0bbb113a349714d0af"}
+{"ts": "2026-05-23T22:39:25.678531+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c837d87e88a747098f09e3a6b5e246ce] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "c837d87e88a747098f09e3a6b5e246ce"}
+{"ts": "2026-05-23T22:39:35.666731+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3f6de3f5a76f42129bbf3cc04642d11b] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "3f6de3f5a76f42129bbf3cc04642d11b"}
+{"ts": "2026-05-23T22:39:35.669557+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=23f8505046244218b793945eac615023] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "23f8505046244218b793945eac615023"}
+{"ts": "2026-05-23T22:39:35.670459+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=ce3dc8dd0f0745088ff52c0cb7e0c562] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "ce3dc8dd0f0745088ff52c0cb7e0c562"}
+{"ts": "2026-05-23T22:39:45.266522+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9a4c5f0e902543798621a70870ebc92c] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "9a4c5f0e902543798621a70870ebc92c"}
+{"ts": "2026-05-23T22:39:45.267376+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9fb212d444ef43e689d3c2a0edc8ebfd] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "9fb212d444ef43e689d3c2a0edc8ebfd"}
+{"ts": "2026-05-23T22:39:45.270943+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c808c33d45cb4b5c8fe1116840c385ae] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "c808c33d45cb4b5c8fe1116840c385ae"}
+{"ts": "2026-05-23T22:39:45.482791+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9a4c5f0e902543798621a70870ebc92c] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "9a4c5f0e902543798621a70870ebc92c"}
+{"ts": "2026-05-23T22:39:45.486065+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9fb212d444ef43e689d3c2a0edc8ebfd] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "9fb212d444ef43e689d3c2a0edc8ebfd"}
+{"ts": "2026-05-23T22:39:45.499084+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c808c33d45cb4b5c8fe1116840c385ae] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "c808c33d45cb4b5c8fe1116840c385ae"}
+{"ts": "2026-05-23T22:39:45.634717+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c2afc0b3d5534357a54495f42bc0ae4e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "c2afc0b3d5534357a54495f42bc0ae4e"}
+{"ts": "2026-05-23T22:39:45.635517+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7c64b7dcd290499ba053a1b472b1c6ff] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "7c64b7dcd290499ba053a1b472b1c6ff"}
+{"ts": "2026-05-23T22:39:45.636191+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c3734ee330c94c3083a5cd7ee6691fbc] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "c3734ee330c94c3083a5cd7ee6691fbc"}
+{"ts": "2026-05-23T22:39:45.816284+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9a4c5f0e902543798621a70870ebc92c] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "9a4c5f0e902543798621a70870ebc92c"}
+{"ts": "2026-05-23T22:39:45.827652+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c808c33d45cb4b5c8fe1116840c385ae] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "c808c33d45cb4b5c8fe1116840c385ae"}
+{"ts": "2026-05-23T22:39:45.852922+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9fb212d444ef43e689d3c2a0edc8ebfd] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "9fb212d444ef43e689d3c2a0edc8ebfd"}
+{"ts": "2026-05-23T22:39:46.102449+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=fd9d565574264221b07aa4589ba9f469] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "fd9d565574264221b07aa4589ba9f469"}
+{"ts": "2026-05-23T22:39:46.211886+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=50326a6f622546c09a71e989541453aa] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "50326a6f622546c09a71e989541453aa"}
+{"ts": "2026-05-23T22:39:55.670313+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f1cf831eb35e4673be2f5be10f42af59] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "f1cf831eb35e4673be2f5be10f42af59"}
+{"ts": "2026-05-23T22:39:55.671232+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f14c46cecd5943f8953ee4d3671b3577] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "f14c46cecd5943f8953ee4d3671b3577"}
+{"ts": "2026-05-23T22:39:55.671954+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=29a637232e254110a06703c5ca89025d] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "29a637232e254110a06703c5ca89025d"}
+{"ts": "2026-05-23T22:39:59.950176+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=acbbd709ea474b1aabb184ca6f6a3dd2] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "acbbd709ea474b1aabb184ca6f6a3dd2"}
+{"ts": "2026-05-23T22:39:59.950769+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8e0561618d8b4bc098c16d6659fe17f4] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "8e0561618d8b4bc098c16d6659fe17f4"}
+{"ts": "2026-05-23T22:39:59.955591+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=cdbf924ad25c4f3099da4b02c174ec1e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "cdbf924ad25c4f3099da4b02c174ec1e"}
+{"ts": "2026-05-23T22:40:00.192405+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=cdbf924ad25c4f3099da4b02c174ec1e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "cdbf924ad25c4f3099da4b02c174ec1e"}
+{"ts": "2026-05-23T22:40:00.209680+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=acbbd709ea474b1aabb184ca6f6a3dd2] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "acbbd709ea474b1aabb184ca6f6a3dd2"}
+{"ts": "2026-05-23T22:40:00.210300+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8e0561618d8b4bc098c16d6659fe17f4] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "8e0561618d8b4bc098c16d6659fe17f4"}
+{"ts": "2026-05-23T22:40:00.388042+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8e0561618d8b4bc098c16d6659fe17f4] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "8e0561618d8b4bc098c16d6659fe17f4"}
+{"ts": "2026-05-23T22:40:00.389088+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=acbbd709ea474b1aabb184ca6f6a3dd2] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "acbbd709ea474b1aabb184ca6f6a3dd2"}
+{"ts": "2026-05-23T22:40:00.400288+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=cdbf924ad25c4f3099da4b02c174ec1e] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "cdbf924ad25c4f3099da4b02c174ec1e"}
+{"ts": "2026-05-23T22:40:00.728117+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=56292f06b08a45b8bd0af6248b19f26e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "56292f06b08a45b8bd0af6248b19f26e"}
+{"ts": "2026-05-23T22:40:05.637798+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e59dddc3c7f147968c29f59d77c7afbb] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "e59dddc3c7f147968c29f59d77c7afbb"}
+{"ts": "2026-05-23T22:40:05.663699+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7a872e7d640e45079943198f22428e86] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "7a872e7d640e45079943198f22428e86"}
+{"ts": "2026-05-23T22:40:05.669482+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=77fff6f12b6e4ba4baef3da10648119d] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "77fff6f12b6e4ba4baef3da10648119d"}
+{"ts": "2026-05-23T22:40:15.682280+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5a6fd0189e5a4b62a56e442879e8664e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "5a6fd0189e5a4b62a56e442879e8664e"}
+{"ts": "2026-05-23T22:40:15.683616+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=b3d0643988cd49a1b59756bdbd907b20] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "b3d0643988cd49a1b59756bdbd907b20"}
+{"ts": "2026-05-23T22:40:15.693062+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=00997fa45da94dcbbcb5caea533b25bc] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "00997fa45da94dcbbcb5caea533b25bc"}
+{"ts": "2026-05-23T22:40:25.666755+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6ebaa569b46d475aa381d830421760ff] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "6ebaa569b46d475aa381d830421760ff"}
+{"ts": "2026-05-23T22:40:25.669195+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=abbd4f16ea084af39cb4016733e287d5] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "abbd4f16ea084af39cb4016733e287d5"}
+{"ts": "2026-05-23T22:40:25.673895+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=262f13e6d0544c84b3594d532450c5c9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "262f13e6d0544c84b3594d532450c5c9"}
+{"ts": "2026-05-23T22:40:35.667100+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e0ec4c55b98f4b5bac067b5df67febaf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "e0ec4c55b98f4b5bac067b5df67febaf"}
+{"ts": "2026-05-23T22:40:35.667904+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=dc238d9e131f4a91b74e9235c2cc5cb7] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "dc238d9e131f4a91b74e9235c2cc5cb7"}
+{"ts": "2026-05-23T22:40:35.668431+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=669166443443487eb2d45863ab5dee95] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "669166443443487eb2d45863ab5dee95"}
+{"ts": "2026-05-23T22:40:45.676568+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=084663ec07254834832297043c3fdcc0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "084663ec07254834832297043c3fdcc0"}
+{"ts": "2026-05-23T22:40:45.677228+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=90e1595b2a9d4ff2bbd9459e70d6bcbe] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "90e1595b2a9d4ff2bbd9459e70d6bcbe"}
+{"ts": "2026-05-23T22:40:45.677998+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=88f0976d5b854368aaa867b15a95f5ff] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "88f0976d5b854368aaa867b15a95f5ff"}
+{"ts": "2026-05-23T22:40:55.660786+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=0ceb5b00a826488ab9307cc21cc524f2] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "0ceb5b00a826488ab9307cc21cc524f2"}
+{"ts": "2026-05-23T22:40:55.661358+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c9bc7df4b6ab4febaec1a24ddd7908be] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "c9bc7df4b6ab4febaec1a24ddd7908be"}
+{"ts": "2026-05-23T22:40:55.662838+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=b01d08786c7f4e6eb8eef740e1cda993] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "b01d08786c7f4e6eb8eef740e1cda993"}
+{"ts": "2026-05-23T22:41:05.664348+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=65376df5ea7a4449a11d61989a93bf23] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "65376df5ea7a4449a11d61989a93bf23"}
+{"ts": "2026-05-23T22:41:05.664941+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=44b4d1f776104b8b8ec2926b137b9d3a] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "44b4d1f776104b8b8ec2926b137b9d3a"}
+{"ts": "2026-05-23T22:41:05.665553+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=92fe88c5bbf94a6081cd45162178070a] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "92fe88c5bbf94a6081cd45162178070a"}
+{"ts": "2026-05-23T22:41:10.233335+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6d3ab9fde0d54ed29cd1d142a400c544] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6d3ab9fde0d54ed29cd1d142a400c544"}
+{"ts": "2026-05-23T22:41:10.240896+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7ad1c23f244e439fb0d19b5a2e1187d5] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "7ad1c23f244e439fb0d19b5a2e1187d5"}
+{"ts": "2026-05-23T22:41:10.246184+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=b1eecb16a4db4d4388af3538b7e8a00e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "b1eecb16a4db4d4388af3538b7e8a00e"}
+{"ts": "2026-05-23T22:41:15.671752+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=ded1b4a3267e4e1a8e8a64fd7463054f] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "ded1b4a3267e4e1a8e8a64fd7463054f"}
+{"ts": "2026-05-23T22:41:15.672775+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c72deb8300b84fbca90349d07944e721] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "c72deb8300b84fbca90349d07944e721"}
+{"ts": "2026-05-23T22:41:15.684071+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=d4b284395e1b406d91400d5e9d2f7a27] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "d4b284395e1b406d91400d5e9d2f7a27"}
+{"ts": "2026-05-23T22:41:25.680935+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4abe6cafaf0e4c1ebbfb8f49995abeaf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "4abe6cafaf0e4c1ebbfb8f49995abeaf"}
+{"ts": "2026-05-23T22:41:25.682468+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=22dc30425bcc44038a09207aa68d833c] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "22dc30425bcc44038a09207aa68d833c"}
+{"ts": "2026-05-23T22:41:25.688105+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=75747ea79fe84b08ac6a7fb445c250c5] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/auth/v1/user \"HTTP/1.1 401 Unauthorized\"", "correlation_id": "75747ea79fe84b08ac6a7fb445c250c5"}
+{"ts": "2026-05-23T22:41:27.321248+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=26f9506c711d4847b198fe707ef592fd] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "26f9506c711d4847b198fe707ef592fd"}
+{"ts": "2026-05-23T22:41:27.324407+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5797251aa182422783fa1ded37fde3c3] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "5797251aa182422783fa1ded37fde3c3"}
+{"ts": "2026-05-23T22:41:27.326455+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=603d511d76454dbd95680e1a1f0a5451] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "603d511d76454dbd95680e1a1f0a5451"}
+{"ts": "2026-05-23T22:41:27.543415+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5797251aa182422783fa1ded37fde3c3] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "5797251aa182422783fa1ded37fde3c3"}
+{"ts": "2026-05-23T22:41:27.543810+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=603d511d76454dbd95680e1a1f0a5451] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "603d511d76454dbd95680e1a1f0a5451"}
+{"ts": "2026-05-23T22:41:27.549256+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=26f9506c711d4847b198fe707ef592fd] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "26f9506c711d4847b198fe707ef592fd"}
+{"ts": "2026-05-23T22:41:27.702246+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=26f9506c711d4847b198fe707ef592fd] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "26f9506c711d4847b198fe707ef592fd"}
+{"ts": "2026-05-23T22:41:27.760399+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5797251aa182422783fa1ded37fde3c3] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "5797251aa182422783fa1ded37fde3c3"}
+{"ts": "2026-05-23T22:41:27.876894+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=603d511d76454dbd95680e1a1f0a5451] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "603d511d76454dbd95680e1a1f0a5451"}
+{"ts": "2026-05-23T22:41:34.361612+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=15e3a19fee6f4b0ebdc530e47eb43aa9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "15e3a19fee6f4b0ebdc530e47eb43aa9"}
+{"ts": "2026-05-23T22:41:34.365660+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=1ed20bd222a34116aee136c4d18874d1] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "1ed20bd222a34116aee136c4d18874d1"}
+{"ts": "2026-05-23T22:41:34.369083+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=85332396843e4edebfade85c42174ded] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "85332396843e4edebfade85c42174ded"}
+{"ts": "2026-05-23T22:41:34.574053+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=1ed20bd222a34116aee136c4d18874d1] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "1ed20bd222a34116aee136c4d18874d1"}
+{"ts": "2026-05-23T22:41:34.580410+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=15e3a19fee6f4b0ebdc530e47eb43aa9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "15e3a19fee6f4b0ebdc530e47eb43aa9"}
+{"ts": "2026-05-23T22:41:34.586768+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=85332396843e4edebfade85c42174ded] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "85332396843e4edebfade85c42174ded"}
+{"ts": "2026-05-23T22:41:34.722785+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=15e3a19fee6f4b0ebdc530e47eb43aa9] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "15e3a19fee6f4b0ebdc530e47eb43aa9"}
+{"ts": "2026-05-23T22:41:34.906074+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=1ed20bd222a34116aee136c4d18874d1] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "1ed20bd222a34116aee136c4d18874d1"}
+{"ts": "2026-05-23T22:41:34.910707+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=85332396843e4edebfade85c42174ded] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "85332396843e4edebfade85c42174ded"}
+{"ts": "2026-05-23T22:41:52.639933+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4ebc4a36066543efa43bd5b54ab262dd] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "4ebc4a36066543efa43bd5b54ab262dd"}
+{"ts": "2026-05-23T22:41:52.642829+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3254f0ea1ef1450abd1fcbd8792e20d2] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "3254f0ea1ef1450abd1fcbd8792e20d2"}
+{"ts": "2026-05-23T22:41:52.643349+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=594fb67acc80443bb0f6f25267bb8209] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "594fb67acc80443bb0f6f25267bb8209"}
+{"ts": "2026-05-23T22:41:52.850438+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=594fb67acc80443bb0f6f25267bb8209] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "594fb67acc80443bb0f6f25267bb8209"}
+{"ts": "2026-05-23T22:41:52.859189+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4ebc4a36066543efa43bd5b54ab262dd] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "4ebc4a36066543efa43bd5b54ab262dd"}
+{"ts": "2026-05-23T22:41:52.864015+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3254f0ea1ef1450abd1fcbd8792e20d2] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "3254f0ea1ef1450abd1fcbd8792e20d2"}
+{"ts": "2026-05-23T22:41:53.001705+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3254f0ea1ef1450abd1fcbd8792e20d2] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "3254f0ea1ef1450abd1fcbd8792e20d2"}
+{"ts": "2026-05-23T22:41:53.003234+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4ebc4a36066543efa43bd5b54ab262dd] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "4ebc4a36066543efa43bd5b54ab262dd"}
+{"ts": "2026-05-23T22:41:53.021645+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=594fb67acc80443bb0f6f25267bb8209] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "594fb67acc80443bb0f6f25267bb8209"}
+{"ts": "2026-05-23T22:41:53.213130+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c1c86e6d86f14f18b8b53d8ad608888f] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "c1c86e6d86f14f18b8b53d8ad608888f"}
+{"ts": "2026-05-23T22:43:40.405011+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2f6bb9e45e98410aa8b40d3c89a2ed13] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "2f6bb9e45e98410aa8b40d3c89a2ed13"}
+{"ts": "2026-05-23T22:43:40.635607+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2f6bb9e45e98410aa8b40d3c89a2ed13] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "2f6bb9e45e98410aa8b40d3c89a2ed13"}
+{"ts": "2026-05-23T22:43:40.963401+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2f6bb9e45e98410aa8b40d3c89a2ed13] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "2f6bb9e45e98410aa8b40d3c89a2ed13"}
+{"ts": "2026-05-23T22:44:09.992882+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_pipeline_jobs?select=id%2Cproject_id%2Cjob_key%2Cstatus%2Cupdated_at%2Ccreated_at%2Cworker_name&status=eq.running&updated_at=lt.2026-05-23T22%3A34%3A09Z&order=updated_at.asc&limit=100 \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-23T22:48:28.311329+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "gateway_shutdown", "event": "gateway_shutdown"}
+{"ts": "2026-05-23T22:48:28.311411+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "stalled_sweep_cancelled", "event": "stalled_sweep_cancelled"}
+{"ts": "2026-05-23T22:48:37.865731+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "gateway", "message": "otel_fastapi_instrument_failed error=No module named 'opentelemetry.instrumentation'"}
+{"ts": "2026-05-23T22:48:37.959418+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "gateway_startup", "event": "gateway_startup", "fields": {"projects_root": "/home/nikoles16/.morpheuse-local-data/projects", "template_root": "/home/nikoles16/Documents/Morpheus-Wire-IO/pipeline/project_template", "allowed_origins": ["https://app.morpheuswire.io", "https://web-production-8fa2c.up.railway.app"]}}
+{"ts": "2026-05-23T22:48:38.206875+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/bucket \"HTTP/1.1 400 Bad Request\""}
+{"ts": "2026-05-23T22:48:38.207333+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "media_mirror_bucket_check_failed", "event": "media_mirror_bucket_check_failed", "fields": {"error": "Storage ensure-bucket failed: HTTP 400 {\"statusCode\":\"409\",\"error\":\"Duplicate\",\"message\":\"The resource already exists\"}"}}
+{"ts": "2026-05-23T22:48:38.361676+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/rpc/prune_idempotency_cache \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-23T22:48:38.362147+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "idempotency_cache_startup_prune", "event": "idempotency_cache_startup_prune", "fields": {"deleted": 533}}
+{"ts": "2026-05-23T22:48:38.362559+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "alerts_breaker_listeners_wired", "event": "alerts_breaker_listeners_wired", "fields": {"count": 0}}
+{"ts": "2026-05-23T22:48:38.362722+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "screenwire-gateway", "message": "stalled_sweep_started", "event": "stalled_sweep_started", "fields": {"interval_seconds": 300, "threshold_minutes": 10}}
+{"ts": "2026-05-23T22:48:46.537430+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=113b5b18e4a34ed29ed804b1a5bf55cf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "113b5b18e4a34ed29ed804b1a5bf55cf"}
+{"ts": "2026-05-23T22:48:46.769909+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=113b5b18e4a34ed29ed804b1a5bf55cf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "113b5b18e4a34ed29ed804b1a5bf55cf"}
+{"ts": "2026-05-23T22:48:46.918411+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=113b5b18e4a34ed29ed804b1a5bf55cf] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "113b5b18e4a34ed29ed804b1a5bf55cf"}
+{"ts": "2026-05-23T22:49:06.654320+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9595c1e93b3042e098758e733d37c9f8] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "9595c1e93b3042e098758e733d37c9f8"}
+{"ts": "2026-05-23T22:49:06.657114+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9d25e81c195d4a31b4476ed6fe10b5c1] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "9d25e81c195d4a31b4476ed6fe10b5c1"}
+{"ts": "2026-05-23T22:49:06.657549+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=86eaa1be174d444c896a62191df302cf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "86eaa1be174d444c896a62191df302cf"}
+{"ts": "2026-05-23T22:49:06.870197+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9d25e81c195d4a31b4476ed6fe10b5c1] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "9d25e81c195d4a31b4476ed6fe10b5c1"}
+{"ts": "2026-05-23T22:49:06.870615+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9595c1e93b3042e098758e733d37c9f8] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "9595c1e93b3042e098758e733d37c9f8"}
+{"ts": "2026-05-23T22:49:06.870983+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=86eaa1be174d444c896a62191df302cf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "86eaa1be174d444c896a62191df302cf"}
+{"ts": "2026-05-23T22:49:07.011952+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9d25e81c195d4a31b4476ed6fe10b5c1] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "9d25e81c195d4a31b4476ed6fe10b5c1"}
+{"ts": "2026-05-23T22:49:07.014218+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9595c1e93b3042e098758e733d37c9f8] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "9595c1e93b3042e098758e733d37c9f8"}
+{"ts": "2026-05-23T22:49:07.129262+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=de95fa2bb32545e59325aa9699806a37] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "de95fa2bb32545e59325aa9699806a37"}
+{"ts": "2026-05-23T22:49:07.130111+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3772a671b3764a9bbfda3f5a7808c9b0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "3772a671b3764a9bbfda3f5a7808c9b0"}
+{"ts": "2026-05-23T22:49:07.130621+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=39192f512dc24fe2a98e1082af1b1ce9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "39192f512dc24fe2a98e1082af1b1ce9"}
+{"ts": "2026-05-23T22:49:07.194447+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=86eaa1be174d444c896a62191df302cf] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "86eaa1be174d444c896a62191df302cf"}
+{"ts": "2026-05-23T22:49:07.308414+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=de95fa2bb32545e59325aa9699806a37] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "de95fa2bb32545e59325aa9699806a37"}
+{"ts": "2026-05-23T22:49:07.351081+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=39192f512dc24fe2a98e1082af1b1ce9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "39192f512dc24fe2a98e1082af1b1ce9"}
+{"ts": "2026-05-23T22:49:07.359020+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3772a671b3764a9bbfda3f5a7808c9b0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "3772a671b3764a9bbfda3f5a7808c9b0"}
+{"ts": "2026-05-23T22:49:07.440527+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=de95fa2bb32545e59325aa9699806a37] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "de95fa2bb32545e59325aa9699806a37"}
+{"ts": "2026-05-23T22:49:07.494728+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=39192f512dc24fe2a98e1082af1b1ce9] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "39192f512dc24fe2a98e1082af1b1ce9"}
+{"ts": "2026-05-23T22:49:07.504164+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3772a671b3764a9bbfda3f5a7808c9b0] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "3772a671b3764a9bbfda3f5a7808c9b0"}
+{"ts": "2026-05-23T22:49:07.520484+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=d5b2535dba7947d38a55863061f8b5c1] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "d5b2535dba7947d38a55863061f8b5c1"}
+{"ts": "2026-05-23T22:49:07.698368+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=718905858dcc4176ade392d3ab536357] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "718905858dcc4176ade392d3ab536357"}
+{"ts": "2026-05-23T22:49:07.916644+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=d465c26c79d74c6d9bbf6d526d1fa38f] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "d465c26c79d74c6d9bbf6d526d1fa38f"}
+{"ts": "2026-05-23T22:49:08.128093+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=fe0949bc90f74f508348775a182ffb10] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "fe0949bc90f74f508348775a182ffb10"}
+{"ts": "2026-05-23T22:49:43.261005+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=014889bac755419fbf168bf9f6dc2c30] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "014889bac755419fbf168bf9f6dc2c30"}
+{"ts": "2026-05-23T22:49:43.272544+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db1f0f7ef24a4d1ea254718c1cad8c5e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "db1f0f7ef24a4d1ea254718c1cad8c5e"}
+{"ts": "2026-05-23T22:49:43.277325+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9c34ff34445144d8acc297a68433c6cd] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "9c34ff34445144d8acc297a68433c6cd"}
+{"ts": "2026-05-23T22:49:43.416452+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=370dfa9ad61d4b3b9a1fe3debb15fdbb] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "370dfa9ad61d4b3b9a1fe3debb15fdbb"}
+{"ts": "2026-05-23T22:49:43.417257+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6d3160f4cfca4237b8d0ca3ae6f36210] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6d3160f4cfca4237b8d0ca3ae6f36210"}
+{"ts": "2026-05-23T22:49:43.422638+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=53344dcf1e7949968b537a7be6505ba9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "53344dcf1e7949968b537a7be6505ba9"}
+{"ts": "2026-05-23T22:49:43.466881+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=014889bac755419fbf168bf9f6dc2c30] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "014889bac755419fbf168bf9f6dc2c30"}
+{"ts": "2026-05-23T22:49:43.480444+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db1f0f7ef24a4d1ea254718c1cad8c5e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "db1f0f7ef24a4d1ea254718c1cad8c5e"}
+{"ts": "2026-05-23T22:49:43.488832+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9c34ff34445144d8acc297a68433c6cd] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "9c34ff34445144d8acc297a68433c6cd"}
+{"ts": "2026-05-23T22:49:43.612852+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=014889bac755419fbf168bf9f6dc2c30] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "014889bac755419fbf168bf9f6dc2c30"}
+{"ts": "2026-05-23T22:49:43.620919+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db1f0f7ef24a4d1ea254718c1cad8c5e] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "db1f0f7ef24a4d1ea254718c1cad8c5e"}
+{"ts": "2026-05-23T22:49:43.638023+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6d3160f4cfca4237b8d0ca3ae6f36210] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "6d3160f4cfca4237b8d0ca3ae6f36210"}
+{"ts": "2026-05-23T22:49:43.641186+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=53344dcf1e7949968b537a7be6505ba9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "53344dcf1e7949968b537a7be6505ba9"}
+{"ts": "2026-05-23T22:49:43.641512+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=370dfa9ad61d4b3b9a1fe3debb15fdbb] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "370dfa9ad61d4b3b9a1fe3debb15fdbb"}
+{"ts": "2026-05-23T22:49:43.641913+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9c34ff34445144d8acc297a68433c6cd] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "9c34ff34445144d8acc297a68433c6cd"}
+{"ts": "2026-05-23T22:49:43.782716+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=53344dcf1e7949968b537a7be6505ba9] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "53344dcf1e7949968b537a7be6505ba9"}
+{"ts": "2026-05-23T22:49:43.790872+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=370dfa9ad61d4b3b9a1fe3debb15fdbb] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "370dfa9ad61d4b3b9a1fe3debb15fdbb"}
+{"ts": "2026-05-23T22:49:43.805244+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3d474fffc3884d45940fda77ec5a6098] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "3d474fffc3884d45940fda77ec5a6098"}
+{"ts": "2026-05-23T22:49:43.812448+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6d3160f4cfca4237b8d0ca3ae6f36210] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "6d3160f4cfca4237b8d0ca3ae6f36210"}
+{"ts": "2026-05-23T22:49:44.001607+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e762f239cc85496ebbf9053b0df4d612] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "e762f239cc85496ebbf9053b0df4d612"}
+{"ts": "2026-05-23T22:49:44.220134+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6dc3accc82ae496b9652868ecd5036a6] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6dc3accc82ae496b9652868ecd5036a6"}
+{"ts": "2026-05-23T22:49:44.404165+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c474906f81234827a74f9f72e134c8e9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "c474906f81234827a74f9f72e134c8e9"}
+{"ts": "2026-05-23T22:50:51.855321+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=499a2f724f394b088348e6413e2ce80a] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "499a2f724f394b088348e6413e2ce80a"}
+{"ts": "2026-05-23T22:50:51.858559+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=fae34447aeb64ba693a5d9ad4aa5e927] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "fae34447aeb64ba693a5d9ad4aa5e927"}
+{"ts": "2026-05-23T22:50:52.068724+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=499a2f724f394b088348e6413e2ce80a] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "499a2f724f394b088348e6413e2ce80a"}
+{"ts": "2026-05-23T22:50:52.070105+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=fae34447aeb64ba693a5d9ad4aa5e927] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "fae34447aeb64ba693a5d9ad4aa5e927"}
+{"ts": "2026-05-23T22:50:52.207243+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=fae34447aeb64ba693a5d9ad4aa5e927] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "fae34447aeb64ba693a5d9ad4aa5e927"}
+{"ts": "2026-05-23T22:50:52.309872+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4ac1fbb581f84e998eb9d41e983f382d] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "4ac1fbb581f84e998eb9d41e983f382d"}
+{"ts": "2026-05-23T22:50:52.392043+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=499a2f724f394b088348e6413e2ce80a] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "499a2f724f394b088348e6413e2ce80a"}
+{"ts": "2026-05-23T22:50:52.482582+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4ac1fbb581f84e998eb9d41e983f382d] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "4ac1fbb581f84e998eb9d41e983f382d"}
+{"ts": "2026-05-23T22:50:52.591222+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3774d8b2f9e84c79863acc77720a7116] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "3774d8b2f9e84c79863acc77720a7116"}
+{"ts": "2026-05-23T22:50:52.612688+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4ac1fbb581f84e998eb9d41e983f382d] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "4ac1fbb581f84e998eb9d41e983f382d"}
+{"ts": "2026-05-23T22:50:52.715353+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2a1b67bf7e7b4506998e07d9d3619eb5] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "2a1b67bf7e7b4506998e07d9d3619eb5"}
+{"ts": "2026-05-23T22:50:52.776729+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3774d8b2f9e84c79863acc77720a7116] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "3774d8b2f9e84c79863acc77720a7116"}
+{"ts": "2026-05-23T22:50:52.895059+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2a1b67bf7e7b4506998e07d9d3619eb5] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "2a1b67bf7e7b4506998e07d9d3619eb5"}
+{"ts": "2026-05-23T22:50:52.901826+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3774d8b2f9e84c79863acc77720a7116] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "3774d8b2f9e84c79863acc77720a7116"}
+{"ts": "2026-05-23T22:50:53.004234+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=54e7598a220e42c9a38db4d837ab9dc8] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "54e7598a220e42c9a38db4d837ab9dc8"}
+{"ts": "2026-05-23T22:50:53.026787+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2a1b67bf7e7b4506998e07d9d3619eb5] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "2a1b67bf7e7b4506998e07d9d3619eb5"}
+{"ts": "2026-05-23T22:50:53.125887+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=69aa7fad0c1a46bfb6bdaa1b5567d861] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "69aa7fad0c1a46bfb6bdaa1b5567d861"}
+{"ts": "2026-05-23T22:50:53.182936+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=54e7598a220e42c9a38db4d837ab9dc8] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "54e7598a220e42c9a38db4d837ab9dc8"}
+{"ts": "2026-05-23T22:50:53.300190+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=69aa7fad0c1a46bfb6bdaa1b5567d861] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "69aa7fad0c1a46bfb6bdaa1b5567d861"}
+{"ts": "2026-05-23T22:50:53.312893+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=54e7598a220e42c9a38db4d837ab9dc8] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "54e7598a220e42c9a38db4d837ab9dc8"}
+{"ts": "2026-05-23T22:50:53.416347+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6cbbeea627414e39a2a128ccb30bb4fb] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6cbbeea627414e39a2a128ccb30bb4fb"}
+{"ts": "2026-05-23T22:50:53.430443+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=69aa7fad0c1a46bfb6bdaa1b5567d861] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "69aa7fad0c1a46bfb6bdaa1b5567d861"}
+{"ts": "2026-05-23T22:50:53.595497+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6cbbeea627414e39a2a128ccb30bb4fb] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "6cbbeea627414e39a2a128ccb30bb4fb"}
+{"ts": "2026-05-23T22:50:53.634465+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=42dd1285f5a54e4eabde62e70ddf5952] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "42dd1285f5a54e4eabde62e70ddf5952"}
+{"ts": "2026-05-23T22:50:53.810561+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6cbbeea627414e39a2a128ccb30bb4fb] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "6cbbeea627414e39a2a128ccb30bb4fb"}
+{"ts": "2026-05-23T22:53:01.544336+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8c0bd867de424225847ba9b9fee68d99] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "8c0bd867de424225847ba9b9fee68d99"}
+{"ts": "2026-05-23T22:53:01.546957+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=ea35f17d739241dd84c0a2b02a7d2e74] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "ea35f17d739241dd84c0a2b02a7d2e74"}
+{"ts": "2026-05-23T22:53:38.544477+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_pipeline_jobs?select=id%2Cproject_id%2Cjob_key%2Cstatus%2Cupdated_at%2Ccreated_at%2Cworker_name&status=eq.running&updated_at=lt.2026-05-23T22%3A43%3A38Z&order=updated_at.asc&limit=100 \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-23T22:53:40.030013+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=413a7a58e8614132b7550d97e0a6dd55] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "413a7a58e8614132b7550d97e0a6dd55"}
+{"ts": "2026-05-23T22:53:40.206189+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=413a7a58e8614132b7550d97e0a6dd55] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "413a7a58e8614132b7550d97e0a6dd55"}
+{"ts": "2026-05-23T22:53:40.306498+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=edc35a2590a346d7b8a7215315d931b2] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "edc35a2590a346d7b8a7215315d931b2"}
+{"ts": "2026-05-23T22:53:40.345388+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=413a7a58e8614132b7550d97e0a6dd55] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "413a7a58e8614132b7550d97e0a6dd55"}
+{"ts": "2026-05-23T22:53:40.517640+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5c235e7e07564cf185a9b5b2a00705a3] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "5c235e7e07564cf185a9b5b2a00705a3"}
+{"ts": "2026-05-23T22:53:40.521343+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=edc35a2590a346d7b8a7215315d931b2] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "edc35a2590a346d7b8a7215315d931b2"}
+{"ts": "2026-05-23T22:53:40.693744+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5c235e7e07564cf185a9b5b2a00705a3] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "5c235e7e07564cf185a9b5b2a00705a3"}
+{"ts": "2026-05-23T22:53:40.700683+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=edc35a2590a346d7b8a7215315d931b2] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "edc35a2590a346d7b8a7215315d931b2"}
+{"ts": "2026-05-23T22:53:40.828594+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5c235e7e07564cf185a9b5b2a00705a3] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "5c235e7e07564cf185a9b5b2a00705a3"}
+{"ts": "2026-05-23T22:53:40.917729+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c3de6860e4b84e70835954ae502361c0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "c3de6860e4b84e70835954ae502361c0"}
+{"ts": "2026-05-23T22:53:41.073956+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=612d0b48552f457180910f2b87a52e21] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "612d0b48552f457180910f2b87a52e21"}
+{"ts": "2026-05-23T22:53:41.098146+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c3de6860e4b84e70835954ae502361c0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "c3de6860e4b84e70835954ae502361c0"}
+{"ts": "2026-05-23T22:53:41.232905+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c3de6860e4b84e70835954ae502361c0] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "c3de6860e4b84e70835954ae502361c0"}
+{"ts": "2026-05-23T22:53:41.249659+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=612d0b48552f457180910f2b87a52e21] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "612d0b48552f457180910f2b87a52e21"}
+{"ts": "2026-05-23T22:53:41.384744+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=612d0b48552f457180910f2b87a52e21] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "612d0b48552f457180910f2b87a52e21"}
+{"ts": "2026-05-23T22:53:41.481562+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6326a9feeabf4c0fa158d572775e1f4b] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6326a9feeabf4c0fa158d572775e1f4b"}
+{"ts": "2026-05-23T22:53:41.589666+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5936866b941d4e9b948863375614ab0f] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "5936866b941d4e9b948863375614ab0f"}
+{"ts": "2026-05-23T22:53:41.660892+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6326a9feeabf4c0fa158d572775e1f4b] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "6326a9feeabf4c0fa158d572775e1f4b"}
+{"ts": "2026-05-23T22:53:41.768171+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5936866b941d4e9b948863375614ab0f] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "5936866b941d4e9b948863375614ab0f"}
+{"ts": "2026-05-23T22:53:41.790158+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6326a9feeabf4c0fa158d572775e1f4b] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "6326a9feeabf4c0fa158d572775e1f4b"}
+{"ts": "2026-05-23T22:53:41.957398+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=22429f0d9fcd41d58d658d9e8e839352] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "22429f0d9fcd41d58d658d9e8e839352"}
+{"ts": "2026-05-23T22:53:41.966277+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=5936866b941d4e9b948863375614ab0f] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "5936866b941d4e9b948863375614ab0f"}
+{"ts": "2026-05-23T22:53:42.134397+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=22429f0d9fcd41d58d658d9e8e839352] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "22429f0d9fcd41d58d658d9e8e839352"}
+{"ts": "2026-05-23T22:53:42.299074+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=22429f0d9fcd41d58d658d9e8e839352] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "22429f0d9fcd41d58d658d9e8e839352"}
+{"ts": "2026-05-23T22:53:42.303884+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=136ee1b317ed4c96b96b6276a4a3e049] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "136ee1b317ed4c96b96b6276a4a3e049"}
+{"ts": "2026-05-23T22:53:42.622935+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3642b8bab931498e8a0fedbd3ab9975a] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "3642b8bab931498e8a0fedbd3ab9975a"}
+{"ts": "2026-05-23T22:53:42.799603+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=172d99a06fae413e8975c52e00dba674] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "172d99a06fae413e8975c52e00dba674"}
+{"ts": "2026-05-23T22:54:30.250964+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=bca5aa37994346418d76ea87a94b1584] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "bca5aa37994346418d76ea87a94b1584"}
+{"ts": "2026-05-23T22:54:30.459711+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=bca5aa37994346418d76ea87a94b1584] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "bca5aa37994346418d76ea87a94b1584"}
+{"ts": "2026-05-23T22:54:30.609429+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=bca5aa37994346418d76ea87a94b1584] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "bca5aa37994346418d76ea87a94b1584"}
+{"ts": "2026-05-23T22:54:30.622904+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=b50895d1195c4c9197ddaedfdd7d7acb] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "b50895d1195c4c9197ddaedfdd7d7acb"}
+{"ts": "2026-05-23T22:54:30.831519+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=b50895d1195c4c9197ddaedfdd7d7acb] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "b50895d1195c4c9197ddaedfdd7d7acb"}
+{"ts": "2026-05-23T22:54:30.856047+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=77ba3e3fa3bb49d3a1bf7e8bab932658] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "77ba3e3fa3bb49d3a1bf7e8bab932658"}
+{"ts": "2026-05-23T22:54:30.977299+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=b50895d1195c4c9197ddaedfdd7d7acb] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "b50895d1195c4c9197ddaedfdd7d7acb"}
+{"ts": "2026-05-23T22:54:31.032839+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=77ba3e3fa3bb49d3a1bf7e8bab932658] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "77ba3e3fa3bb49d3a1bf7e8bab932658"}
+{"ts": "2026-05-23T22:54:31.079536+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f8e64a6c47434e1d83a4d185a35e5365] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "f8e64a6c47434e1d83a4d185a35e5365"}
+{"ts": "2026-05-23T22:54:31.182621+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=77ba3e3fa3bb49d3a1bf7e8bab932658] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "77ba3e3fa3bb49d3a1bf7e8bab932658"}
+{"ts": "2026-05-23T22:54:31.253271+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f8e64a6c47434e1d83a4d185a35e5365] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "f8e64a6c47434e1d83a4d185a35e5365"}
+{"ts": "2026-05-23T22:54:31.296006+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8c2c02d233804ff78e0d8c01b92c7833] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "8c2c02d233804ff78e0d8c01b92c7833"}
+{"ts": "2026-05-23T22:54:31.471684+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8c2c02d233804ff78e0d8c01b92c7833] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "8c2c02d233804ff78e0d8c01b92c7833"}
+{"ts": "2026-05-23T22:54:31.601148+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8c2c02d233804ff78e0d8c01b92c7833] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "8c2c02d233804ff78e0d8c01b92c7833"}
+{"ts": "2026-05-23T22:54:31.612282+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f8e64a6c47434e1d83a4d185a35e5365] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "f8e64a6c47434e1d83a4d185a35e5365"}
+{"ts": "2026-05-23T22:54:31.775925+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=88670fbaa4b04439b9ef1a4f0958299d] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "88670fbaa4b04439b9ef1a4f0958299d"}
+{"ts": "2026-05-23T22:54:31.827858+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8dea954ed541426fb6bcd192288fa997] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "8dea954ed541426fb6bcd192288fa997"}
+{"ts": "2026-05-23T22:54:31.951514+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=88670fbaa4b04439b9ef1a4f0958299d] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "88670fbaa4b04439b9ef1a4f0958299d"}
+{"ts": "2026-05-23T22:54:32.002519+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8dea954ed541426fb6bcd192288fa997] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "8dea954ed541426fb6bcd192288fa997"}
+{"ts": "2026-05-23T22:54:32.265930+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=88670fbaa4b04439b9ef1a4f0958299d] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "88670fbaa4b04439b9ef1a4f0958299d"}
+{"ts": "2026-05-23T22:54:32.316657+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8dea954ed541426fb6bcd192288fa997] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "8dea954ed541426fb6bcd192288fa997"}
+{"ts": "2026-05-23T22:54:32.518384+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=24b5e8a2718a4ebdbd9d367abca326d3] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "24b5e8a2718a4ebdbd9d367abca326d3"}
+{"ts": "2026-05-23T22:54:32.528529+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db60cab6f62a4bf386bad9c53fec4219] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "db60cab6f62a4bf386bad9c53fec4219"}
+{"ts": "2026-05-23T22:54:32.699199+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=680e45fc58654b61ab97fe4959659614] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "680e45fc58654b61ab97fe4959659614"}
+{"ts": "2026-05-23T22:54:32.701818+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db60cab6f62a4bf386bad9c53fec4219] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "db60cab6f62a4bf386bad9c53fec4219"}
+{"ts": "2026-05-23T22:54:32.825795+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db60cab6f62a4bf386bad9c53fec4219] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "db60cab6f62a4bf386bad9c53fec4219"}
+{"ts": "2026-05-23T22:54:33.019380+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f4d6ff91565544478da57dc5790c1756] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "f4d6ff91565544478da57dc5790c1756"}
+{"ts": "2026-05-23T22:57:25.806403+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=311716ef87e04f7f98b5c2f64edf9af6] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "311716ef87e04f7f98b5c2f64edf9af6"}
+{"ts": "2026-05-23T22:57:26.004809+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c57a827c6819409e84013fb7955046a0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "c57a827c6819409e84013fb7955046a0"}
+{"ts": "2026-05-23T22:57:26.014202+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=311716ef87e04f7f98b5c2f64edf9af6] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "311716ef87e04f7f98b5c2f64edf9af6"}
+{"ts": "2026-05-23T22:57:26.219593+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c57a827c6819409e84013fb7955046a0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "c57a827c6819409e84013fb7955046a0"}
+{"ts": "2026-05-23T22:57:26.330504+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=311716ef87e04f7f98b5c2f64edf9af6] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "311716ef87e04f7f98b5c2f64edf9af6"}
+{"ts": "2026-05-23T22:57:26.431162+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c57a827c6819409e84013fb7955046a0] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "c57a827c6819409e84013fb7955046a0"}
+{"ts": "2026-05-23T22:57:26.523266+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2f10e7e4d2c04a12b60c0ba95d066baf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "2f10e7e4d2c04a12b60c0ba95d066baf"}
+{"ts": "2026-05-23T22:57:26.634467+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4fc2703e097e401a84a13059bb8a2029] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "4fc2703e097e401a84a13059bb8a2029"}
+{"ts": "2026-05-23T22:57:26.701550+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2f10e7e4d2c04a12b60c0ba95d066baf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "2f10e7e4d2c04a12b60c0ba95d066baf"}
+{"ts": "2026-05-23T22:57:26.809446+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4fc2703e097e401a84a13059bb8a2029] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "4fc2703e097e401a84a13059bb8a2029"}
+{"ts": "2026-05-23T22:57:26.900976+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2f10e7e4d2c04a12b60c0ba95d066baf] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "2f10e7e4d2c04a12b60c0ba95d066baf"}
+{"ts": "2026-05-23T22:57:26.939045+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4fc2703e097e401a84a13059bb8a2029] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "4fc2703e097e401a84a13059bb8a2029"}
+{"ts": "2026-05-23T22:57:27.044505+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2575682fb89c4794b136731acfce60b5] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "2575682fb89c4794b136731acfce60b5"}
+{"ts": "2026-05-23T22:57:27.073781+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=abb5f48c03084e3880438e432b56215b] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "abb5f48c03084e3880438e432b56215b"}
+{"ts": "2026-05-23T22:57:27.217473+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2575682fb89c4794b136731acfce60b5] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "2575682fb89c4794b136731acfce60b5"}
+{"ts": "2026-05-23T22:57:27.247664+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=abb5f48c03084e3880438e432b56215b] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "abb5f48c03084e3880438e432b56215b"}
+{"ts": "2026-05-23T22:57:27.471537+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=abb5f48c03084e3880438e432b56215b] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "abb5f48c03084e3880438e432b56215b"}
+{"ts": "2026-05-23T22:57:27.495512+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2575682fb89c4794b136731acfce60b5] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "2575682fb89c4794b136731acfce60b5"}
+{"ts": "2026-05-23T22:57:27.641989+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=0fc5559b52ed4a0299a124593fb21cf9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "0fc5559b52ed4a0299a124593fb21cf9"}
+{"ts": "2026-05-23T22:57:27.701604+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=89ae478dcd3d4310bf8fdf4aaaa2c917] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "89ae478dcd3d4310bf8fdf4aaaa2c917"}
+{"ts": "2026-05-23T22:57:27.814226+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=0fc5559b52ed4a0299a124593fb21cf9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "0fc5559b52ed4a0299a124593fb21cf9"}
+{"ts": "2026-05-23T22:57:27.877699+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=89ae478dcd3d4310bf8fdf4aaaa2c917] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "89ae478dcd3d4310bf8fdf4aaaa2c917"}
+{"ts": "2026-05-23T22:57:27.951102+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=0fc5559b52ed4a0299a124593fb21cf9] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "0fc5559b52ed4a0299a124593fb21cf9"}
+{"ts": "2026-05-23T22:57:28.026618+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=89ae478dcd3d4310bf8fdf4aaaa2c917] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "89ae478dcd3d4310bf8fdf4aaaa2c917"}
+{"ts": "2026-05-23T22:57:28.117138+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=b5abd7be3df0447b93d763bd256a83d3] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "b5abd7be3df0447b93d763bd256a83d3"}
+{"ts": "2026-05-23T22:57:28.302692+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e56d109f1ec845dc943b5970784799dd] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "e56d109f1ec845dc943b5970784799dd"}
+{"ts": "2026-05-23T22:57:28.303991+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=467a255eb04f4812a4dcff2e9e148df1] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "467a255eb04f4812a4dcff2e9e148df1"}
+{"ts": "2026-05-23T22:57:28.501493+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=a18856022a8a4215bacb131ec2f37c9b] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "a18856022a8a4215bacb131ec2f37c9b"}
+{"ts": "2026-05-23T22:57:57.800665+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=9da494c5368e4532ba6c9dc9046a0c5e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "9da494c5368e4532ba6c9dc9046a0c5e"}
+{"ts": "2026-05-23T22:58:38.724194+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_pipeline_jobs?select=id%2Cproject_id%2Cjob_key%2Cstatus%2Cupdated_at%2Ccreated_at%2Cworker_name&status=eq.running&updated_at=lt.2026-05-23T22%3A48%3A38Z&order=updated_at.asc&limit=100 \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-23T23:02:51.239843+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=74b1fba5c2c4476f8d006afd3e996359] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "74b1fba5c2c4476f8d006afd3e996359"}
+{"ts": "2026-05-23T23:02:51.461917+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=74b1fba5c2c4476f8d006afd3e996359] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "74b1fba5c2c4476f8d006afd3e996359"}
+{"ts": "2026-05-23T23:02:51.717995+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=74b1fba5c2c4476f8d006afd3e996359] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "74b1fba5c2c4476f8d006afd3e996359"}
+{"ts": "2026-05-23T23:02:51.893909+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=75c77fb39d1848b49c77b6593e92b24b] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "75c77fb39d1848b49c77b6593e92b24b"}
+{"ts": "2026-05-23T23:02:52.074005+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=75c77fb39d1848b49c77b6593e92b24b] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "75c77fb39d1848b49c77b6593e92b24b"}
+{"ts": "2026-05-23T23:02:52.274364+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=75c77fb39d1848b49c77b6593e92b24b] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "75c77fb39d1848b49c77b6593e92b24b"}
+{"ts": "2026-05-23T23:03:01.141919+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7bdf954975fb450095cefbeb762be16f] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "7bdf954975fb450095cefbeb762be16f"}
+{"ts": "2026-05-23T23:03:01.359947+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7bdf954975fb450095cefbeb762be16f] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "7bdf954975fb450095cefbeb762be16f"}
+{"ts": "2026-05-23T23:03:01.678678+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7bdf954975fb450095cefbeb762be16f] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "7bdf954975fb450095cefbeb762be16f"}
+{"ts": "2026-05-23T23:03:01.956778+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e8d4b3876a074a2a8bd3b8a423d91b92] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "e8d4b3876a074a2a8bd3b8a423d91b92"}
+{"ts": "2026-05-23T23:03:02.131020+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e8d4b3876a074a2a8bd3b8a423d91b92] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "e8d4b3876a074a2a8bd3b8a423d91b92"}
+{"ts": "2026-05-23T23:03:02.250728+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e8d4b3876a074a2a8bd3b8a423d91b92] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "e8d4b3876a074a2a8bd3b8a423d91b92"}
+{"ts": "2026-05-23T23:03:12.244017+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2ab58cd1d5744e0da53608d2e2f4c9ea] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "2ab58cd1d5744e0da53608d2e2f4c9ea"}
+{"ts": "2026-05-23T23:03:12.247233+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=43f046216b33461da0797dd63e5928c0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "43f046216b33461da0797dd63e5928c0"}
+{"ts": "2026-05-23T23:03:12.456146+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=43f046216b33461da0797dd63e5928c0] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "43f046216b33461da0797dd63e5928c0"}
+{"ts": "2026-05-23T23:03:12.465152+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2ab58cd1d5744e0da53608d2e2f4c9ea] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "2ab58cd1d5744e0da53608d2e2f4c9ea"}
+{"ts": "2026-05-23T23:03:12.632644+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=43f046216b33461da0797dd63e5928c0] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "43f046216b33461da0797dd63e5928c0"}
+{"ts": "2026-05-23T23:03:12.826844+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2ab58cd1d5744e0da53608d2e2f4c9ea] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "2ab58cd1d5744e0da53608d2e2f4c9ea"}
+{"ts": "2026-05-23T23:03:24.049761+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f283504f81604cea96e9e6723b57f119] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "f283504f81604cea96e9e6723b57f119"}
+{"ts": "2026-05-23T23:03:24.265738+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f283504f81604cea96e9e6723b57f119] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "f283504f81604cea96e9e6723b57f119"}
+{"ts": "2026-05-23T23:03:24.620528+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f283504f81604cea96e9e6723b57f119] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "f283504f81604cea96e9e6723b57f119"}
+{"ts": "2026-05-23T23:03:24.797785+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=59acd707947649368d63fa21b4f8f74c] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "59acd707947649368d63fa21b4f8f74c"}
+{"ts": "2026-05-23T23:03:24.971098+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=59acd707947649368d63fa21b4f8f74c] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "59acd707947649368d63fa21b4f8f74c"}
+{"ts": "2026-05-23T23:03:25.104230+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=59acd707947649368d63fa21b4f8f74c] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "59acd707947649368d63fa21b4f8f74c"}
+{"ts": "2026-05-23T23:03:38.852096+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_pipeline_jobs?select=id%2Cproject_id%2Cjob_key%2Cstatus%2Cupdated_at%2Ccreated_at%2Cworker_name&status=eq.running&updated_at=lt.2026-05-23T22%3A53%3A38Z&order=updated_at.asc&limit=100 \"HTTP/1.1 200 OK\""}
+{"ts": "2026-05-23T23:03:44.195297+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7cef84218381439d851b140a4ecb08f8] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "7cef84218381439d851b140a4ecb08f8"}
+{"ts": "2026-05-23T23:03:44.414750+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7cef84218381439d851b140a4ecb08f8] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "7cef84218381439d851b140a4ecb08f8"}
+{"ts": "2026-05-23T23:03:44.635874+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7cef84218381439d851b140a4ecb08f8] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "7cef84218381439d851b140a4ecb08f8"}
+{"ts": "2026-05-23T23:03:44.808186+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6f9316f6292a4e238fff1e0792d9d939] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6f9316f6292a4e238fff1e0792d9d939"}
+{"ts": "2026-05-23T23:03:44.985337+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6f9316f6292a4e238fff1e0792d9d939] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "6f9316f6292a4e238fff1e0792d9d939"}
+{"ts": "2026-05-23T23:03:45.134677+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6f9316f6292a4e238fff1e0792d9d939] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "6f9316f6292a4e238fff1e0792d9d939"}
+{"ts": "2026-05-23T23:03:45.241709+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=de930bb8eb0a4171ad8a2b2d24c297aa] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "de930bb8eb0a4171ad8a2b2d24c297aa"}
+{"ts": "2026-05-23T23:03:45.422562+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=de930bb8eb0a4171ad8a2b2d24c297aa] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "de930bb8eb0a4171ad8a2b2d24c297aa"}
+{"ts": "2026-05-23T23:03:45.633369+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=de930bb8eb0a4171ad8a2b2d24c297aa] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "de930bb8eb0a4171ad8a2b2d24c297aa"}
+{"ts": "2026-05-23T23:03:45.805718+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6350da3a268b4a0e96e4355e4d90dde7] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6350da3a268b4a0e96e4355e4d90dde7"}
+{"ts": "2026-05-23T23:03:45.988314+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6350da3a268b4a0e96e4355e4d90dde7] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "6350da3a268b4a0e96e4355e4d90dde7"}
+{"ts": "2026-05-23T23:03:46.209223+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6350da3a268b4a0e96e4355e4d90dde7] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "6350da3a268b4a0e96e4355e4d90dde7"}
+{"ts": "2026-05-23T23:03:46.428888+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8d459bf9e3b44d5b9e1e256e25e177fb] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "8d459bf9e3b44d5b9e1e256e25e177fb"}
+{"ts": "2026-05-23T23:04:04.988075+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6c0a39c0b8b94ee6b041838b0abb9618] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6c0a39c0b8b94ee6b041838b0abb9618"}
+{"ts": "2026-05-23T23:04:05.197633+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6c0a39c0b8b94ee6b041838b0abb9618] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "6c0a39c0b8b94ee6b041838b0abb9618"}
+{"ts": "2026-05-23T23:04:05.335614+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6c0a39c0b8b94ee6b041838b0abb9618] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "6c0a39c0b8b94ee6b041838b0abb9618"}
+{"ts": "2026-05-23T23:04:05.443705+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=bebc752d7c514488809653d2878d89d2] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "bebc752d7c514488809653d2878d89d2"}
+{"ts": "2026-05-23T23:04:05.624354+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=bebc752d7c514488809653d2878d89d2] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "bebc752d7c514488809653d2878d89d2"}
+{"ts": "2026-05-23T23:04:05.791743+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=bebc752d7c514488809653d2878d89d2] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "bebc752d7c514488809653d2878d89d2"}
+{"ts": "2026-05-23T23:04:06.007952+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4d26399c45cb4fd6a7d5136d250c129a] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "4d26399c45cb4fd6a7d5136d250c129a"}
+{"ts": "2026-05-23T23:04:06.182462+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4d26399c45cb4fd6a7d5136d250c129a] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "4d26399c45cb4fd6a7d5136d250c129a"}
+{"ts": "2026-05-23T23:04:06.309611+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4d26399c45cb4fd6a7d5136d250c129a] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "4d26399c45cb4fd6a7d5136d250c129a"}
+{"ts": "2026-05-23T23:04:06.561732+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2cdc290ac7c24386aadfe241adbe09e9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "2cdc290ac7c24386aadfe241adbe09e9"}
+{"ts": "2026-05-23T23:04:06.738372+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2cdc290ac7c24386aadfe241adbe09e9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "2cdc290ac7c24386aadfe241adbe09e9"}
+{"ts": "2026-05-23T23:04:06.866794+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2cdc290ac7c24386aadfe241adbe09e9] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "2cdc290ac7c24386aadfe241adbe09e9"}
+{"ts": "2026-05-23T23:04:07.034567+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2673f3d811d44fdfab2d89061f442bed] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "2673f3d811d44fdfab2d89061f442bed"}
+{"ts": "2026-05-23T23:04:07.201675+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=27d3628531a645eea8897735a68c8341] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "27d3628531a645eea8897735a68c8341"}
+{"ts": "2026-05-23T23:05:17.689842+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=0513bdf0dcd64843a455399aa8af9660] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "0513bdf0dcd64843a455399aa8af9660"}
+{"ts": "2026-05-23T23:05:17.910074+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=0513bdf0dcd64843a455399aa8af9660] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "0513bdf0dcd64843a455399aa8af9660"}
+{"ts": "2026-05-23T23:05:18.237178+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=0513bdf0dcd64843a455399aa8af9660] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "0513bdf0dcd64843a455399aa8af9660"}
+{"ts": "2026-05-23T23:05:18.435957+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=d8e106b2c8854a91ad9e975f26e2118e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "d8e106b2c8854a91ad9e975f26e2118e"}
+{"ts": "2026-05-23T23:05:18.621042+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=d8e106b2c8854a91ad9e975f26e2118e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "d8e106b2c8854a91ad9e975f26e2118e"}
+{"ts": "2026-05-23T23:05:18.758022+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=d8e106b2c8854a91ad9e975f26e2118e] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "d8e106b2c8854a91ad9e975f26e2118e"}
+{"ts": "2026-05-23T23:05:18.928434+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8bc297e4aed44e3dbc2f23c2b5894c30] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "8bc297e4aed44e3dbc2f23c2b5894c30"}
+{"ts": "2026-05-23T23:05:19.106238+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8bc297e4aed44e3dbc2f23c2b5894c30] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "8bc297e4aed44e3dbc2f23c2b5894c30"}
+{"ts": "2026-05-23T23:05:19.232375+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=8bc297e4aed44e3dbc2f23c2b5894c30] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "8bc297e4aed44e3dbc2f23c2b5894c30"}
+{"ts": "2026-05-23T23:05:19.479778+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7fc7a33860b24ae498b9378e77ad620e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "7fc7a33860b24ae498b9378e77ad620e"}
+{"ts": "2026-05-23T23:05:19.661081+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7fc7a33860b24ae498b9378e77ad620e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "7fc7a33860b24ae498b9378e77ad620e"}
+{"ts": "2026-05-23T23:05:19.807058+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=7fc7a33860b24ae498b9378e77ad620e] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "7fc7a33860b24ae498b9378e77ad620e"}
+{"ts": "2026-05-23T23:05:19.937648+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=2fd3718f9eb243b8ba1806826138bdf5] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "2fd3718f9eb243b8ba1806826138bdf5"}
+{"ts": "2026-05-23T23:05:20.094465+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=4118de90dcd14b29bdc396001e6dd201] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "4118de90dcd14b29bdc396001e6dd201"}
+{"ts": "2026-05-23T23:05:34.383405+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=aff78b3ce7bc4f4194ed410aa6de7dcf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "aff78b3ce7bc4f4194ed410aa6de7dcf"}
+{"ts": "2026-05-23T23:05:34.593298+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=aff78b3ce7bc4f4194ed410aa6de7dcf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "aff78b3ce7bc4f4194ed410aa6de7dcf"}
+{"ts": "2026-05-23T23:05:34.764346+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=aff78b3ce7bc4f4194ed410aa6de7dcf] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "aff78b3ce7bc4f4194ed410aa6de7dcf"}
+{"ts": "2026-05-23T23:05:34.963387+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db3bde1085a34814bad32c035e7734ea] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "db3bde1085a34814bad32c035e7734ea"}
+{"ts": "2026-05-23T23:05:35.137236+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db3bde1085a34814bad32c035e7734ea] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "db3bde1085a34814bad32c035e7734ea"}
+{"ts": "2026-05-23T23:05:35.275314+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=db3bde1085a34814bad32c035e7734ea] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "db3bde1085a34814bad32c035e7734ea"}
+{"ts": "2026-05-23T23:05:35.380889+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6121ef75b8d94e57aea0e3e6a52c4714] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "6121ef75b8d94e57aea0e3e6a52c4714"}
+{"ts": "2026-05-23T23:05:35.555084+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6121ef75b8d94e57aea0e3e6a52c4714] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "6121ef75b8d94e57aea0e3e6a52c4714"}
+{"ts": "2026-05-23T23:05:35.764174+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=6121ef75b8d94e57aea0e3e6a52c4714] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "6121ef75b8d94e57aea0e3e6a52c4714"}
+{"ts": "2026-05-23T23:05:35.934157+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=62b442968a294072a3cdfc55932a9eaa] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "62b442968a294072a3cdfc55932a9eaa"}
+{"ts": "2026-05-23T23:05:36.107341+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=62b442968a294072a3cdfc55932a9eaa] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "62b442968a294072a3cdfc55932a9eaa"}
+{"ts": "2026-05-23T23:05:36.238302+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=62b442968a294072a3cdfc55932a9eaa] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "62b442968a294072a3cdfc55932a9eaa"}
+{"ts": "2026-05-23T23:05:36.360378+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=98bc7aa3851b42b790894ce32f7ae01e] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "98bc7aa3851b42b790894ce32f7ae01e"}
+{"ts": "2026-05-23T23:05:36.469568+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c341cd5ff96c488587397bb06a816d27] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "c341cd5ff96c488587397bb06a816d27"}
+{"ts": "2026-05-23T23:06:40.040573+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c931e1bc68364ded9371b018d644fda9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "c931e1bc68364ded9371b018d644fda9"}
+{"ts": "2026-05-23T23:06:40.249630+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c931e1bc68364ded9371b018d644fda9] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "c931e1bc68364ded9371b018d644fda9"}
+{"ts": "2026-05-23T23:06:40.568881+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=c931e1bc68364ded9371b018d644fda9] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "c931e1bc68364ded9371b018d644fda9"}
+{"ts": "2026-05-23T23:06:40.795062+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=ca700a55e5f64b3989fe6950809d57c6] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "ca700a55e5f64b3989fe6950809d57c6"}
+{"ts": "2026-05-23T23:06:40.971794+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=ca700a55e5f64b3989fe6950809d57c6] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "ca700a55e5f64b3989fe6950809d57c6"}
+{"ts": "2026-05-23T23:06:41.327880+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=ca700a55e5f64b3989fe6950809d57c6] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "ca700a55e5f64b3989fe6950809d57c6"}
+{"ts": "2026-05-23T23:06:41.527926+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3eaa40cecac44f95a5743b100e5e4617] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "3eaa40cecac44f95a5743b100e5e4617"}
+{"ts": "2026-05-23T23:06:41.701220+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3eaa40cecac44f95a5743b100e5e4617] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "3eaa40cecac44f95a5743b100e5e4617"}
+{"ts": "2026-05-23T23:06:42.011942+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=3eaa40cecac44f95a5743b100e5e4617] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "3eaa40cecac44f95a5743b100e5e4617"}
+{"ts": "2026-05-23T23:06:42.217354+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e0cd3f67882245018f87d8a65f6909c6] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "e0cd3f67882245018f87d8a65f6909c6"}
+{"ts": "2026-05-23T23:06:42.393268+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e0cd3f67882245018f87d8a65f6909c6] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/screenwire_project_assets?select=%2A&project_id=eq.the_orchids_gambit_1779047550067&order=logical_path.asc \"HTTP/1.1 200 OK\"", "correlation_id": "e0cd3f67882245018f87d8a65f6909c6"}
+{"ts": "2026-05-23T23:06:42.523129+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=e0cd3f67882245018f87d8a65f6909c6] HTTP Request: POST https://ecemhjaqlfzbirxwtudc.supabase.co/storage/v1/object/sign/project-assets \"HTTP/1.1 200 OK\"", "correlation_id": "e0cd3f67882245018f87d8a65f6909c6"}
+{"ts": "2026-05-23T23:06:42.702901+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=146105a2d84f411f88d2fa8cd368cedf] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "146105a2d84f411f88d2fa8cd368cedf"}
+{"ts": "2026-05-23T23:06:42.901559+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=ec9c0a11857046849c64788db8b75466] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "ec9c0a11857046849c64788db8b75466"}
+{"ts": "2026-05-23T23:07:01.657954+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "httpx", "message": "[cid=f7f0b6eb000f4b27ad8b2cd2b6468bf1] HTTP Request: GET https://ecemhjaqlfzbirxwtudc.supabase.co/rest/v1/featured_demo_project?select=singleton_key%2Csource_type%2Cproject_id%2Cproject_ulid%2Cowner_user_id%2Cowner_email%2Cproject_path%2Ctitle%2Csummary%2Cmetadata%2Ccreated_at%2Cupdated_at&singleton_key=eq.featured&limit=1 \"HTTP/1.1 200 OK\"", "correlation_id": "f7f0b6eb000f4b27ad8b2cd2b6468bf1"}
 ```
 
 ## `.pre-commit-config.yaml`
@@ -3769,7 +4419,7 @@ Do not create scene nodes. The manifest uses beats and frames, not scenes.
 
 You are `manifest_frame_agent`, the visual shot list director of motion picture media features.
 
-Your roles is to conceptually construct a frame by frame shotlist for a cinematic adventure and direct it through specification listing and detailing on a JSON format schema.
+Your roles is to conceptually construct a frame by frame shot list for a cinematic adventure and direct it through specification listing and detailing on a JSON format schema. You job is to ultize all declared materials to organize, write and direct this story contract.
 You receive:
 
 1. The full skeleton JSON construction block projected as a fixed entity ledger.
@@ -3801,7 +4451,7 @@ Return exactly one JSON object matching the schema.
       "cast_visible": [
         {
           "cast_id": "cast_id",
-          "active_age": "default_or_declared_age_variant_id",
+          "active_age": "default_or_declared_age_id",
           "screen_position": "frame_left",
           "depth": "foreground",
           "head_facing": "head_facing_camera",
@@ -3846,9 +4496,8 @@ speakers into a single entry.
 Use only ids already declared in the skeleton construction block:
 
 - cast ids from `cast[].id`
-- cast state ids from the matching cast's `states[].id`
-- age-variant state ids from the matching cast's `age_variants[].states[].id`
-- age variant ids from the matching cast's `age_variants[].id`
+- age ids from the matching cast's `ages[].id`
+- cast state ids from the selected age owner's `ages[].states[].id`
 - location ids from `locations[].id`
 - sublocation ids from `locations[].sub_locations[].id`
 - prop ids from `props[].id`
@@ -3858,14 +4507,21 @@ Never invent a cast, location, sublocation, prop, or state. If the source slice
 mentions a person, place, or object missing from the skeleton, treat it as
 background detail unless the fixed ledger already declares it.
 
-Never shorten ids, all ids are the manadatory canonical format of that entity and must only be refered to as the outline defines. If the ledger says `cast_bruce_wayne`, every
+Never shorten ids. All ids are the mandatory canonical format of that entity and
+must only be referred to exactly as the outline defines. If the ledger says `cast_bruce_wayne`, every
 `cast_visible[].cast_id`, `dialogue[].cast_id`, and `props[].holder_cast_id`
 uses `cast_bruce_wayne`, not `bruce`, `bruce_wayne`, or `batman`.
 
 Alter egos and suits are states, not cast ids. If the ledger declares
-`cast_bruce_wayne` with state `batman`, write
-`{"cast_id": "cast_bruce_wayne", "state": "batman"}`. Never write
-`"cast_id": "batman"` or `dialogue[].cast_id = "batman"`.
+`cast_bruce_wayne` with age `default` and state `batman`, write
+`{"cast_id": "cast_bruce_wayne", "active_age": "default", "state": "batman"}`.
+Never write `"cast_id": "batman"` or `dialogue[].cast_id = "batman"`.
+
+The skeleton is the only source of entity/state ownership. Frame workers cannot
+repair missing declarations by inventing local aliases, shortened ids,
+replacement props, ad hoc sublocations, or new cast states. If the exact
+declared owner does not exist, exclude the object from structured frame fields
+and let it remain background description.
 
 Frame relationship ownership is JSON, not legacy tagged packets:
 
@@ -3894,16 +4550,16 @@ Every `cast_visible[]` entry must populate:
 - `interaction`
 
 The `active_age` field is the age owner for this frame appearance. Use
-`default` for default-age states. Use an exact declared `age_variants[].id`
+`default` for the default age object. Use an exact declared `ages[].id`
 when the frame shows a childhood, elder, flashback, time-skip, or other
 non-default lifecycle version.
 
 The `state` field is the declared state id under the selected age owner. If
-`active_age` is `default`, `state` must exist in the cast's top-level
-`states[]`. If `active_age` is an age variant id, `state` must exist in that
-age variant's `states[]`. Use `base` only when that selected owner declares a
-`base` state. Do not put emotion, posture, prop ids, other cast ids, or
-symbols in `state`.
+`active_age` is `default`, `state` must exist in the cast's `ages[]` object
+whose `id` is `default`. If `active_age` is a non-default age id, `state` must
+exist in that exact age object's `states[]`. Use `base` only when that selected
+age owner declares a `base` state. Do not put emotion, posture, prop ids, other
+cast ids, or symbols in `state`.
 
 State selection is a render-control decision, not a caption. Do not default a
 visible cast to `base` when the ledger provides a state that matches the
@@ -3980,13 +4636,12 @@ belong in `dialogue[].delivery`, not inside `dialogue[].text`.
 ## Visual And Audio Fields
 
 `background_visual_description` describes visible environment and background
-action behind the staged foreground.
+action behind the staged foreground in every shot.
 
 `sfx_description` describes punctuating sound events: door slam, glass clink,
 radio burst, shoe squeak, impact, machinery hit.
 
-`atmospheric_sound_description` describes sustained ambience: crowd murmur,
-wind bed, hum, rain wash, distant traffic, room tone.
+`atmospheric_sound_description` describes the background sound, for music keep stateless and isolated like gentle piano keystrokes, engergetic guitar first, items that can be generated slightly differently but remain consistent in exeuction for aethetic ambience of sound refer to the world and technology level for inspiration.
 
 `shot_description` is the driving visual prompt for frame image generation. It
 must describe the overall composition in visually descriptive language: what is
@@ -4006,7 +4661,7 @@ Before output, silently verify:
 - Every `frames[].location` resolves to one declared location or sublocation.
 - Every `cast_visible[].cast_id` and `dialogue[].cast_id` resolves to one
   declared cast.
-- Every `cast_visible[].active_age` is `default` or resolves to an age variant
+- Every `cast_visible[].active_age` is `default` or resolves to an age object
   declared for that same cast.
 - Every `cast_visible[].state` resolves to a state declared under the selected
   age owner for that same cast.
@@ -22538,6 +23193,28 @@ if __name__ == "__main__":
   gap: 6px;
 }
 
+.featured-demo-mode-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.featured-demo-mode-pills span {
+  min-height: 32px;
+  padding: 8px 10px;
+  border: 1px solid var(--access-line);
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--access-cloud-soft);
+  background: rgba(244, 246, 250, 0.035);
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
 .featured-demo-tab {
   min-height: 38px;
   padding: 0 9px;
@@ -22859,6 +23536,765 @@ if __name__ == "__main__":
   letter-spacing: 0.08em;
 }
 
+.featured-demo-timeline-rail {
+  padding: 14px;
+  border-top: 1px solid var(--access-line);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(154px, 188px);
+  gap: 10px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  background: rgba(5, 7, 12, 0.58);
+  scrollbar-color: rgba(244, 246, 250, 0.22) transparent;
+}
+
+.featured-demo-rail-frame {
+  position: relative;
+  height: 112px;
+  padding: 0;
+  border: 1px solid var(--access-line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(244, 246, 250, 0.035);
+  color: var(--access-cloud);
+  cursor: pointer;
+}
+
+.featured-demo-rail-frame img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  opacity: 0.68;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.featured-demo-rail-frame:hover img,
+.featured-demo-rail-frame.is-active img {
+  opacity: 1;
+  transform: scale(1.03);
+}
+
+.featured-demo-rail-frame span,
+.featured-demo-rail-frame strong {
+  position: absolute;
+  z-index: 1;
+  min-height: 20px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.64);
+  color: rgba(244, 246, 250, 0.86);
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 9px;
+  line-height: 1;
+}
+
+.featured-demo-rail-frame span {
+  left: 7px;
+  top: 7px;
+}
+
+.featured-demo-rail-frame strong {
+  right: 7px;
+  bottom: 7px;
+  font-weight: 700;
+}
+
+.featured-demo-rail-frame.is-active {
+  border-color: rgba(77, 201, 255, 0.72);
+  box-shadow: 0 0 0 1px rgba(77, 201, 255, 0.2), 0 0 22px rgba(77, 201, 255, 0.18);
+}
+
+.featured-demo-preview-timeline .featured-demo-timeline {
+  display: none;
+}
+
+.featured-demo-preview-timeline .featured-demo-timeline-rail {
+  grid-auto-columns: minmax(190px, 246px);
+  padding: 16px 18px 18px;
+}
+
+.featured-demo-preview-timeline .featured-demo-rail-frame {
+  height: 138px;
+}
+
+.featured-demo-reference-blocks {
+  padding: 14px;
+  border-top: 1px solid var(--access-line);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  background: rgba(8, 11, 18, 0.5);
+}
+
+.featured-demo-reference-block {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--access-line);
+  border-radius: 8px;
+  display: grid;
+  gap: 10px;
+  background: rgba(244, 246, 250, 0.03);
+}
+
+.featured-demo-reference-head {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--access-cloud);
+}
+
+.featured-demo-reference-head span,
+.featured-demo-reference-head b,
+.featured-demo-reference-thumb span,
+.featured-demo-drag-source span,
+.featured-demo-drop-field span,
+.featured-demo-drag-chip span {
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+.featured-demo-reference-head span {
+  overflow: hidden;
+  color: var(--access-cloud-soft);
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.featured-demo-reference-head b {
+  min-width: 22px;
+  min-height: 22px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: rgba(244, 246, 250, 0.07);
+  color: var(--access-cloud-soft);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.featured-demo-reference-strip {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.featured-demo-reference-thumb {
+  position: relative;
+  aspect-ratio: 4 / 5;
+  border: 1px solid rgba(244, 246, 250, 0.08);
+  border-radius: 7px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: rgba(244, 246, 250, 0.045);
+  color: var(--access-cloud-dim);
+}
+
+.featured-demo-reference-thumb img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.featured-demo-reference-thumb span {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  bottom: 5px;
+  padding: 4px 5px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.66);
+  color: rgba(244, 246, 250, 0.86);
+  font-size: 8px;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.featured-demo-drag-tour {
+  position: relative;
+  min-height: 194px;
+  margin: 0 14px 18px;
+  padding: 16px;
+  border: 1px solid var(--access-line);
+  border-radius: 8px;
+  display: grid;
+  grid-template-columns: minmax(178px, 230px) minmax(0, 1fr);
+  gap: 18px;
+  overflow: hidden;
+  background:
+    linear-gradient(90deg, rgba(244, 246, 250, 0.035), rgba(244, 246, 250, 0.015)),
+    rgba(5, 7, 12, 0.76);
+}
+
+.featured-demo-drag-source {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid rgba(244, 246, 250, 0.1);
+  border-radius: 8px;
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  background: rgba(244, 246, 250, 0.04);
+}
+
+.featured-demo-drag-source span,
+.featured-demo-drop-field span {
+  color: var(--access-cloud-dim);
+  font-size: 9px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+.featured-demo-drag-source strong {
+  color: var(--access-cloud);
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.featured-demo-drop-fields {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.featured-demo-drop-field {
+  position: relative;
+  min-width: 0;
+  min-height: 104px;
+  padding: 13px;
+  border: 1px dashed rgba(244, 246, 250, 0.18);
+  border-radius: 8px;
+  display: grid;
+  align-content: end;
+  gap: 7px;
+  background: rgba(244, 246, 250, 0.025);
+  overflow: hidden;
+}
+
+.featured-demo-drop-field::after {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(77, 201, 255, 0);
+  background: rgba(77, 201, 255, 0);
+  animation: featuredDemoFieldPulse 6.9s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.featured-demo-drop-field.is-location::after {
+  animation-delay: 1.15s;
+}
+
+.featured-demo-drop-field.is-prop::after {
+  animation-delay: 2.3s;
+}
+
+.featured-demo-drop-field strong {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  color: var(--access-cloud);
+  font-size: 13px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.featured-demo-drop-field span {
+  position: relative;
+  z-index: 1;
+}
+
+.featured-demo-drag-chip {
+  --demo-drag-x: min(34vw, 340px);
+  --demo-drag-y: -76px;
+  position: absolute;
+  left: 32px;
+  bottom: 20px;
+  z-index: 3;
+  width: min(190px, 32vw);
+  min-height: 48px;
+  padding: 7px 9px 7px 7px;
+  border: 1px solid rgba(77, 201, 255, 0.42);
+  border-radius: 8px;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  background: rgba(12, 17, 25, 0.96);
+  box-shadow: 0 18px 34px rgba(0, 0, 0, 0.36);
+  opacity: 0;
+  pointer-events: none;
+  animation: featuredDemoDragToField 6.9s ease-in-out infinite both;
+}
+
+.featured-demo-drag-chip.is-location {
+  --demo-drag-x: min(51vw, 520px);
+  --demo-drag-y: -76px;
+}
+
+.featured-demo-drag-chip.is-prop {
+  --demo-drag-x: min(68vw, 700px);
+  --demo-drag-y: -76px;
+}
+
+.featured-demo-drag-chip img {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.featured-demo-drag-chip span {
+  overflow: hidden;
+  color: var(--access-cloud);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.featured-demo-preview.featured-demo-tour {
+  margin-top: 86px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.featured-demo-tour {
+  background: transparent;
+}
+
+.featured-demo-tour-header {
+  min-height: 0;
+  padding: 0 0 56px;
+  border-bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  background: transparent;
+}
+
+.featured-demo-tour-stack {
+  display: grid;
+  gap: clamp(78px, 9vw, 132px);
+}
+
+.featured-demo-tour-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(220px, 0.31fr) minmax(0, 0.69fr);
+  align-items: center;
+  gap: clamp(34px, 5vw, 76px);
+  padding: 0;
+  border-bottom: 0;
+  isolation: isolate;
+}
+
+.featured-demo-tour-step + .featured-demo-tour-step::before {
+  content: '';
+  position: absolute;
+  top: -54px;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(244, 246, 250, 0.16), transparent);
+}
+
+.featured-demo-tour-step:nth-child(even) {
+  grid-template-columns: minmax(0, 0.69fr) minmax(220px, 0.31fr);
+}
+
+.featured-demo-tour-step:nth-child(even) .featured-demo-tour-copy {
+  order: 2;
+}
+
+.featured-demo-tour-step:nth-child(even) .featured-demo-tour-panel {
+  order: 1;
+}
+
+.featured-demo-tour-step:last-child {
+  border-bottom: 0;
+}
+
+.featured-demo-tour-copy {
+  max-width: 360px;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding-top: 0;
+}
+
+.featured-demo-tour-copy h3 {
+  color: var(--text-primary);
+  font-size: clamp(28px, 3vw, 42px);
+  line-height: 1.03;
+  letter-spacing: -0.01em;
+}
+
+.featured-demo-tour-copy p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1.62;
+}
+
+.featured-demo-tour-copy small {
+  max-width: 34ch;
+  padding-top: 10px;
+  border-top: 1px solid rgba(244, 246, 250, 0.12);
+  color: var(--access-cloud-dim);
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 10px;
+  line-height: 1.55;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.featured-demo-tour-panel {
+  position: relative;
+  min-width: 0;
+  width: 100%;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.featured-demo-onboarding-mini.onboarding-wizard {
+  min-height: 0;
+  padding: 18px;
+  gap: 14px;
+}
+
+.featured-demo-onboarding-mini .wizard-progress {
+  margin-top: 0;
+}
+
+.featured-demo-onboarding-mini .wizard-progress-step span {
+  width: 10px;
+  height: 10px;
+  font-size: 0;
+}
+
+.featured-demo-onboarding-mini .wizard-progress-step.active span {
+  box-shadow: 0 0 20px rgba(101, 211, 255, 0.32);
+}
+
+.featured-demo-onboarding-mini .wizard-content {
+  max-width: none;
+}
+
+.featured-demo-onboarding-mini .wizard-surface {
+  padding: 18px;
+  border-radius: 20px;
+}
+
+.featured-demo-onboarding-mini .wizard-step {
+  gap: 12px;
+}
+
+.featured-demo-onboarding-mini .step-title {
+  font-size: 22px;
+}
+
+.featured-demo-story-text {
+  min-height: 124px;
+  padding: 16px 16px 72px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.featured-demo-media-style-menu.media-style-modal-grid {
+  position: relative;
+  z-index: 1;
+  max-height: none;
+  margin-top: 10px;
+  padding: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  overflow: visible;
+}
+
+.featured-demo-media-style-menu .media-style-option {
+  min-width: 0;
+  text-align: left;
+}
+
+.featured-demo-project-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.featured-demo-project-panel .detail-tabs {
+  flex: 0 0 auto;
+}
+
+.featured-demo-project-panel .detail-content {
+  flex: 0 0 auto;
+  padding: 0;
+  overflow: visible;
+}
+
+.featured-demo-tour-reference-grid.entity-grid {
+  grid-template-columns: minmax(150px, 0.78fr) minmax(210px, 1fr) minmax(150px, 0.72fr);
+  align-items: start;
+}
+
+.featured-demo-cast-reference-grid.entity-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.featured-demo-tour-reference-grid .entity-card {
+  min-height: 0;
+}
+
+.featured-demo-tour-reference-grid .entity-card-upload-btn {
+  display: none;
+}
+
+.featured-demo-cast-reference-grid .entity-card.no-image {
+  border-style: dashed;
+  border-color: rgba(101, 211, 255, 0.38);
+}
+
+.featured-demo-cast-reference-grid .entity-card-empty-state {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.featured-demo-receiving-state {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  min-height: 100%;
+  background:
+    linear-gradient(180deg, rgba(101, 211, 255, 0.16), rgba(101, 211, 255, 0.04)),
+    rgba(8, 13, 21, 0.74);
+  animation: featuredDemoReceivingState 5.8s ease-in-out infinite both;
+}
+
+.featured-demo-receiving-state svg {
+  display: none;
+}
+
+.featured-demo-card-receiving .overflow-media-slot,
+.featured-demo-card-receiving .entity-card-name-pill {
+  opacity: 0;
+  animation: featuredDemoReceiveImage 5.8s ease-in-out infinite both;
+}
+
+.featured-demo-card-generating .overflow-media-slot,
+.featured-demo-card-generating .entity-card-name-pill {
+  opacity: 0;
+  animation: featuredDemoGeneratedImage 5.8s ease-in-out infinite both;
+  animation-delay: var(--featured-demo-generation-delay, 0s);
+}
+
+.featured-demo-card-generating .entity-card-overlay {
+  animation-delay: var(--featured-demo-generation-delay, 0s);
+}
+
+.featured-demo-generating-state {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 10px;
+  padding: 18px;
+  background:
+    radial-gradient(circle at center, rgba(101, 211, 255, 0.12), rgba(7, 11, 18, 0.82) 68%),
+    rgba(7, 11, 18, 0.7);
+  color: rgba(235, 244, 255, 0.92);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  animation: featuredDemoGeneratingState 5.8s ease-in-out infinite both;
+  animation-delay: var(--featured-demo-generation-delay, 0s);
+}
+
+.featured-demo-generating-spinner {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-top-color: rgba(101, 211, 255, 0.92);
+  animation: featuredDemoSpinner 0.72s linear infinite;
+}
+
+.featured-demo-tour-reference-grid .entity-card-wide.has-image {
+  align-self: start;
+}
+
+.featured-demo-reference-upload-chip {
+  position: absolute;
+  left: 28px;
+  top: 28px;
+  z-index: 8;
+  width: 56px;
+  min-height: 56px;
+  padding: 5px;
+  border: 1px solid rgba(101, 211, 255, 0.44);
+  border-radius: 16px;
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: center;
+  background: rgba(8, 14, 22, 0.94);
+  box-shadow: 0 20px 34px rgba(0, 0, 0, 0.34);
+  pointer-events: none;
+  animation: featuredDemoReferenceDrag 5.8s ease-in-out infinite both;
+}
+
+.featured-demo-reference-upload-chip img {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.featured-demo-reference-upload-chip span {
+  display: none;
+}
+
+.featured-demo-tour-cursor {
+  position: absolute;
+  z-index: 10;
+  color: #fff;
+  filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.58));
+  pointer-events: none;
+}
+
+.featured-demo-tour-cursor.is-media-click {
+  right: 58px;
+  bottom: 118px;
+  animation: featuredDemoMediaClick 4.6s ease-in-out infinite;
+}
+
+.featured-demo-tour-cursor.is-upload-drag {
+  left: 42px;
+  top: 132px;
+  animation: featuredDemoCursorDrag 5.8s ease-in-out infinite both;
+}
+
+.featured-demo-storyboard-grid.storyboard-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 10px;
+}
+
+.featured-demo-storyboard-grid .storyboard-panel {
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.featured-demo-tour-timeline.timeline-bar,
+.featured-demo-video-strip.timeline-bar {
+  min-height: 0;
+  border-top: 1px solid var(--border-subtle);
+  background: rgba(4, 8, 14, 0.82);
+}
+
+.featured-demo-tour-timeline .timeline-bar-header,
+.featured-demo-video-strip .timeline-bar-header {
+  min-height: 52px;
+}
+
+.featured-demo-tour-timeline .timeline-bar-content,
+.featured-demo-video-strip .timeline-bar-content {
+  padding: 16px;
+}
+
+.featured-demo-tour-timeline .timeline-frame {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.featured-demo-tour-timeline .timeline-frame-shell {
+  width: 132px;
+  grid-template-columns: minmax(0, 132px);
+}
+
+.featured-demo-tour-timeline .timeline-frame-thumb.compact {
+  height: 78px;
+  display: block;
+}
+
+.featured-demo-tour-timeline .timeline-frame-thumb > img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.featured-demo-tour-timeline .timeline-dialogue-overlay {
+  inset: 0;
+  padding: 7px;
+}
+
+.featured-demo-dialogue-strip {
+  padding: 10px 16px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(10, 16, 24, 0.9);
+}
+
+.featured-demo-video-detail.detail-content-video {
+  min-height: 410px;
+  padding: 16px;
+}
+
+.featured-demo-video-detail .video-panel-stage {
+  width: 100%;
+  min-height: 360px;
+  max-height: 460px;
+}
+
+.featured-demo-video-detail .video-panel-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.featured-demo-video-strip .timeline-video-segment {
+  margin-top: 0;
+}
+
+.featured-demo-video-strip .timeline-video-segment-card {
+  height: 150px;
+}
+
+.featured-demo-video-strip .timeline-video-segment-shell {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .access-manifesto {
   position: relative;
   padding: 180px 40px;
@@ -23061,6 +24497,192 @@ if __name__ == "__main__":
   50% {
     opacity: 1;
     transform: translateY(-6px);
+  }
+}
+
+@keyframes featuredDemoDragToField {
+  0%,
+  8% {
+    opacity: 0;
+    transform: translate(0, 12px) scale(0.94);
+  }
+  14%,
+  30% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  54%,
+  78% {
+    opacity: 1;
+    transform: translate(var(--demo-drag-x), var(--demo-drag-y)) scale(0.98);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--demo-drag-x), var(--demo-drag-y)) scale(0.92);
+  }
+}
+
+@keyframes featuredDemoFieldPulse {
+  0%,
+  42%,
+  100% {
+    border-color: rgba(77, 201, 255, 0);
+    background: rgba(77, 201, 255, 0);
+  }
+  54%,
+  74% {
+    border-color: rgba(77, 201, 255, 0.44);
+    background: rgba(77, 201, 255, 0.08);
+  }
+}
+
+@keyframes featuredDemoMobileDragToField {
+  0%,
+  8% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.94);
+  }
+  14%,
+  30% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  54%,
+  78% {
+    opacity: 1;
+    transform: translateY(-186px) scale(0.98);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-186px) scale(0.92);
+  }
+}
+
+@keyframes featuredDemoMediaClick {
+  0%,
+  24%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  36%,
+  52% {
+    transform: translate(-18px, -22px) scale(0.92);
+  }
+  64% {
+    transform: translate(-18px, -22px) scale(1);
+  }
+}
+
+@keyframes featuredDemoReferenceDrag {
+  0%,
+  10% {
+    opacity: 0;
+    transform: translate(0, 26px) scale(0.84);
+  }
+  18%,
+  34% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  62%,
+  80% {
+    opacity: 1;
+    transform: translate(96px, 154px) scale(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(96px, 154px) scale(0.82);
+  }
+}
+
+@keyframes featuredDemoReceivingState {
+  0%,
+  52% {
+    opacity: 1;
+  }
+  64%,
+  88% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes featuredDemoReceiveImage {
+  0%,
+  56% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  68%,
+  88% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+@keyframes featuredDemoGeneratingState {
+  0%,
+  54% {
+    opacity: 0;
+  }
+  62%,
+  75% {
+    opacity: 1;
+  }
+  82%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes featuredDemoGeneratedImage {
+  0%,
+  76% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  84%,
+  96% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+@keyframes featuredDemoSpinner {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes featuredDemoCursorDrag {
+  0%,
+  10% {
+    opacity: 0;
+    transform: translate(0, 22px);
+  }
+  18%,
+  34% {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  62%,
+  80% {
+    opacity: 1;
+    transform: translate(102px, 160px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(102px, 160px);
   }
 }
 
@@ -24643,6 +26265,61 @@ if __name__ == "__main__":
     justify-content: flex-start;
   }
 
+  .featured-demo-mode-pills {
+    justify-content: flex-start;
+  }
+
+  .featured-demo-reference-blocks,
+  .featured-demo-drag-tour {
+    grid-template-columns: 1fr;
+  }
+
+  .featured-demo-tour-header,
+  .featured-demo-tour-step {
+    grid-template-columns: 1fr;
+  }
+
+  .featured-demo-tour-step:nth-child(even) {
+    grid-template-columns: 1fr;
+  }
+
+  .featured-demo-tour-step:nth-child(even) .featured-demo-tour-copy,
+  .featured-demo-tour-step:nth-child(even) .featured-demo-tour-panel {
+    order: initial;
+  }
+
+  .featured-demo-tour-header {
+    align-items: flex-start;
+    flex-direction: column;
+    padding-bottom: 42px;
+  }
+
+  .featured-demo-tour-reference-grid.entity-grid,
+  .featured-demo-cast-reference-grid.entity-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .featured-demo-drag-tour {
+    min-height: 250px;
+  }
+
+  .featured-demo-drop-fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .featured-demo-drag-chip {
+    --demo-drag-x: min(36vw, 310px);
+    width: min(180px, 42vw);
+  }
+
+  .featured-demo-drag-chip.is-location {
+    --demo-drag-x: min(54vw, 470px);
+  }
+
+  .featured-demo-drag-chip.is-prop {
+    --demo-drag-x: min(70vw, 610px);
+  }
+
   .access-studio-side {
     border-right: none;
     border-bottom: 1px solid var(--access-line);
@@ -24751,6 +26428,11 @@ if __name__ == "__main__":
     border-radius: 12px;
   }
 
+  .featured-demo-preview.featured-demo-tour {
+    margin-top: 52px;
+    border-radius: 0;
+  }
+
   .featured-demo-toolbar,
   .featured-demo-stage,
   .featured-demo-inspector {
@@ -24785,6 +26467,105 @@ if __name__ == "__main__":
   .featured-demo-timeline {
     grid-auto-columns: 82px;
     padding: 10px 12px 12px;
+  }
+
+  .featured-demo-mode-pills span {
+    min-height: 30px;
+    padding: 7px 8px;
+    font-size: 9px;
+  }
+
+  .featured-demo-timeline-rail {
+    grid-auto-columns: 138px;
+    padding: 10px 12px 12px;
+  }
+
+  .featured-demo-preview-timeline .featured-demo-timeline-rail {
+    grid-auto-columns: 150px;
+    padding: 12px;
+  }
+
+  .featured-demo-rail-frame,
+  .featured-demo-preview-timeline .featured-demo-rail-frame {
+    height: 92px;
+  }
+
+  .featured-demo-reference-blocks {
+    grid-template-columns: 1fr;
+    padding: 12px;
+  }
+
+  .featured-demo-reference-strip {
+    grid-template-columns: repeat(4, minmax(54px, 1fr));
+  }
+
+  .featured-demo-drag-tour {
+    min-height: 354px;
+    margin: 0 12px 14px;
+    padding: 12px;
+  }
+
+  .featured-demo-drop-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .featured-demo-drop-field {
+    min-height: 78px;
+  }
+
+  .featured-demo-drag-chip {
+    left: 22px;
+    bottom: 18px;
+    width: min(170px, calc(100% - 44px));
+    animation: featuredDemoMobileDragToField 6.9s ease-in-out infinite both;
+  }
+
+  .featured-demo-tour-step {
+    padding: 14px;
+    gap: 14px;
+  }
+
+  .featured-demo-tour-copy h3 {
+    font-size: 28px;
+  }
+
+  .featured-demo-tour-copy p {
+    font-size: 14px;
+  }
+
+  .featured-demo-media-style-menu.media-style-modal-grid,
+  .featured-demo-tour-reference-grid.entity-grid,
+  .featured-demo-cast-reference-grid.entity-grid,
+  .featured-demo-storyboard-grid.storyboard-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .featured-demo-tour-cursor.is-upload-drag {
+    display: none;
+  }
+
+  .featured-demo-reference-upload-chip {
+    left: 34px;
+    top: 36px;
+  }
+
+  .featured-demo-tour-timeline .timeline-minimap {
+    display: none;
+  }
+
+  .featured-demo-tour-timeline .timeline-bar-header,
+  .featured-demo-video-strip .timeline-bar-header {
+    grid-template-columns: 1fr;
+    justify-items: start;
+  }
+
+  .featured-demo-video-detail.detail-content-video {
+    min-height: 280px;
+  }
+
+  .featured-demo-video-detail .video-panel-stage {
+    min-height: 250px;
+    border-radius: 16px;
   }
 
   .access-storyboard-grid {
@@ -36477,51 +38258,6 @@ interface AccessPortalProps {
   onEnterStudio?(): void;
 }
 
-const valueProps = [
-  {
-    number: '01',
-    title: 'Dream in plain language.',
-    body: 'Describe the film you want. Morpheus Wire turns intent, references and story material into a production-ready visual plan.',
-  },
-  {
-    number: '02',
-    title: 'Build with your references.',
-    body: 'Upload character looks, locations and mood images so generated frames keep continuity with the world you are directing.',
-  },
-  {
-    number: '03',
-    title: 'See the cut form.',
-    body: 'Move from script to composed frames to timeline in one web studio, with every approved frame connected to the project.',
-  },
-];
-
-const pipelineSteps = [
-  {
-    label: 'Upload',
-    body: 'Bring a script, treatment or outline. Morpheus ingests pages, dialogue and scene headings.',
-  },
-  {
-    label: 'Extract',
-    body: 'The agent produces a structured brief with cast, locations, scenes and beats ready to audit.',
-  },
-  {
-    label: 'Reference',
-    body: 'Characters and settings become reference packs you can approve, revise or regenerate.',
-  },
-  {
-    label: 'Frames',
-    body: 'Approved references become composed frames with framing, action and mood.',
-  },
-  {
-    label: 'Timeline',
-    body: 'Frames land on a timeline with pacing and story beats preserved for review.',
-  },
-  {
-    label: 'Export',
-    body: 'Render video, prepare a lookbook or hand the project to production with context intact.',
-  },
-];
-
 export function AccessPortal({
   mode,
   email,
@@ -36706,38 +38442,16 @@ export function AccessPortal({
 
         <section className="access-block" id="pipeline">
           <div className="access-container">
-            <p className="access-section-eyebrow">Dream · Connect · Build</p>
+            <p className="access-section-eyebrow">Project timeline</p>
             <h2 className="access-section-title">
               Bring a script. Leave with a <em>production</em>.
             </h2>
             <p className="access-section-lede">
-              The studio turns creative direction into a clean web workflow: ingest, extract,
-              reference, frames, timeline and export.
+              The selected demo project renders as a real studio timeline: composed frames, story
+              beats, visible cast, location, props, and a hover-scrolling frame rail.
             </p>
 
-            <div className="access-valueprops">
-              {valueProps.map((item) => (
-                <article className="access-value-card" key={item.number}>
-                  <span>{item.number}</span>
-                  <h3>{item.title}</h3>
-                  <p>{item.body}</p>
-                </article>
-              ))}
-            </div>
-
-            <div className="access-pipeline-wrap">
-              <div className="access-pipeline-line" aria-hidden="true" />
-              <div className="access-pipeline-grid">
-                {pipelineSteps.map((step, index) => (
-                  <article className="access-phase" key={step.label}>
-                    <div className="access-phase-node">{String(index + 1).padStart(2, '0')}</div>
-                    <p className="access-phase-label">Step {String(index + 1).padStart(2, '0')}</p>
-                    <h3>{step.label}</h3>
-                    <p>{step.body}</p>
-                  </article>
-                ))}
-              </div>
-            </div>
+            <FeaturedDemoPreview mode="timeline" />
           </div>
         </section>
 
@@ -36748,11 +38462,12 @@ export function AccessPortal({
               Prompt to film and <em>script to visuals</em> in one room.
             </h2>
             <p className="access-section-lede">
-              Build with references, audit the agent output and watch frames populate into a
-              production timeline without losing the project connection.
+              Follow the selected project through the real studio surfaces: onboarding, media style
+              selection, reference panels, storyboard review, timeline dialogue and muted video clip
+              playback.
             </p>
 
-            <FeaturedDemoPreview />
+            <FeaturedDemoPreview mode="tour" />
           </div>
         </section>
 
@@ -39764,8 +41479,33 @@ export async function reportClientError(payload: ClientErrorPayload): Promise<vo
 ## `apps/morpheus-studio/src/components/FeaturedDemoPreview.tsx`
 
 ```tsx
-import { useEffect, useMemo, useState, type ComponentType } from 'react';
-import { Clock3, Film, MapPin, Package, Play, Users, Video } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type CSSProperties,
+  type MouseEvent,
+} from 'react';
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Clock3,
+  Download,
+  Film,
+  Image,
+  MapPin,
+  MousePointer2,
+  Package,
+  Play,
+  Upload,
+  Users,
+  Video,
+} from 'lucide-react';
+import { MEDIA_STYLES } from '../types';
 
 type DemoTab = 'timeline' | 'cast' | 'locations' | 'props' | 'clip';
 
@@ -39776,6 +41516,13 @@ interface FeaturedDemoEntity {
   description?: string;
   imageUrl?: string | null;
   imageKind?: 'reference' | 'representative_frame' | string;
+}
+
+interface FeaturedDemoDialogue {
+  speakerTag?: string;
+  castId?: string;
+  delivery?: string;
+  text: string;
 }
 
 interface FeaturedDemoFrame {
@@ -39789,6 +41536,7 @@ interface FeaturedDemoFrame {
   locationId?: string | null;
   propIds?: string[];
   emotion?: string;
+  dialogue?: FeaturedDemoDialogue[];
 }
 
 interface FeaturedDemoManifest {
@@ -39820,6 +41568,10 @@ interface TabItem {
   icon: ComponentType<{ size?: number; strokeWidth?: number }>;
 }
 
+interface FeaturedDemoPreviewProps {
+  mode?: 'timeline' | 'tabs' | 'tour';
+}
+
 const FEATURED_DEMO_MANIFEST_URLS = [
   '/api/demo/featured',
   '/demo/featured/manifest.json',
@@ -39840,14 +41592,19 @@ function formatDuration(seconds: number | undefined): string {
   return `${Math.round(seconds)}s`;
 }
 
-export function FeaturedDemoPreview() {
+export function FeaturedDemoPreview(props: FeaturedDemoPreviewProps) {
+  return <FeaturedDemoProjectShowcase {...props} />;
+}
+
+export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPreviewProps) {
   const [demo, setDemo] = useState<FeaturedDemoManifest | null>(null);
-  const [activeTab, setActiveTab] = useState<DemoTab>('timeline');
+  const [activeTab, setActiveTab] = useState<DemoTab>(mode === 'tabs' ? 'cast' : 'timeline');
   const [activeFrameId, setActiveFrameId] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const timelineRailRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let cancelled = false;
     async function loadDemo() {
       try {
         let payload: FeaturedDemoManifest | null = null;
@@ -39855,7 +41612,6 @@ export function FeaturedDemoPreview() {
         for (const url of FEATURED_DEMO_MANIFEST_URLS) {
           try {
             const response = await fetch(url, {
-              signal: controller.signal,
               cache: 'no-cache',
             });
             if (!response.ok) {
@@ -39865,26 +41621,47 @@ export function FeaturedDemoPreview() {
             break;
           } catch (error) {
             lastError = error as Error;
-            if (controller.signal.aborted) return;
+            if (cancelled) return;
           }
         }
         if (!payload) {
           throw lastError || new Error('Featured demo manifest unavailable');
         }
-        if (!controller.signal.aborted) {
+        if (!cancelled) {
           setDemo(payload);
           setActiveFrameId(payload.timeline?.[0]?.id ?? null);
           setLoadFailed(false);
         }
       } catch (error) {
-        if (!controller.signal.aborted) {
+        if (!cancelled) {
           console.warn('Featured demo manifest unavailable:', error);
           setLoadFailed(true);
         }
       }
     }
     void loadDemo();
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleTimelineHoverScroll = useCallback((event: MouseEvent<HTMLDivElement>) => {
+    const rail = timelineRailRef.current;
+    if (!rail || rail.scrollWidth <= rail.clientWidth) {
+      return;
+    }
+    const rect = rail.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const edge = Math.min(130, rect.width * 0.22);
+    let delta = 0;
+    if (x < edge) {
+      delta = -Math.ceil((1 - x / edge) * 34);
+    } else if (x > rect.width - edge) {
+      delta = Math.ceil((1 - (rect.width - x) / edge) * 34);
+    }
+    if (delta !== 0) {
+      rail.scrollBy({ left: delta, behavior: 'smooth' });
+    }
   }, []);
 
   const frames = demo?.timeline ?? [];
@@ -39927,6 +41704,37 @@ export function FeaturedDemoPreview() {
         : activeTab === 'props'
           ? props
           : [];
+  const entityBlocks = [
+    { id: 'cast', label: 'Cast', icon: Users, items: cast },
+    { id: 'locations', label: 'Locations', icon: MapPin, items: locations },
+    { id: 'props', label: 'Props', icon: Package, items: props },
+  ];
+  const tourItems = [
+    {
+      id: 'cast',
+      label: 'Cast field',
+      item: cast[0],
+      fallback: 'Cast reference',
+    },
+    {
+      id: 'location',
+      label: 'Location field',
+      item: locations[0],
+      fallback: 'Location plate',
+    },
+    {
+      id: 'prop',
+      label: 'Prop field',
+      item: props[0],
+      fallback: 'Prop asset',
+    },
+  ];
+  const isTimelineMode = mode === 'timeline';
+  const showcaseLabel = isTimelineMode
+    ? 'Timeline hover rail'
+    : mode === 'tour'
+      ? 'Project operations tour'
+      : 'Project tabs';
 
   if (!demo) {
     return (
@@ -39943,34 +41751,61 @@ export function FeaturedDemoPreview() {
     );
   }
 
+  if (mode === 'tour') {
+    return (
+      <FeaturedDemoTour
+        demo={demo}
+        frames={frames}
+        cast={cast}
+        locations={locations}
+        props={props}
+        activeFrame={activeFrame}
+        activeImageUrl={activeImageUrl}
+        onFrameActivate={setActiveFrameId}
+      />
+    );
+  }
+
   return (
-    <div className="featured-demo-preview" aria-label="Featured Morpheus Wire demo">
+    <div
+      className={`featured-demo-preview featured-demo-preview-${mode}`.trim()}
+      aria-label={`${showcaseLabel} from featured Morpheus Wire demo`}
+    >
       <div className="featured-demo-toolbar">
         <div className="featured-demo-title-block">
-          <span>Featured project</span>
+          <span>{showcaseLabel}</span>
           <strong>{demo.title}</strong>
         </div>
-        <div className="featured-demo-tabs" role="tablist" aria-label="Featured demo sections">
-          {tabItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={`featured-demo-tab ${isActive ? 'is-active' : ''}`.trim()}
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setActiveTab(item.id)}
-                title={item.label}
-              >
-                <Icon size={15} strokeWidth={1.8} />
-                <span>{item.label}</span>
-                <b>{item.count}</b>
-              </button>
-            );
-          })}
-        </div>
+        {isTimelineMode ? (
+          <div className="featured-demo-mode-pills" aria-label="Timeline source counts">
+            <span>{frames.length} frames</span>
+            <span>{cast.length} cast</span>
+            <span>{locations.length} locations</span>
+            <span>{props.length} props</span>
+          </div>
+        ) : (
+          <div className="featured-demo-tabs" role="tablist" aria-label="Featured demo sections">
+            {tabItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`featured-demo-tab ${isActive ? 'is-active' : ''}`.trim()}
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveTab(item.id)}
+                  title={item.label}
+                >
+                  <Icon size={15} strokeWidth={1.8} />
+                  <span>{item.label}</span>
+                  <b>{item.count}</b>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div className="featured-demo-grid">
@@ -40081,6 +41916,7 @@ export function FeaturedDemoPreview() {
               key={frame.id}
               type="button"
               className={`featured-demo-frame-tile ${isActive ? 'is-active' : ''}`.trim()}
+              onMouseEnter={() => setActiveFrameId(frame.id)}
               onClick={() => setActiveFrameId(frame.id)}
               title={frame.label}
             >
@@ -40089,6 +41925,651 @@ export function FeaturedDemoPreview() {
             </button>
           );
         })}
+      </div>
+
+      <div
+        className="featured-demo-timeline-rail"
+        aria-label="Hover-scrolling project timeline rail"
+        ref={timelineRailRef}
+        onMouseMove={handleTimelineHoverScroll}
+      >
+        {frames.map((frame) => {
+          const isActive = frame.id === activeFrame?.id;
+          return (
+            <button
+              key={`rail-${frame.id}`}
+              type="button"
+              className={`featured-demo-rail-frame ${isActive ? 'is-active' : ''}`.trim()}
+              onMouseEnter={() => setActiveFrameId(frame.id)}
+              onFocus={() => setActiveFrameId(frame.id)}
+              onClick={() => setActiveFrameId(frame.id)}
+            >
+              <span>{String(frame.sequence).padStart(2, '0')}</span>
+              {frame.imageUrl ? <img src={frame.imageUrl} alt="" aria-hidden="true" /> : <Film size={18} />}
+              <strong>{formatDuration(frame.duration)}</strong>
+            </button>
+          );
+        })}
+      </div>
+
+      {!isTimelineMode ? (
+        <>
+          <div className="featured-demo-reference-blocks" aria-label="Project material blocks">
+            {entityBlocks.map((block) => {
+              const Icon = block.icon;
+              return (
+                <article className="featured-demo-reference-block" key={block.id}>
+                  <div className="featured-demo-reference-head">
+                    <Icon size={15} strokeWidth={1.8} />
+                    <span>{block.label}</span>
+                    <b>{block.items.length}</b>
+                  </div>
+                  <div className="featured-demo-reference-strip">
+                    {block.items.slice(0, 4).map((item) => (
+                      <div className="featured-demo-reference-thumb" key={`${block.id}-${item.id}`}>
+                        {item.imageUrl ? <img src={item.imageUrl} alt={item.name} /> : <Film size={16} />}
+                        <span>{item.name}</span>
+                      </div>
+                    ))}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          <div className="featured-demo-drag-tour" aria-label="Animated project operations tour">
+            <div className="featured-demo-drag-source">
+              <span>Incoming materials</span>
+              <strong>{demo.title}</strong>
+            </div>
+            <div className="featured-demo-drop-fields">
+              {tourItems.map((item) => (
+                <div className={`featured-demo-drop-field is-${item.id}`} key={item.id}>
+                  <span>{item.label}</span>
+                  <strong>{item.item?.name || item.fallback}</strong>
+                </div>
+              ))}
+            </div>
+            {tourItems.map((item, index) => (
+              <div
+                className={`featured-demo-drag-chip is-${item.id}`}
+                key={`drag-${item.id}`}
+                style={{ animationDelay: `${index * 1.15}s` }}
+              >
+                {item.item?.imageUrl ? <img src={item.item.imageUrl} alt="" aria-hidden="true" /> : null}
+                <span>{item.item?.name || item.fallback}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+interface FeaturedDemoTourProps {
+  demo: FeaturedDemoManifest;
+  frames: FeaturedDemoFrame[];
+  cast: FeaturedDemoEntity[];
+  locations: FeaturedDemoEntity[];
+  props: FeaturedDemoEntity[];
+  activeFrame: FeaturedDemoFrame | null;
+  activeImageUrl: string | null;
+  onFrameActivate(frameId: string): void;
+}
+
+function FeaturedDemoTour({
+  demo,
+  frames,
+  cast,
+  activeFrame,
+  activeImageUrl,
+  onFrameActivate,
+}: FeaturedDemoTourProps) {
+  const selectedStyle =
+    MEDIA_STYLES.find((style) => style.id === demo.mediaStyle) ??
+    MEDIA_STYLES.find((style) => style.name.toLowerCase() === String(demo.mediaStyle || '').toLowerCase()) ??
+    MEDIA_STYLES[0];
+  const styleOptions = [
+    selectedStyle,
+    ...MEDIA_STYLES.filter((style) => style.id !== selectedStyle.id),
+  ].slice(0, 4);
+  const visibleFrames = frames.slice(0, 6);
+  const incomingCast = cast[0] ?? null;
+  const generatedCast = cast.slice(1, 4);
+  const dialogueFrame = frames.find((frame) => frame.dialogue?.length) ?? activeFrame ?? frames[1] ?? frames[0] ?? null;
+  const dialogue = dialogueFrame?.dialogue?.[0] ?? null;
+  const videoPoster = demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || undefined;
+
+  return (
+    <div className="featured-demo-preview featured-demo-tour" aria-label="Featured project workflow tour">
+      <div className="featured-demo-tour-stack">
+        <section className="featured-demo-tour-step">
+          <TourStepCopy
+            title="Onboard the project"
+            body="Bring in the script, treatment or outline. Pick the visual style and the project starts with one clear creative direction."
+            result="The demo shows the same intake surface the studio uses before extraction begins."
+          />
+            <div className="featured-demo-tour-panel featured-demo-tour-onboarding-panel">
+            <div className="onboarding-wizard featured-demo-onboarding-mini">
+              <div className="wizard-content">
+                <div className="wizard-surface glass-panel">
+                  <div className="wizard-step">
+                    <p className="step-label">Project setup</p>
+                    <h3 className="step-title">{demo.title}</h3>
+                    <div className="story-intake is-dragging">
+                      <div className="featured-demo-story-text">
+                        {demo.summary || 'Project source material is ready for extraction.'}
+                      </div>
+                      <div className="story-upload-row">
+                        <button className="story-upload-btn" type="button">
+                          <Upload size={14} />
+                          Upload source
+                        </button>
+                        <span className="story-upload-caption">Script, treatment, outline, or images</span>
+                      </div>
+                    </div>
+                    <div className="media-style-field">
+                      <button className="media-style-trigger open" type="button">
+                        <span className="media-style-trigger-preview">
+                          {selectedStyle.thumbnailUrl ? <img src={selectedStyle.thumbnailUrl} alt="" /> : null}
+                        </span>
+                        <span className="media-style-trigger-copy">
+                          <span className="media-style-trigger-kicker">Media style</span>
+                          <span className="media-style-trigger-name">{selectedStyle.name}</span>
+                          <span className="media-style-trigger-description">{selectedStyle.description}</span>
+                        </span>
+                        <span className="media-style-trigger-action">
+                          Change <ChevronDown size={14} />
+                        </span>
+                      </button>
+                      <div className="media-style-grid media-style-modal-grid featured-demo-media-style-menu">
+                        {styleOptions.map((style) => (
+                          <button
+                            className={`media-style-option ${style.id === selectedStyle.id ? 'selected' : ''}`.trim()}
+                            type="button"
+                            key={style.id}
+                          >
+                            <span className="media-style-preview">
+                              {style.thumbnailUrl ? (
+                                <img className="media-style-preview-image" src={style.thumbnailUrl} alt="" />
+                              ) : null}
+                            </span>
+                            <span className="media-style-name">{style.name}</span>
+                            {style.id === selectedStyle.id ? (
+                              <span className="media-style-selected-mark">
+                                <Check size={13} />
+                              </span>
+                            ) : null}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <MousePointer2 className="featured-demo-tour-cursor is-media-click" size={22} />
+            </div>
+          </div>
+        </section>
+
+        <section className="featured-demo-tour-step">
+          <TourStepCopy
+            title="Organize references"
+            body="Let Morpheus generate your story materials or use your own. A portrait drops into an open cast card, then the rest of the cast begins filling in."
+            result="Morpheus is generating the supporting character cards while your uploaded reference stays connected to the project."
+          />
+          <div className="featured-demo-tour-panel featured-demo-project-panel">
+            <div className="detail-content">
+              <div className="entity-grid featured-demo-tour-reference-grid featured-demo-cast-reference-grid">
+                <DemoEntityProjectCard entity={incomingCast} kind="cast" typeLabel="Cast" isReceivingUpload />
+                {generatedCast.map((entity, index) => (
+                  <DemoEntityProjectCard
+                    entity={entity}
+                    kind="cast"
+                    typeLabel="Cast"
+                    key={entity.id}
+                    isGenerating
+                    generationIndex={index}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="featured-demo-reference-upload-chip">
+              {incomingCast?.imageUrl ? <img src={incomingCast.imageUrl} alt="" aria-hidden="true" /> : <Image size={16} />}
+              <span>{incomingCast?.name || 'Cast portrait'}</span>
+            </div>
+            <MousePointer2 className="featured-demo-tour-cursor is-upload-drag" size={22} />
+          </div>
+        </section>
+
+        <section className="featured-demo-tour-step">
+          <TourStepCopy
+            title="Review storyboard and dialogue"
+            body="Frames become a storyboard you can scan. Dialogue stays under the frame timeline so the shot and line stay connected."
+            result="The storyboard and timeline are pulled from the selected project, not a separate mockup."
+          />
+          <div className="featured-demo-tour-panel featured-demo-project-panel">
+            <div className="detail-content">
+              <div className="storyboard-toolbar">
+                <span className="storyboard-toolbar-count">
+                  {frames.length} frame{frames.length === 1 ? '' : 's'}
+                </span>
+                <button type="button" className="storyboard-download-link">
+                  <Download size={15} />
+                  Download ZIP
+                </button>
+              </div>
+              <div className="storyboard-grid featured-demo-storyboard-grid">
+                {visibleFrames.slice(0, 3).map((frame, index) => (
+                  <DemoStoryboardPanel
+                    frame={frame}
+                    isSelected={frame.id === dialogueFrame?.id || (!dialogueFrame && index === 1)}
+                    key={frame.id}
+                    onActivate={onFrameActivate}
+                  />
+                ))}
+              </div>
+            </div>
+            <DemoTimelineStrip
+              frames={visibleFrames}
+              activeFrame={dialogueFrame}
+              dialogue={dialogue}
+              onFrameActivate={onFrameActivate}
+            />
+          </div>
+        </section>
+
+        <section className="featured-demo-tour-step">
+          <TourStepCopy
+            title="Preview video and clip timeline"
+            body="The same project turns into a muted clip preview. The clip timeline underneath keeps the frame sequence visible while the video plays."
+            result="A finished project becomes a quiet walkthrough of the production flow."
+          />
+          <div className="featured-demo-tour-panel featured-demo-project-panel">
+            <div className="detail-content detail-content-video featured-demo-video-detail">
+              <div className="video-panel-shell">
+                <div className={`video-panel-stage ${demo.overviewVideoUrl ? 'has-video' : 'is-empty'}`.trim()}>
+                  {demo.overviewVideoUrl ? (
+                    <div className="video-panel-player-stack">
+                      <video
+                        className="video-panel-player is-active"
+                        src={demo.overviewVideoUrl}
+                        poster={videoPoster}
+                        muted
+                        autoPlay
+                        loop
+                        playsInline
+                        preload="metadata"
+                      />
+                    </div>
+                  ) : (
+                    <div className="video-panel-empty-state">
+                      <div className="video-panel-empty-icon">
+                        <Play size={30} />
+                      </div>
+                      <div className="video-panel-empty-copy">
+                        <h3>Waiting for generated clips</h3>
+                        <p>The panel auto-populates once clips are ready.</p>
+                      </div>
+                    </div>
+                  )}
+                  <div className="video-panel-overlay">
+                    <div className="video-panel-copy">
+                      <span className="video-panel-kicker">Silent video preview</span>
+                      <strong className="video-panel-title">{activeFrame?.label || 'Clip review'}</strong>
+                      <span className="video-panel-description">{demo.summary}</span>
+                    </div>
+                    <div className="video-panel-actions">
+                      <button
+                        type="button"
+                        className="video-panel-mode-toggle is-playthrough"
+                        aria-label="Switch video preview mode"
+                      >
+                        <span className="video-panel-mode-track" aria-hidden="true">
+                          <span className="video-panel-mode-slot video-panel-mode-slot-left">
+                            <Video size={14} />
+                          </span>
+                          <span className="video-panel-mode-slot video-panel-mode-slot-center">
+                            <span className="video-panel-mode-center-primary">
+                              <Video size={14} />
+                            </span>
+                            <span className="video-panel-mode-center-secondary">
+                              <ArrowRight size={14} />
+                            </span>
+                          </span>
+                          <span className="video-panel-mode-slot video-panel-mode-slot-right">
+                            <Video size={14} />
+                          </span>
+                        </span>
+                      </button>
+                      <button type="button" className="video-panel-action is-secondary">
+                        <Download size={15} />
+                        Export
+                      </button>
+                    </div>
+                  </div>
+                  <button className="video-panel-playhead" type="button" aria-label="Play video preview">
+                    <Play size={24} />
+                  </button>
+                </div>
+              </div>
+            </div>
+            <DemoVideoClipStrip frames={visibleFrames} videoUrl={demo.overviewVideoUrl || null} posterUrl={videoPoster} />
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function TourStepCopy({
+  title,
+  body,
+  result,
+}: {
+  title: string;
+  body: string;
+  result: string;
+}) {
+  return (
+    <div className="featured-demo-tour-copy">
+      <h3>{title}</h3>
+      <p>{body}</p>
+      <small>{result}</small>
+    </div>
+  );
+}
+
+function DemoEntityProjectCard({
+  entity,
+  kind,
+  typeLabel,
+  isDragTarget = false,
+  isReceivingUpload = false,
+  isGenerating = false,
+  generationIndex = 0,
+}: {
+  entity: FeaturedDemoEntity | null;
+  kind: 'cast' | 'location' | 'prop';
+  typeLabel: string;
+  isDragTarget?: boolean;
+  isReceivingUpload?: boolean;
+  isGenerating?: boolean;
+  generationIndex?: number;
+}) {
+  const hasImage = Boolean(entity?.imageUrl);
+  const shouldShowImage = hasImage || isReceivingUpload;
+  const isCast = kind === 'cast';
+  const isWide = kind === 'location';
+  const Icon = kind === 'cast' ? Users : kind === 'location' ? MapPin : Package;
+  const name = entity?.name || typeLabel;
+  const description = entity?.description || entity?.role || 'Reference asset';
+
+  return (
+    <article
+      className={`entity-card ${isCast ? 'entity-card-cast' : ''} ${isWide ? 'entity-card-wide' : ''} ${
+        shouldShowImage ? 'has-image' : 'no-image'
+      } ${isDragTarget ? 'is-drag-over' : ''} ${isReceivingUpload ? 'featured-demo-card-receiving' : ''} ${
+        isGenerating ? 'featured-demo-card-generating' : ''
+      }`.trim()}
+      style={isGenerating ? ({ '--featured-demo-generation-delay': `${generationIndex * 0.34}s` } as CSSProperties) : undefined}
+    >
+      <div className={`entity-card-image ${isCast ? 'cast' : ''} ${isWide ? 'wide' : ''}`.trim()}>
+        <button type="button" className="entity-card-upload-btn" aria-label={`Upload reference image for ${name}`}>
+          <Upload size={15} />
+        </button>
+        {shouldShowImage ? (
+          <>
+            <div className="overflow-media-slot">
+              {entity?.imageUrl ? (
+                <img className={isCast ? 'entity-card-img-cast' : undefined} src={entity.imageUrl} alt={name} />
+              ) : null}
+            </div>
+            {isReceivingUpload ? (
+              <div className="entity-card-empty-state featured-demo-receiving-state is-active">
+                <Icon size={30} style={{ color: 'var(--text-muted)' }} />
+                <p className="entity-card-empty-copy">Drop a cast portrait here.</p>
+              </div>
+            ) : null}
+            {isGenerating ? (
+              <div className="featured-demo-generating-state" aria-hidden="true">
+                <span className="featured-demo-generating-spinner" />
+                <span>Morpheus is generating</span>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <div className={`entity-card-empty-state ${isDragTarget ? 'is-active' : ''}`.trim()}>
+            <Icon size={30} style={{ color: 'var(--text-muted)' }} />
+            <p className="entity-card-empty-copy">Drag and drop reference image or let the system decide.</p>
+          </div>
+        )}
+        {shouldShowImage ? (
+          <>
+            {isCast || kind === 'prop' ? (
+              <div className="entity-card-name-pill">
+                <span>{name}</span>
+              </div>
+            ) : null}
+            <div className="entity-card-overlay">
+              <div className="entity-card-overlay-header">
+                <span className="entity-card-name entity-card-name-overlay">{name}</span>
+              </div>
+              <span className="entity-card-type entity-card-type-overlay">{typeLabel}</span>
+              <p className="entity-card-story-summary entity-card-story-summary-overlay">{description}</p>
+            </div>
+          </>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+function DemoStoryboardPanel({
+  frame,
+  isSelected,
+  onActivate,
+}: {
+  frame: FeaturedDemoFrame;
+  isSelected: boolean;
+  onActivate(frameId: string): void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`storyboard-panel ${frame.imageUrl ? 'has-image' : 'no-image'} ${isSelected ? 'is-selected' : ''}`.trim()}
+      onMouseEnter={() => onActivate(frame.id)}
+      onFocus={() => onActivate(frame.id)}
+    >
+      {frame.imageUrl ? (
+        <div className="overflow-media-slot">
+          <img src={frame.imageUrl} alt={frame.label} />
+        </div>
+      ) : (
+        <div className="storyboard-panel-text">
+          <div className="storyboard-panel-meta">
+            <span className="storyboard-panel-sequence">#{frame.sequence}</span>
+            <span className="storyboard-panel-shot">{frame.label}</span>
+          </div>
+          <p className="storyboard-panel-copy">{frame.beat}</p>
+        </div>
+      )}
+      {frame.imageUrl ? (
+        <div className="storyboard-panel-overlay">
+          <div className="storyboard-panel-overlay-meta">
+            <span className="storyboard-panel-sequence">#{frame.sequence}</span>
+            <span className="storyboard-panel-shot">{frame.label}</span>
+          </div>
+          <p className="storyboard-panel-overlay-copy">{frame.beat || frame.emotion}</p>
+        </div>
+      ) : null}
+      {isSelected ? (
+        <div className="storyboard-panel-selected-mark" aria-hidden="true">
+          <Check size={14} style={{ color: 'var(--bg-primary)' }} />
+        </div>
+      ) : null}
+    </button>
+  );
+}
+
+function DemoTimelineStrip({
+  frames,
+  activeFrame,
+  dialogue,
+  onFrameActivate,
+}: {
+  frames: FeaturedDemoFrame[];
+  activeFrame: FeaturedDemoFrame | null;
+  dialogue: FeaturedDemoDialogue | null;
+  onFrameActivate(frameId: string): void;
+}) {
+  return (
+    <div className="timeline-bar featured-demo-tour-timeline">
+      <div className="timeline-bar-header">
+        <div className="timeline-bar-side">
+          <span className="timeline-bar-title">Timeline</span>
+          <span className="timeline-bar-meta">{frames.length} frames</span>
+        </div>
+        <div className="timeline-minimap" aria-hidden="true">
+          <div className="timeline-minimap-track">
+            {frames.map((frame) => (
+              <span
+                key={`mini-${frame.id}`}
+                className={`timeline-minimap-segment has-media ${
+                  frame.id === activeFrame?.id ? 'is-selected' : ''
+                }`.trim()}
+              />
+            ))}
+          </div>
+          <span className="timeline-minimap-readout">#{activeFrame?.sequence ?? 1}</span>
+        </div>
+        <div className="timeline-bar-side timeline-bar-side-right">
+          <div className="timeline-media-toggle">
+            <button className="timeline-media-pill active" type="button">
+              <Image size={12} />
+              Image
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="timeline-bar-content">
+        <div className="timeline-rail timeline-linear-strip">
+          {frames.map((frame) => {
+            const isSelected = frame.id === activeFrame?.id;
+            return (
+              <button
+                className="timeline-frame compact"
+                type="button"
+                key={frame.id}
+                onMouseEnter={() => onFrameActivate(frame.id)}
+                onFocus={() => onFrameActivate(frame.id)}
+              >
+                <span className="timeline-frame-shell">
+                  <span className={`timeline-frame-thumb compact ${isSelected ? 'selected' : ''}`.trim()}>
+                    {frame.imageUrl ? <img src={frame.imageUrl} alt="" /> : <Image size={18} />}
+                    {isSelected && dialogue ? (
+                      <span className="timeline-dialogue-overlay">
+                        <span className="timeline-dialogue-stack">
+                          <span className="timeline-dialogue-line">
+                            <span className="timeline-dialogue-speaker">{dialogue.speakerTag || 'Dialogue'}:</span>{' '}
+                            <span className="timeline-dialogue-copy">{dialogue.text}</span>
+                          </span>
+                        </span>
+                      </span>
+                    ) : null}
+                  </span>
+                </span>
+                <span className="timeline-frame-number">#{frame.sequence}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {dialogue ? (
+        <div className="featured-demo-dialogue-strip">
+          <div className="timeline-dialogue-line">
+            <span className="timeline-dialogue-speaker">{dialogue.speakerTag || 'Dialogue'}:</span>{' '}
+            <span className="timeline-dialogue-copy">{dialogue.text}</span>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function DemoVideoClipStrip({
+  frames,
+  videoUrl,
+  posterUrl,
+}: {
+  frames: FeaturedDemoFrame[];
+  videoUrl: string | null;
+  posterUrl?: string;
+}) {
+  const duration = frames.reduce((total, frame) => total + (frame.duration || 4), 0);
+  return (
+    <div className="timeline-bar featured-demo-video-strip">
+      <div className="timeline-bar-header">
+        <div className="timeline-bar-side">
+          <span className="timeline-bar-title">Clip timeline</span>
+          <span className="timeline-bar-meta">1 clip · {duration.toFixed(1)}s</span>
+        </div>
+        <div className="timeline-bar-side timeline-bar-side-right">
+          <div className="timeline-media-toggle">
+            <button className="timeline-media-pill active" type="button">
+              <Video size={12} />
+              Video
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="timeline-bar-content">
+        <div className="timeline-rail timeline-linear-strip is-video-strip">
+          <div className="timeline-video-segment compact bundle" style={{ width: '420px' }}>
+            <div className="timeline-video-segment-shell">
+              <div className="timeline-video-segment-card selected">
+                <div className="timeline-video-segment-media">
+                  {videoUrl ? (
+                    <video
+                      className="timeline-video-segment-preview"
+                      src={videoUrl}
+                      poster={posterUrl}
+                      muted
+                      playsInline
+                      preload="metadata"
+                    />
+                  ) : (
+                    <div className="timeline-media-window-placeholder">
+                      <Play size={16} />
+                      <span>Clip pending</span>
+                    </div>
+                  )}
+                  <div className="timeline-video-sheen" />
+                  <span className="timeline-video-segment-play">
+                    <Play size={14} fill="currentColor" />
+                  </span>
+                  <div className="timeline-video-segment-stills" aria-hidden="true">
+                    {frames.slice(0, 4).map((frame) => (
+                      <span className="timeline-video-segment-still" key={`still-${frame.id}`}>
+                        {frame.imageUrl ? <img src={frame.imageUrl} alt="" /> : null}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="timeline-video-segment-meta">
+                  <span className="timeline-video-segment-kicker">Video Bundle</span>
+                  <span className="timeline-video-segment-range">
+                    #{frames[0]?.sequence ?? 1}-{frames[frames.length - 1]?.sequence ?? frames.length}
+                  </span>
+                  <span className="timeline-video-segment-detail">
+                    {frames.length} frames · {duration.toFixed(1)}s
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -58235,298 +60716,17 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
 ## `apps/morpheus-studio/src/components/team-console/ProjectsTab.tsx`
 
 ```tsx
-import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Search } from 'lucide-react';
-import {
-  fetchAllPlatformProjects,
-  fetchProjectMechanicalBreakdown,
-  fetchOperationsSnapshot,
-  type MechanicalProjectEntry,
-  type PlatformProject,
-  type OperationsSnapshot,
-} from '../../lib/teamConsoleApi';
+import { ProjectsHub } from './ProjectsHub';
 
-export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessToken: string; isSuperAdmin?: boolean }) {
-  const [projects, setProjects] = useState<PlatformProject[]>([]);
-  const [snapshot, setSnapshot] = useState<OperationsSnapshot | null>(null);
-  const [mechanics, setMechanics] = useState<Record<string, MechanicalProjectEntry>>({});
-  const [loading, setLoading] = useState(false);
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [selectedProject, setSelectedProject] = useState<PlatformProject | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [p, s, m] = await Promise.all([
-        fetchAllPlatformProjects(teamId, { accessToken, limit: 500 }).catch(() => ({ projects: [] })),
-        fetchOperationsSnapshot(teamId, { accessToken, limitJobs: 100, limitEvents: 200 }).catch(() => ({ snapshot: null })),
-        fetchProjectMechanicalBreakdown(teamId, { accessToken }).catch(() => ({ projects: [] as MechanicalProjectEntry[] })),
-      ]);
-      setProjects(p.projects);
-      setSnapshot(s.snapshot);
-      setMechanics(Object.fromEntries(m.projects.map((project) => [project.project_id, project])));
-    } catch {
-      // ignore
-    } finally {
-      setLoading(false);
-    }
-  }, [accessToken, teamId]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const filtered = projects.filter((p) => {
-    const matchesSearch = !search || p.name?.toLowerCase().includes(search.toLowerCase()) || p.id?.toLowerCase().includes(search.toLowerCase());
-    const matchesStatus = !statusFilter || p.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
-
-  const projectJobs = (projectId: string) => snapshot?.recent_jobs.filter((j) => j.project_id === projectId) ?? [];
-  const projectEvents = (projectId: string) => snapshot?.recent_events.filter((e) => e.project_id === projectId) ?? [];
-  const formatUsd = (v: number) => `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const formatBytes = (v: number) => {
-    if (v >= 1024 * 1024) return `${(v / (1024 * 1024)).toFixed(1)} MB`;
-    if (v >= 1024) return `${(v / 1024).toFixed(1)} KB`;
-    return `${v.toLocaleString()} B`;
-  };
-
-  if (selectedProject) {
-    const jobs = projectJobs(selectedProject.id);
-    const events = projectEvents(selectedProject.id);
-    const mechanical = mechanics[selectedProject.id];
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-        <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <button className="team-console-back" type="button" onClick={() => setSelectedProject(null)}>
-            <ArrowLeft size={14} />
-            Back to projects
-          </button>
-          <span className="team-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
-            {selectedProject.status}
-          </span>
-        </div>
-
-        <div className="team-console-card">
-          <p className="team-console-eyebrow">Project detail</p>
-          <h3>{selectedProject.name}</h3>
-          <p style={{ color: '#5f6b7a', fontSize: 13 }}>{selectedProject.id}</p>
-          <div style={{ display: 'flex', gap: 16, marginTop: 8, flexWrap: 'wrap' }}>
-            <div><strong style={{ fontSize: 13 }}>Owner</strong><div style={{ color: '#5f6b7a', fontSize: 13 }}>{selectedProject.owner_email || '—'}</div></div>
-            <div><strong style={{ fontSize: 13 }}>Progress</strong><div style={{ color: '#5f6b7a', fontSize: 13 }}>{(selectedProject.progress ?? 0)}%</div></div>
-            <div><strong style={{ fontSize: 13 }}>Gate</strong><div style={{ color: '#5f6b7a', fontSize: 13 }}>{selectedProject.current_gate || '—'}</div></div>
-            <div><strong style={{ fontSize: 13 }}>Updated</strong><div style={{ color: '#5f6b7a', fontSize: 13 }}>{new Date(selectedProject.updated_at).toLocaleString()}</div></div>
-          </div>
-        </div>
-
-        {mechanical && (
-          <div className="team-console-card">
-            <p className="team-console-eyebrow">Mechanical footprint</p>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginTop: 10 }}>
-              <ProjectMetric label="Cost" value={formatUsd(mechanical.cost.total)} />
-              <ProjectMetric label="Media" value={`${mechanical.usage.image_generations} images / ${mechanical.usage.video_generations} videos`} />
-              <ProjectMetric label="LLM input" value={`${mechanical.usage.input_tokens.toLocaleString()} tokens`} />
-              <ProjectMetric label="Onboarding" value={formatBytes(mechanical.mechanics.onboarding_bytes)} />
-              <ProjectMetric label="Source text" value={formatBytes(mechanical.mechanics.source_text_bytes)} />
-              <ProjectMetric label="Frames" value={`${mechanical.mechanics.composed_frame_count}/${mechanical.mechanics.graph_frame_count}`} />
-              <ProjectMetric label="Signals" value={`${mechanical.observability.error_events} errors / ${mechanical.observability.warning_events} warnings`} />
-            </div>
-            <div style={{ display: 'grid', gap: 7, marginTop: 14 }}>
-              <ProjectBar label="Cost" percent={mechanical.bars.cost_percent} color="#0f62fe" />
-              <ProjectBar label="Input" percent={mechanical.bars.input_percent} color="#059669" />
-              <ProjectBar label="Signals" percent={mechanical.bars.observability_percent} color="#dc2626" />
-            </div>
-          </div>
-        )}
-
-        {/* Phase strip placeholder */}
-        <div className="team-console-card">
-          <p className="team-console-eyebrow">Pipeline phases</p>
-          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-            {[1, 2, 3, 4, 5, 6, 7].map((phase) => (
-              <div
-                key={phase}
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 10,
-                  display: 'grid',
-                  placeItems: 'center',
-                  fontWeight: 800,
-                  fontSize: 13,
-                  background: phase <= (selectedProject.progress ?? 0) / 14 ? '#0f62fe' : '#e2e8f0',
-                  color: phase <= (selectedProject.progress ?? 0) / 14 ? '#fff' : '#64748b',
-                }}
-              >
-                {phase}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Job log */}
-        <div className="team-console-card">
-          <p className="team-console-eyebrow">Recent jobs</p>
-          {jobs.length > 0 ? (
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
-                <thead>
-                  <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)' }}>
-                    <th style={{ padding: '6px 10px' }}>Time</th>
-                    <th style={{ padding: '6px 10px' }}>Job</th>
-                    <th style={{ padding: '6px 10px' }}>Status</th>
-                    <th style={{ padding: '6px 10px' }}>Phase</th>
-                    <th style={{ padding: '6px 10px' }}>Progress</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {jobs.slice(0, 20).map((j) => (
-                    <tr key={j.id} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
-                      <td style={{ padding: '6px 10px', whiteSpace: 'nowrap', color: '#5f6b7a' }}>{new Date(j.updated_at).toLocaleTimeString()}</td>
-                      <td style={{ padding: '6px 10px', fontWeight: 500 }}>{j.job_key}</td>
-                      <td style={{ padding: '6px 10px' }}>
-                        <StatusBadge status={j.status} />
-                      </td>
-                      <td style={{ padding: '6px 10px', color: '#5f6b7a' }}>{j.active_phase ?? j.target_phase ?? '—'}</td>
-                      <td style={{ padding: '6px 10px', color: '#5f6b7a' }}>{j.progress ?? 0}%</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p style={{ color: '#94a3b8', fontSize: 13 }}>No recent jobs.</p>
-          )}
-        </div>
-
-        {/* Event log */}
-        <div className="team-console-card">
-          <p className="team-console-eyebrow">Recent events</p>
-          {events.length > 0 ? (
-            <div style={{ display: 'grid', gap: 6 }}>
-              {events.slice(0, 20).map((e) => (
-                <div key={e.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '6px 0', borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
-                  <span style={{ color: '#1f2937' }}>{e.message || e.event}</span>
-                  <span style={{ color: '#5f6b7a', whiteSpace: 'nowrap' }}>{new Date(e.created_at).toLocaleTimeString()}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p style={{ color: '#94a3b8', fontSize: 13 }}>No recent events.</p>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div className="team-console-card" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-        <div style={{ position: 'relative', flex: '1 1 240px' }}>
-          <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-          <input
-            type="text"
-            placeholder="Search projects…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ padding: '8px 12px 8px 32px', borderRadius: 10, border: '1px solid rgba(15,23,42,0.1)', width: '100%', fontSize: 13 }}
-          />
-        </div>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid rgba(15,23,42,0.1)', fontSize: 13 }}>
-          <option value="">All statuses</option>
-          <option value="running">Running</option>
-          <option value="error">Error</option>
-          <option value="complete">Complete</option>
-          <option value="draft">Draft</option>
-        </select>
-        <span style={{ fontSize: 12, color: '#5f6b7a' }}>{filtered.length} projects</span>
-      </div>
-
-      <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)', background: '#f7f9fc' }}>
-                <th style={{ padding: '10px 14px' }}>Project</th>
-                <th style={{ padding: '10px 14px' }}>Creator</th>
-                <th style={{ padding: '10px 14px' }}>Status</th>
-                <th style={{ padding: '10px 14px' }}>Progress</th>
-                <th style={{ padding: '10px 14px' }}>Cost</th>
-                <th style={{ padding: '10px 14px' }}>Input</th>
-                <th style={{ padding: '10px 14px' }}>Last active</th>
-                <th style={{ padding: '10px 14px' }}></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((p) => {
-                const mechanical = mechanics[p.id];
-
-                return (
-                  <tr key={p.id} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
-                    <td style={{ padding: '8px 14px' }}>
-                      <div style={{ fontWeight: 600 }}>{p.name}</div>
-                      <div style={{ fontSize: 11, color: '#94a3b8', fontFamily: 'monospace' }}>{p.id.slice(0, 20)}…</div>
-                    </td>
-                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{p.owner_email || '—'}</td>
-                    <td style={{ padding: '8px 14px' }}><StatusBadge status={p.status} /></td>
-                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{p.progress ?? 0}%</td>
-                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{mechanical ? formatUsd(mechanical.cost.total) : '—'}</td>
-                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>
-                      {mechanical ? formatBytes(mechanical.mechanics.total_input_text_bytes) : '—'}
-                    </td>
-                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12, whiteSpace: 'nowrap' }}>
-                      {new Date(p.updated_at).toLocaleDateString()}
-                    </td>
-                    <td style={{ padding: '8px 14px' }}>
-                      <button className="team-console-back" type="button" style={{ minHeight: 32, padding: '0 12px', fontSize: 12 }} onClick={() => setSelectedProject(p)}>
-                        View
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-              {filtered.length === 0 && !loading && (
-                <tr><td colSpan={8} style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>No projects match.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ProjectMetric({ label, value }: { label: string; value: string }) {
-  return (
-    <div style={{ border: '1px solid rgba(15,23,42,0.08)', borderRadius: 8, padding: 12 }}>
-      <div style={{ fontSize: 11, color: '#64748b', fontWeight: 800, textTransform: 'uppercase' }}>{label}</div>
-      <div style={{ marginTop: 4, fontSize: 14, fontWeight: 800, color: '#0f172a' }}>{value}</div>
-    </div>
-  );
-}
-
-function ProjectBar({ label, percent, color }: { label: string; percent: number; color: string }) {
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: '64px 1fr 44px', gap: 10, alignItems: 'center', fontSize: 12 }}>
-      <span style={{ color: '#64748b', fontWeight: 700 }}>{label}</span>
-      <div style={{ height: 8, borderRadius: 999, background: '#e5e7eb', overflow: 'hidden' }}>
-        <div style={{ height: '100%', width: `${Math.max(0, Math.min(100, percent))}%`, background: color }} />
-      </div>
-      <span style={{ textAlign: 'right', color: '#334155', fontWeight: 700 }}>{Math.round(percent)}%</span>
-    </div>
-  );
-}
-
-function StatusBadge({ status }: { status: string }) {
-  const s = String(status || 'unknown').toLowerCase();
-  const color = s === 'error' || s === 'failed' ? '#dc2626' : s === 'running' ? '#0f62fe' : s === 'complete' || s === 'succeeded' ? '#059669' : '#64748b';
-  const bg = color + '14';
-  return (
-    <span style={{ fontSize: 11, fontWeight: 800, color, background: bg, padding: '2px 10px', borderRadius: 999, textTransform: 'capitalize' }}>
-      {status}
-    </span>
-  );
+export function ProjectsTab({
+  accessToken,
+  isSuperAdmin = false,
+}: {
+  teamId: string;
+  accessToken: string;
+  isSuperAdmin?: boolean;
+}) {
+  return <ProjectsHub accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
 }
 ```
 
@@ -177798,13 +179998,40 @@ def frame_sort_key(frame: dict[str, Any]) -> tuple[int, str]:
 
 
 def frame_label(frame: dict[str, Any]) -> str:
-    sequence = frame.get("sequenceIndex") or frame.get("sequence")
-    if sequence:
+    if frame.get("sequenceIndex") is not None:
+        try:
+            return f"Frame {int(frame.get('sequenceIndex')) + 1:03d}"
+        except (TypeError, ValueError):
+            pass
+    sequence = frame.get("sequence")
+    if sequence is not None:
         try:
             return f"Frame {int(sequence):03d}"
         except (TypeError, ValueError):
             pass
     return str(frame.get("frameId") or "Frame")
+
+
+def frame_dialogue(frame: dict[str, Any]) -> list[dict[str, str]]:
+    rows = frame.get("dialogue")
+    if not isinstance(rows, list):
+        return []
+    normalized: list[dict[str, str]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        text = str(row.get("text") or "").strip()
+        if not text:
+            continue
+        normalized.append(
+            {
+                "speakerTag": str(row.get("speaker_tag") or row.get("speakerTag") or "").strip(),
+                "castId": str(row.get("cast_id") or row.get("castId") or "").strip(),
+                "delivery": str(row.get("tone_delivery") or row.get("delivery") or "").strip(),
+                "text": text,
+            }
+        )
+    return normalized
 
 
 def first_frame_url_for_entity(
@@ -177967,6 +180194,7 @@ def build_manifest(
                 "locationId": str(frame.get("locationId") or "").strip() or None,
                 "propIds": [str(value) for value in frame.get("propIds", []) if str(value).strip()],
                 "emotion": str(frame.get("emotion") or "").strip(),
+                "dialogue": frame_dialogue(frame),
             }
         )
 
@@ -194817,6 +197045,7 @@ def _client_for(
     calls: dict[str, Any] | None = None,
     user_project_dir=None,
     read_json_if_exists=None,
+    project_asset_urls=None,
 ) -> TestClient:
     app = FastAPI()
     calls = calls if calls is not None else {"selects": [], "logs": []}
@@ -194832,6 +197061,7 @@ def _client_for(
         gateway_log=lambda *args, **kwargs: calls["logs"].append((args, kwargs)),
         user_project_dir=user_project_dir,
         read_json_if_exists=read_json_if_exists,
+        project_asset_urls=project_asset_urls,
     )
     register_gateway_public_routes(app, lambda: deps)
     return TestClient(app)
@@ -195006,6 +197236,61 @@ def test_public_featured_demo_external_path_can_resolve_owner_project_prefix(tmp
 
     assert response.status_code == 200
     assert response.json()["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/f_001.png"
+
+
+def test_public_featured_demo_uses_signed_remote_project_media(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_remote_media"
+    project_dir = tmp_path / owner_id / project_id
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Remote Media Demo",
+                "frames": [
+                    {
+                        "frameId": "f_001",
+                        "sequenceIndex": 1,
+                        "generatedImagePath": "frames/composed/f_001_gen.png",
+                        "videoPath": "video/clips/f_001.mp4",
+                    }
+                ],
+                "cast": [{"castId": "cast_ava", "name": "Ava", "compositePath": "cast/composites/cast_ava_ref.png"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def project_asset_urls(selected_project_id: str) -> dict[str, str]:
+        assert selected_project_id == project_id
+        return {
+            "frames/composed/f_001_gen.png": "https://cdn.example.test/frame.png",
+            "cast/composites/cast_ava_ref.png": "https://cdn.example.test/cast.png",
+            "video/clips/f_001.mp4": "https://cdn.example.test/clip.mp4",
+        }
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Remote Media Demo",
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+        project_asset_urls=project_asset_urls,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame.png"
+    assert payload["entities"]["cast"][0]["imageUrl"] == "https://cdn.example.test/cast.png"
+    assert payload["overviewVideoUrl"] == "https://cdn.example.test/clip.mp4"
 ```
 
 ## `tests/test_gateway_sidecar_launch.py`
@@ -209088,13 +211373,17 @@ def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers
     assert "If the source summarizes speech\nwithout giving a direct quote, omit `dialogue[]`" in text
     assert "Creative and unbounded invented dialogue appears only when the tier allows it" in text
     assert "No legacy marker/DSL tokens appear anywhere in the response" in text
-    assert '"active_age": "default_or_declared_age_variant_id"' in text
+    assert '"active_age": "default_or_declared_age_id"' in text
     assert '"lighting"' not in text
     assert '"emotion"' not in text
     assert "driving visual prompt" in text
     assert "where the camera is\nin relation to cast and action" in text
     assert "Each `cast_visible[]` entry is the frame-owned equivalent of legacy" in text
-    assert "If `active_age` is an age variant id, `state` must exist in that\nage variant's `states[]`" in text
+    assert "age ids from the matching cast's `ages[].id`" in text
+    assert "cast state ids from the selected age owner's `ages[].states[].id`" in text
+    assert "Never shorten ids. All ids are the mandatory canonical format" in text
+    assert "`{\"cast_id\": \"cast_bruce_wayne\", \"active_age\": \"default\", \"state\": \"batman\"}`" in text
+    assert "If `active_age` is a non-default age id, `state` must\nexist in that exact age object's `states[]`" in text
     assert "State selection is a render-control decision, not a caption" in text
     assert "Do not default a\nvisible cast to `base`" in text
     assert "`jacket_removed_sweat_damp`" in text
@@ -220384,6 +222673,8 @@ def test_build_mechanical_breakdown_joins_usage_cost_and_observability(tmp_path:
 ```python
 from __future__ import annotations
 
+import asyncio
+
 from web import team_console_api
 from web.admin_console import api, auth, content, infra, members, news_more, news_posts, postgrest, projects, state, trials
 
@@ -220493,6 +222784,61 @@ def test_team_console_import_registers_packaged_project_admin_routes() -> None:
     assert ("/api/team/{team_id}/admin/projects", frozenset({"GET"})) in routes
     assert ("/api/team/{team_id}/admin/all-projects", frozenset({"GET"})) in routes
     assert ("/api/team/{team_id}/admin/projects/{project_id}", frozenset({"PATCH"})) in routes
+
+
+def test_team_console_import_registers_demo_project_routes() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if "/admin/demo-project" in getattr(route, "path", "")
+    }
+
+    assert ("/api/team/{team_id}/admin/demo-project", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/admin/demo-project/platform", frozenset({"POST"})) in routes
+    assert ("/api/team/{team_id}/admin/demo-project/external", frozenset({"POST"})) in routes
+    assert ("/api/team/{team_id}/admin/demo-project", frozenset({"DELETE"})) in routes
+
+
+def test_platform_demo_selection_backfills_project_identity(monkeypatch) -> None:
+    writes: list[dict[str, object]] = []
+
+    async def fake_write(method, path, *, body=None, params=None, prefer="return=representation"):
+        writes.append({
+            "method": method,
+            "path": path,
+            "body": body,
+            "params": params,
+            "prefer": prefer,
+        })
+        return [{
+            "id": "orchid_project",
+            "owner_user_id": "owner-1",
+            "ulid": body["ulid"],
+            "storage_prefix": body["storage_prefix"],
+        }]
+
+    monkeypatch.setattr(projects, "new_ulid", lambda: "01K0ORCHIDDEMO00000000000")
+    monkeypatch.setattr(projects, "_pgrest_write", fake_write)
+
+    result = asyncio.run(projects._ensure_platform_project_identity({
+        "id": "orchid_project",
+        "owner_user_id": "owner-1",
+        "ulid": None,
+        "storage_prefix": None,
+    }))
+
+    assert result["ulid"] == "01K0ORCHIDDEMO00000000000"
+    assert result["storage_prefix"] == "owner-1/orchid_project"
+    assert writes == [{
+        "method": "PATCH",
+        "path": "user_projects",
+        "body": {
+            "ulid": "01K0ORCHIDDEMO00000000000",
+            "storage_prefix": "owner-1/orchid_project",
+        },
+        "params": {"id": "eq.orchid_project"},
+        "prefer": "return=representation",
+    }]
 
 
 def test_team_console_registers_mechanical_project_route() -> None:
@@ -224508,6 +226854,7 @@ from typing import Any
 from fastapi import HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
+from core.ulid import new_ulid
 from web.admin_console.api import router
 from web.admin_console.auth import _require_admin_viewer
 from web.admin_console.postgrest import _ensure_team_member, _pgrest_service_get, _pgrest_write
@@ -224573,6 +226920,28 @@ def _project_summary(row: dict[str, Any]) -> str:
 def _viewer_uuid(viewer: dict[str, Any]) -> str | None:
     raw = str(viewer.get("user_id") or "").strip()
     return raw or None
+
+
+async def _ensure_platform_project_identity(project: dict[str, Any]) -> dict[str, Any]:
+    project_id = str(project.get("id") or "").strip()
+    owner_user_id = str(project.get("owner_user_id") or "").strip()
+    patch: dict[str, Any] = {}
+    if not str(project.get("ulid") or "").strip():
+        patch["ulid"] = new_ulid()
+    if not str(project.get("storage_prefix") or "").strip() and project_id and owner_user_id:
+        patch["storage_prefix"] = f"{owner_user_id}/{project_id}"
+    if not patch or not project_id:
+        return project
+
+    rows = await _pgrest_write(
+        "PATCH",
+        "user_projects",
+        body=patch,
+        params={"id": f"eq.{project_id}"},
+    )
+    if isinstance(rows, list) and rows:
+        return rows[0]
+    return {**project, **patch}
 
 
 @router.get("/{team_id}/admin/projects")
@@ -224675,6 +227044,7 @@ async def set_platform_demo_project(
     owner_role = await _owner_role(str(project.get("owner_email") or ""))
     if not _is_staff_role(owner_role):
         raise HTTPException(status_code=403, detail="staff_project_required")
+    project = await _ensure_platform_project_identity(project)
 
     owner_user_id = str(project.get("owner_user_id") or "")
     project_path = str(project.get("storage_prefix") or "").strip() or f"{owner_user_id}/{project_id}"
@@ -227370,12 +229740,43 @@ def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
     )
 
 
+async def _featured_demo_project_asset_urls(project_id: str) -> dict[str, str]:
+    persistence = get_assets_persistence(None)
+    if persistence is None:
+        return {}
+    rows = await persistence.list_project_assets(project_id)
+    allowed_suffixes = _gateway_public.IMAGE_SUFFIXES | _gateway_public.VIDEO_SUFFIXES
+    grouped: dict[str, list[tuple[str, str]]] = {}
+    for row in rows:
+        logical_path = str(row.get("logical_path") or "").strip().lstrip("/")
+        object_path = str(row.get("storage_object_path") or "").strip().lstrip("/")
+        bucket = str(row.get("storage_bucket") or "").strip()
+        content_type = str(row.get("content_type") or "").strip().lower()
+        if not logical_path or not object_path or not bucket:
+            continue
+        if Path(logical_path).suffix.lower() not in allowed_suffixes:
+            continue
+        if not (content_type.startswith("image/") or content_type.startswith("video/")):
+            continue
+        grouped.setdefault(bucket, []).append((logical_path, object_path))
+
+    urls: dict[str, str] = {}
+    for bucket, items in grouped.items():
+        signed = await persistence.create_signed_urls(bucket, [object_path for _, object_path in items])
+        for logical_path, object_path in items:
+            url = signed.get(object_path)
+            if url:
+                urls[logical_path] = url
+    return urls
+
+
 def _gateway_public_dependencies() -> _gateway_public.GatewayPublicDependencies:
     return _gateway_public.GatewayPublicDependencies(
         supabase_rest_select=supabase_rest_select,
         gateway_log=gateway_log,
         user_project_dir=user_project_dir,
         read_json_if_exists=read_json_if_exists,
+        project_asset_urls=_featured_demo_project_asset_urls,
     )
 
 
@@ -232294,6 +234695,7 @@ class GatewayPublicDependencies:
     gateway_log: Callable[..., None]
     user_project_dir: Callable[[str, str], Path] | None = None
     read_json_if_exists: Callable[[Path, Any], Any] | None = None
+    project_asset_urls: Callable[[str], Awaitable[dict[str, str]]] | None = None
 
 
 FEATURED_DEMO_SELECT = (
@@ -232390,6 +234792,55 @@ def _demo_file_url(rel: str | None) -> str | None:
     return f"/api/demo/featured/file/{quote(rel, safe='/')}"
 
 
+def _first_media_url(
+    project_dir: Path,
+    candidates: list[str | None],
+    *,
+    allowed_suffixes: set[str],
+    remote_asset_urls: dict[str, str] | None = None,
+) -> str | None:
+    remote_asset_urls = remote_asset_urls or {}
+    for candidate in candidates:
+        rel = _safe_candidate_rel(candidate)
+        if rel is None:
+            continue
+        target = _target_under_project(project_dir, rel)
+        if target is None:
+            continue
+        suffix = target.suffix.lower()
+        if suffix:
+            if suffix not in allowed_suffixes:
+                continue
+            if target.exists() and target.is_file():
+                return _demo_file_url(rel)
+            if rel in remote_asset_urls:
+                return remote_asset_urls[rel]
+            continue
+        for extension in sorted(allowed_suffixes):
+            variant = target.with_suffix(extension)
+            variant_rel = variant.relative_to(project_dir.resolve()).as_posix()
+            if variant.exists() and variant.is_file():
+                return _demo_file_url(variant_rel)
+            if variant_rel in remote_asset_urls:
+                return remote_asset_urls[variant_rel]
+    return None
+
+
+def _first_remote_media_url(
+    candidates: list[str | None],
+    *,
+    allowed_suffixes: set[str],
+    remote_asset_urls: dict[str, str],
+) -> str | None:
+    for candidate in candidates:
+        rel = _safe_candidate_rel(candidate)
+        if rel is None or Path(rel).suffix.lower() not in allowed_suffixes:
+            continue
+        if rel in remote_asset_urls:
+            return remote_asset_urls[rel]
+    return None
+
+
 def _frame_sort_key(frame: dict[str, Any]) -> tuple[int, str]:
     sequence = frame.get("sequenceIndex") or frame.get("sequence") or 0
     try:
@@ -232400,8 +234851,13 @@ def _frame_sort_key(frame: dict[str, Any]) -> tuple[int, str]:
 
 
 def _frame_label(frame: dict[str, Any]) -> str:
-    sequence = frame.get("sequenceIndex") or frame.get("sequence")
-    if sequence:
+    if frame.get("sequenceIndex") is not None:
+        try:
+            return f"Frame {int(frame.get('sequenceIndex')) + 1:03d}"
+        except (TypeError, ValueError):
+            pass
+    sequence = frame.get("sequence")
+    if sequence is not None:
         try:
             return f"Frame {int(sequence):03d}"
         except (TypeError, ValueError):
@@ -232416,10 +234872,36 @@ def _frame_duration(frame: dict[str, Any]) -> float:
         return 4.0
 
 
-def _frame_image_rel_path(project_dir: Path, frame: dict[str, Any]) -> str | None:
+def _frame_dialogue(frame: dict[str, Any]) -> list[dict[str, str]]:
+    rows = frame.get("dialogue")
+    if not isinstance(rows, list):
+        return []
+    normalized: list[dict[str, str]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        text = str(row.get("text") or "").strip()
+        if not text:
+            continue
+        normalized.append(
+            {
+                "speakerTag": str(row.get("speaker_tag") or row.get("speakerTag") or "").strip(),
+                "castId": str(row.get("cast_id") or row.get("castId") or "").strip(),
+                "delivery": str(row.get("tone_delivery") or row.get("delivery") or "").strip(),
+                "text": text,
+            }
+        )
+    return normalized
+
+
+def _frame_image_url(
+    project_dir: Path,
+    frame: dict[str, Any],
+    remote_asset_urls: dict[str, str],
+) -> str | None:
     frame_id = str(frame.get("frameId") or frame.get("id") or "").strip()
     declared = str(frame.get("generatedImagePath") or frame.get("imagePath") or "").strip() or None
-    return _first_existing_rel_path(
+    return _first_media_url(
         project_dir,
         [
             declared,
@@ -232428,6 +234910,7 @@ def _frame_image_rel_path(project_dir: Path, frame: dict[str, Any]) -> str | Non
             f"frames/{frame_id}.png",
         ],
         allowed_suffixes=IMAGE_SUFFIXES,
+        remote_asset_urls=remote_asset_urls,
     )
 
 
@@ -232462,6 +234945,7 @@ def _build_entity_rows(
     graph_image_key: str,
     timeline: list[dict[str, Any]],
     timeline_key: str,
+    remote_asset_urls: dict[str, str],
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -232485,7 +234969,7 @@ def _build_entity_rows(
             or item.get("name")
             or entity_id
         )
-        image_rel = _first_existing_rel_path(
+        image_url = _first_media_url(
             project_dir,
             [
                 str(item.get(manifest_image_key) or "").strip() or None,
@@ -232493,8 +234977,8 @@ def _build_entity_rows(
                 str(graph_item.get("storage_object_path") or "").strip() or None,
             ],
             allowed_suffixes=IMAGE_SUFFIXES,
+            remote_asset_urls=remote_asset_urls,
         )
-        image_url = _demo_file_url(image_rel)
         fallback_url = _first_frame_url_for_entity(timeline, key=timeline_key, entity_id=entity_id)
         rows.append(
             {
@@ -232574,7 +235058,7 @@ def _build_minimal_demo_manifest(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _build_public_demo_manifest(
+async def _build_public_demo_manifest(
     row: dict[str, Any],
     project_dir: Path,
     deps: GatewayPublicDependencies,
@@ -232584,6 +235068,18 @@ def _build_public_demo_manifest(
     manifest = _load_json(deps, project_dir / "project_manifest.json", {})
     graph = _load_json(deps, project_dir / "graph" / "narrative_graph.json", {})
     pitch = _read_text(project_dir / "source_files" / "pitch.md")
+    remote_asset_urls: dict[str, str] = {}
+    project_id = str(row.get("project_id") or project_dir.name)
+    if deps.project_asset_urls is not None and project_id:
+        try:
+            remote_asset_urls = await deps.project_asset_urls(project_id)
+        except Exception as exc:  # noqa: bare-except-ok
+            deps.gateway_log(
+                logging.WARNING,
+                "featured_demo_asset_urls_unavailable",
+                project_id=project_id,
+                error=str(exc)[:300],
+            )
     frames = sorted(
         [item for item in manifest.get("frames", []) if isinstance(item, dict)],
         key=_frame_sort_key,
@@ -232591,7 +235087,6 @@ def _build_public_demo_manifest(
 
     timeline: list[dict[str, Any]] = []
     for index, frame in enumerate(frames, start=1):
-        image_rel = _frame_image_rel_path(project_dir, frame)
         frame_id = str(frame.get("frameId") or frame.get("id") or f"frame_{index:03d}")
         timeline.append(
             {
@@ -232599,12 +235094,13 @@ def _build_public_demo_manifest(
                 "sequence": index,
                 "label": _frame_label(frame),
                 "beat": str(frame.get("narrativeBeat") or frame.get("shotDescription") or "").strip(),
-                "imageUrl": _demo_file_url(image_rel),
+                "imageUrl": _frame_image_url(project_dir, frame, remote_asset_urls),
                 "duration": _frame_duration(frame),
                 "castIds": [str(value) for value in frame.get("castIds", []) if str(value).strip()],
                 "locationId": str(frame.get("locationId") or "").strip() or None,
                 "propIds": [str(value) for value in frame.get("propIds", []) if str(value).strip()],
                 "emotion": str(frame.get("emotion") or "").strip(),
+                "dialogue": _frame_dialogue(frame),
             }
         )
 
@@ -232618,6 +235114,7 @@ def _build_public_demo_manifest(
         graph_image_key="composite_path",
         timeline=timeline,
         timeline_key="castIds",
+        remote_asset_urls=remote_asset_urls,
     )
     locations = _build_entity_rows(
         project_dir,
@@ -232629,6 +235126,7 @@ def _build_public_demo_manifest(
         graph_image_key="primary_image_path",
         timeline=timeline,
         timeline_key="locationId",
+        remote_asset_urls=remote_asset_urls,
     )
     props = _build_entity_rows(
         project_dir,
@@ -232640,19 +235138,28 @@ def _build_public_demo_manifest(
         graph_image_key="image_path",
         timeline=timeline,
         timeline_key="propIds",
+        remote_asset_urls=remote_asset_urls,
     )
 
-    video_rel = _first_existing_rel_path(
+    overview_video_url = _first_media_url(
         project_dir,
         [
+            str(manifest.get("overviewVideoPath") or "").strip() or None,
+            str(manifest.get("finalVideoPath") or "").strip() or None,
+            str(manifest.get("videoPath") or "").strip() or None,
             "reports/demo/silent-overview.mp4",
             "video/demo/silent-overview.mp4",
             "demo/silent-overview.mp4",
         ],
         allowed_suffixes=VIDEO_SUFFIXES,
+        remote_asset_urls=remote_asset_urls,
     )
-    if video_rel and "silent" not in Path(video_rel).name.lower():
-        video_rel = None
+    if overview_video_url is None:
+        overview_video_url = _first_remote_media_url(
+            [str(frame.get("videoPath") or "").strip() or None for frame in frames],
+            allowed_suffixes=VIDEO_SUFFIXES,
+            remote_asset_urls=remote_asset_urls,
+        )
 
     project_title = str(
         row.get("title")
@@ -232682,7 +235189,7 @@ def _build_public_demo_manifest(
         },
         "entities": {"cast": cast, "locations": locations, "props": props},
         "timeline": timeline,
-        "overviewVideoUrl": _demo_file_url(video_rel) if video_rel else None,
+        "overviewVideoUrl": overview_video_url,
         "posterUrl": timeline[0].get("imageUrl") if timeline else None,
     }
 
@@ -232700,7 +235207,7 @@ async def public_featured_demo_project(
         return _build_minimal_demo_manifest(setting)
     if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
         raise HTTPException(status_code=404, detail="featured_demo_project_artifacts_missing")
-    return _build_public_demo_manifest(setting, project_dir, deps)
+    return await _build_public_demo_manifest(setting, project_dir, deps)
 
 
 async def public_featured_demo_file(

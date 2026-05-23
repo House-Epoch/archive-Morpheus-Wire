@@ -487,14 +487,18 @@ export async function fetchAdminProjects(
 // Console can render a who-made-what table for super_admin / admin roles.
 export interface PlatformProject {
   id: string;
+  ulid: string | null;
   name: string;
   description: string | null;
   owner_user_id: string | null;
   owner_email: string | null;
+  owner_role?: string | null;
+  staff_made?: boolean;
   status: string;
   progress: number;
   current_gate: string | null;
   cover_image_url: string | null;
+  storage_prefix: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -508,6 +512,52 @@ export async function fetchAllPlatformProjects(
   if (opts.offset != null) params.set('offset', String(opts.offset));
   const query = params.toString() ? `?${params.toString()}` : '';
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/all-projects${query}`, opts);
+}
+
+export interface DemoProjectSetting {
+  singleton_key: 'featured' | string;
+  source_type: 'platform_project' | 'external_project' | string;
+  project_id: string | null;
+  project_ulid: string | null;
+  owner_user_id: string | null;
+  owner_email: string | null;
+  project_path: string;
+  title: string | null;
+  summary: string | null;
+  set_by_user_id: string | null;
+  set_by_email: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function fetchDemoProjectSetting(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ demo_project: DemoProjectSetting | null }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project`, opts);
+}
+
+export async function setPlatformDemoProject(
+  teamId: string,
+  projectId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ demo_project: DemoProjectSetting }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/platform`, opts, {
+    method: 'POST',
+    body: JSON.stringify({ project_id: projectId }),
+  });
+}
+
+export async function setExternalDemoProject(
+  teamId: string,
+  payload: { project_path: string; title?: string; summary?: string; owner_email?: string; project_id?: string; project_ulid?: string },
+  opts: TeamConsoleApiOptions,
+): Promise<{ demo_project: DemoProjectSetting }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/external`, opts, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 // ---------------------------------------------------------------------------

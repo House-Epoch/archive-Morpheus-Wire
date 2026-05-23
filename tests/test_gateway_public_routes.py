@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -13,6 +15,9 @@ def _client_for(
     rows: list[dict[str, Any]] | None = None,
     fail_status: int | None = None,
     calls: dict[str, Any] | None = None,
+    user_project_dir=None,
+    read_json_if_exists=None,
+    project_asset_urls=None,
 ) -> TestClient:
     app = FastAPI()
     calls = calls if calls is not None else {"selects": [], "logs": []}
@@ -26,6 +31,9 @@ def _client_for(
     deps = GatewayPublicDependencies(
         supabase_rest_select=supabase_rest_select,
         gateway_log=lambda *args, **kwargs: calls["logs"].append((args, kwargs)),
+        user_project_dir=user_project_dir,
+        read_json_if_exists=read_json_if_exists,
+        project_asset_urls=project_asset_urls,
     )
     register_gateway_public_routes(app, lambda: deps)
     return TestClient(app)
@@ -89,3 +97,169 @@ def test_public_news_more_posts_falls_back_when_table_unavailable() -> None:
     assert response.status_code == 200
     assert response.json() == {"posts": []}
     assert calls["logs"][0][0][1] == "news_more_posts_unavailable"
+
+
+def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_01kabc"
+    project_dir = tmp_path / owner_id / project_id
+    frame_dir = project_dir / "frames" / "composed"
+    frame_dir.mkdir(parents=True)
+    (frame_dir / "f_001_gen.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Staff Demo",
+                "mediaStyle": "live_clear",
+                "frames": [
+                    {
+                        "frameId": "f_001",
+                        "sequenceIndex": 1,
+                        "generatedImagePath": "frames/composed/f_001_gen.png",
+                        "narrativeBeat": "First frame.",
+                        "castIds": ["cast_ava"],
+                    }
+                ],
+                "cast": [{"castId": "cast_ava", "name": "Ava"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "project_ulid": "01KABC",
+                "owner_user_id": owner_id,
+                "owner_email": "staff@example.com",
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Staff Demo",
+                "summary": "",
+                "metadata": {},
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["title"] == "Staff Demo"
+    assert payload["sourceProjectId"] == project_id
+    assert payload["counts"] == {"cast": 1, "locations": 0, "props": 0, "frames": 1}
+    assert payload["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/composed/f_001_gen.png"
+
+
+def test_public_featured_demo_file_only_serves_selected_project_media(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_01kabc"
+    project_dir = tmp_path / owner_id / project_id
+    frame_dir = project_dir / "frames"
+    frame_dir.mkdir(parents=True)
+    (frame_dir / "f_001.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (project_dir / "source_files").mkdir()
+    (project_dir / "source_files" / "pitch.md").write_text("private text", encoding="utf-8")
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+    )
+
+    assert client.get("/api/demo/featured/file/frames/f_001.png").status_code == 200
+    assert client.get("/api/demo/featured/file/source_files/pitch.md").status_code == 403
+
+
+def test_public_featured_demo_external_path_can_resolve_owner_project_prefix(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "external_staff_project"
+    project_dir = tmp_path / owner_id / project_id
+    (project_dir / "frames").mkdir(parents=True)
+    (project_dir / "frames" / "f_001.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps({"projectName": "External Demo", "frames": [{"frameId": "f_001", "sequenceIndex": 1}]}),
+        encoding="utf-8",
+    )
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "external_project",
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "External Demo",
+            }
+        ],
+        user_project_dir=lambda owner, project: tmp_path / owner / project,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    assert response.json()["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/f_001.png"
+
+
+def test_public_featured_demo_uses_signed_remote_project_media(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_remote_media"
+    project_dir = tmp_path / owner_id / project_id
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Remote Media Demo",
+                "frames": [
+                    {
+                        "frameId": "f_001",
+                        "sequenceIndex": 1,
+                        "generatedImagePath": "frames/composed/f_001_gen.png",
+                        "videoPath": "video/clips/f_001.mp4",
+                    }
+                ],
+                "cast": [{"castId": "cast_ava", "name": "Ava", "compositePath": "cast/composites/cast_ava_ref.png"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def project_asset_urls(selected_project_id: str) -> dict[str, str]:
+        assert selected_project_id == project_id
+        return {
+            "frames/composed/f_001_gen.png": "https://cdn.example.test/frame.png",
+            "cast/composites/cast_ava_ref.png": "https://cdn.example.test/cast.png",
+            "video/clips/f_001.mp4": "https://cdn.example.test/clip.mp4",
+        }
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Remote Media Demo",
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+        project_asset_urls=project_asset_urls,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame.png"
+    assert payload["entities"]["cast"][0]["imageUrl"] == "https://cdn.example.test/cast.png"
+    assert payload["overviewVideoUrl"] == "https://cdn.example.test/clip.mp4"

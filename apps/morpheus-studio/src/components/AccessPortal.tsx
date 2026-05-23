@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { getPasswordPolicyState } from '../lib/authSecurity';
 import { AnimatedLogo, Wordmark } from './MorpheusLogo';
 import { useTime } from '../hooks/useTime';
+import { FeaturedDemoPreview } from './FeaturedDemoPreview';
 
 type AccessPortalMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
 type CredentialTab = 'sign_in' | 'sign_up';
@@ -29,54 +30,6 @@ interface AccessPortalProps {
   authenticatedEmail?: string | null;
   onEnterStudio?(): void;
 }
-
-const valueProps = [
-  {
-    number: '01',
-    title: 'Dream in plain language.',
-    body: 'Describe the film you want. Morpheus Wire turns intent, references and story material into a production-ready visual plan.',
-  },
-  {
-    number: '02',
-    title: 'Build with your references.',
-    body: 'Upload character looks, locations and mood images so generated frames keep continuity with the world you are directing.',
-  },
-  {
-    number: '03',
-    title: 'See the cut form.',
-    body: 'Move from script to composed frames to timeline in one web studio, with every approved frame connected to the project.',
-  },
-];
-
-const pipelineSteps = [
-  {
-    label: 'Upload',
-    body: 'Bring a script, treatment or outline. Morpheus ingests pages, dialogue and scene headings.',
-  },
-  {
-    label: 'Extract',
-    body: 'The agent produces a structured brief with cast, locations, scenes and beats ready to audit.',
-  },
-  {
-    label: 'Reference',
-    body: 'Characters and settings become reference packs you can approve, revise or regenerate.',
-  },
-  {
-    label: 'Frames',
-    body: 'Approved references become composed frames with framing, action and mood.',
-  },
-  {
-    label: 'Timeline',
-    body: 'Frames land on a timeline with pacing and story beats preserved for review.',
-  },
-  {
-    label: 'Export',
-    body: 'Render video, prepare a lookbook or hand the project to production with context intact.',
-  },
-];
-
-const scenes = ['Opening image', 'First encounter', 'Reveal', 'Final beat'];
-const frameStates = ['gen', 'gen', 'working', 'gen', 'empty', 'gen', 'empty', 'gen'];
 
 export function AccessPortal({
   mode,
@@ -262,38 +215,16 @@ export function AccessPortal({
 
         <section className="access-block" id="pipeline">
           <div className="access-container">
-            <p className="access-section-eyebrow">Dream · Connect · Build</p>
+            <p className="access-section-eyebrow">Project timeline</p>
             <h2 className="access-section-title">
               Bring a script. Leave with a <em>production</em>.
             </h2>
             <p className="access-section-lede">
-              The studio turns creative direction into a clean web workflow: ingest, extract,
-              reference, frames, timeline and export.
+              The selected demo project renders as a real studio timeline: composed frames, story
+              beats, visible cast, location, props, and a hover-scrolling frame rail.
             </p>
 
-            <div className="access-valueprops">
-              {valueProps.map((item) => (
-                <article className="access-value-card" key={item.number}>
-                  <span>{item.number}</span>
-                  <h3>{item.title}</h3>
-                  <p>{item.body}</p>
-                </article>
-              ))}
-            </div>
-
-            <div className="access-pipeline-wrap">
-              <div className="access-pipeline-line" aria-hidden="true" />
-              <div className="access-pipeline-grid">
-                {pipelineSteps.map((step, index) => (
-                  <article className="access-phase" key={step.label}>
-                    <div className="access-phase-node">{String(index + 1).padStart(2, '0')}</div>
-                    <p className="access-phase-label">Step {String(index + 1).padStart(2, '0')}</p>
-                    <h3>{step.label}</h3>
-                    <p>{step.body}</p>
-                  </article>
-                ))}
-              </div>
-            </div>
+            <FeaturedDemoPreview mode="timeline" />
           </div>
         </section>
 
@@ -304,51 +235,12 @@ export function AccessPortal({
               Prompt to film and <em>script to visuals</em> in one room.
             </h2>
             <p className="access-section-lede">
-              Build with references, audit the agent output and watch frames populate into a
-              production timeline without losing the project connection.
+              Follow the selected project through the real studio surfaces: onboarding, media style
+              selection, reference panels, storyboard review, timeline dialogue and muted video clip
+              playback.
             </p>
 
-            <div className="access-studio-preview" aria-label="Morpheus Wire studio preview">
-              <div className="access-studio-chrome">
-                <span />
-                <span />
-                <span />
-                <p>
-                  project / <strong>dream</strong> / frames
-                </p>
-              </div>
-              <div className="access-studio-body">
-                <aside className="access-studio-side">
-                  <p>Scenes</p>
-                  {scenes.map((scene, index) => (
-                    <div className={`access-scene-item ${index === 1 ? 'active' : ''}`.trim()} key={scene}>
-                      <span>{String(index + 1).padStart(2, '0')}</span>
-                      <i aria-hidden="true" />
-                      {scene}
-                    </div>
-                  ))}
-                </aside>
-                <div className="access-storyboard-grid">
-                  {frameStates.map((state, index) => (
-                    <div className={`access-frame ${state}`} key={`${state}-${index}`}>
-                      <span>{String(index + 1).padStart(3, '0')}</span>
-                    </div>
-                  ))}
-                </div>
-                <aside className="access-studio-notes">
-                  <p>Director notes</p>
-                  <div className="access-chat-msg user">Keep the lead centered. Use the uploaded orchid reference.</div>
-                  <div className="access-chat-msg ai">
-                    <span>Visual plan</span>
-                    Frames now preserve cast, setting and mood continuity.
-                  </div>
-                  <div className="access-chat-msg ai">
-                    <span>Timeline</span>
-                    Story beats are ready for review before export.
-                  </div>
-                </aside>
-              </div>
-            </div>
+            <FeaturedDemoPreview mode="tour" />
           </div>
         </section>
 

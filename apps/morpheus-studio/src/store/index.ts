@@ -21,6 +21,34 @@ import type {
   WorkflowState,
 } from '../types';
 
+const ULID_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+function createUlid(): string {
+  const timestamp = Date.now();
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+
+  let value = BigInt(timestamp) << 80n;
+  let randomValue = 0n;
+  for (let i = 0; i < 10; i += 1) {
+    randomValue = (randomValue << 8n) | BigInt(bytes[i]);
+  }
+  value |= randomValue;
+
+  let result = '';
+  for (let i = 25; i >= 0; i -= 1) {
+    const shift = BigInt(i * 5);
+    result += ULID_ALPHABET[Number((value >> shift) & 31n)];
+  }
+  return result;
+}
+
 interface MorpheusState {
   // Navigation
   currentView: 'home' | 'project' | 'onboarding';
@@ -207,8 +235,10 @@ export const useMorpheusStore = create<MorpheusState>()(
       userDismissedAutoSelect: false,
       setUserDismissedAutoSelect: (dismissed) => set({ userDismissedAutoSelect: dismissed }),
       createProject: (name, description) => {
+        const ulid = createUlid();
         const project: Project = {
-          id: `proj-${Date.now()}`,
+          id: `proj-${ulid.toLowerCase()}`,
+          ulid,
           name,
           description,
           status: 'onboarding',
