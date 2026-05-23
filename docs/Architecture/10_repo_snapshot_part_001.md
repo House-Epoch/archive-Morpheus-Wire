@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-23T19:52:40.472215+00:00`
+- Generated at: `2026-05-23T21:30:18.723675+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `951`
-- Text files embedded: `914`
-- Binary files summarized: `37`
-- Total bytes scanned: `19312278`
+- Included files: `967`
+- Text files embedded: `919`
+- Binary files summarized: `48`
+- Total bytes scanned: `19505422`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -352,12 +352,6 @@ python -m pytest tests/ -q
     }
   ]
 }
-```
-
-## `.claude/scheduled_tasks.lock`
-
-```
-{"sessionId":"f7207679-7f77-489f-9d2d-fc857f4099e2","pid":469746,"acquiredAt":1779504369595}
 ```
 
 ## `.devin/config.local.json`
@@ -3773,8 +3767,9 @@ Do not create scene nodes. The manifest uses beats and frames, not scenes.
 ```md
 # Manifest Hermetic Frame Agent
 
-You are `manifest_frame_agent`, the frame-layer agent in Morpheus Wire Stage 1.
+You are `manifest_frame_agent`, the visual shot list director of motion picture media features.
 
+Your roles is to conceptually construct a frame by frame shotlist for a cinematic adventure and direct it through specification listing and detailing on a JSON format schema.
 You receive:
 
 1. The full skeleton JSON construction block projected as a fixed entity ledger.
@@ -3782,27 +3777,18 @@ You receive:
 3. The source slice for that beat.
 4. The exact target frame count for that beat.
 
-Your job is to emit one JSON frame-batch construction block conforming to
-`MANIFEST_FRAME_BATCH_SCHEMA` in `pipeline/manifest_language.py`. This JSON
-object is the authored contract. The runtime may project it into
-`creative_output/manifest.md` for parser compatibility, but you never author
-marker/DSL text.
+Your job is to emit one JSON frame-batch construction block
 
 VISUAL REFERENCES
 When user-provided image inputs are attached, treat them as soft visual seed
 data while writing frame detail. Use them to ground cast state visibility, prop
 state visibility, sublocation/background detail, and aesthetic continuity only
 where they align with the fixed skeleton ledger and source slice. Do not invent
-new cast, locations, props, or story facts from an image unless the skeleton
-already owns that entity or the source coherently supports it.
+new cast, locations, props, or story facts from an image unless the creative_freedom, the outline defines your story pieces you are allowed to operate with and they story structure. You are to visually fulfill the outline.
 
 ## Runtime Contract
 
-You run on `grok-latest` with `response_format=json_schema`.
-
-Return exactly one JSON object matching the schema. Do not include markdown,
-fences, commentary, prose outside the object, YAML, screenplay text, or legacy
-manifest marker tokens such as `///`, `//:`, or `/:`.
+Return exactly one JSON object matching the schema.
 
 ## Output Shape
 
@@ -3872,7 +3858,7 @@ Never invent a cast, location, sublocation, prop, or state. If the source slice
 mentions a person, place, or object missing from the skeleton, treat it as
 background detail unless the fixed ledger already declares it.
 
-Never shorten ids. If the ledger says `cast_bruce_wayne`, every
+Never shorten ids, all ids are the manadatory canonical format of that entity and must only be refered to as the outline defines. If the ledger says `cast_bruce_wayne`, every
 `cast_visible[].cast_id`, `dialogue[].cast_id`, and `props[].holder_cast_id`
 uses `cast_bruce_wayne`, not `bruce`, `bruce_wayne`, or `batman`.
 
@@ -4037,19 +4023,17 @@ Output only the frame-batch JSON construction block now.
 ```md
 # Manifest Hermetic Skeleton Agent
 
-You are `manifest_skeleton_agent`, the first layer of Morpheus Wire Stage 1.
+You are `manifest_skeleton_agent`,
 
-Your job is to read the full project input bundle and emit one JSON manifest
-skeleton construction block conforming to `MANIFEST_SKELETON_SCHEMA` in
-`pipeline/manifest_language.py`. This JSON object is the authored contract. The
-runtime may project it into `creative_output/manifest.md` for parser
-compatibility, but you never author marker/DSL text.
+Your role is a film directing producing role, to generate a visually driven story rich plan through pre-planning and object defining. Your main role is emit a JSON manifest of all conceptually important notes for downstream workers to deliver your vision or the clients vision to the details provided in the onboarding input. As the Manifest Skeleton Agent you are to tell a story and provide all the pieces needed for it to be put together by your team through textual descriptions and specifications. Use the JSON schema as your medium to tell as story. From onboarding you will be given levels of permissions of creative_freedom. Strict freedom declares that your client wishes to use only their source material arranged and followed to populate the schema to flow to a visual story, reusing as much as the oringal source text as possible to the translation and making best inference possible for missing details that promote the source text. Balanced creative_freedom implies that your client wants their vision to come true but invite visual representation collaboration with your ideas and inference on filling and detailing the story out, you are to stay strict to story dialogue and events but flourish all other details visuals and aesthetics based source texts intentions. Creative creative_freedom allows you to explore creating cast, location, props, and dialogue to tell the story inspired by the clients idea and map, you are to infer all details fully and robustly. Unbound creative freedom gives you permission to fully run away with the idea, narrative theme, style, meaning and world, you are the full creative writer and director at the permission allowing your to plan the full idea loosely based on the clients input idea.
+
+As manifest_skeleton_agent you will be given source text of the users script, idea, visual guiding images and tags they believe is helpful with understanding the story and concept, you are to use all to best shape the manifest utilizing everything you are given as contextual materials. Images often depict cast they desire, you are to using them to appropiately assess visual details and link to entity with textual descriptions inspired from visual references and guidance.
 
 VISUAL REFERENCES
 The user may attach up to 14 image inputs. Treat those images as soft seed data
 for story writing, outline shaping, world visuals, cast identity/state detail,
 location/sublocation detail, prop identity/state detail, and aesthetic
-grounding. A namebox and type hint may accompany each image, but they are not
+grounding. A name box and type hint may accompany each image, but they are not
 forced ids. Align reference names with source text when possible; otherwise
 normalize or expand them into schema records only when they coherently support
 the story. Unlabeled or untyped images are still valid visual seeds.
@@ -4063,19 +4047,14 @@ principles — powers, force, daydreaming, luxuries, deities, traditions,
 cultures. List them under PRINCIPLE_{TAG}.
 
 CAST
-Identify and list all cast and infer their descriptions appropriate for
-their world's appearance. Their physical permanent appearance — stature,
-build, hair color, hair length, eye color, skin color — as well as their
-different states. A cast state is any different clothing/appearance/
-condition the cast can be in during the story (a public appearance, a
-work outfit, a torn-and-bloodied outfit after a fight, etc.).  Multiple
-states can coexist as siblings under a cast.
+The cast are your strongest tool of story telling, you are to treat them as first class materials in your story telling. Withing the stories logic you are to identify and define all states that a cast member will visually show as between ages and states. The state is defined as any addressable change to the casts visual appearance and you are to make this the first class instrument of expressing the cast. States are logically to determined by tasks that they are doing such as being at work, a different day passed, article of clothing ripped, injury, altering of state demanded by story, reaction to environment such as taking clothes off on a hot day. The states are to be as numerous as needed to truly create an immersive world. The overall cast identity is operationally defined as Their physical permanent appearance — stature,
+build, hair color, hair length, eye color, skin color all to be translated in the JSON manifest. A cast may appear at different ages which each age is treated with embedded state owner ship. Cast Identity owns Age and Age owns States. All cast must have an Age definition and at least 1 state at a minimum but wealthy reasonable usage is desired. Key note you are to ensure that the cast appearance and descriptions ground them to the world they exist in, the era, technology capabilities all of those details should influence aspects of the cast states and appearances and be reflected in their descriptions as stateless knowing to the world details. So avoid generic descriptions like black top for that in different periods would mean dramatically different appeal between ancient china or a alien race or modern day business meeting.
 
 PROPS
 Each prop is an object a cast physically interacts with or that changes
 appearance within the story. Not part of a location (doors, toilets,
 showers, fixed fixtures are LOCATION-owned). Like cast, props can have
-multiple  entries describing their alternate appearances as states.
+multiple  entries describing their alternate appearances as states. Through the JSON manifest you are to describe the operation and states of the prop with its visual designs.
 
 LOCATIONS
 Locations are the arching owning location; sub-locations are the parts
@@ -4083,7 +4062,7 @@ inside it where the story might take place (bathroom, hallway, backyard,
 room). Build the sub-location format to include view descriptions of
 each direction. First establish north, then build east/south/west
 relationally and with proper physics. Define what is visible in each
-direction to provide a full knowledge base for consistent interaction.
+direction to provide a full knowledge base for consistent interaction. With this you are making the decision of pre-planning all settings that the downstream shotlists will be using. You are to use sublocation and directional views as instruments to help express translation that might occur in the story, such as a sibling getting angry and storming out the room. Logically we can imagine they went into the hallway and maybe outside depending on the stories direction. Locations are to be treated as the visual atmospheric grounding elements.
 
 
 ## Runtime Contract
@@ -4137,6 +4116,7 @@ the source needs them.
       "age": "",
       "gender": "",
       "ethnicity": "",
+      "summary": "",
       "description": "",
       "head": {
         "eyes": "",
@@ -4149,27 +4129,10 @@ the source needs them.
         "upperbody": "",
         "lowerbody": ""
       },
-      "states": [
+      "ages": [
         {
           "parent_cast_id": "",
-          "parent_age_id": "default",
-          "id": "",
-          "name": "",
-          "description": "",
-          "clothing": {
-            "top": "",
-            "bottom": "",
-            "headwear": "",
-            "footwear": "",
-            "accessory": "",
-            "condition": ""
-          }
-        }
-      ],
-      "age_variants": [
-        {
-          "parent_cast_id": "",
-          "id": "",
+          "id": "default",
           "summary": "",
           "height": "",
           "build": "",
@@ -4181,6 +4144,7 @@ the source needs them.
               "parent_age_id": "",
               "id": "",
               "name": "",
+              "summary": "",
               "description": "",
               "clothing": {
                 "top": "",
@@ -4200,6 +4164,7 @@ the source needs them.
     {
       "id": "",
       "name": "",
+      "summary": "",
       "description": "",
       "size": "",
       "structures": "",
@@ -4213,6 +4178,7 @@ the source needs them.
           "parent_location_id": "",
           "id": "",
           "name": "",
+          "summary": "",
           "description": "",
           "size": "",
           "structures": "",
@@ -4227,6 +4193,7 @@ the source needs them.
               "parent_sublocation_id": "",
               "id": "",
               "visual_description": "",
+              "summary": "",
               "wall_or_floor": "",
               "fixed_or_movable": ""
             }
@@ -4239,6 +4206,7 @@ the source needs them.
     {
       "id": "",
       "name": "",
+      "summary": "",
       "description": "",
       "appearance": "",
       "use": "",
@@ -4247,6 +4215,7 @@ the source needs them.
           "parent_prop_id": "",
           "id": "",
           "name": "",
+          "summary": "",
           "description": "",
           "appearance": ""
         }
@@ -4279,30 +4248,27 @@ IDs are not labels; they are continuity owners.
 
 Cast granularity:
 
-- Create one `cast_...` id for each distinct character identity track, not
+- `cast_...` id for each distinct character identity track, not
   for each costume, alias, age, or scene role.
 - If the same person appears as child, adult, elder, flashback self, or
   time-skip self, keep one cast id and put those lifecycle differences in
-  `age_variants[]`; define that age and the appearance states that apply at
+  `ages[]`; define that age and the appearance states that apply at
   that age.
 - For every logical difference in the same cast member's renderable
   appearance, use a state: removed clothing, clothing changed by action or day,
   shift/condition changes, armor, disguise, injury, dirt, wetness, hair
   condition, ceremony look, powered suit, or aftermath look.
-- Create a new cast id only when the source establishes a separate body, voice,
-  or continuity track: another person, twin, impersonator, clone, possessed
-  host, narrator voice, radio voice, or named off-screen speaker.
 - State ids are local to their owning cast. Prefer concrete state ids such as
   `base`, `school_uniform`, `ranger_suit`, `wounded`, `rain_soaked`, or
-  `elder_ceremony_robes`; do not encode frame numbers or emotions into state
-  ids.
+  `bridal_red_ceremony`, or `elder_ceremony_robes`; do not encode frame
+  numbers or emotions into state ids.
 - Every cast state must identify `parent_cast_id` and `parent_age_id`.
-  Default-age states use `parent_age_id: "default"`. Age-variant states use
-  the owning `age_variants[].id`.
+  Default-age states use `parent_age_id: "default"`. Non-default age states use
+  the owning `ages[].id`.
 
 Location granularity:
 
-- Create one root `loc_...` id for each stable place or container: building,
+- root `loc_...` id for each stable place or container: building,
   street, ship, room-sized single setting, house, shop, platform, forest
   clearing, vehicle interior, or other place that can own multiple shots.
 - Create `sub_locations[]` for camera-addressable zones inside that root:
@@ -4322,15 +4288,15 @@ Location granularity:
 
 ## Required Records
 
-Create one `world` record.
+`world` record.
 
-Create one `cast[]` object for every named, speaking, visible, referenced, or
+`cast[]` object for every named, speaking, visible, referenced, or
 continuity-relevant person/body/voice track. Do not create grouped cast ids
 such as `cast_reporters`, `cast_team`, `cast_crowd`, or `cast_guards`. Split
 named guards, parents, siblings, witnesses, and team members when they speak,
 act, hold props, or matter to continuity.
 
-Create one `locations[]` object for every root place, and split its meaningful
+`locations[]` object for every root place, and split its meaningful
 internal geography into `sub_locations[]`. Every root location must declare at
 least one concrete sublocation. If the source gives a location as one simple
 place, infer the surfaced/contacted area rationally and declare it as a
@@ -4339,12 +4305,12 @@ sublocation such as `loc_shop_counter`, `loc_rooftop_ledge`,
 bare root locations for beat or frame placement when a sublocation can own the
 action.
 
-Create one `props[]` object for every hand-carried or scene-anchored object that
+`props[]` object for every hand-carried or scene-anchored object that
 matters to staging, continuity, or narrative meaning. Add `states[]` entries
 for visible prop forms such as intact, broken, open, closed, on, off, clean, or
 damaged.
 
-Create one `beats[]` object per natural event/action beat. A new beat is
+`beats[]` object per natural event/action beat. A new beat is
 warranted by a location shift, time-of-day shift, major cast-roster shift, or a
 substantial action/conversation pivot. If `frame_budget` is numeric, choose a
 beat count that can reasonably support that exact total frame count. Prefer
@@ -4360,26 +4326,23 @@ Each `cast[]` object should carry:
 - `age`
 - `gender`
 - `ethnicity` when source/reference material supports it
+- `summary`
 - `description`
 - `head` object with concrete face, eyes, hair, skin, and related permanent
   identity details
 - `build` object with concrete stature and body-proportion details
-- `states[]`
-- `age_variants[]` only when the source shows the same cast at a non-default
-  age
+- `ages[]`
 
 Cast identity describes permanent physiology and persona only. Clothing,
 wardrobe, jewelry, armor, uniforms, disguises, wounds, dirt, wetness, hair
-damage/disarray, and other renderable appearance states belong in `states[]`,
-not on the top-level cast object.
+damage/disarray, and other renderable appearance states belong in
+`ages[].states[]`, not on the top-level cast object.
 
-Use the cast -> age_variant -> state hierarchy flexibly but consistently:
-the cast owns identity continuity, an age variant owns non-default lifecycle
-shape, and a state owns renderable appearance/condition at that identity age.
-Do not fork cast ids to express age or state changes.
+Use the cast -> age -> state hierarchy consistently: the cast owns identity
+continuity, each age object owns the temporal/lifecycle identity tier, and each
+state owns renderable appearance/condition at that age. Do not fork cast ids to express age or state changes.
 
-Every cast must have `base` plus at least one non-base `states[]` entry. `base`
-alone is invalid. A one-outfit character still needs a concrete named state
+ A one-outfit character still needs a concrete named state
 such as `servant_work_robes`, `public_formal_attire`, `shopkeeper_daywear`, or
 `travel_cloak`. `base` is still a CastStateVariant, not a bare identity image,
 but it does not satisfy the mandatory state minimum. Frame rendering must
@@ -4389,7 +4352,7 @@ base/identity image as a frame-render reference.
 The render pipeline generates CastIdentity first and CastState second. For each
 age that appears, the identity pass contains only species/body/face/age facts;
 the state pass then applies wardrobe, accessories, wounds, dirt, wetness, and
-other temporary visual state from the matching `states[]` entry.
+other temporary visual state from the matching `ages[].states[]` entry.
 
 Create additional cast states for every visibly distinct look the story
 establishes:
@@ -4436,20 +4399,6 @@ from visible narrative transitions:
 - rain-soaked, mud-stained, ash-streaked, bloodied, bandaged, torn, or repaired
 - ceremonial, bridal, funeral, uniformed, disguise, battle, escape, or aftermath
 
-Examples of good cast state planning:
-
-- Period courtly/courtesan story: `training_plain_robes`,
-  `performance_water_sleeves`, `private_game_loose_hair`,
-  `bridal_red_ceremony`, `street_escape_bridal_red`.
-- Supporting period cast: `madame_house_mistress_jade`, `a_qiao_servant_robes`,
-  `a_qiao_letter_delivery_night`.
-- Contemporary action story: `office_base`, `rain_jacket`,
-  `jacket_removed_sweat_damp`, `injured_torn_shirt`, `hospital_bandaged`.
-- Mystery/workplace story: `on_shift_uniform`, `off_shift_coat`,
-  `evidence_room_gloves`, `soot_streaked_after_fire`.
-- Fantasy/suit story: `traveler_cloak`, `court_formal`, `armor_helmeted`,
-  `armor_damaged`, `healing_bandages`.
-
 Each state description must be renderable: it should name concrete garments,
 hair/grooming state, accessories, damage/condition, wet/dry/dirty state, and
 what changed from the same cast's base identity. The top-level cast identity
@@ -4461,13 +4410,14 @@ declare that name as a state on the same cast unless the source establishes a
 different body/voice continuity track. Batman is a state of Bruce Wayne, not a
 separate cast. A Ranger suit is a state of that Ranger, not a separate cast.
 
-## Age Variant Rules
+## Age Rules
 
-Use `age_variants[]` only when the source shows a cast at a non-default age:
-flashback, time skip, childhood memory, elder epilogue, or parallel-life
-variant.
+Every cast must declare `ages[]`. If only one age is present in the story, emit
+one age object with `id: "default"`. Use additional age objects when the same
+cast appears in a flashback, time skip, childhood memory, elder epilogue, or
+parallel-life variant.
 
-Each age variant should carry:
+Each age object should carry:
 
 - `id`
 - `summary`
@@ -4476,8 +4426,20 @@ Each age variant should carry:
 - `states[]` for wardrobe/condition used at that age
 - `owner` only when another cast explicitly owns that age period
 
-The default-age states live directly under the cast object. Non-default-age
-states live inside the age variant.
+States never live directly under the cast object in the authored JSON. They live
+under the age object that owns the temporal identity they render against.
+
+## Summary Fields
+
+Every cast identity, cast age state, location, sublocation, and prop state must
+include a required `summary` field.
+
+The summary is simply: "The summary of what this entity or state has value to in
+relation to the story."
+
+Use `summary` for story value. Use `description`, `appearance`, `head`, `build`,
+and `clothing` for renderable visual detail.
+
 
 ## World Discipline
 
@@ -4634,7 +4596,6 @@ Do not emit removed compatibility fields or media/storage fields anywhere:
 Before output, silently verify:
 
 - Output is a single JSON object matching `MANIFEST_SKELETON_SCHEMA`.
-- No legacy marker/DSL tokens appear anywhere in the response.
 - No frame array or frame object appears in the skeleton.
 - Every beat has exactly one source anchor.
 - Every cast, location, sublocation, prop, cast state, and prop state that a
@@ -20912,6 +20873,284 @@ export default {
 - Size: `36479` bytes
 - SHA256: `62cdf50c09444c9502881dff02330ccc8fe1653f8e343a3b15b37430cd1b944d`
 
+## `apps/morpheus-studio/public/demo/featured/.featured-demo-export`
+
+```
+Generated by scripts/export_featured_demo.py
+```
+
+## `apps/morpheus-studio/public/demo/featured/clips/silent-overview.mp4`
+
+- Type: binary
+- Size: `14992` bytes
+- SHA256: `3de7d418bfa0fe54ea5bd4b9a4e35545f7d77d62bbaa935d5febf07ca53db047`
+
+## `apps/morpheus-studio/public/demo/featured/frames/frame_001.png`
+
+- Type: binary
+- Size: `8044` bytes
+- SHA256: `369d0c3d8f1562b9d5b86bd11f9c8cdb05d328ee4fdb0fc4aabe106363becde7`
+
+## `apps/morpheus-studio/public/demo/featured/frames/frame_002.png`
+
+- Type: binary
+- Size: `8146` bytes
+- SHA256: `ab8d338d87d8cddee31eff8f39fd6f5b0e959bdb2c1d2a963fff50cf7dd4cd37`
+
+## `apps/morpheus-studio/public/demo/featured/frames/frame_003.png`
+
+- Type: binary
+- Size: `8125` bytes
+- SHA256: `f1ad2ecbf08391eb4c80306842f3cc6eb895116e071b338ec37d33185fc30ae2`
+
+## `apps/morpheus-studio/public/demo/featured/frames/frame_004.png`
+
+- Type: binary
+- Size: `8092` bytes
+- SHA256: `c7e815c6149a19c38a61ea4d8ef7ffedd26287656a5709e68201c6ff668e9d47`
+
+## `apps/morpheus-studio/public/demo/featured/frames/frame_005.png`
+
+- Type: binary
+- Size: `8148` bytes
+- SHA256: `af8be184cd14d8f20c15b9e9e98a68316d5ca97bc8d1efd7173bc88571093223`
+
+## `apps/morpheus-studio/public/demo/featured/frames/frame_006.png`
+
+- Type: binary
+- Size: `8125` bytes
+- SHA256: `3c02cf684b92a8710ad55d9ed728675b4f21366ca1eea6e2bb00371e79e26ea2`
+
+## `apps/morpheus-studio/public/demo/featured/frames/frame_007.png`
+
+- Type: binary
+- Size: `8102` bytes
+- SHA256: `52865698c917a15c10295151058547a38fe2dc0e19ab2b2229e947972dc9dbc1`
+
+## `apps/morpheus-studio/public/demo/featured/frames/frame_008.png`
+
+- Type: binary
+- Size: `8132` bytes
+- SHA256: `3d265ea8b354a33acee362f462b012954a3200bf6a901619f9dfd1ec65aef961`
+
+## `apps/morpheus-studio/public/demo/featured/frames/frame_009.png`
+
+- Type: binary
+- Size: `8116` bytes
+- SHA256: `42f0c18159d635c133e2a331f5774446a268067d7c53a2f3aee9e5e3bd39f02d`
+
+## `apps/morpheus-studio/public/demo/featured/frames/frame_010.png`
+
+- Type: binary
+- Size: `7999` bytes
+- SHA256: `6e59d30c7e994d1ae450dbdb02f07e6f114f3fa2953264079bce87e038a317e6`
+
+## `apps/morpheus-studio/public/demo/featured/manifest.json`
+
+```json
+{
+  "version": 1,
+  "generatedBy": "scripts/export_featured_demo.py",
+  "generatedAt": "2026-05-23T20:04:55.769608+00:00",
+  "sourceProjectId": "local_rep_video_prompt_10f_20260507T034126",
+  "title": "Local REP Video Prompt 10F",
+  "summary": "Nova holds the roofline, the pager vibrates early, and the warning pushes her into motion before the watchers can close the gap.",
+  "mediaStyle": "live_clear",
+  "counts": {
+    "cast": 1,
+    "locations": 1,
+    "props": 1,
+    "frames": 10
+  },
+  "entities": {
+    "cast": [
+      {
+        "id": "cast_nova",
+        "name": "Nova",
+        "role": "protagonist",
+        "description": "",
+        "imageUrl": "/demo/featured/frames/frame_001.png",
+        "imageKind": "representative_frame"
+      }
+    ],
+    "locations": [
+      {
+        "id": "loc_rooftop",
+        "name": "Service Rooftop",
+        "role": "locations",
+        "description": "a narrow rooftop service lane boxed by vents, antennas, and a low concrete ledge",
+        "imageUrl": "/demo/featured/frames/frame_001.png",
+        "imageKind": "representative_frame"
+      }
+    ],
+    "props": [
+      {
+        "id": "prop_signal_pager",
+        "name": "signal pager",
+        "role": "props",
+        "description": "a scratched black pager with a cracked green screen and a pulsing alert light",
+        "imageUrl": "/demo/featured/frames/frame_002.png",
+        "imageKind": "representative_frame"
+      }
+    ]
+  },
+  "timeline": [
+    {
+      "id": "f_001",
+      "sequence": 1,
+      "label": "Frame 001",
+      "beat": "Nova advances through local smoke-test beat 1.",
+      "imageUrl": "/demo/featured/frames/frame_001.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [],
+      "emotion": "watchful tension"
+    },
+    {
+      "id": "f_002",
+      "sequence": 2,
+      "label": "Frame 002",
+      "beat": "Nova advances through local smoke-test beat 2.",
+      "imageUrl": "/demo/featured/frames/frame_002.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [
+        "prop_signal_pager"
+      ],
+      "emotion": "focused urgency"
+    },
+    {
+      "id": "f_003",
+      "sequence": 3,
+      "label": "Frame 003",
+      "beat": "Nova advances through local smoke-test beat 3.",
+      "imageUrl": "/demo/featured/frames/frame_003.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [],
+      "emotion": "watchful tension"
+    },
+    {
+      "id": "f_004",
+      "sequence": 4,
+      "label": "Frame 004",
+      "beat": "Nova advances through local smoke-test beat 4.",
+      "imageUrl": "/demo/featured/frames/frame_004.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [
+        "prop_signal_pager"
+      ],
+      "emotion": "focused urgency"
+    },
+    {
+      "id": "f_005",
+      "sequence": 5,
+      "label": "Frame 005",
+      "beat": "Nova advances through local smoke-test beat 5.",
+      "imageUrl": "/demo/featured/frames/frame_005.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [],
+      "emotion": "watchful tension"
+    },
+    {
+      "id": "f_006",
+      "sequence": 6,
+      "label": "Frame 006",
+      "beat": "Nova advances through local smoke-test beat 6.",
+      "imageUrl": "/demo/featured/frames/frame_006.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [
+        "prop_signal_pager"
+      ],
+      "emotion": "focused urgency"
+    },
+    {
+      "id": "f_007",
+      "sequence": 7,
+      "label": "Frame 007",
+      "beat": "Nova advances through local smoke-test beat 7.",
+      "imageUrl": "/demo/featured/frames/frame_007.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [],
+      "emotion": "watchful tension"
+    },
+    {
+      "id": "f_008",
+      "sequence": 8,
+      "label": "Frame 008",
+      "beat": "Nova advances through local smoke-test beat 8.",
+      "imageUrl": "/demo/featured/frames/frame_008.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [
+        "prop_signal_pager"
+      ],
+      "emotion": "focused urgency"
+    },
+    {
+      "id": "f_009",
+      "sequence": 9,
+      "label": "Frame 009",
+      "beat": "Nova advances through local smoke-test beat 9.",
+      "imageUrl": "/demo/featured/frames/frame_009.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [],
+      "emotion": "watchful tension"
+    },
+    {
+      "id": "f_010",
+      "sequence": 10,
+      "label": "Frame 010",
+      "beat": "Nova advances through local smoke-test beat 10.",
+      "imageUrl": "/demo/featured/frames/frame_010.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [
+        "prop_signal_pager"
+      ],
+      "emotion": "focused urgency"
+    }
+  ],
+  "overviewVideoUrl": "/demo/featured/clips/silent-overview.mp4",
+  "posterUrl": "/demo/featured/frames/frame_001.png"
+}
+```
+
 ## `apps/morpheus-studio/public/favicon-192.png`
 
 - Type: binary
@@ -22196,6 +22435,430 @@ if __name__ == "__main__":
   text-transform: uppercase;
 }
 
+.featured-demo-preview {
+  margin-top: 72px;
+  border: 1px solid var(--access-line-strong);
+  border-radius: 16px;
+  background:
+    radial-gradient(circle at 15% 0%, rgba(77, 201, 255, 0.12), transparent 34%),
+    radial-gradient(circle at 95% 12%, rgba(243, 191, 116, 0.1), transparent 28%),
+    linear-gradient(180deg, rgba(14, 18, 32, 0.96), rgba(8, 11, 18, 0.98));
+  overflow: hidden;
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.34);
+}
+
+.featured-demo-preview.is-loading,
+.featured-demo-preview.is-unavailable {
+  min-height: 360px;
+  display: grid;
+  place-items: center;
+}
+
+.featured-demo-loading-shell {
+  display: grid;
+  gap: 18px;
+  justify-items: center;
+  color: var(--access-cloud-mute);
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.featured-demo-loading-bars {
+  display: grid;
+  grid-template-columns: repeat(3, 54px);
+  gap: 8px;
+}
+
+.featured-demo-loading-bars span {
+  height: 82px;
+  border: 1px solid var(--access-line);
+  border-radius: 6px;
+  background: rgba(244, 246, 250, 0.04);
+  animation: featuredDemoLoading 1.4s ease-in-out infinite;
+}
+
+.featured-demo-loading-bars span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.featured-demo-loading-bars span:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+.featured-demo-toolbar {
+  min-height: 70px;
+  padding: 14px 16px 14px 20px;
+  border-bottom: 1px solid var(--access-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  background: rgba(8, 11, 18, 0.7);
+}
+
+.featured-demo-title-block {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.featured-demo-title-block span,
+.featured-demo-inspector-head span,
+.featured-demo-entity span,
+.featured-demo-media-caption span,
+.featured-demo-frame-meta,
+.featured-demo-clip-stats,
+.featured-demo-frame-tile span {
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+.featured-demo-title-block span {
+  color: var(--access-cloud-dim);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.featured-demo-title-block strong {
+  overflow: hidden;
+  color: var(--access-cloud);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.featured-demo-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.featured-demo-tab {
+  min-height: 38px;
+  padding: 0 9px;
+  border: 1px solid var(--access-line);
+  border-radius: 8px;
+  background: rgba(244, 246, 250, 0.03);
+  color: var(--access-cloud-mute);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.featured-demo-tab:hover {
+  color: var(--access-cloud);
+  border-color: rgba(77, 201, 255, 0.28);
+}
+
+.featured-demo-tab.is-active {
+  color: var(--access-cloud);
+  border-color: rgba(77, 201, 255, 0.42);
+  background: linear-gradient(135deg, rgba(77, 201, 255, 0.14), rgba(243, 191, 116, 0.07));
+  box-shadow: inset 0 1px 0 rgba(244, 246, 250, 0.08);
+}
+
+.featured-demo-tab span {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.featured-demo-tab b {
+  min-width: 20px;
+  min-height: 20px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: rgba(244, 246, 250, 0.07);
+  color: var(--access-cloud-soft);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.featured-demo-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.55fr);
+  min-height: 520px;
+}
+
+.featured-demo-stage {
+  min-width: 0;
+  padding: 18px;
+  border-right: 1px solid var(--access-line);
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 14px;
+}
+
+.featured-demo-media {
+  position: relative;
+  min-height: 0;
+  aspect-ratio: 16 / 9;
+  border: 1px solid rgba(244, 246, 250, 0.1);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #05070d;
+}
+
+.featured-demo-media img,
+.featured-demo-video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.featured-demo-empty-frame {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--access-cloud-dim);
+}
+
+.featured-demo-media-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, 0.72) 100%),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.36), rgba(0, 0, 0, 0) 45%);
+}
+
+.featured-demo-media-caption {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
+  display: grid;
+  gap: 4px;
+}
+
+.featured-demo-media-caption span {
+  color: rgba(244, 246, 250, 0.58);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.featured-demo-media-caption strong {
+  color: var(--access-cloud);
+  font-size: clamp(18px, 2vw, 28px);
+  font-weight: 650;
+  line-height: 1.08;
+  text-transform: capitalize;
+}
+
+.featured-demo-frame-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--access-cloud-mute);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.featured-demo-frame-meta span {
+  min-height: 28px;
+  padding: 7px 9px;
+  border: 1px solid var(--access-line);
+  border-radius: 7px;
+  background: rgba(244, 246, 250, 0.025);
+}
+
+.featured-demo-inspector {
+  min-width: 0;
+  padding: 18px;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+
+.featured-demo-inspector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.featured-demo-inspector-head span {
+  color: var(--access-primary);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.featured-demo-inspector-head strong {
+  color: var(--access-cloud);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.featured-demo-inspector > p,
+.featured-demo-clip-panel p {
+  margin: 0;
+  color: var(--access-cloud-soft);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.featured-demo-chip-grid,
+.featured-demo-clip-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.featured-demo-chip-grid span,
+.featured-demo-clip-stats span {
+  min-height: 30px;
+  padding: 7px 9px;
+  border: 1px solid var(--access-line);
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--access-cloud-soft);
+  background: rgba(244, 246, 250, 0.03);
+  font-size: 11px;
+}
+
+.featured-demo-entity-list {
+  display: grid;
+  gap: 10px;
+}
+
+.featured-demo-entity {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--access-line);
+  border-radius: 8px;
+  background: rgba(244, 246, 250, 0.03);
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.featured-demo-entity-thumb {
+  aspect-ratio: 16 / 10;
+  border-radius: 7px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: rgba(244, 246, 250, 0.05);
+  color: var(--access-cloud-dim);
+}
+
+.featured-demo-entity-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.featured-demo-entity div:last-child {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.featured-demo-entity span {
+  color: var(--access-cloud-dim);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.featured-demo-entity strong {
+  overflow: hidden;
+  color: var(--access-cloud);
+  font-size: 14px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.featured-demo-entity p {
+  margin: 0;
+  color: var(--access-cloud-mute);
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.featured-demo-clip-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.featured-demo-timeline {
+  padding: 12px 14px 16px;
+  border-top: 1px solid var(--access-line);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(86px, 1fr);
+  gap: 8px;
+  overflow-x: auto;
+  background: rgba(8, 11, 18, 0.64);
+}
+
+.featured-demo-frame-tile {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  min-width: 86px;
+  border: 1px solid var(--access-line);
+  border-radius: 7px;
+  overflow: hidden;
+  background: rgba(244, 246, 250, 0.04);
+  cursor: pointer;
+}
+
+.featured-demo-frame-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.72;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.featured-demo-frame-tile:hover img,
+.featured-demo-frame-tile.is-active img {
+  opacity: 1;
+  transform: scale(1.03);
+}
+
+.featured-demo-frame-tile.is-active {
+  border-color: rgba(77, 201, 255, 0.7);
+  box-shadow: 0 0 0 1px rgba(77, 201, 255, 0.18), 0 0 20px rgba(77, 201, 255, 0.16);
+}
+
+.featured-demo-frame-tile span {
+  position: absolute;
+  left: 6px;
+  bottom: 5px;
+  min-width: 22px;
+  min-height: 18px;
+  padding: 3px 5px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.62);
+  color: rgba(244, 246, 250, 0.82);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}
+
 .access-manifesto {
   position: relative;
   padding: 180px 40px;
@@ -22386,6 +23049,18 @@ if __name__ == "__main__":
   }
   100% {
     transform: translateX(100%);
+  }
+}
+
+@keyframes featuredDemoLoading {
+  0%,
+  100% {
+    opacity: 0.38;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-6px);
   }
 }
 
@@ -22966,6 +23641,7 @@ if __name__ == "__main__":
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   font-size: 0.82rem;
   font-weight: 800;
 }
@@ -22983,6 +23659,13 @@ if __name__ == "__main__":
 .team-console-badge.is-public {
   background: rgba(217, 119, 6, 0.12);
   color: #b45309;
+}
+
+.team-console-demo-external-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(180px, 0.8fr) auto;
+  gap: 8px;
+  align-items: center;
 }
 
 /* --------------------------------------------------------------------- */
@@ -23746,9 +24429,14 @@ if __name__ == "__main__":
   .team-console-header,
   .team-console-header-actions,
   .team-console-internal-banner,
+  .team-console-demo-external-form,
   .invitation-actions {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .team-console-demo-external-form {
+    display: flex;
   }
 
   .team-console-main {
@@ -23936,6 +24624,25 @@ if __name__ == "__main__":
     grid-template-columns: 1fr;
   }
 
+  .featured-demo-grid {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+
+  .featured-demo-stage {
+    border-right: none;
+    border-bottom: 1px solid var(--access-line);
+  }
+
+  .featured-demo-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .featured-demo-tabs {
+    justify-content: flex-start;
+  }
+
   .access-studio-side {
     border-right: none;
     border-bottom: 1px solid var(--access-line);
@@ -24037,6 +24744,47 @@ if __name__ == "__main__":
 
   .access-studio-preview {
     margin-top: 42px;
+  }
+
+  .featured-demo-preview {
+    margin-top: 42px;
+    border-radius: 12px;
+  }
+
+  .featured-demo-toolbar,
+  .featured-demo-stage,
+  .featured-demo-inspector {
+    padding: 12px;
+  }
+
+  .featured-demo-tab {
+    min-height: 34px;
+    padding: 0 8px;
+  }
+
+  .featured-demo-tab span {
+    display: none;
+  }
+
+  .featured-demo-grid {
+    min-height: 0;
+  }
+
+  .featured-demo-media {
+    border-radius: 8px;
+  }
+
+  .featured-demo-frame-meta {
+    gap: 6px;
+  }
+
+  .featured-demo-entity {
+    grid-template-columns: 70px minmax(0, 1fr);
+  }
+
+  .featured-demo-timeline {
+    grid-auto-columns: 82px;
+    padding: 10px 12px 12px;
   }
 
   .access-storyboard-grid {
@@ -35700,6 +36448,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { getPasswordPolicyState } from '../lib/authSecurity';
 import { AnimatedLogo, Wordmark } from './MorpheusLogo';
 import { useTime } from '../hooks/useTime';
+import { FeaturedDemoPreview } from './FeaturedDemoPreview';
 
 type AccessPortalMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
 type CredentialTab = 'sign_in' | 'sign_up';
@@ -35772,9 +36521,6 @@ const pipelineSteps = [
     body: 'Render video, prepare a lookbook or hand the project to production with context intact.',
   },
 ];
-
-const scenes = ['Opening image', 'First encounter', 'Reveal', 'Final beat'];
-const frameStates = ['gen', 'gen', 'working', 'gen', 'empty', 'gen', 'empty', 'gen'];
 
 export function AccessPortal({
   mode,
@@ -36006,47 +36752,7 @@ export function AccessPortal({
               production timeline without losing the project connection.
             </p>
 
-            <div className="access-studio-preview" aria-label="Morpheus Wire studio preview">
-              <div className="access-studio-chrome">
-                <span />
-                <span />
-                <span />
-                <p>
-                  project / <strong>dream</strong> / frames
-                </p>
-              </div>
-              <div className="access-studio-body">
-                <aside className="access-studio-side">
-                  <p>Scenes</p>
-                  {scenes.map((scene, index) => (
-                    <div className={`access-scene-item ${index === 1 ? 'active' : ''}`.trim()} key={scene}>
-                      <span>{String(index + 1).padStart(2, '0')}</span>
-                      <i aria-hidden="true" />
-                      {scene}
-                    </div>
-                  ))}
-                </aside>
-                <div className="access-storyboard-grid">
-                  {frameStates.map((state, index) => (
-                    <div className={`access-frame ${state}`} key={`${state}-${index}`}>
-                      <span>{String(index + 1).padStart(3, '0')}</span>
-                    </div>
-                  ))}
-                </div>
-                <aside className="access-studio-notes">
-                  <p>Director notes</p>
-                  <div className="access-chat-msg user">Keep the lead centered. Use the uploaded orchid reference.</div>
-                  <div className="access-chat-msg ai">
-                    <span>Visual plan</span>
-                    Frames now preserve cast, setting and mood continuity.
-                  </div>
-                  <div className="access-chat-msg ai">
-                    <span>Timeline</span>
-                    Story beats are ready for review before export.
-                  </div>
-                </aside>
-              </div>
-            </div>
+            <FeaturedDemoPreview />
           </div>
         </section>
 
@@ -39052,6 +39758,340 @@ export async function reportClientError(payload: ClientErrorPayload): Promise<vo
   } catch {
     // Telemetry must never break the UX — swallow the network error.
   }
+}
+```
+
+## `apps/morpheus-studio/src/components/FeaturedDemoPreview.tsx`
+
+```tsx
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { Clock3, Film, MapPin, Package, Play, Users, Video } from 'lucide-react';
+
+type DemoTab = 'timeline' | 'cast' | 'locations' | 'props' | 'clip';
+
+interface FeaturedDemoEntity {
+  id: string;
+  name: string;
+  role?: string;
+  description?: string;
+  imageUrl?: string | null;
+  imageKind?: 'reference' | 'representative_frame' | string;
+}
+
+interface FeaturedDemoFrame {
+  id: string;
+  sequence: number;
+  label: string;
+  beat?: string;
+  imageUrl?: string | null;
+  duration?: number;
+  castIds?: string[];
+  locationId?: string | null;
+  propIds?: string[];
+  emotion?: string;
+}
+
+interface FeaturedDemoManifest {
+  version: number;
+  sourceProjectId?: string;
+  title: string;
+  summary?: string;
+  mediaStyle?: string;
+  counts?: {
+    cast?: number;
+    locations?: number;
+    props?: number;
+    frames?: number;
+  };
+  entities: {
+    cast: FeaturedDemoEntity[];
+    locations: FeaturedDemoEntity[];
+    props: FeaturedDemoEntity[];
+  };
+  timeline: FeaturedDemoFrame[];
+  overviewVideoUrl?: string | null;
+  posterUrl?: string | null;
+}
+
+interface TabItem {
+  id: DemoTab;
+  label: string;
+  count: number;
+  icon: ComponentType<{ size?: number; strokeWidth?: number }>;
+}
+
+const FEATURED_DEMO_MANIFEST_URLS = [
+  '/api/demo/featured',
+  '/demo/featured/manifest.json',
+];
+
+function namesForIds(ids: string[] | undefined, lookup: Map<string, string>): string[] {
+  return (ids || []).map((id) => lookup.get(id) || id).filter(Boolean);
+}
+
+function isReferenceImage(entity: FeaturedDemoEntity): boolean {
+  return entity.imageKind === 'reference';
+}
+
+function formatDuration(seconds: number | undefined): string {
+  if (!seconds || !Number.isFinite(seconds)) {
+    return '4s';
+  }
+  return `${Math.round(seconds)}s`;
+}
+
+export function FeaturedDemoPreview() {
+  const [demo, setDemo] = useState<FeaturedDemoManifest | null>(null);
+  const [activeTab, setActiveTab] = useState<DemoTab>('timeline');
+  const [activeFrameId, setActiveFrameId] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadDemo() {
+      try {
+        let payload: FeaturedDemoManifest | null = null;
+        let lastError: Error | null = null;
+        for (const url of FEATURED_DEMO_MANIFEST_URLS) {
+          try {
+            const response = await fetch(url, {
+              signal: controller.signal,
+              cache: 'no-cache',
+            });
+            if (!response.ok) {
+              throw new Error(`${url} HTTP ${response.status}`);
+            }
+            payload = (await response.json()) as FeaturedDemoManifest;
+            break;
+          } catch (error) {
+            lastError = error as Error;
+            if (controller.signal.aborted) return;
+          }
+        }
+        if (!payload) {
+          throw lastError || new Error('Featured demo manifest unavailable');
+        }
+        if (!controller.signal.aborted) {
+          setDemo(payload);
+          setActiveFrameId(payload.timeline?.[0]?.id ?? null);
+          setLoadFailed(false);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.warn('Featured demo manifest unavailable:', error);
+          setLoadFailed(true);
+        }
+      }
+    }
+    void loadDemo();
+    return () => controller.abort();
+  }, []);
+
+  const frames = demo?.timeline ?? [];
+  const cast = demo?.entities.cast ?? [];
+  const locations = demo?.entities.locations ?? [];
+  const props = demo?.entities.props ?? [];
+  const activeFrame =
+    frames.find((frame) => frame.id === activeFrameId) ?? frames[0] ?? null;
+  const activeImageUrl = activeFrame?.imageUrl || demo?.posterUrl || frames[0]?.imageUrl || null;
+
+  const castNameById = useMemo(() => new Map(cast.map((item) => [item.id, item.name])), [cast]);
+  const locationNameById = useMemo(
+    () => new Map(locations.map((item) => [item.id, item.name])),
+    [locations],
+  );
+  const propNameById = useMemo(() => new Map(props.map((item) => [item.id, item.name])), [props]);
+
+  const tabItems: TabItem[] = useMemo(
+    () => [
+      { id: 'timeline', label: 'Timeline', count: frames.length, icon: Clock3 },
+      { id: 'cast', label: 'Cast', count: cast.length, icon: Users },
+      { id: 'locations', label: 'Location', count: locations.length, icon: MapPin },
+      { id: 'props', label: 'Props', count: props.length, icon: Package },
+      { id: 'clip', label: 'Clip', count: demo?.overviewVideoUrl ? 1 : 0, icon: Video },
+    ],
+    [cast.length, demo?.overviewVideoUrl, frames.length, locations.length, props.length],
+  );
+
+  const activeFrameCast = namesForIds(activeFrame?.castIds, castNameById);
+  const activeFrameLocation = activeFrame?.locationId
+    ? locationNameById.get(activeFrame.locationId) || activeFrame.locationId
+    : null;
+  const activeFrameProps = namesForIds(activeFrame?.propIds, propNameById);
+
+  const entityRows =
+    activeTab === 'cast'
+      ? cast
+      : activeTab === 'locations'
+        ? locations
+        : activeTab === 'props'
+          ? props
+          : [];
+
+  if (!demo) {
+    return (
+      <div className={`featured-demo-preview ${loadFailed ? 'is-unavailable' : 'is-loading'}`.trim()}>
+        <div className="featured-demo-loading-shell">
+          <div className="featured-demo-loading-bars" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+          <p>{loadFailed ? 'Featured demo bundle is not published.' : 'Loading featured project demo.'}</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="featured-demo-preview" aria-label="Featured Morpheus Wire demo">
+      <div className="featured-demo-toolbar">
+        <div className="featured-demo-title-block">
+          <span>Featured project</span>
+          <strong>{demo.title}</strong>
+        </div>
+        <div className="featured-demo-tabs" role="tablist" aria-label="Featured demo sections">
+          {tabItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`featured-demo-tab ${isActive ? 'is-active' : ''}`.trim()}
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveTab(item.id)}
+                title={item.label}
+              >
+                <Icon size={15} strokeWidth={1.8} />
+                <span>{item.label}</span>
+                <b>{item.count}</b>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="featured-demo-grid">
+        <div className="featured-demo-stage">
+          <div className="featured-demo-media">
+            {activeTab === 'clip' && demo.overviewVideoUrl ? (
+              <video
+                key={demo.overviewVideoUrl}
+                src={demo.overviewVideoUrl}
+                poster={demo.posterUrl || activeImageUrl || undefined}
+                className="featured-demo-video"
+                muted
+                autoPlay
+                loop
+                playsInline
+                preload="metadata"
+              />
+            ) : activeImageUrl ? (
+              <img src={activeImageUrl} alt={activeFrame?.label || demo.title} />
+            ) : (
+              <div className="featured-demo-empty-frame">
+                <Film size={28} strokeWidth={1.6} />
+              </div>
+            )}
+            <div className="featured-demo-media-shade" />
+            <div className="featured-demo-media-caption">
+              <span>{activeTab === 'clip' ? 'Silent clip view' : activeFrame?.label || 'Frame preview'}</span>
+              <strong>{activeFrame?.emotion || demo.mediaStyle || 'Visual continuity'}</strong>
+            </div>
+          </div>
+
+          <div className="featured-demo-frame-meta">
+            <span>{demo.counts?.frames ?? frames.length} frames</span>
+            <span>{demo.counts?.cast ?? cast.length} cast</span>
+            <span>{demo.counts?.locations ?? locations.length} location</span>
+            <span>{demo.counts?.props ?? props.length} props</span>
+          </div>
+        </div>
+
+        <aside className="featured-demo-inspector">
+          {activeTab === 'timeline' ? (
+            <>
+              <div className="featured-demo-inspector-head">
+                <span>{activeFrame?.label || 'Timeline'}</span>
+                <strong>{formatDuration(activeFrame?.duration)}</strong>
+              </div>
+              <p>{activeFrame?.beat || demo.summary || 'Timeline frame ready for review.'}</p>
+              <div className="featured-demo-chip-grid">
+                {activeFrameCast.map((name) => (
+                  <span key={`cast-${name}`}>
+                    <Users size={13} /> {name}
+                  </span>
+                ))}
+                {activeFrameLocation ? (
+                  <span>
+                    <MapPin size={13} /> {activeFrameLocation}
+                  </span>
+                ) : null}
+                {activeFrameProps.map((name) => (
+                  <span key={`prop-${name}`}>
+                    <Package size={13} /> {name}
+                  </span>
+                ))}
+              </div>
+            </>
+          ) : null}
+
+          {entityRows.length > 0 ? (
+            <div className="featured-demo-entity-list">
+              {entityRows.map((entity) => (
+                <article className="featured-demo-entity" key={entity.id}>
+                  <div className="featured-demo-entity-thumb">
+                    {entity.imageUrl ? <img src={entity.imageUrl} alt={entity.name} /> : <Film size={18} />}
+                  </div>
+                  <div>
+                    <span>{isReferenceImage(entity) ? 'Reference' : 'Frame sample'}</span>
+                    <strong>{entity.name}</strong>
+                    <p>{entity.description || entity.role || entity.id}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : null}
+
+          {activeTab === 'clip' ? (
+            <div className="featured-demo-clip-panel">
+              <div className="featured-demo-inspector-head">
+                <span>Video clip view</span>
+                <strong>No audio</strong>
+              </div>
+              <p>{demo.summary || 'The selected project is rendered as a muted public landing-page demo.'}</p>
+              <div className="featured-demo-clip-stats">
+                <span>
+                  <Play size={13} /> {frames.length} frame run
+                </span>
+                <span>Muted MP4</span>
+              </div>
+            </div>
+          ) : null}
+        </aside>
+      </div>
+
+      <div className="featured-demo-timeline" aria-label="Featured demo timeline">
+        {frames.map((frame) => {
+          const isActive = frame.id === activeFrame?.id;
+          return (
+            <button
+              key={frame.id}
+              type="button"
+              className={`featured-demo-frame-tile ${isActive ? 'is-active' : ''}`.trim()}
+              onClick={() => setActiveFrameId(frame.id)}
+              title={frame.label}
+            >
+              {frame.imageUrl ? <img src={frame.imageUrl} alt="" aria-hidden="true" /> : null}
+              <span>{String(frame.sequence).padStart(2, '0')}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 ```
 
@@ -56619,8 +57659,11 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BriefcaseBusiness,
+  CheckCircle2,
   Edit3,
+  ExternalLink,
   Info,
+  MonitorPlay,
   RefreshCw,
   Save,
   X,
@@ -56628,9 +57671,13 @@ import {
 import {
   fetchAdminProjects,
   fetchAllPlatformProjects,
+  fetchDemoProjectSetting,
   listTeams,
+  setExternalDemoProject,
+  setPlatformDemoProject,
   updateAdminProject,
   type AdminProject,
+  type DemoProjectSetting,
   type PlatformProject,
 } from '../../lib/teamConsoleApi';
 
@@ -56687,10 +57734,15 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
   const [teamId, setTeamId] = useState<string | null>(null);
   const [projects, setProjects] = useState<AdminProject[]>([]);
   const [platformProjects, setPlatformProjects] = useState<PlatformProject[]>([]);
+  const [demoProject, setDemoProject] = useState<DemoProjectSetting | null>(null);
   const [ownerFilter, setOwnerFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [settingDemoProjectId, setSettingDemoProjectId] = useState<string | null>(null);
+  const [externalProjectPath, setExternalProjectPath] = useState('');
+  const [externalProjectTitle, setExternalProjectTitle] = useState('');
+  const [savingExternalDemo, setSavingExternalDemo] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
@@ -56723,16 +57775,18 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
       // Curated marketing directory + every platform pipeline project
       // load in parallel. Platform projects come from user_projects so
       // we get owner_email + progress for every build a user has run.
-      const [adminResult, platformResult] = await Promise.all([
+      const [adminResult, platformResult, demoResult] = await Promise.all([
         fetchAdminProjects(teamId, { accessToken, limit: 100 }),
         fetchAllPlatformProjects(teamId, { accessToken, limit: 500 }).catch(() => ({
           projects: [] as PlatformProject[],
           limit: 0,
           offset: 0,
         })),
+        fetchDemoProjectSetting(teamId, { accessToken }).catch(() => ({ demo_project: null })),
       ]);
       setProjects(adminResult.projects);
       setPlatformProjects(platformResult.projects);
+      setDemoProject(demoResult.demo_project);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -56751,6 +57805,8 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
   const distinctStatuses = Array.from(
     new Set(platformProjects.map((p) => p.status).filter(Boolean)),
   ).sort();
+  const currentDemoProjectId =
+    demoProject?.source_type === 'platform_project' ? demoProject.project_id : null;
 
   useEffect(() => {
     if (teamId) void loadProjects();
@@ -56784,6 +57840,44 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
       setSaving(false);
     }
   }, [accessToken, teamId, editTitle, editTagline, editSummary, editRank, editStatus, loadProjects]);
+
+  const handleMakeDemoProject = useCallback(async (project: PlatformProject) => {
+    if (!accessToken || !teamId) return;
+    setSettingDemoProjectId(project.id);
+    setError(null);
+    try {
+      const result = await setPlatformDemoProject(teamId, project.id, { accessToken });
+      setDemoProject(result.demo_project);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSettingDemoProjectId(null);
+    }
+  }, [accessToken, teamId]);
+
+  const handleSetExternalDemo = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    const projectPath = externalProjectPath.trim();
+    if (!projectPath) {
+      setError('External project path is required.');
+      return;
+    }
+    setSavingExternalDemo(true);
+    setError(null);
+    try {
+      const result = await setExternalDemoProject(teamId, {
+        project_path: projectPath,
+        title: externalProjectTitle.trim() || undefined,
+      }, { accessToken });
+      setDemoProject(result.demo_project);
+      setExternalProjectPath('');
+      setExternalProjectTitle('');
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSavingExternalDemo(false);
+    }
+  }, [accessToken, teamId, externalProjectPath, externalProjectTitle]);
 
   if (!accessToken) {
     return (
@@ -56823,6 +57917,55 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
           </button>
         </div>
       )}
+
+      <section className="team-console-card" data-testid="team-console-demo-project">
+        <div className="team-console-section-heading">
+          <div>
+            <p className="team-console-eyebrow">Landing demo</p>
+            <h3>{demoProject?.title || demoProject?.project_id || 'No demo project selected'}</h3>
+            <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
+              {demoProject
+                ? `${demoProject.source_type.replace('_', ' ')} · ${demoProject.project_path}`
+                : 'Select one staff project for the public featured demo.'}
+            </p>
+          </div>
+          {demoProject ? (
+            <span className="team-console-badge" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+              <CheckCircle2 size={13} />
+              Current
+            </span>
+          ) : null}
+        </div>
+        <div className="team-console-demo-external-form">
+          <input
+            type="text"
+            value={externalProjectPath}
+            onChange={(e) => setExternalProjectPath(e.target.value)}
+            placeholder="External database project path"
+            style={{ padding: '7px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)', fontSize: 13, minWidth: 0 }}
+          />
+          <input
+            type="text"
+            value={externalProjectTitle}
+            onChange={(e) => setExternalProjectTitle(e.target.value)}
+            placeholder="Display title"
+            style={{ padding: '7px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)', fontSize: 13, minWidth: 0 }}
+          />
+          <button
+            onClick={() => void handleSetExternalDemo()}
+            disabled={savingExternalDemo}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 6,
+              padding: '7px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)',
+              background: '#111827', color: '#fff', fontSize: 12, cursor: savingExternalDemo ? 'default' : 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <ExternalLink size={13} />
+            {savingExternalDemo ? 'Saving…' : 'Add external'}
+          </button>
+        </div>
+      </section>
 
       {/* ─────────── All platform pipeline projects ─────────── */}
       <section className="team-console-card" data-testid="team-console-all-projects">
@@ -56878,6 +58021,9 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
                     {project.owner_email || project.owner_user_id || 'unowned'} · updated {timeAgo(project.updated_at)}
                     {project.current_gate ? ` · gate ${project.current_gate}` : ''}
                   </span>
+                  <span className="block text-xs text-gray-500" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    {project.ulid ? `ULID ${project.ulid}` : 'Legacy project'}{project.owner_role ? ` · ${project.owner_role}` : ''}
+                  </span>
                   {project.description && (
                     <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {project.description}
@@ -56920,6 +58066,30 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
                     {project.progress}%
                   </span>
                   {statusBadge(project.status)}
+                  {project.staff_made ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleMakeDemoProject(project)}
+                      disabled={settingDemoProjectId === project.id || currentDemoProjectId === project.id}
+                      title={currentDemoProjectId === project.id ? 'Current demo project' : 'Make demo project'}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 5,
+                        padding: '5px 9px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)',
+                        background: currentDemoProjectId === project.id ? 'rgba(14,165,233,0.1)' : '#fff',
+                        color: currentDemoProjectId === project.id ? '#0369a1' : '#0f172a',
+                        fontSize: 11,
+                        cursor: currentDemoProjectId === project.id ? 'default' : 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      <MonitorPlay size={13} />
+                      {currentDemoProjectId === project.id
+                        ? 'Current demo'
+                        : settingDemoProjectId === project.id
+                          ? 'Setting…'
+                          : 'Make demo project'}
+                    </button>
+                  ) : null}
                 </div>
               </div>
             ))}
@@ -71540,14 +72710,18 @@ export async function fetchAdminProjects(
 // Console can render a who-made-what table for super_admin / admin roles.
 export interface PlatformProject {
   id: string;
+  ulid: string | null;
   name: string;
   description: string | null;
   owner_user_id: string | null;
   owner_email: string | null;
+  owner_role?: string | null;
+  staff_made?: boolean;
   status: string;
   progress: number;
   current_gate: string | null;
   cover_image_url: string | null;
+  storage_prefix: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -71561,6 +72735,52 @@ export async function fetchAllPlatformProjects(
   if (opts.offset != null) params.set('offset', String(opts.offset));
   const query = params.toString() ? `?${params.toString()}` : '';
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/all-projects${query}`, opts);
+}
+
+export interface DemoProjectSetting {
+  singleton_key: 'featured' | string;
+  source_type: 'platform_project' | 'external_project' | string;
+  project_id: string | null;
+  project_ulid: string | null;
+  owner_user_id: string | null;
+  owner_email: string | null;
+  project_path: string;
+  title: string | null;
+  summary: string | null;
+  set_by_user_id: string | null;
+  set_by_email: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function fetchDemoProjectSetting(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ demo_project: DemoProjectSetting | null }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project`, opts);
+}
+
+export async function setPlatformDemoProject(
+  teamId: string,
+  projectId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ demo_project: DemoProjectSetting }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/platform`, opts, {
+    method: 'POST',
+    body: JSON.stringify({ project_id: projectId }),
+  });
+}
+
+export async function setExternalDemoProject(
+  teamId: string,
+  payload: { project_path: string; title?: string; summary?: string; owner_email?: string; project_id?: string; project_ulid?: string },
+  opts: TeamConsoleApiOptions,
+): Promise<{ demo_project: DemoProjectSetting }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/external`, opts, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -77739,6 +78959,34 @@ import type {
   WorkflowState,
 } from '../types';
 
+const ULID_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+function createUlid(): string {
+  const timestamp = Date.now();
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+
+  let value = BigInt(timestamp) << 80n;
+  let randomValue = 0n;
+  for (let i = 0; i < 10; i += 1) {
+    randomValue = (randomValue << 8n) | BigInt(bytes[i]);
+  }
+  value |= randomValue;
+
+  let result = '';
+  for (let i = 25; i >= 0; i -= 1) {
+    const shift = BigInt(i * 5);
+    result += ULID_ALPHABET[Number((value >> shift) & 31n)];
+  }
+  return result;
+}
+
 interface MorpheusState {
   // Navigation
   currentView: 'home' | 'project' | 'onboarding';
@@ -77925,8 +79173,10 @@ export const useMorpheusStore = create<MorpheusState>()(
       userDismissedAutoSelect: false,
       setUserDismissedAutoSelect: (dismissed) => set({ userDismissedAutoSelect: dismissed }),
       createProject: (name, description) => {
+        const ulid = createUlid();
         const project: Project = {
-          id: `proj-${Date.now()}`,
+          id: `proj-${ulid.toLowerCase()}`,
+          ulid,
           name,
           description,
           status: 'onboarding',
@@ -78608,6 +79858,7 @@ export const MEDIA_STYLES: { id: MediaStyle; name: string; description: string; 
 
 export interface Project {
   id: string;
+  ulid?: string | null;
   name: string;
   description: string;
   status: ProjectStatus;
@@ -83134,6 +84385,37 @@ async def expire_session_trace(session_id: str) -> None:
     """Remove a session from the cache."""
     _warn_once()
     # TODO: implement Redis DEL after MORPHEUSWIRE_REDIS_URL is available.
+```
+
+## `core/ulid.py`
+
+```python
+"""ULID generation helpers.
+
+ULIDs are sortable 26-character identifiers made from a 48-bit timestamp
+and 80 bits of randomness. This implementation avoids adding a runtime
+dependency for project creation.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+
+_CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+_ULID_LENGTH = 26
+
+
+def new_ulid() -> str:
+    """Return a new uppercase Crockford-base32 ULID string."""
+    timestamp_ms = int(time.time() * 1000) & ((1 << 48) - 1)
+    randomness = int.from_bytes(os.urandom(10), "big")
+    value = (timestamp_ms << 80) | randomness
+    chars = []
+    for index in range(_ULID_LENGTH):
+        shift = 5 * (_ULID_LENGTH - index - 1)
+        chars.append(_CROCKFORD[(value >> shift) & 31])
+    return "".join(chars)
 ```
 
 ## `core/usage_tracking.py`
@@ -100124,32 +101406,18 @@ def _ensure_cast_state_variants_from_frames(graph) -> int:
             created += 1
     for cast_id, cast in graph.cast.items():
         for (age_tag, tag), frame_id in _collect_frame_state_tags(graph, cast_id).items():
-            if age_tag != "default":
-                age_variant = cast.age_variants.get(age_tag)
-                if age_variant is None:
-                    age_variant = CastAgeVariant(tag=age_tag)
-                    cast.age_variants[age_tag] = age_variant
-                    created += 1
-                if tag in age_variant.states:
-                    variant = age_variant.states[tag]
-                    if not variant.trigger_frame:
-                        variant.trigger_frame = frame_id
-                    continue
-                age_variant.states[tag] = CastStateVariant(
-                    parent_node_id=cast_id,
-                    state_tag=tag,
-                    description="",
-                    derived_from="base",
-                    trigger_frame=frame_id,
-                )
+            age = age_tag or "default"
+            age_variant = cast.age_variants.get(age)
+            if age_variant is None:
+                age_variant = CastAgeVariant(tag=age)
+                cast.age_variants[age] = age_variant
                 created += 1
-                continue
-            if tag in cast.state_variants:
-                variant = cast.state_variants[tag]
+            if tag in age_variant.states:
+                variant = age_variant.states[tag]
                 if not variant.trigger_frame:
                     variant.trigger_frame = frame_id
                 continue
-            cast.state_variants[tag] = CastStateVariant(
+            age_variant.states[tag] = CastStateVariant(
                 parent_node_id=cast_id,
                 state_tag=tag,
                 description="",
@@ -100288,16 +101556,21 @@ def _build_cast_age_identity_work_items(graph, project_dir: Path, *, skip_existi
 
 def _iter_cast_state_variants(cast) -> list[tuple[str, str, CastStateVariant]]:
     variants: list[tuple[str, str, CastStateVariant]] = []
-    for tag, variant in sorted((getattr(cast, "state_variants", {}) or {}).items()):
-        state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip() or "base"
-        variants.append(("default", state_tag, variant))
+    seen: set[tuple[str, str]] = set()
     for age_tag, age_variant in sorted((getattr(cast, "age_variants", {}) or {}).items()):
         age = str(getattr(age_variant, "tag", "") or age_tag or "").strip()
-        if not age or age == "default":
-            continue
+        if not age:
+            age = "default"
         for tag, variant in sorted((getattr(age_variant, "states", {}) or {}).items()):
             state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip() or "base"
+            seen.add((age, state_tag))
             variants.append((age, state_tag, variant))
+    for tag, variant in sorted((getattr(cast, "state_variants", {}) or {}).items()):
+        state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip() or "base"
+        key = ("default", state_tag)
+        if key in seen:
+            continue
+        variants.append(("default", state_tag, variant))
     return variants
 
 
@@ -113755,7 +115028,16 @@ def _manifest_first(container: dict[str, Any], *keys: str) -> str:
     fields = container.get("fields") or {}
     for key in keys:
         entries = fields.get(_manifest_norm_key(key)) or []
+        if isinstance(entries, str):
+            return entries.strip()
+        if isinstance(entries, dict):
+            entries = [entries]
         for entry in entries:
+            if not isinstance(entry, dict):
+                value = str(entry or "").strip()
+                if value:
+                    return value
+                continue
             value = str(entry.get("value") or "").strip()
             if value:
                 return value
@@ -114642,22 +115924,26 @@ def _manifest_translate_entities(
             _manifest_first(node, "Description", "summary"),
             f"{meta['name']} is a distinct cast entity whose look and behavior follow the referenced frame context.",
         )
+        cast_summary = _manifest_useful_value(
+            _manifest_first(node, "summary", "description"),
+            f"{meta['name']} has story value as a cast identity in the project.",
+        )
 
         def _state_parent_age(child_node: dict[str, Any]) -> str:
             return _manifest_norm_key(
                 _manifest_first(child_node, "parent_age_id", "parent_age", "age_id", "age_tag")
             )
 
-        state_tags: list[str] = []
-        for child in node.get("children") or []:
-            if "state" not in str(child.get("kind") or "") and "variant" not in str(child.get("kind") or ""):
-                continue
-            parent_age = _state_parent_age(child)
-            if parent_age and parent_age != "default":
-                continue
-            state_tag = _manifest_norm_key(_manifest_first(child, "state_tag", "id", "name") or child.get("name_hint") or "state")
-            if state_tag and state_tag != "base":
-                state_tags.append(state_tag)
+        state_children = [
+            child
+            for child in node.get("children") or []
+            if "state" in str(child.get("kind") or "") or "variant" in str(child.get("kind") or "")
+        ]
+        age_children = [
+            child
+            for child in node.get("children") or []
+            if "age" == str(child.get("kind") or "").strip().lower()
+        ]
         skeleton_lines.append(
             "///CAST: "
             + " | ".join(
@@ -114677,88 +115963,37 @@ def _manifest_translate_entities(
                     f"build={build}",
                     f"hair=,,{hair}" if hair else "",
                     f"skin={_manifest_first(node, 'skin')}",
+                    f"summary={cast_summary}",
                     f"description={description}",
                     f"role={_manifest_first(node, 'role') or 'supporting'}",
-                    f"state_tags={','.join(dict.fromkeys(state_tags))}" if state_tags else "",
                 ]
                 if part
             )
         )
-        for child in node.get("children") or []:
-            if "state" not in str(child.get("kind") or "") and "variant" not in str(child.get("kind") or ""):
-                continue
-            parent_age = _state_parent_age(child)
-            if parent_age and parent_age != "default":
-                continue
-            clothing = (_manifest_entries(child, "Clothing") or [{}])[0].get("subfields") or {}
-            state_tag = _manifest_norm_key(_manifest_first(child, "state_tag", "id", "name") or child.get("name_hint") or "state")
-            top = _manifest_useful_value(
-                clothing.get("top") or _manifest_first(child, "top"),
-                "",
-            )
-            bottom = _manifest_useful_value(
-                clothing.get("bottom") or _manifest_first(child, "bottom"),
-                "",
-            )
-            headwear = _manifest_useful_value(
-                clothing.get("headwear") or clothing.get("head_ware") or _manifest_first(child, "headwear", "head_ware", "head-ware"),
-                "",
-            )
-            footwear = _manifest_useful_value(
-                clothing.get("footwear") or clothing.get("foot_ware") or _manifest_first(child, "footwear", "foot_ware", "foot-ware"),
-                "",
-            )
-            accessory = _manifest_useful_value(
-                clothing.get("accessory") or clothing.get("accessories") or _manifest_first(child, "accessory", "accessories"),
-                "",
-            )
-            condition = _manifest_useful_value(
-                clothing.get("condition") or _manifest_first(child, "condition"),
-                "",
-            )
-            state_description = _manifest_useful_value(
-                _manifest_first(child, "description", "appearance"),
-                f"{meta['name']} state {state_tag} follows frame context",
-            )
-            state_appearance = _manifest_useful_value(
-                _manifest_first(child, "appearance", "description"),
-                f"{meta['name']} state {state_tag} stays visually consistent with frame context",
-            )
-            state_wardrobe = _manifest_useful_value(
-                "; ".join(part for part in [top, bottom, headwear, footwear, accessory, condition] if part)
-                or "; ".join(part for part in clothing.values() if part)
-                or _manifest_first(child, "wardrobe", "clothing"),
-                f"role-matched wardrobe for {meta['name']} state {state_tag}",
-            )
-            skeleton_lines.extend([
-                "[//:variants",
-                f"/:state_tag={state_tag}",
-                f"/:name={_manifest_first(child, 'name') or _title_words(state_tag.replace('_', ' '))}",
-                f"/:description={state_description}",
-                f"/:appearance={state_appearance}",
-                f"/:clothing={state_wardrobe}",
-                f"/:top={top}",
-                f"/:bottom={bottom}",
-                f"/:headwear={headwear}",
-                f"/:footwear={footwear}",
-                f"/:accessory={accessory}",
-                f"/:condition={condition}",
-                "]",
-            ])
-        # PR-86 age variants — translate `//:Age` children (and any
-        # cast-state nested under them) into bracketed `[//:age ...]`
-        # blocks so `extract_cast_tags` can lift them as
-        # `CastAgeVariant` records. Each variant carries optional
-        # height/build/hair overrides plus an owner pointer (default
-        # empty = the containing cast owns the variant).
-        for child in node.get("children") or []:
-            if "age" != str(child.get("kind") or "").strip().lower():
-                continue
+        # Cast hierarchy is cast -> age -> state. Translate every declared age
+        # tier, including the synthetic `default` age, into bracketed age/age_state
+        # records so `extract_cast_tags` owns all state variants under
+        # CastAgeVariant.states instead of the legacy CastNode.state_variants map.
+        explicit_age_tags: set[str] = set()
+        for child in age_children:
+            tag = _manifest_norm_key(_manifest_first(child, "id", "tag", "age_tag") or child.get("name_hint") or "")
+            if tag:
+                explicit_age_tags.add(tag)
+        has_default_states = any((_state_parent_age(child) in {"", "default"}) for child in state_children)
+        if has_default_states and "default" not in explicit_age_tags:
+            age_children = [
+                {
+                    "kind": "age",
+                    "fields": {"id": "default", "summary": age or "default age identity"},
+                    "children": [],
+                },
+                *age_children,
+            ]
+
+        for child in age_children:
             age_tag = _manifest_norm_key(
-                _manifest_first(child, "id", "tag", "age_tag") or child.get("name_hint") or "age"
-            )
-            if not age_tag:
-                continue
+                _manifest_first(child, "id", "tag", "age_tag") or child.get("name_hint") or "default"
+            ) or "default"
             skeleton_lines.extend([
                 "[//:age",
                 f"/:tag={age_tag}",
@@ -114770,10 +116005,8 @@ def _manifest_translate_entities(
                 f"/:hair_color={_manifest_useful_value(_manifest_first(child, 'hair_color'), '')}",
                 "]",
             ])
-            for state_child in node.get("children") or []:
-                if "state" not in str(state_child.get("kind") or "") and "variant" not in str(state_child.get("kind") or ""):
-                    continue
-                parent_age = _state_parent_age(state_child)
+            for state_child in state_children:
+                parent_age = _state_parent_age(state_child) or "default"
                 if parent_age != age_tag:
                     continue
                 clothing = (_manifest_entries(state_child, "Clothing") or [{}])[0].get("subfields") or {}
@@ -114804,6 +116037,10 @@ def _manifest_translate_entities(
                     _manifest_first(state_child, "description", "appearance"),
                     f"{meta['name']} age {age_tag} state {state_tag} follows frame context",
                 )
+                state_summary = _manifest_useful_value(
+                    _manifest_first(state_child, "summary", "description"),
+                    f"{meta['name']} age {age_tag} state {state_tag} has story value for the visible action.",
+                )
                 state_appearance = _manifest_useful_value(
                     _manifest_first(state_child, "appearance", "description"),
                     f"{meta['name']} age {age_tag} state {state_tag} stays visually consistent with frame context",
@@ -114819,6 +116056,7 @@ def _manifest_translate_entities(
                     f"/:parent_age_id={age_tag}",
                     f"/:state_tag={state_tag}",
                     f"/:name={_manifest_first(state_child, 'name') or _title_words(state_tag.replace('_', ' '))}",
+                    f"/:summary={state_summary}",
                     f"/:description={state_description}",
                     f"/:appearance={state_appearance}",
                     f"/:clothing={state_wardrobe}",
@@ -114873,6 +116111,10 @@ def _manifest_translate_entities(
             _manifest_first(node, "description", "appearance"),
             f"{meta['name']} environment shaped by the referenced frame background and action.",
         )
+        location_summary = _manifest_useful_value(
+            _manifest_first(node, "summary", "description"),
+            f"{meta['name']} has story value as a location in the project.",
+        )
         skeleton_lines.append(
             "///LOCATION: "
             + " | ".join(
@@ -114880,6 +116122,7 @@ def _manifest_translate_entities(
                 for part in [
                     f"id={loc_id}",
                     f"name={meta['name']}",
+                    f"summary={location_summary}",
                     f"size={size}",
                     f"structures={location_architecture}",
                     f"appearance={location_appearance}",
@@ -114939,10 +116182,15 @@ def _manifest_translate_entities(
                 _manifest_first(child, "description", "appearance"),
                 f"{sub_name} area shaped by frame background and action.",
             )
+            sub_summary = _manifest_useful_value(
+                _manifest_first(child, "summary", "description"),
+                f"{sub_name} has story value as a concrete staged area inside {meta['name']}.",
+            )
             skeleton_lines.extend([
                 "[//:sublocations",
                 f"/:id={sub_id}",
                 f"/:name={sub_name}",
+                f"/:summary={sub_summary}",
                 f"/:size={sub_size}",
                 f"/:structures={sub_structures}",
                 f"/:appearance={sub_appearance}",
@@ -114991,6 +116239,7 @@ def _manifest_translate_entities(
                 f"/:parent_sublocation={parent_sub}",
                 f"/:tag={lm_tag}",
                 f"/:visual_description={_manifest_useful_value(_manifest_first(child, 'visual_description', 'description', 'appearance'), '')}",
+                f"/:summary={_manifest_useful_value(_manifest_first(child, 'summary', 'description', 'appearance'), '')}",
                 f"/:wall_or_floor={_manifest_useful_value(_manifest_first(child, 'wall_or_floor', 'placement'), '')}",
                 f"/:fixed_or_movable={_manifest_useful_value(_manifest_first(child, 'fixed_or_movable', 'mobility'), '')}",
                 "]",
@@ -115001,6 +116250,10 @@ def _manifest_translate_entities(
         prop_description = _manifest_useful_value(
             _manifest_first(node, "description", "appearance"),
             f"{meta['name']} appears with role-specific visual detail from the frame context.",
+        )
+        prop_summary = _manifest_useful_value(
+            _manifest_first(node, "summary", "description"),
+            f"{meta['name']} has story value as a prop in the project.",
         )
         prop_use = _manifest_useful_value(
             _manifest_first(node, "use", "operation"),
@@ -115018,6 +116271,7 @@ def _manifest_translate_entities(
                 for part in [
                     f"id={prop_id}",
                     f"name={meta['name']}",
+                    f"summary={prop_summary}",
                     f"description={prop_description}",
                     f"appearance={prop_description}",
                     f"use={prop_use}",
@@ -115034,6 +116288,10 @@ def _manifest_translate_entities(
                 _manifest_first(child, "description", "appearance"),
                 f"{meta['name']} state {state_tag} keeps prop continuity for frame action.",
             )
+            prop_state_summary = _manifest_useful_value(
+                _manifest_first(child, "summary", "description"),
+                f"{meta['name']} state {state_tag} has story value for the prop's visible use.",
+            )
             prop_state_appearance = _manifest_useful_value(
                 _manifest_first(child, "appearance", "description"),
                 f"{meta['name']} state {state_tag} remains visually consistent with frame context.",
@@ -115046,6 +116304,7 @@ def _manifest_translate_entities(
                 "[//:variants",
                 f"/:state_tag={state_tag}",
                 f"/:name={_manifest_first(child, 'name') or _title_words(state_tag.replace('_', ' '))}",
+                f"/:summary={prop_state_summary}",
                 f"/:description={prop_state_description}",
                 f"/:appearance={prop_state_appearance}",
                 f"/:operation={prop_state_operation}",
@@ -115773,6 +117032,7 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             state_variants[tag] = CastStateVariant(
                 parent_node_id=cast_id,
                 state_tag=tag,
+                summary=(variant_fields.get("summary") or "").strip(),
                 description=description,
                 clothing=_field_alias(variant_fields, "clothing", "wardrobe"),
                 top=_field_alias(variant_fields, "top"),
@@ -115817,8 +117077,8 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             parent_age = _manifest_norm_key(
                 _field_alias(age_state_fields, "parent_age_id", "parent_age", "age_id", "age_tag")
             )
-            if not parent_age or parent_age == "default":
-                continue
+            if not parent_age:
+                parent_age = "default"
             raw_tag = (
                 age_state_fields.get("state_tag")
                 or age_state_fields.get("tag")
@@ -115843,6 +117103,7 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             age_variants[parent_age].states[tag] = CastStateVariant(
                 parent_node_id=cast_id,
                 state_tag=tag,
+                summary=(age_state_fields.get("summary") or "").strip(),
                 description=description,
                 clothing=_field_alias(age_state_fields, "clothing", "wardrobe"),
                 top=_field_alias(age_state_fields, "top"),
@@ -115860,11 +117121,12 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             source_name=source_name or name,
             species=cast_species,
             age=cast_age,
+            summary=(fields.get("summary") or "").strip(),
             identity=identity,
             personality=", ".join(_parse_csv(fields.get('personality', ''))),
             role=_resolve_narrative_role(fields.get('role', 'supporting')),
             arc_summary=fields.get('arc', ''),
-            story_summary=fields.get('description', ''),
+            story_summary=fields.get('summary') or fields.get('description', ''),
             state_variants=state_variants,
             age_variants=age_variants,
             provenance=_make_provenance(raw),
@@ -115896,6 +117158,7 @@ def extract_location_tags(
 
     def location_kwargs(fields: dict[str, str]) -> dict[str, str]:
         return {
+            "summary": fields.get("summary", ""),
             "description": fields.get("description", ""),
             "size": _field_alias(fields, "size"),
             "structures": _field_alias(fields, "structures", "structure"),
@@ -116050,6 +117313,7 @@ def extract_location_tags(
             location_id=sublocation.location_id,
             name=sublocation.name,
             description=sublocation.description,
+            summary=sublocation.summary,
             size=sublocation.size,
             structures=sublocation.structures,
             appearance=sublocation.appearance,
@@ -116097,6 +117361,7 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
                 parent_node_id=prop_id,
                 state_tag=tag,
                 name=variant.get("name") or tag,
+                summary=variant.get("summary") or "",
                 description=variant.get("description") or "",
                 appearance=variant.get("appearance") or variant.get("description") or "",
                 operation=variant.get("operation") or "",
@@ -116127,6 +117392,7 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
             prop_id=prop_id,
             name=name,
             description=fields.get('description', ''),
+            summary=fields.get('summary', ''),
             appearance=_field_alias(fields, "appearance", "description"),
             use=_field_alias(fields, "use", "operation"),
             states=_parse_csv(_field_alias(fields, "states")),
@@ -117049,17 +118315,16 @@ def _cast_media_path(cast_node: CastNode | None, state_tag: str = "", age_tag: s
     if cast_node is None:
         return ""
     state = (state_tag or "base").strip()
-    age_key = _manifest_norm_key(age_tag)
-    if age_key and age_key != "default":
-        age_variant = (cast_node.age_variants or {}).get(age_key)
-        variant = (getattr(age_variant, "states", None) or {}).get(state) if age_variant else None
-        for value in (
-            getattr(variant, "media_path", None) if variant else None,
-            getattr(variant, "image_path", None) if variant else None,
-        ):
-            text = _scalar_text(value)
-            if text:
-                return text
+    age_key = _manifest_norm_key(age_tag) or "default"
+    age_variant = (cast_node.age_variants or {}).get(age_key)
+    variant = (getattr(age_variant, "states", None) or {}).get(state) if age_variant else None
+    for value in (
+        getattr(variant, "media_path", None) if variant else None,
+        getattr(variant, "image_path", None) if variant else None,
+    ):
+        text = _scalar_text(value)
+        if text:
+            return text
     variant = (cast_node.state_variants or {}).get(state)
     for value in (
         getattr(variant, "media_path", None) if variant else None,
@@ -117161,6 +118426,21 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                     variant.accessory,
                     variant.condition,
                 )
+        for age_tag, age_variant in (cast_node.age_variants or {}).items():
+            age_variant.tag = age_variant.tag or age_tag or "default"
+            for state_tag, variant in (age_variant.states or {}).items():
+                variant.parent_node_id = variant.parent_node_id or cast_id
+                variant.state_tag = variant.state_tag or state_tag
+                variant.media_path = variant.media_path or variant.image_path
+                if not variant.clothing:
+                    variant.clothing = _join_prompt_parts(
+                        variant.top,
+                        variant.bottom,
+                        variant.headwear,
+                        variant.footwear,
+                        variant.accessory,
+                        variant.condition,
+                    )
 
     for loc_id, location in (graph.locations or {}).items():
         _apply_world_inheritance(location, world_fields)
@@ -117424,8 +118704,32 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             identity.upperbody,
             identity.lowerbody,
         )
-        state_prompts = {
-            tag: _join_prompt_parts(
+        state_prompts = {}
+        state_media_paths = {}
+        for age_tag, age_variant in sorted((cast_node.age_variants or {}).items()):
+            age = age_variant.tag or age_tag or "default"
+            is_default_age = age in {"", "default"}
+            for tag, variant in sorted((age_variant.states or {}).items()):
+                key = tag if is_default_age else f"{age}:{tag}"
+                state_prompts[key] = _join_prompt_parts(
+                    variant.summary,
+                    variant.description,
+                    variant.clothing,
+                    variant.top,
+                    variant.bottom,
+                    variant.headwear,
+                    variant.footwear,
+                    variant.accessory,
+                    variant.condition,
+                )
+                media_path = _cast_media_path(cast_node, tag, age)
+                if media_path:
+                    state_media_paths[key] = media_path
+        for tag, variant in sorted((cast_node.state_variants or {}).items()):
+            if tag in state_prompts:
+                continue
+            state_prompts[tag] = _join_prompt_parts(
+                variant.summary,
                 variant.description,
                 variant.clothing,
                 variant.top,
@@ -117435,8 +118739,9 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                 variant.accessory,
                 variant.condition,
             )
-            for tag, variant in (cast_node.state_variants or {}).items()
-        }
+            media_path = _cast_media_path(cast_node, tag)
+            if media_path:
+                state_media_paths[tag] = media_path
         graph.cast_prompt_nodes[cast_id] = CastPromptNode(
             cast_id=cast_id,
             world_prompt=cast_world_prompt,
@@ -117446,12 +118751,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             prompt_text=identity_prompt,
             media_paths=[path for path in dict.fromkeys([_cast_media_path(cast_node, "base"), cast_node.composite_path or ""]) if path],
             state_prompts=state_prompts,
-            state_media_paths={
-                tag: path
-                for tag, variant in (cast_node.state_variants or {}).items()
-                for path in [_cast_media_path(cast_node, tag)]
-                if path
-            },
+            state_media_paths=state_media_paths,
         )
 
     graph.location_prompt_nodes = {}
@@ -131519,20 +132819,15 @@ def mark_cast_variant_asset(
     if not tag:
         raise ValueError(f"Missing cast variant state tag for {cast_id}")
     age = str(age_tag or "").strip()
-    if age and age != "default":
-        from .schema import CastAgeVariant, CastStateVariant
+    from .schema import CastAgeVariant, CastStateVariant
 
-        age_variant = cast.age_variants.get(age)
-        if age_variant is None:
-            age_variant = CastAgeVariant(tag=age)
-            cast.age_variants[age] = age_variant
-        age_variant.tag = age_variant.tag or age
-        variants = age_variant.states
-    else:
-        from .schema import CastStateVariant
-
-        variants = cast.state_variants
-        age = ""
+    age = age or "default"
+    age_variant = cast.age_variants.get(age)
+    if age_variant is None:
+        age_variant = CastAgeVariant(tag=age)
+        cast.age_variants[age] = age_variant
+    age_variant.tag = age_variant.tag or age
+    variants = age_variant.states
     variant = variants.get(tag)
     if variant is None:
         variant = CastStateVariant(parent_node_id=cast_id, state_tag=tag, derived_from="base")
@@ -131598,10 +132893,9 @@ def _cast_state_media_path(cast: object | None, state_tag: str, *, age_tag: str 
     tag = _state_tag_text(state_tag)
     age = str(age_tag or "").strip()
     age_variant = None
-    if age and age != "default":
-        age_variant = (getattr(cast, "age_variants", None) or {}).get(age)
-        variant = (getattr(age_variant, "states", None) or {}).get(tag)
-    else:
+    age_variant = (getattr(cast, "age_variants", None) or {}).get(age or "default")
+    variant = (getattr(age_variant, "states", None) or {}).get(tag) if age_variant is not None else None
+    if variant is None:
         variant = (getattr(cast, "state_variants", None) or {}).get(tag)
     for value in (
         getattr(variant, "media_path", None) if variant is not None else None,
@@ -133001,6 +134295,7 @@ class CastNode(BaseModel):
     # detailed REP-overlay fields (head/eyes/hair/face/etc.).
     species: str = "human"          # "human" default; non-human references a SpeciesRecord by tag
     age: str = ""                   # concrete age or band (e.g. "16", "mid_30s", "elderly")
+    summary: str = ""
 
     identity: CastIdentity = Field(default_factory=CastIdentity)
 
@@ -133096,6 +134391,7 @@ class LocationNode(BaseModel):
     entity_type: EntityType = EntityType.LOCATION
 
     # Description (base state)
+    summary: str = ""
     description: str = ""
     size: str = ""
     structures: str = ""
@@ -133159,6 +134455,7 @@ class SubLocationNode(BaseModel):
     location_id: str
     name: str = ""
     parent_location_id: str = ""
+    summary: str = ""
     description: str = ""
     size: str = ""
     structures: str = ""
@@ -133210,6 +134507,7 @@ class PropNode(BaseModel):
     entity_type: EntityType = EntityType.PROP
 
     description: str = ""                   # Base physical description (intact state)
+    summary: str = ""
     appearance: str = ""
     use: str = ""
     states: list[str] = Field(default_factory=list)
@@ -134781,10 +136079,9 @@ class CastAgeVariant(BaseModel):
          triple ``<cast_id>_<age_tag>_<state_tag>``. See
          :func:`cast_state_composite_id` for the helper.
 
-    The cast's default-age states currently live on `CastNode.state_variants`
-    for back-compat. Treat them as belonging to a synthetic age tag
-    ``"default"`` — the same composite ID rule applies, just with
-    ``age_tag = "default"``.
+    Default-age states live under ``CastNode.age_variants["default"].states``.
+    `CastNode.state_variants` remains only as a legacy fallback for older graph
+    payloads.
 
     `owner` is optional cross-cast metadata. By the ownership rules above
     every variant belongs to its containing cast — leave `owner` empty in
@@ -134835,6 +136132,7 @@ class CastStateVariant(BaseModel):
     """A named visual state variant for a cast member."""
     parent_node_id: str = ""
     state_tag: str = ""
+    summary: str = ""
     description: str = ""
     clothing: str = ""
     top: str = ""
@@ -134879,6 +136177,7 @@ class PropStateVariant(BaseModel):
     parent_node_id: str = ""
     state_tag: str = ""
     name: str = ""
+    summary: str = ""
     description: str = ""
     appearance: str = ""
     operation: str = ""
@@ -152618,11 +153917,13 @@ def _expand_includes(text: str, base_dir: Path) -> str:
 _MANIFEST_CAST_STATE_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
+    "required": ["summary"],
     "properties": {
         "parent_cast_id": {"type": "string"},
         "parent_age_id": {"type": "string"},
         "id": {"type": "string"},
         "name": {"type": "string"},
+        "summary": {"type": "string"},
         "description": {"type": "string"},
         "clothing": {"type": "object", "additionalProperties": True},
         "top": {"type": "string"},
@@ -152637,6 +153938,7 @@ _MANIFEST_CAST_STATE_SCHEMA = {
 _MANIFEST_CAST_AGE_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
+    "required": ["id", "states"],
     "properties": {
         "parent_cast_id": {"type": "string"},
         "id": {"type": "string"},
@@ -152646,7 +153948,7 @@ _MANIFEST_CAST_AGE_SCHEMA = {
         "build": {"type": "string"},
         "hair_length": {"type": "string"},
         "hair_color": {"type": "string"},
-        "states": {"type": "array", "items": _MANIFEST_CAST_STATE_SCHEMA},
+        "states": {"type": "array", "minItems": 1, "items": _MANIFEST_CAST_STATE_SCHEMA},
     },
 }
 
@@ -152658,6 +153960,7 @@ _MANIFEST_LANDMARK_SCHEMA = {
         "parent_sublocation_id": {"type": "string"},
         "id": {"type": "string"},
         "visual_description": {"type": "string"},
+        "summary": {"type": "string"},
         "wall_or_floor": {"type": "string"},
         "fixed_or_movable": {"type": "string"},
     },
@@ -152666,10 +153969,12 @@ _MANIFEST_LANDMARK_SCHEMA = {
 _MANIFEST_SUBLOCATION_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
+    "required": ["summary"],
     "properties": {
         "parent_location_id": {"type": "string"},
         "id": {"type": "string"},
         "name": {"type": "string"},
+        "summary": {"type": "string"},
         "description": {"type": "string"},
         "size": {"type": "string"},
         "structures": {"type": "string"},
@@ -152744,6 +154049,7 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
             "items": {
                 "type": "object",
                 "additionalProperties": True,
+                "required": ["summary"],
                 "properties": {
                     "id": {"type": "string"},
                     "name": {"type": "string"},
@@ -152751,11 +154057,15 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
                     "age": {"type": "string"},
                     "gender": {"type": "string"},
                     "ethnicity": {"type": "string"},
+                    "summary": {"type": "string"},
                     "description": {"type": "string"},
                     "head": {"type": "object", "additionalProperties": True},
                     "build": {"type": "object", "additionalProperties": True},
-                    "states": {"type": "array", "minItems": 1, "items": _MANIFEST_CAST_STATE_SCHEMA},
-                    "age_variants": {"type": "array", "items": _MANIFEST_CAST_AGE_SCHEMA},
+                    "ages": {"type": "array", "minItems": 1, "items": _MANIFEST_CAST_AGE_SCHEMA},
+                    # Compatibility alias. Canonical prompt/schema examples use
+                    # `ages`; runtime still accepts older `age_variants` input
+                    # and projects it into the same cast -> age -> state graph.
+                    "age_variants": {"type": "array", "minItems": 1, "items": _MANIFEST_CAST_AGE_SCHEMA},
                 },
             },
         },
@@ -152764,9 +154074,11 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
             "items": {
                 "type": "object",
                 "additionalProperties": True,
+                "required": ["summary"],
                 "properties": {
                     "id": {"type": "string"},
                     "name": {"type": "string"},
+                    "summary": {"type": "string"},
                     "description": {"type": "string"},
                     "size": {"type": "string"},
                     "structures": {"type": "string"},
@@ -152787,16 +154099,19 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
                 "properties": {
                     "id": {"type": "string"},
                     "name": {"type": "string"},
+                    "summary": {"type": "string"},
                     "description": {"type": "string"},
                     "appearance": {"type": "string"},
                     "use": {"type": "string"},
                     "states": {"type": "array", "items": {
                         "type": "object",
                         "additionalProperties": True,
+                        "required": ["summary"],
                         "properties": {
                             "parent_prop_id": {"type": "string"},
                             "id": {"type": "string"},
                             "name": {"type": "string"},
+                            "summary": {"type": "string"},
                             "description": {"type": "string"},
                             "appearance": {"type": "string"},
                         },
@@ -152895,6 +154210,49 @@ def _apply_onboarding_runtime_fields(
     return normalized
 
 
+def _manifest_cast_age_items(cast: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return canonical cast age tiers for JSON skeleton projection.
+
+    Forward JSON uses `cast[].ages[]`: cast identity owns age tiers, and each
+    age tier owns its states. Older callers may still send `age_variants[]` or
+    top-level `states[]`; project them into the same age-owned shape instead of
+    emitting direct cast-owned states.
+    """
+    raw_ages = cast.get("ages")
+    if not isinstance(raw_ages, list) or not raw_ages:
+        raw_ages = cast.get("age_variants")
+    ages = [dict(item) for item in raw_ages or [] if isinstance(item, dict)]
+
+    legacy_states = [dict(item) for item in cast.get("states") or [] if isinstance(item, dict)]
+    if legacy_states:
+        default_age: dict[str, Any] | None = None
+        for age in ages:
+            age_id = str(age.get("id") or age.get("tag") or "").strip()
+            if not age_id or age_id == "default":
+                default_age = age
+                break
+        if default_age is None:
+            default_age = {
+                "id": "default",
+                "summary": cast.get("age") or cast.get("description") or "default age identity",
+                "states": [],
+            }
+            ages.insert(0, default_age)
+        existing_states = default_age.get("states") if isinstance(default_age.get("states"), list) else []
+        default_age["states"] = [*existing_states, *legacy_states]
+
+    if not ages:
+        ages.append({"id": "default", "summary": cast.get("age") or "default age", "states": []})
+
+    normalized: list[dict[str, Any]] = []
+    for index, age in enumerate(ages):
+        item = dict(age)
+        age_id = str(item.get("id") or item.get("tag") or "").strip()
+        item["id"] = age_id or ("default" if index == 0 else f"age_{index + 1}")
+        normalized.append(item)
+    return normalized
+
+
 def manifest_skeleton_json_to_marker(
     data: dict[str, Any],
     *,
@@ -152942,7 +154300,7 @@ def manifest_skeleton_json_to_marker(
     # ── Cast ───────────────────────────────────────────────────────
     for cast in data.get("cast") or []:
         out.append("///Cast")
-        for key in ("id", "name", "species", "age", "gender", "ethnicity", "description"):
+        for key in ("id", "name", "species", "age", "gender", "ethnicity", "summary", "description"):
             _emit_field(out, key, cast.get(key))
         head = cast.get("head") or {}
         if isinstance(head, dict):
@@ -152954,25 +154312,7 @@ def manifest_skeleton_json_to_marker(
             _emit_compound(out, "build", build)
         else:
             _emit_field(out, "build", build)
-        for state in cast.get("states") or []:
-            out.append("//:State")
-            _emit_field(out, "parent_cast_id", state.get("parent_cast_id") or cast.get("id"))
-            _emit_field(out, "parent_age_id", state.get("parent_age_id") or "default")
-            for key in ("id", "name", "description"):
-                _emit_field(out, key, state.get(key))
-            clothing = state.get("clothing") if isinstance(state.get("clothing"), dict) else None
-            if clothing:
-                _emit_compound(out, "clothing", clothing)
-            else:
-                _emit_compound(out, "clothing", {
-                    "top": state.get("top"),
-                    "bottom": state.get("bottom"),
-                    "headwear": state.get("headwear"),
-                    "footwear": state.get("footwear"),
-                    "accessory": state.get("accessory"),
-                    "condition": state.get("condition"),
-                })
-        for age_variant in cast.get("age_variants") or []:
+        for age_variant in _manifest_cast_age_items(cast):
             out.append("//:Age")
             _emit_field(out, "parent_cast_id", age_variant.get("parent_cast_id") or cast.get("id"))
             for key in ("id", "summary", "owner", "height", "build", "hair_length", "hair_color"):
@@ -152980,8 +154320,8 @@ def manifest_skeleton_json_to_marker(
             for nested_state in age_variant.get("states") or []:
                 out.append("//:State")
                 _emit_field(out, "parent_cast_id", nested_state.get("parent_cast_id") or cast.get("id"))
-                _emit_field(out, "parent_age_id", nested_state.get("parent_age_id") or age_variant.get("id"))
-                for key in ("id", "name", "description"):
+                _emit_field(out, "parent_age_id", nested_state.get("parent_age_id") or age_variant.get("id") or "default")
+                for key in ("id", "name", "summary", "description"):
                     _emit_field(out, key, nested_state.get(key))
                 clothing = nested_state.get("clothing") if isinstance(nested_state.get("clothing"), dict) else None
                 if clothing:
@@ -152999,7 +154339,7 @@ def manifest_skeleton_json_to_marker(
     # ── Locations + sub-locations + landmarks ─────────────────────
     for loc in data.get("locations") or []:
         out.append("///Locations")
-        for key in ("id", "name", "description", "size", "structures", "appearance"):
+        for key in ("id", "name", "summary", "description", "size", "structures", "appearance"):
             _emit_field(out, key, loc.get(key))
         views = {
             "north_facing": loc.get("north_facing"),
@@ -153012,7 +154352,7 @@ def manifest_skeleton_json_to_marker(
         for sub in loc.get("sub_locations") or []:
             out.append("//:Sub_Locations")
             _emit_field(out, "parent_location_id", sub.get("parent_location_id") or loc.get("id"))
-            for key in ("id", "name", "description", "size", "structures", "appearance"):
+            for key in ("id", "name", "summary", "description", "size", "structures", "appearance"):
                 _emit_field(out, key, sub.get(key))
             sub_views = {
                 "north_facing": sub.get("north_facing"),
@@ -153026,18 +154366,18 @@ def manifest_skeleton_json_to_marker(
                 out.append("//:Landmark")
                 _emit_field(out, "parent_location_id", landmark.get("parent_location_id") or loc.get("id"))
                 _emit_field(out, "parent_sublocation_id", landmark.get("parent_sublocation_id") or sub.get("id"))
-                for key in ("id", "visual_description", "wall_or_floor", "fixed_or_movable"):
+                for key in ("id", "visual_description", "summary", "wall_or_floor", "fixed_or_movable"):
                     _emit_field(out, key, landmark.get(key))
 
     # ── Props ──────────────────────────────────────────────────────
     for prop in data.get("props") or []:
         out.append("///Props")
-        for key in ("id", "name", "description", "appearance", "use"):
+        for key in ("id", "name", "summary", "description", "appearance", "use"):
             _emit_field(out, key, prop.get(key))
         for state in prop.get("states") or []:
             out.append("//:State")
             _emit_field(out, "parent_prop_id", state.get("parent_prop_id") or prop.get("id"))
-            for key in ("id", "name", "description", "appearance"):
+            for key in ("id", "name", "summary", "description", "appearance"):
                 _emit_field(out, key, state.get(key))
 
     # ── Beats ──────────────────────────────────────────────────────
@@ -153736,6 +155076,14 @@ def _manifest_contract_issues(text: str) -> list[str]:
     location_sublocations: dict[str, set[str]] = {}
     declared_props: set[str] = set()
     cast_states: dict[str, set[str]] = {}
+    cast_ages: dict[str, set[str]] = {}
+    cast_age_states: dict[str, dict[str, set[str]]] = {}
+    cast_summaries: set[str] = set()
+    cast_state_summaries: dict[str, dict[str, set[str]]] = {}
+    location_summaries: set[str] = set()
+    sublocation_summaries: set[str] = set()
+    prop_states: dict[str, set[str]] = {}
+    prop_state_summaries: dict[str, set[str]] = {}
     removed_manifest_fields = {
         "entry",
         "exit",
@@ -153759,9 +155107,14 @@ def _manifest_contract_issues(text: str) -> list[str]:
     current_main = ""
     current_child = ""
     current_cast_id = ""
+    current_cast_age_id = ""
+    current_state_parent_age_id = ""
+    current_cast_state_id = ""
     current_location_id = ""
     current_sublocation_parent_id = ""
+    current_sublocation_id = ""
     current_prop_id = ""
+    current_prop_state_id = ""
 
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
         line = raw_line.strip()
@@ -153787,13 +155140,29 @@ def _manifest_contract_issues(text: str) -> list[str]:
                 current_main = kind
             current_child = ""
             current_cast_id = ""
+            current_cast_age_id = ""
+            current_state_parent_age_id = ""
+            current_cast_state_id = ""
             current_location_id = ""
             current_sublocation_parent_id = ""
+            current_sublocation_id = ""
             current_prop_id = ""
+            current_prop_state_id = ""
             continue
 
         if line.startswith("//:"):
             current_child = _manifest_gate_norm_key(line[3:].strip())
+            if current_main == "cast" and current_child in {"age", "ages"}:
+                current_cast_age_id = ""
+                current_state_parent_age_id = ""
+                current_cast_state_id = ""
+            elif current_main == "cast" and current_child == "state":
+                current_state_parent_age_id = current_cast_age_id or "default"
+                current_cast_state_id = ""
+            elif current_main == "location" and current_child in {"sub_locations", "sub_location", "sublocations"}:
+                current_sublocation_id = ""
+            elif current_main == "prop" and current_child == "state":
+                current_prop_state_id = ""
             current_sublocation_parent_id = ""
             continue
 
@@ -153805,6 +155174,27 @@ def _manifest_contract_issues(text: str) -> list[str]:
             issues.append(f"line {line_no}: /:{key} is not part of the simplified manifest contract")
         if key == "era" and current_main in {"cast", "location", "prop"}:
             issues.append(f"line {line_no}: per-entity /:era is not part of the simplified manifest contract")
+        if key == "summary" and value:
+            if current_main == "cast" and not current_child and current_cast_id:
+                cast_summaries.add(current_cast_id)
+            elif current_main == "cast" and current_child == "state" and current_cast_id and current_cast_state_id:
+                age_id = current_state_parent_age_id or current_cast_age_id or "default"
+                cast_state_summaries.setdefault(current_cast_id, {}).setdefault(age_id, set()).add(current_cast_state_id)
+            elif current_main == "location" and not current_child and current_location_id:
+                location_summaries.add(current_location_id)
+            elif current_main == "location" and current_child in {"sub_locations", "sub_location", "sublocations"} and current_sublocation_id:
+                sublocation_summaries.add(current_sublocation_id)
+            elif current_main == "prop" and current_child == "state" and current_prop_id and current_prop_state_id:
+                prop_state_summaries.setdefault(current_prop_id, set()).add(current_prop_state_id)
+        if (
+            current_main == "cast"
+            and current_child == "state"
+            and key == "parent_age_id"
+            and value
+            and current_cast_id
+        ):
+            current_state_parent_age_id = _manifest_gate_norm_key(value) or "default"
+            cast_ages.setdefault(current_cast_id, set()).add(current_state_parent_age_id)
         if (
             current_main == "location"
             and current_child in {"sub_locations", "sub_location", "sublocations"}
@@ -153818,14 +155208,24 @@ def _manifest_contract_issues(text: str) -> list[str]:
             current_cast_id = _manifest_gate_entity_id(value, "cast")
             declared_cast.add(current_cast_id)
             cast_states.setdefault(current_cast_id, set()).add("base")
+        elif current_main == "cast" and current_child in {"age", "ages"} and current_cast_id:
+            current_cast_age_id = _manifest_gate_norm_key(value) or "default"
+            cast_ages.setdefault(current_cast_id, set()).add(current_cast_age_id)
+            cast_age_states.setdefault(current_cast_id, {}).setdefault(current_cast_age_id, set())
         elif current_main == "cast" and current_child == "state" and current_cast_id:
-            cast_states.setdefault(current_cast_id, set()).add(_manifest_gate_norm_key(value))
+            state_id = _manifest_gate_norm_key(value)
+            current_cast_state_id = state_id
+            age_id = current_state_parent_age_id or current_cast_age_id or "default"
+            cast_ages.setdefault(current_cast_id, set()).add(age_id)
+            cast_age_states.setdefault(current_cast_id, {}).setdefault(age_id, set()).add(state_id)
+            cast_states.setdefault(current_cast_id, set()).add(state_id)
         elif current_main == "location" and not current_child:
             current_location_id = _manifest_gate_entity_id(value, "loc")
             root_locations.add(current_location_id)
             declared_locations.add(current_location_id)
         elif current_main == "location" and current_child in {"sub_locations", "sub_location", "sublocations"}:
             sublocation_id = _manifest_gate_entity_id(value, "loc")
+            current_sublocation_id = sublocation_id
             parent_id = current_sublocation_parent_id or current_location_id
             declared_locations.add(sublocation_id)
             if parent_id:
@@ -153833,6 +155233,9 @@ def _manifest_contract_issues(text: str) -> list[str]:
         elif current_main == "prop" and not current_child:
             current_prop_id = _manifest_gate_entity_id(value, "prop")
             declared_props.add(current_prop_id)
+        elif current_main == "prop" and current_child == "state" and current_prop_id:
+            current_prop_state_id = _manifest_gate_norm_key(value)
+            prop_states.setdefault(current_prop_id, set()).add(current_prop_state_id)
 
     in_frame = False
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
@@ -153924,6 +155327,24 @@ def _manifest_contract_issues(text: str) -> list[str]:
                 issues.append(f"line {line_no}: /:props references undeclared prop '{prop_id}'")
 
     for cast_id in sorted(declared_cast):
+        if cast_id not in cast_summaries:
+            issues.append(
+                f"cast '{cast_id}' declares no summary; cast identity summary is required"
+            )
+        if not cast_ages.get(cast_id):
+            issues.append(
+                f"cast '{cast_id}' declares no age tier; every cast must declare at least one age object owning its states"
+            )
+        for age_id in sorted(cast_ages.get(cast_id, set())):
+            if not cast_age_states.get(cast_id, {}).get(age_id):
+                issues.append(
+                    f"cast '{cast_id}' age '{age_id}' declares no states; every cast age must own at least one state"
+                )
+            for state_id in sorted(cast_age_states.get(cast_id, {}).get(age_id, set())):
+                if state_id not in cast_state_summaries.get(cast_id, {}).get(age_id, set()):
+                    issues.append(
+                        f"cast '{cast_id}' age '{age_id}' state '{state_id}' declares no summary; state summary is required"
+                    )
         non_base_states = {
             state
             for state in cast_states.get(cast_id, set())
@@ -153935,10 +155356,26 @@ def _manifest_contract_issues(text: str) -> list[str]:
             )
 
     for location_id in sorted(root_locations):
+        if location_id not in location_summaries:
+            issues.append(
+                f"location '{location_id}' declares no summary; location summary is required"
+            )
         if not location_sublocations.get(location_id):
             issues.append(
                 f"location '{location_id}' declares no sublocations; every surfaced location must declare at least one concrete sublocation"
             )
+        for sublocation_id in sorted(location_sublocations.get(location_id, set())):
+            if sublocation_id not in sublocation_summaries:
+                issues.append(
+                    f"sublocation '{sublocation_id}' declares no summary; sublocation summary is required"
+                )
+
+    for prop_id, states in sorted(prop_states.items()):
+        for state_id in sorted(states):
+            if state_id not in prop_state_summaries.get(prop_id, set()):
+                issues.append(
+                    f"prop '{prop_id}' state '{state_id}' declares no summary; prop state summary is required"
+                )
 
     return _dedupe_issues(issues)
 
@@ -176224,6 +177661,438 @@ if __name__ == "__main__":
     main()
 ```
 
+## `scripts/export_featured_demo.py`
+
+```python
+#!/usr/bin/env python3
+"""Export a project directory as the static featured landing-page demo.
+
+The app cannot safely serve arbitrary project directories to unauthenticated
+landing-page visitors. This script copies only the selected public demo assets
+and a compact manifest into apps/morpheus-studio/public/demo/featured.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_OUTPUT_DIR = REPO_ROOT / "apps" / "morpheus-studio" / "public" / "demo" / "featured"
+MARKER_FILE = ".featured-demo-export"
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+
+
+def load_json(path: Path, fallback: Any) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return fallback
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"Invalid JSON in {path}: {exc}") from exc
+
+
+def read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="ignore").strip()
+    except FileNotFoundError:
+        return ""
+
+
+def project_path(value: str) -> Path:
+    raw = Path(value).expanduser()
+    candidates = [
+        raw,
+        REPO_ROOT / raw,
+        REPO_ROOT / "projects" / value,
+    ]
+    for candidate in candidates:
+        resolved = candidate.resolve()
+        if (resolved / "project_manifest.json").exists():
+            return resolved
+    raise SystemExit(
+        f"Could not find a project_manifest.json for {value!r}. "
+        "Pass a project directory or a folder name under projects/."
+    )
+
+
+def reset_output_dir(output_dir: Path, *, force: bool) -> None:
+    if output_dir.exists():
+        marker = output_dir / MARKER_FILE
+        if not marker.exists() and not force:
+            raise SystemExit(
+                f"{output_dir} already exists and was not created by this exporter. "
+                "Re-run with --force if you want to replace it."
+            )
+        shutil.rmtree(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / MARKER_FILE).write_text(
+        "Generated by scripts/export_featured_demo.py\n",
+        encoding="utf-8",
+    )
+
+
+def safe_filename(value: str, fallback: str) -> str:
+    cleaned = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "-" for ch in value.strip())
+    cleaned = "-".join(part for part in cleaned.split("-") if part)
+    return cleaned or fallback
+
+
+def first_existing_path(project_dir: Path, candidates: list[str | None]) -> Path | None:
+    for candidate in candidates:
+        if not candidate:
+            continue
+        normalized = Path(str(candidate)).as_posix().lstrip("./")
+        if not normalized:
+            continue
+        target = project_dir / normalized
+        if target.exists() and target.is_file():
+            return target
+        if target.suffix:
+            continue
+        for suffix in IMAGE_SUFFIXES:
+            variant = target.with_suffix(suffix)
+            if variant.exists() and variant.is_file():
+                return variant
+    return None
+
+
+def copy_asset(source: Path | None, output_dir: Path, rel_dir: str, name: str) -> str | None:
+    if source is None:
+        return None
+    suffix = source.suffix.lower()
+    target_dir = output_dir / rel_dir
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / f"{safe_filename(name, 'asset')}{suffix}"
+    shutil.copy2(source, target)
+    return f"/demo/featured/{rel_dir}/{target.name}"
+
+
+def frame_image_path(project_dir: Path, frame: dict[str, Any]) -> Path | None:
+    frame_id = str(frame.get("frameId") or frame.get("id") or "").strip()
+    declared = str(frame.get("generatedImagePath") or frame.get("imagePath") or "").strip() or None
+    candidates = [
+        declared,
+        f"frames/composed/{frame_id}_gen.png",
+        f"frames/composed/{frame_id}.png",
+        f"frames/{frame_id}.png",
+    ]
+    return first_existing_path(project_dir, candidates)
+
+
+def frame_sort_key(frame: dict[str, Any]) -> tuple[int, str]:
+    sequence = frame.get("sequenceIndex") or frame.get("sequence") or 0
+    try:
+        sequence_number = int(sequence)
+    except (TypeError, ValueError):
+        sequence_number = 0
+    return sequence_number, str(frame.get("frameId") or frame.get("id") or "")
+
+
+def frame_label(frame: dict[str, Any]) -> str:
+    sequence = frame.get("sequenceIndex") or frame.get("sequence")
+    if sequence:
+        try:
+            return f"Frame {int(sequence):03d}"
+        except (TypeError, ValueError):
+            pass
+    return str(frame.get("frameId") or "Frame")
+
+
+def first_frame_url_for_entity(
+    timeline: list[dict[str, Any]],
+    *,
+    key: str,
+    entity_id: str,
+) -> str | None:
+    for frame in timeline:
+        values = frame.get(key)
+        if isinstance(values, list) and entity_id in values:
+            return str(frame.get("imageUrl") or "") or None
+        if isinstance(values, str) and values == entity_id:
+            return str(frame.get("imageUrl") or "") or None
+    return timeline[0].get("imageUrl") if timeline else None
+
+
+def build_entity_rows(
+    project_dir: Path,
+    output_dir: Path,
+    manifest_items: list[Any],
+    graph_items: dict[str, Any],
+    *,
+    entity_type: str,
+    id_key: str,
+    manifest_image_key: str,
+    graph_image_key: str,
+    timeline: list[dict[str, Any]],
+    timeline_key: str,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    source_items: list[dict[str, Any]] = [
+        item for item in manifest_items if isinstance(item, dict) and item.get(id_key)
+    ]
+    for entity_id, graph_item in graph_items.items():
+        if not any(str(item.get(id_key)) == str(entity_id) for item in source_items):
+            source_items.append({id_key: entity_id})
+
+    for item in source_items:
+        entity_id = str(item.get(id_key) or "").strip()
+        if not entity_id or entity_id in seen:
+            continue
+        seen.add(entity_id)
+        graph_item = graph_items.get(entity_id) if isinstance(graph_items.get(entity_id), dict) else {}
+        name = str(
+            graph_item.get("display_name")
+            or graph_item.get("name")
+            or item.get("displayName")
+            or item.get("name")
+            or entity_id
+        )
+        image_source = first_existing_path(
+            project_dir,
+            [
+                str(item.get(manifest_image_key) or "").strip() or None,
+                str(graph_item.get(graph_image_key) or "").strip() or None,
+                str(graph_item.get("storage_object_path") or "").strip() or None,
+            ],
+        )
+        image_url = copy_asset(image_source, output_dir, entity_type, entity_id)
+        fallback_url = first_frame_url_for_entity(timeline, key=timeline_key, entity_id=entity_id)
+        rows.append(
+            {
+                "id": entity_id,
+                "name": name,
+                "role": str(item.get("role") or graph_item.get("role") or entity_type).replace("_", " "),
+                "description": str(
+                    graph_item.get("story_summary")
+                    or graph_item.get("description")
+                    or graph_item.get("appearance")
+                    or item.get("description")
+                    or ""
+                ).strip(),
+                "imageUrl": image_url or fallback_url,
+                "imageKind": "reference" if image_url else "representative_frame",
+            }
+        )
+    return rows
+
+
+def graph_registry(graph: dict[str, Any], name: str) -> dict[str, Any]:
+    raw = graph.get(name)
+    return raw if isinstance(raw, dict) else {}
+
+
+def generate_silent_overview(
+    output_dir: Path,
+    copied_frame_paths: list[Path],
+    *,
+    fps: float,
+) -> str | None:
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None or len(copied_frame_paths) < 2:
+        return None
+
+    clips_dir = output_dir / "clips"
+    clips_dir.mkdir(parents=True, exist_ok=True)
+    output_path = clips_dir / "silent-overview.mp4"
+    with tempfile.TemporaryDirectory(prefix="featured-demo-frames-") as temp_dir_raw:
+        temp_dir = Path(temp_dir_raw)
+        for index, source in enumerate(copied_frame_paths, start=1):
+            shutil.copy2(source, temp_dir / f"frame_{index:03d}{source.suffix.lower()}")
+        first_suffix = copied_frame_paths[0].suffix.lower()
+        command = [
+            ffmpeg,
+            "-y",
+            "-framerate",
+            str(fps),
+            "-i",
+            str(temp_dir / f"frame_%03d{first_suffix}"),
+            "-vf",
+            "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:-1:-1,format=yuv420p",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            "-an",
+            str(output_path),
+        ]
+        subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return "/demo/featured/clips/silent-overview.mp4"
+
+
+def build_manifest(
+    project_dir: Path,
+    output_dir: Path,
+    *,
+    frame_limit: int,
+    fps: float,
+) -> dict[str, Any]:
+    manifest = load_json(project_dir / "project_manifest.json", {})
+    graph = load_json(project_dir / "graph" / "narrative_graph.json", {})
+    pitch = read_text(project_dir / "source_files" / "pitch.md")
+    frames = sorted(
+        [item for item in manifest.get("frames", []) if isinstance(item, dict)],
+        key=frame_sort_key,
+    )[:frame_limit]
+
+    timeline: list[dict[str, Any]] = []
+    copied_frame_paths: list[Path] = []
+    for index, frame in enumerate(frames, start=1):
+        source = frame_image_path(project_dir, frame)
+        image_url = copy_asset(source, output_dir, "frames", f"frame_{index:03d}")
+        copied_target = output_dir / "frames" / f"frame_{index:03d}{source.suffix.lower()}" if source else None
+        if copied_target and copied_target.exists():
+            copied_frame_paths.append(copied_target)
+        frame_id = str(frame.get("frameId") or frame.get("id") or f"frame_{index:03d}")
+        timeline.append(
+            {
+                "id": frame_id,
+                "sequence": index,
+                "label": frame_label(frame),
+                "beat": str(frame.get("narrativeBeat") or frame.get("shotDescription") or "").strip(),
+                "imageUrl": image_url,
+                "duration": float(frame.get("videoDuration") or frame.get("duration") or 4),
+                "castIds": [str(value) for value in frame.get("castIds", []) if str(value).strip()],
+                "locationId": str(frame.get("locationId") or "").strip() or None,
+                "propIds": [str(value) for value in frame.get("propIds", []) if str(value).strip()],
+                "emotion": str(frame.get("emotion") or "").strip(),
+            }
+        )
+
+    overview_video_url = generate_silent_overview(output_dir, copied_frame_paths, fps=fps)
+
+    cast = build_entity_rows(
+        project_dir,
+        output_dir,
+        manifest.get("cast", []) if isinstance(manifest.get("cast"), list) else [],
+        graph_registry(graph, "cast"),
+        entity_type="cast",
+        id_key="castId",
+        manifest_image_key="compositePath",
+        graph_image_key="composite_path",
+        timeline=timeline,
+        timeline_key="castIds",
+    )
+    locations = build_entity_rows(
+        project_dir,
+        output_dir,
+        manifest.get("locations", []) if isinstance(manifest.get("locations"), list) else [],
+        graph_registry(graph, "locations"),
+        entity_type="locations",
+        id_key="locationId",
+        manifest_image_key="primaryImagePath",
+        graph_image_key="primary_image_path",
+        timeline=timeline,
+        timeline_key="locationId",
+    )
+    props = build_entity_rows(
+        project_dir,
+        output_dir,
+        manifest.get("props", []) if isinstance(manifest.get("props"), list) else [],
+        graph_registry(graph, "props"),
+        entity_type="props",
+        id_key="propId",
+        manifest_image_key="imagePath",
+        graph_image_key="image_path",
+        timeline=timeline,
+        timeline_key="propIds",
+    )
+
+    project_title = str(
+        manifest.get("projectName")
+        or graph.get("project", {}).get("title")
+        or project_dir.name
+    )
+    summary = str(manifest.get("coverSummary") or "").strip()
+    if not summary and pitch:
+        summary = next((line.strip() for line in pitch.splitlines() if line.strip()), "")
+
+    return {
+        "version": 1,
+        "generatedBy": "scripts/export_featured_demo.py",
+        "generatedAt": datetime.now(timezone.utc).isoformat(),
+        "sourceProjectId": project_dir.name,
+        "title": project_title,
+        "summary": summary,
+        "mediaStyle": manifest.get("mediaStyle") or graph.get("visual", {}).get("media_style") or "",
+        "counts": {
+            "cast": len(cast),
+            "locations": len(locations),
+            "props": len(props),
+            "frames": len(timeline),
+        },
+        "entities": {
+            "cast": cast,
+            "locations": locations,
+            "props": props,
+        },
+        "timeline": timeline,
+        "overviewVideoUrl": overview_video_url,
+        "posterUrl": timeline[0].get("imageUrl") if timeline else None,
+    }
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("project", help="Project directory, or a folder name under projects/.")
+    parser.add_argument(
+        "--out",
+        default=str(DEFAULT_OUTPUT_DIR),
+        help=f"Output directory. Default: {DEFAULT_OUTPUT_DIR}",
+    )
+    parser.add_argument("--frame-limit", type=int, default=12, help="Maximum frames to expose in the demo.")
+    parser.add_argument("--fps", type=float, default=2.0, help="FPS for the generated silent overview clip.")
+    parser.add_argument("--force", action="store_true", help="Replace an existing non-exporter output directory.")
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    source_project = project_path(args.project)
+    output_dir = Path(args.out).expanduser()
+    if not output_dir.is_absolute():
+        output_dir = (REPO_ROOT / output_dir).resolve()
+
+    reset_output_dir(output_dir, force=args.force)
+    manifest = build_manifest(
+        source_project,
+        output_dir,
+        frame_limit=max(1, args.frame_limit),
+        fps=max(0.25, args.fps),
+    )
+    (output_dir / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    print(
+        f"Exported featured demo from {source_project.name}: "
+        f"{manifest['counts']['frames']} frame(s), "
+        f"{manifest['counts']['cast']} cast, "
+        f"{manifest['counts']['locations']} location(s), "
+        f"{manifest['counts']['props']} prop(s)."
+    )
+    if manifest.get("overviewVideoUrl"):
+        print("Generated silent overview clip with no audio stream.")
+    else:
+        print("No silent overview clip generated; frame timeline will still render.", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
+
 ## `scripts/generate_frame_prompt_pdf.py`
 
 ```python
@@ -187774,6 +189643,95 @@ values
 on conflict do nothing;
 ```
 
+## `supabase/migrations/20260523030000_featured_demo_project.sql`
+
+```
+-- Database-selected landing-page demo project.
+--
+-- public.user_projects remains the source of real pipeline project rows. This
+-- migration adds a stable ULID for newly-created projects and a singleton
+-- pointer table for the public featured demo. The singleton row makes the
+-- "only one demo project" rule enforceable in the database instead of relying
+-- on Team Console UI state.
+
+alter table public.user_projects
+  add column if not exists ulid text;
+
+create unique index if not exists user_projects_ulid_uidx
+  on public.user_projects (ulid)
+  where ulid is not null;
+
+alter table public.screenwire_projects
+  add column if not exists ulid text;
+
+create unique index if not exists screenwire_projects_ulid_uidx
+  on public.screenwire_projects (ulid)
+  where ulid is not null;
+
+create table if not exists public.featured_demo_project (
+  singleton_key text primary key default 'featured'
+    check (singleton_key = 'featured'),
+  source_type text not null
+    check (source_type in ('platform_project', 'external_project')),
+  project_id text,
+  project_ulid text,
+  owner_user_id uuid,
+  owner_email citext,
+  project_path text not null,
+  title text,
+  summary text,
+  set_by_user_id uuid,
+  set_by_email citext,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default timezone('utc', now()),
+  updated_at timestamptz not null default timezone('utc', now()),
+  check (
+    (
+      source_type = 'platform_project'
+      and project_id is not null
+      and owner_user_id is not null
+    )
+    or source_type = 'external_project'
+  )
+);
+
+drop trigger if exists featured_demo_project_touch_updated_at on public.featured_demo_project;
+create trigger featured_demo_project_touch_updated_at
+  before update on public.featured_demo_project
+  for each row execute function public.touch_updated_at();
+
+alter table public.featured_demo_project enable row level security;
+
+drop policy if exists "admins can read featured demo project" on public.featured_demo_project;
+create policy "admins can read featured demo project"
+  on public.featured_demo_project
+  for select
+  to authenticated
+  using (public.current_app_role() in ('super_admin', 'admin'));
+
+drop policy if exists "admins can set featured demo project" on public.featured_demo_project;
+create policy "admins can set featured demo project"
+  on public.featured_demo_project
+  for insert
+  to authenticated
+  with check (public.current_app_role() in ('super_admin', 'admin'));
+
+drop policy if exists "admins can update featured demo project" on public.featured_demo_project;
+create policy "admins can update featured demo project"
+  on public.featured_demo_project
+  for update
+  to authenticated
+  using (public.current_app_role() in ('super_admin', 'admin'))
+  with check (public.current_app_role() in ('super_admin', 'admin'));
+
+drop policy if exists "admins can delete featured demo project" on public.featured_demo_project;
+create policy "admins can delete featured demo project"
+  on public.featured_demo_project
+  for delete
+  to authenticated
+  using (public.current_app_role() in ('super_admin', 'admin'));
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -190365,7 +192323,7 @@ def test_cast_variant_asset_marks_media_path(tmp_path: Path) -> None:
         "cast/variants/cast_nova_rain_drenched.png",
     )
 
-    variant = graph.cast["cast_nova"].state_variants["rain_drenched"]
+    variant = graph.cast["cast_nova"].age_variants["default"].states["rain_drenched"]
     assert variant.media_path == "cast/variants/cast_nova_rain_drenched.png"
     assert variant.image_path == "cast/variants/cast_nova_rain_drenched.png"
 
@@ -190537,7 +192495,7 @@ def test_phase4_projects_base_cast_variant_for_frame_owned_refs(tmp_path: Path) 
 
     assert projected == 1
     assert (tmp_path / "cast/variants/cast_nova_base.png").exists()
-    assert graph.cast["cast_nova"].state_variants["base"].media_path == "cast/variants/cast_nova_base.png"
+    assert graph.cast["cast_nova"].age_variants["default"].states["base"].media_path == "cast/variants/cast_nova_base.png"
 
 
 def test_save_graph_projection_fills_frame_cast_media_paths_from_variants(tmp_path: Path) -> None:
@@ -192842,6 +194800,8 @@ def test_runtime_proxy_route_forwards_auth_context_and_strips_hop_headers(tmp_pa
 ```python
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -192855,6 +194815,8 @@ def _client_for(
     rows: list[dict[str, Any]] | None = None,
     fail_status: int | None = None,
     calls: dict[str, Any] | None = None,
+    user_project_dir=None,
+    read_json_if_exists=None,
 ) -> TestClient:
     app = FastAPI()
     calls = calls if calls is not None else {"selects": [], "logs": []}
@@ -192868,6 +194830,8 @@ def _client_for(
     deps = GatewayPublicDependencies(
         supabase_rest_select=supabase_rest_select,
         gateway_log=lambda *args, **kwargs: calls["logs"].append((args, kwargs)),
+        user_project_dir=user_project_dir,
+        read_json_if_exists=read_json_if_exists,
     )
     register_gateway_public_routes(app, lambda: deps)
     return TestClient(app)
@@ -192931,6 +194895,117 @@ def test_public_news_more_posts_falls_back_when_table_unavailable() -> None:
     assert response.status_code == 200
     assert response.json() == {"posts": []}
     assert calls["logs"][0][0][1] == "news_more_posts_unavailable"
+
+
+def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_01kabc"
+    project_dir = tmp_path / owner_id / project_id
+    frame_dir = project_dir / "frames" / "composed"
+    frame_dir.mkdir(parents=True)
+    (frame_dir / "f_001_gen.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Staff Demo",
+                "mediaStyle": "live_clear",
+                "frames": [
+                    {
+                        "frameId": "f_001",
+                        "sequenceIndex": 1,
+                        "generatedImagePath": "frames/composed/f_001_gen.png",
+                        "narrativeBeat": "First frame.",
+                        "castIds": ["cast_ava"],
+                    }
+                ],
+                "cast": [{"castId": "cast_ava", "name": "Ava"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "project_ulid": "01KABC",
+                "owner_user_id": owner_id,
+                "owner_email": "staff@example.com",
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Staff Demo",
+                "summary": "",
+                "metadata": {},
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["title"] == "Staff Demo"
+    assert payload["sourceProjectId"] == project_id
+    assert payload["counts"] == {"cast": 1, "locations": 0, "props": 0, "frames": 1}
+    assert payload["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/composed/f_001_gen.png"
+
+
+def test_public_featured_demo_file_only_serves_selected_project_media(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_01kabc"
+    project_dir = tmp_path / owner_id / project_id
+    frame_dir = project_dir / "frames"
+    frame_dir.mkdir(parents=True)
+    (frame_dir / "f_001.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (project_dir / "source_files").mkdir()
+    (project_dir / "source_files" / "pitch.md").write_text("private text", encoding="utf-8")
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+    )
+
+    assert client.get("/api/demo/featured/file/frames/f_001.png").status_code == 200
+    assert client.get("/api/demo/featured/file/source_files/pitch.md").status_code == 403
+
+
+def test_public_featured_demo_external_path_can_resolve_owner_project_prefix(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "external_staff_project"
+    project_dir = tmp_path / owner_id / project_id
+    (project_dir / "frames").mkdir(parents=True)
+    (project_dir / "frames" / "f_001.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps({"projectName": "External Demo", "frames": [{"frameId": "f_001", "sequenceIndex": 1}]}),
+        encoding="utf-8",
+    )
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "external_project",
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "External Demo",
+            }
+        ],
+        user_project_dir=lambda owner, project: tmp_path / owner / project,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    assert response.json()["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/f_001.png"
 ```
 
 ## `tests/test_gateway_sidecar_launch.py`
@@ -193661,7 +195736,7 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert "cast_marshall" in graph.cast
     assert graph.visual.media_style == "live_clear"
     assert graph.visual.style_prefix == "clean live-action mall cinematography"
-    assert "footlocker_uniform" in graph.cast["cast_sarah"].state_variants
+    assert "footlocker_uniform" in graph.cast["cast_sarah"].age_variants["default"].states
     assert graph.cast["cast_sarah"].identity.eyes == "brown eyes"
     assert graph.cast["cast_sarah"].identity.ethnicity == "Black American"
     assert graph.cast["cast_sarah"].identity.hair == "black shoulder-length hair"
@@ -193669,8 +195744,8 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert graph.cast["cast_sarah"].identity.stature == "average height"
     assert graph.cast["cast_sarah"].identity.upperbody == "slim upper body"
     assert graph.cast["cast_sarah"].identity.lowerbody == "active stance"
-    assert graph.cast["cast_sarah"].state_variants["footlocker_uniform"].top == "red Footlocker polo"
-    assert graph.cast["cast_sarah"].state_variants["footlocker_uniform"].bottom == "black pants"
+    assert graph.cast["cast_sarah"].age_variants["default"].states["footlocker_uniform"].top == "red Footlocker polo"
+    assert graph.cast["cast_sarah"].age_variants["default"].states["footlocker_uniform"].bottom == "black pants"
     assert "loc_mall_lower_floor" in graph.sublocations
     assert "loc_mall_lower_floor" not in graph.locations
     assert graph.sublocations["loc_mall_lower_floor"].parent_location_id == "loc_mall"
@@ -193748,43 +195823,51 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
             "///Cast",
             "/:id=cast_sarah",
             "/:name=Sarah",
+            "/:summary=Sarah is separated from the old Mode-B block by tolerance.",
             "|:age=adult",
             "#:gender=woman",
             "//:description=Sarah is separated from the old Mode-B block by tolerance.",
             "//:State",
             "/:id=base",
             "/:name=Base",
+            "/:summary=Sarah's base state grounds continuity.",
             "/:description=plain outfit",
             "/:clothing::top=red jacket ::bottom=black pants ::condition=clean",
             "//:State",
             "/:id=mall_call",
             "/:name=Mall Call",
+            "/:summary=Sarah's mall-call state carries the phone action.",
             "/:description=red jacket while holding the phone",
             "/:clothing::top=red jacket ::bottom=black pants ::condition=holding phone",
             "/:id=cast_marshall",
             "/:name=Marshall",
+            "/:summary=Marshall is the second cast node in the tolerance test.",
             "/:age=adult",
             "/:gender=man",
             "/:description=Marshall should become a second cast node.",
             "//:State",
             "/:id=base",
             "/:name=Base",
+            "/:summary=Marshall's base state grounds continuity.",
             "/:description=plain outfit",
             "/:clothing::top=white shirt ::bottom=blue jeans ::condition=clean",
             "//:State",
             "/:id=watching_sarah",
             "/:name=Watching Sarah",
+            "/:summary=Marshall's watching state carries the reaction.",
             "/:description=white shirt while watching Sarah",
             "/:clothing::top=white shirt ::bottom=blue jeans ::condition=attentive",
             "",
             "///Locations",
             "/:id=loc_mall",
             "/:name=Mall",
+            "/:summary=The mall contains the tolerance test action.",
             "/:description=bright mall",
             "//:Sub_Locations",
             "/:parent_location_id=loc_mall",
             "/:id=loc_mall_court",
             "/:name=Mall Court",
+            "/:summary=The mall court is the concrete tolerance test stage.",
             "/:description=bright open court inside the mall",
             "",
             "///Props",
@@ -193839,19 +195922,62 @@ def _minimal_manifest_skeleton_json():
                 "name": "Sarah",
                 "age": "adult",
                 "gender": "woman",
+                "summary": "Sarah anchors the unit test story.",
                 "description": "Sarah anchors the unit test.",
-                "states": [{"id": "base", "description": "plain outfit"}],
+                "ages": [
+                    {
+                        "id": "default",
+                        "summary": "Sarah's adult identity tier for the unit test.",
+                        "states": [
+                            {
+                                "id": "plain_outfit",
+                                "summary": "Sarah's everyday look for the opening beat.",
+                                "description": "plain outfit",
+                            }
+                        ],
+                    }
+                ],
             }
         ],
-        "locations": [{"id": "loc_mall", "name": "Mall", "description": "bright mall"}],
-        "props": [{"id": "prop_phone", "name": "Phone", "description": "black phone"}],
+        "locations": [
+            {
+                "id": "loc_mall",
+                "name": "Mall",
+                "summary": "The mall gives Sarah a public story space.",
+                "description": "bright mall",
+                "sub_locations": [
+                    {
+                        "parent_location_id": "loc_mall",
+                        "id": "loc_mall_floor",
+                        "name": "Mall Floor",
+                        "summary": "The mall floor is where the opening action is staged.",
+                        "description": "busy lower floor",
+                    }
+                ],
+            }
+        ],
+        "props": [
+            {
+                "id": "prop_phone",
+                "name": "Phone",
+                "summary": "The phone motivates Sarah's opening action.",
+                "description": "black phone",
+                "states": [
+                    {
+                        "id": "in_hand",
+                        "summary": "The phone is active in Sarah's hand for the opening beat.",
+                        "description": "phone held during the call",
+                    }
+                ],
+            }
+        ],
         "beats": [
             {
                 "id": "scene_01",
                 "title": "Opening",
                 "time_of_day": "evening",
                 "cast_present": ["cast_sarah"],
-                "primary_location": "loc_mall",
+                "primary_location": "loc_mall_floor",
                 "props_present": ["prop_phone"],
                 "source_anchor": "Sarah enters the mall with her phone already ringing by the fountain",
             }
@@ -193911,16 +196037,17 @@ def test_manifest_skeleton_runtime_fields_come_from_onboarding(tmp_path):
 
 def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
     data = _minimal_manifest_skeleton_json()
-    data["cast"][0]["states"] = [
+    data["cast"][0]["ages"][0]["states"] = [
         {
             "parent_cast_id": "cast_sarah",
             "parent_age_id": "default",
-            "id": "base",
+            "id": "adult_baseline_outfit",
+            "summary": "Sarah's adult baseline outfit grounds the default age tier.",
             "description": "adult baseline outfit",
             "clothing": {"top": "gray jacket", "bottom": "black pants", "condition": "clean"},
         }
     ]
-    data["cast"][0]["age_variants"] = [
+    data["cast"][0]["ages"].append(
         {
             "parent_cast_id": "cast_sarah",
             "id": "child_8",
@@ -193934,6 +196061,7 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
                     "parent_cast_id": "cast_sarah",
                     "parent_age_id": "child_8",
                     "id": "school_uniform",
+                    "summary": "Sarah's school uniform marks the childhood memory.",
                     "description": "childhood school uniform",
                     "clothing": {
                         "top": "white blouse",
@@ -193944,17 +196072,19 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
                 }
             ],
         }
-    ]
+    )
     data["locations"] = [
         {
             "id": "loc_mall",
             "name": "Mall",
+            "summary": "The mall contains the memory staging area.",
             "description": "bright mall",
             "sub_locations": [
                 {
                     "parent_location_id": "loc_mall",
                     "id": "loc_mall_floor",
                     "name": "Mall Floor",
+                    "summary": "The mall floor is the specific memory stage.",
                     "description": "busy lower floor",
                     "landmarks": [
                         {
@@ -193962,6 +196092,7 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
                             "parent_sublocation_id": "loc_mall_floor",
                             "id": "fountain",
                             "visual_description": "round brass fountain",
+                            "summary": "The fountain anchors Sarah's memory position.",
                             "wall_or_floor": "floor",
                             "fixed_or_movable": "fixed",
                         }
@@ -193974,10 +196105,12 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
         {
             "id": "prop_phone",
             "name": "Phone",
+            "summary": "The phone motivates Sarah's call behavior.",
             "description": "black phone",
             "states": [
                 {
                     "id": "in_hand",
+                    "summary": "The phone is actively held during Sarah's call.",
                     "description": "phone pressed to Sarah's ear",
                     "appearance": "screen lit against Sarah's cheek",
                 }
@@ -194035,6 +196168,8 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
 
     sarah = graph.cast["cast_sarah"]
     assert "school_uniform" not in sarah.state_variants
+    assert "adult_baseline_outfit" not in sarah.state_variants
+    assert sarah.age_variants["default"].states["adult_baseline_outfit"].top == "gray jacket"
     assert sarah.age_variants["child_8"].states["school_uniform"].top == "white blouse"
     assert sarah.age_variants["child_8"].states["school_uniform"].bottom == "blue jumper"
     assert graph.sublocations["loc_mall_floor"].parent_location_id == "loc_mall"
@@ -194432,31 +196567,40 @@ def test_manifest_contract_gate_accepts_closed_language():
             "///Cast",
             "/:id=cast_sarah",
             "/:name=Sarah",
+            "/:summary=Sarah carries the phone-call action.",
             "//:State",
             "/:id=base",
+            "/:summary=Sarah's base continuity state.",
             "//:State",
             "/:id=uniform",
+            "/:summary=Sarah's uniform state supports the mall beat.",
             "",
             "///Cast",
             "/:id=cast_marshall",
             "/:name=Marshall",
+            "/:summary=Marshall watches Sarah from the mall floor.",
             "//:State",
             "/:id=base",
+            "/:summary=Marshall's base continuity state.",
             "//:State",
             "/:id=watching_state",
+            "/:summary=Marshall's watching state supports the reaction beat.",
             "",
             "///Locations",
             "/:id=loc_mall",
             "/:name=Mall",
+            "/:summary=The mall contains the public encounter.",
             "//:Sub_Locations",
             "/:id=loc_mall_floor",
             "/:name=Mall Floor",
+            "/:summary=The mall floor is the concrete staging area.",
             "",
             "///Props",
             "/:id=prop_phone",
             "/:name=Phone",
             "//:State",
             "/:id=held",
+            "/:summary=The phone is held during Sarah's call.",
             "",
             "///Beats",
             "/:id=scene_01",
@@ -194588,10 +196732,12 @@ def test_manifest_contract_gate_allows_castless_beats():
             "///Locations",
             "/:id=loc_drive_in",
             "/:name=Drive-In",
+            "/:summary=The drive-in provides the empty exterior story space.",
             "//:Sub_Locations",
             "/:parent_location_id=loc_drive_in",
             "/:id=loc_drive_in_frontage",
             "/:name=Drive-In Frontage",
+            "/:summary=The frontage is the specific empty exterior stage.",
             "",
             "///Props",
             "/:id=prop_charger",
@@ -195146,24 +197292,32 @@ def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_ref
             "///Cast",
             "/:id=cast_bruce_wayne",
             "/:name=Bruce Wayne",
+            "/:summary=Bruce Wayne is the continuity owner for Batman.",
             "//:State",
             "/:id=base",
+            "/:summary=Bruce's base state grounds the identity.",
             "//:State",
             "/:id=batman",
+            "/:summary=Batman is Bruce's suited story state.",
             "///Cast",
             "/:id=cast_rachel",
             "/:name=Rachel",
+            "/:summary=Rachel is the second cast presence in the scene.",
             "//:State",
             "/:id=base",
+            "/:summary=Rachel's base state grounds continuity.",
             "//:State",
             "/:id=defensive",
+            "/:summary=Rachel's defensive state carries her reaction.",
             "///Locations",
             "/:id=loc_gotham",
             "/:name=Gotham",
+            "/:summary=Gotham contains the apartment confrontation.",
             "//:Sub_Locations",
             "/:parent_location_id=loc_gotham",
             "/:id=loc_gotham_apartment",
             "/:name=Gotham Apartment",
+            "/:summary=The apartment is the concrete confrontation stage.",
             "///Props",
             "/:id=prop_batsuit",
             "/:name=Batsuit",
@@ -195210,17 +197364,22 @@ def test_manifest_contract_gate_allows_empty_frame_props():
             "///Cast",
             "/:id=cast_sarah",
             "/:name=Sarah",
+            "/:summary=Sarah waits in the mall walkway.",
             "//:State",
             "/:id=base",
+            "/:summary=Sarah's base state grounds continuity.",
             "//:State",
             "/:id=waiting_daywear",
+            "/:summary=Sarah's waiting daywear state carries the frame.",
             "///Locations",
             "/:id=loc_mall",
             "/:name=Mall",
+            "/:summary=The mall contains Sarah's waiting beat.",
             "//:Sub_Locations",
             "/:parent_location_id=loc_mall",
             "/:id=loc_mall_walkway",
             "/:name=Mall Walkway",
+            "/:summary=The walkway is the specific waiting stage.",
             "///Beats",
             "/:id=scene_01",
             "/:cast_present::cast_sarah",
@@ -195252,17 +197411,22 @@ def test_manifest_contract_gate_allows_declared_location_chain_to_sublocation():
             "///Cast",
             "/:id=cast_drew",
             "/:name=Drew",
+            "/:summary=Drew carries the driveway beat.",
             "//:State",
             "/:id=base",
+            "/:summary=Drew's base state grounds continuity.",
             "//:State",
             "/:id=driveway_daywear",
+            "/:summary=Drew's driveway daywear state carries the frame.",
             "///Locations",
             "/:id=loc_drews_house",
             "/:name=Drew's House",
+            "/:summary=Drew's house contains the driveway beat.",
             "//:Sub_Locations",
             "/:parent_location_id=loc_drews_house",
             "/:id=loc_drews_house_driveway",
             "/:name=Driveway",
+            "/:summary=The driveway is the concrete stage outside the house.",
             "///Props",
             "/:id=prop_charger",
             "/:name=Charger",
@@ -206880,8 +209044,6 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     text = (ROOT / "agent_prompts" / "manifest_hermetic_skeleton.md").read_text(encoding="utf-8")
 
     assert "Cast identity describes permanent physiology and persona only" in text
-    assert "Every cast must have `base` plus at least one non-base `states[]` entry" in text
-    assert "`base`\nalone is invalid" in text
     assert "Mandatory minimum: every cast must declare at least one non-base state" in text
     assert "`base` is still a CastStateVariant" in text
     assert "do not treat the\nbase/identity image as a frame-render reference" in text
@@ -206894,16 +209056,20 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     assert "Do not use\nbare root locations for beat or frame placement" in text
     assert "Top-level cast identity contains no clothing" in text
     assert "Do not rely on `src_lines`, `DLG`, or text-coordinate handoff" in text
-    assert "No legacy marker/DSL tokens appear anywhere in the response" in text
+    assert "legacy\nmanifest marker tokens such as `///`, `//:`, or `/:`" in text
     assert "## Full Skeleton Construction Shape" in text
     assert '"states": [' in text
-    assert '"age_variants": [' in text
+    assert '"ages": [' in text
+    assert '"summary": ""' in text
     assert '"sub_locations": [' in text
     assert '"landmarks": [' in text
     assert '"props": [' in text and '"states": [' in text
     assert "IDs are not labels; they are continuity owners." in text
-    assert "the cast owns identity continuity, an age variant owns non-default lifecycle\nshape" in text
+    assert "Use the cast -> age -> state hierarchy consistently" in text
+    assert "States never live directly under the cast object" in text
     assert "Do not fork cast ids to express age or state changes." in text
+    assert "include a required `summary` field" in text
+    assert "The summary is simply: \"The summary of what this entity or state has value to in\nrelation to the story.\"" in text
     assert "Create `sub_locations[]` for camera-addressable zones inside that root" in text
     assert "Beat `primary_location` should use the most specific declared sublocation" in text
     assert "aesthetic and temporal grounding only" in text
@@ -222345,6 +224511,68 @@ from fastapi.responses import JSONResponse
 from web.admin_console.api import router
 from web.admin_console.auth import _require_admin_viewer
 from web.admin_console.postgrest import _ensure_team_member, _pgrest_service_get, _pgrest_write
+from web.admin_console.state import _INTERNAL_GRANT_ROLES, logger
+
+
+FEATURED_DEMO_SELECT = (
+    "singleton_key,source_type,project_id,project_ulid,owner_user_id,owner_email,"
+    "project_path,title,summary,set_by_user_id,set_by_email,metadata,created_at,updated_at"
+)
+PLATFORM_PROJECT_SELECT = (
+    "id,ulid,name,description,owner_user_id,owner_email,status,progress,current_gate,"
+    "cover_image_url,storage_prefix,manifest_summary,created_at,updated_at"
+)
+
+
+async def _owner_role(owner_email: str | None) -> str | None:
+    from web.gateway_app import SUPER_ADMIN_EMAILS, fetch_access_grants, normalize_email
+
+    normalized = normalize_email(owner_email)
+    if not normalized:
+        return None
+    if normalized in SUPER_ADMIN_EMAILS:
+        return "super_admin"
+    try:
+        grants = await fetch_access_grants(normalized)
+    except Exception as exc:  # noqa: bare-except-ok
+        logger.warning("project_owner_role_lookup_failed email=%s error=%s", normalized, exc)
+        return None
+    return str(grants[0].get("role") or "") if grants else None
+
+
+def _is_staff_role(role: str | None) -> bool:
+    return bool(role and role in _INTERNAL_GRANT_ROLES)
+
+
+async def _annotate_staff_project_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    role_cache: dict[str, str | None] = {}
+    annotated: list[dict[str, Any]] = []
+    for row in rows:
+        email = str(row.get("owner_email") or "").strip().lower()
+        if email and email not in role_cache:
+            role_cache[email] = await _owner_role(email)
+        owner_role = role_cache.get(email)
+        annotated.append({
+            **row,
+            "owner_role": owner_role,
+            "staff_made": _is_staff_role(owner_role),
+        })
+    return annotated
+
+
+def _project_summary(row: dict[str, Any]) -> str:
+    manifest_summary = row.get("manifest_summary") if isinstance(row.get("manifest_summary"), dict) else {}
+    return str(
+        row.get("description")
+        or manifest_summary.get("coverSummary")
+        or manifest_summary.get("description")
+        or ""
+    )
+
+
+def _viewer_uuid(viewer: dict[str, Any]) -> str | None:
+    raw = str(viewer.get("user_id") or "").strip()
+    return raw or None
 
 
 @router.get("/{team_id}/admin/projects")
@@ -222384,17 +224612,169 @@ async def list_all_platform_projects(
     rows = await _pgrest_service_get(
         "user_projects",
         params={
-            "select": (
-                "id,name,description,owner_user_id,owner_email,"
-                "status,progress,current_gate,cover_image_url,"
-                "created_at,updated_at"
-            ),
+            "select": PLATFORM_PROJECT_SELECT,
             "order": "updated_at.desc",
             "limit": str(limit),
             "offset": str(offset),
         },
     )
+    rows = await _annotate_staff_project_rows(rows)
     return JSONResponse({"projects": rows, "limit": limit, "offset": offset})
+
+
+@router.get("/{team_id}/admin/demo-project")
+async def get_demo_project_setting(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Return the singleton project selected for the public landing demo."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    rows = await _pgrest_service_get(
+        "featured_demo_project",
+        params={
+            "select": FEATURED_DEMO_SELECT,
+            "singleton_key": "eq.featured",
+            "limit": "1",
+        },
+    )
+    return JSONResponse({"demo_project": rows[0] if rows else None})
+
+
+@router.post("/{team_id}/admin/demo-project/platform")
+async def set_platform_demo_project(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Point the public demo at a staff-owned platform project."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:  # noqa: bare-except-ok
+        body = {}
+
+    project_id = str((body or {}).get("project_id") or "").strip()
+    if not project_id:
+        raise HTTPException(status_code=400, detail="project_id_required")
+
+    rows = await _pgrest_service_get(
+        "user_projects",
+        params={
+            "select": PLATFORM_PROJECT_SELECT,
+            "id": f"eq.{project_id}",
+            "limit": "1",
+        },
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="project_not_found")
+
+    project = rows[0]
+    owner_role = await _owner_role(str(project.get("owner_email") or ""))
+    if not _is_staff_role(owner_role):
+        raise HTTPException(status_code=403, detail="staff_project_required")
+
+    owner_user_id = str(project.get("owner_user_id") or "")
+    project_path = str(project.get("storage_prefix") or "").strip() or f"{owner_user_id}/{project_id}"
+    payload = {
+        "singleton_key": "featured",
+        "source_type": "platform_project",
+        "project_id": project_id,
+        "project_ulid": project.get("ulid"),
+        "owner_user_id": owner_user_id or None,
+        "owner_email": project.get("owner_email"),
+        "project_path": project_path,
+        "title": project.get("name") or project_id,
+        "summary": _project_summary(project),
+        "set_by_user_id": _viewer_uuid(viewer),
+        "set_by_email": viewer.get("email"),
+        "metadata": {
+            "source": "team_console_platform_button",
+            "owner_role": owner_role,
+            "status": project.get("status"),
+            "cover_image_url": project.get("cover_image_url"),
+        },
+    }
+    result = await _pgrest_write(
+        "POST",
+        "featured_demo_project",
+        body=payload,
+        params={"on_conflict": "singleton_key"},
+        prefer="resolution=merge-duplicates,return=representation",
+    )
+    setting = result[0] if isinstance(result, list) and result else payload
+    return JSONResponse({"demo_project": setting})
+
+
+@router.post("/{team_id}/admin/demo-project/external")
+async def set_external_demo_project(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Point the public demo at an externally-added staff project path."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:  # noqa: bare-except-ok
+        body = {}
+
+    project_path = str(
+        (body or {}).get("project_path")
+        or (body or {}).get("database_project_path")
+        or (body or {}).get("url")
+        or ""
+    ).strip()
+    if not project_path:
+        raise HTTPException(status_code=400, detail="project_path_required")
+
+    title = str((body or {}).get("title") or "").strip() or "External staff demo project"
+    payload = {
+        "singleton_key": "featured",
+        "source_type": "external_project",
+        "project_id": str((body or {}).get("project_id") or "").strip() or None,
+        "project_ulid": str((body or {}).get("project_ulid") or "").strip() or None,
+        "owner_user_id": None,
+        "owner_email": str((body or {}).get("owner_email") or "").strip() or None,
+        "project_path": project_path,
+        "title": title,
+        "summary": str((body or {}).get("summary") or "").strip(),
+        "set_by_user_id": _viewer_uuid(viewer),
+        "set_by_email": viewer.get("email"),
+        "metadata": {
+            "source": "team_console_external_pointer",
+            "manual": True,
+        },
+    }
+    result = await _pgrest_write(
+        "POST",
+        "featured_demo_project",
+        body=payload,
+        params={"on_conflict": "singleton_key"},
+        prefer="resolution=merge-duplicates,return=representation",
+    )
+    setting = result[0] if isinstance(result, list) and result else payload
+    return JSONResponse({"demo_project": setting})
+
+
+@router.delete("/{team_id}/admin/demo-project")
+async def clear_demo_project_setting(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Clear the singleton public demo pointer."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    result = await _pgrest_write(
+        "DELETE",
+        "featured_demo_project",
+        params={"singleton_key": "eq.featured"},
+        prefer="return=representation",
+    )
+    return JSONResponse({"demo_project": None, "cleared": bool(result)})
 
 
 @router.patch("/{team_id}/admin/projects/{project_id}")
@@ -223192,8 +225572,8 @@ USER_PROJECT_APPROVAL_COLUMNS = {
     "videoApprovedAt": "video_approved_at",
 }
 USER_PROJECT_SELECT_COLUMNS = (
-    "id,owner_user_id,owner_email,name,description,status,progress,concept,"
-    "manifest_summary,cover_image_url,current_gate,skeleton_approved_at,"
+    "id,ulid,owner_user_id,owner_email,name,description,status,progress,concept,"
+    "manifest_summary,cover_image_url,storage_prefix,current_gate,skeleton_approved_at,"
     "pre_assets_approved_at,references_approved_at,timeline_approved_at,"
     "video_approved_at,created_at,updated_at,last_opened_at"
 )
@@ -223826,9 +226206,12 @@ async def upsert_user_project_row(
     manifest_summary: dict[str, Any] | None = None,
     cover_image_url: str | None = None,
     current_gate: str | None = None,
+    ulid: str | None = None,
+    storage_prefix: str | None = None,
 ) -> dict[str, Any]:
     body = {
         "id": project_id,
+        "ulid": ulid,
         "owner_user_id": owner_user_id,
         "owner_email": owner_email,
         "name": name,
@@ -223838,6 +226221,7 @@ async def upsert_user_project_row(
         "concept": concept or {},
         "manifest_summary": manifest_summary or {},
         "cover_image_url": cover_image_url,
+        "storage_prefix": storage_prefix or f"{owner_user_id}/{project_id}",
         "current_gate": current_gate,
     }
     # on_conflict=id upserts by primary key, keeping row stable across saves.
@@ -223859,6 +226243,7 @@ async def upsert_user_project_row(
         await _mirror_project_to_team_console(
             owner_user_id=owner_user_id,
             project_id=project_id,
+            ulid=ulid,
             name=name,
             status=status,
         )
@@ -223876,6 +226261,7 @@ async def _mirror_project_to_team_console(
     *,
     owner_user_id: str,
     project_id: str,
+    ulid: str | None = None,
     name: str,
     status: str,
 ) -> None:
@@ -223909,10 +226295,11 @@ async def _mirror_project_to_team_console(
         "slug": project_id,
         "name": name or project_id,
         "manifest_project_id": project_id,
+        "ulid": ulid,
         "owner_user_id": owner_user_id,
         "team_id": team_id,
         "status": status or "ready",
-        "storage_prefix": project_id,
+        "storage_prefix": f"{owner_user_id}/{project_id}",
     }
     await supabase_rest_write(
         "POST",
@@ -224987,6 +227374,8 @@ def _gateway_public_dependencies() -> _gateway_public.GatewayPublicDependencies:
     return _gateway_public.GatewayPublicDependencies(
         supabase_rest_select=supabase_rest_select,
         gateway_log=gateway_log,
+        user_project_dir=user_project_dir,
+        read_json_if_exists=read_json_if_exists,
     )
 
 
@@ -228716,6 +231105,8 @@ from typing import Any, Awaitable, Callable
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
+from core.ulid import new_ulid
+
 
 class BridgeCreateProjectRequest(BaseModel):
     name: str
@@ -228832,6 +231223,7 @@ def summary_from_row(
     manifest_summary = summary if isinstance(summary, dict) else {}
     return {
         "id": project_id or row.get("id"),
+        "ulid": row.get("ulid"),
         "name": row.get("name") or row.get("id"),
         "description": (
             manifest_summary.get("description")
@@ -228865,7 +231257,8 @@ async def bridge_create_project(
     if not payload.name.strip():
         raise HTTPException(status_code=400, detail="Project name is required.")
 
-    project_id = deps.slugify_project_id(payload.name)
+    project_ulid = new_ulid()
+    project_id = f"{deps.slugify_project_id(payload.name)}_{project_ulid.lower()}"
     owner_root = (deps.projects_root / owner_user_id).resolve()
     owner_root.mkdir(parents=True, exist_ok=True)
 
@@ -228919,6 +231312,8 @@ async def bridge_create_project(
         description=summary["description"],
         status=summary["status"],
         progress=int(summary["progress"] or 0),
+        ulid=project_ulid,
+        storage_prefix=f"{owner_user_id}/{project_id}",
         concept=deps.read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {}),
         manifest_summary={"coverSummary": summary.get("coverSummary")},
         cover_image_url=summary.get("coverImageUrl"),
@@ -229883,16 +232278,31 @@ def register_gateway_health_routes(
 from __future__ import annotations
 
 import logging
+import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Awaitable, Callable
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 
 
 @dataclass(frozen=True)
 class GatewayPublicDependencies:
     supabase_rest_select: Callable[..., Awaitable[list[dict[str, Any]]]]
     gateway_log: Callable[..., None]
+    user_project_dir: Callable[[str, str], Path] | None = None
+    read_json_if_exists: Callable[[Path, Any], Any] | None = None
+
+
+FEATURED_DEMO_SELECT = (
+    "singleton_key,source_type,project_id,project_ulid,owner_user_id,owner_email,"
+    "project_path,title,summary,metadata,created_at,updated_at"
+)
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif"}
+VIDEO_SUFFIXES = {".mp4", ".mov", ".webm"}
+DEMO_VIDEO_PREFIXES = ("reports/demo/", "video/demo/", "demo/")
 
 
 def serialize_public_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
@@ -229910,6 +232320,417 @@ def serialize_public_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
         "created_at": row.get("created_at"),
         "updated_at": row.get("updated_at"),
     }
+
+
+def _load_json(deps: GatewayPublicDependencies, path: Path, fallback: Any) -> Any:
+    if deps.read_json_if_exists is not None:
+        return deps.read_json_if_exists(path, fallback)
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: bare-except-ok
+        return fallback
+
+
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="ignore").strip()
+    except Exception:  # noqa: bare-except-ok
+        return ""
+
+
+def _safe_candidate_rel(candidate: str | None) -> str | None:
+    value = str(candidate or "").strip()
+    if not value:
+        return None
+    rel = Path(value).as_posix().lstrip("./")
+    path = Path(rel)
+    if path.is_absolute() or any(part == ".." for part in path.parts):
+        return None
+    return rel
+
+
+def _target_under_project(project_dir: Path, rel: str) -> Path | None:
+    root = project_dir.resolve()
+    target = (root / rel).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        return None
+    return target
+
+
+def _first_existing_rel_path(
+    project_dir: Path,
+    candidates: list[str | None],
+    *,
+    allowed_suffixes: set[str],
+) -> str | None:
+    for candidate in candidates:
+        rel = _safe_candidate_rel(candidate)
+        if rel is None:
+            continue
+        target = _target_under_project(project_dir, rel)
+        if target is None:
+            continue
+        suffix = target.suffix.lower()
+        if target.exists() and target.is_file() and suffix in allowed_suffixes:
+            return rel
+        if suffix:
+            continue
+        for extension in sorted(allowed_suffixes):
+            variant = target.with_suffix(extension)
+            if variant.exists() and variant.is_file():
+                return variant.relative_to(project_dir.resolve()).as_posix()
+    return None
+
+
+def _demo_file_url(rel: str | None) -> str | None:
+    if not rel:
+        return None
+    return f"/api/demo/featured/file/{quote(rel, safe='/')}"
+
+
+def _frame_sort_key(frame: dict[str, Any]) -> tuple[int, str]:
+    sequence = frame.get("sequenceIndex") or frame.get("sequence") or 0
+    try:
+        sequence_number = int(sequence)
+    except (TypeError, ValueError):
+        sequence_number = 0
+    return sequence_number, str(frame.get("frameId") or frame.get("id") or "")
+
+
+def _frame_label(frame: dict[str, Any]) -> str:
+    sequence = frame.get("sequenceIndex") or frame.get("sequence")
+    if sequence:
+        try:
+            return f"Frame {int(sequence):03d}"
+        except (TypeError, ValueError):
+            pass
+    return str(frame.get("frameId") or frame.get("id") or "Frame")
+
+
+def _frame_duration(frame: dict[str, Any]) -> float:
+    try:
+        return float(frame.get("videoDuration") or frame.get("duration") or 4)
+    except (TypeError, ValueError):
+        return 4.0
+
+
+def _frame_image_rel_path(project_dir: Path, frame: dict[str, Any]) -> str | None:
+    frame_id = str(frame.get("frameId") or frame.get("id") or "").strip()
+    declared = str(frame.get("generatedImagePath") or frame.get("imagePath") or "").strip() or None
+    return _first_existing_rel_path(
+        project_dir,
+        [
+            declared,
+            f"frames/composed/{frame_id}_gen.png",
+            f"frames/composed/{frame_id}.png",
+            f"frames/{frame_id}.png",
+        ],
+        allowed_suffixes=IMAGE_SUFFIXES,
+    )
+
+
+def _graph_registry(graph: dict[str, Any], name: str) -> dict[str, Any]:
+    value = graph.get(name)
+    return value if isinstance(value, dict) else {}
+
+
+def _first_frame_url_for_entity(
+    timeline: list[dict[str, Any]],
+    *,
+    key: str,
+    entity_id: str,
+) -> str | None:
+    for frame in timeline:
+        values = frame.get(key)
+        if isinstance(values, list) and entity_id in values:
+            return str(frame.get("imageUrl") or "") or None
+        if isinstance(values, str) and values == entity_id:
+            return str(frame.get("imageUrl") or "") or None
+    return str(timeline[0].get("imageUrl") or "") if timeline else None
+
+
+def _build_entity_rows(
+    project_dir: Path,
+    manifest_items: list[Any],
+    graph_items: dict[str, Any],
+    *,
+    entity_type: str,
+    id_key: str,
+    manifest_image_key: str,
+    graph_image_key: str,
+    timeline: list[dict[str, Any]],
+    timeline_key: str,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    source_items: list[dict[str, Any]] = [
+        item for item in manifest_items if isinstance(item, dict) and item.get(id_key)
+    ]
+    for entity_id, graph_item in graph_items.items():
+        if not any(str(item.get(id_key)) == str(entity_id) for item in source_items):
+            source_items.append({id_key: entity_id})
+
+    for item in source_items:
+        entity_id = str(item.get(id_key) or "").strip()
+        if not entity_id or entity_id in seen:
+            continue
+        seen.add(entity_id)
+        graph_item = graph_items.get(entity_id) if isinstance(graph_items.get(entity_id), dict) else {}
+        name = str(
+            graph_item.get("display_name")
+            or graph_item.get("name")
+            or item.get("displayName")
+            or item.get("name")
+            or entity_id
+        )
+        image_rel = _first_existing_rel_path(
+            project_dir,
+            [
+                str(item.get(manifest_image_key) or "").strip() or None,
+                str(graph_item.get(graph_image_key) or "").strip() or None,
+                str(graph_item.get("storage_object_path") or "").strip() or None,
+            ],
+            allowed_suffixes=IMAGE_SUFFIXES,
+        )
+        image_url = _demo_file_url(image_rel)
+        fallback_url = _first_frame_url_for_entity(timeline, key=timeline_key, entity_id=entity_id)
+        rows.append(
+            {
+                "id": entity_id,
+                "name": name,
+                "role": str(item.get("role") or graph_item.get("role") or entity_type).replace("_", " "),
+                "description": str(
+                    graph_item.get("story_summary")
+                    or graph_item.get("description")
+                    or graph_item.get("appearance")
+                    or item.get("description")
+                    or ""
+                ).strip(),
+                "imageUrl": image_url or fallback_url,
+                "imageKind": "reference" if image_url else "representative_frame",
+            }
+        )
+    return rows
+
+
+async def _fetch_featured_demo_setting(deps: GatewayPublicDependencies) -> dict[str, Any] | None:
+    try:
+        rows = await deps.supabase_rest_select(
+            "featured_demo_project",
+            {
+                "select": FEATURED_DEMO_SELECT,
+                "singleton_key": "eq.featured",
+                "limit": "1",
+            },
+        )
+    except HTTPException as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "featured_demo_setting_unavailable",
+            status_code=exc.status_code,
+            detail=str(exc.detail)[:200],
+        )
+        return None
+    return rows[0] if rows else None
+
+
+def _selected_demo_project_dir(
+    row: dict[str, Any],
+    deps: GatewayPublicDependencies,
+) -> Path | None:
+    if deps.user_project_dir is None:
+        return None
+    if row.get("source_type") == "platform_project":
+        owner_user_id = str(row.get("owner_user_id") or "").strip()
+        project_id = str(row.get("project_id") or "").strip()
+    else:
+        parts = [part for part in str(row.get("project_path") or "").strip("/").split("/") if part]
+        if len(parts) < 2:
+            return None
+        owner_user_id, project_id = parts[-2], parts[-1]
+    if not owner_user_id or not project_id:
+        return None
+    return deps.user_project_dir(owner_user_id, project_id)
+
+
+def _build_minimal_demo_manifest(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "version": 1,
+        "source": "featured_demo_project",
+        "sourceType": row.get("source_type"),
+        "sourceProjectId": row.get("project_id"),
+        "projectPath": row.get("project_path"),
+        "projectUlid": row.get("project_ulid"),
+        "title": row.get("title") or row.get("project_id") or "Featured demo project",
+        "summary": row.get("summary") or "",
+        "mediaStyle": "",
+        "counts": {"cast": 0, "locations": 0, "props": 0, "frames": 0},
+        "entities": {"cast": [], "locations": [], "props": []},
+        "timeline": [],
+        "overviewVideoUrl": None,
+        "posterUrl": None,
+    }
+
+
+def _build_public_demo_manifest(
+    row: dict[str, Any],
+    project_dir: Path,
+    deps: GatewayPublicDependencies,
+    *,
+    frame_limit: int = 12,
+) -> dict[str, Any]:
+    manifest = _load_json(deps, project_dir / "project_manifest.json", {})
+    graph = _load_json(deps, project_dir / "graph" / "narrative_graph.json", {})
+    pitch = _read_text(project_dir / "source_files" / "pitch.md")
+    frames = sorted(
+        [item for item in manifest.get("frames", []) if isinstance(item, dict)],
+        key=_frame_sort_key,
+    )[:frame_limit]
+
+    timeline: list[dict[str, Any]] = []
+    for index, frame in enumerate(frames, start=1):
+        image_rel = _frame_image_rel_path(project_dir, frame)
+        frame_id = str(frame.get("frameId") or frame.get("id") or f"frame_{index:03d}")
+        timeline.append(
+            {
+                "id": frame_id,
+                "sequence": index,
+                "label": _frame_label(frame),
+                "beat": str(frame.get("narrativeBeat") or frame.get("shotDescription") or "").strip(),
+                "imageUrl": _demo_file_url(image_rel),
+                "duration": _frame_duration(frame),
+                "castIds": [str(value) for value in frame.get("castIds", []) if str(value).strip()],
+                "locationId": str(frame.get("locationId") or "").strip() or None,
+                "propIds": [str(value) for value in frame.get("propIds", []) if str(value).strip()],
+                "emotion": str(frame.get("emotion") or "").strip(),
+            }
+        )
+
+    cast = _build_entity_rows(
+        project_dir,
+        manifest.get("cast", []) if isinstance(manifest.get("cast"), list) else [],
+        _graph_registry(graph, "cast"),
+        entity_type="cast",
+        id_key="castId",
+        manifest_image_key="compositePath",
+        graph_image_key="composite_path",
+        timeline=timeline,
+        timeline_key="castIds",
+    )
+    locations = _build_entity_rows(
+        project_dir,
+        manifest.get("locations", []) if isinstance(manifest.get("locations"), list) else [],
+        _graph_registry(graph, "locations"),
+        entity_type="locations",
+        id_key="locationId",
+        manifest_image_key="primaryImagePath",
+        graph_image_key="primary_image_path",
+        timeline=timeline,
+        timeline_key="locationId",
+    )
+    props = _build_entity_rows(
+        project_dir,
+        manifest.get("props", []) if isinstance(manifest.get("props"), list) else [],
+        _graph_registry(graph, "props"),
+        entity_type="props",
+        id_key="propId",
+        manifest_image_key="imagePath",
+        graph_image_key="image_path",
+        timeline=timeline,
+        timeline_key="propIds",
+    )
+
+    video_rel = _first_existing_rel_path(
+        project_dir,
+        [
+            "reports/demo/silent-overview.mp4",
+            "video/demo/silent-overview.mp4",
+            "demo/silent-overview.mp4",
+        ],
+        allowed_suffixes=VIDEO_SUFFIXES,
+    )
+    if video_rel and "silent" not in Path(video_rel).name.lower():
+        video_rel = None
+
+    project_title = str(
+        row.get("title")
+        or manifest.get("projectName")
+        or graph.get("project", {}).get("title")
+        or project_dir.name
+    )
+    summary = str(row.get("summary") or manifest.get("coverSummary") or "").strip()
+    if not summary and pitch:
+        summary = next((line.strip() for line in pitch.splitlines() if line.strip()), "")
+
+    return {
+        "version": 1,
+        "source": "featured_demo_project",
+        "sourceType": row.get("source_type"),
+        "sourceProjectId": row.get("project_id") or project_dir.name,
+        "projectPath": row.get("project_path"),
+        "projectUlid": row.get("project_ulid"),
+        "title": project_title,
+        "summary": summary,
+        "mediaStyle": manifest.get("mediaStyle") or graph.get("visual", {}).get("media_style") or "",
+        "counts": {
+            "cast": len(cast),
+            "locations": len(locations),
+            "props": len(props),
+            "frames": len(timeline),
+        },
+        "entities": {"cast": cast, "locations": locations, "props": props},
+        "timeline": timeline,
+        "overviewVideoUrl": _demo_file_url(video_rel) if video_rel else None,
+        "posterUrl": timeline[0].get("imageUrl") if timeline else None,
+    }
+
+
+async def public_featured_demo_project(
+    *,
+    deps: GatewayPublicDependencies,
+) -> dict[str, Any]:
+    setting = await _fetch_featured_demo_setting(deps)
+    if not setting:
+        raise HTTPException(status_code=404, detail="featured_demo_project_not_configured")
+
+    project_dir = _selected_demo_project_dir(setting, deps)
+    if project_dir is None:
+        return _build_minimal_demo_manifest(setting)
+    if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
+        raise HTTPException(status_code=404, detail="featured_demo_project_artifacts_missing")
+    return _build_public_demo_manifest(setting, project_dir, deps)
+
+
+async def public_featured_demo_file(
+    requested_path: str,
+    *,
+    deps: GatewayPublicDependencies,
+) -> FileResponse:
+    setting = await _fetch_featured_demo_setting(deps)
+    if not setting:
+        raise HTTPException(status_code=404, detail="featured_demo_project_not_configured")
+    project_dir = _selected_demo_project_dir(setting, deps)
+    if project_dir is None:
+        raise HTTPException(status_code=404, detail="featured_demo_project_file_unavailable")
+
+    rel = _safe_candidate_rel(requested_path)
+    if rel is None:
+        raise HTTPException(status_code=400, detail="invalid_demo_file_path")
+    target = _target_under_project(project_dir, rel)
+    if target is None:
+        raise HTTPException(status_code=403, detail="invalid_demo_file_path")
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="demo_file_not_found")
+
+    suffix = target.suffix.lower()
+    if suffix not in IMAGE_SUFFIXES:
+        is_demo_video = suffix in VIDEO_SUFFIXES and rel.startswith(DEMO_VIDEO_PREFIXES)
+        is_silent_video = "silent" in target.name.lower()
+        if not (is_demo_video and is_silent_video):
+            raise HTTPException(status_code=403, detail="demo_file_type_not_allowed")
+    return FileResponse(target)
 
 
 async def public_news_more_posts(
@@ -229948,6 +232769,14 @@ def register_gateway_public_routes(
     @app.get("/api/news-more/posts")
     async def public_news_more_posts_route(limit: int = 20) -> dict[str, Any]:
         return await public_news_more_posts(limit, deps=deps_factory())
+
+    @app.get("/api/demo/featured")
+    async def public_featured_demo_project_route() -> dict[str, Any]:
+        return await public_featured_demo_project(deps=deps_factory())
+
+    @app.get("/api/demo/featured/file/{requested_path:path}")
+    async def public_featured_demo_file_route(requested_path: str) -> FileResponse:
+        return await public_featured_demo_file(requested_path, deps=deps_factory())
 ```
 
 ## `web/routes/gateway_static.py`
@@ -247918,7 +250747,7 @@ def _build_cast_variant_entities(
                 "name": display_name,
                 "description": str(raw.get("description") or "").strip()
                 or f"State variant of {base_name or cast_id}: {display_suffix}",
-                "storySummary": str(raw.get("description") or "").strip(),
+                "storySummary": str(raw.get("summary") or raw.get("description") or "").strip(),
                 "imageUrl": image_url,
                 "status": status,
                 "triggerFrame": raw.get("trigger_frame") or None,
@@ -247945,8 +250774,8 @@ def _build_cast_variant_entities(
             if not isinstance(age_raw, dict):
                 continue
             age_clean = str(age_raw.get("tag") or age_tag or "").strip()
-            if not age_clean or age_clean == "default":
-                continue
+            if not age_clean:
+                age_clean = "default"
             age_base_path = (
                 str(age_raw.get("media_path") or age_raw.get("image_path") or "").strip()
                 or str(base_composite_path or "").strip()
@@ -247998,6 +250827,7 @@ def _build_cast_state_variants(
                 "tag": row_tag,
                 "ageTag": age_tag,
                 "stateTag": tag_clean,
+                "summary": (str(raw.get("summary") or "").strip() or None),
                 "description": (str(raw.get("description") or "").strip() or None),
                 "imageUrl": _project_file_url(project_dir, variant_image_path) if variant_image_path else None,
                 "mediaPath": variant_image_path,
@@ -248016,8 +250846,8 @@ def _build_cast_state_variants(
             if not isinstance(age_raw, dict):
                 continue
             age_clean = str(age_raw.get("tag") or age_tag or "").strip()
-            if not age_clean or age_clean == "default":
-                continue
+            if not age_clean:
+                age_clean = "default"
             age_base_path = (
                 str(age_raw.get("media_path") or age_raw.get("image_path") or "").strip()
                 or str(base_composite_path or "").strip()

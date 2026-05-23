@@ -178,7 +178,7 @@ def _build_cast_variant_entities(
                 "name": display_name,
                 "description": str(raw.get("description") or "").strip()
                 or f"State variant of {base_name or cast_id}: {display_suffix}",
-                "storySummary": str(raw.get("description") or "").strip(),
+                "storySummary": str(raw.get("summary") or raw.get("description") or "").strip(),
                 "imageUrl": image_url,
                 "status": status,
                 "triggerFrame": raw.get("trigger_frame") or None,
@@ -205,8 +205,8 @@ def _build_cast_variant_entities(
             if not isinstance(age_raw, dict):
                 continue
             age_clean = str(age_raw.get("tag") or age_tag or "").strip()
-            if not age_clean or age_clean == "default":
-                continue
+            if not age_clean:
+                age_clean = "default"
             age_base_path = (
                 str(age_raw.get("media_path") or age_raw.get("image_path") or "").strip()
                 or str(base_composite_path or "").strip()
@@ -258,6 +258,7 @@ def _build_cast_state_variants(
                 "tag": row_tag,
                 "ageTag": age_tag,
                 "stateTag": tag_clean,
+                "summary": (str(raw.get("summary") or "").strip() or None),
                 "description": (str(raw.get("description") or "").strip() or None),
                 "imageUrl": _project_file_url(project_dir, variant_image_path) if variant_image_path else None,
                 "mediaPath": variant_image_path,
@@ -276,8 +277,8 @@ def _build_cast_state_variants(
             if not isinstance(age_raw, dict):
                 continue
             age_clean = str(age_raw.get("tag") or age_tag or "").strip()
-            if not age_clean or age_clean == "default":
-                continue
+            if not age_clean:
+                age_clean = "default"
             age_base_path = (
                 str(age_raw.get("media_path") or age_raw.get("image_path") or "").strip()
                 or str(base_composite_path or "").strip()

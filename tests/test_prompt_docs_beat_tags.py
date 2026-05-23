@@ -63,8 +63,6 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     text = (ROOT / "agent_prompts" / "manifest_hermetic_skeleton.md").read_text(encoding="utf-8")
 
     assert "Cast identity describes permanent physiology and persona only" in text
-    assert "Every cast must have `base` plus at least one non-base `states[]` entry" in text
-    assert "`base`\nalone is invalid" in text
     assert "Mandatory minimum: every cast must declare at least one non-base state" in text
     assert "`base` is still a CastStateVariant" in text
     assert "do not treat the\nbase/identity image as a frame-render reference" in text
@@ -77,16 +75,20 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     assert "Do not use\nbare root locations for beat or frame placement" in text
     assert "Top-level cast identity contains no clothing" in text
     assert "Do not rely on `src_lines`, `DLG`, or text-coordinate handoff" in text
-    assert "No legacy marker/DSL tokens appear anywhere in the response" in text
+    assert "legacy\nmanifest marker tokens such as `///`, `//:`, or `/:`" in text
     assert "## Full Skeleton Construction Shape" in text
     assert '"states": [' in text
-    assert '"age_variants": [' in text
+    assert '"ages": [' in text
+    assert '"summary": ""' in text
     assert '"sub_locations": [' in text
     assert '"landmarks": [' in text
     assert '"props": [' in text and '"states": [' in text
     assert "IDs are not labels; they are continuity owners." in text
-    assert "the cast owns identity continuity, an age variant owns non-default lifecycle\nshape" in text
+    assert "Use the cast -> age -> state hierarchy consistently" in text
+    assert "States never live directly under the cast object" in text
     assert "Do not fork cast ids to express age or state changes." in text
+    assert "include a required `summary` field" in text
+    assert "The summary is simply: \"The summary of what this entity or state has value to in\nrelation to the story.\"" in text
     assert "Create `sub_locations[]` for camera-addressable zones inside that root" in text
     assert "Beat `primary_location` should use the most specific declared sublocation" in text
     assert "aesthetic and temporal grounding only" in text

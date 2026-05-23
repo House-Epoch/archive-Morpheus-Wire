@@ -313,6 +313,7 @@ class CastNode(BaseModel):
     # detailed REP-overlay fields (head/eyes/hair/face/etc.).
     species: str = "human"          # "human" default; non-human references a SpeciesRecord by tag
     age: str = ""                   # concrete age or band (e.g. "16", "mid_30s", "elderly")
+    summary: str = ""
 
     identity: CastIdentity = Field(default_factory=CastIdentity)
 
@@ -408,6 +409,7 @@ class LocationNode(BaseModel):
     entity_type: EntityType = EntityType.LOCATION
 
     # Description (base state)
+    summary: str = ""
     description: str = ""
     size: str = ""
     structures: str = ""
@@ -471,6 +473,7 @@ class SubLocationNode(BaseModel):
     location_id: str
     name: str = ""
     parent_location_id: str = ""
+    summary: str = ""
     description: str = ""
     size: str = ""
     structures: str = ""
@@ -522,6 +525,7 @@ class PropNode(BaseModel):
     entity_type: EntityType = EntityType.PROP
 
     description: str = ""                   # Base physical description (intact state)
+    summary: str = ""
     appearance: str = ""
     use: str = ""
     states: list[str] = Field(default_factory=list)

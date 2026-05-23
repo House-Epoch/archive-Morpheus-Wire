@@ -250,7 +250,7 @@ def test_cast_variant_asset_marks_media_path(tmp_path: Path) -> None:
         "cast/variants/cast_nova_rain_drenched.png",
     )
 
-    variant = graph.cast["cast_nova"].state_variants["rain_drenched"]
+    variant = graph.cast["cast_nova"].age_variants["default"].states["rain_drenched"]
     assert variant.media_path == "cast/variants/cast_nova_rain_drenched.png"
     assert variant.image_path == "cast/variants/cast_nova_rain_drenched.png"
 
@@ -422,7 +422,7 @@ def test_phase4_projects_base_cast_variant_for_frame_owned_refs(tmp_path: Path) 
 
     assert projected == 1
     assert (tmp_path / "cast/variants/cast_nova_base.png").exists()
-    assert graph.cast["cast_nova"].state_variants["base"].media_path == "cast/variants/cast_nova_base.png"
+    assert graph.cast["cast_nova"].age_variants["default"].states["base"].media_path == "cast/variants/cast_nova_base.png"
 
 
 def test_save_graph_projection_fills_frame_cast_media_paths_from_variants(tmp_path: Path) -> None:

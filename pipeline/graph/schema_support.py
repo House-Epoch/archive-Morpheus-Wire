@@ -147,10 +147,9 @@ class CastAgeVariant(BaseModel):
          triple ``<cast_id>_<age_tag>_<state_tag>``. See
          :func:`cast_state_composite_id` for the helper.
 
-    The cast's default-age states currently live on `CastNode.state_variants`
-    for back-compat. Treat them as belonging to a synthetic age tag
-    ``"default"`` — the same composite ID rule applies, just with
-    ``age_tag = "default"``.
+    Default-age states live under ``CastNode.age_variants["default"].states``.
+    `CastNode.state_variants` remains only as a legacy fallback for older graph
+    payloads.
 
     `owner` is optional cross-cast metadata. By the ownership rules above
     every variant belongs to its containing cast — leave `owner` empty in
@@ -201,6 +200,7 @@ class CastStateVariant(BaseModel):
     """A named visual state variant for a cast member."""
     parent_node_id: str = ""
     state_tag: str = ""
+    summary: str = ""
     description: str = ""
     clothing: str = ""
     top: str = ""
@@ -245,6 +245,7 @@ class PropStateVariant(BaseModel):
     parent_node_id: str = ""
     state_tag: str = ""
     name: str = ""
+    summary: str = ""
     description: str = ""
     appearance: str = ""
     operation: str = ""

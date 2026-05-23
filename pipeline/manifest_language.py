@@ -79,11 +79,13 @@ def _expand_includes(text: str, base_dir: Path) -> str:
 _MANIFEST_CAST_STATE_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
+    "required": ["summary"],
     "properties": {
         "parent_cast_id": {"type": "string"},
         "parent_age_id": {"type": "string"},
         "id": {"type": "string"},
         "name": {"type": "string"},
+        "summary": {"type": "string"},
         "description": {"type": "string"},
         "clothing": {"type": "object", "additionalProperties": True},
         "top": {"type": "string"},
@@ -98,6 +100,7 @@ _MANIFEST_CAST_STATE_SCHEMA = {
 _MANIFEST_CAST_AGE_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
+    "required": ["id", "states"],
     "properties": {
         "parent_cast_id": {"type": "string"},
         "id": {"type": "string"},
@@ -107,7 +110,7 @@ _MANIFEST_CAST_AGE_SCHEMA = {
         "build": {"type": "string"},
         "hair_length": {"type": "string"},
         "hair_color": {"type": "string"},
-        "states": {"type": "array", "items": _MANIFEST_CAST_STATE_SCHEMA},
+        "states": {"type": "array", "minItems": 1, "items": _MANIFEST_CAST_STATE_SCHEMA},
     },
 }
 
@@ -119,6 +122,7 @@ _MANIFEST_LANDMARK_SCHEMA = {
         "parent_sublocation_id": {"type": "string"},
         "id": {"type": "string"},
         "visual_description": {"type": "string"},
+        "summary": {"type": "string"},
         "wall_or_floor": {"type": "string"},
         "fixed_or_movable": {"type": "string"},
     },
@@ -127,10 +131,12 @@ _MANIFEST_LANDMARK_SCHEMA = {
 _MANIFEST_SUBLOCATION_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
+    "required": ["summary"],
     "properties": {
         "parent_location_id": {"type": "string"},
         "id": {"type": "string"},
         "name": {"type": "string"},
+        "summary": {"type": "string"},
         "description": {"type": "string"},
         "size": {"type": "string"},
         "structures": {"type": "string"},
@@ -205,6 +211,7 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
             "items": {
                 "type": "object",
                 "additionalProperties": True,
+                "required": ["summary"],
                 "properties": {
                     "id": {"type": "string"},
                     "name": {"type": "string"},
@@ -212,11 +219,15 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
                     "age": {"type": "string"},
                     "gender": {"type": "string"},
                     "ethnicity": {"type": "string"},
+                    "summary": {"type": "string"},
                     "description": {"type": "string"},
                     "head": {"type": "object", "additionalProperties": True},
                     "build": {"type": "object", "additionalProperties": True},
-                    "states": {"type": "array", "minItems": 1, "items": _MANIFEST_CAST_STATE_SCHEMA},
-                    "age_variants": {"type": "array", "items": _MANIFEST_CAST_AGE_SCHEMA},
+                    "ages": {"type": "array", "minItems": 1, "items": _MANIFEST_CAST_AGE_SCHEMA},
+                    # Compatibility alias. Canonical prompt/schema examples use
+                    # `ages`; runtime still accepts older `age_variants` input
+                    # and projects it into the same cast -> age -> state graph.
+                    "age_variants": {"type": "array", "minItems": 1, "items": _MANIFEST_CAST_AGE_SCHEMA},
                 },
             },
         },
@@ -225,9 +236,11 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
             "items": {
                 "type": "object",
                 "additionalProperties": True,
+                "required": ["summary"],
                 "properties": {
                     "id": {"type": "string"},
                     "name": {"type": "string"},
+                    "summary": {"type": "string"},
                     "description": {"type": "string"},
                     "size": {"type": "string"},
                     "structures": {"type": "string"},
@@ -248,16 +261,19 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
                 "properties": {
                     "id": {"type": "string"},
                     "name": {"type": "string"},
+                    "summary": {"type": "string"},
                     "description": {"type": "string"},
                     "appearance": {"type": "string"},
                     "use": {"type": "string"},
                     "states": {"type": "array", "items": {
                         "type": "object",
                         "additionalProperties": True,
+                        "required": ["summary"],
                         "properties": {
                             "parent_prop_id": {"type": "string"},
                             "id": {"type": "string"},
                             "name": {"type": "string"},
+                            "summary": {"type": "string"},
                             "description": {"type": "string"},
                             "appearance": {"type": "string"},
                         },
@@ -356,6 +372,49 @@ def _apply_onboarding_runtime_fields(
     return normalized
 
 
+def _manifest_cast_age_items(cast: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return canonical cast age tiers for JSON skeleton projection.
+
+    Forward JSON uses `cast[].ages[]`: cast identity owns age tiers, and each
+    age tier owns its states. Older callers may still send `age_variants[]` or
+    top-level `states[]`; project them into the same age-owned shape instead of
+    emitting direct cast-owned states.
+    """
+    raw_ages = cast.get("ages")
+    if not isinstance(raw_ages, list) or not raw_ages:
+        raw_ages = cast.get("age_variants")
+    ages = [dict(item) for item in raw_ages or [] if isinstance(item, dict)]
+
+    legacy_states = [dict(item) for item in cast.get("states") or [] if isinstance(item, dict)]
+    if legacy_states:
+        default_age: dict[str, Any] | None = None
+        for age in ages:
+            age_id = str(age.get("id") or age.get("tag") or "").strip()
+            if not age_id or age_id == "default":
+                default_age = age
+                break
+        if default_age is None:
+            default_age = {
+                "id": "default",
+                "summary": cast.get("age") or cast.get("description") or "default age identity",
+                "states": [],
+            }
+            ages.insert(0, default_age)
+        existing_states = default_age.get("states") if isinstance(default_age.get("states"), list) else []
+        default_age["states"] = [*existing_states, *legacy_states]
+
+    if not ages:
+        ages.append({"id": "default", "summary": cast.get("age") or "default age", "states": []})
+
+    normalized: list[dict[str, Any]] = []
+    for index, age in enumerate(ages):
+        item = dict(age)
+        age_id = str(item.get("id") or item.get("tag") or "").strip()
+        item["id"] = age_id or ("default" if index == 0 else f"age_{index + 1}")
+        normalized.append(item)
+    return normalized
+
+
 def manifest_skeleton_json_to_marker(
     data: dict[str, Any],
     *,
@@ -403,7 +462,7 @@ def manifest_skeleton_json_to_marker(
     # ── Cast ───────────────────────────────────────────────────────
     for cast in data.get("cast") or []:
         out.append("///Cast")
-        for key in ("id", "name", "species", "age", "gender", "ethnicity", "description"):
+        for key in ("id", "name", "species", "age", "gender", "ethnicity", "summary", "description"):
             _emit_field(out, key, cast.get(key))
         head = cast.get("head") or {}
         if isinstance(head, dict):
@@ -415,25 +474,7 @@ def manifest_skeleton_json_to_marker(
             _emit_compound(out, "build", build)
         else:
             _emit_field(out, "build", build)
-        for state in cast.get("states") or []:
-            out.append("//:State")
-            _emit_field(out, "parent_cast_id", state.get("parent_cast_id") or cast.get("id"))
-            _emit_field(out, "parent_age_id", state.get("parent_age_id") or "default")
-            for key in ("id", "name", "description"):
-                _emit_field(out, key, state.get(key))
-            clothing = state.get("clothing") if isinstance(state.get("clothing"), dict) else None
-            if clothing:
-                _emit_compound(out, "clothing", clothing)
-            else:
-                _emit_compound(out, "clothing", {
-                    "top": state.get("top"),
-                    "bottom": state.get("bottom"),
-                    "headwear": state.get("headwear"),
-                    "footwear": state.get("footwear"),
-                    "accessory": state.get("accessory"),
-                    "condition": state.get("condition"),
-                })
-        for age_variant in cast.get("age_variants") or []:
+        for age_variant in _manifest_cast_age_items(cast):
             out.append("//:Age")
             _emit_field(out, "parent_cast_id", age_variant.get("parent_cast_id") or cast.get("id"))
             for key in ("id", "summary", "owner", "height", "build", "hair_length", "hair_color"):
@@ -441,8 +482,8 @@ def manifest_skeleton_json_to_marker(
             for nested_state in age_variant.get("states") or []:
                 out.append("//:State")
                 _emit_field(out, "parent_cast_id", nested_state.get("parent_cast_id") or cast.get("id"))
-                _emit_field(out, "parent_age_id", nested_state.get("parent_age_id") or age_variant.get("id"))
-                for key in ("id", "name", "description"):
+                _emit_field(out, "parent_age_id", nested_state.get("parent_age_id") or age_variant.get("id") or "default")
+                for key in ("id", "name", "summary", "description"):
                     _emit_field(out, key, nested_state.get(key))
                 clothing = nested_state.get("clothing") if isinstance(nested_state.get("clothing"), dict) else None
                 if clothing:
@@ -460,7 +501,7 @@ def manifest_skeleton_json_to_marker(
     # ── Locations + sub-locations + landmarks ─────────────────────
     for loc in data.get("locations") or []:
         out.append("///Locations")
-        for key in ("id", "name", "description", "size", "structures", "appearance"):
+        for key in ("id", "name", "summary", "description", "size", "structures", "appearance"):
             _emit_field(out, key, loc.get(key))
         views = {
             "north_facing": loc.get("north_facing"),
@@ -473,7 +514,7 @@ def manifest_skeleton_json_to_marker(
         for sub in loc.get("sub_locations") or []:
             out.append("//:Sub_Locations")
             _emit_field(out, "parent_location_id", sub.get("parent_location_id") or loc.get("id"))
-            for key in ("id", "name", "description", "size", "structures", "appearance"):
+            for key in ("id", "name", "summary", "description", "size", "structures", "appearance"):
                 _emit_field(out, key, sub.get(key))
             sub_views = {
                 "north_facing": sub.get("north_facing"),
@@ -487,18 +528,18 @@ def manifest_skeleton_json_to_marker(
                 out.append("//:Landmark")
                 _emit_field(out, "parent_location_id", landmark.get("parent_location_id") or loc.get("id"))
                 _emit_field(out, "parent_sublocation_id", landmark.get("parent_sublocation_id") or sub.get("id"))
-                for key in ("id", "visual_description", "wall_or_floor", "fixed_or_movable"):
+                for key in ("id", "visual_description", "summary", "wall_or_floor", "fixed_or_movable"):
                     _emit_field(out, key, landmark.get(key))
 
     # ── Props ──────────────────────────────────────────────────────
     for prop in data.get("props") or []:
         out.append("///Props")
-        for key in ("id", "name", "description", "appearance", "use"):
+        for key in ("id", "name", "summary", "description", "appearance", "use"):
             _emit_field(out, key, prop.get(key))
         for state in prop.get("states") or []:
             out.append("//:State")
             _emit_field(out, "parent_prop_id", state.get("parent_prop_id") or prop.get("id"))
-            for key in ("id", "name", "description", "appearance"):
+            for key in ("id", "name", "summary", "description", "appearance"):
                 _emit_field(out, key, state.get(key))
 
     # ── Beats ──────────────────────────────────────────────────────
@@ -1197,6 +1238,14 @@ def _manifest_contract_issues(text: str) -> list[str]:
     location_sublocations: dict[str, set[str]] = {}
     declared_props: set[str] = set()
     cast_states: dict[str, set[str]] = {}
+    cast_ages: dict[str, set[str]] = {}
+    cast_age_states: dict[str, dict[str, set[str]]] = {}
+    cast_summaries: set[str] = set()
+    cast_state_summaries: dict[str, dict[str, set[str]]] = {}
+    location_summaries: set[str] = set()
+    sublocation_summaries: set[str] = set()
+    prop_states: dict[str, set[str]] = {}
+    prop_state_summaries: dict[str, set[str]] = {}
     removed_manifest_fields = {
         "entry",
         "exit",
@@ -1220,9 +1269,14 @@ def _manifest_contract_issues(text: str) -> list[str]:
     current_main = ""
     current_child = ""
     current_cast_id = ""
+    current_cast_age_id = ""
+    current_state_parent_age_id = ""
+    current_cast_state_id = ""
     current_location_id = ""
     current_sublocation_parent_id = ""
+    current_sublocation_id = ""
     current_prop_id = ""
+    current_prop_state_id = ""
 
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
         line = raw_line.strip()
@@ -1248,13 +1302,29 @@ def _manifest_contract_issues(text: str) -> list[str]:
                 current_main = kind
             current_child = ""
             current_cast_id = ""
+            current_cast_age_id = ""
+            current_state_parent_age_id = ""
+            current_cast_state_id = ""
             current_location_id = ""
             current_sublocation_parent_id = ""
+            current_sublocation_id = ""
             current_prop_id = ""
+            current_prop_state_id = ""
             continue
 
         if line.startswith("//:"):
             current_child = _manifest_gate_norm_key(line[3:].strip())
+            if current_main == "cast" and current_child in {"age", "ages"}:
+                current_cast_age_id = ""
+                current_state_parent_age_id = ""
+                current_cast_state_id = ""
+            elif current_main == "cast" and current_child == "state":
+                current_state_parent_age_id = current_cast_age_id or "default"
+                current_cast_state_id = ""
+            elif current_main == "location" and current_child in {"sub_locations", "sub_location", "sublocations"}:
+                current_sublocation_id = ""
+            elif current_main == "prop" and current_child == "state":
+                current_prop_state_id = ""
             current_sublocation_parent_id = ""
             continue
 
@@ -1266,6 +1336,27 @@ def _manifest_contract_issues(text: str) -> list[str]:
             issues.append(f"line {line_no}: /:{key} is not part of the simplified manifest contract")
         if key == "era" and current_main in {"cast", "location", "prop"}:
             issues.append(f"line {line_no}: per-entity /:era is not part of the simplified manifest contract")
+        if key == "summary" and value:
+            if current_main == "cast" and not current_child and current_cast_id:
+                cast_summaries.add(current_cast_id)
+            elif current_main == "cast" and current_child == "state" and current_cast_id and current_cast_state_id:
+                age_id = current_state_parent_age_id or current_cast_age_id or "default"
+                cast_state_summaries.setdefault(current_cast_id, {}).setdefault(age_id, set()).add(current_cast_state_id)
+            elif current_main == "location" and not current_child and current_location_id:
+                location_summaries.add(current_location_id)
+            elif current_main == "location" and current_child in {"sub_locations", "sub_location", "sublocations"} and current_sublocation_id:
+                sublocation_summaries.add(current_sublocation_id)
+            elif current_main == "prop" and current_child == "state" and current_prop_id and current_prop_state_id:
+                prop_state_summaries.setdefault(current_prop_id, set()).add(current_prop_state_id)
+        if (
+            current_main == "cast"
+            and current_child == "state"
+            and key == "parent_age_id"
+            and value
+            and current_cast_id
+        ):
+            current_state_parent_age_id = _manifest_gate_norm_key(value) or "default"
+            cast_ages.setdefault(current_cast_id, set()).add(current_state_parent_age_id)
         if (
             current_main == "location"
             and current_child in {"sub_locations", "sub_location", "sublocations"}
@@ -1279,14 +1370,24 @@ def _manifest_contract_issues(text: str) -> list[str]:
             current_cast_id = _manifest_gate_entity_id(value, "cast")
             declared_cast.add(current_cast_id)
             cast_states.setdefault(current_cast_id, set()).add("base")
+        elif current_main == "cast" and current_child in {"age", "ages"} and current_cast_id:
+            current_cast_age_id = _manifest_gate_norm_key(value) or "default"
+            cast_ages.setdefault(current_cast_id, set()).add(current_cast_age_id)
+            cast_age_states.setdefault(current_cast_id, {}).setdefault(current_cast_age_id, set())
         elif current_main == "cast" and current_child == "state" and current_cast_id:
-            cast_states.setdefault(current_cast_id, set()).add(_manifest_gate_norm_key(value))
+            state_id = _manifest_gate_norm_key(value)
+            current_cast_state_id = state_id
+            age_id = current_state_parent_age_id or current_cast_age_id or "default"
+            cast_ages.setdefault(current_cast_id, set()).add(age_id)
+            cast_age_states.setdefault(current_cast_id, {}).setdefault(age_id, set()).add(state_id)
+            cast_states.setdefault(current_cast_id, set()).add(state_id)
         elif current_main == "location" and not current_child:
             current_location_id = _manifest_gate_entity_id(value, "loc")
             root_locations.add(current_location_id)
             declared_locations.add(current_location_id)
         elif current_main == "location" and current_child in {"sub_locations", "sub_location", "sublocations"}:
             sublocation_id = _manifest_gate_entity_id(value, "loc")
+            current_sublocation_id = sublocation_id
             parent_id = current_sublocation_parent_id or current_location_id
             declared_locations.add(sublocation_id)
             if parent_id:
@@ -1294,6 +1395,9 @@ def _manifest_contract_issues(text: str) -> list[str]:
         elif current_main == "prop" and not current_child:
             current_prop_id = _manifest_gate_entity_id(value, "prop")
             declared_props.add(current_prop_id)
+        elif current_main == "prop" and current_child == "state" and current_prop_id:
+            current_prop_state_id = _manifest_gate_norm_key(value)
+            prop_states.setdefault(current_prop_id, set()).add(current_prop_state_id)
 
     in_frame = False
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
@@ -1385,6 +1489,24 @@ def _manifest_contract_issues(text: str) -> list[str]:
                 issues.append(f"line {line_no}: /:props references undeclared prop '{prop_id}'")
 
     for cast_id in sorted(declared_cast):
+        if cast_id not in cast_summaries:
+            issues.append(
+                f"cast '{cast_id}' declares no summary; cast identity summary is required"
+            )
+        if not cast_ages.get(cast_id):
+            issues.append(
+                f"cast '{cast_id}' declares no age tier; every cast must declare at least one age object owning its states"
+            )
+        for age_id in sorted(cast_ages.get(cast_id, set())):
+            if not cast_age_states.get(cast_id, {}).get(age_id):
+                issues.append(
+                    f"cast '{cast_id}' age '{age_id}' declares no states; every cast age must own at least one state"
+                )
+            for state_id in sorted(cast_age_states.get(cast_id, {}).get(age_id, set())):
+                if state_id not in cast_state_summaries.get(cast_id, {}).get(age_id, set()):
+                    issues.append(
+                        f"cast '{cast_id}' age '{age_id}' state '{state_id}' declares no summary; state summary is required"
+                    )
         non_base_states = {
             state
             for state in cast_states.get(cast_id, set())
@@ -1396,10 +1518,26 @@ def _manifest_contract_issues(text: str) -> list[str]:
             )
 
     for location_id in sorted(root_locations):
+        if location_id not in location_summaries:
+            issues.append(
+                f"location '{location_id}' declares no summary; location summary is required"
+            )
         if not location_sublocations.get(location_id):
             issues.append(
                 f"location '{location_id}' declares no sublocations; every surfaced location must declare at least one concrete sublocation"
             )
+        for sublocation_id in sorted(location_sublocations.get(location_id, set())):
+            if sublocation_id not in sublocation_summaries:
+                issues.append(
+                    f"sublocation '{sublocation_id}' declares no summary; sublocation summary is required"
+                )
+
+    for prop_id, states in sorted(prop_states.items()):
+        for state_id in sorted(states):
+            if state_id not in prop_state_summaries.get(prop_id, set()):
+                issues.append(
+                    f"prop '{prop_id}' state '{state_id}' declares no summary; prop state summary is required"
+                )
 
     return _dedupe_issues(issues)
 

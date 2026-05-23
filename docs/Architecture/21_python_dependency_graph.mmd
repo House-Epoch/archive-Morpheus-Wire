@@ -19,6 +19,7 @@ graph TD
     core_screenwire_contracts["core.screenwire_contracts"]
     core_telemetry["core.telemetry"]
     core_trace_cache["core.trace_cache"]
+    core_ulid["core.ulid"]
     core_usage_tracking["core.usage_tracking"]
     core_visual_references["core.visual_references"]
     media_downsample["media.downsample"]
@@ -190,6 +191,7 @@ graph TD
     scripts_build_architecture_reports["scripts.build_architecture_reports"]
     scripts_capture_app_screenshots["scripts.capture_app_screenshots"]
     scripts_create_project["scripts.create_project"]
+    scripts_export_featured_demo["scripts.export_featured_demo"]
     scripts_generate_frame_prompt_pdf["scripts.generate_frame_prompt_pdf"]
     scripts_generate_monthly_expense_report["scripts.generate_monthly_expense_report"]
     scripts_generate_operational_risk_audit["scripts.generate_operational_risk_audit"]
@@ -1345,6 +1347,8 @@ graph TD
     web_admin_console_projects --> web_admin_console_api
     web_admin_console_projects --> web_admin_console_auth
     web_admin_console_projects --> web_admin_console_postgrest
+    web_admin_console_projects --> web_admin_console_state
+    web_admin_console_projects --> web_gateway_app
     web_admin_console_trials --> web_admin_console_api
     web_admin_console_trials --> web_admin_console_auth
     web_admin_console_trials --> web_admin_console_content
@@ -1403,6 +1407,7 @@ graph TD
     web_routes_entities --> media_image_tagger
     web_routes_gateway_auth --> web_auth_middleware
     web_routes_gateway_bridge_media --> media_paths
+    web_routes_gateway_bridge_projects --> core_ulid
     web_routes_gateway_health --> core_gateway_metrics
     web_routes_gateway_health --> observability_pii_redactor
     web_sidecar --> web_sidecar_app

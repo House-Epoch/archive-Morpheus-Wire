@@ -589,7 +589,16 @@ def _manifest_first(container: dict[str, Any], *keys: str) -> str:
     fields = container.get("fields") or {}
     for key in keys:
         entries = fields.get(_manifest_norm_key(key)) or []
+        if isinstance(entries, str):
+            return entries.strip()
+        if isinstance(entries, dict):
+            entries = [entries]
         for entry in entries:
+            if not isinstance(entry, dict):
+                value = str(entry or "").strip()
+                if value:
+                    return value
+                continue
             value = str(entry.get("value") or "").strip()
             if value:
                 return value
@@ -1476,22 +1485,26 @@ def _manifest_translate_entities(
             _manifest_first(node, "Description", "summary"),
             f"{meta['name']} is a distinct cast entity whose look and behavior follow the referenced frame context.",
         )
+        cast_summary = _manifest_useful_value(
+            _manifest_first(node, "summary", "description"),
+            f"{meta['name']} has story value as a cast identity in the project.",
+        )
 
         def _state_parent_age(child_node: dict[str, Any]) -> str:
             return _manifest_norm_key(
                 _manifest_first(child_node, "parent_age_id", "parent_age", "age_id", "age_tag")
             )
 
-        state_tags: list[str] = []
-        for child in node.get("children") or []:
-            if "state" not in str(child.get("kind") or "") and "variant" not in str(child.get("kind") or ""):
-                continue
-            parent_age = _state_parent_age(child)
-            if parent_age and parent_age != "default":
-                continue
-            state_tag = _manifest_norm_key(_manifest_first(child, "state_tag", "id", "name") or child.get("name_hint") or "state")
-            if state_tag and state_tag != "base":
-                state_tags.append(state_tag)
+        state_children = [
+            child
+            for child in node.get("children") or []
+            if "state" in str(child.get("kind") or "") or "variant" in str(child.get("kind") or "")
+        ]
+        age_children = [
+            child
+            for child in node.get("children") or []
+            if "age" == str(child.get("kind") or "").strip().lower()
+        ]
         skeleton_lines.append(
             "///CAST: "
             + " | ".join(
@@ -1511,88 +1524,37 @@ def _manifest_translate_entities(
                     f"build={build}",
                     f"hair=,,{hair}" if hair else "",
                     f"skin={_manifest_first(node, 'skin')}",
+                    f"summary={cast_summary}",
                     f"description={description}",
                     f"role={_manifest_first(node, 'role') or 'supporting'}",
-                    f"state_tags={','.join(dict.fromkeys(state_tags))}" if state_tags else "",
                 ]
                 if part
             )
         )
-        for child in node.get("children") or []:
-            if "state" not in str(child.get("kind") or "") and "variant" not in str(child.get("kind") or ""):
-                continue
-            parent_age = _state_parent_age(child)
-            if parent_age and parent_age != "default":
-                continue
-            clothing = (_manifest_entries(child, "Clothing") or [{}])[0].get("subfields") or {}
-            state_tag = _manifest_norm_key(_manifest_first(child, "state_tag", "id", "name") or child.get("name_hint") or "state")
-            top = _manifest_useful_value(
-                clothing.get("top") or _manifest_first(child, "top"),
-                "",
-            )
-            bottom = _manifest_useful_value(
-                clothing.get("bottom") or _manifest_first(child, "bottom"),
-                "",
-            )
-            headwear = _manifest_useful_value(
-                clothing.get("headwear") or clothing.get("head_ware") or _manifest_first(child, "headwear", "head_ware", "head-ware"),
-                "",
-            )
-            footwear = _manifest_useful_value(
-                clothing.get("footwear") or clothing.get("foot_ware") or _manifest_first(child, "footwear", "foot_ware", "foot-ware"),
-                "",
-            )
-            accessory = _manifest_useful_value(
-                clothing.get("accessory") or clothing.get("accessories") or _manifest_first(child, "accessory", "accessories"),
-                "",
-            )
-            condition = _manifest_useful_value(
-                clothing.get("condition") or _manifest_first(child, "condition"),
-                "",
-            )
-            state_description = _manifest_useful_value(
-                _manifest_first(child, "description", "appearance"),
-                f"{meta['name']} state {state_tag} follows frame context",
-            )
-            state_appearance = _manifest_useful_value(
-                _manifest_first(child, "appearance", "description"),
-                f"{meta['name']} state {state_tag} stays visually consistent with frame context",
-            )
-            state_wardrobe = _manifest_useful_value(
-                "; ".join(part for part in [top, bottom, headwear, footwear, accessory, condition] if part)
-                or "; ".join(part for part in clothing.values() if part)
-                or _manifest_first(child, "wardrobe", "clothing"),
-                f"role-matched wardrobe for {meta['name']} state {state_tag}",
-            )
-            skeleton_lines.extend([
-                "[//:variants",
-                f"/:state_tag={state_tag}",
-                f"/:name={_manifest_first(child, 'name') or _title_words(state_tag.replace('_', ' '))}",
-                f"/:description={state_description}",
-                f"/:appearance={state_appearance}",
-                f"/:clothing={state_wardrobe}",
-                f"/:top={top}",
-                f"/:bottom={bottom}",
-                f"/:headwear={headwear}",
-                f"/:footwear={footwear}",
-                f"/:accessory={accessory}",
-                f"/:condition={condition}",
-                "]",
-            ])
-        # PR-86 age variants — translate `//:Age` children (and any
-        # cast-state nested under them) into bracketed `[//:age ...]`
-        # blocks so `extract_cast_tags` can lift them as
-        # `CastAgeVariant` records. Each variant carries optional
-        # height/build/hair overrides plus an owner pointer (default
-        # empty = the containing cast owns the variant).
-        for child in node.get("children") or []:
-            if "age" != str(child.get("kind") or "").strip().lower():
-                continue
+        # Cast hierarchy is cast -> age -> state. Translate every declared age
+        # tier, including the synthetic `default` age, into bracketed age/age_state
+        # records so `extract_cast_tags` owns all state variants under
+        # CastAgeVariant.states instead of the legacy CastNode.state_variants map.
+        explicit_age_tags: set[str] = set()
+        for child in age_children:
+            tag = _manifest_norm_key(_manifest_first(child, "id", "tag", "age_tag") or child.get("name_hint") or "")
+            if tag:
+                explicit_age_tags.add(tag)
+        has_default_states = any((_state_parent_age(child) in {"", "default"}) for child in state_children)
+        if has_default_states and "default" not in explicit_age_tags:
+            age_children = [
+                {
+                    "kind": "age",
+                    "fields": {"id": "default", "summary": age or "default age identity"},
+                    "children": [],
+                },
+                *age_children,
+            ]
+
+        for child in age_children:
             age_tag = _manifest_norm_key(
-                _manifest_first(child, "id", "tag", "age_tag") or child.get("name_hint") or "age"
-            )
-            if not age_tag:
-                continue
+                _manifest_first(child, "id", "tag", "age_tag") or child.get("name_hint") or "default"
+            ) or "default"
             skeleton_lines.extend([
                 "[//:age",
                 f"/:tag={age_tag}",
@@ -1604,10 +1566,8 @@ def _manifest_translate_entities(
                 f"/:hair_color={_manifest_useful_value(_manifest_first(child, 'hair_color'), '')}",
                 "]",
             ])
-            for state_child in node.get("children") or []:
-                if "state" not in str(state_child.get("kind") or "") and "variant" not in str(state_child.get("kind") or ""):
-                    continue
-                parent_age = _state_parent_age(state_child)
+            for state_child in state_children:
+                parent_age = _state_parent_age(state_child) or "default"
                 if parent_age != age_tag:
                     continue
                 clothing = (_manifest_entries(state_child, "Clothing") or [{}])[0].get("subfields") or {}
@@ -1638,6 +1598,10 @@ def _manifest_translate_entities(
                     _manifest_first(state_child, "description", "appearance"),
                     f"{meta['name']} age {age_tag} state {state_tag} follows frame context",
                 )
+                state_summary = _manifest_useful_value(
+                    _manifest_first(state_child, "summary", "description"),
+                    f"{meta['name']} age {age_tag} state {state_tag} has story value for the visible action.",
+                )
                 state_appearance = _manifest_useful_value(
                     _manifest_first(state_child, "appearance", "description"),
                     f"{meta['name']} age {age_tag} state {state_tag} stays visually consistent with frame context",
@@ -1653,6 +1617,7 @@ def _manifest_translate_entities(
                     f"/:parent_age_id={age_tag}",
                     f"/:state_tag={state_tag}",
                     f"/:name={_manifest_first(state_child, 'name') or _title_words(state_tag.replace('_', ' '))}",
+                    f"/:summary={state_summary}",
                     f"/:description={state_description}",
                     f"/:appearance={state_appearance}",
                     f"/:clothing={state_wardrobe}",
@@ -1707,6 +1672,10 @@ def _manifest_translate_entities(
             _manifest_first(node, "description", "appearance"),
             f"{meta['name']} environment shaped by the referenced frame background and action.",
         )
+        location_summary = _manifest_useful_value(
+            _manifest_first(node, "summary", "description"),
+            f"{meta['name']} has story value as a location in the project.",
+        )
         skeleton_lines.append(
             "///LOCATION: "
             + " | ".join(
@@ -1714,6 +1683,7 @@ def _manifest_translate_entities(
                 for part in [
                     f"id={loc_id}",
                     f"name={meta['name']}",
+                    f"summary={location_summary}",
                     f"size={size}",
                     f"structures={location_architecture}",
                     f"appearance={location_appearance}",
@@ -1773,10 +1743,15 @@ def _manifest_translate_entities(
                 _manifest_first(child, "description", "appearance"),
                 f"{sub_name} area shaped by frame background and action.",
             )
+            sub_summary = _manifest_useful_value(
+                _manifest_first(child, "summary", "description"),
+                f"{sub_name} has story value as a concrete staged area inside {meta['name']}.",
+            )
             skeleton_lines.extend([
                 "[//:sublocations",
                 f"/:id={sub_id}",
                 f"/:name={sub_name}",
+                f"/:summary={sub_summary}",
                 f"/:size={sub_size}",
                 f"/:structures={sub_structures}",
                 f"/:appearance={sub_appearance}",
@@ -1825,6 +1800,7 @@ def _manifest_translate_entities(
                 f"/:parent_sublocation={parent_sub}",
                 f"/:tag={lm_tag}",
                 f"/:visual_description={_manifest_useful_value(_manifest_first(child, 'visual_description', 'description', 'appearance'), '')}",
+                f"/:summary={_manifest_useful_value(_manifest_first(child, 'summary', 'description', 'appearance'), '')}",
                 f"/:wall_or_floor={_manifest_useful_value(_manifest_first(child, 'wall_or_floor', 'placement'), '')}",
                 f"/:fixed_or_movable={_manifest_useful_value(_manifest_first(child, 'fixed_or_movable', 'mobility'), '')}",
                 "]",
@@ -1835,6 +1811,10 @@ def _manifest_translate_entities(
         prop_description = _manifest_useful_value(
             _manifest_first(node, "description", "appearance"),
             f"{meta['name']} appears with role-specific visual detail from the frame context.",
+        )
+        prop_summary = _manifest_useful_value(
+            _manifest_first(node, "summary", "description"),
+            f"{meta['name']} has story value as a prop in the project.",
         )
         prop_use = _manifest_useful_value(
             _manifest_first(node, "use", "operation"),
@@ -1852,6 +1832,7 @@ def _manifest_translate_entities(
                 for part in [
                     f"id={prop_id}",
                     f"name={meta['name']}",
+                    f"summary={prop_summary}",
                     f"description={prop_description}",
                     f"appearance={prop_description}",
                     f"use={prop_use}",
@@ -1868,6 +1849,10 @@ def _manifest_translate_entities(
                 _manifest_first(child, "description", "appearance"),
                 f"{meta['name']} state {state_tag} keeps prop continuity for frame action.",
             )
+            prop_state_summary = _manifest_useful_value(
+                _manifest_first(child, "summary", "description"),
+                f"{meta['name']} state {state_tag} has story value for the prop's visible use.",
+            )
             prop_state_appearance = _manifest_useful_value(
                 _manifest_first(child, "appearance", "description"),
                 f"{meta['name']} state {state_tag} remains visually consistent with frame context.",
@@ -1880,6 +1865,7 @@ def _manifest_translate_entities(
                 "[//:variants",
                 f"/:state_tag={state_tag}",
                 f"/:name={_manifest_first(child, 'name') or _title_words(state_tag.replace('_', ' '))}",
+                f"/:summary={prop_state_summary}",
                 f"/:description={prop_state_description}",
                 f"/:appearance={prop_state_appearance}",
                 f"/:operation={prop_state_operation}",
@@ -2607,6 +2593,7 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             state_variants[tag] = CastStateVariant(
                 parent_node_id=cast_id,
                 state_tag=tag,
+                summary=(variant_fields.get("summary") or "").strip(),
                 description=description,
                 clothing=_field_alias(variant_fields, "clothing", "wardrobe"),
                 top=_field_alias(variant_fields, "top"),
@@ -2651,8 +2638,8 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             parent_age = _manifest_norm_key(
                 _field_alias(age_state_fields, "parent_age_id", "parent_age", "age_id", "age_tag")
             )
-            if not parent_age or parent_age == "default":
-                continue
+            if not parent_age:
+                parent_age = "default"
             raw_tag = (
                 age_state_fields.get("state_tag")
                 or age_state_fields.get("tag")
@@ -2677,6 +2664,7 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             age_variants[parent_age].states[tag] = CastStateVariant(
                 parent_node_id=cast_id,
                 state_tag=tag,
+                summary=(age_state_fields.get("summary") or "").strip(),
                 description=description,
                 clothing=_field_alias(age_state_fields, "clothing", "wardrobe"),
                 top=_field_alias(age_state_fields, "top"),
@@ -2694,11 +2682,12 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             source_name=source_name or name,
             species=cast_species,
             age=cast_age,
+            summary=(fields.get("summary") or "").strip(),
             identity=identity,
             personality=", ".join(_parse_csv(fields.get('personality', ''))),
             role=_resolve_narrative_role(fields.get('role', 'supporting')),
             arc_summary=fields.get('arc', ''),
-            story_summary=fields.get('description', ''),
+            story_summary=fields.get('summary') or fields.get('description', ''),
             state_variants=state_variants,
             age_variants=age_variants,
             provenance=_make_provenance(raw),
@@ -2730,6 +2719,7 @@ def extract_location_tags(
 
     def location_kwargs(fields: dict[str, str]) -> dict[str, str]:
         return {
+            "summary": fields.get("summary", ""),
             "description": fields.get("description", ""),
             "size": _field_alias(fields, "size"),
             "structures": _field_alias(fields, "structures", "structure"),
@@ -2884,6 +2874,7 @@ def extract_location_tags(
             location_id=sublocation.location_id,
             name=sublocation.name,
             description=sublocation.description,
+            summary=sublocation.summary,
             size=sublocation.size,
             structures=sublocation.structures,
             appearance=sublocation.appearance,
@@ -2931,6 +2922,7 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
                 parent_node_id=prop_id,
                 state_tag=tag,
                 name=variant.get("name") or tag,
+                summary=variant.get("summary") or "",
                 description=variant.get("description") or "",
                 appearance=variant.get("appearance") or variant.get("description") or "",
                 operation=variant.get("operation") or "",
@@ -2961,6 +2953,7 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
             prop_id=prop_id,
             name=name,
             description=fields.get('description', ''),
+            summary=fields.get('summary', ''),
             appearance=_field_alias(fields, "appearance", "description"),
             use=_field_alias(fields, "use", "operation"),
             states=_parse_csv(_field_alias(fields, "states")),
@@ -3883,17 +3876,16 @@ def _cast_media_path(cast_node: CastNode | None, state_tag: str = "", age_tag: s
     if cast_node is None:
         return ""
     state = (state_tag or "base").strip()
-    age_key = _manifest_norm_key(age_tag)
-    if age_key and age_key != "default":
-        age_variant = (cast_node.age_variants or {}).get(age_key)
-        variant = (getattr(age_variant, "states", None) or {}).get(state) if age_variant else None
-        for value in (
-            getattr(variant, "media_path", None) if variant else None,
-            getattr(variant, "image_path", None) if variant else None,
-        ):
-            text = _scalar_text(value)
-            if text:
-                return text
+    age_key = _manifest_norm_key(age_tag) or "default"
+    age_variant = (cast_node.age_variants or {}).get(age_key)
+    variant = (getattr(age_variant, "states", None) or {}).get(state) if age_variant else None
+    for value in (
+        getattr(variant, "media_path", None) if variant else None,
+        getattr(variant, "image_path", None) if variant else None,
+    ):
+        text = _scalar_text(value)
+        if text:
+            return text
     variant = (cast_node.state_variants or {}).get(state)
     for value in (
         getattr(variant, "media_path", None) if variant else None,
@@ -3995,6 +3987,21 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                     variant.accessory,
                     variant.condition,
                 )
+        for age_tag, age_variant in (cast_node.age_variants or {}).items():
+            age_variant.tag = age_variant.tag or age_tag or "default"
+            for state_tag, variant in (age_variant.states or {}).items():
+                variant.parent_node_id = variant.parent_node_id or cast_id
+                variant.state_tag = variant.state_tag or state_tag
+                variant.media_path = variant.media_path or variant.image_path
+                if not variant.clothing:
+                    variant.clothing = _join_prompt_parts(
+                        variant.top,
+                        variant.bottom,
+                        variant.headwear,
+                        variant.footwear,
+                        variant.accessory,
+                        variant.condition,
+                    )
 
     for loc_id, location in (graph.locations or {}).items():
         _apply_world_inheritance(location, world_fields)
@@ -4258,8 +4265,32 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             identity.upperbody,
             identity.lowerbody,
         )
-        state_prompts = {
-            tag: _join_prompt_parts(
+        state_prompts = {}
+        state_media_paths = {}
+        for age_tag, age_variant in sorted((cast_node.age_variants or {}).items()):
+            age = age_variant.tag or age_tag or "default"
+            is_default_age = age in {"", "default"}
+            for tag, variant in sorted((age_variant.states or {}).items()):
+                key = tag if is_default_age else f"{age}:{tag}"
+                state_prompts[key] = _join_prompt_parts(
+                    variant.summary,
+                    variant.description,
+                    variant.clothing,
+                    variant.top,
+                    variant.bottom,
+                    variant.headwear,
+                    variant.footwear,
+                    variant.accessory,
+                    variant.condition,
+                )
+                media_path = _cast_media_path(cast_node, tag, age)
+                if media_path:
+                    state_media_paths[key] = media_path
+        for tag, variant in sorted((cast_node.state_variants or {}).items()):
+            if tag in state_prompts:
+                continue
+            state_prompts[tag] = _join_prompt_parts(
+                variant.summary,
                 variant.description,
                 variant.clothing,
                 variant.top,
@@ -4269,8 +4300,9 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                 variant.accessory,
                 variant.condition,
             )
-            for tag, variant in (cast_node.state_variants or {}).items()
-        }
+            media_path = _cast_media_path(cast_node, tag)
+            if media_path:
+                state_media_paths[tag] = media_path
         graph.cast_prompt_nodes[cast_id] = CastPromptNode(
             cast_id=cast_id,
             world_prompt=cast_world_prompt,
@@ -4280,12 +4312,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             prompt_text=identity_prompt,
             media_paths=[path for path in dict.fromkeys([_cast_media_path(cast_node, "base"), cast_node.composite_path or ""]) if path],
             state_prompts=state_prompts,
-            state_media_paths={
-                tag: path
-                for tag, variant in (cast_node.state_variants or {}).items()
-                for path in [_cast_media_path(cast_node, tag)]
-                if path
-            },
+            state_media_paths=state_media_paths,
         )
 
     graph.location_prompt_nodes = {}

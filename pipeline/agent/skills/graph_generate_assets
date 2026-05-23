@@ -718,32 +718,18 @@ def _ensure_cast_state_variants_from_frames(graph) -> int:
             created += 1
     for cast_id, cast in graph.cast.items():
         for (age_tag, tag), frame_id in _collect_frame_state_tags(graph, cast_id).items():
-            if age_tag != "default":
-                age_variant = cast.age_variants.get(age_tag)
-                if age_variant is None:
-                    age_variant = CastAgeVariant(tag=age_tag)
-                    cast.age_variants[age_tag] = age_variant
-                    created += 1
-                if tag in age_variant.states:
-                    variant = age_variant.states[tag]
-                    if not variant.trigger_frame:
-                        variant.trigger_frame = frame_id
-                    continue
-                age_variant.states[tag] = CastStateVariant(
-                    parent_node_id=cast_id,
-                    state_tag=tag,
-                    description="",
-                    derived_from="base",
-                    trigger_frame=frame_id,
-                )
+            age = age_tag or "default"
+            age_variant = cast.age_variants.get(age)
+            if age_variant is None:
+                age_variant = CastAgeVariant(tag=age)
+                cast.age_variants[age] = age_variant
                 created += 1
-                continue
-            if tag in cast.state_variants:
-                variant = cast.state_variants[tag]
+            if tag in age_variant.states:
+                variant = age_variant.states[tag]
                 if not variant.trigger_frame:
                     variant.trigger_frame = frame_id
                 continue
-            cast.state_variants[tag] = CastStateVariant(
+            age_variant.states[tag] = CastStateVariant(
                 parent_node_id=cast_id,
                 state_tag=tag,
                 description="",
@@ -882,16 +868,21 @@ def _build_cast_age_identity_work_items(graph, project_dir: Path, *, skip_existi
 
 def _iter_cast_state_variants(cast) -> list[tuple[str, str, CastStateVariant]]:
     variants: list[tuple[str, str, CastStateVariant]] = []
-    for tag, variant in sorted((getattr(cast, "state_variants", {}) or {}).items()):
-        state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip() or "base"
-        variants.append(("default", state_tag, variant))
+    seen: set[tuple[str, str]] = set()
     for age_tag, age_variant in sorted((getattr(cast, "age_variants", {}) or {}).items()):
         age = str(getattr(age_variant, "tag", "") or age_tag or "").strip()
-        if not age or age == "default":
-            continue
+        if not age:
+            age = "default"
         for tag, variant in sorted((getattr(age_variant, "states", {}) or {}).items()):
             state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip() or "base"
+            seen.add((age, state_tag))
             variants.append((age, state_tag, variant))
+    for tag, variant in sorted((getattr(cast, "state_variants", {}) or {}).items()):
+        state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip() or "base"
+        key = ("default", state_tag)
+        if key in seen:
+            continue
+        variants.append(("default", state_tag, variant))
     return variants
 
 

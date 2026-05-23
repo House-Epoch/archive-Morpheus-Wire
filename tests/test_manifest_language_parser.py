@@ -152,7 +152,7 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert "cast_marshall" in graph.cast
     assert graph.visual.media_style == "live_clear"
     assert graph.visual.style_prefix == "clean live-action mall cinematography"
-    assert "footlocker_uniform" in graph.cast["cast_sarah"].state_variants
+    assert "footlocker_uniform" in graph.cast["cast_sarah"].age_variants["default"].states
     assert graph.cast["cast_sarah"].identity.eyes == "brown eyes"
     assert graph.cast["cast_sarah"].identity.ethnicity == "Black American"
     assert graph.cast["cast_sarah"].identity.hair == "black shoulder-length hair"
@@ -160,8 +160,8 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert graph.cast["cast_sarah"].identity.stature == "average height"
     assert graph.cast["cast_sarah"].identity.upperbody == "slim upper body"
     assert graph.cast["cast_sarah"].identity.lowerbody == "active stance"
-    assert graph.cast["cast_sarah"].state_variants["footlocker_uniform"].top == "red Footlocker polo"
-    assert graph.cast["cast_sarah"].state_variants["footlocker_uniform"].bottom == "black pants"
+    assert graph.cast["cast_sarah"].age_variants["default"].states["footlocker_uniform"].top == "red Footlocker polo"
+    assert graph.cast["cast_sarah"].age_variants["default"].states["footlocker_uniform"].bottom == "black pants"
     assert "loc_mall_lower_floor" in graph.sublocations
     assert "loc_mall_lower_floor" not in graph.locations
     assert graph.sublocations["loc_mall_lower_floor"].parent_location_id == "loc_mall"
@@ -239,43 +239,51 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
             "///Cast",
             "/:id=cast_sarah",
             "/:name=Sarah",
+            "/:summary=Sarah is separated from the old Mode-B block by tolerance.",
             "|:age=adult",
             "#:gender=woman",
             "//:description=Sarah is separated from the old Mode-B block by tolerance.",
             "//:State",
             "/:id=base",
             "/:name=Base",
+            "/:summary=Sarah's base state grounds continuity.",
             "/:description=plain outfit",
             "/:clothing::top=red jacket ::bottom=black pants ::condition=clean",
             "//:State",
             "/:id=mall_call",
             "/:name=Mall Call",
+            "/:summary=Sarah's mall-call state carries the phone action.",
             "/:description=red jacket while holding the phone",
             "/:clothing::top=red jacket ::bottom=black pants ::condition=holding phone",
             "/:id=cast_marshall",
             "/:name=Marshall",
+            "/:summary=Marshall is the second cast node in the tolerance test.",
             "/:age=adult",
             "/:gender=man",
             "/:description=Marshall should become a second cast node.",
             "//:State",
             "/:id=base",
             "/:name=Base",
+            "/:summary=Marshall's base state grounds continuity.",
             "/:description=plain outfit",
             "/:clothing::top=white shirt ::bottom=blue jeans ::condition=clean",
             "//:State",
             "/:id=watching_sarah",
             "/:name=Watching Sarah",
+            "/:summary=Marshall's watching state carries the reaction.",
             "/:description=white shirt while watching Sarah",
             "/:clothing::top=white shirt ::bottom=blue jeans ::condition=attentive",
             "",
             "///Locations",
             "/:id=loc_mall",
             "/:name=Mall",
+            "/:summary=The mall contains the tolerance test action.",
             "/:description=bright mall",
             "//:Sub_Locations",
             "/:parent_location_id=loc_mall",
             "/:id=loc_mall_court",
             "/:name=Mall Court",
+            "/:summary=The mall court is the concrete tolerance test stage.",
             "/:description=bright open court inside the mall",
             "",
             "///Props",
@@ -330,19 +338,62 @@ def _minimal_manifest_skeleton_json():
                 "name": "Sarah",
                 "age": "adult",
                 "gender": "woman",
+                "summary": "Sarah anchors the unit test story.",
                 "description": "Sarah anchors the unit test.",
-                "states": [{"id": "base", "description": "plain outfit"}],
+                "ages": [
+                    {
+                        "id": "default",
+                        "summary": "Sarah's adult identity tier for the unit test.",
+                        "states": [
+                            {
+                                "id": "plain_outfit",
+                                "summary": "Sarah's everyday look for the opening beat.",
+                                "description": "plain outfit",
+                            }
+                        ],
+                    }
+                ],
             }
         ],
-        "locations": [{"id": "loc_mall", "name": "Mall", "description": "bright mall"}],
-        "props": [{"id": "prop_phone", "name": "Phone", "description": "black phone"}],
+        "locations": [
+            {
+                "id": "loc_mall",
+                "name": "Mall",
+                "summary": "The mall gives Sarah a public story space.",
+                "description": "bright mall",
+                "sub_locations": [
+                    {
+                        "parent_location_id": "loc_mall",
+                        "id": "loc_mall_floor",
+                        "name": "Mall Floor",
+                        "summary": "The mall floor is where the opening action is staged.",
+                        "description": "busy lower floor",
+                    }
+                ],
+            }
+        ],
+        "props": [
+            {
+                "id": "prop_phone",
+                "name": "Phone",
+                "summary": "The phone motivates Sarah's opening action.",
+                "description": "black phone",
+                "states": [
+                    {
+                        "id": "in_hand",
+                        "summary": "The phone is active in Sarah's hand for the opening beat.",
+                        "description": "phone held during the call",
+                    }
+                ],
+            }
+        ],
         "beats": [
             {
                 "id": "scene_01",
                 "title": "Opening",
                 "time_of_day": "evening",
                 "cast_present": ["cast_sarah"],
-                "primary_location": "loc_mall",
+                "primary_location": "loc_mall_floor",
                 "props_present": ["prop_phone"],
                 "source_anchor": "Sarah enters the mall with her phone already ringing by the fountain",
             }
@@ -402,16 +453,17 @@ def test_manifest_skeleton_runtime_fields_come_from_onboarding(tmp_path):
 
 def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
     data = _minimal_manifest_skeleton_json()
-    data["cast"][0]["states"] = [
+    data["cast"][0]["ages"][0]["states"] = [
         {
             "parent_cast_id": "cast_sarah",
             "parent_age_id": "default",
-            "id": "base",
+            "id": "adult_baseline_outfit",
+            "summary": "Sarah's adult baseline outfit grounds the default age tier.",
             "description": "adult baseline outfit",
             "clothing": {"top": "gray jacket", "bottom": "black pants", "condition": "clean"},
         }
     ]
-    data["cast"][0]["age_variants"] = [
+    data["cast"][0]["ages"].append(
         {
             "parent_cast_id": "cast_sarah",
             "id": "child_8",
@@ -425,6 +477,7 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
                     "parent_cast_id": "cast_sarah",
                     "parent_age_id": "child_8",
                     "id": "school_uniform",
+                    "summary": "Sarah's school uniform marks the childhood memory.",
                     "description": "childhood school uniform",
                     "clothing": {
                         "top": "white blouse",
@@ -435,17 +488,19 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
                 }
             ],
         }
-    ]
+    )
     data["locations"] = [
         {
             "id": "loc_mall",
             "name": "Mall",
+            "summary": "The mall contains the memory staging area.",
             "description": "bright mall",
             "sub_locations": [
                 {
                     "parent_location_id": "loc_mall",
                     "id": "loc_mall_floor",
                     "name": "Mall Floor",
+                    "summary": "The mall floor is the specific memory stage.",
                     "description": "busy lower floor",
                     "landmarks": [
                         {
@@ -453,6 +508,7 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
                             "parent_sublocation_id": "loc_mall_floor",
                             "id": "fountain",
                             "visual_description": "round brass fountain",
+                            "summary": "The fountain anchors Sarah's memory position.",
                             "wall_or_floor": "floor",
                             "fixed_or_movable": "fixed",
                         }
@@ -465,10 +521,12 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
         {
             "id": "prop_phone",
             "name": "Phone",
+            "summary": "The phone motivates Sarah's call behavior.",
             "description": "black phone",
             "states": [
                 {
                     "id": "in_hand",
+                    "summary": "The phone is actively held during Sarah's call.",
                     "description": "phone pressed to Sarah's ear",
                     "appearance": "screen lit against Sarah's cheek",
                 }
@@ -526,6 +584,8 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
 
     sarah = graph.cast["cast_sarah"]
     assert "school_uniform" not in sarah.state_variants
+    assert "adult_baseline_outfit" not in sarah.state_variants
+    assert sarah.age_variants["default"].states["adult_baseline_outfit"].top == "gray jacket"
     assert sarah.age_variants["child_8"].states["school_uniform"].top == "white blouse"
     assert sarah.age_variants["child_8"].states["school_uniform"].bottom == "blue jumper"
     assert graph.sublocations["loc_mall_floor"].parent_location_id == "loc_mall"
@@ -923,31 +983,40 @@ def test_manifest_contract_gate_accepts_closed_language():
             "///Cast",
             "/:id=cast_sarah",
             "/:name=Sarah",
+            "/:summary=Sarah carries the phone-call action.",
             "//:State",
             "/:id=base",
+            "/:summary=Sarah's base continuity state.",
             "//:State",
             "/:id=uniform",
+            "/:summary=Sarah's uniform state supports the mall beat.",
             "",
             "///Cast",
             "/:id=cast_marshall",
             "/:name=Marshall",
+            "/:summary=Marshall watches Sarah from the mall floor.",
             "//:State",
             "/:id=base",
+            "/:summary=Marshall's base continuity state.",
             "//:State",
             "/:id=watching_state",
+            "/:summary=Marshall's watching state supports the reaction beat.",
             "",
             "///Locations",
             "/:id=loc_mall",
             "/:name=Mall",
+            "/:summary=The mall contains the public encounter.",
             "//:Sub_Locations",
             "/:id=loc_mall_floor",
             "/:name=Mall Floor",
+            "/:summary=The mall floor is the concrete staging area.",
             "",
             "///Props",
             "/:id=prop_phone",
             "/:name=Phone",
             "//:State",
             "/:id=held",
+            "/:summary=The phone is held during Sarah's call.",
             "",
             "///Beats",
             "/:id=scene_01",
@@ -1079,10 +1148,12 @@ def test_manifest_contract_gate_allows_castless_beats():
             "///Locations",
             "/:id=loc_drive_in",
             "/:name=Drive-In",
+            "/:summary=The drive-in provides the empty exterior story space.",
             "//:Sub_Locations",
             "/:parent_location_id=loc_drive_in",
             "/:id=loc_drive_in_frontage",
             "/:name=Drive-In Frontage",
+            "/:summary=The frontage is the specific empty exterior stage.",
             "",
             "///Props",
             "/:id=prop_charger",
@@ -1637,24 +1708,32 @@ def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_ref
             "///Cast",
             "/:id=cast_bruce_wayne",
             "/:name=Bruce Wayne",
+            "/:summary=Bruce Wayne is the continuity owner for Batman.",
             "//:State",
             "/:id=base",
+            "/:summary=Bruce's base state grounds the identity.",
             "//:State",
             "/:id=batman",
+            "/:summary=Batman is Bruce's suited story state.",
             "///Cast",
             "/:id=cast_rachel",
             "/:name=Rachel",
+            "/:summary=Rachel is the second cast presence in the scene.",
             "//:State",
             "/:id=base",
+            "/:summary=Rachel's base state grounds continuity.",
             "//:State",
             "/:id=defensive",
+            "/:summary=Rachel's defensive state carries her reaction.",
             "///Locations",
             "/:id=loc_gotham",
             "/:name=Gotham",
+            "/:summary=Gotham contains the apartment confrontation.",
             "//:Sub_Locations",
             "/:parent_location_id=loc_gotham",
             "/:id=loc_gotham_apartment",
             "/:name=Gotham Apartment",
+            "/:summary=The apartment is the concrete confrontation stage.",
             "///Props",
             "/:id=prop_batsuit",
             "/:name=Batsuit",
@@ -1701,17 +1780,22 @@ def test_manifest_contract_gate_allows_empty_frame_props():
             "///Cast",
             "/:id=cast_sarah",
             "/:name=Sarah",
+            "/:summary=Sarah waits in the mall walkway.",
             "//:State",
             "/:id=base",
+            "/:summary=Sarah's base state grounds continuity.",
             "//:State",
             "/:id=waiting_daywear",
+            "/:summary=Sarah's waiting daywear state carries the frame.",
             "///Locations",
             "/:id=loc_mall",
             "/:name=Mall",
+            "/:summary=The mall contains Sarah's waiting beat.",
             "//:Sub_Locations",
             "/:parent_location_id=loc_mall",
             "/:id=loc_mall_walkway",
             "/:name=Mall Walkway",
+            "/:summary=The walkway is the specific waiting stage.",
             "///Beats",
             "/:id=scene_01",
             "/:cast_present::cast_sarah",
@@ -1743,17 +1827,22 @@ def test_manifest_contract_gate_allows_declared_location_chain_to_sublocation():
             "///Cast",
             "/:id=cast_drew",
             "/:name=Drew",
+            "/:summary=Drew carries the driveway beat.",
             "//:State",
             "/:id=base",
+            "/:summary=Drew's base state grounds continuity.",
             "//:State",
             "/:id=driveway_daywear",
+            "/:summary=Drew's driveway daywear state carries the frame.",
             "///Locations",
             "/:id=loc_drews_house",
             "/:name=Drew's House",
+            "/:summary=Drew's house contains the driveway beat.",
             "//:Sub_Locations",
             "/:parent_location_id=loc_drews_house",
             "/:id=loc_drews_house_driveway",
             "/:name=Driveway",
+            "/:summary=The driveway is the concrete stage outside the house.",
             "///Props",
             "/:id=prop_charger",
             "/:name=Charger",

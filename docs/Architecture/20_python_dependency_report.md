@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-23T19:52:40.514082+00:00`
+- Generated at: `2026-05-23T21:30:18.765834+00:00`
 - Repo root: `REPO_ROOT`
-- Python modules indexed: `538`
-- Internal dependency edges: `1113`
+- Python modules indexed: `540`
+- Internal dependency edges: `1116`
 - Standard-library modules referenced: `56`
 - Third-party packages referenced: `24`
 
@@ -18,20 +18,20 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.gateway_app` -> `42` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `20` internal imports
-- `tests.test_team_console_split` -> `14` internal imports
 - `web.workspace_snapshot` -> `14` internal imports
-- `tests.test_ripple_protocol` -> `13` internal imports
+- `tests.test_team_console_split` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
-- `persistence.runtime` -> `12` internal imports
-- `scripts.verify_json_dsl_replacement` -> `12` internal imports
+- `tests.test_ripple_protocol` -> `13` internal imports
 - `persistence` -> `12` internal imports
+- `scripts.verify_json_dsl_replacement` -> `12` internal imports
+- `persistence.runtime` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
 - `pipeline.handlers.base` -> `10` internal imports
-- `pipeline.llm.project_tools` -> `9` internal imports
 - `pipeline.quality_gates` -> `9` internal imports
+- `pipeline.llm.project_tools` -> `9` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
-- `web.workspace_phase_status` -> `7` internal imports
+- `pipeline.handlers` -> `7` internal imports
 - `pipeline.manifest_language` -> `7` internal imports
 
 ## Highest Fan-In Modules
@@ -46,45 +46,45 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.llm.xai_client` <- `21` internal dependents
 - `web.workspace_state` <- `19` internal dependents
 - `pipeline.graph.api` <- `14` internal dependents
-- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `core.project_paths` <- `14` internal dependents
+- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
+- `web.gateway_app` <- `12` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
-- `core.screenwire_contracts` <- `11` internal dependents
 - `core.logging` <- `11` internal dependents
-- `web.gateway_app` <- `11` internal dependents
-- `web.workspace_assets` <- `10` internal dependents
+- `core.screenwire_contracts` <- `11` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
+- `web.workspace_assets` <- `10` internal dependents
 - `persistence.runtime` <- `10` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `474` time(s)
-- `pathlib` referenced `338` time(s)
-- `typing` referenced `332` time(s)
-- `json` referenced `160` time(s)
+- `__future__` referenced `476` time(s)
+- `pathlib` referenced `341` time(s)
+- `typing` referenced `333` time(s)
+- `json` referenced `163` time(s)
 - `dataclasses` referenced `128` time(s)
-- `os` referenced `107` time(s)
+- `os` referenced `108` time(s)
 - `logging` referenced `102` time(s)
+- `datetime` referenced `97` time(s)
 - `asyncio` referenced `97` time(s)
-- `datetime` referenced `96` time(s)
 - `re` referenced `84` time(s)
 - `collections` referenced `81` time(s)
-- `sys` referenced `58` time(s)
-- `time` referenced `53` time(s)
-- `subprocess` referenced `31` time(s)
+- `sys` referenced `59` time(s)
+- `time` referenced `54` time(s)
+- `subprocess` referenced `32` time(s)
+- `argparse` referenced `28` time(s)
 - `hashlib` referenced `27` time(s)
-- `argparse` referenced `27` time(s)
 - `types` referenced `19` time(s)
-- `urllib` referenced `16` time(s)
+- `urllib` referenced `17` time(s)
+- `shutil` referenced `13` time(s)
 - `math` referenced `12` time(s)
-- `shutil` referenced `12` time(s)
 - `contextvars` referenced `11` time(s)
+- `tempfile` referenced `10` time(s)
 - `base64` referenced `9` time(s)
 - `threading` referenced `9` time(s)
 - `contextlib` referenced `9` time(s)
 - `mimetypes` referenced `9` time(s)
-- `tempfile` referenced `9` time(s)
 - `uuid` referenced `6` time(s)
 - `io` referenced `6` time(s)
 - `importlib` referenced `5` time(s)
@@ -102,7 +102,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Third-Party Packages
 
-- `fastapi` referenced `158` time(s)
+- `fastapi` referenced `159` time(s)
 - `pytest` referenced `46` time(s)
 - `httpx` referenced `31` time(s)
 - `PIL` referenced `24` time(s)
@@ -149,6 +149,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.screenwire_contracts` -> `core/screenwire_contracts.py`
 - `core.telemetry` -> `core/telemetry.py`
 - `core.trace_cache` -> `core/trace_cache.py`
+- `core.ulid` -> `core/ulid.py`
 - `core.usage_tracking` -> `core/usage_tracking.py`
 - `core.visual_references` -> `core/visual_references.py`
 - `media.downsample` -> `media/downsample.py`
@@ -320,6 +321,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `scripts.build_architecture_reports` -> `scripts/build_architecture_reports.py`
 - `scripts.capture_app_screenshots` -> `scripts/capture_app_screenshots.py`
 - `scripts.create_project` -> `scripts/create_project.py`
+- `scripts.export_featured_demo` -> `scripts/export_featured_demo.py`
 - `scripts.generate_frame_prompt_pdf` -> `scripts/generate_frame_prompt_pdf.py`
 - `scripts.generate_monthly_expense_report` -> `scripts/generate_monthly_expense_report.py`
 - `scripts.generate_operational_risk_audit` -> `scripts/generate_operational_risk_audit.py`
@@ -1478,6 +1480,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.admin_console.projects` -> `web.admin_console.api`
 - `web.admin_console.projects` -> `web.admin_console.auth`
 - `web.admin_console.projects` -> `web.admin_console.postgrest`
+- `web.admin_console.projects` -> `web.admin_console.state`
+- `web.admin_console.projects` -> `web.gateway_app`
 - `web.admin_console.trials` -> `web.admin_console.api`
 - `web.admin_console.trials` -> `web.admin_console.auth`
 - `web.admin_console.trials` -> `web.admin_console.content`
@@ -1536,6 +1540,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.routes.entities` -> `media.image_tagger`
 - `web.routes.gateway_auth` -> `web.auth_middleware`
 - `web.routes.gateway_bridge_media` -> `media.paths`
+- `web.routes.gateway_bridge_projects` -> `core.ulid`
 - `web.routes.gateway_health` -> `core.gateway_metrics`
 - `web.routes.gateway_health` -> `observability.pii_redactor`
 - `web.sidecar` -> `web.sidecar_app`

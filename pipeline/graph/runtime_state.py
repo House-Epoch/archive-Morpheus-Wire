@@ -133,20 +133,15 @@ def mark_cast_variant_asset(
     if not tag:
         raise ValueError(f"Missing cast variant state tag for {cast_id}")
     age = str(age_tag or "").strip()
-    if age and age != "default":
-        from .schema import CastAgeVariant, CastStateVariant
+    from .schema import CastAgeVariant, CastStateVariant
 
-        age_variant = cast.age_variants.get(age)
-        if age_variant is None:
-            age_variant = CastAgeVariant(tag=age)
-            cast.age_variants[age] = age_variant
-        age_variant.tag = age_variant.tag or age
-        variants = age_variant.states
-    else:
-        from .schema import CastStateVariant
-
-        variants = cast.state_variants
-        age = ""
+    age = age or "default"
+    age_variant = cast.age_variants.get(age)
+    if age_variant is None:
+        age_variant = CastAgeVariant(tag=age)
+        cast.age_variants[age] = age_variant
+    age_variant.tag = age_variant.tag or age
+    variants = age_variant.states
     variant = variants.get(tag)
     if variant is None:
         variant = CastStateVariant(parent_node_id=cast_id, state_tag=tag, derived_from="base")
@@ -212,10 +207,9 @@ def _cast_state_media_path(cast: object | None, state_tag: str, *, age_tag: str 
     tag = _state_tag_text(state_tag)
     age = str(age_tag or "").strip()
     age_variant = None
-    if age and age != "default":
-        age_variant = (getattr(cast, "age_variants", None) or {}).get(age)
-        variant = (getattr(age_variant, "states", None) or {}).get(tag)
-    else:
+    age_variant = (getattr(cast, "age_variants", None) or {}).get(age or "default")
+    variant = (getattr(age_variant, "states", None) or {}).get(tag) if age_variant is not None else None
+    if variant is None:
         variant = (getattr(cast, "state_variants", None) or {}).get(tag)
     for value in (
         getattr(variant, "media_path", None) if variant is not None else None,
