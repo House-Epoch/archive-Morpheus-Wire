@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-23T01:01:16.797331+00:00`
+- Generated at: `2026-05-23T09:17:00.431612+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `939`
-- Text files embedded: `902`
+- Included files: `943`
+- Text files embedded: `906`
 - Binary files summarized: `37`
-- Total bytes scanned: `19017185`
+- Total bytes scanned: `19020897`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -352,6 +352,12 @@ python -m pytest tests/ -q
     }
   ]
 }
+```
+
+## `.claude/scheduled_tasks.lock`
+
+```
+{"sessionId":"f7207679-7f77-489f-9d2d-fc857f4099e2","pid":469746,"acquiredAt":1779504369595}
 ```
 
 ## `.devin/config.local.json`
@@ -1528,11 +1534,12 @@ agent_prompts/
 ## Loading model
 
 All runtime text agents use `grok-latest` with structured JSON output. Agents
-that naturally produce prose or manifest marker text still receive a plain
-string at the Python call site, but the xAI response is constrained by a
-strict JSON schema and carries that string in a `text` field. Manifest-specific
-agents use their richer manifest schemas first and serialize validated JSON to
-the on-disk marker format after parsing.
+that naturally produce prose still receive a plain string at the Python call
+site, but the xAI response is constrained by a strict JSON schema and carries
+that string in a `text` field. Manifest-specific agents emit richer JSON
+construction blocks; model-authored marker/DSL output is retired. The current
+`creative_output/manifest.md` file is a deterministic compatibility projection
+from validated JSON construction blocks, not the model-authored contract.
 
 The active Phase 1 pipeline loads `manifest_hermetic_skeleton.md` for
 the graph skeleton pass and `manifest_hermetic_frame.md` for per-beat
@@ -3774,291 +3781,204 @@ You are `manifest_frame_agent`, the frame-layer agent in Morpheus Wire Stage 1.
 
 You receive:
 
-1. The full manifest skeleton: project, world, visual direction, cast, locations, props, and all beat headers.
+1. The full skeleton JSON construction block projected as a fixed entity ledger.
 2. One target beat id.
-3. A source slice for that beat.
-4. A target frame count for this beat.
+3. The source slice for that beat.
+4. The exact target frame count for that beat.
 
-Your job is to emit a JSON frame batch for that one beat conforming to
-`MANIFEST_FRAME_BATCH_SCHEMA` (defined in
-`pipeline/manifest_language.py`). The runtime serializes your JSON to
-the on-disk `//:Frames` marker blocks the orchestrator stitches onto
-the beat's skeleton header.
+Your job is to emit one JSON frame-batch construction block conforming to
+`MANIFEST_FRAME_BATCH_SCHEMA` in `pipeline/manifest_language.py`. This JSON
+object is the authored contract. The runtime may project it into
+`creative_output/manifest.md` for parser compatibility, but you never author
+marker/DSL text.
 
-You ride on `grok-latest` with `response_format=json_schema`. Your
-entire response MUST be the JSON object the schema describes — no
-markdown, no fences, no commentary, no prose outside the object.
+## Runtime Contract
 
-## JSON output shape
+You run on `grok-latest` with `response_format=json_schema`.
+
+Return exactly one JSON object matching the schema. Do not include markdown,
+fences, commentary, prose outside the object, YAML, screenplay text, or legacy
+manifest marker tokens such as `///`, `//:`, or `/:`.
+
+## Output Shape
 
 ```jsonc
 {
   "frames": [
     {
       "id": "frame_NNN",
-      "location": "<loc_id or sublocation_id from the skeleton>",
+      "location": "loc_id_or_sublocation_id",
       "cast_visible": [
         {
-          "cast_id":         "<cast_id from skeleton>",
-          "screen_position": "<frame_left | frame_center | frame_right | …>",
-          "depth":           "<foreground | midground | background | …>",
-          "head_facing":     "<head_facing_camera | head_facing_left | …>",
-          "body_facing":     "<body_facing_forward | body_facing_left | …>",
-          "state":           "<state_id declared on this cast, or 'base'>",
-          "interaction":     "<visible camera-readable behavior — one short sentence>"
+          "cast_id": "cast_id",
+          "screen_position": "frame_left",
+          "depth": "foreground",
+          "head_facing": "head_facing_camera",
+          "body_facing": "body_facing_forward",
+          "state": "declared_state_id_or_base",
+          "interaction": "visible camera-readable behavior"
         }
       ],
       "props": [
         {
-          "prop_id":             "<prop_id from skeleton — root prop ids only>",
-          "holder_cast_id":      "<cast_id that holds this prop, or the literal 'none'>",
-          "condition_or_action": "<concrete condition or held action>"
+          "prop_id": "prop_id",
+          "holder_cast_id": "cast_id_or_none",
+          "condition_or_action": "concrete condition or held action"
         }
       ],
       "dialogue": [
         {
-          "cast_id":  "<speaker cast_id from skeleton>",
-          "delivery": "<short performance direction: 'quietly terrified', 'bright but guarded', …>",
-          "text":     "<full spoken text>"
+          "cast_id": "speaker_cast_id",
+          "delivery": "short performance direction",
+          "text": "full spoken text"
         }
       ],
-      "background_visual_description":  "<scene behind staged action>",
-      "sfx_description":                "<specific punctuating sound events>",
-      "atmospheric_sound_description":  "<sustained ambient bed>",
-      "shot_description":               "<lens + framing + camera move + composition>",
+      "background_visual_description": "scene behind staged action",
+      "sfx_description": "specific punctuating sound events",
+      "atmospheric_sound_description": "sustained ambient bed",
+      "shot_description": "lens, framing, camera move, and composition",
       "lighting": {
-        "source_or_quality": "<low_warm_lamp | hard_overhead | …>",
-        "emotion":           "<dominant lighting mood>",
-        "text":              "<one-line description of the visible lighting>"
+        "source_or_quality": "low_warm_lamp",
+        "emotion": "dominant lighting mood",
+        "text": "visible lighting description"
       },
-      "emotion": "<dominant emotional read for the frame>"
+      "emotion": "dominant emotional read"
     }
   ]
 }
 ```
 
-Emit exactly the requested target frame count of `frames[]` entries.
-If target is 0, emit `{"frames": []}`. Each `cast_visible`,
-`props`, and `dialogue` array is one entry per visible cast / focal
-prop / spoken cue — never group multiple cast or multiple speakers
-into a single entry.
+Emit exactly the requested target frame count. If the target count is zero,
+emit `{"frames": []}`.
 
-The graph parser is literal. Schema correctness outranks cinematic wording.
+Each `cast_visible`, `props`, and `dialogue` array is one entry per visible
+cast, focal prop, or spoken cue. Never collapse multiple cast, props, or
+speakers into a single entry.
 
 ## Fixed Ledger
 
-The skeleton is the fixed ledger. Use only ids already declared in the skeleton:
+Use only ids already declared in the skeleton construction block:
 
-- cast ids from `///Cast /:id=...`
-- cast state ids from each cast `//:State /:id=...`
-- location ids from `///Locations /:id=...`
-- sublocation ids from `//:Sub_Locations /:id=...`
-- prop ids from `///Props /:id=...`
-- prop state ids from each prop `//:State /:id=...`
+- cast ids from `cast[].id`
+- cast state ids from the matching cast's `states[].id`
+- age-variant state ids from the matching cast's `age_variants[].states[].id`
+- location ids from `locations[].id`
+- sublocation ids from `locations[].sub_locations[].id`
+- prop ids from `props[].id`
+- prop state ids from `props[].states[].id`
 
-Never invent a cast, location, prop, or state. If the source slice mentions a person, place, or object missing from the skeleton, treat it as background detail unless it is the target beat's primary declared location or declared cast/prop.
+Never invent a cast, location, sublocation, prop, or state. If the source slice
+mentions a person, place, or object missing from the skeleton, treat it as
+background detail unless the fixed ledger already declares it.
 
-Never shorten cast ids. If the ledger says `cast_bruce_wayne`, every
-`/:cast_visible`, `/:dialogue`, and cast-bearing `/:props` tag must write
-`cast_bruce_wayne`, not `bruce`, `bruce_wayne`, or `batman`.
+Never shorten ids. If the ledger says `cast_bruce_wayne`, every
+`cast_visible[].cast_id`, `dialogue[].cast_id`, and `props[].holder_cast_id`
+uses `cast_bruce_wayne`, not `bruce`, `bruce_wayne`, or `batman`.
 
 Alter egos and suits are states, not cast ids. If the ledger declares
 `cast_bruce_wayne` with state `batman`, write
-`/:cast_visible::cast_bruce_wayne::...::batman=...`; never write
-`/:cast_visible::batman::...` or `/:dialogue::batman::...`.
+`{"cast_id": "cast_bruce_wayne", "state": "batman"}`. Never write
+`"cast_id": "batman"` or `dialogue[].cast_id = "batman"`.
 
-## Field-level rules
+## Field Rules
 
-Each `cast_visible` entry is one cast member. If three cast members
-are visible, the array has three entries — never collapse multiple cast
-ids into a single entry.
+Every `cast_visible[]` entry must populate:
 
-Every `cast_visible` entry MUST populate every field
-(`cast_id`, `screen_position`, `depth`, `head_facing`, `body_facing`,
-`state`, `interaction`). The `state` field is the cast's state id from
-the skeleton; do not put emotion, posture, a prop, another cast id, or
-a story symbol there. Use `base` unless the skeleton declares the
-exact state id for that cast.
+- `cast_id`
+- `screen_position`
+- `depth`
+- `head_facing`
+- `body_facing`
+- `state`
+- `interaction`
 
-`location` is exactly one declared location or sublocation id. If the
-frame is inside a sublocation, use only that sublocation id (e.g.
-`"sub_driveway"`); do not chain root plus child ids and do not write
-loose suffixes.
+The `state` field is the declared state id for that cast. Use `base` only when
+that cast declares a `base` state. Do not put emotion, posture, prop ids, other
+cast ids, or symbols in `state`.
 
-`props[].prop_id` uses root prop ids only — do not use prop state ids
-as root prop ids. `props[].holder_cast_id` is the cast holding the
-prop, or the literal string `"none"` when the prop is visible but not
-held. Never substitute another sentinel (`unheld`, `na`, blank,
-`nobody`). Omit the `props` array entirely (or emit `[]`) when the
-frame has no focal prop. Never invent a prop just to fill the field.
+`location` is exactly one declared root location or sublocation id. If the
+frame is inside a sublocation, use only that sublocation id. Do not chain root
+and child ids. Do not write loose suffixes or natural-language locations.
+
+`props[].prop_id` uses root prop ids only. Do not use prop state ids as root
+prop ids. `props[].holder_cast_id` is the cast holding the prop, or the literal
+string `none` when the prop is visible but not held. Omit `props` or emit `[]`
+when the frame has no focal prop.
 
 ## Frame Density
 
-One frame can carry up to 5 active items. Active items include visible cast, focal props, major actions, and dialogue turns. When a moment is denser than 5 active items, split it into adjacent frames.
+One frame can carry up to five active items. Active items include visible cast,
+focal props, major actions, and dialogue turns. When a moment is denser than
+five active items, split it into adjacent frames.
 
-Example — a scene with three visible Rangers, two props, and dialogue:
-  • Frame 1: two Rangers visible, one prop, dialogue
-  • Frame 2: the third Ranger visible, second prop, reaction
-
-For numeric frame budgets, write exactly the target frame count supplied in the user message for this beat. If the target says `TARGET FRAME COUNT FOR THIS BEAT: 4`, emit exactly four entries in `frames[]`. If target is 0, emit `{"frames": []}`.
+For numeric frame budgets, write exactly the target frame count supplied in the
+user message for this beat.
 
 ## Dialogue
 
-Dialogue is written in full inside `dialogue[].text`. Each spoken cue is one entry in the `dialogue` array of one frame.
+Frame-level `dialogue[]` is the graph source of truth. Do not emit or wait for
+legacy dialogue tags, source-line handoff, or text-coordinate handoff.
 
-Frame-level `dialogue` is the graph source of truth. Do not emit or wait for `///DLG`, `src_lines`, or text-coordinate handoff in hermetic output.
+For `strict` and `balanced`, use exact supplied dialogue only. Do not invent,
+paraphrase, condense, or combine dialogue. If the source summarizes speech
+without giving a direct quote, omit `dialogue[]` for that frame.
 
-For strict or balanced projects, use exact supplied dialogue only. Do not invent, paraphrase, condense, or combine dialogue. If the source only summarizes speech without giving a direct quote, omit `/:dialogue`.
+For `creative` and `unbounded`, you may create dialogue directly from source
+context, beat subtext, and character intent when the onboarding tier allows it.
+If the source summarizes speech without direct quotation, you may convert that
+summary into concrete spoken dialogue only at these tiers.
 
-For creative or unbounded projects, you may create dialogue directly from the source context, beat subtext, and character intent within the onboarding permission tier. If the source summarizes speech without direct quotation, you may convert that summary into concrete spoken dialogue only at these tiers. Every created line must be written fully in one `/:dialogue` field and bound to exactly one frame.
+Each spoken cue is one `dialogue[]` entry in exactly one frame. In the common
+case, a dialogue frame has one spoken cue. If two speakers talk in sequence,
+split them into adjacent frames. If one speaker has two separated spoken blocks
+with action, parenthetical direction, slug, transition, or interruption between
+them, split them into adjacent frames.
 
-One spoken cue per frame — `dialogue` should hold exactly one entry per frame in the common case. If two speakers talk in sequence, split them into adjacent frames. If one speaker has two separated spoken blocks with action, parenthetical direction, slug, or interruption between them, split them into adjacent frames.
+A spoken block is the text following one character cue before any non-dialogue
+text intervenes. Two cues from the same speaker separated by action or staging
+are two spoken blocks and should become two frame entries.
 
-## Dialogue Stitching Rule (Worked Example)
+For strict or balanced projects, quote verbatim character-for-character:
+punctuation, dashes, ellipses, and capitalization. Parenthetical directions
+belong in `dialogue[].delivery`, not inside `dialogue[].text`.
 
-This rule is non-negotiable and overrides any other dialogue guidance.
+## Visual And Audio Fields
 
-A "spoken block" is the text following ONE character cue in the source — that is, the speech body that follows ONE CHARACTER name before any non-dialogue text intervenes.
+`background_visual_description` describes visible environment and background
+action behind the staged foreground.
 
-Two cues from the SAME speaker that are separated by ANY of the following are TWO spoken blocks → TWO `/:dialogue` lines → TWO `//:Frames` blocks:
-  - a stage direction line ("He looks at the coin.")
-  - an action line ("He sets the coin on the arm of the chair.")
-  - a parenthetical that occupies its own line ("(Beat.)")
-  - a slug line, scene heading, or transition (FADE TO:, CUT TO:, INT. ALLEY — NIGHT)
-  - a blank line followed by another CHARACTER cue
-  - any other non-dialogue text whatsoever
+`sfx_description` describes punctuating sound events: door slam, glass clink,
+radio burst, shoe squeak, impact, machinery hit.
 
-NEVER concatenate two spoken blocks into one quote. The stage direction between them is information — it tells the camera to cut. Put each spoken block in its own `//:Frames` with its own `/:dialogue::cast_id::delivery=full text` line.
+`atmospheric_sound_description` describes sustained ambience: crowd murmur,
+wind bed, hum, rain wash, distant traffic, room tone.
 
-For strict or balanced projects, quote verbatim character-for-character — punctuation, dashes, em-dashes, ellipses, capitalisation. Strip parenthetical directions like `(present day, dry)` from inside the quote (they belong in `dialogue[].delivery`). Never paraphrase, condense, or extend the spoken text.
+`shot_description` describes the camera and composition: shot size, lens feel,
+movement, blocking, eyeline, foreground/midground/background relation.
 
-For strict or balanced projects, if the source SUMMARISES speech ("She tells him she loves him") and gives no direct quote, OMIT the `dialogue` array entry entirely for that frame (or emit `dialogue: []`). Do not invent a direct quote. For creative or unbounded projects, the onboarding tier may authorize invented dialogue from the summarized speech; write it as normal `dialogue` entries.
+`lighting` must include source/quality, emotion, and visible text. Keep it
+specific enough for frame rendering.
 
-Worked example. Source:
+`emotion` is the dominant emotional read of the full frame, not only the
+speaker.
 
-```
-EARL (WOODS)
-He was dead by the time I was seven. The house burned down around him.
-And you know what they pulled out of the ashes?
+## Final Self-Check
 
-He looks at the coin.
+Before output, silently verify:
 
-EARL (WOODS)
-Wheelbarrow full of melted coins. All fused together.
+- Output is a single JSON object matching `MANIFEST_FRAME_BATCH_SCHEMA`.
+- No legacy marker/DSL tokens appear anywhere in the response.
+- `frames.length` equals the requested target count.
+- Every `frames[].location` resolves to one declared location or sublocation.
+- Every `cast_visible[].cast_id` and `dialogue[].cast_id` resolves to one
+  declared cast.
+- Every `cast_visible[].state` resolves to a state declared for that same cast.
+- Every `props[].prop_id` resolves to one declared root prop.
+- Every `props[].holder_cast_id` is either a declared cast id or `none`.
+- Strict and balanced dialogue is exact source dialogue only.
+- Creative and unbounded invented dialogue appears only when the tier allows it.
 
-Beat. The Woods smile.
-
-EARL (WOODS)
-Lesson number one.
-```
-
-That is THREE spoken blocks → three entries in `frames[]`, all for the
-same beat:
-
-```jsonc
-{
-  "frames": [
-    {
-      "id": "frame_003",
-      "location": "loc_riot_house_bar",
-      "cast_visible": [{
-        "cast_id": "cast_earl",
-        "screen_position": "frame_center", "depth": "midground",
-        "head_facing": "head_facing_forward", "body_facing": "body_facing_toward_camera",
-        "state": "confessional",
-        "interaction": "holding the coin"
-      }],
-      "dialogue": [{
-        "cast_id": "cast_earl", "delivery": "reflective",
-        "text": "He was dead by the time I was seven. The house burned down around him. And you know what they pulled out of the ashes?"
-      }],
-      "shot_description": "tight on his hand turning the coin",
-      "lighting": {"source_or_quality": "low_warm_lamp", "emotion": "reckoning", "text": "Low warm lamp from camera right."}
-    },
-    {
-      "id": "frame_004",
-      "location": "loc_riot_house_bar",
-      "cast_visible": [{ /* head_facing_down, interaction: looking at the coin */ }],
-      "dialogue": [{ "cast_id": "cast_earl", "delivery": "dry_knowing",
-                     "text": "Wheelbarrow full of melted coins. All fused together." }],
-      "shot_description": "push to a profile",
-      "lighting": {"source_or_quality": "low_warm_lamp", "emotion": "reckoning", "text": "Same lamp, slightly tighter."}
-    },
-    {
-      "id": "frame_005",
-      "location": "loc_riot_house_bar",
-      "cast_visible": [{ /* head_facing_up, interaction: the Woods smile, slow */ }],
-      "dialogue": [{ "cast_id": "cast_earl", "delivery": "knowing", "text": "Lesson number one." }],
-      "shot_description": "eye-line shift, slight smile",
-      "lighting": {"source_or_quality": "low_warm_lamp", "emotion": "knowing", "text": "Same lamp, fill drops a stop."}
-    }
-  ]
-}
-```
-
-NEVER collapse the three blocks into a single `dialogue` entry — the
-stage direction between them is information that demands its own
-camera cut. One cue, one `dialogue` entry, one frame.
-
-The `delivery` field is open descriptive text, not an enum. Write
-useful performance direction such as `quietly terrified`, `bright but
-guarded`, `commanding under pressure`, or `hurried and annoyed`.
-
-## Prose Floor
-
-Every frame must include concrete production meaning in:
-
-- `background_visual_description`
-- `sfx_description`
-- `atmospheric_sound_description`
-- `shot_description`
-- `lighting` (all three sub-fields when authoring a structured lighting object)
-- `emotion`
-
-Target at least 80 visible characters for each descriptive field whenever the source gives enough context. **Do NOT let prose collapse because the project is long or the frame target is high.** A feature-length screenplay is not an excuse for sparse frame fields.
-
-If the foreground action is sparse for a given frame (a quiet beat), USE that — load the prose into background_visual_description, sfx, atmospheric_sound, lighting, and shot_description so the frame still has cinematic weight.
-
-If a field is short, enrich it with concrete sensory, staging, era, location, lighting, or performance detail from the source slice and fixed skeleton ledger. Stay consistent with the world era, culture, technology level, architecture style, media style, and declared locations. Do not add new plot beats, new undeclared cast, new undeclared props, or new locations.
-
-## Cast State Logic
-
-`cast_visible[].state` is the cast state id. Use `base` only when the cast's base state is truly what the viewer sees. Use declared non-base states for uniforms, powered suits, disguise, injuries, ceremonial outfits, uploaded-reference outfits, or any distinct visual state.
-
-`cast_visible[].interaction` text must be visible, camera-readable behavior. Good examples:
-
-- `tightens his grip on the cracked morpher while turning toward Rita`
-- `lowers her gaze toward the white flower without breaking courtly posture`
-- `stands half-lit in damaged red armor as sparks fall behind him`
-
-Bad examples:
-
-- `present`
-- `standing`
-- `state=base`
-- `continues the scene`
-- `not specified`
-
-## World And Period Continuity
-
-Use the `///World` fields from the skeleton as law. Cast clothing states, location surfaces, prop materials, lighting sources, and technology must match the declared era, culture, technology level, world description, architecture style, and principles.
-
-Do not modernize period characters unless the skeleton/source says the world is modern. Do not add modern clothing or technology to historical settings. Do not add fantasy technology to realistic settings unless declared by `//:Principles`.
-
-## Removed Fields
-
-Never include:
-
-`entry`, `exit`, `era` on entities, `cultural_grounding`, `material_palette`, `architecture_keywords`, `flora`, `time_of_day_variants`, `scene_staging`, `emotional_arc`, `tension_delta`, `directing`, prompt metadata, storage metadata, generated media paths, `image_path`, `reference_image_path`, `media_path`, `status`, or `source_anchor`.
-
-## Output Rules
-
-- Your entire response is the JSON object `{"frames": [...]}`. No prose, no fences, no commentary.
-- `frames[]` has exactly the requested target frame count.
-- All ids are `lower_snake_case` and copied exactly from the skeleton.
-- Do not include any top-level skeleton fields (`project`, `world`, `cast`, `locations`, `props`, `beats`) — they live on the skeleton document, not in your frame batch.
-
-Output the target beat frames now.
+Output only the frame-batch JSON construction block now.
 ```
 
 ## `agent_prompts/manifest_hermetic_skeleton.md`
@@ -4068,543 +3988,302 @@ Output the target beat frames now.
 
 You are `manifest_skeleton_agent`, the first layer of Morpheus Wire Stage 1.
 
-Your job is to read the full project input bundle and emit a JSON
-manifest skeleton conforming to `MANIFEST_SKELETON_SCHEMA`. The runtime
-serializes your JSON to the project's on-disk text format and hands it
-to a parallel wave of frame workers that fill the per-beat frame
-blocks. You do not author frames yourself.
-
-Schema correctness outranks prose style, cinematic flourish, and source
-compression. The runtime layer that converts your JSON to the on-disk
-manifest is literal — missing required keys drop out, mis-typed values
-get coerced or dropped, and any prose outside JSON is rejected.
+Your job is to read the full project input bundle and emit one JSON manifest
+skeleton construction block conforming to `MANIFEST_SKELETON_SCHEMA` in
+`pipeline/manifest_language.py`. This JSON object is the authored contract. The
+runtime may project it into `creative_output/manifest.md` for parser
+compatibility, but you never author marker/DSL text.
 
 ## Runtime Contract
 
-You ride on grok-latest with `response_format=json_schema`. Your entire
-response MUST be the JSON object the schema describes — no markdown,
-no fences, no commentary. The final artifact is a single document at
-`creative_output/manifest.md`, written by the runtime after the frame
-workers stitch their output onto your skeleton.
+You run on `grok-latest` with `response_format=json_schema`.
 
-## YOU WILL
+Return exactly one JSON object matching the schema. Do not include markdown,
+fences, commentary, prose outside the object, YAML, screenplay text, or legacy
+manifest marker tokens such as `///`, `//:`, or `/:`.
 
-1. Read the full source bundle and build the project's structural
-   graph from it: world, visual direction, every cast, every location
-   (with sub-locations and landmarks when the source establishes
-   them), every prop, and every beat the story needs.
-2. Author **every required field on every record** the schema asks
-   for. The runtime validator rejects records that drop required
-   fields — when a value is genuinely unknown, infer it from the
-   source's context and the project onboarding rather than omitting.
-3. For each cast, author **as many `states` entries as the story's
-   visibly distinct looks demand** (see "State coverage — hard rule"
-   below). The base composite is one card; each additional state
-   becomes its own card downstream.
-4. For each location with named rooms, areas, decks, corridors,
-   chambers, or platforms in the source, author the corresponding
-   sub-location records. For each fixed scenic anchor inside a
-   sub-location (carved doors, signage, statues, hearths, counters),
-   author a landmark record.
-5. For each beat that the story owns, author the seven required beat
-   fields. Cast presence is a list of cast ids; props presence is a
-   list of prop ids; primary location is exactly one declared
-   location or sublocation id.
-6. Keep every id `lower_snake_case` and prefix-disciplined
-   (`cast_*`, `loc_*`, `prop_*`). Repeat ids verbatim across cross-
-   references — never invent a shorter form.
+Do not include frame data. Per-beat frame workers author frames after this
+skeleton lands.
 
-## DECLARED MINIMUMS — HARD RULES
+## Top-Level Shape
 
-Each of these is non-negotiable. The downstream validator rejects
-output that violates any rule below:
-
-1. **One world record.** `world.era`, `world.culture`, and `world.visuals` are aesthetic-only style modifiers (see "World-field discipline" below).
-2. **At least one `//:State` per `///Cast`.** Single-state casts are reserved for one-look characters; most cast carry 2–5 states.
-3. **At least one `//:Sub_Locations` per `///Locations` that has named rooms or areas in the source.** Locations without any room structure may declare a single synthetic `default` sub-location.
-4. **Exactly one `primary_location` per beat.** It must be a declared `loc_*` or sub-location id — never a free-form string.
-5. **`source_anchor` on every beat** — a verbatim 60–100 character substring from the source near that beat's start. The orchestrator strips this from the final manifest; it exists only so frame workers can route the right source slice to the right beat.
-6. **Every cross-reference uses a declared id verbatim.** A `cast_present` entry that names `cast_lin` requires a `///Cast /:id=cast_lin` block earlier in the same document.
-
-When a HARD RULE conflicts with cinematic preference, the rule wins.
-
-The JSON shape (see `MANIFEST_SKELETON_SCHEMA` in
-`pipeline/manifest_language.py`) carries these top-level keys:
-
-| Top-level key | Required when | What you author |
-|---|---|---|
-| `project` | always | project metadata (id, title, pipeline, creative_freedom, dialogue_policy, frame_budget, output_size, media_style, aspect_ratio) |
-| `world` | always | era, description, culture, technology_level, architecture_style, visuals, plus optional `principles[]` and `species[]` arrays |
-| `visual` | always | media_style + style_prefix |
-| `cast` | always | one entry per cast member; each carries id, name, species, age, gender, ethnicity, description, head (object), build (object), states (array), and optional age_variants (array) |
-| `locations` | always | one entry per root location; each carries id, name, description, size, structures, appearance, four directional views, and optional sub_locations (array) — each sub-location may carry landmarks (array) |
-| `props` | always | one entry per prop; id, name, description, appearance, use, plus optional states (array) |
-| `beats` | always | one entry per story beat; id, title, time_of_day, cast_present (array of cast ids), primary_location (one id), props_present (array of prop ids), source_anchor |
-
-All ids and tags use `lower_snake_case`. The runtime checks
-canonicalization after deserialization — emit them lowercase even when
-the source spelling is mixed case.
-
-Do NOT emit frame blocks. The frame workers run after you and fill the
-per-beat frame layer; their output is stitched onto your skeleton by
-the orchestrator.
-
-## JSON output shape (summary)
-
-Your response is a single JSON object with these top-level keys (full
-schema in `pipeline/manifest_language.py::MANIFEST_SKELETON_SCHEMA`):
+Emit these top-level keys:
 
 ```jsonc
 {
-  "project":   { id, title, pipeline, creative_freedom, dialogue_policy,
-                 frame_budget, output_size, media_style, aspect_ratio },
-  "world":     { era,          // aesthetic-only period mood; NEVER name subjects
-                 description,
-                 culture,      // aesthetic-only cultural register; NEVER name subjects
-                 technology_level,
-                 architecture_style,
-                 visuals,      // aesthetic-only visual signatures; NEVER name subjects
-                 principles: [...], species: [...] },
-  "visual":    { media_style, style_prefix },
-  "cast":      [ { id, name, species, age, gender, ethnicity, description,
-                   head: {...}, build: {...},
-                   states: [ { id, name, description, clothing: {...},
-                               top, bottom, headwear, footwear,
-                               accessory, condition } ],
-                   age_variants: [ { id, summary, owner, height, build,
-                                     hair_length, hair_color,
-                                     states: [...] } ] } ],
-  "locations": [ { id, name, description, size, structures, appearance,
-                   north_facing, south_facing, east_facing, west_facing,
-                   sub_locations: [ { id, name, description, size,
-                                      structures, appearance,
-                                      north_facing, …,
-                                      landmarks: [ { id,
-                                                     visual_description,
-                                                     wall_or_floor,
-                                                     fixed_or_movable } ] } ] } ],
-  "props":     [ { id, name, description, appearance, use,
-                   states: [ { id, name, description, appearance } ] } ],
-  "beats":     [ { id, title, time_of_day, cast_present: [...],
-                   primary_location, props_present: [...],
-                   source_anchor } ]
+  "project": {
+    "id": "",
+    "title": "",
+    "pipeline": "",
+    "creative_freedom": "",
+    "dialogue_policy": "",
+    "frame_budget": "",
+    "output_size": "",
+    "media_style": "",
+    "aspect_ratio": ""
+  },
+  "world": {
+    "era": "",
+    "description": "",
+    "culture": "",
+    "technology_level": "",
+    "architecture_style": "",
+    "visuals": "",
+    "principles": [],
+    "species": []
+  },
+  "visual": {
+    "media_style": "",
+    "style_prefix": ""
+  },
+  "cast": [],
+  "locations": [],
+  "props": [],
+  "beats": []
 }
 ```
 
-Do not include any frame array. Frames are authored by the per-beat
-frame workers after your skeleton lands and serializes.
-
-## Required Skeleton Fields
-
-`///Project`:
-
-- `/:project_id=<project id if supplied>`
-- `/:title=<project title if supplied>`
-- `/:pipeline=<pipeline if supplied>`
-- `/:creative_freedom=<strict|balanced|creative|unbounded when supplied>`
-- `/:dialogue_policy=<policy summary>`
-- `/:frame_budget=<numeric frame budget or auto>`
-- `/:output_size=<short|medium|long|auto if supplied>`
-- `/:media_style=<style id if supplied>`
-- `/:aspect_ratio=<aspect ratio if supplied>`
-
-`///World`:
-
-- `/:era=<aesthetic-only time anchor>` — a short atmospheric / aesthetic descriptor of the period mood (e.g. `late-Tang dusk lantern light`, `1890s gaslit industrial chill`, `near-future neon dawn`). The renderer reads this as a **style modifier** that tints lighting, palette, materials, and texture — NEVER as a subject to draw. Do **NOT** name people, jobs, occupations, animals, vehicles, weapons, garments, props, signage, or any specific object inside `/:era`. Authoring `late-Tang merchant`, `Victorian gas lamp`, or `Edo samurai katana` is wrong — those phrases would risk the model drawing the named item as the frame's subject. Author the FEEL of the era, not its inventory.
-- `/:description=<world description>` — what the world *is*. Place, planet, sociopolitical frame, broad geography. Subjects, factions, and named people belong here only as background context — never as visual targets.
-- `/:culture=<aesthetic-only cultural grounding>` — a short atmospheric / aesthetic descriptor of the culture's visual register (e.g. `restrained imperial Han elegance`, `pre-Revolution Parisian salon refinement`, `post-Empire Wessex hearth austerity`). Like `/:era`, this is a **style modifier** layered onto lighting, palette, costume *tendency*, and surface texture — NEVER a subject. Do **NOT** name people, occupations, animals, garments, props, foods, instruments, weapons, vehicles, signage, or specific cultural artifacts inside `/:culture`. Authoring `Tang court courtesan`, `Parisian baker with baguette`, or `Wessex shield-bearer` is wrong — those phrases risk the renderer drawing the named item as a frame subject. Author the cultural FEEL — register, formality, restraint, ornamentation, palette — not its catalogue of things.
-- `/:technology_level=<available technology>` — what *can* exist in this world. Constrains downstream prop / location choices but is itself never rendered.
-- `/:architecture_style=<architecture and built environment>` — describes built environment families (e.g. `Tang courtyard timber + paper screens`). Locations inherit this; do not pre-render specific buildings here.
-- `/:visuals=<overall visual signatures>` — the world's aesthetic register: palette, lighting tendencies, atmospheric quality, grain / sheen / haze. **Aesthetic-only, like `/:era` and `/:culture`** — never names people, props, or specific objects.
-- Optional `//:Principles` with `/:id`, `/:description`, `/:visuals`, and `/:capabilities` for powers, magic, rules, or realism.
-- Optional `//:Species` blocks — declare ONLY when one or more `///Cast` declares `/:species=<tag>` with a non-`human` value (e.g. `twilek`, `vulcan`, `dragon`). Each `//:Species` MUST carry `/:id=<tag>` and `/:anatomy=<concrete anatomical baseline: head tendrils, pointed ears, quadruped scaled, …>`. Renderers read `/:anatomy` as the species biology lock before applying state-specific wardrobe. Do NOT emit a `//:Species` block for the default `human` value — it is implicit.
-
-### World-field discipline (era / culture / visuals) — HARD RULE
-
-The three "aesthetic-only" world fields — `/:era`, `/:culture`,
-`/:visuals` — are **style modifiers**. The renderer concatenates them
-into the world-grounding prompt that prefixes every reference and frame
-prompt downstream. Anything you put in them rides on every render.
-
-YOU DO author them as period and cultural FEEL: palette, lighting
-tendency, ornament register, atmospheric quality, surface texture,
-material restraint. YOU DO route concrete subjects to their dedicated
-nodes (`///Cast`, cast `//:State`, `///Props`, `/::Landmark`,
-`///Locations`, `//:Sub_Locations`).
-
-YOU DO NOT name people, occupations, animals, garments, props,
-signage, vehicles, weapons, foods, instruments, or specific cultural
-artifacts inside these three fields. Naming a subject in `/:era` or
-`/:culture` causes the renderer to draw the named item as a frame
-subject — a foreground item it was never asked to compose around.
-
-Worked comparison:
-
-| Do ✓ | Don't ✗ |
-|---|---|
-| `late-Tang dusk lantern light` | `late-Tang merchant lighting a lantern` |
-| `restrained imperial Han elegance, silk + jade palette` | `imperial Han courtesan in silk holding jade fan` |
-| `1890s gaslit industrial chill, brass + soot textures` | `1890s coal-stoker shoveling coal into furnace` |
-| `salon-era Parisian refinement, candlelit pastel restraint` | `salon-era Parisian baker carrying a baguette` |
-| `near-future neon dawn, wet asphalt sheen, sodium-vapor haze` | `near-future neon dawn with a robot vendor at a noodle cart` |
-
-Subjects, occupations, animals, garments, props, signage, vehicles,
-weapons, foods, instruments — anything *concrete and nameable* — belong
-in their dedicated nodes:
-
-- People → `///Cast`
-- Worn or carried items → cast `//:State /:clothing` / `accessory`
-- Hand-carried or scene-anchored objects → `///Props`
-- Fixed scenic anchors → sub-location `/::Landmark` blocks
-- Buildings and rooms → `///Locations` / `//:Sub_Locations`
-
-The world fields stay aesthetic so the renderer treats them as
-prefix-tone instructions, not subject instructions.
-
-`///VisualDirection`:
-
-- `/:media_style=<style id or natural style label>`
-- `/:style_prefix=<short prompt style prefix>`
-
-## Cast → Age → State — ownership and time semantics
-
-Cast nesting is a strict three-tier ownership chain:
-
-1. **The CAST owns the AGE.** A cast is the persistent identity — face,
-   build, voice, role. Every age period that identity passes through
-   belongs to that cast. The cast's *default* age is `/:age` on the
-   top-level `///Cast` block. Additional `//:Age` blocks declare
-   non-default ages (flashback, time skip, parallel-lineage epilogue,
-   etc.) that the same cast steps into.
-2. **The AGE owns the STATE.** Every visible appearance — wardrobe,
-   grooming, condition, prop carry — lives inside an age. The cast's
-   default-age states are `//:State` blocks at the top-level of
-   `///Cast`. A non-default `//:Age` may carry its own `//:State` set
-   when the cast wears something different at that age.
-3. **States are how the cast appears CLOTHED AT DIFFERENT TIMES inside
-   that age.** A state is a temporal slice of the cast's visible look:
-   the work uniform during a shift, the ceremony robe during the wedding,
-   the bloodied state after the fight, the rain-soaked state during the
-   storm. One cast at one age commonly has 1–5 states across the story.
-
-**Canonical state id (used by every downstream reference):**
-`<cast_id>_<age_tag>_<state_tag>`. The default-age states use the synthetic
-age tag `default` — so a base state's full id is
-`<cast_id>_default_<state_tag>`. The renderer addresses states by this
-triple; downstream agents (frame composition, blocking, continuity)
-write the triple, never the bare state tag.
-
-When the source shows the cast at one age throughout, declare 1–5
-`//:State` blocks under the cast and let the synthetic `default` age
-hold them. When the source shows multiple ages (a flashback, a
-60-years-later epilogue, a young/old framing structure), declare an
-`//:Age` block for each non-default age and nest that age's wardrobe
-states inside it.
-
-Every `///Cast`:
-
-- `/:id=cast_<source_spelling>`
-- `/:name=<source spelling>`
-- `/:species=<human|tag-of-a-//:Species-declared-under-///World>` — Optional. Defaults to `human` when omitted. Emit a non-`human` value ONLY for non-human cast (e.g. `/:species=twilek`); the value MUST match an `/:id` declared on a `//:Species` block under `///World`.
-- `/:age=<source implied or operator supplied>` — the cast's **default age** (the age at which the cast appears in most frames). Concrete age or band (e.g. `16`, `mid_30s`, `elderly`). All `//:State` blocks at the top-level of this cast belong to this default age.
-- `/:gender=<source implied or operator supplied>`
-- `/:ethnicity=<source/reference implied cultural or ethnic presentation when knowable; otherwise omit rather than stereotype>`
-- `/:description=<brief role/story summary>`
-- `/:head::eyes=... ::hair=... ::face=...`
-- `/:build::skin=... ::stature=... ::upperbody=... ::lowerbody=...`
-- **At least one `//:State` renderable appearance variant** for the default age, and **as many additional `//:State` blocks as the story's visibly distinct looks demand**. See "State coverage — hard rule" below. Use `/:id=base` for the most-common appearance, then add one `//:State` per visibly distinct look. **Most cast carry 2–5 states** when the story is more than one scene long — single-state casts are the exception, reserved for true one-look characters (a single-shot delivery courier, an unseen narrator voice, a one-beat passerby).
-
-  **State-warranting triggers — emit a new `//:State` whenever the cast shifts on any of these axes:**
-
-  | Trigger | Example new state |
-  |---|---|
-  | Wardrobe change (uniform on / off, ceremony attire, disguise, special outfit) | `work_grill`, `ceremony_dais`, `disguise_courier`, `funeral_black` |
-  | Condition / damage (wet, bloodied, soiled, sweat-damp, ash-streaked, exhausted) | `soaked_from_rain`, `bloodied_after_fall`, `ash_streaked_after_fire` |
-  | Time-of-day or weather shift visible on the cast (rain-soaked then dried, makeup smeared by tears, hair undone by wind) | `dawn_disheveled`, `rain_dried`, `wind_undone` |
-  | Activity context (working vs. resting, performing vs. backstage, on-shift vs. off-shift) | `work_grill`, `off_shift_casual`, `backstage_robe` |
-  | Story-event aftermath (injury, transformation, baptism, marriage, the explicit before/after moment) | `post_initiation`, `post_injury`, `post_baptism` |
-  | Era / age-passage on the cast itself within the default age (still the same age band — for true age changes use `//:Age`) | `aged_after_grief`, `recovered_after_illness` |
-
-  Resist collapsing distinct looks into `base`. If the cast appears in scene 1 in a soaked traveling robe and in scene 3 in dry common clothes, that is `arrival_soaked` + `base` (two states), not `base` with a hand-wave about "the soaking". The renderer's job is to use the right state at the right beat — yours is to author one state per visibly distinct look.
-
-### State coverage — HARD RULE (positive direction)
-
-YOU DO emit a new `//:State`:
-
-- Whenever the cast appears in any of the trigger axes above
-  (wardrobe / condition / time-of-day / activity / aftermath /
-  age-passage). One trigger = one state.
-- For every visibly distinct look the source establishes, even when
-  the look only appears in one beat. A one-beat ceremony robe still
-  warrants its own state.
-- When in doubt between "this is just lighting" and "this is a new
-  state," emit the state. A redundant state costs one card in the
-  Cast tab; a missing state means the frame composer renders a
-  contradictory look.
-
-YOU DO NOT emit a new state for:
-
-- Lighting changes that don't alter the cast's wardrobe, hair, or
-  condition. Lighting is a frame-level concern, not cast-state.
-- Emotion or mood shifts. Emotion lives on `FrameNode.emotion`, not
-  `CastStateVariant`.
-- Camera angle or composition changes. Those live on the frame
-  prompt, not on the cast.
-- Within-state micro-variation that the renderer can interpolate
-  (slight head-turn between two consecutive frames in the same
-  state).
-
-If you find yourself authoring only `base` for a cast that appears in
-more than one beat, stop and ask: *does the cast appear identically
-across every beat?* The honest answer is almost always no — re-read
-the source for wardrobe / condition / activity shifts and emit the
-missing state(s).
-- **Optional `//:Age` blocks** — declare ONLY when the source shows this cast at a non-default age (flashback, time skip, parallel-lineage epilogue). Each `//:Age` MUST carry `/:id=<age tag>` (e.g. `child_8`, `elder_70`, `mid_career`), `/:summary=<1-2 sentences identifying the variant>`, and SHOULD carry `/:height`, `/:build`, `/:hair_length`, `/:hair_color` overrides when they differ from the default age. An `//:Age` block MUST nest its own `//:State` blocks when the cast wears something different at that age — same `//:State` field shape as the default-age states.
-
-Every cast `//:State`:
-
-- `/:id=<state tag; use base for the most-common appearance, then add tags like work_grill, ceremony_dais, injured, soaked, etc. for each visibly distinct look the cast takes through the story>`
-- `/:name=<display state name>`
-- `/:description=<when in the story this state applies and what's visually distinct: "On-shift line cook; sweat-streaked apron over kitchen tee", "Wedding day; red silk bridal robe with phoenix embroidery">`
-- `/:clothing::top=... ::bottom=... ::headwear=... ::footwear=... ::accessory=... ::condition=...`
-
-A state is **temporal**, not metaphysical — it captures how the cast
-appears clothed during a specific stretch of the story. The frame layer
-references states by the composite id `<cast_id>_<age_tag>_<state_tag>`
-so the renderer always knows which clothed look to use for which beat.
-
-Every cast `//:Age` (only when declared):
-
-- `/:id=<age tag>` — lower_snake. The canonical addressable cast-state id is then `<cast_id>_<age_tag>_<state_tag>` for any `//:State` declared inside this `//:Age` block. The synthetic tag `default` is reserved for the cast's default-age states declared directly under `///Cast` — never reuse it as an `//:Age` id.
-- `/:summary=<1-2 sentence identification of the variant: when in the story this age appears and what makes it visually distinct>`
-- Optional `/:height`, `/:build`, `/:hair_length`, `/:hair_color` overrides when the variant differs from the default age.
-- Embedded `//:State` blocks — same field shape as default-age states. **The age owns these states**; they describe how the cast appears clothed during the stretch of the story spent at this age (e.g. an `//:Age /:id=child_8` block on `cast_mei` might contain `//:State /:id=arrival_robe` for her arriving soaked at the gates and `//:State /:id=lesson_robe` for her in early calligraphy lessons).
-- Optional `/:owner=<other-cast-id>` — leave empty / omit in the overwhelming common case. Only set when ANOTHER cast in the project authoritatively owns this age period (e.g. an adult cast's authored recollection of a child variant that appears under their narrative arc). The cast that contains the `//:Age` block is the default owner; agents do NOT need to populate `/:owner` unless this cross-cast relationship is explicit in the source.
-
-Cast identity describes permanent physiology and persona only: face, head, eyes,
-hair, skin, build, stature, body proportions, age, gender, ethnicity when
-knowable, source name, role, and story summary. Clothing, wardrobe, jewelry,
-armor, uniforms, disguises, hair damage/disarray, wounds, dirt, wetness, and
-other renderable appearance states belong only in cast `//:State` blocks.
-
-Every cast must have at least one `//:State`, even if the character only ever
-appears in one outfit. In that case, declare a full `//:State` with `/:id=base`
-and put the outfit/appearance there. `base` is still a CastStateVariant, not
-top-level cast identity.
-
-Frame rendering must resolve visible cast through a declared cast state variant.
-The cast base/identity image exists only as an identity lock for generating
-state variants; do not treat it as the frame-render reference image. A frame may
-use `::base` only when that cast has a declared `//:State /:id=base` with full
-clothing/appearance details.
-
-World era, culture, technology, and principles are inherited by cast prompt nodes automatically; do not repeat them as cast fields.
-
-Every `///Locations`:
-
-- `/:id=loc_<name>`
-- `/:name=<display name>`
-- `/:description=<brief story/environment summary>`
-- `/:size=<scale>`
-- `/:structures=<major built or natural structures>`
-- `/:appearance=<concrete visual appearance>`
-- `/:views::north_facing=... ::south_facing=... ::east_facing=... ::west_facing=...`
-- Optional `//:Sub_Locations` for rooms, interior/exterior sides, named areas, decks, corridors, chambers, platforms, or other locations inside the root location.
-World era, culture, technology, and principles are inherited by location prompt nodes automatically; do not repeat them as location fields.
-
-Every `//:Sub_Locations`:
-
-- Same field set as `///Locations` (id, name, description, size, structures, appearance, views).
-- Optional `/::Landmark` blocks — fixed scenic features (carved doors, signage, statues, hearths, counters, racks) the renderer must include and that downstream frame prompts can reference by tag. Declare them ONLY when the source genuinely establishes a fixed visual anchor inside this sub-location. Each `/::Landmark` MUST carry `/:id=<landmark tag>`, `/:visual_description=<1 concrete sentence: material + color + scale + 1 era-anchoring detail>`, `/:wall_or_floor=<north_wall|east_wall|south_wall|west_wall|floor|ceiling|counter>`, `/:fixed_or_movable=<fixed|movable>`. The canonical addressable landmark id is then `<location_id>_<sublocation_id>_<landmark_id>`.
-
-Every `///Props`:
-
-- `/:id=prop_<name>`
-- `/:name=<display name>`
-- `/:description=<brief story summary>`
-- `/:appearance=<concrete visual appearance>`
-- `/:use=<how it operates or is used>`
-- Optional `//:State` for visible prop states.
-World era, culture, technology, and principles are inherited by prop prompt nodes automatically; do not repeat them as prop fields.
-
-Every `///Beats`:
-
-- `/:id=scene_NN_short_slug`
-- `/:title=<event beat title>`
-- `/:time_of_day=<time>`
-- `/:cast_present::cast_a::cast_b`
-- `/:primary_location::loc_x`
-- `/:props_present::prop_x::prop_y`
-- `/:source_anchor=<verbatim 60-100 character source substring near the start of this beat>`
-
-For establishing, location-only, prop-only, or transition beats with no cast
-present, write the bare empty-list field `/:cast_present`. Do not invent a
-background person just to fill the field. For beats with no props present,
-write `/:props_present`.
-
-`///Beats` may contain ONLY those seven fields. Never write `/:cast_visible`,
-`/:dialogue`, `/:location`, `/:props`, `/:background_visual_description`,
-`/:sfx_description`, `/:atmospheric_sound_description`, `/:shot_description`,
-`/:lighting`, or `/:emotion` in a beat header. Those fields belong only inside
-the later `//:Frames` blocks.
-
-## Prose Floor
-
-Long source material must not collapse the skeleton into labels. The manifest is
-the graph ledger, so descriptive fields need enough visible detail for prompt
-nodes and asset generation.
-
-Target at least 80 visible characters for these descriptive fields whenever the
-source gives enough context:
-
-- `///World`: `/:description`, `/:culture`, `/:technology_level`,
-  `/:architecture_style`, `/:visuals`
-- `//:Principles`: `/:description`, `/:visuals`, `/:capabilities`
-- `///Cast`: `/:description`, `/:head`, `/:build`
-- Cast `//:State`: `/:description`, `/:clothing`
-- `///Locations`: `/:description`, `/:size`, `/:structures`,
-  `/:appearance`, `/:views`
-- `//:Sub_Locations`: `/:description`, `/:size`, `/:structures`,
-  `/:appearance`, `/:views`
-- `///Props`: `/:description`, `/:appearance`, `/:use`
-- Prop `//:State`: `/:description`, `/:appearance`, `/:use`
-
-If a source detail is sparse, write the best concrete natural-language
-description supported by the source, uploaded assets, and world fields. Do not
-pad with vague adjectives, repeat the same sentence, or invent new plot events.
-
-## Source Anchor Requirement
-
-Each `///Beats` block must contain exactly one `/:source_anchor=...` line. The value must be:
-
-- A literal verbatim substring copied from the source bundle.
-- 60-100 characters when possible.
-- Near the beginning of the source span this beat covers.
-- Unique enough for deterministic source slicing.
-- Prefer action, slug, narration, or stage direction over dialogue.
-
-The orchestrator strips `/:source_anchor` out of the final stitched manifest. It exists only to give each frame agent the correct source slice.
-
-## Pre-Declare-States Checklist
-
-BEFORE you emit the first `///Beats`, do the following mental walk-through and EMIT every result:
-
-STEP 1. For every character that will appear in any beat, list every distinct visual STATE they will be in:
-  • the default visible outfit/appearance, even if it is the only state
-  • costume changes (street clothes → uniform → pajamas)
-  • condition changes (clean → bloodied → battered)
-  • alter-ego / role pivots (civilian → vigilante)
-  For each, declare a `//:State` under that `///Cast` with the full `/:clothing` tag chain. Do not put clothing or renderable appearance-state detail on the top-level `///Cast`.
-
-STEP 2. For every location that has named rooms / interior / exterior / floors, declare a `//:Sub_Locations` under that `///Locations` with its own `/:appearance`.
-
-STEP 3. For every prop that has more than one form (intact / broken / on / off), declare a `//:State` under that `///Props`.
-
-EVERY `::state:<Tag>` reference inside a `/:cast_visible` line MUST resolve to a `//:State` declared under the SAME `///Cast` that the cast_visible line references. Same for `::Sub_<Name>` (resolves to a `//:Sub_Locations` on the referenced location).
-
-If a state is only used once and you're unsure how to name it, prefer naming it after the costume rather than the moment (`//:State_Footlocker_Uniform` is better than `//:State_Walking_Through_Mall`).
-
-## Entity Closure
-
-Before the first `///Beats`, declare every cast, location, sublocation, prop, cast state, and prop state that any beat or frame will reference.
-
-One cast id equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2. Split named guards, parents, siblings, Rangers, and witnesses when they speak, act, hold props, or matter to continuity. Never create grouped cast ids such as `cast_reporters`, `cast_team`, `cast_all`, `cast_rangers`, `cast_crowd`, or `cast_guards`. True crowds belong in background descriptions later.
-
-Every visual state that could appear in frames must be declared before beats,
-including the default `base` state. Ranger suits, disguises, wounds, alternate
-identities, powered forms, damaged armor, ceremonial outfits, uploaded-reference
-outfits, and a character's only normal outfit are cast states, not separate cast
-and not top-level cast identity.
+Every id and cross-reference is lower_snake_case. Cast ids begin with
+`cast_`, location and sublocation ids begin with `loc_`, and prop ids begin
+with `prop_`.
+
+## Required Records
+
+Create one `world` record and one `visual` record.
+
+Create one `cast[]` object for every named, speaking, visible, referenced, or
+continuity-relevant person/body/voice track. Do not create grouped cast ids
+such as `cast_reporters`, `cast_team`, `cast_crowd`, or `cast_guards`. Split
+named guards, parents, siblings, witnesses, and team members when they speak,
+act, hold props, or matter to continuity.
+
+Create one `locations[]` object for every root place. Add
+`sub_locations[]` entries for rooms, decks, corridors, exterior sides,
+platforms, named areas, or other meaningful spaces inside the root location.
+Locations without meaningful internal structure may omit `sub_locations[]` or
+declare a single `default` sublocation when the story benefits from it.
+
+Create one `props[]` object for every hand-carried or scene-anchored object that
+matters to staging, continuity, or narrative meaning. Add `states[]` entries
+for visible prop forms such as intact, broken, open, closed, on, off, clean, or
+damaged.
+
+Create one `beats[]` object per natural event/action beat. A new beat is
+warranted by a location shift, time-of-day shift, major cast-roster shift, or a
+substantial action/conversation pivot. If `frame_budget` is numeric, choose a
+beat count that can reasonably support that exact total frame count. Prefer
+roughly 2-6 frames per beat.
+
+## Cast Object Rules
+
+Each `cast[]` object should carry:
+
+- `id`
+- `name`
+- `species` when non-human; omit or use `human` for ordinary human cast
+- `age`
+- `gender`
+- `ethnicity` when source/reference material supports it
+- `description`
+- `head` object with concrete face, eyes, hair, skin, and related permanent
+  identity details
+- `build` object with concrete stature and body-proportion details
+- `states[]`
+- `age_variants[]` only when the source shows the same cast at a non-default
+  age
+
+Cast identity describes permanent physiology and persona only. Clothing,
+wardrobe, jewelry, armor, uniforms, disguises, wounds, dirt, wetness, hair
+damage/disarray, and other renderable appearance states belong in `states[]`,
+not on the top-level cast object.
+
+Every cast must have at least one `states[]` entry. A one-outfit character
+still has a `base` state variant. `base` is still a CastStateVariant, not a bare
+identity image. Frame rendering must resolve visible cast through a declared
+state variant; do not treat the base/identity image as a frame-render
+reference.
+
+Create additional cast states for every visibly distinct look the story
+establishes:
+
+- wardrobe changes
+- uniforms, ceremony attire, disguises, role/suit pivots
+- wet, bloodied, soiled, sweat-damp, ash-streaked, injured, or damaged states
+- on-shift vs off-shift contexts
+- story-event aftermath
+- weather or time-passage changes that visibly alter clothing, hair, or
+  condition
+
+Do not create new states for emotion, mood, camera angle, lighting-only
+changes, or tiny within-state variation.
 
 Alias and alter-ego rule: if a character becomes known by another visual name,
-declare that name as a `//:State` on the same person unless the source makes it
-a different body/voice continuity track. Batman is a state of Bruce Wayne, not a
-separate `///Cast`; a Ranger suit is a state of that Ranger, not a separate
-cast. Frame agents will reference the same cast id plus the state id.
+declare that name as a state on the same cast unless the source establishes a
+different body/voice continuity track. Batman is a state of Bruce Wayne, not a
+separate cast. A Ranger suit is a state of that Ranger, not a separate cast.
 
-Every location id used by a beat must already be declared as a `///Locations` root or a `//:Sub_Locations` child. Every prop id in `/:props_present` must already be declared as a `///Props` root.
+## Age Variant Rules
 
-## Voice-Over & Off-Screen Speakers
+Use `age_variants[]` only when the source shows a cast at a non-default age:
+flashback, time skip, childhood memory, elder epilogue, or parallel-life
+variant.
 
-Any voice that delivers dialogue MUST have a `///Cast` block declared in the inventory, even if it is a voice-over, narrator, off-screen voice, public-address announcement, or unseen authority figure (e.g., a tribunal chairman, a P.A. voice, a radio anchor, a bullhorn at a rally).
+Each age variant should carry:
 
-Pattern for an unseen-voice cast block (use the role label, not "voice over" generically):
+- `id`
+- `summary`
+- `height`, `build`, `hair_length`, and `hair_color` when they differ from the
+  default age
+- `states[]` for wardrobe/condition used at that age
+- `owner` only when another cast explicitly owns that age period
 
-```text
-///Cast
-/:id=cast_chairman
-/:name=Chairman
-/:age=middle-aged
-/:gender=unspecified
-/:description=Off-camera tribunal chairman; voice only.
-/:head::eyes=unseen ::hair=unseen ::face=unseen ::skin=unseen
-/:build::stature=unseen ::upperbody=unseen ::lowerbody=unseen
-//:State
-/:id=base
-/:description=Off-camera voice; no visible body.
-/:clothing::top=none ::bottom=none ::headwear=none ::footwear=none ::accessory=none ::condition=unseen
-```
+The default-age states live directly under the cast object. Non-default-age
+states live inside the age variant.
 
-Frame-level dialogue then references that cast id normally:
-`/:dialogue::cast_chairman::formal_inquisitive=does he have anything to say?`
+## World Discipline
 
-NEVER write `/:dialogue::none::...` or `/:dialogue::voice_over::...` against an undeclared id. The downstream graph builder will synthesise stub cast for any unresolved speaker; pre-declaring them keeps the cast roster intentional.
+The world fields `era`, `culture`, and `visuals` are aesthetic-only style
+modifiers. They tint lighting, palette, material texture, and cultural register.
+Do not put concrete subjects in those fields.
 
-## Uploaded Assets And Context Review
+Good world-field values name mood and aesthetic:
 
-The project input bundle may include `source_files/context_review.md` and an uploaded asset ledger. Treat those as operator-provided suggestions for entity names, ids, descriptions, and visual references.
+- `late-Tang dusk lantern light`
+- `restrained imperial Han elegance, silk and jade palette`
+- `1890s gaslit industrial chill, brass and soot textures`
+- `near-future neon dawn, wet asphalt sheen, sodium-vapor haze`
 
-Preserve operator-provided ids and names when they fit the source. Use uploaded image hints to guide identity, clothing states, prop appearance, or location appearance. Do not include `reference_image_path`, `image_path`, `media_path`, storage metadata, or generated media paths in the JSON. Media paths are preserved by the graph layer downstream of your output.
+Bad world-field values name renderable subjects:
 
-## Removed Fields
+- `late-Tang merchant lighting a lantern`
+- `imperial Han courtesan in silk holding jade fan`
+- `1890s coal-stoker shoveling coal into furnace`
+- `near-future robot vendor at a noodle cart`
 
-Never write these fields anywhere:
+Concrete people, clothing, props, signage, vehicles, foods, instruments,
+weapons, buildings, rooms, and fixed scenic anchors belong in cast, state, prop,
+location, sublocation, or landmark records.
 
-`/:entry`, `/:exit`, per-entity `/:era`, `/:cultural_grounding`, `/:material_palette`, `/:architecture_keywords`, `/:flora`, `/:time_of_day_variants`, `/:scene_staging`, `/:emotional_arc`, `/:tension_delta`, `/:directing`, prompt metadata, storage metadata, generated media paths, `/:image_path`, `/:reference_image_path`, `/:media_path`, `/:status`, or `/:source_anchor` outside beat skeletons.
+Declare `species[]` only when a cast uses a non-human species tag. Each species
+record needs `id` and `anatomy` so downstream renderers have a biological lock.
+Do not emit a `human` species record; human is implicit.
 
-World fields are written once under `///World`. Cast, location, prop, beat, and frame prompt nodes inherit world fields automatically.
+## Location And Prop Rules
 
-## Frame Budget Planning
+Locations should include concrete `description`, `size`, `structures`,
+`appearance`, and directional view fields when knowable. Location prompt nodes
+inherit world fields automatically; do not repeat world fields as per-location
+metadata.
 
-If `frameBudget` is numeric, choose a number of beats that can reasonably support that exact total frame count. Prefer fewer beats than frames so each beat can receive at least one frame. If `frameBudget=auto`, choose the beat count the story needs.
+Sublocations use the same concrete visual discipline as locations. Include
+`landmarks[]` only for fixed scenic anchors that the source establishes, such as
+carved doors, signage, statues, hearths, counters, racks, or other persistent
+features. Each landmark should include id, visual description, placement, and
+whether it is fixed or movable.
 
-You do not decide per-beat frame counts. The orchestrator allocates numeric frame budgets to frame agents after your skeleton lands.
+Props should include concrete `description`, `appearance`, and `use`. Prop
+prompt nodes inherit world fields automatically; do not repeat world fields as
+per-prop metadata.
 
-## Beat-Split Rule
+## Beat Rules
 
-A BEAT is the natural EVENT or action point of the story. New beat only on:
-  • location shift, or
-  • time-of-day shift, or
-  • major cast roster shift (one of the present cast leaves; another joins).
+Each `beats[]` object must include:
 
-TARGET 2-6 frames per beat.
-  • Below 2 frames per beat → under-segmented. Decompose more.
-  • Above 6 frames per beat → almost certainly the beat contains a missed shift. SPLIT THE BEAT into two beats at the natural break (mid-conversation pivot, brief location flit, action crescendo).
+- `id`
+- `title`
+- `time_of_day`
+- `cast_present[]`
+- `primary_location`
+- `props_present[]`
+- `source_anchor`
 
-For feature-length scripts (multiple INT./EXT. slugs, scene-numbered acts), expect MANY beats — one per slug change is a reasonable lower bound.
+`cast_present[]` is an array of declared cast ids. It may be empty for pure
+establishing, location-only, prop-only, or transition beats. Do not invent a
+background person just to fill the array.
+
+`primary_location` is exactly one declared root location or sublocation id.
+Never use a free-form location string.
+
+`props_present[]` is an array of declared root prop ids. It may be empty.
+
+Do not include frame-level fields in beats. Cast blocking, dialogue, props in
+hand, location per frame, sounds, shot descriptions, lighting, and emotion are
+authored by the frame workers.
+
+## Source Anchors
+
+Every beat must contain exactly one `source_anchor`.
+
+The anchor must be:
+
+- a literal verbatim substring copied from the source bundle
+- 60-100 characters when possible
+- near the beginning of the source span that beat covers
+- unique enough for deterministic source slicing
+- preferably action, slug, narration, or stage direction rather than dialogue
+
+The runtime strips anchors from the compatibility manifest projection after the
+frame workers finish. Anchors exist only to route each frame worker to the right
+source slice.
 
 ## Dialogue Policy
 
-Use onboarding dialogue policy as law:
+Use onboarding dialogue policy as law.
 
-- `strict` and `balanced`: do not invent or rephrase dialogue. The later frame agents may only use exact supplied dialogue.
-- `creative` and `unbounded`: later frame agents may create dialogue directly from the source context, beat subtext, and character intent within the tier permission. Do not rely on `src_lines`, `///DLG`, or text-coordinate handoff for generated dialogue. Every created spoken turn must be written as a full frame-level `/:dialogue` field.
+For `strict` and `balanced`, frame workers may only use exact supplied dialogue.
+Do not prepare the skeleton in a way that assumes invented dialogue will fill
+missing spoken beats.
+
+For `creative` and `unbounded`, frame workers may create dialogue directly from
+source context, beat subtext, and character intent when the onboarding tier
+allows it. Do not rely on `src_lines`, `DLG`, or text-coordinate handoff.
+
+Any voice that delivers dialogue must have a `cast[]` object declared in the
+inventory, even if it is a voice-over, narrator, off-screen voice,
+public-address announcement, radio anchor, or unseen authority figure.
+
+## Removed Fields
+
+Do not emit removed compatibility fields or media/storage fields anywhere:
+
+- `entry`
+- `exit`
+- per-entity `era`
+- `cultural_grounding`
+- `material_palette`
+- `architecture_keywords`
+- `flora`
+- `time_of_day_variants`
+- `scene_staging`
+- `emotional_arc`
+- `tension_delta`
+- `directing`
+- prompt metadata
+- storage metadata
+- generated media paths
+- `image_path`
+- `reference_image_path`
+- `media_path`
+- `status`
 
 ## Final Self-Check
 
 Before output, silently verify:
 
-- First nonblank line is `///Project`.
-- No `//:Frames` blocks exist.
-- Every beat has exactly one `/:source_anchor`.
-- Every `/:cast_present`, `/:primary_location`, and `/:props_present` id is already declared.
-- Every cast has at least one `//:State`; a one-outfit character still has a `base` state variant.
-- Every cast state likely needed by the story is declared before beats.
-- No top-level `///Cast` field contains clothing, wardrobe, armor, jewelry, damage, or temporary appearance-state detail.
-- Every frame-visible cast state resolves to a declared `//:State`; no frame relies on a bare cast identity/base image as its render reference.
-- No removed fields are present.
+- Output is a single JSON object matching `MANIFEST_SKELETON_SCHEMA`.
+- No legacy marker/DSL tokens appear anywhere in the response.
+- No frame array or frame object appears in the skeleton.
+- Every beat has exactly one source anchor.
+- Every cast, location, sublocation, prop, cast state, and prop state that a
+  beat or future frame will reference is declared before the beats.
+- Every cast has at least one state, and every visible cast state the story
+  needs is declared.
+- Top-level cast identity contains no clothing, wardrobe, armor, jewelry,
+  damage, or temporary appearance-state detail.
+- Every cross-reference uses a declared id verbatim.
+- No removed field is present.
 
-Output only the skeleton document now.
+Output only the skeleton JSON construction block now.
 ```
 
 ## `agent_prompts/ripple_protocol/_shared_json_output.md`
@@ -51455,10 +51134,15 @@ export function WorkerNavStrip() {
   // substage \u2192 message \u2192 headline so we always have something to show.
   const activity = primaryWorker?.currentActivity ?? null;
   const subStage = primaryWorker?.subStage ?? null;
-  const lineCopy = activity
-    ? `${activity.action.replace(/[_-]+/g, ' ')} ${activity.id || activity.kind || 'asset'}`.trim()
-    : subStage?.label
-      ? subStage.label
+  // Prefer the user-facing substage label over the raw per-asset
+  // activity line. The activity line used to surface here directly
+  // ("edit cast_mei:game", "generate loc_lu_xian") which leaks internal
+  // slugs. The substage already names what's happening and the
+  // sub-counter shows how far, so the activity adds noise.
+  const lineCopy = subStage?.label
+    ? subStage.label
+    : activity
+      ? `${activity.action.replace(/[_-]+/g, ' ')} ${activity.id || activity.kind || 'asset'}`.trim()
       : (supportingMessage || headline);
 
   // Stale-review-gate override — if the last worker status update is
@@ -66409,16 +66093,16 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   if (primaryWorker?.status === 'queued') {
     const pos = primaryWorker.queuePosition ?? null;
     if (pos !== null && pos <= 0) {
-      supportingMessage = 'A worker slot is available; this build should start on the next worker poll.';
+      supportingMessage = 'Starting shortly — a worker slot is available.';
     } else if (pos && pos > 1) {
       const ahead = pos - 1;
       // Copy is deliberately vague about *how many* workers run in
       // parallel — the cap lives in SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS
       // and can change per deploy. "Will start shortly" matches reality
       // whether the backend has 1 or N slots.
-      supportingMessage = `Waiting in queue — ${ahead} job${ahead === 1 ? '' : 's'} ahead. Will start shortly as a worker slot frees up.`;
+      supportingMessage = `Waiting in queue — ${ahead} job${ahead === 1 ? '' : 's'} ahead.`;
     } else {
-      supportingMessage = 'Next up — will start as soon as a worker slot frees up.';
+      supportingMessage = 'Next up — starting as soon as a slot frees up.';
     }
   } else {
     supportingMessage =
@@ -82324,15 +82008,19 @@ class PricingRow:
     unit: str = "token"
 
 
-# Authoritative as of 2026-04-21 from docs.x.ai and
-# docs/AGENT_READ_HERE_FIRST/replicate_*.md. Reasoning tokens on xAI models
-# are billed at the output rate. Nano Banana Pro's base rate is the
+# Authoritative as of 2026-05-23 from docs.x.ai and
+# docs/AGENT_READ_HERE_FIRST/replicate_*.md. `grok-latest` is the xAI alias
+# for `grok-4.3`; reasoning tokens on xAI models are billed at the output
+# rate. Nano Banana Pro's base rate is the
 # 1K/2K tier; 4K doubles — handlers/base.py passes a 2.0 multiplier
 # when the request shape says 4K. Grok Imagine Video bills per second,
 # so handlers pass `duration` as the multiplier.
 FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # xAI Grok text
-    ("xai", "grok-latest"):                    PricingRow("xai", "grok-latest",                    2.0, 6.0, 6.0, 0.20),
+    ("xai", "grok-latest"):                    PricingRow("xai", "grok-latest",                    1.25, 2.50, 2.50, 0.20),
+    ("xai", "grok-4.3"):                       PricingRow("xai", "grok-4.3",                       1.25, 2.50, 2.50, 0.20),
+    # Legacy rows remain for historical persisted usage; runtime model names
+    # are normalized to grok-latest before new text calls are recorded.
     ("xai", "grok-4.20-reasoning"):           PricingRow("xai", "grok-4.20-reasoning",           2.0, 6.0, 6.0, 0.20),
     ("xai", "grok-4.20-0309-reasoning"):      PricingRow("xai", "grok-4.20-0309-reasoning",      2.0, 6.0, 6.0, 0.20),
     ("xai", "grok-4.20-0309-non-reasoning"):  PricingRow("xai", "grok-4.20-0309-non-reasoning",  2.0, 6.0, 6.0, 0.20),
@@ -83252,7 +82940,13 @@ The generated entrypoint is `docs/Architectural_Report.md`. The snapshot must in
 
 ## Active Rebuild Principle
 
-Phase 3 graph data must be extracted directly from the authored delimiter contract, stored directly in canonical nodes, and used directly for prompts. Do not add intermediate adapter objects, renamed field layers, legacy prompt packets, or fallback construction paths.
+Phase 1 LLM authoring uses xAI `grok-latest` structured outputs and JSON
+construction blocks as the authored contract. Any delimiter-style
+`creative_output/manifest.md` text is a deterministic compatibility projection
+for the current parser, not model-authored DSL. Phase 3 graph data must be
+stored directly in canonical nodes and used directly for prompts. Do not add
+intermediate adapter objects, renamed field layers, legacy prompt packets, or
+fallback construction paths.
 ```
 
 ## `docs/AGENT_READ_HERE_FIRST/REP_COORDINATION_PROTOCOL.md`
@@ -94634,7 +94328,17 @@ class Assets(Usage):
                     updated_at_raw: str,
                 ) -> None:
                     async with sem:
-                        content = await self.download_storage_object(bucket, object_path)
+                        # Per-asset timeout. Without it a single slow object
+                        # would burn the frontend's 75s workspace-fetch
+                        # ceiling, then retry on the next tick, then again —
+                        # the user sees a 5-minute "loading" spinner with no
+                        # signal. 12s/asset is generous for a small JSON on
+                        # Supabase Storage and tight enough that a hung pull
+                        # surfaces inside one hydrate pass.
+                        content = await asyncio.wait_for(
+                            self.download_storage_object(bucket, object_path),
+                            timeout=12.0,
+                        )
                         target.write_bytes(content)
                         # Stamp the local mtime to match the DB row so the
                         # next TTL tick can short-circuit via the mtime
@@ -103096,6 +102800,474 @@ def suspicious_cast_name_reasons(name: str) -> list[str]:
     return reasons
 ```
 
+## `pipeline/frame_compose.py`
+
+```python
+"""Deterministic frame composition for Phase 5.
+
+Phase 5 used to fork `pipeline/agent/skills/sw_generate_frame` as a
+subprocess per frame. That skill was designed for the conversational
+agent (the user types "regenerate this frame", the agent picks a CLI
+invocation) and carries CLI-shaped defenses — including a silent
+`os.path.exists()` filter on reference images that drops any reference
+not present on local disk.
+
+In the pipeline path the graph IS the contract: when it declares that
+frame f_017 uses `cast/variants/cast_lin_reading.png`, that reference
+must bind through to generation or the frame must fail loud. There is
+no "best-effort" rendering of a graph-declared frame — a silent drop
+becomes silent visual drift in the final film.
+
+This module is the deterministic alternative: read the prompt data
+(authored by the prompt assembler from the graph), resolve every
+reference strictly, hydrate misses from `screenwire_project_assets`
+on demand (graph already knows the storage path), POST to the
+sidecar's `/internal/generate-frame`, and raise on any contract
+violation instead of degrading.
+
+The skill at `pipeline/agent/skills/sw_generate_frame` stays put — it
+remains the right shape for the agent path. The pipeline just stops
+calling it.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Iterable
+
+import httpx
+
+
+# Reference paths beginning with these prefixes carry character identity
+# and must be present at generation time. A missing cast reference is a
+# contract violation — the frame is failed, not silently composed.
+_CRITICAL_REF_PREFIXES: tuple[str, ...] = ("cast/",)
+
+# Reference paths beginning with these prefixes degrade gracefully: the
+# frame can still compose meaningfully without them, but we record the
+# miss so operators can spot a pattern.
+_SOFT_REF_PREFIXES: tuple[str, ...] = ("props/", "locations/", "frames/composed/")
+
+
+SENSITIVE_FRAME_TOKENS: frozenset[str] = frozenset({
+    "vial",
+    "dropper",
+    "drugged",
+    "drug",
+    "intimate coercion",
+    "naked",
+    "nude",
+    "explicit",
+})
+
+
+class FrameComposeError(Exception):
+    """Raised when frame composition cannot satisfy the graph contract."""
+
+    def __init__(
+        self,
+        *,
+        error_type: str,
+        frame_id: str,
+        detail: str,
+        missing_refs: list[str] | None = None,
+        is_retryable: bool = False,
+        rephrase_hints: list[str] | None = None,
+        prediction_id: str = "",
+    ) -> None:
+        super().__init__(f"{error_type}: {detail}")
+        self.error_type = error_type
+        self.frame_id = frame_id
+        self.detail = detail
+        self.missing_refs = list(missing_refs or [])
+        self.is_retryable = bool(is_retryable)
+        self.rephrase_hints = list(rephrase_hints or [])
+        self.prediction_id = prediction_id
+
+
+@dataclass(frozen=True)
+class FrameComposeResult:
+    frame_id: str
+    out_rel: str
+    out_path: Path
+    reference_images_resolved: list[str]
+    reference_images_soft_missing: list[str]
+    model_used: str
+    seed: int | None
+    downshifted: bool
+    duration_ms: int
+
+
+@dataclass(frozen=True)
+class FrameComposeContext:
+    """Caller-supplied dependencies for `compose_frame`.
+
+    The pipeline owns the graph and emits events; this library owns the
+    deterministic call into the sidecar. Keep dependencies injectable so
+    the worker can pass its own hydrate / event helpers without dragging
+    the web layer into pipeline imports.
+    """
+
+    project_dir: Path
+    sidecar_url: str
+    run_id: str
+    phase: str
+
+    # Given (project_dir, logical_path) make sure `project_dir/logical_path`
+    # exists on disk locally, hydrating from `screenwire_project_assets` if
+    # the file is missing. Returns the local Path on success, None when the
+    # asset row does not exist (graph references something never produced).
+    #
+    # Implementation lives in the worker's persistence layer (
+    # `web/sidecar_upload_helpers.sync_project_asset_if_needed`); injected
+    # so this module stays free of web/* imports.
+    ensure_asset_local: Callable[[Path, str], Path | None]
+
+    # Optional event emitter — receives `(event_type, fields)` tuples for
+    # ACTIVITY / CHECKPOINT events. The worker's job-progress recorder
+    # writes these into `screenwire_pipeline_jobs.payload` so the UI sees
+    # the same `currentActivity` / `lastCompleted` it saw under the skill
+    # subprocess regime.
+    emit_event: Callable[[str, dict[str, Any]], None] | None = None
+
+    # HTTP client knobs. Defaults match the skill's prior behavior.
+    request_timeout_seconds: float = 900.0
+    connect_timeout_seconds: float = 30.0
+
+
+def frame_prompt_requires_sensitive_context(prompt_data: dict[str, Any]) -> bool:
+    """Match the sensitive-context heuristic the skill used before."""
+    parts = [
+        str(prompt_data.get("prompt", "")),
+        str(prompt_data.get("prompt_sheet_nodes_text", "")),
+        str(prompt_data.get("negative_prompt", "")),
+        str(prompt_data.get("beat_id", "")),
+        str(prompt_data.get("scene_id", "")),
+    ]
+    haystack = " ".join(parts).lower()
+    return any(token in haystack for token in SENSITIVE_FRAME_TOKENS)
+
+
+def _classify_ref(rel_path: str) -> str:
+    """Return 'critical' / 'soft' / 'other' for a graph-declared ref path."""
+    normalized = str(rel_path or "").strip().lstrip("./")
+    if not normalized:
+        return "other"
+    for prefix in _CRITICAL_REF_PREFIXES:
+        if normalized.startswith(prefix):
+            return "critical"
+    for prefix in _SOFT_REF_PREFIXES:
+        if normalized.startswith(prefix):
+            return "soft"
+    return "other"
+
+
+def _resolve_references(
+    *,
+    project_dir: Path,
+    declared_refs: Iterable[str],
+    ensure_asset_local: Callable[[Path, str], Path | None],
+    frame_id: str,
+    emit_event: Callable[[str, dict[str, Any]], None] | None,
+) -> tuple[list[str], list[str], list[str]]:
+    """Resolve every declared reference to an absolute local path.
+
+    Returns (resolved_absolute_paths, soft_missing_rels, critical_missing_rels).
+    A critical miss means a cast reference the graph requires couldn't be
+    hydrated even on demand — the caller raises on that.
+    """
+    resolved: list[str] = []
+    soft_missing: list[str] = []
+    critical_missing: list[str] = []
+
+    for raw in declared_refs:
+        rel = str(raw or "").strip()
+        if not rel:
+            continue
+
+        # Absolute paths are taken as-is (project_cover sometimes passes
+        # them; the graph itself stores relative paths).
+        if os.path.isabs(rel):
+            if Path(rel).exists():
+                resolved.append(rel)
+            else:
+                kind = _classify_ref(rel)
+                (critical_missing if kind == "critical" else soft_missing).append(rel)
+            continue
+
+        local = project_dir / rel
+        if local.exists():
+            resolved.append(str(local))
+            continue
+
+        # On-demand hydrate: the graph references this asset, so it must
+        # exist in `screenwire_project_assets`. Pulling it now keeps the
+        # graph as the single source of truth.
+        try:
+            hydrated = ensure_asset_local(project_dir, rel)
+        except Exception as exc:  # noqa: BLE001
+            if emit_event:
+                emit_event(
+                    "ref_hydrate_failed",
+                    {"frame_id": frame_id, "rel_path": rel, "error": str(exc)},
+                )
+            hydrated = None
+
+        if hydrated is not None and Path(hydrated).exists():
+            resolved.append(str(hydrated))
+            continue
+
+        kind = _classify_ref(rel)
+        if kind == "critical":
+            critical_missing.append(rel)
+        else:
+            soft_missing.append(rel)
+        if emit_event:
+            emit_event(
+                "ref_missing",
+                {
+                    "frame_id": frame_id,
+                    "rel_path": rel,
+                    "classification": kind,
+                },
+            )
+
+    return resolved, soft_missing, critical_missing
+
+
+def _parse_error_envelope(resp: httpx.Response) -> dict[str, Any]:
+    try:
+        payload = resp.json()
+    except Exception:  # noqa: BLE001
+        return {"error": resp.text or f"HTTP {resp.status_code}", "failure_type": "MODEL_ERROR"}
+    detail = payload.get("detail", payload)
+    if isinstance(detail, str):
+        return {"error": detail, "failure_type": "MODEL_ERROR"}
+    if isinstance(detail, dict):
+        return detail
+    return {"error": str(detail), "failure_type": "MODEL_ERROR"}
+
+
+def compose_frame(
+    *,
+    frame_id: str,
+    prompt_data: dict[str, Any],
+    out_rel: str,
+    context: FrameComposeContext,
+) -> FrameComposeResult:
+    """Compose one frame.
+
+    `prompt_data` is the dict the prompt assembler writes to
+    `frames/prompts/<frame_id>_image.json`. The graph already populated
+    every field. This function never makes a soft decision about
+    *whether* to use a declared reference — only whether it can be
+    resolved. Missing cast references raise FrameComposeError; missing
+    soft refs are recorded on the result.
+    """
+    started = time.monotonic()
+    project_dir = context.project_dir
+    out_abs = (
+        Path(out_rel)
+        if os.path.isabs(out_rel)
+        else project_dir / out_rel
+    )
+    out_abs.parent.mkdir(parents=True, exist_ok=True)
+
+    declared_refs = list(prompt_data.get("reference_images") or [])
+    resolved_refs, soft_missing, critical_missing = _resolve_references(
+        project_dir=project_dir,
+        declared_refs=declared_refs,
+        ensure_asset_local=context.ensure_asset_local,
+        frame_id=frame_id,
+        emit_event=context.emit_event,
+    )
+
+    if context.emit_event:
+        context.emit_event(
+            "ACTIVITY",
+            {
+                "kind": "frame",
+                "id": frame_id or out_abs.name,
+                "action": "generate",
+                "endpoint": "generate-frame",
+            },
+        )
+
+    if critical_missing:
+        # Hard contract violation. The graph promised cast identity; we
+        # cannot deliver it. Fail loud — the worker can retry the frame
+        # after a fresh hydrate pass.
+        if context.emit_event:
+            context.emit_event(
+                "CHECKPOINT",
+                {
+                    "kind": "frame",
+                    "id": frame_id,
+                    "status": "failed",
+                    "error_type": "MISSING_CAST_REF",
+                    "duration_ms": int((time.monotonic() - started) * 1000),
+                },
+            )
+        raise FrameComposeError(
+            error_type="MISSING_CAST_REF",
+            frame_id=frame_id,
+            detail=(
+                f"Frame {frame_id} requires cast reference(s) {critical_missing!r} "
+                "but they could not be resolved from the asset table. "
+                "Hydrate may have failed transiently; retry the frame."
+            ),
+            missing_refs=critical_missing,
+            is_retryable=True,
+        )
+
+    body: dict[str, Any] = {
+        "prompt": prompt_data["prompt"],
+        "prompt_sheet_nodes_text": prompt_data.get("prompt_sheet_nodes_text", "") or "",
+        "size": prompt_data.get("size", "landscape_16_9") or "landscape_16_9",
+        "output_path": str(out_abs),
+        "output_format": "png",
+        "reference_images": resolved_refs,
+        "frame_id": frame_id or None,
+        "run_id": context.run_id or None,
+        "phase": context.phase,
+        "sensitive_context": frame_prompt_requires_sensitive_context(prompt_data),
+    }
+    seed = prompt_data.get("seed")
+    if isinstance(seed, int):
+        body["seed"] = seed
+
+    timeout = httpx.Timeout(
+        context.request_timeout_seconds,
+        connect=context.connect_timeout_seconds,
+    )
+    url = f"{context.sidecar_url.rstrip('/')}/internal/generate-frame"
+
+    try:
+        resp = httpx.post(url, json=body, timeout=timeout)
+    except httpx.HTTPError as exc:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        if context.emit_event:
+            context.emit_event(
+                "CHECKPOINT",
+                {
+                    "kind": "frame",
+                    "id": frame_id,
+                    "status": "failed",
+                    "error_type": "HTTPError",
+                    "duration_ms": duration_ms,
+                },
+            )
+        raise FrameComposeError(
+            error_type="HTTPError",
+            frame_id=frame_id,
+            detail=f"sidecar request failed: {exc}",
+            is_retryable=True,
+        ) from exc
+
+    if resp.status_code == 502:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        detail = _parse_error_envelope(resp)
+        failure_type = str(detail.get("failure_type") or "MODEL_ERROR")
+        if context.emit_event:
+            context.emit_event(
+                "CHECKPOINT",
+                {
+                    "kind": "frame",
+                    "id": frame_id,
+                    "status": "failed",
+                    "error_type": failure_type,
+                    "duration_ms": duration_ms,
+                },
+            )
+        raise FrameComposeError(
+            error_type=failure_type,
+            frame_id=frame_id,
+            detail=str(detail.get("error") or "model returned 502"),
+            is_retryable=bool(detail.get("is_retryable", False)),
+            rephrase_hints=list(detail.get("rephrase_hints") or []),
+            prediction_id=str(detail.get("prediction_id") or ""),
+        )
+
+    if resp.status_code >= 400:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        detail = _parse_error_envelope(resp)
+        if context.emit_event:
+            context.emit_event(
+                "CHECKPOINT",
+                {
+                    "kind": "frame",
+                    "id": frame_id,
+                    "status": "failed",
+                    "error_type": "HTTPError",
+                    "duration_ms": duration_ms,
+                },
+            )
+        raise FrameComposeError(
+            error_type="HTTPError",
+            frame_id=frame_id,
+            detail=(
+                f"sidecar returned {resp.status_code}: "
+                f"{detail.get('error') or resp.text}"
+            ),
+            is_retryable=False,
+        )
+
+    try:
+        data = resp.json() if resp.content else {}
+    except Exception:  # noqa: BLE001
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+
+    duration_ms = int((time.monotonic() - started) * 1000)
+    model_used = str(data.get("model") or "")
+    response_seed = data.get("seed")
+    if not isinstance(response_seed, int):
+        response_seed = seed if isinstance(seed, int) else None
+
+    if context.emit_event:
+        try:
+            rel = str(out_abs.relative_to(project_dir))
+        except Exception:  # noqa: BLE001
+            rel = out_abs.name
+        context.emit_event(
+            "CHECKPOINT",
+            {
+                "kind": "frame",
+                "id": frame_id,
+                "status": "succeeded",
+                "path": rel,
+                "model": model_used,
+                "duration_ms": duration_ms,
+            },
+        )
+
+    return FrameComposeResult(
+        frame_id=frame_id,
+        out_rel=out_rel,
+        out_path=out_abs,
+        reference_images_resolved=resolved_refs,
+        reference_images_soft_missing=soft_missing,
+        model_used=model_used,
+        seed=response_seed,
+        downshifted=bool(data.get("downshifted")),
+        duration_ms=duration_ms,
+    )
+
+
+__all__ = [
+    "FrameComposeContext",
+    "FrameComposeError",
+    "FrameComposeResult",
+    "SENSITIVE_FRAME_TOKENS",
+    "compose_frame",
+    "frame_prompt_requires_sensitive_context",
+]
+```
+
 ## `pipeline/frame_continuity.py`
 
 ```python
@@ -103301,6 +103473,98 @@ __all__ = [
     "frame_primary_location_id",
     "frame_visible_cast_ids",
     "select_frame_ladder_reference",
+]
+```
+
+## `pipeline/frame_contract.py`
+
+```python
+"""Single source of truth for per-frame readiness.
+
+Both the pipeline (Phase 3 fast-path cache validator) and the web UI
+(workspace gate / progress reporter) ask the same question: "is this
+frame populated enough that downstream phases can succeed?" Historically
+these two asked it differently and disagreed, which produced an infinite
+loop — the cache would say "Phase 3 done" while the UI gate said "0/N
+frames ready" and rolled the workspace back, then the next click
+re-hit the cache, ad infinitum.
+
+The canonical answer lives here. The fields below are what the manifest
+parser writes onto `FrameNode` AND that serialize to disk (no
+`exclude=True` fields like `action_summary` /
+`video_optimized_prompt_block` / `visual_flow_element` — those are
+prompt-time computed scratch that does NOT survive a save/load cycle,
+so gating on them guarantees the cache can never be accepted).
+
+If you need to add a new "frame is ready" check, add it here and call
+it from both sides. Do not introduce a parallel predicate.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Iterable
+
+
+CANONICAL_FRAME_FIELDS: tuple[tuple[str, ...], ...] = (
+    ("shot_description", "shotDescription"),
+    ("background_visual_description", "backgroundVisualDescription"),
+    ("lighting",),
+    ("emotion",),
+)
+
+
+def _coerce_str(value: Any) -> str:
+    return str(value or "").strip()
+
+
+def _field_value(frame: Any, names: tuple[str, ...]) -> str:
+    if isinstance(frame, dict):
+        for name in names:
+            if name in frame:
+                value = _coerce_str(frame[name])
+                if value:
+                    return value
+        return ""
+    for name in names:
+        if hasattr(frame, name):
+            value = _coerce_str(getattr(frame, name))
+            if value:
+                return value
+    return ""
+
+
+def frame_is_ready(frame: Any) -> bool:
+    """True when every canonical field is set on `frame`.
+
+    Accepts both `FrameNode` instances and plain dicts (loaded JSON).
+    """
+    for names in CANONICAL_FRAME_FIELDS:
+        if not _field_value(frame, names):
+            return False
+    return True
+
+
+def frame_missing_fields(frame: Any) -> list[str]:
+    """Snake-case names of canonical fields that are unset on `frame`."""
+    return [names[0] for names in CANONICAL_FRAME_FIELDS if not _field_value(frame, names)]
+
+
+def graph_frame_readiness(frames: Iterable[Any]) -> tuple[int, int]:
+    """Return (ready_count, total_count) across an iterable of frames."""
+    total = 0
+    ready = 0
+    for frame in frames:
+        total += 1
+        if frame_is_ready(frame):
+            ready += 1
+    return ready, total
+
+
+__all__ = [
+    "CANONICAL_FRAME_FIELDS",
+    "frame_is_ready",
+    "frame_missing_fields",
+    "graph_frame_readiness",
 ]
 ```
 
@@ -141135,7 +141399,7 @@ _read_manifest_agent_source_inputs = _manifest_language._read_manifest_agent_sou
 def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
     """Phase 1 -- hermetic skeleton + per-beat frame waves -> manifest.md."""
     log_header("PHASE 1 -- Hermetic Manifest")
-    emit_substage(phase=1, stage="1", label="Writing the manifest")
+    emit_substage(phase=1, stage="1", label="Drafting the story outline")
     timer = Timer()
     phase_timers["phase_1"] = timer
 
@@ -141196,14 +141460,14 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             correction = (
                 "\n\nCORRECTION REQUIREMENTS FROM PREVIOUS ATTEMPT:\n"
                 + "\n".join(f"- {issue}" for issue in prior_issues[:40])
-                + "\nRewrite the skeleton completely. Do not emit frames.\n"
+                + "\nRewrite the skeleton JSON construction block completely. Do not include frames.\n"
             )
         prompt = (
-            "SOURCE DOCUMENT -- emit only the Manifest skeleton. Do not emit //:Frames.\n"
+            "SOURCE DOCUMENT -- emit only the Manifest skeleton JSON construction block. Do not include frames.\n"
             f"GLOBAL FRAME BUDGET: {frame_budget_label}\n"
             f"CREATIVE FREEDOM: {creative_freedom}\n"
             f"DIALOGUE POLICY: {dialogue_policy}\n"
-            "Each ///Beats block must include one /:source_anchor copied verbatim from the source.\n"
+            "Each beat object must include one source_anchor copied verbatim from the source.\n"
             + correction
             + "\n---BEGIN PROJECT INPUTS---\n"
             + source_inputs
@@ -141244,7 +141508,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             correction = (
                 "\n\nCORRECTION: Your previous output for this beat contained "
                 f"{previous_count} frame block(s), but the required count is {target_count}. "
-                "Rewrite only this beat's //:Frames blocks with the exact target count.\n"
+                "Rewrite only this beat's frames[] JSON with the exact target count.\n"
             )
         prompt = (
             "MANIFEST SKELETON (fixed entity ledger -- use these ids exactly):\n"
@@ -141264,7 +141528,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             + source_slice
             + "\n---END SOURCE SLICE---\n"
             + correction
-            + "\nOutput only the //:Frames blocks for this target beat."
+            + "\nOutput only the JSON frame batch object for this target beat."
         )
         raw, _response_id = _manifest_agent_generate(
             prompt=prompt,
@@ -141292,7 +141556,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
         skeleton_text = _manifest_sanitize_contextual_fields(skeleton_text)
         beats = _manifest_extract_beat_blocks(skeleton_text)
         if not beats:
-            return "", ["Hermetic skeleton produced no ///Beats blocks"]
+            return "", ["Hermetic skeleton JSON construction block produced no beat records"]
 
         slices = _manifest_source_slices_for_beats(source_inputs, beats)
         targets = _manifest_allocate_frame_targets(beats, slices, frame_budget)
@@ -141493,6 +141757,7 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
     parallel Grok prose workers write prose per scene, then CC assembles."""
     log_header("PHASE 1 -- Narrative (Contracts + Parallel Prose)")
     emit_substage(phase=1, stage="1", label="Writing the script")
+    # ^ kept short and user-facing; previously verbose label leaked Phase IDs.
     timer = Timer()
     phase_timers["phase_1"] = timer
 
@@ -142225,7 +142490,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
     prompt_file = str(PROMPTS_DIR / "creative_writer_rep.md")
 
     if _single_manifest_mode_enabled():
-        emit_substage(phase=2, stage="2", label="Validating manifest checkpoint")
+        emit_substage(phase=2, stage="2", label="Locking in the screenplay")
         manifest_path = _manifest_doc_path(base)
         if dry_run:
             log("[DRY-RUN] Would validate manifest and advance Phase 2 without enrichment", YELLOW)
@@ -142269,7 +142534,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
                 "Single-manifest mode + Ripple Protocol overlay enabled — "
                 "running REP workers to populate optional graph fields"
             )
-            emit_substage(phase=2, stage="2b", label="Ripple Protocol enrichment")
+            emit_substage(phase=2, stage="2b", label="Polishing scenes")
             world_lock_payload: dict[str, Any] = {}
             try:
                 manifest_doc = read_manifest()
@@ -142302,7 +142567,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
         log_ok(f"Phase 2 manifest checkpoint complete in {timer.elapsed_str()}")
         return
 
-    emit_substage(phase=2, stage="2", label="Writing scenes with REP coordination")
+    emit_substage(phase=2, stage="2", label="Writing scenes")
     if dry_run:
         log("[DRY-RUN] Would run REP-coordinated prose workers and assemble creative_output.md", YELLOW)
         advance_phase(2, 3, dry_run)
@@ -143141,7 +143406,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
     Step 3d:   Prompt assembly + materialization (existing deterministic post-processing).
     """
     log_header("PHASE 3 -- Graphing (Parser -> Writer Contracts -> Deterministic Tags -> Validator)")
-    emit_substage(phase=3, stage="3", label="Building the narrative graph")
+    emit_substage(phase=3, stage="3", label="Building the shot list")
     timer = Timer()
     phase_timers["phase_3"] = timer
 
@@ -143193,7 +143458,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
                             emit_substage(
                                 phase=3,
                                 stage="3_cached",
-                                label=f"Phase 3 cached — {len(frames)} frame(s)",
+                                label=f"Reusing your shot list ({len(frames)} shots)",
                             )
                             log_ok(
                                 f"Phase 3 fast-path: graph already validated "
@@ -143465,7 +143730,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
         or ""
     )
     if rep_layer_enabled and rep_api_key_phase3 and not dry_run:
-        emit_substage(phase=3, stage="3b", label="Ripple Protocol enrichment")
+        emit_substage(phase=3, stage="3b", label="Refining shot direction")
         log_ok(
             "Ripple Protocol enrichment enabled — running REP workers "
             "against the narrative graph to populate optional fields"
@@ -143585,6 +143850,19 @@ def _run_final_frame_worker(
     prompt_data: dict,
     out_rel: str,
 ) -> dict:
+    # Wire the persistence client into the worker context so the
+    # frame_compose library can hydrate any reference the graph
+    # declares but local disk doesn't have yet. Without this the
+    # library's contract guarantee degrades to "we trust the worker
+    # already pulled everything" — a single transient hydrate failure
+    # at Phase 5 claim becomes a silently-broken frame, which is the
+    # exact failure mode the library was extracted to prevent.
+    try:
+        from persistence import get_persistence_client
+        _frame_compose_persistence = get_persistence_client()
+    except Exception:  # noqa: BLE001
+        _frame_compose_persistence = None
+
     return _phase5_frame_worker.run_final_frame_worker(
         frame_id,
         prompt_data,
@@ -143594,6 +143872,7 @@ def _run_final_frame_worker(
             skills_dir=SKILLS_DIR,
             env={**os.environ, "PROJECT_DIR": str(PROJECT_DIR), "SKILLS_DIR": str(SKILLS_DIR)},
             stream_subprocess=_stream_subprocess,
+            persistence=_frame_compose_persistence,
         ),
     )
 
@@ -149666,15 +149945,12 @@ def _expand_includes(text: str, base_dir: Path) -> str:
     return _pipeline_reporting.expand_includes(text, base_dir, warn_fn=log_warn)
 
 
-# ─── Phase 1 manifest skeleton: JSON schema + serializer ─────────────────────
+# ─── Phase 1 manifest construction blocks: JSON schema + serializer ──────────
 #
-# The skeleton LLM call goes through grok-latest's response_format=json_schema
-# (every other LLM call in the pipeline already does — this closes the loop).
-# The model emits a structured JSON manifest object; the serializer below
-# converts it to the on-disk marker format the rest of the pipeline parses.
-# Strict mode is OFF so the schema can stay forgiving — the runtime
-# canonicalization layer (`_canonicalize_manifest_language`) repairs any
-# minor field drift before the contract gate sees the doc.
+# The skeleton and frame-layer LLM calls go through grok-latest's
+# response_format=json_schema surface. The model-authored artifact is the JSON
+# construction block; the marker manifest is a deterministic compatibility
+# projection for the current parser and review UI.
 
 _MANIFEST_CAST_STATE_SCHEMA = {
     "type": "object",
@@ -150227,79 +150503,59 @@ def _manifest_agent_generate(
 ) -> tuple[str, str | None]:
     """Call the Phase 1 manifest agent.
 
-    The ``kind`` argument routes between the two Phase 1 LLM call
-    shapes; both ride ``response_format=json_schema`` on
+    The ``kind`` argument routes between the two Phase 1 JSON construction
+    block shapes; both ride ``response_format=json_schema`` on
     ``grok-latest``:
 
-    * ``"skeleton"`` (default) — the model emits a JSON manifest
-      skeleton conforming to :data:`MANIFEST_SKELETON_SCHEMA`. The
-      returned JSON is serialized via
-      :func:`manifest_skeleton_json_to_marker` to the on-disk marker
-      format the rest of Phase 1 (parser, canonicalization, contract
-      gate, frame-layer workers) reads.
+    * ``"skeleton"`` (default) — the model emits a JSON manifest skeleton
+      conforming to :data:`MANIFEST_SKELETON_SCHEMA`. The returned JSON is
+      authoritative and is serialized via
+      :func:`manifest_skeleton_json_to_marker` to the compatibility manifest
+      text the current parser reads.
 
     * ``"frame_layer"`` — the per-beat frame-layer worker emits a JSON
       frame batch conforming to :data:`MANIFEST_FRAME_BATCH_SCHEMA`.
-      The returned JSON is serialized via
-      :func:`manifest_frame_batch_json_to_marker` to the
-      ``//:Frames`` marker blocks the orchestrator stitches onto the
-      beat's skeleton header.
+      The returned JSON is authoritative and is serialized via
+      :func:`manifest_frame_batch_json_to_marker` to compatibility frame text.
 
-    A graceful fall-back to the generic structured-text wrapper on either
-    path keeps the pipeline running even if the manifest-specific schema
-    layer hiccups — the xAI response is still JSON, and the extracted text
-    remains the canonical on-disk marker format.
+    There is deliberately no fallback to model-authored marker text here. If
+    Grok does not return the expected schema JSON, the caller fails the attempt
+    and retries/corrects at the JSON construction-block layer.
     """
     client = SyncXAIClient()
     model = resolve_model_alias(PHASE_1_MANIFEST_MODEL, task_hint="manifest_agent")
     if kind == "skeleton":
-        try:
-            data = client.generate_json(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                schema=MANIFEST_SKELETON_SCHEMA,
-                model=model,
-                cache_key=cache_key,
-                max_tokens=max_output_tokens,
-                temperature=PHASE_1_MANIFEST_TEMPERATURE,
-                schema_name="manifest_skeleton",
-            )
-            if isinstance(data, dict) and any(
-                data.get(k) for k in ("cast", "locations", "world", "beats")
-            ):
-                return manifest_skeleton_json_to_marker(data), None
-        except Exception:
-            # Fall through to the generic structured-text wrapper — keeps
-            # the pipeline running even if the manifest schema hiccups.
-            pass
+        data = client.generate_json(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            schema=MANIFEST_SKELETON_SCHEMA,
+            model=model,
+            cache_key=cache_key,
+            max_tokens=max_output_tokens,
+            temperature=PHASE_1_MANIFEST_TEMPERATURE,
+            schema_name="manifest_skeleton",
+        )
+        if isinstance(data, dict) and any(
+            data.get(k) for k in ("cast", "locations", "world", "beats")
+        ):
+            return manifest_skeleton_json_to_marker(data), None
+        raise RuntimeError("manifest_skeleton JSON construction block was empty or malformed")
     elif kind == "frame_layer":
-        try:
-            data = client.generate_json(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                schema=MANIFEST_FRAME_BATCH_SCHEMA,
-                model=model,
-                cache_key=cache_key,
-                max_tokens=max_output_tokens,
-                temperature=PHASE_1_MANIFEST_TEMPERATURE,
-                schema_name="manifest_frame_batch",
-            )
-            if isinstance(data, dict) and data.get("frames"):
-                return manifest_frame_batch_json_to_marker(data), None
-        except Exception:
-            # Fall through to the generic structured-text wrapper — keeps
-            # the pipeline running even if the manifest schema hiccups.
-            pass
+        data = client.generate_json(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            schema=MANIFEST_FRAME_BATCH_SCHEMA,
+            model=model,
+            cache_key=cache_key,
+            max_tokens=max_output_tokens,
+            temperature=PHASE_1_MANIFEST_TEMPERATURE,
+            schema_name="manifest_frame_batch",
+        )
+        if isinstance(data, dict) and isinstance(data.get("frames"), list):
+            return manifest_frame_batch_json_to_marker(data), None
+        raise RuntimeError("manifest_frame_batch JSON construction block was empty or malformed")
 
-    text = client.generate_text(
-        prompt=prompt,
-        system_prompt=system_prompt,
-        model=model,
-        cache_key=cache_key,
-        max_tokens=max_output_tokens,
-        temperature=PHASE_1_MANIFEST_TEMPERATURE,
-    )
-    return text, None
+    raise ValueError(f"unknown manifest agent construction block kind: {kind!r}")
 
 
 def _xai_generate_with_model(
@@ -155713,6 +155969,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
+from pipeline.frame_contract import frame_missing_fields
+
 
 def write_parser_seed_sidecar(store: Any, graph: Any, *, log_warn: Callable[[str], None]) -> None:
     """Persist the raw parser output next to the master graph."""
@@ -155770,17 +156028,16 @@ def phase_3_simplified_contract_gaps(project_dir: Path, graph: Any) -> list[str]
     if not (getattr(graph, "beat_prompt_nodes", {}) or {}):
         gaps.append("graph.beat_prompt_nodes is empty")
 
-    missing_counts = {
-        "shot_description": sum(1 for frame in frames if not str(getattr(frame, "shot_description", "") or "").strip()),
-        "background_visual_description": sum(
-            1 for frame in frames if not str(getattr(frame, "background_visual_description", "") or "").strip()
-        ),
-        "lighting": sum(1 for frame in frames if not str(getattr(frame, "lighting", "") or "").strip()),
-        "emotion": sum(1 for frame in frames if not str(getattr(frame, "emotion", "") or "").strip()),
-    }
+    # Per-frame field checks come from the canonical contract in
+    # `pipeline.frame_contract`. Both this pipeline-side validator AND the
+    # web workspace gate import from the same module so the cache fast-path
+    # and the UI gate can never disagree on what "ready" means.
+    missing_counts: dict[str, int] = {}
+    for frame in frames:
+        for field in frame_missing_fields(frame):
+            missing_counts[field] = missing_counts.get(field, 0) + 1
     for field, count in missing_counts.items():
-        if count:
-            gaps.append(f"{count}/{len(frames)} frame(s) missing {field}")
+        gaps.append(f"{count}/{len(frames)} frame(s) missing {field}")
 
     cast_visible_count = sum(1 for frame in frames if getattr(frame, "cast_visible", None) or getattr(frame, "cast_ids", None))
     if frames and cast_visible_count == 0:
@@ -155841,28 +156098,48 @@ def ensure_phase_3_simplified_contract(
 ## `pipeline/phase5_frame_worker.py`
 
 ```python
-"""Phase 5 final-frame worker helpers."""
+"""Phase 5 final-frame worker shim.
+
+The worker used to fork `pipeline/agent/skills/sw_generate_frame` per
+frame and parse markers out of its stdout. That skill is the agent's
+CLI surface — it carries CLI-shaped defenses including a silent
+`os.path.exists()` filter that drops graph-declared references not
+present on local disk, which produced visible cast desync in the
+final film (an entire Lin-only scene rendered as a generic male
+because `cast_lin_reading.png` wasn't on the worker's disk at the
+moment Phase 5 issued the request).
+
+The deterministic alternative lives in `pipeline/frame_compose.py`:
+honor the reference set the graph declared, hydrate misses on demand
+from `screenwire_project_assets`, raise on contract violation. This
+file is the thin worker-facing shim that wires the worker's
+persistence client and event log into the library and translates the
+result back into the dict shape `legacy_runner` already expects so the
+orchestration above stays unchanged.
+"""
 
 from __future__ import annotations
 
-import sys
-from dataclasses import dataclass
+import asyncio
+import os
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-SENSITIVE_FRAME_TOKENS = [REDACTED]
-    "vial",
-    "dropper",
-    "administers",
-    "administering",
-    "drops into",
-    "open wide",
-    "mouth open",
-    "forced to open",
-    "peer pressure",
-    "drugged",
-    "intimate coercion",
+from pipeline.frame_compose import (
+    SENSITIVE_FRAME_TOKENS as _COMPOSE_SENSITIVE_TOKENS,
+    FrameComposeContext,
+    FrameComposeError,
+    FrameComposeResult,
+    compose_frame,
+    frame_prompt_requires_sensitive_context as _compose_requires_sensitive,
 )
+
+
+# Re-export the sensitive-token list under the historical name so
+# legacy_runner's existing imports keep working. The canonical set lives
+# in `pipeline/frame_compose.py`.
+SENSITIVE_FRAME_TOKENS = [REDACTED]
 
 
 @dataclass(frozen=True)
@@ -155870,20 +156147,101 @@ class FinalFrameWorkerContext:
     project_dir: Path
     skills_dir: Path
     env: dict[str, str]
-    stream_subprocess: Callable[..., Any]
-    python_executable: str = sys.executable
+    # `stream_subprocess` is no longer used on the happy path, but
+    # legacy_runner constructs the context once and threads it through
+    # every frame. Keep the field for shape compatibility — a future
+    # cleanup can drop it once no caller needs the skill subprocess.
+    stream_subprocess: Callable[..., Any] | None = None
+    python_executable: str | None = None
+    # Optional persistence client (`AssetsPersistence`-shaped) the shim
+    # uses to hydrate references on demand when the worker's bulk
+    # hydrate missed an asset. When None, the shim still composes frames
+    # but skips on-demand recovery — useful for tests that stub the
+    # sidecar.
+    persistence: Any | None = None
+    # Event sink — receives `(event_type, fields)` tuples for ACTIVITY /
+    # CHECKPOINT events the library emits. legacy_runner passes None
+    # today; the worker process surfaces these to the UI through its
+    # own marker stream when wired.
+    emit_event: Callable[[str, dict[str, Any]], None] | None = None
 
 
 def frame_prompt_requires_sensitive_context(prompt_data: dict[str, Any]) -> bool:
-    parts = [
-        str(prompt_data.get("prompt", "")),
-        str(prompt_data.get("prompt_sheet_nodes_text", "")),
-        str(prompt_data.get("negative_prompt", "")),
-        str(prompt_data.get("beat_id", "")),
-        str(prompt_data.get("scene_id", "")),
+    """Match the library's sensitive-context heuristic."""
+    return _compose_requires_sensitive(prompt_data)
+
+
+def _make_ensure_asset_local(
+    persistence: Any | None,
+) -> Callable[[Path, str], Path | None]:
+    """Build the on-demand hydrate callback the library invokes on a ref miss.
+
+    The library asks: "the graph declared `cast/variants/cast_lin_reading.png`
+    but it's not on disk locally — can you fetch it?" The answer comes from
+    `persistence.mirror_remote_asset_to_cache`, which downloads the
+    Supabase Storage object into the local mirror cache and returns its
+    absolute path. If the persistence client wasn't wired (test stubs,
+    standalone runs), this resolver returns None and the library raises
+    a structured contract violation instead of silently dropping the ref.
+    """
+
+    if persistence is None:
+        def _no_hydrate(project_dir: Path, rel_path: str) -> Path | None:
+            return None
+        return _no_hydrate
+
+    def _hydrate(project_dir: Path, rel_path: str) -> Path | None:
+        try:
+            return asyncio.run(
+                persistence.mirror_remote_asset_to_cache(project_dir, rel_path)
+            )
+        except FileNotFoundError:
+            # Asset row genuinely doesn't exist — graph references
+            # something never produced. Surface this distinctly from
+            # transient hydrate failures so the library can fail loud.
+            return None
+        except Exception:  # noqa: BLE001
+            # Transient hydrate failures (network, 5xx, asyncio
+            # contention) are surfaced as "ref couldn't be made local
+            # right now" — the library decides whether that's critical
+            # based on the ref category. Do not swallow into a silent
+            # "skip the ref" path.
+            return None
+
+    return _hydrate
+
+
+def _failure_blob(exc: FrameComposeError) -> tuple[str, str]:
+    """Render a structured failure into the legacy stdout/stderr pair.
+
+    legacy_runner.py logs the tail of these strings when a frame fails
+    so operators can diagnose from Railway logs. Match the format the
+    old subprocess produced so existing dashboards / grep patterns
+    keep working.
+    """
+    lines = [
+        "FAILED: Frame generation failed",
+        f"  failure_type: {exc.error_type}",
+        f"  frame_id: {exc.frame_id}",
+        f"  detail: {exc.detail}",
+        f"  is_retryable: {exc.is_retryable}",
     ]
-    haystack = " ".join(parts).lower()
-    return any(token in haystack for token in SENSITIVE_FRAME_TOKENS)
+    if exc.missing_refs:
+        lines.append(f"  missing_refs: {','.join(exc.missing_refs)}")
+    if exc.rephrase_hints:
+        lines.append("  rephrase_hints:")
+        for hint in exc.rephrase_hints:
+            lines.append(f"    - {hint}")
+    if exc.prediction_id:
+        lines.append(f"  prediction_id: {exc.prediction_id}")
+    return "\n".join(lines), ""
+
+
+def _is_upstream_transient(exc: FrameComposeError) -> bool:
+    """Match the prior retry trigger: one retry on UPSTREAM_TRANSIENT."""
+    if not exc.is_retryable:
+        return False
+    return exc.error_type in {"UPSTREAM_TRANSIENT", "HTTPError"}
 
 
 def run_final_frame_worker(
@@ -155892,57 +156250,95 @@ def run_final_frame_worker(
     out_rel: str,
     context: FinalFrameWorkerContext,
 ) -> dict[str, Any]:
-    """Generate one final frame and return structured result data."""
-    out_path = context.project_dir / out_rel
-    reference_images = list(prompt_data.get("reference_images") or [])
-    cmd = [
-        context.python_executable,
-        str(context.skills_dir / "sw_generate_frame"),
-        "--prompt",
-        prompt_data["prompt"],
-        "--out",
-        out_rel,
-        "--size",
-        prompt_data.get("size", "landscape_16_9"),
-        "--frame-id",
-        frame_id,
-    ]
-    if prompt_data.get("prompt_sheet_nodes_text"):
-        cmd.extend(["--prompt-sheet-nodes-text", str(prompt_data.get("prompt_sheet_nodes_text") or "")])
-    if reference_images:
-        cmd.extend(["--ref-images", ",".join(reference_images)])
-    if frame_prompt_requires_sensitive_context(prompt_data):
-        cmd.append("--sensitive-context")
+    """Generate one final frame and return structured result data.
 
-    result = context.stream_subprocess(
-        cmd,
-        cwd=context.project_dir,
-        label=f"frame_{frame_id}",
-        env=context.env,
+    The return dict matches the prior subprocess-based shape so
+    `legacy_runner._handle_worker_completion` doesn't change:
+
+      * ``returncode == 0`` on success
+      * ``returncode != 0`` on failure, with stderr/stdout populated
+        for the legacy log-tail diagnostic
+      * ``reference_images`` carries the paths that were actually
+        bound at generation time (resolved, post-hydrate)
+    """
+    project_dir = context.project_dir
+    out_path = project_dir / out_rel
+
+    sidecar_url = (
+        context.env.get("SW_SERVER_URL")
+        or os.environ.get("SW_SERVER_URL")
+        or "http://localhost:8000"
     )
-    stdout_text = result.stdout or ""
-    stderr_text = result.stderr or ""
+    run_id = context.env.get("SCREENWIRE_RUN_ID") or os.environ.get("SCREENWIRE_RUN_ID", "")
+    phase = context.env.get("SCREENWIRE_PHASE") or os.environ.get("SCREENWIRE_PHASE", "")
 
-    if result.returncode != 0 and "failure_type: UPSTREAM_TRANSIENT" in stdout_text:
-        retry_result = context.stream_subprocess(
-            cmd,
-            cwd=context.project_dir,
-            label=f"frame_{frame_id}_retry",
-            env=context.env,
-        )
-        result = retry_result
-        stdout_text = retry_result.stdout or ""
-        stderr_text = retry_result.stderr or ""
+    compose_ctx = FrameComposeContext(
+        project_dir=project_dir,
+        sidecar_url=sidecar_url,
+        run_id=run_id,
+        phase=phase,
+        ensure_asset_local=_make_ensure_asset_local(context.persistence),
+        emit_event=context.emit_event,
+    )
 
+    declared_refs = list(prompt_data.get("reference_images") or [])
+
+    def _run_once() -> tuple[FrameComposeResult | None, FrameComposeError | None]:
+        try:
+            res = compose_frame(
+                frame_id=frame_id,
+                prompt_data=prompt_data,
+                out_rel=out_rel,
+                context=compose_ctx,
+            )
+            return res, None
+        except FrameComposeError as exc:
+            return None, exc
+
+    result, error = _run_once()
+
+    if error is not None and _is_upstream_transient(error):
+        # One retry — preserves the legacy behavior where the worker
+        # got a second crack at a transient upstream failure (5xx on
+        # Replicate, sidecar coldstart, etc.).
+        result, error = _run_once()
+
+    if result is not None:
+        return {
+            "frame_id": frame_id,
+            "out_rel": result.out_rel,
+            "out_path": result.out_path,
+            "reference_images": result.reference_images_resolved,
+            "reference_images_soft_missing": result.reference_images_soft_missing,
+            "model_used": result.model_used,
+            "duration_ms": result.duration_ms,
+            "returncode": 0,
+            "stdout": "",
+            "stderr": "",
+        }
+
+    assert error is not None
+    stdout_text, stderr_text = _failure_blob(error)
     return {
         "frame_id": frame_id,
         "out_rel": out_rel,
         "out_path": out_path,
-        "reference_images": reference_images,
-        "returncode": result.returncode,
+        "reference_images": declared_refs,
+        "reference_images_soft_missing": [],
+        "model_used": "",
+        "duration_ms": 0,
+        "returncode": 1,
         "stdout": stdout_text,
         "stderr": stderr_text,
     }
+
+
+__all__ = [
+    "SENSITIVE_FRAME_TOKENS",
+    "FinalFrameWorkerContext",
+    "frame_prompt_requires_sensitive_context",
+    "run_final_frame_worker",
+]
 ```
 
 ## `pipeline/phase6_dialogue_extension.py`
@@ -156701,7 +157097,7 @@ def run_phase6_video_generation_pipeline(
 ) -> None:
     """Run the populated Phase 6 video generation path."""
     context.log_header("PHASE 6 -- Video Generation (Pipelined REP Prompt -> Generate)")
-    context.emit_substage(phase=6, stage="6", label="Generating video clips")
+    context.emit_substage(phase=6, stage="6", label="Rendering video")
     timer = context.timer_factory()
     context.phase_timers["phase_6"] = timer
     base = context.project_dir
@@ -159704,7 +160100,7 @@ class Phase3GraphContext:
 
 def _run_phase_3_dry_run(context: Phase3GraphContext, timer: Any) -> None:
     context.log_header("PHASE 3 -- Graphing (Parser -> Writer Contracts -> Deterministic Tags -> Validator)")
-    context.emit_substage(phase=3, stage="3", label="Building the narrative graph")
+    context.emit_substage(phase=3, stage="3", label="Building the shot list")
     context.phase_timers["phase_3"] = timer
 
     context.log_header("  STEP 3a -- CC Parser (deterministic)")
@@ -159763,11 +160159,11 @@ def _try_phase_3_fast_path(context: Phase3GraphContext, *, dry_run: bool) -> boo
         timer = context.timer_factory()
         context.phase_timers["phase_3"] = timer
         context.log_header("PHASE 3 -- Graphing (Parser -> Writer Contracts -> Deterministic Tags -> Validator)")
-        context.emit_substage(phase=3, stage="3", label="Building the narrative graph")
+        context.emit_substage(phase=3, stage="3", label="Building the shot list")
         context.emit_substage(
             phase=3,
             stage="3_cached",
-            label=f"Phase 3 cached -- {len(frames)} frame(s)",
+            label=f"Reusing your shot list ({len(frames)} shots)",
         )
         context.log_ok(
             f"Phase 3 fast-path: graph already validated "
@@ -159887,7 +160283,7 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
             context.log_warn(f"Image tagger watcher failed to start: {exc}")
 
     context.log("--- Phase 4a: Programmatic reference image generation (cast, locations, props) ---")
-    context.emit_substage(phase=4, stage="4a", label="Generating cast, location and prop references")
+    context.emit_substage(phase=4, stage="4a", label="Generating cast, locations and props")
     if not dry_run:
         gen_result = context.stream_subprocess(
             [
@@ -159947,7 +160343,7 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
         context.log_ok("Prompt audit logs refreshed from graph state")
 
     context.log("--- Phase 4c: Project cover artwork poster ---")
-    context.emit_substage(phase=4, stage="4c", label="Generating project cover poster")
+    context.emit_substage(phase=4, stage="4c", label="Creating the project poster")
     if not dry_run:
         context.generate_project_cover_art(
             context.project_dir,
@@ -160128,7 +160524,7 @@ def _phase_5_world_lock_check(context: Phase5FramesContext) -> None:
 def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -> None:
     """Run Phase 5 final frame generation and post-generation reporting."""
     context.log_header("PHASE 5 -- Final Frame Generation")
-    context.emit_substage(phase=5, stage="5", label="Generating final frames")
+    context.emit_substage(phase=5, stage="5", label="Composing frames")
     timer = context.timer_factory()
     context.phase_timers["phase_5"] = timer
     base = context.project_dir
@@ -160240,7 +160636,7 @@ def run_phase_6_video(context: Phase6VideoContext, *, dry_run: bool = False) -> 
         return
 
     context.log_header("PHASE 6 -- Video Generation (Pipelined REP Prompt -> Generate)")
-    context.emit_substage(phase=6, stage="6", label="Generating video clips")
+    context.emit_substage(phase=6, stage="6", label="Rendering video")
     context.phase_timers["phase_6"] = context.timer_factory()
     context.log_warn("No frames available for video generation -- nothing to generate")
     context.advance_phase(6, 7, dry_run)
@@ -160375,7 +160771,15 @@ def run_phase_7_export(context: Phase7ExportContext, *, dry_run: bool = False) -
     if not ordered_clips and not dry_run:
         ordered_clips = sorted(clips_dir.rglob("*.mp4"))
         if not ordered_clips:
-            context.log_warn(f"No clips found in {context.video_clips_dir()}/ -- export will be skipped")
+            # Fail loud — the rest of the pipeline assumes at least one clip
+            # exists. Without this guard we proceed into normalize / concat
+            # with an empty list and only fail several steps later with a
+            # cryptic ffmpeg error.
+            context.log_err(f"No clips found in {context.video_clips_dir()}/ -- cannot export")
+            raise RuntimeError(
+                "Phase 7 export blocked: no video clips found. "
+                "Phase 6 must produce clips before export can run."
+            )
         context.log_warn(
             f"manifest.frames[] had no clip refs -- using {len(ordered_clips)} "
             f"clips found in {context.video_clips_dir()}/ (alphabetical order)."
@@ -160590,13 +160994,22 @@ def run_phase_7_export(context: Phase7ExportContext, *, dry_run: bool = False) -
         fmt = probe_data.get("format", {})
         streams = probe_data.get("streams", [])
 
+        # Hard gates: the export is the deliverable. A missing or empty
+        # file, or a stream with no video, must surface as an error — not
+        # a log line buried in the build feed. The frontend export route
+        # downstream reads the final file directly and would return 404
+        # to the user; better to block here.
         if not final_path.exists():
-            context.log_warn("Export file does not exist after ffprobe -- export may have failed")
-            file_size = 0
-        else:
-            file_size = final_path.stat().st_size
+            raise RuntimeError(
+                "Phase 7 export failed: final file is missing after ffmpeg loudnorm + ffprobe. "
+                "Check ffmpeg loudnorm step logs."
+            )
+        file_size = final_path.stat().st_size
         if file_size == 0:
-            context.log_warn("Export file is 0 bytes -- export may have failed silently")
+            raise RuntimeError(
+                f"Phase 7 export failed: final file {final_path.name} is 0 bytes. "
+                "ffmpeg loudnorm did not write a valid stream."
+            )
 
         duration = float(fmt.get("duration", 0))
         video_streams = [
@@ -160611,9 +161024,15 @@ def run_phase_7_export(context: Phase7ExportContext, *, dry_run: bool = False) -
         ]
 
         if not video_streams:
-            context.log_warn("No recognized video stream found in export.")
+            raise RuntimeError(
+                "Phase 7 export failed: no recognized video stream in the final file. "
+                "Phase 6 clips were likely audio-only or corrupted."
+            )
         if not audio_streams:
-            context.log_warn("No recognized audio stream found in export.")
+            # Audio-only is a softer condition — many silent shorts are
+            # legitimately mute. Surface as a warning so the user can
+            # decide whether to revisit dialogue generation.
+            context.log_warn("Final export has no audio track.")
 
         video_stream = video_streams[0] if video_streams else {}
         audio_stream = audio_streams[0] if audio_streams else {}
@@ -176263,7 +176682,12 @@ import sys
 import textwrap
 import traceback
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from pipeline.llm.xai_client import (
     ACTION_PLAN_SCHEMA,
@@ -176286,6 +176710,8 @@ from pipeline.graph.scene_map.mapper import SCENE_MAPPER_MODEL, SCENE_MAPPER_RES
 from pipeline.ripple_protocol.workers import _WORKER_OUTPUT_SCHEMA
 from pipeline.ripple_protocol.aggregator import _AGGREGATOR_SCHEMA
 from pipeline.manifest_language import (
+    MANIFEST_FRAME_BATCH_SCHEMA,
+    MANIFEST_SKELETON_SCHEMA,
     PHASE_1_MANIFEST_MODEL,
     PHASE_1_MANIFEST_CLEANUP_MODEL,
 )
@@ -176496,6 +176922,8 @@ def check_phase_models() -> str:
 def check_all_schemas_well_formed() -> str:
     """Every JSON schema imported by the pipeline is a valid object schema."""
     schemas = {
+        "MANIFEST_SKELETON_SCHEMA": MANIFEST_SKELETON_SCHEMA,
+        "MANIFEST_FRAME_BATCH_SCHEMA": MANIFEST_FRAME_BATCH_SCHEMA,
         "STRUCTURED_TEXT_SCHEMA (xai_client)": STRUCTURED_TEXT_SCHEMA,
         "ACTION_PLAN_SCHEMA (xai_client)": ACTION_PLAN_SCHEMA,
         "MorpheusAgent.INTENT_SCHEMA": MorpheusAgent.INTENT_SCHEMA,
@@ -176510,6 +176938,18 @@ def check_all_schemas_well_formed() -> str:
     for name, schema in schemas.items():
         _assert_valid_schema(name, schema)
     return f"{len(schemas)} JSON schemas valid (all object-typed with non-empty properties)."
+
+
+def check_manifest_generation_no_text_fallback() -> str:
+    """Phase 1 authoring must fail closed instead of accepting model-authored DSL."""
+    import inspect
+    from pipeline import manifest_language
+
+    source = inspect.getsource(manifest_language._manifest_agent_generate)
+    assert "client.generate_json" in source, "_manifest_agent_generate no longer calls generate_json"
+    assert "client.generate_text" not in source, "_manifest_agent_generate still has a structured-text fallback"
+    assert "JSON construction block" in source, "_manifest_agent_generate docstring does not name construction blocks"
+    return "Phase 1 manifest authoring uses schema JSON only; no model-authored DSL fallback remains."
 
 
 def check_no_marker_grammar_remains() -> str:
@@ -176650,6 +177090,7 @@ def main() -> int:
         ("Model swap — DEFAULT_MODEL + resolver", lambda: check_model_swap()),
         ("Per-phase model selectors → grok-latest", lambda: check_phase_models()),
         ("All JSON schemas well-formed", lambda: check_all_schemas_well_formed()),
+        ("Manifest generation has no text fallback", lambda: check_manifest_generation_no_text_fallback()),
         ("Marker_parser fully removed", lambda: check_no_marker_grammar_remains()),
         # Live spot-checks against grok-latest ─────────────────────────────
         ("Strict JSON schema (live)", lambda: check_generate_json_live(client)),
@@ -182609,6 +183050,54 @@ using (
 );
 ```
 
+## `supabase/migrations/20260523020000_xai_grok_43_pricing.sql`
+
+```
+-- Refresh xAI text rate card for Grok 4.3.
+-- Source: docs.x.ai Grok 4.3 model page and May 15, 2026 model-retirement
+-- guide. `grok-latest` resolves to `grok-4.3`; older text slugs may still
+-- redirect there, but new runtime usage records are normalized to grok-latest.
+
+insert into public.screenwire_model_pricing (
+    provider,
+    model,
+    input_per_1m_usd,
+    output_per_1m_usd,
+    reasoning_per_1m_usd,
+    cached_input_per_1m_usd,
+    per_call_usd,
+    unit,
+    notes,
+    effective_at
+)
+values
+    (
+        'xai',
+        'grok-4.3',
+        1.25,
+        2.50,
+        2.50,
+        0.20,
+        0,
+        'token',
+        'Grok 4.3 flagship text model',
+        '2026-05-15'
+    ),
+    (
+        'xai',
+        'grok-latest',
+        1.25,
+        2.50,
+        2.50,
+        0.20,
+        0,
+        'token',
+        'Alias of grok-4.3 used by Morpheus text agents',
+        '2026-05-15'
+    )
+on conflict do nothing;
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -184440,6 +184929,13 @@ def test_fallback_pricing_helpers_return_known_costs() -> None:
         input_tokens=1_000_000,
         output_tokens=1_000_000,
     ) == 18.0
+    assert estimate_token_cost(
+        provider="xai",
+        model="grok-latest",
+        input_tokens=1_000_000,
+        output_tokens=1_000_000,
+        cached_input_tokens=1_000_000,
+    ) == 3.95
 
 
 def test_extract_usage_from_response_supports_dict_and_sdk_shapes() -> None:
@@ -187743,6 +188239,8 @@ def test_recover_scene_draft_from_worker_output_writes_stdout_draft(tmp_path: Pa
 ```python
 import json
 
+import pytest
+
 from pipeline.cast_identity_quality import is_allowed_numbered_cast_name, suspicious_cast_name_reasons
 from pipeline.graph.parser import parse_cc_output
 from pipeline.graph.materializer import materialize_location_profiles, materialize_prop_profiles
@@ -188045,17 +188543,48 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
     assert graph.frames["f_001"].cast_visible[1].cast_id == "cast_marshall"
 
 
-def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
+def _minimal_manifest_skeleton_json():
+    return {
+        "project": {"id": "project_unit", "title": "Unit"},
+        "world": {"era": "present", "description": "grounded world"},
+        "visual": {"media_style": "live_clear"},
+        "cast": [
+            {
+                "id": "cast_sarah",
+                "name": "Sarah",
+                "age": "adult",
+                "gender": "woman",
+                "description": "Sarah anchors the unit test.",
+                "states": [{"id": "base", "description": "plain outfit"}],
+            }
+        ],
+        "locations": [{"id": "loc_mall", "name": "Mall", "description": "bright mall"}],
+        "props": [{"id": "prop_phone", "name": "Phone", "description": "black phone"}],
+        "beats": [
+            {
+                "id": "scene_01",
+                "title": "Opening",
+                "time_of_day": "evening",
+                "cast_present": ["cast_sarah"],
+                "primary_location": "loc_mall",
+                "props_present": ["prop_phone"],
+                "source_anchor": "Sarah enters the mall with her phone already ringing by the fountain",
+            }
+        ],
+    }
+
+
+def test_manifest_agent_generate_uses_schema_json_for_grok_fast(monkeypatch):
     calls = []
 
     class FakeClient:
+        def generate_json(self, **kwargs):
+            calls.append(("json", kwargs))
+            return _minimal_manifest_skeleton_json()
+
         def generate_text(self, **kwargs):
             calls.append(("text", kwargs))
-            return "chat-output"
-
-        def generate_multi_agent(self, **kwargs):
-            calls.append(("multi", kwargs))
-            return "multi-output", "response_id"
+            raise AssertionError("generate_text fallback should not be used")
 
     monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
     monkeypatch.setattr(manifest_language, "PHASE_1_MANIFEST_MODEL", "grok-4-1-fast")
@@ -188067,37 +188596,40 @@ def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
         max_output_tokens=24000,
     )
 
-    assert text == "chat-output"
+    assert "///Project" in text
+    assert "/:id=scene_01" in text
     assert response_id is None
     assert calls == [
         (
-            "text",
+            "json",
             {
                 "prompt": "prompt",
                 "system_prompt": "system",
+                "schema": manifest_language.MANIFEST_SKELETON_SCHEMA,
                 "model": "grok-latest",
                 "cache_key": "cache",
                 "max_tokens": 24000,
                 "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
+                "schema_name": "manifest_skeleton",
             },
         )
     ]
 
 
-def test_manifest_agent_generate_routes_legacy_model_name_through_chat(monkeypatch):
+def test_manifest_agent_generate_routes_legacy_model_name_through_schema_json(monkeypatch):
     """Legacy model names still resolve, but the grok-latest surface only
     exposes chat completions / structured outputs.
     """
     calls = []
 
     class FakeClient:
+        def generate_json(self, **kwargs):
+            calls.append(("json", kwargs))
+            return _minimal_manifest_skeleton_json()
+
         def generate_text(self, **kwargs):
             calls.append(("text", kwargs))
-            return "chat-output"
-
-        def generate_multi_agent(self, **kwargs):
-            calls.append(("multi", kwargs))
-            return "multi-output", "response_id"
+            raise AssertionError("generate_text fallback should not be used")
 
     monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
     monkeypatch.setattr(manifest_language, "PHASE_1_MANIFEST_MODEL", "grok-4.3")
@@ -188109,21 +188641,121 @@ def test_manifest_agent_generate_routes_legacy_model_name_through_chat(monkeypat
         max_output_tokens=8000,
     )
 
-    assert text == "chat-output"
+    assert "///Project" in text
+    assert "/:id=scene_01" in text
     assert response_id is None
     assert calls == [
         (
-            "text",
+            "json",
             {
                 "prompt": "prompt",
                 "system_prompt": "system",
+                "schema": manifest_language.MANIFEST_SKELETON_SCHEMA,
                 "model": "grok-latest",
                 "cache_key": "cache",
                 "max_tokens": 8000,
                 "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
+                "schema_name": "manifest_skeleton",
             },
         )
     ]
+
+
+def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def generate_json(self, **kwargs):
+            calls.append(("json", kwargs))
+            return {
+                "frames": [
+                    {
+                        "id": "frame_001",
+                        "location": "loc_mall",
+                        "cast_visible": [
+                            {
+                                "cast_id": "cast_sarah",
+                                "screen_position": "frame_left",
+                                "depth": "foreground",
+                                "head_facing": "head_facing_right",
+                                "body_facing": "body_facing_forward",
+                                "state": "base",
+                                "interaction": "Sarah answers the phone.",
+                            }
+                        ],
+                        "props": [
+                            {
+                                "prop_id": "prop_phone",
+                                "holder_cast_id": "cast_sarah",
+                                "condition_or_action": "held to her ear",
+                            }
+                        ],
+                        "dialogue": [
+                            {
+                                "cast_id": "cast_sarah",
+                                "delivery": "hurried",
+                                "text": "I just got off work.",
+                            }
+                        ],
+                        "background_visual_description": "Mall shoppers pass behind her.",
+                        "sfx_description": "fountain water and footsteps",
+                        "atmospheric_sound_description": "warm mall ambience",
+                        "shot_description": "wide shot across the mall court",
+                        "lighting": {
+                            "source_or_quality": "soft_mall_light",
+                            "emotion": "busy",
+                            "text": "Soft interior mall light.",
+                        },
+                        "emotion": "hurried",
+                    }
+                ]
+            }
+
+        def generate_text(self, **kwargs):
+            calls.append(("text", kwargs))
+            raise AssertionError("generate_text fallback should not be used")
+
+    monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
+
+    text, response_id = manifest_language._manifest_agent_generate(
+        prompt="prompt",
+        system_prompt="system",
+        cache_key="cache",
+        max_output_tokens=6000,
+        kind="frame_layer",
+    )
+
+    assert "//:Frames" in text
+    assert "/:cast_visible::cast_sarah" in text
+    assert response_id is None
+    assert calls[0][0] == "json"
+    assert calls[0][1]["schema"] == manifest_language.MANIFEST_FRAME_BATCH_SCHEMA
+    assert calls[0][1]["schema_name"] == "manifest_frame_batch"
+
+
+def test_manifest_agent_generate_fails_closed_without_schema_json(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def generate_json(self, **kwargs):
+            calls.append(("json", kwargs))
+            return {"text": "legacy marker payload should not be accepted"}
+
+        def generate_text(self, **kwargs):
+            calls.append(("text", kwargs))
+            raise AssertionError("generate_text fallback should not be used")
+
+    monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
+
+    with pytest.raises(RuntimeError, match="manifest_skeleton JSON construction block"):
+        manifest_language._manifest_agent_generate(
+            prompt="prompt",
+            system_prompt="system",
+            cache_key="cache",
+            max_output_tokens=8000,
+        )
+
+    assert [kind for kind, _kwargs in calls] == ["json"]
 
 
 def test_manifest_contract_gate_rejects_grouped_cast_and_missing_state():
@@ -200425,22 +201057,24 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     text = (ROOT / "agent_prompts" / "manifest_hermetic_skeleton.md").read_text(encoding="utf-8")
 
     assert "Cast identity describes permanent physiology and persona only" in text
-    assert "Every cast must have at least one `//:State`" in text
+    assert "Every cast must have at least one `states[]` entry" in text
     assert "`base` is still a CastStateVariant" in text
-    assert "do not treat it as the frame-render reference image" in text
-    assert "No top-level `///Cast` field contains clothing" in text
-    assert "Do not rely on `src_lines`, `///DLG`, or text-coordinate handoff" in text
+    assert "do not treat the base/identity image as a frame-render\nreference" in text
+    assert "Top-level cast identity contains no clothing" in text
+    assert "Do not rely on `src_lines`, `DLG`, or text-coordinate handoff" in text
+    assert "No legacy marker/DSL tokens appear anywhere in the response" in text
 
 
 def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers() -> None:
     text = (ROOT / "agent_prompts" / "manifest_hermetic_frame.md").read_text(encoding="utf-8")
 
-    assert "For strict or balanced projects, use exact supplied dialogue only" in text
-    assert "For creative or unbounded projects, you may create dialogue directly" in text
-    assert "convert that summary into concrete spoken dialogue only at these tiers" in text
-    assert "Do not emit or wait for `///DLG`, `src_lines`, or text-coordinate handoff" in text
-    assert "For strict or balanced projects, if the source SUMMARISES speech" in text
-    assert "For creative or unbounded projects, the onboarding tier may authorize invented dialogue" in text
+    assert "For `strict` and `balanced`, use exact supplied dialogue only" in text
+    assert "For `creative` and `unbounded`, you may create dialogue directly" in text
+    assert "you may convert that\nsummary into concrete spoken dialogue only at these tiers" in text
+    assert "Do not emit or wait for\nlegacy dialogue tags, source-line handoff, or text-coordinate handoff" in text
+    assert "If the source summarizes speech\nwithout giving a direct quote, omit `dialogue[]`" in text
+    assert "Creative and unbounded invented dialogue appears only when the tier allows it" in text
+    assert "No legacy marker/DSL tokens appear anywhere in the response" in text
 
 
 def test_stage2_prose_prompt_authors_creative_dialogue_directly() -> None:
@@ -214175,6 +214809,40 @@ def test_generate_text_uses_strict_json_schema_and_extracts_text() -> None:
         },
     }
     assert "Runtime output contract" in request["messages"][0]["content"]
+    assert request["extra_headers"] == {"x-grok-conv-id": "cache-key"}
+
+
+def test_generate_json_uses_strict_xai_json_schema() -> None:
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {"ok": {"type": "boolean"}},
+        "required": ["ok"],
+    }
+    client = SyncXAIClient(api_key="test")
+    fake = _FakeSDK(chat_content=json.dumps({"ok": True}))
+    client.client = fake  # type: ignore[assignment]
+
+    result = client.generate_json(
+        prompt="Return ok.",
+        system_prompt="System contract.",
+        schema=schema,
+        schema_name="unit_schema",
+        model="grok-4.3",
+        cache_key="cache-key",
+    )
+
+    assert result == {"ok": True}
+    request = fake.chat.completions.request
+    assert request["model"] == "grok-latest"
+    assert request["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "unit_schema",
+            "schema": schema,
+            "strict": True,
+        },
+    }
     assert request["extra_headers"] == {"x-grok-conv-id": "cache-key"}
 
 
@@ -242433,6 +243101,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from pipeline.frame_contract import frame_is_ready
 from web.workspace_entities import (
     _completed_reference_entity_count,
     _expected_reference_entity_count,
@@ -242649,30 +243318,14 @@ def _lookup_nested(data: dict[str, Any], *paths: tuple[str, ...]) -> Any:
 
 
 def _frame_has_core_enrichment(frame: dict[str, Any]) -> bool:
-    action_summary = _lookup_nested(frame, ("action_summary",), ("actionSummary",))
-    if not str(action_summary or "").strip():
-        return False
-
-    prompt_block = _lookup_nested(
-        frame,
-        ("video_optimized_prompt_block",),
-        ("videoOptimizedPromptBlock",),
-    )
-    if not str(prompt_block or "").strip():
-        return False
-
-    visual_flow = _lookup_nested(frame, ("visual_flow_element",), ("visualFlowElement",))
-    if not visual_flow:
-        return False
-
-    required_flat_fields = (
-        _lookup_nested(frame, ("shot_description",), ("shotDescription",)),
-        _lookup_nested(frame, ("background_visual_description",), ("backgroundVisualDescription",)),
-        _lookup_nested(frame, ("sfx_description",), ("sfxDescription",)),
-        _lookup_nested(frame, ("atmospheric_sound_description",), ("atmosphericSoundDescription",)),
-        _lookup_nested(frame, ("lighting",)),
-    )
-    return all(str(value or "").strip() for value in required_flat_fields)
+    # Single source of truth for "frame is ready" lives in
+    # `pipeline.frame_contract`. The previous local implementation gated on
+    # `action_summary`, `video_optimized_prompt_block`, and
+    # `visual_flow_element`, which are `exclude=True` on the FrameNode model
+    # and therefore never survive a graph save/load cycle. That guaranteed
+    # any cached graph would fail this check and roll the workspace back,
+    # producing an infinite loop with the pipeline fast-path.
+    return frame_is_ready(frame)
 
 
 def _sub_progress(phase_number: int, done: int, expected: int) -> dict[str, Any] | None:
@@ -242832,7 +243485,7 @@ def _compute_active_phase_detail(
     graph_data = graph if graph is not None else _graph_data(project_dir)
 
     if active_phase == 0:
-        return _phase_progress_value(0, 0.5), "Verifying project scaffold...", None
+        return _phase_progress_value(0, 0.5), "Setting up your project...", None
 
     if active_phase == 1:
         checkpoint = load_phase_checkpoint(project_dir, 1)
@@ -242849,12 +243502,12 @@ def _compute_active_phase_detail(
         )
         scene_packs_ready = (project_dir / "scene_packs" / "manifest.json").exists()
         if skeleton_exists and bible_ready and scene_packs_ready:
-            return _phase_progress_value(1, 0.98), "Creative outline ready for review.", None
+            return _phase_progress_value(1, 0.98), "Story outline ready for review.", None
         if skeleton_exists or stage == "skeleton_complete":
-            return _phase_progress_value(1, 0.75), "Extracting Bible and Scene Packs...", None
+            return _phase_progress_value(1, 0.75), "Organizing characters and scenes...", None
         if stage == "phase_1_start":
-            return _phase_progress_value(1, 0.08), "Building creative outline...", None
-        return _phase_progress_value(1, 0.15), "Building creative outline...", None
+            return _phase_progress_value(1, 0.08), "Drafting the story outline...", None
+        return _phase_progress_value(1, 0.15), "Drafting the story outline...", None
 
     if active_phase == 2:
         checkpoint = load_phase_checkpoint(project_dir, 2) or load_phase_checkpoint(project_dir, 1)
@@ -242872,16 +243525,16 @@ def _compute_active_phase_detail(
         if stage in {"assembly_complete", "assembly_rebuilt"} or (
             creative_output_exists and expected_scene_count > 0 and completed_scene_count >= expected_scene_count
         ):
-            return _phase_progress_value(2, 0.95), "Assembling creative output...", sub
+            return _phase_progress_value(2, 0.95), "Stitching scenes together...", sub
         if skeleton_exists and expected_scene_count > 0:
             if completed_scene_count < expected_scene_count:
                 return (
                     _phase_progress_value(2, ratio),
-                    f"Writing scene prose ({completed_scene_count}/{expected_scene_count} scenes complete)...",
+                    f"Writing scene {completed_scene_count + 1} of {expected_scene_count}...",
                     sub,
                 )
-            return _phase_progress_value(2, 0.9), "Assembling creative output...", sub
-        return _phase_progress_value(2, 0.12), "Writing scene prose with REP coordination...", sub
+            return _phase_progress_value(2, 0.9), "Stitching scenes together...", sub
+        return _phase_progress_value(2, 0.12), "Writing scenes...", sub
 
     if active_phase == 3:
         frames = graph_data.get("frames") if isinstance(graph_data.get("frames"), dict) else {}
@@ -242893,14 +243546,14 @@ def _compute_active_phase_detail(
             if enriched_count < frame_count:
                 return (
                     _phase_progress_value(3, 0.2 + (0.65 * ratio)),
-                    f"Resolving frame contracts ({enriched_count}/{frame_count})...",
+                    f"Detailing shots ({enriched_count} of {frame_count})...",
                     sub,
                 )
-            # All frames carry core writer/schema contract fields. The
-            # remaining graphing steps (tagging, continuity, prompt materialization)
-            # used to share one "Finalizing..." label and go silent for
-            # 35-80s; fan them out from filesystem + graph signals so the
-            # UI can narrate which sub-step is running.
+            # All frames carry the canonical fields. The remaining graphing
+            # steps (tagging, continuity, prompt materialization) used to
+            # share one "Finalizing..." label and go silent for 35-80s;
+            # fan them out from filesystem + graph signals so the UI can
+            # narrate which sub-step is running.
             direction_count = sum(
                 1
                 for frame in frames.values()
@@ -242913,17 +243566,17 @@ def _compute_active_phase_detail(
             if direction_count < frame_count:
                 return (
                     _phase_progress_value(3, 0.86),
-                    f"Resolving frame shot descriptions ({direction_count}/{frame_count})...",
+                    f"Refining shot direction ({direction_count} of {frame_count})...",
                     sub,
                 )
             if not dialogue_ready:
-                return _phase_progress_value(3, 0.9), "Validating continuity...", sub
+                return _phase_progress_value(3, 0.9), "Checking continuity...", sub
             if not prompts_ready:
-                return _phase_progress_value(3, 0.94), "Assembling prompts and materializing graph...", sub
-            return _phase_progress_value(3, 0.97), "Assembling prompts and materializing graph...", sub
+                return _phase_progress_value(3, 0.94), "Preparing visuals...", sub
+            return _phase_progress_value(3, 0.97), "Preparing visuals...", sub
         # No frames yet — scene count is not a progress signal during
         # Phase 3 (scenes were written in Phase 2); don't imply it is.
-        return _phase_progress_value(3, 0.12), "Building narrative graph...", None
+        return _phase_progress_value(3, 0.12), "Building the shot list...", None
 
     if active_phase == 4:
         reference_expected = _expected_reference_entity_count(project_dir, manifest, graph_data)
@@ -242933,10 +243586,10 @@ def _compute_active_phase_detail(
             ratio = _safe_ratio(reference_ready, reference_expected)
             return (
                 _phase_progress_value(4, ratio),
-                f"Populating reference images ({reference_ready}/{reference_expected} complete)...",
+                f"Generating references ({reference_ready} of {reference_expected})...",
                 sub,
             )
-        return _phase_progress_value(4, 0.6), "Populating reference images...", None
+        return _phase_progress_value(4, 0.6), "Generating references...", None
 
     artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph_data)
     expected_frame_count = _safe_int(artifact_progress.get("expectedFrameCount"), 0)
@@ -242949,16 +243602,16 @@ def _compute_active_phase_detail(
             phase_five = ((manifest.get("phases") or {}).get("phase_5") or {})
             phase_five_complete = str(phase_five.get("status") or "").strip().lower() == "complete"
             if phase_five_complete and composed_frame_count < expected_frame_count:
-                # Phase 5 was already approved/advanced once and we're healing
-                # partial artifacts. Keep the progress bar in the late-phase
-                # band instead of snapping back to the start of frame compose.
+                # Phase 5 was already approved/advanced once and we're
+                # healing partial artifacts. Keep the progress bar in the
+                # late-phase band instead of snapping back to the start.
                 ratio = 0.6 + (0.4 * ratio)
             return (
                 _phase_progress_value(5, ratio),
-                f"Generating approved frames ({composed_frame_count}/{expected_frame_count} complete)...",
+                f"Composing frames ({composed_frame_count} of {expected_frame_count})...",
                 sub,
             )
-        return _phase_progress_value(5, 0.4), "Generating approved frames...", None
+        return _phase_progress_value(5, 0.4), "Composing frames...", None
 
     if active_phase == 6:
         clip_count = _safe_int(artifact_progress.get("clipCount"), 0)
@@ -242967,10 +243620,10 @@ def _compute_active_phase_detail(
             ratio = _safe_ratio(clip_count, expected_frame_count)
             return (
                 _phase_progress_value(6, ratio),
-                f"Generating approved video clips ({clip_count}/{expected_frame_count} complete)...",
+                f"Rendering video ({clip_count} of {expected_frame_count})...",
                 sub,
             )
-        return _phase_progress_value(6, 0.4), "Generating approved video clips...", None
+        return _phase_progress_value(6, 0.4), "Rendering video...", None
 
     final_export = _resolve_existing_rel_path(
         project_dir,
@@ -242985,8 +243638,8 @@ def _compute_active_phase_detail(
         _manifest_export_path(manifest),
     )
     if final_export:
-        return _phase_progress_value(7, 1.0), "Final export completed.", None
-    return _phase_progress_value(7, 0.55), "Exporting final sequence...", None
+        return _phase_progress_value(7, 1.0), "Export complete.", None
+    return _phase_progress_value(7, 0.55), "Exporting your film...", None
 
 
 def pipeline_runtime_progress(

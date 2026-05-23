@@ -58,15 +58,12 @@ def _expand_includes(text: str, base_dir: Path) -> str:
     return _pipeline_reporting.expand_includes(text, base_dir, warn_fn=log_warn)
 
 
-# ─── Phase 1 manifest skeleton: JSON schema + serializer ─────────────────────
+# ─── Phase 1 manifest construction blocks: JSON schema + serializer ──────────
 #
-# The skeleton LLM call goes through grok-latest's response_format=json_schema
-# (every other LLM call in the pipeline already does — this closes the loop).
-# The model emits a structured JSON manifest object; the serializer below
-# converts it to the on-disk marker format the rest of the pipeline parses.
-# Strict mode is OFF so the schema can stay forgiving — the runtime
-# canonicalization layer (`_canonicalize_manifest_language`) repairs any
-# minor field drift before the contract gate sees the doc.
+# The skeleton and frame-layer LLM calls go through grok-latest's
+# response_format=json_schema surface. The model-authored artifact is the JSON
+# construction block; the marker manifest is a deterministic compatibility
+# projection for the current parser and review UI.
 
 _MANIFEST_CAST_STATE_SCHEMA = {
     "type": "object",
@@ -619,79 +616,59 @@ def _manifest_agent_generate(
 ) -> tuple[str, str | None]:
     """Call the Phase 1 manifest agent.
 
-    The ``kind`` argument routes between the two Phase 1 LLM call
-    shapes; both ride ``response_format=json_schema`` on
+    The ``kind`` argument routes between the two Phase 1 JSON construction
+    block shapes; both ride ``response_format=json_schema`` on
     ``grok-latest``:
 
-    * ``"skeleton"`` (default) — the model emits a JSON manifest
-      skeleton conforming to :data:`MANIFEST_SKELETON_SCHEMA`. The
-      returned JSON is serialized via
-      :func:`manifest_skeleton_json_to_marker` to the on-disk marker
-      format the rest of Phase 1 (parser, canonicalization, contract
-      gate, frame-layer workers) reads.
+    * ``"skeleton"`` (default) — the model emits a JSON manifest skeleton
+      conforming to :data:`MANIFEST_SKELETON_SCHEMA`. The returned JSON is
+      authoritative and is serialized via
+      :func:`manifest_skeleton_json_to_marker` to the compatibility manifest
+      text the current parser reads.
 
     * ``"frame_layer"`` — the per-beat frame-layer worker emits a JSON
       frame batch conforming to :data:`MANIFEST_FRAME_BATCH_SCHEMA`.
-      The returned JSON is serialized via
-      :func:`manifest_frame_batch_json_to_marker` to the
-      ``//:Frames`` marker blocks the orchestrator stitches onto the
-      beat's skeleton header.
+      The returned JSON is authoritative and is serialized via
+      :func:`manifest_frame_batch_json_to_marker` to compatibility frame text.
 
-    A graceful fall-back to the generic structured-text wrapper on either
-    path keeps the pipeline running even if the manifest-specific schema
-    layer hiccups — the xAI response is still JSON, and the extracted text
-    remains the canonical on-disk marker format.
+    There is deliberately no fallback to model-authored marker text here. If
+    Grok does not return the expected schema JSON, the caller fails the attempt
+    and retries/corrects at the JSON construction-block layer.
     """
     client = SyncXAIClient()
     model = resolve_model_alias(PHASE_1_MANIFEST_MODEL, task_hint="manifest_agent")
     if kind == "skeleton":
-        try:
-            data = client.generate_json(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                schema=MANIFEST_SKELETON_SCHEMA,
-                model=model,
-                cache_key=cache_key,
-                max_tokens=max_output_tokens,
-                temperature=PHASE_1_MANIFEST_TEMPERATURE,
-                schema_name="manifest_skeleton",
-            )
-            if isinstance(data, dict) and any(
-                data.get(k) for k in ("cast", "locations", "world", "beats")
-            ):
-                return manifest_skeleton_json_to_marker(data), None
-        except Exception:
-            # Fall through to the generic structured-text wrapper — keeps
-            # the pipeline running even if the manifest schema hiccups.
-            pass
+        data = client.generate_json(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            schema=MANIFEST_SKELETON_SCHEMA,
+            model=model,
+            cache_key=cache_key,
+            max_tokens=max_output_tokens,
+            temperature=PHASE_1_MANIFEST_TEMPERATURE,
+            schema_name="manifest_skeleton",
+        )
+        if isinstance(data, dict) and any(
+            data.get(k) for k in ("cast", "locations", "world", "beats")
+        ):
+            return manifest_skeleton_json_to_marker(data), None
+        raise RuntimeError("manifest_skeleton JSON construction block was empty or malformed")
     elif kind == "frame_layer":
-        try:
-            data = client.generate_json(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                schema=MANIFEST_FRAME_BATCH_SCHEMA,
-                model=model,
-                cache_key=cache_key,
-                max_tokens=max_output_tokens,
-                temperature=PHASE_1_MANIFEST_TEMPERATURE,
-                schema_name="manifest_frame_batch",
-            )
-            if isinstance(data, dict) and data.get("frames"):
-                return manifest_frame_batch_json_to_marker(data), None
-        except Exception:
-            # Fall through to the generic structured-text wrapper — keeps
-            # the pipeline running even if the manifest schema hiccups.
-            pass
+        data = client.generate_json(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            schema=MANIFEST_FRAME_BATCH_SCHEMA,
+            model=model,
+            cache_key=cache_key,
+            max_tokens=max_output_tokens,
+            temperature=PHASE_1_MANIFEST_TEMPERATURE,
+            schema_name="manifest_frame_batch",
+        )
+        if isinstance(data, dict) and isinstance(data.get("frames"), list):
+            return manifest_frame_batch_json_to_marker(data), None
+        raise RuntimeError("manifest_frame_batch JSON construction block was empty or malformed")
 
-    text = client.generate_text(
-        prompt=prompt,
-        system_prompt=system_prompt,
-        model=model,
-        cache_key=cache_key,
-        max_tokens=max_output_tokens,
-        temperature=PHASE_1_MANIFEST_TEMPERATURE,
-    )
-    return text, None
+    raise ValueError(f"unknown manifest agent construction block kind: {kind!r}")
 
 
 def _xai_generate_with_model(

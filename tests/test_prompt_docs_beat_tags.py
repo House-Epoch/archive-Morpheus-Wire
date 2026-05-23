@@ -63,22 +63,24 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     text = (ROOT / "agent_prompts" / "manifest_hermetic_skeleton.md").read_text(encoding="utf-8")
 
     assert "Cast identity describes permanent physiology and persona only" in text
-    assert "Every cast must have at least one `//:State`" in text
+    assert "Every cast must have at least one `states[]` entry" in text
     assert "`base` is still a CastStateVariant" in text
-    assert "do not treat it as the frame-render reference image" in text
-    assert "No top-level `///Cast` field contains clothing" in text
-    assert "Do not rely on `src_lines`, `///DLG`, or text-coordinate handoff" in text
+    assert "do not treat the base/identity image as a frame-render\nreference" in text
+    assert "Top-level cast identity contains no clothing" in text
+    assert "Do not rely on `src_lines`, `DLG`, or text-coordinate handoff" in text
+    assert "No legacy marker/DSL tokens appear anywhere in the response" in text
 
 
 def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers() -> None:
     text = (ROOT / "agent_prompts" / "manifest_hermetic_frame.md").read_text(encoding="utf-8")
 
-    assert "For strict or balanced projects, use exact supplied dialogue only" in text
-    assert "For creative or unbounded projects, you may create dialogue directly" in text
-    assert "convert that summary into concrete spoken dialogue only at these tiers" in text
-    assert "Do not emit or wait for `///DLG`, `src_lines`, or text-coordinate handoff" in text
-    assert "For strict or balanced projects, if the source SUMMARISES speech" in text
-    assert "For creative or unbounded projects, the onboarding tier may authorize invented dialogue" in text
+    assert "For `strict` and `balanced`, use exact supplied dialogue only" in text
+    assert "For `creative` and `unbounded`, you may create dialogue directly" in text
+    assert "you may convert that\nsummary into concrete spoken dialogue only at these tiers" in text
+    assert "Do not emit or wait for\nlegacy dialogue tags, source-line handoff, or text-coordinate handoff" in text
+    assert "If the source summarizes speech\nwithout giving a direct quote, omit `dialogue[]`" in text
+    assert "Creative and unbounded invented dialogue appears only when the tier allows it" in text
+    assert "No legacy marker/DSL tokens appear anywhere in the response" in text
 
 
 def test_stage2_prose_prompt_authors_creative_dialogue_directly() -> None:

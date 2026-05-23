@@ -1905,14 +1905,14 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             correction = (
                 "\n\nCORRECTION REQUIREMENTS FROM PREVIOUS ATTEMPT:\n"
                 + "\n".join(f"- {issue}" for issue in prior_issues[:40])
-                + "\nRewrite the skeleton completely. Do not emit frames.\n"
+                + "\nRewrite the skeleton JSON construction block completely. Do not include frames.\n"
             )
         prompt = (
-            "SOURCE DOCUMENT -- emit only the Manifest skeleton. Do not emit //:Frames.\n"
+            "SOURCE DOCUMENT -- emit only the Manifest skeleton JSON construction block. Do not include frames.\n"
             f"GLOBAL FRAME BUDGET: {frame_budget_label}\n"
             f"CREATIVE FREEDOM: {creative_freedom}\n"
             f"DIALOGUE POLICY: {dialogue_policy}\n"
-            "Each ///Beats block must include one /:source_anchor copied verbatim from the source.\n"
+            "Each beat object must include one source_anchor copied verbatim from the source.\n"
             + correction
             + "\n---BEGIN PROJECT INPUTS---\n"
             + source_inputs
@@ -1953,7 +1953,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             correction = (
                 "\n\nCORRECTION: Your previous output for this beat contained "
                 f"{previous_count} frame block(s), but the required count is {target_count}. "
-                "Rewrite only this beat's //:Frames blocks with the exact target count.\n"
+                "Rewrite only this beat's frames[] JSON with the exact target count.\n"
             )
         prompt = (
             "MANIFEST SKELETON (fixed entity ledger -- use these ids exactly):\n"
@@ -1973,7 +1973,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             + source_slice
             + "\n---END SOURCE SLICE---\n"
             + correction
-            + "\nOutput only the //:Frames blocks for this target beat."
+            + "\nOutput only the JSON frame batch object for this target beat."
         )
         raw, _response_id = _manifest_agent_generate(
             prompt=prompt,
@@ -2001,7 +2001,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
         skeleton_text = _manifest_sanitize_contextual_fields(skeleton_text)
         beats = _manifest_extract_beat_blocks(skeleton_text)
         if not beats:
-            return "", ["Hermetic skeleton produced no ///Beats blocks"]
+            return "", ["Hermetic skeleton JSON construction block produced no beat records"]
 
         slices = _manifest_source_slices_for_beats(source_inputs, beats)
         targets = _manifest_allocate_frame_targets(beats, slices, frame_budget)

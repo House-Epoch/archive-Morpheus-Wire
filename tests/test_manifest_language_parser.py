@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from pipeline.cast_identity_quality import is_allowed_numbered_cast_name, suspicious_cast_name_reasons
 from pipeline.graph.parser import parse_cc_output
 from pipeline.graph.materializer import materialize_location_profiles, materialize_prop_profiles
@@ -302,17 +304,48 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
     assert graph.frames["f_001"].cast_visible[1].cast_id == "cast_marshall"
 
 
-def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
+def _minimal_manifest_skeleton_json():
+    return {
+        "project": {"id": "project_unit", "title": "Unit"},
+        "world": {"era": "present", "description": "grounded world"},
+        "visual": {"media_style": "live_clear"},
+        "cast": [
+            {
+                "id": "cast_sarah",
+                "name": "Sarah",
+                "age": "adult",
+                "gender": "woman",
+                "description": "Sarah anchors the unit test.",
+                "states": [{"id": "base", "description": "plain outfit"}],
+            }
+        ],
+        "locations": [{"id": "loc_mall", "name": "Mall", "description": "bright mall"}],
+        "props": [{"id": "prop_phone", "name": "Phone", "description": "black phone"}],
+        "beats": [
+            {
+                "id": "scene_01",
+                "title": "Opening",
+                "time_of_day": "evening",
+                "cast_present": ["cast_sarah"],
+                "primary_location": "loc_mall",
+                "props_present": ["prop_phone"],
+                "source_anchor": "Sarah enters the mall with her phone already ringing by the fountain",
+            }
+        ],
+    }
+
+
+def test_manifest_agent_generate_uses_schema_json_for_grok_fast(monkeypatch):
     calls = []
 
     class FakeClient:
+        def generate_json(self, **kwargs):
+            calls.append(("json", kwargs))
+            return _minimal_manifest_skeleton_json()
+
         def generate_text(self, **kwargs):
             calls.append(("text", kwargs))
-            return "chat-output"
-
-        def generate_multi_agent(self, **kwargs):
-            calls.append(("multi", kwargs))
-            return "multi-output", "response_id"
+            raise AssertionError("generate_text fallback should not be used")
 
     monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
     monkeypatch.setattr(manifest_language, "PHASE_1_MANIFEST_MODEL", "grok-4-1-fast")
@@ -324,37 +357,40 @@ def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
         max_output_tokens=24000,
     )
 
-    assert text == "chat-output"
+    assert "///Project" in text
+    assert "/:id=scene_01" in text
     assert response_id is None
     assert calls == [
         (
-            "text",
+            "json",
             {
                 "prompt": "prompt",
                 "system_prompt": "system",
+                "schema": manifest_language.MANIFEST_SKELETON_SCHEMA,
                 "model": "grok-latest",
                 "cache_key": "cache",
                 "max_tokens": 24000,
                 "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
+                "schema_name": "manifest_skeleton",
             },
         )
     ]
 
 
-def test_manifest_agent_generate_routes_legacy_model_name_through_chat(monkeypatch):
+def test_manifest_agent_generate_routes_legacy_model_name_through_schema_json(monkeypatch):
     """Legacy model names still resolve, but the grok-latest surface only
     exposes chat completions / structured outputs.
     """
     calls = []
 
     class FakeClient:
+        def generate_json(self, **kwargs):
+            calls.append(("json", kwargs))
+            return _minimal_manifest_skeleton_json()
+
         def generate_text(self, **kwargs):
             calls.append(("text", kwargs))
-            return "chat-output"
-
-        def generate_multi_agent(self, **kwargs):
-            calls.append(("multi", kwargs))
-            return "multi-output", "response_id"
+            raise AssertionError("generate_text fallback should not be used")
 
     monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
     monkeypatch.setattr(manifest_language, "PHASE_1_MANIFEST_MODEL", "grok-4.3")
@@ -366,21 +402,121 @@ def test_manifest_agent_generate_routes_legacy_model_name_through_chat(monkeypat
         max_output_tokens=8000,
     )
 
-    assert text == "chat-output"
+    assert "///Project" in text
+    assert "/:id=scene_01" in text
     assert response_id is None
     assert calls == [
         (
-            "text",
+            "json",
             {
                 "prompt": "prompt",
                 "system_prompt": "system",
+                "schema": manifest_language.MANIFEST_SKELETON_SCHEMA,
                 "model": "grok-latest",
                 "cache_key": "cache",
                 "max_tokens": 8000,
                 "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
+                "schema_name": "manifest_skeleton",
             },
         )
     ]
+
+
+def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def generate_json(self, **kwargs):
+            calls.append(("json", kwargs))
+            return {
+                "frames": [
+                    {
+                        "id": "frame_001",
+                        "location": "loc_mall",
+                        "cast_visible": [
+                            {
+                                "cast_id": "cast_sarah",
+                                "screen_position": "frame_left",
+                                "depth": "foreground",
+                                "head_facing": "head_facing_right",
+                                "body_facing": "body_facing_forward",
+                                "state": "base",
+                                "interaction": "Sarah answers the phone.",
+                            }
+                        ],
+                        "props": [
+                            {
+                                "prop_id": "prop_phone",
+                                "holder_cast_id": "cast_sarah",
+                                "condition_or_action": "held to her ear",
+                            }
+                        ],
+                        "dialogue": [
+                            {
+                                "cast_id": "cast_sarah",
+                                "delivery": "hurried",
+                                "text": "I just got off work.",
+                            }
+                        ],
+                        "background_visual_description": "Mall shoppers pass behind her.",
+                        "sfx_description": "fountain water and footsteps",
+                        "atmospheric_sound_description": "warm mall ambience",
+                        "shot_description": "wide shot across the mall court",
+                        "lighting": {
+                            "source_or_quality": "soft_mall_light",
+                            "emotion": "busy",
+                            "text": "Soft interior mall light.",
+                        },
+                        "emotion": "hurried",
+                    }
+                ]
+            }
+
+        def generate_text(self, **kwargs):
+            calls.append(("text", kwargs))
+            raise AssertionError("generate_text fallback should not be used")
+
+    monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
+
+    text, response_id = manifest_language._manifest_agent_generate(
+        prompt="prompt",
+        system_prompt="system",
+        cache_key="cache",
+        max_output_tokens=6000,
+        kind="frame_layer",
+    )
+
+    assert "//:Frames" in text
+    assert "/:cast_visible::cast_sarah" in text
+    assert response_id is None
+    assert calls[0][0] == "json"
+    assert calls[0][1]["schema"] == manifest_language.MANIFEST_FRAME_BATCH_SCHEMA
+    assert calls[0][1]["schema_name"] == "manifest_frame_batch"
+
+
+def test_manifest_agent_generate_fails_closed_without_schema_json(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def generate_json(self, **kwargs):
+            calls.append(("json", kwargs))
+            return {"text": "legacy marker payload should not be accepted"}
+
+        def generate_text(self, **kwargs):
+            calls.append(("text", kwargs))
+            raise AssertionError("generate_text fallback should not be used")
+
+    monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
+
+    with pytest.raises(RuntimeError, match="manifest_skeleton JSON construction block"):
+        manifest_language._manifest_agent_generate(
+            prompt="prompt",
+            system_prompt="system",
+            cache_key="cache",
+            max_output_tokens=8000,
+        )
+
+    assert [kind for kind, _kwargs in calls] == ["json"]
 
 
 def test_manifest_contract_gate_rejects_grouped_cast_and_missing_state():

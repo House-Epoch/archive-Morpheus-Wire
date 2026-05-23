@@ -32,7 +32,12 @@ import sys
 import textwrap
 import traceback
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from pipeline.llm.xai_client import (
     ACTION_PLAN_SCHEMA,
@@ -55,6 +60,8 @@ from pipeline.graph.scene_map.mapper import SCENE_MAPPER_MODEL, SCENE_MAPPER_RES
 from pipeline.ripple_protocol.workers import _WORKER_OUTPUT_SCHEMA
 from pipeline.ripple_protocol.aggregator import _AGGREGATOR_SCHEMA
 from pipeline.manifest_language import (
+    MANIFEST_FRAME_BATCH_SCHEMA,
+    MANIFEST_SKELETON_SCHEMA,
     PHASE_1_MANIFEST_MODEL,
     PHASE_1_MANIFEST_CLEANUP_MODEL,
 )
@@ -265,6 +272,8 @@ def check_phase_models() -> str:
 def check_all_schemas_well_formed() -> str:
     """Every JSON schema imported by the pipeline is a valid object schema."""
     schemas = {
+        "MANIFEST_SKELETON_SCHEMA": MANIFEST_SKELETON_SCHEMA,
+        "MANIFEST_FRAME_BATCH_SCHEMA": MANIFEST_FRAME_BATCH_SCHEMA,
         "STRUCTURED_TEXT_SCHEMA (xai_client)": STRUCTURED_TEXT_SCHEMA,
         "ACTION_PLAN_SCHEMA (xai_client)": ACTION_PLAN_SCHEMA,
         "MorpheusAgent.INTENT_SCHEMA": MorpheusAgent.INTENT_SCHEMA,
@@ -279,6 +288,18 @@ def check_all_schemas_well_formed() -> str:
     for name, schema in schemas.items():
         _assert_valid_schema(name, schema)
     return f"{len(schemas)} JSON schemas valid (all object-typed with non-empty properties)."
+
+
+def check_manifest_generation_no_text_fallback() -> str:
+    """Phase 1 authoring must fail closed instead of accepting model-authored DSL."""
+    import inspect
+    from pipeline import manifest_language
+
+    source = inspect.getsource(manifest_language._manifest_agent_generate)
+    assert "client.generate_json" in source, "_manifest_agent_generate no longer calls generate_json"
+    assert "client.generate_text" not in source, "_manifest_agent_generate still has a structured-text fallback"
+    assert "JSON construction block" in source, "_manifest_agent_generate docstring does not name construction blocks"
+    return "Phase 1 manifest authoring uses schema JSON only; no model-authored DSL fallback remains."
 
 
 def check_no_marker_grammar_remains() -> str:
@@ -419,6 +440,7 @@ def main() -> int:
         ("Model swap — DEFAULT_MODEL + resolver", lambda: check_model_swap()),
         ("Per-phase model selectors → grok-latest", lambda: check_phase_models()),
         ("All JSON schemas well-formed", lambda: check_all_schemas_well_formed()),
+        ("Manifest generation has no text fallback", lambda: check_manifest_generation_no_text_fallback()),
         ("Marker_parser fully removed", lambda: check_no_marker_grammar_remains()),
         # Live spot-checks against grok-latest ─────────────────────────────
         ("Strict JSON schema (live)", lambda: check_generate_json_live(client)),

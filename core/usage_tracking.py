@@ -69,15 +69,19 @@ class PricingRow:
     unit: str = "token"
 
 
-# Authoritative as of 2026-04-21 from docs.x.ai and
-# docs/AGENT_READ_HERE_FIRST/replicate_*.md. Reasoning tokens on xAI models
-# are billed at the output rate. Nano Banana Pro's base rate is the
+# Authoritative as of 2026-05-23 from docs.x.ai and
+# docs/AGENT_READ_HERE_FIRST/replicate_*.md. `grok-latest` is the xAI alias
+# for `grok-4.3`; reasoning tokens on xAI models are billed at the output
+# rate. Nano Banana Pro's base rate is the
 # 1K/2K tier; 4K doubles — handlers/base.py passes a 2.0 multiplier
 # when the request shape says 4K. Grok Imagine Video bills per second,
 # so handlers pass `duration` as the multiplier.
 FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # xAI Grok text
-    ("xai", "grok-latest"):                    PricingRow("xai", "grok-latest",                    2.0, 6.0, 6.0, 0.20),
+    ("xai", "grok-latest"):                    PricingRow("xai", "grok-latest",                    1.25, 2.50, 2.50, 0.20),
+    ("xai", "grok-4.3"):                       PricingRow("xai", "grok-4.3",                       1.25, 2.50, 2.50, 0.20),
+    # Legacy rows remain for historical persisted usage; runtime model names
+    # are normalized to grok-latest before new text calls are recorded.
     ("xai", "grok-4.20-reasoning"):           PricingRow("xai", "grok-4.20-reasoning",           2.0, 6.0, 6.0, 0.20),
     ("xai", "grok-4.20-0309-reasoning"):      PricingRow("xai", "grok-4.20-0309-reasoning",      2.0, 6.0, 6.0, 0.20),
     ("xai", "grok-4.20-0309-non-reasoning"):  PricingRow("xai", "grok-4.20-0309-non-reasoning",  2.0, 6.0, 6.0, 0.20),

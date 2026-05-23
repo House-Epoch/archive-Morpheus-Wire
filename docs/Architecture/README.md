@@ -31,10 +31,12 @@ authorization succeeds. The old flat `PROJECTS_ROOT/{project_id}` layout and
 read-side local asset/media backfills are no longer supported.
 
 Pipeline snapshot rule: the active story-to-graph contract is the Phase 1
-hermetic manifest writer, which produces `creative_output/manifest.md` from a
-skeleton pass plus per-beat frame waves. Retired outline/prose artifacts are
-compatibility data only and should not be described as the active graph source
-in refreshed architecture reports.
+hermetic manifest writer, which asks `grok-latest` for strict JSON construction
+blocks in a skeleton pass plus per-beat frame waves. The runtime deterministically
+projects those blocks to `creative_output/manifest.md` for the current parser;
+model-authored delimiter/DSL output is retired. Retired outline/prose artifacts
+are compatibility data only and should not be described as the active graph
+source in refreshed architecture reports.
 
 Pipeline dispatch rule: server and worker subprocesses enter through
 `pipeline/orchestrator.py`. The root `run_pipeline.py` entrypoint is deleted;

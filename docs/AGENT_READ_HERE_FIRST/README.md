@@ -27,4 +27,10 @@ The generated entrypoint is `docs/Architectural_Report.md`. The snapshot must in
 
 ## Active Rebuild Principle
 
-Phase 3 graph data must be extracted directly from the authored delimiter contract, stored directly in canonical nodes, and used directly for prompts. Do not add intermediate adapter objects, renamed field layers, legacy prompt packets, or fallback construction paths.
+Phase 1 LLM authoring uses xAI `grok-latest` structured outputs and JSON
+construction blocks as the authored contract. Any delimiter-style
+`creative_output/manifest.md` text is a deterministic compatibility projection
+for the current parser, not model-authored DSL. Phase 3 graph data must be
+stored directly in canonical nodes and used directly for prompts. Do not add
+intermediate adapter objects, renamed field layers, legacy prompt packets, or
+fallback construction paths.

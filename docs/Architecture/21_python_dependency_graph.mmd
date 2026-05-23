@@ -53,7 +53,9 @@ graph TD
     pipeline_agent_runner["pipeline.agent.runner"]
     pipeline_agent_skills["pipeline.agent.skills"]
     pipeline_cast_identity_quality["pipeline.cast_identity_quality"]
+    pipeline_frame_compose["pipeline.frame_compose"]
     pipeline_frame_continuity["pipeline.frame_continuity"]
+    pipeline_frame_contract["pipeline.frame_contract"]
     pipeline_graph["pipeline.graph"]
     pipeline_graph_api["pipeline.graph.api"]
     pipeline_graph_bible_builder["pipeline.graph.bible_builder"]
@@ -734,6 +736,7 @@ graph TD
     pipeline_legacy_runner --> core_usage_tracking
     pipeline_legacy_runner --> media_ffmpeg_runner
     pipeline_legacy_runner --> media_paths
+    pipeline_legacy_runner --> persistence
     pipeline_legacy_runner --> persistence_runtime
     pipeline_legacy_runner --> pipeline
     pipeline_legacy_runner --> pipeline_cast_identity_quality
@@ -832,8 +835,10 @@ graph TD
     pipeline_phase2_graph_healer --> pipeline_phase2_contract_healer
     pipeline_phase2_schema_auto_coerce --> pipeline_llm_project_tools
     pipeline_phase3_postprocessing --> pipeline_graph_store
+    pipeline_phase3_simplified_contract --> pipeline_frame_contract
     pipeline_phase3_simplified_contract --> pipeline_graph_schema
     pipeline_phase3_simplified_contract --> pipeline_graph_store
+    pipeline_phase5_frame_worker --> pipeline_frame_compose
     pipeline_phase6_dialogue_extension --> pipeline
     pipeline_phase6_dialogue_extension --> pipeline_whisper_check
     pipeline_phase6_frame_worklist --> pipeline
@@ -1567,6 +1572,7 @@ graph TD
     web_workspace_outline --> web_workspace_graph_data
     web_workspace_outline --> web_workspace_state
     web_workspace_outline --> web_workspace_utils
+    web_workspace_phase_status --> pipeline_frame_contract
     web_workspace_phase_status --> web_workspace_entities
     web_workspace_phase_status --> web_workspace_graph_data
     web_workspace_phase_status --> web_workspace_media
