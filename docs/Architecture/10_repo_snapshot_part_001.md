@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-23T10:06:14.131547+00:00`
+- Generated at: `2026-05-23T11:09:45.292266+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `947`
 - Text files embedded: `910`
 - Binary files summarized: `37`
-- Total bytes scanned: `19061518`
+- Total bytes scanned: `19092956`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -3811,6 +3811,7 @@ manifest marker tokens such as `///`, `//:`, or `/:`.
       "cast_visible": [
         {
           "cast_id": "cast_id",
+          "active_age": "default_or_declared_age_variant_id",
           "screen_position": "frame_left",
           "depth": "foreground",
           "head_facing": "head_facing_camera",
@@ -3862,6 +3863,7 @@ Use only ids already declared in the skeleton construction block:
 - cast ids from `cast[].id`
 - cast state ids from the matching cast's `states[].id`
 - age-variant state ids from the matching cast's `age_variants[].states[].id`
+- age variant ids from the matching cast's `age_variants[].id`
 - location ids from `locations[].id`
 - sublocation ids from `locations[].sub_locations[].id`
 - prop ids from `props[].id`
@@ -3880,11 +3882,24 @@ Alter egos and suits are states, not cast ids. If the ledger declares
 `{"cast_id": "cast_bruce_wayne", "state": "batman"}`. Never write
 `"cast_id": "batman"` or `dialogue[].cast_id = "batman"`.
 
+Frame relationship ownership is JSON, not legacy tagged packets:
+
+- Each `cast_visible[]` entry is the frame-owned equivalent of legacy
+  `CAST_PRESENT`: it pins `cast_id`, `active_age`, `state`, and the visible
+  interaction for that one frame.
+- `location` pins the active root location or sublocation. If it is a
+  sublocation, the skeleton already owns the root relationship through
+  `parent_location_id`; do not repeat or chain both ids here.
+- `props[]` entries use root prop ids and describe only the prop's visible
+  frame condition or held action. The skeleton owns prop states through
+  `props[].states[]`.
+
 ## Field Rules
 
 Every `cast_visible[]` entry must populate:
 
 - `cast_id`
+- `active_age`
 - `screen_position`
 - `depth`
 - `head_facing`
@@ -3892,9 +3907,17 @@ Every `cast_visible[]` entry must populate:
 - `state`
 - `interaction`
 
-The `state` field is the declared state id for that cast. Use `base` only when
-that cast declares a `base` state. Do not put emotion, posture, prop ids, other
-cast ids, or symbols in `state`.
+The `active_age` field is the age owner for this frame appearance. Use
+`default` for default-age states. Use an exact declared `age_variants[].id`
+when the frame shows a childhood, elder, flashback, time-skip, or other
+non-default lifecycle version.
+
+The `state` field is the declared state id under the selected age owner. If
+`active_age` is `default`, `state` must exist in the cast's top-level
+`states[]`. If `active_age` is an age variant id, `state` must exist in that
+age variant's `states[]`. Use `base` only when that selected owner declares a
+`base` state. Do not put emotion, posture, prop ids, other cast ids, or
+symbols in `state`.
 
 `location` is exactly one declared root location or sublocation id. If the
 frame is inside a sublocation, use only that sublocation id. Do not chain root
@@ -3972,7 +3995,10 @@ Before output, silently verify:
 - Every `frames[].location` resolves to one declared location or sublocation.
 - Every `cast_visible[].cast_id` and `dialogue[].cast_id` resolves to one
   declared cast.
-- Every `cast_visible[].state` resolves to a state declared for that same cast.
+- Every `cast_visible[].active_age` is `default` or resolves to an age variant
+  declared for that same cast.
+- Every `cast_visible[].state` resolves to a state declared under the selected
+  age owner for that same cast.
 - Every `props[].prop_id` resolves to one declared root prop.
 - Every `props[].holder_cast_id` is either a declared cast id or `none`.
 - Strict and balanced dialogue is exact source dialogue only.
@@ -4005,23 +4031,15 @@ manifest marker tokens such as `///`, `//:`, or `/:`.
 Do not include frame data. Per-beat frame workers author frames after this
 skeleton lands.
 
-## Top-Level Shape
+## Full Skeleton Construction Shape
 
-Emit these top-level keys:
+Emit this nested JSON construction shape. This is not only a top-level index:
+the child arrays are part of the skeleton contract and should be populated when
+the source needs them.
 
 ```jsonc
 {
-  "project": {
-    "id": "",
-    "title": "",
-    "pipeline": "",
-    "creative_freedom": "",
-    "dialogue_policy": "",
-    "frame_budget": "",
-    "output_size": "",
-    "media_style": "",
-    "aspect_ratio": ""
-  },
+  "project": {},
   "world": {
     "era": "",
     "description": "",
@@ -4029,27 +4047,239 @@ Emit these top-level keys:
     "technology_level": "",
     "architecture_style": "",
     "visuals": "",
-    "principles": [],
-    "species": []
+    "principles": [
+      {
+        "id": "",
+        "description": "",
+        "visuals": "",
+        "capabilities": ""
+      }
+    ],
+    "species": [
+      {
+        "id": "",
+        "anatomy": ""
+      }
+    ]
   },
-  "visual": {
-    "media_style": "",
-    "style_prefix": ""
-  },
-  "cast": [],
-  "locations": [],
-  "props": [],
-  "beats": []
+  "visual": {},
+  "cast": [
+    {
+      "id": "",
+      "name": "",
+      "species": "",
+      "age": "",
+      "gender": "",
+      "ethnicity": "",
+      "description": "",
+      "head": {
+        "eyes": "",
+        "hair": "",
+        "face": "",
+        "skin": ""
+      },
+      "build": {
+        "stature": "",
+        "upperbody": "",
+        "lowerbody": ""
+      },
+      "states": [
+        {
+          "parent_cast_id": "",
+          "parent_age_id": "default",
+          "id": "",
+          "name": "",
+          "description": "",
+          "clothing": {
+            "top": "",
+            "bottom": "",
+            "headwear": "",
+            "footwear": "",
+            "accessory": "",
+            "condition": ""
+          }
+        }
+      ],
+      "age_variants": [
+        {
+          "parent_cast_id": "",
+          "id": "",
+          "summary": "",
+          "height": "",
+          "build": "",
+          "hair_length": "",
+          "hair_color": "",
+          "states": [
+            {
+              "parent_cast_id": "",
+              "parent_age_id": "",
+              "id": "",
+              "name": "",
+              "description": "",
+              "clothing": {
+                "top": "",
+                "bottom": "",
+                "headwear": "",
+                "footwear": "",
+                "accessory": "",
+                "condition": ""
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "locations": [
+    {
+      "id": "",
+      "name": "",
+      "description": "",
+      "size": "",
+      "structures": "",
+      "appearance": "",
+      "north_facing": "",
+      "south_facing": "",
+      "east_facing": "",
+      "west_facing": "",
+      "sub_locations": [
+        {
+          "parent_location_id": "",
+          "id": "",
+          "name": "",
+          "description": "",
+          "size": "",
+          "structures": "",
+          "appearance": "",
+          "north_facing": "",
+          "south_facing": "",
+          "east_facing": "",
+          "west_facing": "",
+          "landmarks": [
+            {
+              "parent_location_id": "",
+              "parent_sublocation_id": "",
+              "id": "",
+              "visual_description": "",
+              "wall_or_floor": "",
+              "fixed_or_movable": ""
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "props": [
+    {
+      "id": "",
+      "name": "",
+      "description": "",
+      "appearance": "",
+      "use": "",
+      "states": [
+        {
+          "parent_prop_id": "",
+          "id": "",
+          "name": "",
+          "description": "",
+          "appearance": ""
+        }
+      ]
+    }
+  ],
+  "beats": [
+    {
+      "id": "",
+      "title": "",
+      "time_of_day": "",
+      "cast_present": [],
+      "primary_location": "",
+      "props_present": [],
+      "source_anchor": ""
+    }
+  ]
 }
 ```
+
+Relationship ownership in JSON replaces the legacy tagged packet shape:
+
+- Legacy `/::TAGGED_WORLD` maps to `world`. `era`, `technology_level`
+  (formerly advancement), `visuals`, `architecture_style`, and
+  `principles[]` give frame agents temporal/aesthetic grounding only.
+- Legacy `/::TAGGED_SPECIES_{TAG}` maps to `world.species[]`; every non-human
+  `cast[].species` must reference one declared species id.
+- Legacy `/::TAGGED_CAST_{CAST_TAG}` maps to one `cast[]` object. The cast owns
+  identity fields; `cast[].age_variants[]` owns age-specific overrides;
+  `states[]` owns renderable condition/wardrobe.
+- Legacy `//:CAST_PRESENT` is derived from `beats[].cast_present`,
+  `cast[].species`, the active age id, and the active state id selected by
+  frame workers. Do not invent a separate cast-present entity in the skeleton.
+- Legacy `//:LOCATION` maps to `beats[].primary_location` plus the matching
+  `locations[].sub_locations[]` child. The sublocation carries
+  `parent_location_id` so the graph can preserve the root place and the active
+  camera-addressable area.
+- Legacy `/::TAGGED_LANDMARK_{TAG}` maps to
+  `locations[].sub_locations[].landmarks[]`; every landmark carries
+  `parent_sublocation_id` so frame prompt packets can reference landmarks
+  uniformly with cast and props.
+- Legacy `/::TAGGED_PROP_{PROP_TAG}` maps to one `props[]` object; prop states
+  carry `parent_prop_id` and represent renderable forms such as lit, broken,
+  open, closed, bloodied, or powered.
 
 Every id and cross-reference is lower_snake_case. Cast ids begin with
 `cast_`, location and sublocation ids begin with `loc_`, and prop ids begin
 with `prop_`.
 
+## ID Ownership And Granularity
+
+IDs are not labels; they are continuity owners.
+
+Cast granularity:
+
+- Create one `cast_...` id for each distinct character identity track, not
+  for each costume, alias, age, or scene role.
+- If the same person appears as child, adult, elder, flashback self, or
+  time-skip self, keep one cast id and put those lifecycle differences in
+  `age_variants[]`; define that age and the appearance states that apply at
+  that age.
+- For every logical difference in the same cast member's renderable
+  appearance, use a state: removed clothing, clothing changed by action or day,
+  shift/condition changes, armor, disguise, injury, dirt, wetness, hair
+  condition, ceremony look, powered suit, or aftermath look.
+- Create a new cast id only when the source establishes a separate body, voice,
+  or continuity track: another person, twin, impersonator, clone, possessed
+  host, narrator voice, radio voice, or named off-screen speaker.
+- State ids are local to their owning cast. Prefer concrete state ids such as
+  `base`, `school_uniform`, `ranger_suit`, `wounded`, `rain_soaked`, or
+  `elder_ceremony_robes`; do not encode frame numbers or emotions into state
+  ids.
+- Every cast state must identify `parent_cast_id` and `parent_age_id`.
+  Default-age states use `parent_age_id: "default"`. Age-variant states use
+  the owning `age_variants[].id`.
+
+Location granularity:
+
+- Create one root `loc_...` id for each stable place or container: building,
+  street, ship, room-sized single setting, house, shop, platform, forest
+  clearing, vehicle interior, or other place that can own multiple shots.
+- Create `sub_locations[]` for camera-addressable zones inside that root:
+  rooms, corridors, platforms, decks, entrances, balconies, booths, counters,
+  aisles, stairwells, doorways, altar area, stage wing, driver's seat, back
+  seat, rooftop edge, or any recurring area with distinct blocking.
+- Do not flatten every room into a new root location when it belongs to the
+  same venue. Do not collapse meaningful internal zones into one vague root
+  location when blocking, eyelines, entrances, or continuity depend on them.
+- Beat `primary_location` should use the most specific declared location or
+  sublocation that owns the action. Frame workers will inherit that granularity
+  instead of inventing rooms later.
+- Every sublocation must identify `parent_location_id`; every landmark must
+  identify `parent_sublocation_id`.
+
+
+
 ## Required Records
 
-Create one `world` record and one `visual` record.
+Create one `world` record.
 
 Create one `cast[]` object for every named, speaking, visible, referenced, or
 continuity-relevant person/body/voice track. Do not create grouped cast ids
@@ -4057,11 +4287,12 @@ such as `cast_reporters`, `cast_team`, `cast_crowd`, or `cast_guards`. Split
 named guards, parents, siblings, witnesses, and team members when they speak,
 act, hold props, or matter to continuity.
 
-Create one `locations[]` object for every root place. Add
-`sub_locations[]` entries for rooms, decks, corridors, exterior sides,
-platforms, named areas, or other meaningful spaces inside the root location.
-Locations without meaningful internal structure may omit `sub_locations[]` or
-declare a single `default` sublocation when the story benefits from it.
+Create one `locations[]` object for every root place, and split its meaningful
+internal geography into `sub_locations[]`. If a venue contains rooms, sides,
+thresholds, seating zones, platforms, counters, decks, corridors, or recurring
+camera positions, declare them as sublocations now. Locations without meaningful
+internal structure may omit `sub_locations[]` or declare a single `default`
+sublocation when the story benefits from it.
 
 Create one `props[]` object for every hand-carried or scene-anchored object that
 matters to staging, continuity, or narrative meaning. Add `states[]` entries
@@ -4096,6 +4327,11 @@ Cast identity describes permanent physiology and persona only. Clothing,
 wardrobe, jewelry, armor, uniforms, disguises, wounds, dirt, wetness, hair
 damage/disarray, and other renderable appearance states belong in `states[]`,
 not on the top-level cast object.
+
+Use the cast -> age_variant -> state hierarchy flexibly but consistently:
+the cast owns identity continuity, an age variant owns non-default lifecycle
+shape, and a state owns renderable appearance/condition at that identity age.
+Do not fork cast ids to express age or state changes.
 
 Every cast must have at least one `states[]` entry. A one-outfit character
 still has a `base` state variant. `base` is still a CastStateVariant, not a bare
@@ -4142,9 +4378,25 @@ states live inside the age variant.
 
 ## World Discipline
 
-The world fields `era`, `culture`, and `visuals` are aesthetic-only style
-modifiers. They tint lighting, palette, material texture, and cultural register.
-Do not put concrete subjects in those fields.
+The world fields `era`, `description`, `culture`, `technology_level`,
+`architecture_style`, and `visuals` are aesthetic and temporal grounding only.
+They tint lighting, palette, material texture, cultural register, building
+language, period feel, and broad technology level. They must not add concrete
+subjects, props, vehicles, buildings, rooms, weapons, devices, signage,
+costumes, species, or story events that the source did not establish.
+
+`technology_level` names the temporal and material technology envelope, such as
+`pre-industrial hand tools`, `1990s consumer electronics`, or `near-future soft
+robotics`. It does not authorize adding gadgets, robots, vehicles, interfaces,
+or weapons to scenes.
+
+`architecture_style` names the architectural aesthetic and construction
+language, such as `weathered brick industrial`, `late-Tang timber courtyard`,
+or `glass-and-concrete civic modernism`. It does not authorize adding new
+buildings, rooms, landmarks, decorations, or signage.
+
+`visuals` names the global image-making texture, palette, and atmosphere. It
+does not authorize adding renderable subjects.
 
 Good world-field values name mood and aesthetic:
 
@@ -4171,9 +4423,10 @@ Do not emit a `human` species record; human is implicit.
 ## Location And Prop Rules
 
 Locations should include concrete `description`, `size`, `structures`,
-`appearance`, and directional view fields when knowable. Location prompt nodes
-inherit world fields automatically; do not repeat world fields as per-location
-metadata.
+`appearance`, and directional view fields when knowable. Each root location
+should describe the stable container; each sublocation should describe a
+distinct place a camera can stage action. Location prompt nodes inherit world
+fields automatically; do not repeat world fields as per-location metadata.
 
 Sublocations use the same concrete visual discipline as locations. Include
 `landmarks[]` only for fixed scenic anchors that the source establishes, such as
@@ -7106,7 +7359,9 @@ authoritative source.
 - **depth** — what ground are they in (front, middle, back, far)?
 - **head_facing** — which way is their head turned?
 - **body_facing** — which way is their body facing?
-- **state** — matches a state_tag in CastNode.state_variants
+- **state** — matches the active state tag under the selected age owner:
+  `CastNode.state_variants` when `active_age` is empty/default, or
+  `CastNode.age_variants[active_age].states` when a non-default age is pinned.
 - **interaction_document** —
 - **action** — what are they doing in general?
 - **movement** — how do they move?
@@ -7118,6 +7373,8 @@ authoritative source.
 - **injury** —
 - **hair_state** —
 - **active_state_tag** —
+- **active_age** — optional age-variant tag for this appearance. Empty/default
+  means use the cast's default-age state map.
 - **props_held** —
 - **props_interacted** —
 - **prop_relations** —
@@ -112710,9 +112967,18 @@ def _manifest_translate_entities(
             _manifest_first(node, "Description", "summary"),
             f"{meta['name']} is a distinct cast entity whose look and behavior follow the referenced frame context.",
         )
+
+        def _state_parent_age(child_node: dict[str, Any]) -> str:
+            return _manifest_norm_key(
+                _manifest_first(child_node, "parent_age_id", "parent_age", "age_id", "age_tag")
+            )
+
         state_tags: list[str] = []
         for child in node.get("children") or []:
             if "state" not in str(child.get("kind") or "") and "variant" not in str(child.get("kind") or ""):
+                continue
+            parent_age = _state_parent_age(child)
+            if parent_age and parent_age != "default":
                 continue
             state_tag = _manifest_norm_key(_manifest_first(child, "state_tag", "id", "name") or child.get("name_hint") or "state")
             if state_tag and state_tag != "base":
@@ -112745,6 +113011,9 @@ def _manifest_translate_entities(
         )
         for child in node.get("children") or []:
             if "state" not in str(child.get("kind") or "") and "variant" not in str(child.get("kind") or ""):
+                continue
+            parent_age = _state_parent_age(child)
+            if parent_age and parent_age != "default":
                 continue
             clothing = (_manifest_entries(child, "Clothing") or [{}])[0].get("subfields") or {}
             state_tag = _manifest_norm_key(_manifest_first(child, "state_tag", "id", "name") or child.get("name_hint") or "state")
@@ -112826,6 +113095,66 @@ def _manifest_translate_entities(
                 f"/:hair_color={_manifest_useful_value(_manifest_first(child, 'hair_color'), '')}",
                 "]",
             ])
+            for state_child in node.get("children") or []:
+                if "state" not in str(state_child.get("kind") or "") and "variant" not in str(state_child.get("kind") or ""):
+                    continue
+                parent_age = _state_parent_age(state_child)
+                if parent_age != age_tag:
+                    continue
+                clothing = (_manifest_entries(state_child, "Clothing") or [{}])[0].get("subfields") or {}
+                state_tag = _manifest_norm_key(
+                    _manifest_first(state_child, "state_tag", "id", "name") or state_child.get("name_hint") or "state"
+                )
+                if not state_tag:
+                    continue
+                top = _manifest_useful_value(clothing.get("top") or _manifest_first(state_child, "top"), "")
+                bottom = _manifest_useful_value(clothing.get("bottom") or _manifest_first(state_child, "bottom"), "")
+                headwear = _manifest_useful_value(
+                    clothing.get("headwear") or clothing.get("head_ware") or _manifest_first(state_child, "headwear", "head_ware", "head-ware"),
+                    "",
+                )
+                footwear = _manifest_useful_value(
+                    clothing.get("footwear") or clothing.get("foot_ware") or _manifest_first(state_child, "footwear", "foot_ware", "foot-ware"),
+                    "",
+                )
+                accessory = _manifest_useful_value(
+                    clothing.get("accessory") or clothing.get("accessories") or _manifest_first(state_child, "accessory", "accessories"),
+                    "",
+                )
+                condition = _manifest_useful_value(
+                    clothing.get("condition") or _manifest_first(state_child, "condition"),
+                    "",
+                )
+                state_description = _manifest_useful_value(
+                    _manifest_first(state_child, "description", "appearance"),
+                    f"{meta['name']} age {age_tag} state {state_tag} follows frame context",
+                )
+                state_appearance = _manifest_useful_value(
+                    _manifest_first(state_child, "appearance", "description"),
+                    f"{meta['name']} age {age_tag} state {state_tag} stays visually consistent with frame context",
+                )
+                state_wardrobe = _manifest_useful_value(
+                    "; ".join(part for part in [top, bottom, headwear, footwear, accessory, condition] if part)
+                    or "; ".join(part for part in clothing.values() if part)
+                    or _manifest_first(state_child, "wardrobe", "clothing"),
+                    f"role-matched wardrobe for {meta['name']} age {age_tag} state {state_tag}",
+                )
+                skeleton_lines.extend([
+                    "[//:age_state",
+                    f"/:parent_age_id={age_tag}",
+                    f"/:state_tag={state_tag}",
+                    f"/:name={_manifest_first(state_child, 'name') or _title_words(state_tag.replace('_', ' '))}",
+                    f"/:description={state_description}",
+                    f"/:appearance={state_appearance}",
+                    f"/:clothing={state_wardrobe}",
+                    f"/:top={top}",
+                    f"/:bottom={bottom}",
+                    f"/:headwear={headwear}",
+                    f"/:footwear={footwear}",
+                    f"/:accessory={accessory}",
+                    f"/:condition={condition}",
+                    "]",
+                ])
 
     for loc_id, meta in loc_meta.items():
         node = meta["node"]
@@ -112982,6 +113311,8 @@ def _manifest_translate_entities(
             parent_sub = recent_sub_id or _ensure_prefix_id("default", "loc", f"{loc_id}_default")
             skeleton_lines.extend([
                 "[//:landmark",
+                f"/:parent_location_id={loc_id}",
+                f"/:parent_sublocation_id={parent_sub}",
                 f"/:parent_sublocation={parent_sub}",
                 f"/:tag={lm_tag}",
                 f"/:visual_description={_manifest_useful_value(_manifest_first(child, 'visual_description', 'description', 'appearance'), '')}",
@@ -113109,6 +113440,7 @@ def _manifest_translate_beats(
             postures: dict[str, str] = {}
             emotions: dict[str, str] = {}
             intensities: dict[str, str] = {}
+            active_ages_by_cast: dict[str, str] = {}
             actions: dict[str, str] = {}
             movements: dict[str, str] = {}
             acting_cues: dict[str, str] = {}
@@ -113128,11 +113460,14 @@ def _manifest_translate_beats(
                 head = tags[3] if len(tags) > 3 else ""
                 body = tags[4] if len(tags) > 4 else ""
                 state_tag = _manifest_norm_key(tags[5]) if len(tags) > 5 else "base"
+                active_age = _manifest_norm_key(tags[6]) if len(tags) > 6 else ""
                 action = _manifest_clean_action_value(str(entry.get("value") or ""), state_tag)
                 screen_positions[cast_id] = _manifest_screen_position(position, cast_index)
                 facing[cast_id] = _manifest_norm_key(body) or "toward_camera"
                 eyes[cast_id] = _manifest_norm_key(head) or "forward"
                 state_tags_by_cast[cast_id] = state_tag or "base"
+                if active_age:
+                    active_ages_by_cast[cast_id] = active_age
                 frame_roles[cast_id] = "subject" if cast_index == 0 else ("object" if cast_index == 1 else "background")
                 postures[cast_id] = _manifest_infer_posture(action)
                 emotions[cast_id] = _manifest_emotion_from_action(action)
@@ -113149,6 +113484,16 @@ def _manifest_translate_beats(
             else:
                 for cast_id in frame_cast_ids:
                     looking_at[cast_id] = "camera"
+
+            for entry in _manifest_entries(frame, "Cast_Active_Age", "Active_Age"):
+                tags = [str(tag).strip() for tag in entry.get("tags") or []]
+                if not tags:
+                    continue
+                cast_id = _manifest_resolve_entity(tags[0], "cast", name_map)
+                age_id = tags[1] if len(tags) > 1 else str(entry.get("value") or "")
+                age_id = _manifest_norm_key(age_id)
+                if cast_id and age_id:
+                    active_ages_by_cast[cast_id] = age_id
 
             frame_location_id = location_id
             location_tag = ""
@@ -113202,6 +113547,7 @@ def _manifest_translate_beats(
                         facing[cast_id] = "toward_camera"
                         eyes[cast_id] = "toward_listener"
                         state_tags_by_cast[cast_id] = state_tags_by_cast.get(cast_id, "base")
+                        active_ages_by_cast[cast_id] = active_ages_by_cast.get(cast_id, "")
                         action_phrases.append(f"{cast_id} {spoken_action}")
                     voice_quality[cast_id] = tone or "speaking clearly"
                     frame_roles[cast_id] = "subject"
@@ -113259,6 +113605,15 @@ def _manifest_translate_beats(
                 f"loc:{frame_location_id}" if frame_location_id else "",
                 "dlg" if dialogue_blocks else "",
                 "cast_states:" + ",".join(f"{cid}={state_tags_by_cast.get(cid, 'base')}" for cid in frame_cast_ids),
+                (
+                    "active_age:" + ",".join(
+                        f"{cid}={active_ages_by_cast.get(cid, '')}"
+                        for cid in frame_cast_ids
+                        if active_ages_by_cast.get(cid)
+                    )
+                    if active_ages_by_cast
+                    else ""
+                ),
                 "screen_position:" + ",".join(f"{cid}={screen_positions.get(cid, _manifest_screen_position('', idx))}" for idx, cid in enumerate(frame_cast_ids)),
                 "looking_at:" + ",".join(f"{cid}={looking_at.get(cid, 'camera')}" for cid in frame_cast_ids),
                 "facing_towards:" + ",".join(f"{cid}={facing.get(cid, 'toward_camera')}" for cid in frame_cast_ids),
@@ -113344,6 +113699,7 @@ def _manifest_translate_beats(
             for cid in frame_cast_ids:
                 creative_lines.extend([
                     f"| cast.{cid}.active_state_tag: {state_tags_by_cast.get(cid, 'base')}",
+                    f"| cast.{cid}.active_age: {active_ages_by_cast.get(cid, '')}",
                     f"| cast.{cid}.frame_role: {frame_roles.get(cid, 'background')}",
                     f"| cast.{cid}.posture: {postures.get(cid, 'standing')}",
                     f"| cast.{cid}.screen_position: {screen_positions.get(cid, 'frame_center')}",
@@ -113694,6 +114050,11 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             if tag and tag != 'base':
                 state_variants[tag] = CastStateVariant(parent_node_id=cast_id, state_tag=tag, derived_from="base")
         for variant_fields in _parse_embedded_slash_fields(embedded_block, ("variants", "variant")):
+            parent_age = _manifest_norm_key(
+                _field_alias(variant_fields, "parent_age_id", "parent_age", "age_id", "age_tag")
+            )
+            if parent_age and parent_age != "default":
+                continue
             raw_tag = (
                 variant_fields.get("state_tag")
                 or variant_fields.get("tag")
@@ -113755,6 +114116,46 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
                 build=(age_fields.get("build") or "").strip(),
                 hair_length=(age_fields.get("hair_length") or "").strip(),
                 hair_color=(age_fields.get("hair_color") or "").strip(),
+            )
+        for age_state_fields in _parse_embedded_slash_fields(embedded_block, ("age_state", "age_states")):
+            parent_age = _manifest_norm_key(
+                _field_alias(age_state_fields, "parent_age_id", "parent_age", "age_id", "age_tag")
+            )
+            if not parent_age or parent_age == "default":
+                continue
+            raw_tag = (
+                age_state_fields.get("state_tag")
+                or age_state_fields.get("tag")
+                or age_state_fields.get("id")
+                or age_state_fields.get("name")
+                or ""
+            )
+            tag = _slugify(raw_tag)
+            if not tag:
+                continue
+            if parent_age not in age_variants:
+                age_variants[parent_age] = CastAgeVariant(tag=parent_age)
+            details = [
+                age_state_fields.get("description") or "",
+                age_state_fields.get("appearance") or "",
+                age_state_fields.get("clothing") or "",
+                age_state_fields.get("hair") or "",
+                age_state_fields.get("eye") or age_state_fields.get("eyes") or "",
+                age_state_fields.get("build") or "",
+            ]
+            description = "; ".join(part for part in (d.strip() for d in details) if part)
+            age_variants[parent_age].states[tag] = CastStateVariant(
+                parent_node_id=cast_id,
+                state_tag=tag,
+                description=description,
+                clothing=_field_alias(age_state_fields, "clothing", "wardrobe"),
+                top=_field_alias(age_state_fields, "top"),
+                bottom=_field_alias(age_state_fields, "bottom"),
+                headwear=_field_alias(age_state_fields, "headwear", "head_ware", "head-ware"),
+                footwear=_field_alias(age_state_fields, "footwear", "foot_ware", "foot-ware"),
+                accessory=_field_alias(age_state_fields, "accessory", "accessories"),
+                condition=_field_alias(age_state_fields, "condition"),
+                derived_from="base",
             )
         node = CastNode(
             cast_id=cast_id,
@@ -113876,7 +114277,12 @@ def extract_location_tags(
             ).strip()
             if sub_id in loc_lookup:
                 continue
-            add_sub(sub_id, sub_name, loc_id, sub_fields, str(sub_fields))
+            parent_location_id = (
+                sub_fields.get("parent_location_id")
+                or sub_fields.get("parent_location")
+                or loc_id
+            ).strip()
+            add_sub(sub_id, sub_name, parent_location_id or loc_id, sub_fields, str(sub_fields))
 
         # PR-86 landmarks. The doc translator emits one
         # `[//:landmark /:parent_sublocation=<sub_id> /:tag=... ]` per
@@ -113886,7 +114292,11 @@ def extract_location_tags(
         for lm_fields in _parse_embedded_slash_fields(
             embedded_block, ("landmark", "landmarks")
         ):
-            parent_sub = (lm_fields.get("parent_sublocation") or "").strip()
+            parent_sub = (
+                lm_fields.get("parent_sublocation_id")
+                or lm_fields.get("parent_sublocation")
+                or ""
+            ).strip()
             lm_tag = (lm_fields.get("tag") or lm_fields.get("id") or "").strip()
             if not parent_sub or not lm_tag:
                 continue
@@ -114538,6 +114948,7 @@ def extract_frame_markers(
             frame_movements = _parse_named_assignments(marker_fields.get('movement', ''), name_map, warnings)
             frame_acting_cues = _parse_named_assignments(marker_fields.get('acting_cue', ''), name_map, warnings)
             frame_voice_quality = _parse_named_assignments(marker_fields.get('voice_quality', ''), name_map, warnings)
+            frame_active_age = _parse_named_assignments(marker_fields.get('active_age', ''), name_map, warnings)
 
             referenced_cast_ids = _infer_referenced_cast_ids(source_text, cast_name_pairs)
             visible_cast_ids = [cast_id for cast_id in cast_ids if cast_id not in referenced_cast_ids]
@@ -114618,6 +115029,7 @@ def extract_frame_markers(
                     eye_direction=frame_eye_direction.get(c_id) or "",
                     emotion=frame_emotions.get(c_id) or "",
                     emotion_intensity=intensity_value,
+                    active_age=frame_active_age.get(c_id) or "",
                 )
                 frame_cast_states.append(cs)
                 all_cast_states.append(cs)
@@ -114935,10 +115347,21 @@ def _location_views_text(location: LocationNode) -> str:
     )
 
 
-def _cast_media_path(cast_node: CastNode | None, state_tag: str = "") -> str:
+def _cast_media_path(cast_node: CastNode | None, state_tag: str = "", age_tag: str = "") -> str:
     if cast_node is None:
         return ""
     state = (state_tag or "base").strip()
+    age_key = _manifest_norm_key(age_tag)
+    if age_key and age_key != "default":
+        age_variant = (cast_node.age_variants or {}).get(age_key)
+        variant = (getattr(age_variant, "states", None) or {}).get(state) if age_variant else None
+        for value in (
+            getattr(variant, "media_path", None) if variant else None,
+            getattr(variant, "image_path", None) if variant else None,
+        ):
+            text = _scalar_text(value)
+            if text:
+                return text
     variant = (cast_node.state_variants or {}).get(state)
     for value in (
         getattr(variant, "media_path", None) if variant else None,
@@ -115100,7 +115523,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                     body_facing=_scalar_text(state.body_facing or state.facing_direction),
                     state=state.active_state_tag or "base",
                     interaction_document=interaction,
-                    media_path=_cast_media_path(cast_node, state.active_state_tag),
+                    media_path=_cast_media_path(cast_node, state.active_state_tag, state.active_age),
                     frame_role=state.frame_role,
                     action=state.action,
                     movement=state.movement,
@@ -115119,6 +115542,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                     injury=state.injury,
                     hair_state=state.hair_state,
                     active_state_tag=state.active_state_tag,
+                    active_age=state.active_age,
                     props_held=list(state.props_held or []),
                     props_interacted=list(state.props_interacted or []),
                     prop_relations=dict(state.prop_relations or {}),
@@ -141916,6 +142340,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             prompt=prompt,
             system_prompt=skeleton_system_prompt,
             max_output_tokens=PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS,
+            project_dir=base,
             cache_key=build_prompt_cache_key(
                 "manifest-hermetic-skeleton",
                 base.name,
@@ -141974,6 +142399,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             system_prompt=frame_system_prompt,
             max_output_tokens=PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS,
             kind="frame_layer",
+            project_dir=base,
             cache_key=build_prompt_cache_key(
                 "manifest-hermetic-frame",
                 base.name,
@@ -150057,6 +150483,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
+from core.screenwire_contracts import creative_freedom_contract
 from core.project_paths import default_projects_root
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import reporting as _pipeline_reporting
@@ -150115,6 +150542,8 @@ _MANIFEST_CAST_STATE_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
     "properties": {
+        "parent_cast_id": {"type": "string"},
+        "parent_age_id": {"type": "string"},
         "id": {"type": "string"},
         "name": {"type": "string"},
         "description": {"type": "string"},
@@ -150132,6 +150561,7 @@ _MANIFEST_CAST_AGE_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
     "properties": {
+        "parent_cast_id": {"type": "string"},
         "id": {"type": "string"},
         "summary": {"type": "string"},
         "owner": {"type": "string"},
@@ -150147,6 +150577,8 @@ _MANIFEST_LANDMARK_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
     "properties": {
+        "parent_location_id": {"type": "string"},
+        "parent_sublocation_id": {"type": "string"},
         "id": {"type": "string"},
         "visual_description": {"type": "string"},
         "wall_or_floor": {"type": "string"},
@@ -150158,6 +150590,7 @@ _MANIFEST_SUBLOCATION_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
     "properties": {
+        "parent_location_id": {"type": "string"},
         "id": {"type": "string"},
         "name": {"type": "string"},
         "description": {"type": "string"},
@@ -150284,6 +150717,7 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
                         "type": "object",
                         "additionalProperties": True,
                         "properties": {
+                            "parent_prop_id": {"type": "string"},
                             "id": {"type": "string"},
                             "name": {"type": "string"},
                             "description": {"type": "string"},
@@ -150338,7 +150772,57 @@ def _emit_compound(out: list[str], key: str, payload: dict[str, Any]) -> None:
         out.append(f"/:{key}" + "".join(parts))
 
 
-def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
+def _onboarding_value(config: dict[str, Any], *keys: str, default: Any = "") -> Any:
+    for key in keys:
+        value = config.get(key)
+        if value not in (None, ""):
+            return value
+    return default
+
+
+def _apply_onboarding_runtime_fields(
+    data: dict[str, Any],
+    project_dir: Path | None,
+) -> dict[str, Any]:
+    """Overlay runtime-owned manifest fields from onboarding, not the LLM."""
+    if project_dir is None:
+        return data
+
+    config = _project_runtime_config.read_onboarding_config(project_dir)
+    frame_budget = _onboarding_value(config, "frameBudget", "frame_budget", default="auto")
+    creative_freedom = str(
+        _onboarding_value(config, "creativeFreedom", "creative_freedom", default="balanced")
+    ).strip() or "balanced"
+    dialogue_policy = _onboarding_value(config, "dialoguePolicy", "dialogue_policy", default="")
+    if not str(dialogue_policy).strip():
+        dialogue_policy = creative_freedom_contract(creative_freedom)["dialogue_policy"]
+    media_style = _onboarding_value(config, "mediaStyle", "media_style", default="live_clear")
+    style_prefix = _onboarding_value(config, "mediaStylePrefix", "media_style_prefix", "stylePrefix", default="")
+
+    normalized = dict(data)
+    normalized["project"] = {
+        "id": _onboarding_value(config, "projectId", "project_id", default=project_dir.name),
+        "title": _onboarding_value(config, "projectName", "project_name", "name", default=project_dir.name),
+        "pipeline": _onboarding_value(config, "pipeline", default="story_upload"),
+        "creative_freedom": creative_freedom,
+        "dialogue_policy": dialogue_policy,
+        "frame_budget": frame_budget,
+        "output_size": _project_runtime_config.project_output_size(project_dir),
+        "media_style": media_style,
+        "aspect_ratio": _onboarding_value(config, "aspectRatio", "aspect_ratio", default="16:9"),
+    }
+    normalized["visual"] = {
+        **({"style_prefix": style_prefix} if style_prefix else {}),
+        "media_style": media_style,
+    }
+    return normalized
+
+
+def manifest_skeleton_json_to_marker(
+    data: dict[str, Any],
+    *,
+    project_dir: Path | None = None,
+) -> str:
     """Convert a JSON manifest skeleton (matching MANIFEST_SKELETON_SCHEMA)
     into the canonical on-disk marker text the rest of Phase 1 expects.
 
@@ -150347,6 +150831,7 @@ def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
     key. The downstream `_canonicalize_manifest_language` repairs minor
     casing / spacing drift before the contract gate evaluates the doc.
     """
+    data = _apply_onboarding_runtime_fields(data, project_dir)
     out: list[str] = []
 
     # ── Project header ──────────────────────────────────────────────
@@ -150394,6 +150879,8 @@ def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
             _emit_field(out, "build", build)
         for state in cast.get("states") or []:
             out.append("//:State")
+            _emit_field(out, "parent_cast_id", state.get("parent_cast_id") or cast.get("id"))
+            _emit_field(out, "parent_age_id", state.get("parent_age_id") or "default")
             for key in ("id", "name", "description"):
                 _emit_field(out, key, state.get(key))
             clothing = state.get("clothing") if isinstance(state.get("clothing"), dict) else None
@@ -150410,15 +150897,27 @@ def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
                 })
         for age_variant in cast.get("age_variants") or []:
             out.append("//:Age")
+            _emit_field(out, "parent_cast_id", age_variant.get("parent_cast_id") or cast.get("id"))
             for key in ("id", "summary", "owner", "height", "build", "hair_length", "hair_color"):
                 _emit_field(out, key, age_variant.get(key))
             for nested_state in age_variant.get("states") or []:
                 out.append("//:State")
+                _emit_field(out, "parent_cast_id", nested_state.get("parent_cast_id") or cast.get("id"))
+                _emit_field(out, "parent_age_id", nested_state.get("parent_age_id") or age_variant.get("id"))
                 for key in ("id", "name", "description"):
                     _emit_field(out, key, nested_state.get(key))
                 clothing = nested_state.get("clothing") if isinstance(nested_state.get("clothing"), dict) else None
                 if clothing:
                     _emit_compound(out, "clothing", clothing)
+                else:
+                    _emit_compound(out, "clothing", {
+                        "top": nested_state.get("top"),
+                        "bottom": nested_state.get("bottom"),
+                        "headwear": nested_state.get("headwear"),
+                        "footwear": nested_state.get("footwear"),
+                        "accessory": nested_state.get("accessory"),
+                        "condition": nested_state.get("condition"),
+                    })
 
     # ── Locations + sub-locations + landmarks ─────────────────────
     for loc in data.get("locations") or []:
@@ -150435,6 +150934,7 @@ def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
             _emit_compound(out, "views", views)
         for sub in loc.get("sub_locations") or []:
             out.append("//:Sub_Locations")
+            _emit_field(out, "parent_location_id", sub.get("parent_location_id") or loc.get("id"))
             for key in ("id", "name", "description", "size", "structures", "appearance"):
                 _emit_field(out, key, sub.get(key))
             sub_views = {
@@ -150447,6 +150947,8 @@ def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
                 _emit_compound(out, "views", sub_views)
             for landmark in sub.get("landmarks") or []:
                 out.append("//:Landmark")
+                _emit_field(out, "parent_location_id", landmark.get("parent_location_id") or loc.get("id"))
+                _emit_field(out, "parent_sublocation_id", landmark.get("parent_sublocation_id") or sub.get("id"))
                 for key in ("id", "visual_description", "wall_or_floor", "fixed_or_movable"):
                     _emit_field(out, key, landmark.get(key))
 
@@ -150457,6 +150959,7 @@ def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
             _emit_field(out, key, prop.get(key))
         for state in prop.get("states") or []:
             out.append("//:State")
+            _emit_field(out, "parent_prop_id", state.get("parent_prop_id") or prop.get("id"))
             for key in ("id", "name", "description", "appearance"):
                 _emit_field(out, key, state.get(key))
 
@@ -150497,6 +151000,7 @@ _MANIFEST_CAST_VISIBLE_SCHEMA = {
     "additionalProperties": True,
     "properties": {
         "cast_id": {"type": "string"},
+        "active_age": {"type": "string"},
         "screen_position": {"type": "string"},
         "depth": {"type": "string"},
         "head_facing": {"type": "string"},
@@ -150609,6 +151113,9 @@ def manifest_frame_batch_json_to_marker(data: dict[str, Any]) -> str:
                 cv.get("state") or "base",
                 trailing_value=cv.get("interaction"),
             )
+            active_age = _kv(cv.get("active_age") or cv.get("age_id") or cv.get("age"))
+            if active_age:
+                _emit_compound_tags(out, "cast_active_age", cv.get("cast_id"), active_age)
 
         location = (frame.get("location") or "").strip()
         if location:
@@ -150659,6 +151166,7 @@ def _manifest_agent_generate(
     cache_key: str,
     max_output_tokens: int,
     kind: str = "skeleton",
+    project_dir: Path | None = None,
 ) -> tuple[str, str | None]:
     """Call the Phase 1 manifest agent.
 
@@ -150697,7 +151205,7 @@ def _manifest_agent_generate(
         if isinstance(data, dict) and any(
             data.get(k) for k in ("cast", "locations", "world", "beats")
         ):
-            return manifest_skeleton_json_to_marker(data), None
+            return manifest_skeleton_json_to_marker(data, project_dir=project_dir), None
         raise RuntimeError("manifest_skeleton JSON construction block was empty or malformed")
     elif kind == "frame_layer":
         data = client.generate_json(
@@ -150778,12 +151286,17 @@ _MANIFEST_CANONICAL_MAIN_NODES = {
 _MANIFEST_CANONICAL_CHILD_NODES = {
     "state": "State",
     "states": "State",
+    "age": "Age",
+    "ages": "Age",
     "sub_location": "Sub_Locations",
     "sub_locations": "Sub_Locations",
     "sublocation": "Sub_Locations",
     "sublocations": "Sub_Locations",
+    "landmark": "Landmark",
+    "landmarks": "Landmark",
     "principle": "Principles",
     "principles": "Principles",
+    "species": "Species",
     "frame": "Frames",
     "frames": "Frames",
 }
@@ -150838,6 +151351,13 @@ _MANIFEST_CANONICAL_FIELDS = {
     "primary_location": "primary_location",
     "props_present": "props_present",
     "cast_visible": "cast_visible",
+    "cast_active_age": "cast_active_age",
+    "active_age": "active_age",
+    "parent_cast_id": "parent_cast_id",
+    "parent_age_id": "parent_age_id",
+    "parent_location_id": "parent_location_id",
+    "parent_sublocation_id": "parent_sublocation_id",
+    "parent_prop_id": "parent_prop_id",
     "location": "location",
     "props": "props",
     "prop": "props",
@@ -188706,6 +189226,171 @@ def _minimal_manifest_skeleton_json():
     }
 
 
+def test_manifest_skeleton_runtime_fields_come_from_onboarding(tmp_path):
+    source_dir = tmp_path / "source_files"
+    source_dir.mkdir()
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps(
+            {
+                "projectId": "project_onboarding",
+                "projectName": "Onboarding Title",
+                "pipeline": "story_upload",
+                "creativeFreedom": "strict",
+                "dialoguePolicy": "No invented dialogue.",
+                "frameBudget": 12,
+                "mediaStyle": "new_digital_anime",
+                "mediaStylePrefix": "anime prefix from onboarding",
+                "aspectRatio": "9:16",
+            }
+        ),
+        encoding="utf-8",
+    )
+    data = _minimal_manifest_skeleton_json()
+    data["project"] = {
+        "id": "llm_id",
+        "title": "LLM Title",
+        "pipeline": "llm_pipeline",
+        "creative_freedom": "unbounded",
+        "dialogue_policy": "LLM dialogue policy",
+        "frame_budget": "999",
+        "output_size": "llm_output",
+        "media_style": "llm_style",
+        "aspect_ratio": "1:1",
+    }
+    data["visual"] = {
+        "media_style": "llm_visual_style",
+        "style_prefix": "llm style prefix",
+    }
+
+    text = manifest_language.manifest_skeleton_json_to_marker(data, project_dir=tmp_path)
+
+    assert "/:id=project_onboarding" in text
+    assert "/:title=Onboarding Title" in text
+    assert "/:creative_freedom=strict" in text
+    assert "/:dialogue_policy=No invented dialogue." in text
+    assert "/:frame_budget=12" in text
+    assert "/:output_size=short" in text
+    assert "/:media_style=new_digital_anime" in text
+    assert "/:aspect_ratio=9:16" in text
+    assert "/:style_prefix=anime prefix from onboarding" in text
+    assert "llm_" not in text
+
+
+def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
+    data = _minimal_manifest_skeleton_json()
+    data["cast"][0]["states"] = [
+        {
+            "parent_cast_id": "cast_sarah",
+            "parent_age_id": "default",
+            "id": "base",
+            "description": "adult baseline outfit",
+            "clothing": {"top": "gray jacket", "bottom": "black pants", "condition": "clean"},
+        }
+    ]
+    data["cast"][0]["age_variants"] = [
+        {
+            "parent_cast_id": "cast_sarah",
+            "id": "child_8",
+            "summary": "Sarah as an eight year old in a school memory.",
+            "height": "short child height",
+            "build": "small child build",
+            "hair_length": "chin length",
+            "hair_color": "black",
+            "states": [
+                {
+                    "parent_cast_id": "cast_sarah",
+                    "parent_age_id": "child_8",
+                    "id": "school_uniform",
+                    "description": "childhood school uniform",
+                    "clothing": {
+                        "top": "white blouse",
+                        "bottom": "blue jumper",
+                        "footwear": "black school shoes",
+                        "condition": "neat",
+                    },
+                }
+            ],
+        }
+    ]
+    data["locations"] = [
+        {
+            "id": "loc_mall",
+            "name": "Mall",
+            "description": "bright mall",
+            "sub_locations": [
+                {
+                    "parent_location_id": "loc_mall",
+                    "id": "loc_mall_floor",
+                    "name": "Mall Floor",
+                    "description": "busy lower floor",
+                    "landmarks": [
+                        {
+                            "parent_location_id": "loc_mall",
+                            "parent_sublocation_id": "loc_mall_floor",
+                            "id": "fountain",
+                            "visual_description": "round brass fountain",
+                            "wall_or_floor": "floor",
+                            "fixed_or_movable": "fixed",
+                        }
+                    ],
+                }
+            ],
+        }
+    ]
+    data["beats"][0]["primary_location"] = "loc_mall_floor"
+    skeleton = manifest_language.manifest_skeleton_json_to_marker(data)
+    frame_text = manifest_language.manifest_frame_batch_json_to_marker(
+        {
+            "frames": [
+                {
+                    "id": "frame_001",
+                    "location": "loc_mall_floor",
+                    "cast_visible": [
+                        {
+                            "cast_id": "cast_sarah",
+                            "active_age": "child_8",
+                            "screen_position": "frame_center",
+                            "depth": "foreground",
+                            "head_facing": "head_facing_forward",
+                            "body_facing": "body_facing_toward_camera",
+                            "state": "school_uniform",
+                            "interaction": "standing beside the fountain in memory",
+                        }
+                    ],
+                    "background_visual_description": "The lower floor fountain glints behind Sarah.",
+                    "shot_description": "medium memory shot",
+                    "lighting": {"source_or_quality": "soft_skylight", "emotion": "memory", "text": "soft mall light"},
+                    "emotion": "wistful",
+                }
+            ]
+        }
+    )
+    manifest_text = manifest_language._manifest_stitch_frame_outputs(
+        skeleton,
+        manifest_language._manifest_extract_beat_blocks(skeleton),
+        {"scene_01": frame_text},
+    )
+    assert "/:cast_active_age::cast_sarah::child_8" in manifest_text
+
+    creative_dir = tmp_path / "creative_output"
+    creative_dir.mkdir()
+    (creative_dir / "manifest.md").write_text(manifest_text, encoding="utf-8")
+
+    graph = parse_cc_output(tmp_path, ProjectNode(project_id="age-state-test", title="Age State Test"))
+
+    sarah = graph.cast["cast_sarah"]
+    assert "school_uniform" not in sarah.state_variants
+    assert sarah.age_variants["child_8"].states["school_uniform"].top == "white blouse"
+    assert sarah.age_variants["child_8"].states["school_uniform"].bottom == "blue jumper"
+    assert graph.sublocations["loc_mall_floor"].parent_location_id == "loc_mall"
+    assert graph.sublocations["loc_mall_floor"].landmarks[0].tag == "fountain"
+
+    visible = graph.frames["f_001"].cast_visible[0]
+    assert visible.cast_id == "cast_sarah"
+    assert visible.active_age == "child_8"
+    assert visible.active_state_tag == "school_uniform"
+
+
 def test_manifest_agent_generate_uses_schema_json_for_grok_fast(monkeypatch):
     calls = []
 
@@ -188807,6 +189492,7 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
                         "cast_visible": [
                             {
                                 "cast_id": "cast_sarah",
+                                "active_age": "default",
                                 "screen_position": "frame_left",
                                 "depth": "foreground",
                                 "head_facing": "head_facing_right",
@@ -188859,6 +189545,7 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
 
     assert "//:Frames" in text
     assert "/:cast_visible::cast_sarah" in text
+    assert "/:cast_active_age::cast_sarah::default" in text
     assert response_id is None
     assert calls[0][0] == "json"
     assert calls[0][1]["schema"] == manifest_language.MANIFEST_FRAME_BATCH_SCHEMA
@@ -201339,6 +202026,21 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     assert "Top-level cast identity contains no clothing" in text
     assert "Do not rely on `src_lines`, `DLG`, or text-coordinate handoff" in text
     assert "No legacy marker/DSL tokens appear anywhere in the response" in text
+    assert "## Full Skeleton Construction Shape" in text
+    assert '"states": [' in text
+    assert '"age_variants": [' in text
+    assert '"sub_locations": [' in text
+    assert '"landmarks": [' in text
+    assert '"props": [' in text and '"states": [' in text
+    assert "IDs are not labels; they are continuity owners." in text
+    assert "the cast owns identity continuity, an age variant owns non-default lifecycle\nshape" in text
+    assert "Do not fork cast ids to express age or state changes." in text
+    assert "Create `sub_locations[]` for camera-addressable zones inside that root" in text
+    assert "Beat `primary_location` should use the most specific declared location or\n  sublocation" in text
+    assert "aesthetic and temporal grounding only" in text
+    assert "`technology_level` names the temporal and material technology envelope" in text
+    assert "`architecture_style` names the architectural aesthetic and construction\nlanguage" in text
+    assert "It does not authorize adding gadgets, robots, vehicles, interfaces,\nor weapons" in text
 
 
 def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers() -> None:
@@ -201351,6 +202053,9 @@ def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers
     assert "If the source summarizes speech\nwithout giving a direct quote, omit `dialogue[]`" in text
     assert "Creative and unbounded invented dialogue appears only when the tier allows it" in text
     assert "No legacy marker/DSL tokens appear anywhere in the response" in text
+    assert '"active_age": "default_or_declared_age_variant_id"' in text
+    assert "Each `cast_visible[]` entry is the frame-owned equivalent of legacy" in text
+    assert "If `active_age` is an age variant id, `state` must exist in that\nage variant's `states[]`" in text
 
 
 def test_stage2_prose_prompt_authors_creative_dialogue_directly() -> None:

@@ -434,7 +434,9 @@ authoritative source.
 - **depth** — what ground are they in (front, middle, back, far)?
 - **head_facing** — which way is their head turned?
 - **body_facing** — which way is their body facing?
-- **state** — matches a state_tag in CastNode.state_variants
+- **state** — matches the active state tag under the selected age owner:
+  `CastNode.state_variants` when `active_age` is empty/default, or
+  `CastNode.age_variants[active_age].states` when a non-default age is pinned.
 - **interaction_document** —
 - **action** — what are they doing in general?
 - **movement** — how do they move?
@@ -446,6 +448,8 @@ authoritative source.
 - **injury** —
 - **hair_state** —
 - **active_state_tag** —
+- **active_age** — optional age-variant tag for this appearance. Empty/default
+  means use the cast's default-age state map.
 - **props_held** —
 - **props_interacted** —
 - **prop_relations** —

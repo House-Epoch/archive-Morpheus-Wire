@@ -335,6 +335,171 @@ def _minimal_manifest_skeleton_json():
     }
 
 
+def test_manifest_skeleton_runtime_fields_come_from_onboarding(tmp_path):
+    source_dir = tmp_path / "source_files"
+    source_dir.mkdir()
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps(
+            {
+                "projectId": "project_onboarding",
+                "projectName": "Onboarding Title",
+                "pipeline": "story_upload",
+                "creativeFreedom": "strict",
+                "dialoguePolicy": "No invented dialogue.",
+                "frameBudget": 12,
+                "mediaStyle": "new_digital_anime",
+                "mediaStylePrefix": "anime prefix from onboarding",
+                "aspectRatio": "9:16",
+            }
+        ),
+        encoding="utf-8",
+    )
+    data = _minimal_manifest_skeleton_json()
+    data["project"] = {
+        "id": "llm_id",
+        "title": "LLM Title",
+        "pipeline": "llm_pipeline",
+        "creative_freedom": "unbounded",
+        "dialogue_policy": "LLM dialogue policy",
+        "frame_budget": "999",
+        "output_size": "llm_output",
+        "media_style": "llm_style",
+        "aspect_ratio": "1:1",
+    }
+    data["visual"] = {
+        "media_style": "llm_visual_style",
+        "style_prefix": "llm style prefix",
+    }
+
+    text = manifest_language.manifest_skeleton_json_to_marker(data, project_dir=tmp_path)
+
+    assert "/:id=project_onboarding" in text
+    assert "/:title=Onboarding Title" in text
+    assert "/:creative_freedom=strict" in text
+    assert "/:dialogue_policy=No invented dialogue." in text
+    assert "/:frame_budget=12" in text
+    assert "/:output_size=short" in text
+    assert "/:media_style=new_digital_anime" in text
+    assert "/:aspect_ratio=9:16" in text
+    assert "/:style_prefix=anime prefix from onboarding" in text
+    assert "llm_" not in text
+
+
+def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
+    data = _minimal_manifest_skeleton_json()
+    data["cast"][0]["states"] = [
+        {
+            "parent_cast_id": "cast_sarah",
+            "parent_age_id": "default",
+            "id": "base",
+            "description": "adult baseline outfit",
+            "clothing": {"top": "gray jacket", "bottom": "black pants", "condition": "clean"},
+        }
+    ]
+    data["cast"][0]["age_variants"] = [
+        {
+            "parent_cast_id": "cast_sarah",
+            "id": "child_8",
+            "summary": "Sarah as an eight year old in a school memory.",
+            "height": "short child height",
+            "build": "small child build",
+            "hair_length": "chin length",
+            "hair_color": "black",
+            "states": [
+                {
+                    "parent_cast_id": "cast_sarah",
+                    "parent_age_id": "child_8",
+                    "id": "school_uniform",
+                    "description": "childhood school uniform",
+                    "clothing": {
+                        "top": "white blouse",
+                        "bottom": "blue jumper",
+                        "footwear": "black school shoes",
+                        "condition": "neat",
+                    },
+                }
+            ],
+        }
+    ]
+    data["locations"] = [
+        {
+            "id": "loc_mall",
+            "name": "Mall",
+            "description": "bright mall",
+            "sub_locations": [
+                {
+                    "parent_location_id": "loc_mall",
+                    "id": "loc_mall_floor",
+                    "name": "Mall Floor",
+                    "description": "busy lower floor",
+                    "landmarks": [
+                        {
+                            "parent_location_id": "loc_mall",
+                            "parent_sublocation_id": "loc_mall_floor",
+                            "id": "fountain",
+                            "visual_description": "round brass fountain",
+                            "wall_or_floor": "floor",
+                            "fixed_or_movable": "fixed",
+                        }
+                    ],
+                }
+            ],
+        }
+    ]
+    data["beats"][0]["primary_location"] = "loc_mall_floor"
+    skeleton = manifest_language.manifest_skeleton_json_to_marker(data)
+    frame_text = manifest_language.manifest_frame_batch_json_to_marker(
+        {
+            "frames": [
+                {
+                    "id": "frame_001",
+                    "location": "loc_mall_floor",
+                    "cast_visible": [
+                        {
+                            "cast_id": "cast_sarah",
+                            "active_age": "child_8",
+                            "screen_position": "frame_center",
+                            "depth": "foreground",
+                            "head_facing": "head_facing_forward",
+                            "body_facing": "body_facing_toward_camera",
+                            "state": "school_uniform",
+                            "interaction": "standing beside the fountain in memory",
+                        }
+                    ],
+                    "background_visual_description": "The lower floor fountain glints behind Sarah.",
+                    "shot_description": "medium memory shot",
+                    "lighting": {"source_or_quality": "soft_skylight", "emotion": "memory", "text": "soft mall light"},
+                    "emotion": "wistful",
+                }
+            ]
+        }
+    )
+    manifest_text = manifest_language._manifest_stitch_frame_outputs(
+        skeleton,
+        manifest_language._manifest_extract_beat_blocks(skeleton),
+        {"scene_01": frame_text},
+    )
+    assert "/:cast_active_age::cast_sarah::child_8" in manifest_text
+
+    creative_dir = tmp_path / "creative_output"
+    creative_dir.mkdir()
+    (creative_dir / "manifest.md").write_text(manifest_text, encoding="utf-8")
+
+    graph = parse_cc_output(tmp_path, ProjectNode(project_id="age-state-test", title="Age State Test"))
+
+    sarah = graph.cast["cast_sarah"]
+    assert "school_uniform" not in sarah.state_variants
+    assert sarah.age_variants["child_8"].states["school_uniform"].top == "white blouse"
+    assert sarah.age_variants["child_8"].states["school_uniform"].bottom == "blue jumper"
+    assert graph.sublocations["loc_mall_floor"].parent_location_id == "loc_mall"
+    assert graph.sublocations["loc_mall_floor"].landmarks[0].tag == "fountain"
+
+    visible = graph.frames["f_001"].cast_visible[0]
+    assert visible.cast_id == "cast_sarah"
+    assert visible.active_age == "child_8"
+    assert visible.active_state_tag == "school_uniform"
+
+
 def test_manifest_agent_generate_uses_schema_json_for_grok_fast(monkeypatch):
     calls = []
 
@@ -436,6 +601,7 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
                         "cast_visible": [
                             {
                                 "cast_id": "cast_sarah",
+                                "active_age": "default",
                                 "screen_position": "frame_left",
                                 "depth": "foreground",
                                 "head_facing": "head_facing_right",
@@ -488,6 +654,7 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
 
     assert "//:Frames" in text
     assert "/:cast_visible::cast_sarah" in text
+    assert "/:cast_active_age::cast_sarah::default" in text
     assert response_id is None
     assert calls[0][0] == "json"
     assert calls[0][1]["schema"] == manifest_language.MANIFEST_FRAME_BATCH_SCHEMA

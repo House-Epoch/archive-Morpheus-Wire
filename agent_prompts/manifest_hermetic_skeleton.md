@@ -19,23 +19,15 @@ manifest marker tokens such as `///`, `//:`, or `/:`.
 Do not include frame data. Per-beat frame workers author frames after this
 skeleton lands.
 
-## Top-Level Shape
+## Full Skeleton Construction Shape
 
-Emit these top-level keys:
+Emit this nested JSON construction shape. This is not only a top-level index:
+the child arrays are part of the skeleton contract and should be populated when
+the source needs them.
 
 ```jsonc
 {
-  "project": {
-    "id": "",
-    "title": "",
-    "pipeline": "",
-    "creative_freedom": "",
-    "dialogue_policy": "",
-    "frame_budget": "",
-    "output_size": "",
-    "media_style": "",
-    "aspect_ratio": ""
-  },
+  "project": {},
   "world": {
     "era": "",
     "description": "",
@@ -43,27 +35,239 @@ Emit these top-level keys:
     "technology_level": "",
     "architecture_style": "",
     "visuals": "",
-    "principles": [],
-    "species": []
+    "principles": [
+      {
+        "id": "",
+        "description": "",
+        "visuals": "",
+        "capabilities": ""
+      }
+    ],
+    "species": [
+      {
+        "id": "",
+        "anatomy": ""
+      }
+    ]
   },
-  "visual": {
-    "media_style": "",
-    "style_prefix": ""
-  },
-  "cast": [],
-  "locations": [],
-  "props": [],
-  "beats": []
+  "visual": {},
+  "cast": [
+    {
+      "id": "",
+      "name": "",
+      "species": "",
+      "age": "",
+      "gender": "",
+      "ethnicity": "",
+      "description": "",
+      "head": {
+        "eyes": "",
+        "hair": "",
+        "face": "",
+        "skin": ""
+      },
+      "build": {
+        "stature": "",
+        "upperbody": "",
+        "lowerbody": ""
+      },
+      "states": [
+        {
+          "parent_cast_id": "",
+          "parent_age_id": "default",
+          "id": "",
+          "name": "",
+          "description": "",
+          "clothing": {
+            "top": "",
+            "bottom": "",
+            "headwear": "",
+            "footwear": "",
+            "accessory": "",
+            "condition": ""
+          }
+        }
+      ],
+      "age_variants": [
+        {
+          "parent_cast_id": "",
+          "id": "",
+          "summary": "",
+          "height": "",
+          "build": "",
+          "hair_length": "",
+          "hair_color": "",
+          "states": [
+            {
+              "parent_cast_id": "",
+              "parent_age_id": "",
+              "id": "",
+              "name": "",
+              "description": "",
+              "clothing": {
+                "top": "",
+                "bottom": "",
+                "headwear": "",
+                "footwear": "",
+                "accessory": "",
+                "condition": ""
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "locations": [
+    {
+      "id": "",
+      "name": "",
+      "description": "",
+      "size": "",
+      "structures": "",
+      "appearance": "",
+      "north_facing": "",
+      "south_facing": "",
+      "east_facing": "",
+      "west_facing": "",
+      "sub_locations": [
+        {
+          "parent_location_id": "",
+          "id": "",
+          "name": "",
+          "description": "",
+          "size": "",
+          "structures": "",
+          "appearance": "",
+          "north_facing": "",
+          "south_facing": "",
+          "east_facing": "",
+          "west_facing": "",
+          "landmarks": [
+            {
+              "parent_location_id": "",
+              "parent_sublocation_id": "",
+              "id": "",
+              "visual_description": "",
+              "wall_or_floor": "",
+              "fixed_or_movable": ""
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "props": [
+    {
+      "id": "",
+      "name": "",
+      "description": "",
+      "appearance": "",
+      "use": "",
+      "states": [
+        {
+          "parent_prop_id": "",
+          "id": "",
+          "name": "",
+          "description": "",
+          "appearance": ""
+        }
+      ]
+    }
+  ],
+  "beats": [
+    {
+      "id": "",
+      "title": "",
+      "time_of_day": "",
+      "cast_present": [],
+      "primary_location": "",
+      "props_present": [],
+      "source_anchor": ""
+    }
+  ]
 }
 ```
+
+Relationship ownership in JSON replaces the legacy tagged packet shape:
+
+- Legacy `/::TAGGED_WORLD` maps to `world`. `era`, `technology_level`
+  (formerly advancement), `visuals`, `architecture_style`, and
+  `principles[]` give frame agents temporal/aesthetic grounding only.
+- Legacy `/::TAGGED_SPECIES_{TAG}` maps to `world.species[]`; every non-human
+  `cast[].species` must reference one declared species id.
+- Legacy `/::TAGGED_CAST_{CAST_TAG}` maps to one `cast[]` object. The cast owns
+  identity fields; `cast[].age_variants[]` owns age-specific overrides;
+  `states[]` owns renderable condition/wardrobe.
+- Legacy `//:CAST_PRESENT` is derived from `beats[].cast_present`,
+  `cast[].species`, the active age id, and the active state id selected by
+  frame workers. Do not invent a separate cast-present entity in the skeleton.
+- Legacy `//:LOCATION` maps to `beats[].primary_location` plus the matching
+  `locations[].sub_locations[]` child. The sublocation carries
+  `parent_location_id` so the graph can preserve the root place and the active
+  camera-addressable area.
+- Legacy `/::TAGGED_LANDMARK_{TAG}` maps to
+  `locations[].sub_locations[].landmarks[]`; every landmark carries
+  `parent_sublocation_id` so frame prompt packets can reference landmarks
+  uniformly with cast and props.
+- Legacy `/::TAGGED_PROP_{PROP_TAG}` maps to one `props[]` object; prop states
+  carry `parent_prop_id` and represent renderable forms such as lit, broken,
+  open, closed, bloodied, or powered.
 
 Every id and cross-reference is lower_snake_case. Cast ids begin with
 `cast_`, location and sublocation ids begin with `loc_`, and prop ids begin
 with `prop_`.
 
+## ID Ownership And Granularity
+
+IDs are not labels; they are continuity owners.
+
+Cast granularity:
+
+- Create one `cast_...` id for each distinct character identity track, not
+  for each costume, alias, age, or scene role.
+- If the same person appears as child, adult, elder, flashback self, or
+  time-skip self, keep one cast id and put those lifecycle differences in
+  `age_variants[]`; define that age and the appearance states that apply at
+  that age.
+- For every logical difference in the same cast member's renderable
+  appearance, use a state: removed clothing, clothing changed by action or day,
+  shift/condition changes, armor, disguise, injury, dirt, wetness, hair
+  condition, ceremony look, powered suit, or aftermath look.
+- Create a new cast id only when the source establishes a separate body, voice,
+  or continuity track: another person, twin, impersonator, clone, possessed
+  host, narrator voice, radio voice, or named off-screen speaker.
+- State ids are local to their owning cast. Prefer concrete state ids such as
+  `base`, `school_uniform`, `ranger_suit`, `wounded`, `rain_soaked`, or
+  `elder_ceremony_robes`; do not encode frame numbers or emotions into state
+  ids.
+- Every cast state must identify `parent_cast_id` and `parent_age_id`.
+  Default-age states use `parent_age_id: "default"`. Age-variant states use
+  the owning `age_variants[].id`.
+
+Location granularity:
+
+- Create one root `loc_...` id for each stable place or container: building,
+  street, ship, room-sized single setting, house, shop, platform, forest
+  clearing, vehicle interior, or other place that can own multiple shots.
+- Create `sub_locations[]` for camera-addressable zones inside that root:
+  rooms, corridors, platforms, decks, entrances, balconies, booths, counters,
+  aisles, stairwells, doorways, altar area, stage wing, driver's seat, back
+  seat, rooftop edge, or any recurring area with distinct blocking.
+- Do not flatten every room into a new root location when it belongs to the
+  same venue. Do not collapse meaningful internal zones into one vague root
+  location when blocking, eyelines, entrances, or continuity depend on them.
+- Beat `primary_location` should use the most specific declared location or
+  sublocation that owns the action. Frame workers will inherit that granularity
+  instead of inventing rooms later.
+- Every sublocation must identify `parent_location_id`; every landmark must
+  identify `parent_sublocation_id`.
+
+
+
 ## Required Records
 
-Create one `world` record and one `visual` record.
+Create one `world` record.
 
 Create one `cast[]` object for every named, speaking, visible, referenced, or
 continuity-relevant person/body/voice track. Do not create grouped cast ids
@@ -71,11 +275,12 @@ such as `cast_reporters`, `cast_team`, `cast_crowd`, or `cast_guards`. Split
 named guards, parents, siblings, witnesses, and team members when they speak,
 act, hold props, or matter to continuity.
 
-Create one `locations[]` object for every root place. Add
-`sub_locations[]` entries for rooms, decks, corridors, exterior sides,
-platforms, named areas, or other meaningful spaces inside the root location.
-Locations without meaningful internal structure may omit `sub_locations[]` or
-declare a single `default` sublocation when the story benefits from it.
+Create one `locations[]` object for every root place, and split its meaningful
+internal geography into `sub_locations[]`. If a venue contains rooms, sides,
+thresholds, seating zones, platforms, counters, decks, corridors, or recurring
+camera positions, declare them as sublocations now. Locations without meaningful
+internal structure may omit `sub_locations[]` or declare a single `default`
+sublocation when the story benefits from it.
 
 Create one `props[]` object for every hand-carried or scene-anchored object that
 matters to staging, continuity, or narrative meaning. Add `states[]` entries
@@ -110,6 +315,11 @@ Cast identity describes permanent physiology and persona only. Clothing,
 wardrobe, jewelry, armor, uniforms, disguises, wounds, dirt, wetness, hair
 damage/disarray, and other renderable appearance states belong in `states[]`,
 not on the top-level cast object.
+
+Use the cast -> age_variant -> state hierarchy flexibly but consistently:
+the cast owns identity continuity, an age variant owns non-default lifecycle
+shape, and a state owns renderable appearance/condition at that identity age.
+Do not fork cast ids to express age or state changes.
 
 Every cast must have at least one `states[]` entry. A one-outfit character
 still has a `base` state variant. `base` is still a CastStateVariant, not a bare
@@ -156,9 +366,25 @@ states live inside the age variant.
 
 ## World Discipline
 
-The world fields `era`, `culture`, and `visuals` are aesthetic-only style
-modifiers. They tint lighting, palette, material texture, and cultural register.
-Do not put concrete subjects in those fields.
+The world fields `era`, `description`, `culture`, `technology_level`,
+`architecture_style`, and `visuals` are aesthetic and temporal grounding only.
+They tint lighting, palette, material texture, cultural register, building
+language, period feel, and broad technology level. They must not add concrete
+subjects, props, vehicles, buildings, rooms, weapons, devices, signage,
+costumes, species, or story events that the source did not establish.
+
+`technology_level` names the temporal and material technology envelope, such as
+`pre-industrial hand tools`, `1990s consumer electronics`, or `near-future soft
+robotics`. It does not authorize adding gadgets, robots, vehicles, interfaces,
+or weapons to scenes.
+
+`architecture_style` names the architectural aesthetic and construction
+language, such as `weathered brick industrial`, `late-Tang timber courtyard`,
+or `glass-and-concrete civic modernism`. It does not authorize adding new
+buildings, rooms, landmarks, decorations, or signage.
+
+`visuals` names the global image-making texture, palette, and atmosphere. It
+does not authorize adding renderable subjects.
 
 Good world-field values name mood and aesthetic:
 
@@ -185,9 +411,10 @@ Do not emit a `human` species record; human is implicit.
 ## Location And Prop Rules
 
 Locations should include concrete `description`, `size`, `structures`,
-`appearance`, and directional view fields when knowable. Location prompt nodes
-inherit world fields automatically; do not repeat world fields as per-location
-metadata.
+`appearance`, and directional view fields when knowable. Each root location
+should describe the stable container; each sublocation should describe a
+distinct place a camera can stage action. Location prompt nodes inherit world
+fields automatically; do not repeat world fields as per-location metadata.
 
 Sublocations use the same concrete visual discipline as locations. Include
 `landmarks[]` only for fixed scenic anchors that the source establishes, such as

@@ -69,6 +69,21 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     assert "Top-level cast identity contains no clothing" in text
     assert "Do not rely on `src_lines`, `DLG`, or text-coordinate handoff" in text
     assert "No legacy marker/DSL tokens appear anywhere in the response" in text
+    assert "## Full Skeleton Construction Shape" in text
+    assert '"states": [' in text
+    assert '"age_variants": [' in text
+    assert '"sub_locations": [' in text
+    assert '"landmarks": [' in text
+    assert '"props": [' in text and '"states": [' in text
+    assert "IDs are not labels; they are continuity owners." in text
+    assert "the cast owns identity continuity, an age variant owns non-default lifecycle\nshape" in text
+    assert "Do not fork cast ids to express age or state changes." in text
+    assert "Create `sub_locations[]` for camera-addressable zones inside that root" in text
+    assert "Beat `primary_location` should use the most specific declared location or\n  sublocation" in text
+    assert "aesthetic and temporal grounding only" in text
+    assert "`technology_level` names the temporal and material technology envelope" in text
+    assert "`architecture_style` names the architectural aesthetic and construction\nlanguage" in text
+    assert "It does not authorize adding gadgets, robots, vehicles, interfaces,\nor weapons" in text
 
 
 def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers() -> None:
@@ -81,6 +96,9 @@ def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers
     assert "If the source summarizes speech\nwithout giving a direct quote, omit `dialogue[]`" in text
     assert "Creative and unbounded invented dialogue appears only when the tier allows it" in text
     assert "No legacy marker/DSL tokens appear anywhere in the response" in text
+    assert '"active_age": "default_or_declared_age_variant_id"' in text
+    assert "Each `cast_visible[]` entry is the frame-owned equivalent of legacy" in text
+    assert "If `active_age` is an age variant id, `state` must exist in that\nage variant's `states[]`" in text
 
 
 def test_stage2_prose_prompt_authors_creative_dialogue_directly() -> None:

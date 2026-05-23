@@ -1470,9 +1470,18 @@ def _manifest_translate_entities(
             _manifest_first(node, "Description", "summary"),
             f"{meta['name']} is a distinct cast entity whose look and behavior follow the referenced frame context.",
         )
+
+        def _state_parent_age(child_node: dict[str, Any]) -> str:
+            return _manifest_norm_key(
+                _manifest_first(child_node, "parent_age_id", "parent_age", "age_id", "age_tag")
+            )
+
         state_tags: list[str] = []
         for child in node.get("children") or []:
             if "state" not in str(child.get("kind") or "") and "variant" not in str(child.get("kind") or ""):
+                continue
+            parent_age = _state_parent_age(child)
+            if parent_age and parent_age != "default":
                 continue
             state_tag = _manifest_norm_key(_manifest_first(child, "state_tag", "id", "name") or child.get("name_hint") or "state")
             if state_tag and state_tag != "base":
@@ -1505,6 +1514,9 @@ def _manifest_translate_entities(
         )
         for child in node.get("children") or []:
             if "state" not in str(child.get("kind") or "") and "variant" not in str(child.get("kind") or ""):
+                continue
+            parent_age = _state_parent_age(child)
+            if parent_age and parent_age != "default":
                 continue
             clothing = (_manifest_entries(child, "Clothing") or [{}])[0].get("subfields") or {}
             state_tag = _manifest_norm_key(_manifest_first(child, "state_tag", "id", "name") or child.get("name_hint") or "state")
@@ -1586,6 +1598,66 @@ def _manifest_translate_entities(
                 f"/:hair_color={_manifest_useful_value(_manifest_first(child, 'hair_color'), '')}",
                 "]",
             ])
+            for state_child in node.get("children") or []:
+                if "state" not in str(state_child.get("kind") or "") and "variant" not in str(state_child.get("kind") or ""):
+                    continue
+                parent_age = _state_parent_age(state_child)
+                if parent_age != age_tag:
+                    continue
+                clothing = (_manifest_entries(state_child, "Clothing") or [{}])[0].get("subfields") or {}
+                state_tag = _manifest_norm_key(
+                    _manifest_first(state_child, "state_tag", "id", "name") or state_child.get("name_hint") or "state"
+                )
+                if not state_tag:
+                    continue
+                top = _manifest_useful_value(clothing.get("top") or _manifest_first(state_child, "top"), "")
+                bottom = _manifest_useful_value(clothing.get("bottom") or _manifest_first(state_child, "bottom"), "")
+                headwear = _manifest_useful_value(
+                    clothing.get("headwear") or clothing.get("head_ware") or _manifest_first(state_child, "headwear", "head_ware", "head-ware"),
+                    "",
+                )
+                footwear = _manifest_useful_value(
+                    clothing.get("footwear") or clothing.get("foot_ware") or _manifest_first(state_child, "footwear", "foot_ware", "foot-ware"),
+                    "",
+                )
+                accessory = _manifest_useful_value(
+                    clothing.get("accessory") or clothing.get("accessories") or _manifest_first(state_child, "accessory", "accessories"),
+                    "",
+                )
+                condition = _manifest_useful_value(
+                    clothing.get("condition") or _manifest_first(state_child, "condition"),
+                    "",
+                )
+                state_description = _manifest_useful_value(
+                    _manifest_first(state_child, "description", "appearance"),
+                    f"{meta['name']} age {age_tag} state {state_tag} follows frame context",
+                )
+                state_appearance = _manifest_useful_value(
+                    _manifest_first(state_child, "appearance", "description"),
+                    f"{meta['name']} age {age_tag} state {state_tag} stays visually consistent with frame context",
+                )
+                state_wardrobe = _manifest_useful_value(
+                    "; ".join(part for part in [top, bottom, headwear, footwear, accessory, condition] if part)
+                    or "; ".join(part for part in clothing.values() if part)
+                    or _manifest_first(state_child, "wardrobe", "clothing"),
+                    f"role-matched wardrobe for {meta['name']} age {age_tag} state {state_tag}",
+                )
+                skeleton_lines.extend([
+                    "[//:age_state",
+                    f"/:parent_age_id={age_tag}",
+                    f"/:state_tag={state_tag}",
+                    f"/:name={_manifest_first(state_child, 'name') or _title_words(state_tag.replace('_', ' '))}",
+                    f"/:description={state_description}",
+                    f"/:appearance={state_appearance}",
+                    f"/:clothing={state_wardrobe}",
+                    f"/:top={top}",
+                    f"/:bottom={bottom}",
+                    f"/:headwear={headwear}",
+                    f"/:footwear={footwear}",
+                    f"/:accessory={accessory}",
+                    f"/:condition={condition}",
+                    "]",
+                ])
 
     for loc_id, meta in loc_meta.items():
         node = meta["node"]
@@ -1742,6 +1814,8 @@ def _manifest_translate_entities(
             parent_sub = recent_sub_id or _ensure_prefix_id("default", "loc", f"{loc_id}_default")
             skeleton_lines.extend([
                 "[//:landmark",
+                f"/:parent_location_id={loc_id}",
+                f"/:parent_sublocation_id={parent_sub}",
                 f"/:parent_sublocation={parent_sub}",
                 f"/:tag={lm_tag}",
                 f"/:visual_description={_manifest_useful_value(_manifest_first(child, 'visual_description', 'description', 'appearance'), '')}",
@@ -1869,6 +1943,7 @@ def _manifest_translate_beats(
             postures: dict[str, str] = {}
             emotions: dict[str, str] = {}
             intensities: dict[str, str] = {}
+            active_ages_by_cast: dict[str, str] = {}
             actions: dict[str, str] = {}
             movements: dict[str, str] = {}
             acting_cues: dict[str, str] = {}
@@ -1888,11 +1963,14 @@ def _manifest_translate_beats(
                 head = tags[3] if len(tags) > 3 else ""
                 body = tags[4] if len(tags) > 4 else ""
                 state_tag = _manifest_norm_key(tags[5]) if len(tags) > 5 else "base"
+                active_age = _manifest_norm_key(tags[6]) if len(tags) > 6 else ""
                 action = _manifest_clean_action_value(str(entry.get("value") or ""), state_tag)
                 screen_positions[cast_id] = _manifest_screen_position(position, cast_index)
                 facing[cast_id] = _manifest_norm_key(body) or "toward_camera"
                 eyes[cast_id] = _manifest_norm_key(head) or "forward"
                 state_tags_by_cast[cast_id] = state_tag or "base"
+                if active_age:
+                    active_ages_by_cast[cast_id] = active_age
                 frame_roles[cast_id] = "subject" if cast_index == 0 else ("object" if cast_index == 1 else "background")
                 postures[cast_id] = _manifest_infer_posture(action)
                 emotions[cast_id] = _manifest_emotion_from_action(action)
@@ -1909,6 +1987,16 @@ def _manifest_translate_beats(
             else:
                 for cast_id in frame_cast_ids:
                     looking_at[cast_id] = "camera"
+
+            for entry in _manifest_entries(frame, "Cast_Active_Age", "Active_Age"):
+                tags = [str(tag).strip() for tag in entry.get("tags") or []]
+                if not tags:
+                    continue
+                cast_id = _manifest_resolve_entity(tags[0], "cast", name_map)
+                age_id = tags[1] if len(tags) > 1 else str(entry.get("value") or "")
+                age_id = _manifest_norm_key(age_id)
+                if cast_id and age_id:
+                    active_ages_by_cast[cast_id] = age_id
 
             frame_location_id = location_id
             location_tag = ""
@@ -1962,6 +2050,7 @@ def _manifest_translate_beats(
                         facing[cast_id] = "toward_camera"
                         eyes[cast_id] = "toward_listener"
                         state_tags_by_cast[cast_id] = state_tags_by_cast.get(cast_id, "base")
+                        active_ages_by_cast[cast_id] = active_ages_by_cast.get(cast_id, "")
                         action_phrases.append(f"{cast_id} {spoken_action}")
                     voice_quality[cast_id] = tone or "speaking clearly"
                     frame_roles[cast_id] = "subject"
@@ -2019,6 +2108,15 @@ def _manifest_translate_beats(
                 f"loc:{frame_location_id}" if frame_location_id else "",
                 "dlg" if dialogue_blocks else "",
                 "cast_states:" + ",".join(f"{cid}={state_tags_by_cast.get(cid, 'base')}" for cid in frame_cast_ids),
+                (
+                    "active_age:" + ",".join(
+                        f"{cid}={active_ages_by_cast.get(cid, '')}"
+                        for cid in frame_cast_ids
+                        if active_ages_by_cast.get(cid)
+                    )
+                    if active_ages_by_cast
+                    else ""
+                ),
                 "screen_position:" + ",".join(f"{cid}={screen_positions.get(cid, _manifest_screen_position('', idx))}" for idx, cid in enumerate(frame_cast_ids)),
                 "looking_at:" + ",".join(f"{cid}={looking_at.get(cid, 'camera')}" for cid in frame_cast_ids),
                 "facing_towards:" + ",".join(f"{cid}={facing.get(cid, 'toward_camera')}" for cid in frame_cast_ids),
@@ -2104,6 +2202,7 @@ def _manifest_translate_beats(
             for cid in frame_cast_ids:
                 creative_lines.extend([
                     f"| cast.{cid}.active_state_tag: {state_tags_by_cast.get(cid, 'base')}",
+                    f"| cast.{cid}.active_age: {active_ages_by_cast.get(cid, '')}",
                     f"| cast.{cid}.frame_role: {frame_roles.get(cid, 'background')}",
                     f"| cast.{cid}.posture: {postures.get(cid, 'standing')}",
                     f"| cast.{cid}.screen_position: {screen_positions.get(cid, 'frame_center')}",
@@ -2454,6 +2553,11 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             if tag and tag != 'base':
                 state_variants[tag] = CastStateVariant(parent_node_id=cast_id, state_tag=tag, derived_from="base")
         for variant_fields in _parse_embedded_slash_fields(embedded_block, ("variants", "variant")):
+            parent_age = _manifest_norm_key(
+                _field_alias(variant_fields, "parent_age_id", "parent_age", "age_id", "age_tag")
+            )
+            if parent_age and parent_age != "default":
+                continue
             raw_tag = (
                 variant_fields.get("state_tag")
                 or variant_fields.get("tag")
@@ -2515,6 +2619,46 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
                 build=(age_fields.get("build") or "").strip(),
                 hair_length=(age_fields.get("hair_length") or "").strip(),
                 hair_color=(age_fields.get("hair_color") or "").strip(),
+            )
+        for age_state_fields in _parse_embedded_slash_fields(embedded_block, ("age_state", "age_states")):
+            parent_age = _manifest_norm_key(
+                _field_alias(age_state_fields, "parent_age_id", "parent_age", "age_id", "age_tag")
+            )
+            if not parent_age or parent_age == "default":
+                continue
+            raw_tag = (
+                age_state_fields.get("state_tag")
+                or age_state_fields.get("tag")
+                or age_state_fields.get("id")
+                or age_state_fields.get("name")
+                or ""
+            )
+            tag = _slugify(raw_tag)
+            if not tag:
+                continue
+            if parent_age not in age_variants:
+                age_variants[parent_age] = CastAgeVariant(tag=parent_age)
+            details = [
+                age_state_fields.get("description") or "",
+                age_state_fields.get("appearance") or "",
+                age_state_fields.get("clothing") or "",
+                age_state_fields.get("hair") or "",
+                age_state_fields.get("eye") or age_state_fields.get("eyes") or "",
+                age_state_fields.get("build") or "",
+            ]
+            description = "; ".join(part for part in (d.strip() for d in details) if part)
+            age_variants[parent_age].states[tag] = CastStateVariant(
+                parent_node_id=cast_id,
+                state_tag=tag,
+                description=description,
+                clothing=_field_alias(age_state_fields, "clothing", "wardrobe"),
+                top=_field_alias(age_state_fields, "top"),
+                bottom=_field_alias(age_state_fields, "bottom"),
+                headwear=_field_alias(age_state_fields, "headwear", "head_ware", "head-ware"),
+                footwear=_field_alias(age_state_fields, "footwear", "foot_ware", "foot-ware"),
+                accessory=_field_alias(age_state_fields, "accessory", "accessories"),
+                condition=_field_alias(age_state_fields, "condition"),
+                derived_from="base",
             )
         node = CastNode(
             cast_id=cast_id,
@@ -2636,7 +2780,12 @@ def extract_location_tags(
             ).strip()
             if sub_id in loc_lookup:
                 continue
-            add_sub(sub_id, sub_name, loc_id, sub_fields, str(sub_fields))
+            parent_location_id = (
+                sub_fields.get("parent_location_id")
+                or sub_fields.get("parent_location")
+                or loc_id
+            ).strip()
+            add_sub(sub_id, sub_name, parent_location_id or loc_id, sub_fields, str(sub_fields))
 
         # PR-86 landmarks. The doc translator emits one
         # `[//:landmark /:parent_sublocation=<sub_id> /:tag=... ]` per
@@ -2646,7 +2795,11 @@ def extract_location_tags(
         for lm_fields in _parse_embedded_slash_fields(
             embedded_block, ("landmark", "landmarks")
         ):
-            parent_sub = (lm_fields.get("parent_sublocation") or "").strip()
+            parent_sub = (
+                lm_fields.get("parent_sublocation_id")
+                or lm_fields.get("parent_sublocation")
+                or ""
+            ).strip()
             lm_tag = (lm_fields.get("tag") or lm_fields.get("id") or "").strip()
             if not parent_sub or not lm_tag:
                 continue
@@ -3298,6 +3451,7 @@ def extract_frame_markers(
             frame_movements = _parse_named_assignments(marker_fields.get('movement', ''), name_map, warnings)
             frame_acting_cues = _parse_named_assignments(marker_fields.get('acting_cue', ''), name_map, warnings)
             frame_voice_quality = _parse_named_assignments(marker_fields.get('voice_quality', ''), name_map, warnings)
+            frame_active_age = _parse_named_assignments(marker_fields.get('active_age', ''), name_map, warnings)
 
             referenced_cast_ids = _infer_referenced_cast_ids(source_text, cast_name_pairs)
             visible_cast_ids = [cast_id for cast_id in cast_ids if cast_id not in referenced_cast_ids]
@@ -3378,6 +3532,7 @@ def extract_frame_markers(
                     eye_direction=frame_eye_direction.get(c_id) or "",
                     emotion=frame_emotions.get(c_id) or "",
                     emotion_intensity=intensity_value,
+                    active_age=frame_active_age.get(c_id) or "",
                 )
                 frame_cast_states.append(cs)
                 all_cast_states.append(cs)
@@ -3695,10 +3850,21 @@ def _location_views_text(location: LocationNode) -> str:
     )
 
 
-def _cast_media_path(cast_node: CastNode | None, state_tag: str = "") -> str:
+def _cast_media_path(cast_node: CastNode | None, state_tag: str = "", age_tag: str = "") -> str:
     if cast_node is None:
         return ""
     state = (state_tag or "base").strip()
+    age_key = _manifest_norm_key(age_tag)
+    if age_key and age_key != "default":
+        age_variant = (cast_node.age_variants or {}).get(age_key)
+        variant = (getattr(age_variant, "states", None) or {}).get(state) if age_variant else None
+        for value in (
+            getattr(variant, "media_path", None) if variant else None,
+            getattr(variant, "image_path", None) if variant else None,
+        ):
+            text = _scalar_text(value)
+            if text:
+                return text
     variant = (cast_node.state_variants or {}).get(state)
     for value in (
         getattr(variant, "media_path", None) if variant else None,
@@ -3860,7 +4026,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                     body_facing=_scalar_text(state.body_facing or state.facing_direction),
                     state=state.active_state_tag or "base",
                     interaction_document=interaction,
-                    media_path=_cast_media_path(cast_node, state.active_state_tag),
+                    media_path=_cast_media_path(cast_node, state.active_state_tag, state.active_age),
                     frame_role=state.frame_role,
                     action=state.action,
                     movement=state.movement,
@@ -3879,6 +4045,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                     injury=state.injury,
                     hair_state=state.hair_state,
                     active_state_tag=state.active_state_tag,
+                    active_age=state.active_age,
                     props_held=list(state.props_held or []),
                     props_interacted=list(state.props_interacted or []),
                     prop_relations=dict(state.prop_relations or {}),

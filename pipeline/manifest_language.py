@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
+from core.screenwire_contracts import creative_freedom_contract
 from core.project_paths import default_projects_root
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import reporting as _pipeline_reporting
@@ -69,6 +70,8 @@ _MANIFEST_CAST_STATE_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
     "properties": {
+        "parent_cast_id": {"type": "string"},
+        "parent_age_id": {"type": "string"},
         "id": {"type": "string"},
         "name": {"type": "string"},
         "description": {"type": "string"},
@@ -86,6 +89,7 @@ _MANIFEST_CAST_AGE_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
     "properties": {
+        "parent_cast_id": {"type": "string"},
         "id": {"type": "string"},
         "summary": {"type": "string"},
         "owner": {"type": "string"},
@@ -101,6 +105,8 @@ _MANIFEST_LANDMARK_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
     "properties": {
+        "parent_location_id": {"type": "string"},
+        "parent_sublocation_id": {"type": "string"},
         "id": {"type": "string"},
         "visual_description": {"type": "string"},
         "wall_or_floor": {"type": "string"},
@@ -112,6 +118,7 @@ _MANIFEST_SUBLOCATION_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
     "properties": {
+        "parent_location_id": {"type": "string"},
         "id": {"type": "string"},
         "name": {"type": "string"},
         "description": {"type": "string"},
@@ -238,6 +245,7 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
                         "type": "object",
                         "additionalProperties": True,
                         "properties": {
+                            "parent_prop_id": {"type": "string"},
                             "id": {"type": "string"},
                             "name": {"type": "string"},
                             "description": {"type": "string"},
@@ -292,7 +300,57 @@ def _emit_compound(out: list[str], key: str, payload: dict[str, Any]) -> None:
         out.append(f"/:{key}" + "".join(parts))
 
 
-def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
+def _onboarding_value(config: dict[str, Any], *keys: str, default: Any = "") -> Any:
+    for key in keys:
+        value = config.get(key)
+        if value not in (None, ""):
+            return value
+    return default
+
+
+def _apply_onboarding_runtime_fields(
+    data: dict[str, Any],
+    project_dir: Path | None,
+) -> dict[str, Any]:
+    """Overlay runtime-owned manifest fields from onboarding, not the LLM."""
+    if project_dir is None:
+        return data
+
+    config = _project_runtime_config.read_onboarding_config(project_dir)
+    frame_budget = _onboarding_value(config, "frameBudget", "frame_budget", default="auto")
+    creative_freedom = str(
+        _onboarding_value(config, "creativeFreedom", "creative_freedom", default="balanced")
+    ).strip() or "balanced"
+    dialogue_policy = _onboarding_value(config, "dialoguePolicy", "dialogue_policy", default="")
+    if not str(dialogue_policy).strip():
+        dialogue_policy = creative_freedom_contract(creative_freedom)["dialogue_policy"]
+    media_style = _onboarding_value(config, "mediaStyle", "media_style", default="live_clear")
+    style_prefix = _onboarding_value(config, "mediaStylePrefix", "media_style_prefix", "stylePrefix", default="")
+
+    normalized = dict(data)
+    normalized["project"] = {
+        "id": _onboarding_value(config, "projectId", "project_id", default=project_dir.name),
+        "title": _onboarding_value(config, "projectName", "project_name", "name", default=project_dir.name),
+        "pipeline": _onboarding_value(config, "pipeline", default="story_upload"),
+        "creative_freedom": creative_freedom,
+        "dialogue_policy": dialogue_policy,
+        "frame_budget": frame_budget,
+        "output_size": _project_runtime_config.project_output_size(project_dir),
+        "media_style": media_style,
+        "aspect_ratio": _onboarding_value(config, "aspectRatio", "aspect_ratio", default="16:9"),
+    }
+    normalized["visual"] = {
+        **({"style_prefix": style_prefix} if style_prefix else {}),
+        "media_style": media_style,
+    }
+    return normalized
+
+
+def manifest_skeleton_json_to_marker(
+    data: dict[str, Any],
+    *,
+    project_dir: Path | None = None,
+) -> str:
     """Convert a JSON manifest skeleton (matching MANIFEST_SKELETON_SCHEMA)
     into the canonical on-disk marker text the rest of Phase 1 expects.
 
@@ -301,6 +359,7 @@ def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
     key. The downstream `_canonicalize_manifest_language` repairs minor
     casing / spacing drift before the contract gate evaluates the doc.
     """
+    data = _apply_onboarding_runtime_fields(data, project_dir)
     out: list[str] = []
 
     # ── Project header ──────────────────────────────────────────────
@@ -348,6 +407,8 @@ def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
             _emit_field(out, "build", build)
         for state in cast.get("states") or []:
             out.append("//:State")
+            _emit_field(out, "parent_cast_id", state.get("parent_cast_id") or cast.get("id"))
+            _emit_field(out, "parent_age_id", state.get("parent_age_id") or "default")
             for key in ("id", "name", "description"):
                 _emit_field(out, key, state.get(key))
             clothing = state.get("clothing") if isinstance(state.get("clothing"), dict) else None
@@ -364,15 +425,27 @@ def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
                 })
         for age_variant in cast.get("age_variants") or []:
             out.append("//:Age")
+            _emit_field(out, "parent_cast_id", age_variant.get("parent_cast_id") or cast.get("id"))
             for key in ("id", "summary", "owner", "height", "build", "hair_length", "hair_color"):
                 _emit_field(out, key, age_variant.get(key))
             for nested_state in age_variant.get("states") or []:
                 out.append("//:State")
+                _emit_field(out, "parent_cast_id", nested_state.get("parent_cast_id") or cast.get("id"))
+                _emit_field(out, "parent_age_id", nested_state.get("parent_age_id") or age_variant.get("id"))
                 for key in ("id", "name", "description"):
                     _emit_field(out, key, nested_state.get(key))
                 clothing = nested_state.get("clothing") if isinstance(nested_state.get("clothing"), dict) else None
                 if clothing:
                     _emit_compound(out, "clothing", clothing)
+                else:
+                    _emit_compound(out, "clothing", {
+                        "top": nested_state.get("top"),
+                        "bottom": nested_state.get("bottom"),
+                        "headwear": nested_state.get("headwear"),
+                        "footwear": nested_state.get("footwear"),
+                        "accessory": nested_state.get("accessory"),
+                        "condition": nested_state.get("condition"),
+                    })
 
     # ── Locations + sub-locations + landmarks ─────────────────────
     for loc in data.get("locations") or []:
@@ -389,6 +462,7 @@ def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
             _emit_compound(out, "views", views)
         for sub in loc.get("sub_locations") or []:
             out.append("//:Sub_Locations")
+            _emit_field(out, "parent_location_id", sub.get("parent_location_id") or loc.get("id"))
             for key in ("id", "name", "description", "size", "structures", "appearance"):
                 _emit_field(out, key, sub.get(key))
             sub_views = {
@@ -401,6 +475,8 @@ def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
                 _emit_compound(out, "views", sub_views)
             for landmark in sub.get("landmarks") or []:
                 out.append("//:Landmark")
+                _emit_field(out, "parent_location_id", landmark.get("parent_location_id") or loc.get("id"))
+                _emit_field(out, "parent_sublocation_id", landmark.get("parent_sublocation_id") or sub.get("id"))
                 for key in ("id", "visual_description", "wall_or_floor", "fixed_or_movable"):
                     _emit_field(out, key, landmark.get(key))
 
@@ -411,6 +487,7 @@ def manifest_skeleton_json_to_marker(data: dict[str, Any]) -> str:
             _emit_field(out, key, prop.get(key))
         for state in prop.get("states") or []:
             out.append("//:State")
+            _emit_field(out, "parent_prop_id", state.get("parent_prop_id") or prop.get("id"))
             for key in ("id", "name", "description", "appearance"):
                 _emit_field(out, key, state.get(key))
 
@@ -451,6 +528,7 @@ _MANIFEST_CAST_VISIBLE_SCHEMA = {
     "additionalProperties": True,
     "properties": {
         "cast_id": {"type": "string"},
+        "active_age": {"type": "string"},
         "screen_position": {"type": "string"},
         "depth": {"type": "string"},
         "head_facing": {"type": "string"},
@@ -563,6 +641,9 @@ def manifest_frame_batch_json_to_marker(data: dict[str, Any]) -> str:
                 cv.get("state") or "base",
                 trailing_value=cv.get("interaction"),
             )
+            active_age = _kv(cv.get("active_age") or cv.get("age_id") or cv.get("age"))
+            if active_age:
+                _emit_compound_tags(out, "cast_active_age", cv.get("cast_id"), active_age)
 
         location = (frame.get("location") or "").strip()
         if location:
@@ -613,6 +694,7 @@ def _manifest_agent_generate(
     cache_key: str,
     max_output_tokens: int,
     kind: str = "skeleton",
+    project_dir: Path | None = None,
 ) -> tuple[str, str | None]:
     """Call the Phase 1 manifest agent.
 
@@ -651,7 +733,7 @@ def _manifest_agent_generate(
         if isinstance(data, dict) and any(
             data.get(k) for k in ("cast", "locations", "world", "beats")
         ):
-            return manifest_skeleton_json_to_marker(data), None
+            return manifest_skeleton_json_to_marker(data, project_dir=project_dir), None
         raise RuntimeError("manifest_skeleton JSON construction block was empty or malformed")
     elif kind == "frame_layer":
         data = client.generate_json(
@@ -732,12 +814,17 @@ _MANIFEST_CANONICAL_MAIN_NODES = {
 _MANIFEST_CANONICAL_CHILD_NODES = {
     "state": "State",
     "states": "State",
+    "age": "Age",
+    "ages": "Age",
     "sub_location": "Sub_Locations",
     "sub_locations": "Sub_Locations",
     "sublocation": "Sub_Locations",
     "sublocations": "Sub_Locations",
+    "landmark": "Landmark",
+    "landmarks": "Landmark",
     "principle": "Principles",
     "principles": "Principles",
+    "species": "Species",
     "frame": "Frames",
     "frames": "Frames",
 }
@@ -792,6 +879,13 @@ _MANIFEST_CANONICAL_FIELDS = {
     "primary_location": "primary_location",
     "props_present": "props_present",
     "cast_visible": "cast_visible",
+    "cast_active_age": "cast_active_age",
+    "active_age": "active_age",
+    "parent_cast_id": "parent_cast_id",
+    "parent_age_id": "parent_age_id",
+    "parent_location_id": "parent_location_id",
+    "parent_sublocation_id": "parent_sublocation_id",
+    "parent_prop_id": "parent_prop_id",
     "location": "location",
     "props": "props",
     "prop": "props",

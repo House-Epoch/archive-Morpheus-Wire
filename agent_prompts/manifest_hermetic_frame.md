@@ -34,6 +34,7 @@ manifest marker tokens such as `///`, `//:`, or `/:`.
       "cast_visible": [
         {
           "cast_id": "cast_id",
+          "active_age": "default_or_declared_age_variant_id",
           "screen_position": "frame_left",
           "depth": "foreground",
           "head_facing": "head_facing_camera",
@@ -85,6 +86,7 @@ Use only ids already declared in the skeleton construction block:
 - cast ids from `cast[].id`
 - cast state ids from the matching cast's `states[].id`
 - age-variant state ids from the matching cast's `age_variants[].states[].id`
+- age variant ids from the matching cast's `age_variants[].id`
 - location ids from `locations[].id`
 - sublocation ids from `locations[].sub_locations[].id`
 - prop ids from `props[].id`
@@ -103,11 +105,24 @@ Alter egos and suits are states, not cast ids. If the ledger declares
 `{"cast_id": "cast_bruce_wayne", "state": "batman"}`. Never write
 `"cast_id": "batman"` or `dialogue[].cast_id = "batman"`.
 
+Frame relationship ownership is JSON, not legacy tagged packets:
+
+- Each `cast_visible[]` entry is the frame-owned equivalent of legacy
+  `CAST_PRESENT`: it pins `cast_id`, `active_age`, `state`, and the visible
+  interaction for that one frame.
+- `location` pins the active root location or sublocation. If it is a
+  sublocation, the skeleton already owns the root relationship through
+  `parent_location_id`; do not repeat or chain both ids here.
+- `props[]` entries use root prop ids and describe only the prop's visible
+  frame condition or held action. The skeleton owns prop states through
+  `props[].states[]`.
+
 ## Field Rules
 
 Every `cast_visible[]` entry must populate:
 
 - `cast_id`
+- `active_age`
 - `screen_position`
 - `depth`
 - `head_facing`
@@ -115,9 +130,17 @@ Every `cast_visible[]` entry must populate:
 - `state`
 - `interaction`
 
-The `state` field is the declared state id for that cast. Use `base` only when
-that cast declares a `base` state. Do not put emotion, posture, prop ids, other
-cast ids, or symbols in `state`.
+The `active_age` field is the age owner for this frame appearance. Use
+`default` for default-age states. Use an exact declared `age_variants[].id`
+when the frame shows a childhood, elder, flashback, time-skip, or other
+non-default lifecycle version.
+
+The `state` field is the declared state id under the selected age owner. If
+`active_age` is `default`, `state` must exist in the cast's top-level
+`states[]`. If `active_age` is an age variant id, `state` must exist in that
+age variant's `states[]`. Use `base` only when that selected owner declares a
+`base` state. Do not put emotion, posture, prop ids, other cast ids, or
+symbols in `state`.
 
 `location` is exactly one declared root location or sublocation id. If the
 frame is inside a sublocation, use only that sublocation id. Do not chain root
@@ -195,7 +218,10 @@ Before output, silently verify:
 - Every `frames[].location` resolves to one declared location or sublocation.
 - Every `cast_visible[].cast_id` and `dialogue[].cast_id` resolves to one
   declared cast.
-- Every `cast_visible[].state` resolves to a state declared for that same cast.
+- Every `cast_visible[].active_age` is `default` or resolves to an age variant
+  declared for that same cast.
+- Every `cast_visible[].state` resolves to a state declared under the selected
+  age owner for that same cast.
 - Every `props[].prop_id` resolves to one declared root prop.
 - Every `props[].holder_cast_id` is either a declared cast id or `none`.
 - Strict and balanced dialogue is exact source dialogue only.

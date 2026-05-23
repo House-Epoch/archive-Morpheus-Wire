@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-23T10:06:14.170235+00:00`
+- Generated at: `2026-05-23T11:09:45.329916+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `534`
-- Internal dependency edges: `1096`
+- Internal dependency edges: `1097`
 - Standard-library modules referenced: `56`
 - Third-party packages referenced: `24`
 
@@ -22,17 +22,17 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_team_console_split` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
 - `tests.test_ripple_protocol` -> `13` internal imports
-- `persistence` -> `12` internal imports
 - `scripts.verify_json_dsl_replacement` -> `12` internal imports
+- `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
 - `pipeline.handlers.base` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.quality_gates` -> `8` internal imports
-- `pipeline.graph.validators.continuity` -> `7` internal imports
+- `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `web.workspace_phase_status` -> `7` internal imports
+- `pipeline.handlers` -> `7` internal imports
 
 ## Highest Fan-In Modules
 
@@ -45,16 +45,16 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline` <- `23` internal dependents
 - `pipeline.llm.xai_client` <- `21` internal dependents
 - `web.workspace_state` <- `19` internal dependents
-- `core.project_paths` <- `14` internal dependents
-- `pipeline.graph.api` <- `14` internal dependents
 - `pipeline.graph.prompt_assembler` <- `14` internal dependents
+- `pipeline.graph.api` <- `14` internal dependents
+- `core.project_paths` <- `14` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
 - `web.gateway_app` <- `11` internal dependents
-- `core.logging` <- `11` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
-- `persistence.runtime` <- `10` internal dependents
+- `core.screenwire_contracts` <- `11` internal dependents
+- `core.logging` <- `11` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
-- `core.screenwire_contracts` <- `10` internal dependents
+- `persistence.runtime` <- `10` internal dependents
 - `core.telemetry` <- `9` internal dependents
 
 ## Standard Library Modules
@@ -951,6 +951,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.llm.xai_client` -> `core.usage_tracking`
 - `pipeline.llm.xai_client` -> `pipeline.llm._prompt_trace`
 - `pipeline.manifest_language` -> `core.project_paths`
+- `pipeline.manifest_language` -> `core.screenwire_contracts`
 - `pipeline.manifest_language` -> `pipeline`
 - `pipeline.manifest_language` -> `pipeline.llm.xai_client`
 - `pipeline.manifest_language` -> `pipeline.project_runtime_config`

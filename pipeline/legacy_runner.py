@@ -1905,6 +1905,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             prompt=prompt,
             system_prompt=skeleton_system_prompt,
             max_output_tokens=PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS,
+            project_dir=base,
             cache_key=build_prompt_cache_key(
                 "manifest-hermetic-skeleton",
                 base.name,
@@ -1963,6 +1964,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             system_prompt=frame_system_prompt,
             max_output_tokens=PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS,
             kind="frame_layer",
+            project_dir=base,
             cache_key=build_prompt_cache_key(
                 "manifest-hermetic-frame",
                 base.name,
