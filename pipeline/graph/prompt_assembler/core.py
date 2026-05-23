@@ -3194,7 +3194,7 @@ def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_ta
 
     parts.append(
         "Identity pass only: no authored wardrobe state, costume variant, injury, dirt, wetness, blood, carried prop, held object, or scene action. "
-        "Use plain neutral coverage garments only as needed to show the full-body identity."
+        "Use an undergarment-clothed, plain neutral coverage look only as needed to show the full-body identity."
     )
     parts.append("Neutral background, soft key light, natural standing pose, professional full-body portrait framing.")
     parts.append(

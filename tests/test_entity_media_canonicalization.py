@@ -504,6 +504,9 @@ def test_cast_reference_prompts_forbid_labels_and_extra_people(tmp_path: Path) -
         assert "readable text" in text
         assert "nameplate" in text
 
+    assert "undergarment-clothed, plain neutral coverage look" in prompt
+    assert "undergarment-clothed" not in variant_prompt
+
 
 def test_cast_identity_prompt_is_species_owned_and_state_free_per_age(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
