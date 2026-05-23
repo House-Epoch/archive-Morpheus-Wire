@@ -1,13 +1,13 @@
 # Architectural Report
 
-- Generated at: `2026-05-23T19:25:31.786193+00:00`
+- Generated at: `2026-05-23T19:52:40.522818+00:00`
 - Repo root: `REPO_ROOT`
 - Canonical artifact directory: `docs/Architecture`
-- Files scanned: `950`
-- Text files embedded in snapshot: `913`
+- Files scanned: `951`
+- Text files embedded in snapshot: `914`
 - Binary files summarized in snapshot: `37`
-- Python modules indexed: `537`
-- Internal dependency edges: `1108`
+- Python modules indexed: `538`
+- Internal dependency edges: `1113`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 

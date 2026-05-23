@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-23T19:25:31.777396+00:00`
+- Generated at: `2026-05-23T19:52:40.514082+00:00`
 - Repo root: `REPO_ROOT`
-- Python modules indexed: `537`
-- Internal dependency edges: `1108`
+- Python modules indexed: `538`
+- Internal dependency edges: `1113`
 - Standard-library modules referenced: `56`
 - Third-party packages referenced: `24`
 
@@ -18,50 +18,50 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.gateway_app` -> `42` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `20` internal imports
-- `web.workspace_snapshot` -> `14` internal imports
 - `tests.test_team_console_split` -> `14` internal imports
+- `web.workspace_snapshot` -> `14` internal imports
 - `tests.test_ripple_protocol` -> `13` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
-- `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
 - `scripts.verify_json_dsl_replacement` -> `12` internal imports
+- `persistence` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
 - `pipeline.handlers.base` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `pipeline.quality_gates` -> `8` internal imports
-- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
+- `pipeline.quality_gates` -> `9` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
+- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
+- `web.workspace_phase_status` -> `7` internal imports
 - `pipeline.manifest_language` -> `7` internal imports
-- `pipeline.handlers` -> `7` internal imports
 
 ## Highest Fan-In Modules
 
 - `web.workspace_api` <- `32` internal dependents
-- `pipeline.graph.schema` <- `30` internal dependents
+- `pipeline.graph.schema` <- `31` internal dependents
 - `media.paths` <- `29` internal dependents
+- `pipeline.graph.store` <- `27` internal dependents
 - `persistence` <- `26` internal dependents
-- `pipeline.graph.store` <- `26` internal dependents
 - `web` <- `24` internal dependents
 - `pipeline` <- `23` internal dependents
 - `pipeline.llm.xai_client` <- `21` internal dependents
 - `web.workspace_state` <- `19` internal dependents
-- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `pipeline.graph.api` <- `14` internal dependents
+- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `core.project_paths` <- `14` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
-- `web.gateway_app` <- `11` internal dependents
-- `core.logging` <- `11` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
 - `core.screenwire_contracts` <- `11` internal dependents
+- `core.logging` <- `11` internal dependents
+- `web.gateway_app` <- `11` internal dependents
 - `web.workspace_assets` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
 - `persistence.runtime` <- `10` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `473` time(s)
+- `__future__` referenced `474` time(s)
 - `pathlib` referenced `338` time(s)
-- `typing` referenced `331` time(s)
+- `typing` referenced `332` time(s)
 - `json` referenced `160` time(s)
 - `dataclasses` referenced `128` time(s)
 - `os` referenced `107` time(s)
@@ -251,6 +251,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.manifest_language` -> `pipeline/manifest_language.py`
 - `pipeline.manifest_language_assembly` -> `pipeline/manifest_language_assembly.py`
 - `pipeline.manifest_runtime` -> `pipeline/manifest_runtime.py`
+- `pipeline.node_declaration_checks` -> `pipeline/node_declaration_checks.py`
 - `pipeline.orchestrator` -> `pipeline/orchestrator.py`
 - `pipeline.phase1_blueprints` -> `pipeline/phase1_blueprints.py`
 - `pipeline.phase2_contract_healer` -> `pipeline/phase2_contract_healer.py`
@@ -975,6 +976,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.phase3_simplified_contract` -> `pipeline.frame_contract`
 - `pipeline.phase3_simplified_contract` -> `pipeline.graph.schema`
 - `pipeline.phase3_simplified_contract` -> `pipeline.graph.store`
+- `pipeline.phase3_simplified_contract` -> `pipeline.node_declaration_checks`
 - `pipeline.phase5_frame_worker` -> `pipeline.frame_compose`
 - `pipeline.phase6_dialogue_extension` -> `pipeline`
 - `pipeline.phase6_dialogue_extension` -> `pipeline.whisper_check`
@@ -1021,6 +1023,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.quality_gates` -> `pipeline.graph.frame_dialogue`
 - `pipeline.quality_gates` -> `pipeline.graph.store`
 - `pipeline.quality_gates` -> `pipeline.graph.validators.prompt_pair`
+- `pipeline.quality_gates` -> `pipeline.node_declaration_checks`
 - `pipeline.quality_gates` -> `pipeline.project_runtime_config`
 - `pipeline.ripple_protocol.aggregator` -> `pipeline.llm.xai_client`
 - `pipeline.ripple_protocol.aggregator` -> `pipeline.ripple_protocol.blocking`
@@ -1267,7 +1270,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_project_cover_generation` -> `web.sidecar_app`
 - `tests.test_project_cover_generation` -> `web.workspace_api`
 - `tests.test_project_runtime_config` -> `pipeline.project_runtime_config`
+- `tests.test_quality_gates` -> `pipeline.graph.schema`
+- `tests.test_quality_gates` -> `pipeline.graph.store`
 - `tests.test_quality_gates` -> `pipeline.quality_gates`
+- `tests.test_quality_gates` -> `tests.test_pipeline_smoke_e2e`
 - `tests.test_queue_worker_origin` -> `web.sidecar_app`
 - `tests.test_rep_video_prompt` -> `pipeline.graph.materializer`
 - `tests.test_rep_video_prompt` -> `pipeline.graph.prompt_assembler`

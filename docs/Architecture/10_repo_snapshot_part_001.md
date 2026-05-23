@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-23T19:25:31.735476+00:00`
+- Generated at: `2026-05-23T19:52:40.472215+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `950`
-- Text files embedded: `913`
+- Included files: `951`
+- Text files embedded: `914`
 - Binary files summarized: `37`
-- Total bytes scanned: `19296591`
+- Total bytes scanned: `19312278`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -4312,9 +4312,9 @@ Location granularity:
 - Do not flatten every room into a new root location when it belongs to the
   same venue. Do not collapse meaningful internal zones into one vague root
   location when blocking, eyelines, entrances, or continuity depend on them.
-- Beat `primary_location` should use the most specific declared location or
-  sublocation that owns the action. Frame workers will inherit that granularity
-  instead of inventing rooms later.
+- Beat `primary_location` should use the most specific declared sublocation
+  that owns the action whenever any sublocation is available. Frame workers
+  will inherit that granularity instead of inventing rooms later.
 - Every sublocation must identify `parent_location_id`; every landmark must
   identify `parent_sublocation_id`.
 
@@ -4331,11 +4331,13 @@ named guards, parents, siblings, witnesses, and team members when they speak,
 act, hold props, or matter to continuity.
 
 Create one `locations[]` object for every root place, and split its meaningful
-internal geography into `sub_locations[]`. If a venue contains rooms, sides,
-thresholds, seating zones, platforms, counters, decks, corridors, or recurring
-camera positions, declare them as sublocations now. Locations without meaningful
-internal structure may omit `sub_locations[]` or declare a single `default`
-sublocation when the story benefits from it.
+internal geography into `sub_locations[]`. Every root location must declare at
+least one concrete sublocation. If the source gives a location as one simple
+place, infer the surfaced/contacted area rationally and declare it as a
+sublocation such as `loc_shop_counter`, `loc_rooftop_ledge`,
+`loc_room_doorway`, `loc_vehicle_front_seat`, or `loc_garden_path`. Do not use
+bare root locations for beat or frame placement when a sublocation can own the
+action.
 
 Create one `props[]` object for every hand-carried or scene-anchored object that
 matters to staging, continuity, or narrative meaning. Add `states[]` entries
@@ -4376,11 +4378,13 @@ the cast owns identity continuity, an age variant owns non-default lifecycle
 shape, and a state owns renderable appearance/condition at that identity age.
 Do not fork cast ids to express age or state changes.
 
-Every cast must have at least one `states[]` entry. A one-outfit character
-still has a `base` state variant. `base` is still a CastStateVariant, not a bare
-identity image. Frame rendering must resolve visible cast through a declared
-state variant; do not treat the base/identity image as a frame-render
-reference.
+Every cast must have `base` plus at least one non-base `states[]` entry. `base`
+alone is invalid. A one-outfit character still needs a concrete named state
+such as `servant_work_robes`, `public_formal_attire`, `shopkeeper_daywear`, or
+`travel_cloak`. `base` is still a CastStateVariant, not a bare identity image,
+but it does not satisfy the mandatory state minimum. Frame rendering must
+resolve visible cast through a declared state variant; do not treat the
+base/identity image as a frame-render reference.
 
 The render pipeline generates CastIdentity first and CastState second. For each
 age that appears, the identity pass contains only species/body/face/age facts;
@@ -4410,6 +4414,12 @@ settings, actions, ceremonies, work roles, weather, wounds, dirt, wetness,
 removed layers, added layers, loosened hair, bound hair, disguise, performance,
 travel, escape, or aftermath, declare a separate state now.
 
+Mandatory minimum: every cast must declare at least one non-base state. This is
+a production requirement, not an optional enrichment. Do not count `base` toward
+the minimum. If the source gives a supporting cast member only one visible
+look, name that look as a concrete non-base state so Phase 4 renders a
+CastState image for that cast.
+
 State count should follow the story's visible logic, not a fixed minimum or
 maximum. A lead character in a multi-day or event-driven story commonly needs
 three to six states. A supporting character may need one state when they never
@@ -4431,6 +4441,8 @@ Examples of good cast state planning:
 - Period courtly/courtesan story: `training_plain_robes`,
   `performance_water_sleeves`, `private_game_loose_hair`,
   `bridal_red_ceremony`, `street_escape_bridal_red`.
+- Supporting period cast: `madame_house_mistress_jade`, `a_qiao_servant_robes`,
+  `a_qiao_letter_delivery_night`.
 - Contemporary action story: `office_base`, `rain_jacket`,
   `jacket_removed_sweat_damp`, `injured_torn_shirt`, `hospital_bandaged`.
 - Mystery/workplace story: `on_shift_uniform`, `off_shift_coat`,
@@ -4526,6 +4538,11 @@ carved doors, signage, statues, hearths, counters, racks, or other persistent
 features. Each landmark should include id, visual description, placement, and
 whether it is fixed or movable.
 
+Mandatory minimum: every root location must declare at least one sublocation.
+This is a production requirement, not optional enrichment. The sublocation is
+the renderable area Phase 4 and frame prompt nodes use for location reference
+images.
+
 Props should include concrete `description`, `appearance`, and `use`. Prop
 prompt nodes inherit world fields automatically; do not repeat world fields as
 per-prop metadata.
@@ -4546,7 +4563,8 @@ Each `beats[]` object must include:
 establishing, location-only, prop-only, or transition beats. Do not invent a
 background person just to fill the array.
 
-`primary_location` is exactly one declared root location or sublocation id.
+`primary_location` is exactly one declared location id. Use a declared
+sublocation id whenever the action is contactable within a root location.
 Never use a free-form location string.
 
 `props_present[]` is an array of declared root prop ids. It may be empty.
@@ -126689,7 +126707,7 @@ def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_ta
 
     parts.append(
         "Identity pass only: no authored wardrobe state, costume variant, injury, dirt, wetness, blood, carried prop, held object, or scene action. "
-        "Use plain neutral coverage garments only as needed to show the full-body identity."
+        "Use an undergarment-clothed, plain neutral coverage look only as needed to show the full-body identity."
     )
     parts.append("Neutral background, soft key light, natural standing pose, professional full-body portrait framing.")
     parts.append(
@@ -144356,7 +144374,11 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             correction = (
                 "\n\nCORRECTION REQUIREMENTS FROM PREVIOUS ATTEMPT:\n"
                 + "\n".join(f"- {issue}" for issue in prior_issues[:40])
-                + "\nRewrite the skeleton JSON construction block completely. Do not include frames.\n"
+                + "\nRepair the Stage 1 node declarations that are missing required data "
+                "while preserving valid story structure and ids. Rewrite the complete "
+                "skeleton JSON construction block, but target only the missing cast "
+                "states, sublocations, and other declaration fields named above. "
+                "Do not include frames.\n"
             )
         prompt = (
             "SOURCE DOCUMENT -- emit only the Manifest skeleton JSON construction block. Do not include frames.\n"
@@ -152732,7 +152754,7 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
                     "description": {"type": "string"},
                     "head": {"type": "object", "additionalProperties": True},
                     "build": {"type": "object", "additionalProperties": True},
-                    "states": {"type": "array", "items": _MANIFEST_CAST_STATE_SCHEMA},
+                    "states": {"type": "array", "minItems": 1, "items": _MANIFEST_CAST_STATE_SCHEMA},
                     "age_variants": {"type": "array", "items": _MANIFEST_CAST_AGE_SCHEMA},
                 },
             },
@@ -152753,7 +152775,7 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
                     "south_facing": {"type": "string"},
                     "east_facing": {"type": "string"},
                     "west_facing": {"type": "string"},
-                    "sub_locations": {"type": "array", "items": _MANIFEST_SUBLOCATION_SCHEMA},
+                    "sub_locations": {"type": "array", "minItems": 1, "items": _MANIFEST_SUBLOCATION_SCHEMA},
                 },
             },
         },
@@ -153709,7 +153731,9 @@ def _manifest_contract_issues(text: str) -> list[str]:
     """
     issues: list[str] = []
     declared_cast: set[str] = set()
+    root_locations: set[str] = set()
     declared_locations: set[str] = set()
+    location_sublocations: dict[str, set[str]] = {}
     declared_props: set[str] = set()
     cast_states: dict[str, set[str]] = {}
     removed_manifest_fields = {
@@ -153736,6 +153760,7 @@ def _manifest_contract_issues(text: str) -> list[str]:
     current_child = ""
     current_cast_id = ""
     current_location_id = ""
+    current_sublocation_parent_id = ""
     current_prop_id = ""
 
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
@@ -153763,11 +153788,13 @@ def _manifest_contract_issues(text: str) -> list[str]:
             current_child = ""
             current_cast_id = ""
             current_location_id = ""
+            current_sublocation_parent_id = ""
             current_prop_id = ""
             continue
 
         if line.startswith("//:"):
             current_child = _manifest_gate_norm_key(line[3:].strip())
+            current_sublocation_parent_id = ""
             continue
 
         if not line.startswith("/:"):
@@ -153778,6 +153805,13 @@ def _manifest_contract_issues(text: str) -> list[str]:
             issues.append(f"line {line_no}: /:{key} is not part of the simplified manifest contract")
         if key == "era" and current_main in {"cast", "location", "prop"}:
             issues.append(f"line {line_no}: per-entity /:era is not part of the simplified manifest contract")
+        if (
+            current_main == "location"
+            and current_child in {"sub_locations", "sub_location", "sublocations"}
+            and key == "parent_location_id"
+            and value
+        ):
+            current_sublocation_parent_id = _manifest_gate_entity_id(value, "loc")
         if key != "id" or not value:
             continue
         if current_main == "cast" and not current_child:
@@ -153788,9 +153822,14 @@ def _manifest_contract_issues(text: str) -> list[str]:
             cast_states.setdefault(current_cast_id, set()).add(_manifest_gate_norm_key(value))
         elif current_main == "location" and not current_child:
             current_location_id = _manifest_gate_entity_id(value, "loc")
+            root_locations.add(current_location_id)
             declared_locations.add(current_location_id)
         elif current_main == "location" and current_child in {"sub_locations", "sub_location", "sublocations"}:
-            declared_locations.add(_manifest_gate_entity_id(value, "loc"))
+            sublocation_id = _manifest_gate_entity_id(value, "loc")
+            parent_id = current_sublocation_parent_id or current_location_id
+            declared_locations.add(sublocation_id)
+            if parent_id:
+                location_sublocations.setdefault(parent_id, set()).add(sublocation_id)
         elif current_main == "prop" and not current_child:
             current_prop_id = _manifest_gate_entity_id(value, "prop")
             declared_props.add(current_prop_id)
@@ -153864,6 +153903,10 @@ def _manifest_contract_issues(text: str) -> list[str]:
                 issues.append(
                     f"line {line_no}: /:{key} references undeclared location '{location_id}'"
                 )
+            elif location_id in root_locations and location_sublocations.get(location_id):
+                issues.append(
+                    f"line {line_no}: /:{key} references root location '{location_id}'; use a declared sublocation for frame/beat placement"
+                )
 
         if key == "props_present":
             if in_frame:
@@ -153879,6 +153922,23 @@ def _manifest_contract_issues(text: str) -> list[str]:
             prop_id = _manifest_gate_entity_id(tags[0], "prop")
             if prop_id not in declared_props:
                 issues.append(f"line {line_no}: /:props references undeclared prop '{prop_id}'")
+
+    for cast_id in sorted(declared_cast):
+        non_base_states = {
+            state
+            for state in cast_states.get(cast_id, set())
+            if state and state != "base"
+        }
+        if not non_base_states:
+            issues.append(
+                f"cast '{cast_id}' declares no non-base cast state; every cast must declare at least one state beyond base"
+            )
+
+    for location_id in sorted(root_locations):
+        if not location_sublocations.get(location_id):
+            issues.append(
+                f"location '{location_id}' declares no sublocations; every surfaced location must declare at least one concrete sublocation"
+            )
 
     return _dedupe_issues(issues)
 
@@ -155589,6 +155649,95 @@ def mark_project_complete(
                 )
     except Exception as exc:
         context.log_warn(f"Supabase export sync skipped: {exc}")
+```
+
+## `pipeline/node_declaration_checks.py`
+
+```python
+"""Mechanical declaration-completeness checks for Phase 1-3 graph nodes."""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def non_base_cast_state_tags(cast_node: Any) -> set[str]:
+    """Return declared cast state tags excluding the synthetic/base identity."""
+    tags = {
+        str(tag or getattr(variant, "state_tag", "") or "").strip()
+        for tag, variant in (getattr(cast_node, "state_variants", {}) or {}).items()
+    }
+    for age_variant in (getattr(cast_node, "age_variants", {}) or {}).values():
+        tags.update(
+            str(tag or getattr(variant, "state_tag", "") or "").strip()
+            for tag, variant in (getattr(age_variant, "states", {}) or {}).items()
+        )
+    return {tag for tag in tags if tag and tag != "base"}
+
+
+def sublocation_ids_by_parent(graph: Any) -> dict[str, set[str]]:
+    """Group concrete sublocation ids under their root location id."""
+    by_parent: dict[str, set[str]] = {}
+    for sub_id, sublocation in (getattr(graph, "sublocations", {}) or {}).items():
+        parent_id = str(getattr(sublocation, "parent_location_id", "") or "").strip()
+        location_id = str(getattr(sublocation, "location_id", "") or sub_id or "").strip()
+        if not parent_id or not location_id:
+            continue
+        by_parent.setdefault(parent_id, set()).add(location_id)
+    return by_parent
+
+
+def graph_node_declaration_gaps(graph: Any) -> list[str]:
+    """Return declaration gaps that must be repaired before user approval.
+
+    These are not soft quality observations. They describe schema-bearing
+    nodes whose downstream reference generation cannot diversify correctly.
+    """
+    gaps: list[str] = []
+
+    cast_missing_non_base = [
+        cast_id
+        for cast_id, cast_node in sorted((getattr(graph, "cast", {}) or {}).items())
+        if not non_base_cast_state_tags(cast_node)
+    ]
+    if cast_missing_non_base:
+        gaps.append(
+            f"{len(cast_missing_non_base)} cast member(s) declare only base/no non-base state "
+            f"(sample: {', '.join(cast_missing_non_base[:8])})"
+        )
+
+    sublocations_by_parent = sublocation_ids_by_parent(graph)
+    locations_missing_sublocations = [
+        location_id
+        for location_id in sorted((getattr(graph, "locations", {}) or {}).keys())
+        if not sublocations_by_parent.get(str(location_id))
+    ]
+    if locations_missing_sublocations:
+        gaps.append(
+            f"{len(locations_missing_sublocations)} location(s) declare no sublocations "
+            f"(sample: {', '.join(locations_missing_sublocations[:8])})"
+        )
+
+    root_location_ids = set((getattr(graph, "locations", {}) or {}).keys())
+    frame_root_location_refs: list[str] = []
+    for frame_id, frame in sorted((getattr(graph, "frames", {}) or {}).items()):
+        location_id = str(getattr(frame, "location_id", "") or "").strip()
+        if location_id in root_location_ids and sublocations_by_parent.get(location_id):
+            frame_root_location_refs.append(f"{frame_id}->{location_id}")
+    if frame_root_location_refs:
+        gaps.append(
+            f"{len(frame_root_location_refs)} frame(s) target root locations instead of declared sublocations "
+            f"(sample: {', '.join(frame_root_location_refs[:8])})"
+        )
+
+    return gaps
+
+
+__all__ = [
+    "graph_node_declaration_gaps",
+    "non_base_cast_state_tags",
+    "sublocation_ids_by_parent",
+]
 ```
 
 ## `pipeline/orchestrator.py`
@@ -158778,6 +158927,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from pipeline.frame_contract import frame_missing_fields
+from pipeline.node_declaration_checks import graph_node_declaration_gaps
 
 
 def write_parser_seed_sidecar(store: Any, graph: Any, *, log_warn: Callable[[str], None]) -> None:
@@ -158850,6 +159000,8 @@ def phase_3_simplified_contract_gaps(project_dir: Path, graph: Any) -> list[str]
     cast_visible_count = sum(1 for frame in frames if getattr(frame, "cast_visible", None) or getattr(frame, "cast_ids", None))
     if frames and cast_visible_count == 0:
         gaps.append("all frames have empty cast_visible/cast_ids")
+
+    gaps.extend(graph_node_declaration_gaps(graph))
 
     return gaps
 
@@ -165652,6 +165804,7 @@ from pipeline.cast_identity_quality import (
     is_allowed_numbered_cast_name as _cast_is_allowed_numbered_cast_name,
     suspicious_cast_name_reasons as _cast_suspicious_cast_name_reasons,
 )
+from pipeline.node_declaration_checks import graph_node_declaration_gaps
 
 
 def _log(*_args: Any, **_kwargs: Any) -> None:
@@ -165934,6 +166087,8 @@ def quality_gate_phase_3(base: Path) -> list[str]:
                 f"{len(near_duplicate_cast_names)} near-duplicate cast name pair(s) detected "
                 f"(sample: {'; '.join(near_duplicate_cast_names[:3])})"
             )
+
+        issues.extend(graph_node_declaration_gaps(graph))
 
     except Exception as e:
         issues.append(f"graph cast integrity check failed: {e}")
@@ -190464,6 +190619,9 @@ def test_cast_reference_prompts_forbid_labels_and_extra_people(tmp_path: Path) -
         assert "readable text" in text
         assert "nameplate" in text
 
+    assert "undergarment-clothed, plain neutral coverage look" in prompt
+    assert "undergarment-clothed" not in variant_prompt
+
 
 def test_cast_identity_prompt_is_species_owned_and_state_free_per_age(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
@@ -193598,6 +193756,11 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
             "/:name=Base",
             "/:description=plain outfit",
             "/:clothing::top=red jacket ::bottom=black pants ::condition=clean",
+            "//:State",
+            "/:id=mall_call",
+            "/:name=Mall Call",
+            "/:description=red jacket while holding the phone",
+            "/:clothing::top=red jacket ::bottom=black pants ::condition=holding phone",
             "/:id=cast_marshall",
             "/:name=Marshall",
             "/:age=adult",
@@ -193608,11 +193771,21 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
             "/:name=Base",
             "/:description=plain outfit",
             "/:clothing::top=white shirt ::bottom=blue jeans ::condition=clean",
+            "//:State",
+            "/:id=watching_sarah",
+            "/:name=Watching Sarah",
+            "/:description=white shirt while watching Sarah",
+            "/:clothing::top=white shirt ::bottom=blue jeans ::condition=attentive",
             "",
             "///Locations",
             "/:id=loc_mall",
             "/:name=Mall",
             "/:description=bright mall",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_mall",
+            "/:id=loc_mall_court",
+            "/:name=Mall Court",
+            "/:description=bright open court inside the mall",
             "",
             "///Props",
             "/:id=prop_phone",
@@ -193625,14 +193798,14 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
             "/:id=beat_001",
             "/:time_of_day=evening",
             "/:cast_present::cast_sarah::cast_marshall",
-            "/:primary_location::loc_mall",
+            "/:primary_location::loc_mall_court",
             "/:props_present::prop_phone",
             "",
             "//:Frames",
             "/:id=frame_001",
-            "/:cast_visible::cast_sarah::left of frame::foreground::head facing right::body facing camera::base=holding the phone",
-            "/:cast_visible::cast_marshall::right of frame::midground::head facing left::body facing camera::base=watching Sarah",
-            "/:location::loc_mall",
+            "/:cast_visible::cast_sarah::left of frame::foreground::head facing right::body facing camera::mall_call=holding the phone",
+            "/:cast_visible::cast_marshall::right of frame::midground::head facing left::body facing camera::watching_sarah=watching Sarah",
+            "/:location::loc_mall_court",
             "/:props::prop_phone::cast_sarah::held",
             "/:background_visual_description::mall tone::public air=Shoppers move through the background.",
             "/:shot_description=wide shot across the mall court",
@@ -194121,6 +194294,8 @@ def test_manifest_contract_gate_rejects_grouped_cast_and_missing_state():
             "/:name=Marshall",
             "//:State",
             "/:id=base",
+            "//:State",
+            "/:id=watching_state",
             "",
             "///Locations",
             "/:id=loc_mall",
@@ -194267,6 +194442,8 @@ def test_manifest_contract_gate_accepts_closed_language():
             "/:name=Marshall",
             "//:State",
             "/:id=base",
+            "//:State",
+            "/:id=watching_state",
             "",
             "///Locations",
             "/:id=loc_mall",
@@ -194290,7 +194467,7 @@ def test_manifest_contract_gate_accepts_closed_language():
             "//:Frames",
             "/:id=frame_001",
             "/:cast_visible::cast_sarah::frame_left::foreground::head_facing_right::body_facing_toward_camera::uniform=holding phone",
-            "/:cast_visible::cast_marshall::frame_right::midground::head_facing_left::body_facing_toward_camera::base=watching",
+            "/:cast_visible::cast_marshall::frame_right::midground::head_facing_left::body_facing_toward_camera::watching_state=watching",
             "/:location::loc_mall_floor",
             "/:props::prop_phone::cast_sarah::held",
             "/:dialogue::cast_sarah::hurried=I just got off work.",
@@ -194303,6 +194480,104 @@ def test_manifest_contract_gate_accepts_closed_language():
     assert manifest_language._manifest_contract_issues(text) == []
 
 
+def test_manifest_contract_gate_requires_non_base_cast_state():
+    text = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "",
+            "///Cast",
+            "/:id=cast_sarah",
+            "/:name=Sarah",
+            "//:State",
+            "/:id=base",
+            "",
+            "///Locations",
+            "/:id=loc_mall",
+            "/:name=Mall",
+            "",
+            "///Beats",
+            "/:id=scene_01",
+            "/:cast_present::cast_sarah",
+            "/:primary_location::loc_mall",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:cast_visible::cast_sarah::frame_left::foreground::head_facing_right::body_facing_toward_camera::base=waiting",
+            "/:location::loc_mall",
+            "/:background_visual_description=mall noise",
+            "/:shot_description=medium shot",
+        ]
+    )
+
+    issues = manifest_language._manifest_contract_issues(text)
+
+    assert any("declares no non-base cast state" in issue for issue in issues)
+
+
+def test_manifest_contract_gate_requires_sublocation_per_root_location():
+    text = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "",
+            "///Locations",
+            "/:id=loc_mall",
+            "/:name=Mall",
+            "",
+            "///Beats",
+            "/:id=scene_01",
+            "/:cast_present",
+            "/:primary_location::loc_mall",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:location::loc_mall",
+            "/:background_visual_description=mall noise",
+            "/:shot_description=wide shot",
+        ]
+    )
+
+    issues = manifest_language._manifest_contract_issues(text)
+
+    assert any("declares no sublocations" in issue for issue in issues)
+
+
+def test_manifest_contract_gate_requires_sublocation_frame_placement_when_declared():
+    text = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "",
+            "///Locations",
+            "/:id=loc_mall",
+            "/:name=Mall",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_mall",
+            "/:id=loc_mall_food_court",
+            "/:name=Food Court",
+            "",
+            "///Beats",
+            "/:id=scene_01",
+            "/:cast_present",
+            "/:primary_location::loc_mall",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:location::loc_mall",
+            "/:background_visual_description=mall noise",
+            "/:shot_description=wide shot",
+        ]
+    )
+
+    issues = manifest_language._manifest_contract_issues(text)
+
+    assert any("references root location 'loc_mall'" in issue for issue in issues)
+
+
 def test_manifest_contract_gate_allows_castless_beats():
     text = "\n".join(
         [
@@ -194313,6 +194588,10 @@ def test_manifest_contract_gate_allows_castless_beats():
             "///Locations",
             "/:id=loc_drive_in",
             "/:name=Drive-In",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_drive_in",
+            "/:id=loc_drive_in_frontage",
+            "/:name=Drive-In Frontage",
             "",
             "///Props",
             "/:id=prop_charger",
@@ -194323,12 +194602,12 @@ def test_manifest_contract_gate_allows_castless_beats():
             "/:title=Empty Exterior",
             "/:time_of_day=night",
             "/:cast_present",
-            "/:primary_location::loc_drive_in",
+            "/:primary_location::loc_drive_in_frontage",
             "/:props_present::prop_charger",
             "",
             "//:Frames",
             "/:id=frame_001",
-            "/:location::loc_drive_in",
+            "/:location::loc_drive_in_frontage",
             "/:props::prop_charger::none::parked_under_neon",
             "/:background_visual_description::neon_hum::empty_lot=The drive-in exterior sits empty under a red and white sign.",
             "/:shot_description=wide establishing shot of the empty restaurant frontage",
@@ -194876,9 +195155,15 @@ def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_ref
             "/:name=Rachel",
             "//:State",
             "/:id=base",
+            "//:State",
+            "/:id=defensive",
             "///Locations",
             "/:id=loc_gotham",
             "/:name=Gotham",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_gotham",
+            "/:id=loc_gotham_apartment",
+            "/:name=Gotham Apartment",
             "///Props",
             "/:id=prop_batsuit",
             "/:name=Batsuit",
@@ -194888,14 +195173,14 @@ def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_ref
             "/:time_of_day=night",
             "/:cast_present::batman::rachel",
             "/:cast_visible::batman::rachel::gordon::symbol::bad::leak",
-            "/:primary_location::loc_gotham",
+            "/:primary_location::loc_gotham_apartment",
             "/:props_present::prop_batsuit",
             "//:Frames",
             "/:id=frame_001",
             "/:cast_visible::batman::center::foreground::towards_rachel::cape_draped::batman=steps from shadow",
-            "/:cast_visible::rachel::left::midground::towards_batman::base=raises a taser",
+            "/:cast_visible::rachel::left::midground::towards_batman::defensive=raises a taser",
             "/:dialogue::batman::low=Leverage.",
-            "/:location::loc_gotham",
+            "/:location::loc_gotham_apartment",
             "/:props::prop_batsuit::batman::worn",
             "/:background_visual_description::rain::tense=apartment at night",
             "/:sfx_description=rain on glass",
@@ -194911,7 +195196,7 @@ def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_ref
     assert "/:cast_visible::batman::rachel::gordon::symbol::bad::leak" not in sanitized
     assert "/:cast_present::cast_bruce_wayne::cast_rachel" in sanitized
     assert "/:cast_visible::cast_bruce_wayne::center::foreground::towards_rachel::cape_draped::batman=steps from shadow" in sanitized
-    assert "/:cast_visible::cast_rachel::left::midground::towards_batman::towards_batman::base=raises a taser" in sanitized
+    assert "/:cast_visible::cast_rachel::left::midground::towards_batman::towards_batman::defensive=raises a taser" in sanitized
     assert "/:dialogue::cast_bruce_wayne::low=Leverage." in sanitized
     assert manifest_language._manifest_contract_issues(sanitized) == []
 
@@ -194927,18 +195212,24 @@ def test_manifest_contract_gate_allows_empty_frame_props():
             "/:name=Sarah",
             "//:State",
             "/:id=base",
+            "//:State",
+            "/:id=waiting_daywear",
             "///Locations",
             "/:id=loc_mall",
             "/:name=Mall",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_mall",
+            "/:id=loc_mall_walkway",
+            "/:name=Mall Walkway",
             "///Beats",
             "/:id=scene_01",
             "/:cast_present::cast_sarah",
-            "/:primary_location::loc_mall",
+            "/:primary_location::loc_mall_walkway",
             "/:props_present",
             "//:Frames",
             "/:id=frame_001",
-            "/:cast_visible::cast_sarah::frame_center::foreground::camera::camera::base=waits",
-            "/:location::loc_mall",
+            "/:cast_visible::cast_sarah::frame_center::foreground::camera::camera::waiting_daywear=waits",
+            "/:location::loc_mall_walkway",
             "/:props::",
             "/:background_visual_description=empty walkway",
             "/:sfx_description=soft crowd",
@@ -194963,11 +195254,14 @@ def test_manifest_contract_gate_allows_declared_location_chain_to_sublocation():
             "/:name=Drew",
             "//:State",
             "/:id=base",
+            "//:State",
+            "/:id=driveway_daywear",
             "///Locations",
             "/:id=loc_drews_house",
             "/:name=Drew's House",
             "//:Sub_Locations",
-            "/:id=sub_driveway",
+            "/:parent_location_id=loc_drews_house",
+            "/:id=loc_drews_house_driveway",
             "/:name=Driveway",
             "///Props",
             "/:id=prop_charger",
@@ -194975,12 +195269,12 @@ def test_manifest_contract_gate_allows_declared_location_chain_to_sublocation():
             "///Beats",
             "/:id=scene_01",
             "/:cast_present::cast_drew",
-            "/:primary_location::loc_drews_house",
+            "/:primary_location::loc_drews_house_driveway",
             "/:props_present::prop_charger",
             "//:Frames",
             "/:id=frame_001",
-            "/:cast_visible::cast_drew::frame_center::foreground::camera::camera::base=stands near the car",
-            "/:location::loc_drews_house::sub_driveway",
+            "/:cast_visible::cast_drew::frame_center::foreground::camera::camera::driveway_daywear=stands near the car",
+            "/:location::loc_drews_house::loc_drews_house_driveway",
             "/:props::prop_charger::cast_drew::leaned_against",
             "/:background_visual_description=driveway outside the house",
             "/:sfx_description=birds",
@@ -204500,6 +204794,36 @@ def test_phase_3_simplified_contract_accepts_populated_graph(tmp_path) -> None:
     )
 
     assert phase_3_simplified_contract_gaps(tmp_path, graph) == []
+
+
+def test_phase_3_simplified_contract_blocks_incomplete_node_declarations(tmp_path) -> None:
+    graph = SimpleNamespace(
+        frames={
+            "f_001": SimpleNamespace(
+                shot_description="shot",
+                background_visual_description="background",
+                cast_visible=[object()],
+                cast_ids=["cast_a"],
+                location_id="loc_a",
+            )
+        },
+        beats={"scene_01": object()},
+        frame_prompt_nodes={"f_001": object()},
+        beat_prompt_nodes={"scene_01": object()},
+        cast={
+            "cast_a": SimpleNamespace(
+                state_variants={"base": SimpleNamespace(state_tag="base")},
+                age_variants={},
+            )
+        },
+        locations={"loc_a": object()},
+        sublocations={},
+    )
+
+    gaps = phase_3_simplified_contract_gaps(tmp_path, graph)
+
+    assert any("cast member(s) declare only base/no non-base state" in gap for gap in gaps)
+    assert any("location(s) declare no sublocations" in gap for gap in gaps)
 ```
 
 ## `tests/test_phase_4_references.py`
@@ -206556,13 +206880,18 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     text = (ROOT / "agent_prompts" / "manifest_hermetic_skeleton.md").read_text(encoding="utf-8")
 
     assert "Cast identity describes permanent physiology and persona only" in text
-    assert "Every cast must have at least one `states[]` entry" in text
+    assert "Every cast must have `base` plus at least one non-base `states[]` entry" in text
+    assert "`base`\nalone is invalid" in text
+    assert "Mandatory minimum: every cast must declare at least one non-base state" in text
     assert "`base` is still a CastStateVariant" in text
-    assert "do not treat the base/identity image as a frame-render\nreference" in text
+    assert "do not treat the\nbase/identity image as a frame-render reference" in text
     assert "## Cast State Planning Mandate" in text
     assert "frame workers cannot invent\nmissing cast states later" in text
     assert "commonly needs\nthree to six states" in text
     assert "`bridal_red_ceremony`" in text
+    assert "Every root location must declare at\nleast one concrete sublocation" in text
+    assert "Mandatory minimum: every root location must declare at least one sublocation" in text
+    assert "Do not use\nbare root locations for beat or frame placement" in text
     assert "Top-level cast identity contains no clothing" in text
     assert "Do not rely on `src_lines`, `DLG`, or text-coordinate handoff" in text
     assert "No legacy marker/DSL tokens appear anywhere in the response" in text
@@ -206576,7 +206905,7 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     assert "the cast owns identity continuity, an age variant owns non-default lifecycle\nshape" in text
     assert "Do not fork cast ids to express age or state changes." in text
     assert "Create `sub_locations[]` for camera-addressable zones inside that root" in text
-    assert "Beat `primary_location` should use the most specific declared location or\n  sublocation" in text
+    assert "Beat `primary_location` should use the most specific declared sublocation" in text
     assert "aesthetic and temporal grounding only" in text
     assert "`technology_level` names the temporal and material technology envelope" in text
     assert "`architecture_style` names the architectural aesthetic and construction\nlanguage" in text
@@ -206622,7 +206951,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pipeline.quality_gates import quality_gate_phase_4, quality_gate_phase_6
+from pipeline.graph.schema import CastStateVariant
+from pipeline.graph.store import GraphStore
+from pipeline.quality_gates import quality_gate_phase_3, quality_gate_phase_4, quality_gate_phase_6
+from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
 def test_phase4_quality_gate_reports_missing_reference_artifacts(tmp_path: Path) -> None:
@@ -206636,6 +206968,84 @@ def test_phase4_quality_gate_reports_missing_reference_artifacts(tmp_path: Path)
     assert "0 composites but 1 non-voice cast members" in issues
     assert "No location images generated" in issues
     assert "Project cover image not generated" in issues
+
+
+def test_phase3_quality_gate_requires_non_base_cast_state(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    for cast_id, cast_node in graph.cast.items():
+        cast_node.state_variants = {
+            "base": CastStateVariant(parent_node_id=cast_id, state_tag="base")
+        }
+        cast_node.age_variants = {}
+    GraphStore(tmp_path).save(graph)
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {
+                        "frameId": f"f_{idx:03d}",
+                        "castIds": ["cast_nova"],
+                        "locationId": "loc_rooftop",
+                    }
+                    for idx in range(1, 11)
+                ],
+                "cast": [{"id": "cast_nova", "role": "lead"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "dialogue.json").write_text(
+        json.dumps(
+            [
+                {"speaker": "Nova", "text": "One."},
+                {"speaker": "Nova", "text": "Two."},
+                {"speaker": "Nova", "text": "Three."},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    issues = quality_gate_phase_3(tmp_path)
+
+    assert any("declare only base/no non-base state" in issue for issue in issues)
+
+
+def test_phase3_quality_gate_requires_sublocation_per_root_location(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    graph.cast["cast_nova"].state_variants = {
+        "rain_watch": CastStateVariant(parent_node_id="cast_nova", state_tag="rain_watch")
+    }
+    GraphStore(tmp_path).save(graph)
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {
+                        "frameId": f"f_{idx:03d}",
+                        "castIds": ["cast_nova"],
+                        "locationId": "loc_rooftop",
+                    }
+                    for idx in range(1, 11)
+                ],
+                "cast": [{"id": "cast_nova", "role": "lead"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "dialogue.json").write_text(
+        json.dumps(
+            [
+                {"speaker": "Nova", "text": "One."},
+                {"speaker": "Nova", "text": "Two."},
+                {"speaker": "Nova", "text": "Three."},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    issues = quality_gate_phase_3(tmp_path)
+
+    assert any("location(s) declare no sublocations" in issue for issue in issues)
 
 
 def test_phase6_quality_gate_accepts_manifest_declared_clip_paths(tmp_path: Path) -> None:

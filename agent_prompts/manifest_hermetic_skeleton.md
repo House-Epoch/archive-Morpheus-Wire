@@ -275,9 +275,9 @@ Location granularity:
 - Do not flatten every room into a new root location when it belongs to the
   same venue. Do not collapse meaningful internal zones into one vague root
   location when blocking, eyelines, entrances, or continuity depend on them.
-- Beat `primary_location` should use the most specific declared location or
-  sublocation that owns the action. Frame workers will inherit that granularity
-  instead of inventing rooms later.
+- Beat `primary_location` should use the most specific declared sublocation
+  that owns the action whenever any sublocation is available. Frame workers
+  will inherit that granularity instead of inventing rooms later.
 - Every sublocation must identify `parent_location_id`; every landmark must
   identify `parent_sublocation_id`.
 
@@ -294,11 +294,13 @@ named guards, parents, siblings, witnesses, and team members when they speak,
 act, hold props, or matter to continuity.
 
 Create one `locations[]` object for every root place, and split its meaningful
-internal geography into `sub_locations[]`. If a venue contains rooms, sides,
-thresholds, seating zones, platforms, counters, decks, corridors, or recurring
-camera positions, declare them as sublocations now. Locations without meaningful
-internal structure may omit `sub_locations[]` or declare a single `default`
-sublocation when the story benefits from it.
+internal geography into `sub_locations[]`. Every root location must declare at
+least one concrete sublocation. If the source gives a location as one simple
+place, infer the surfaced/contacted area rationally and declare it as a
+sublocation such as `loc_shop_counter`, `loc_rooftop_ledge`,
+`loc_room_doorway`, `loc_vehicle_front_seat`, or `loc_garden_path`. Do not use
+bare root locations for beat or frame placement when a sublocation can own the
+action.
 
 Create one `props[]` object for every hand-carried or scene-anchored object that
 matters to staging, continuity, or narrative meaning. Add `states[]` entries
@@ -339,11 +341,13 @@ the cast owns identity continuity, an age variant owns non-default lifecycle
 shape, and a state owns renderable appearance/condition at that identity age.
 Do not fork cast ids to express age or state changes.
 
-Every cast must have at least one `states[]` entry. A one-outfit character
-still has a `base` state variant. `base` is still a CastStateVariant, not a bare
-identity image. Frame rendering must resolve visible cast through a declared
-state variant; do not treat the base/identity image as a frame-render
-reference.
+Every cast must have `base` plus at least one non-base `states[]` entry. `base`
+alone is invalid. A one-outfit character still needs a concrete named state
+such as `servant_work_robes`, `public_formal_attire`, `shopkeeper_daywear`, or
+`travel_cloak`. `base` is still a CastStateVariant, not a bare identity image,
+but it does not satisfy the mandatory state minimum. Frame rendering must
+resolve visible cast through a declared state variant; do not treat the
+base/identity image as a frame-render reference.
 
 The render pipeline generates CastIdentity first and CastState second. For each
 age that appears, the identity pass contains only species/body/face/age facts;
@@ -373,6 +377,12 @@ settings, actions, ceremonies, work roles, weather, wounds, dirt, wetness,
 removed layers, added layers, loosened hair, bound hair, disguise, performance,
 travel, escape, or aftermath, declare a separate state now.
 
+Mandatory minimum: every cast must declare at least one non-base state. This is
+a production requirement, not an optional enrichment. Do not count `base` toward
+the minimum. If the source gives a supporting cast member only one visible
+look, name that look as a concrete non-base state so Phase 4 renders a
+CastState image for that cast.
+
 State count should follow the story's visible logic, not a fixed minimum or
 maximum. A lead character in a multi-day or event-driven story commonly needs
 three to six states. A supporting character may need one state when they never
@@ -394,6 +404,8 @@ Examples of good cast state planning:
 - Period courtly/courtesan story: `training_plain_robes`,
   `performance_water_sleeves`, `private_game_loose_hair`,
   `bridal_red_ceremony`, `street_escape_bridal_red`.
+- Supporting period cast: `madame_house_mistress_jade`, `a_qiao_servant_robes`,
+  `a_qiao_letter_delivery_night`.
 - Contemporary action story: `office_base`, `rain_jacket`,
   `jacket_removed_sweat_damp`, `injured_torn_shirt`, `hospital_bandaged`.
 - Mystery/workplace story: `on_shift_uniform`, `off_shift_coat`,
@@ -489,6 +501,11 @@ carved doors, signage, statues, hearths, counters, racks, or other persistent
 features. Each landmark should include id, visual description, placement, and
 whether it is fixed or movable.
 
+Mandatory minimum: every root location must declare at least one sublocation.
+This is a production requirement, not optional enrichment. The sublocation is
+the renderable area Phase 4 and frame prompt nodes use for location reference
+images.
+
 Props should include concrete `description`, `appearance`, and `use`. Prop
 prompt nodes inherit world fields automatically; do not repeat world fields as
 per-prop metadata.
@@ -509,7 +526,8 @@ Each `beats[]` object must include:
 establishing, location-only, prop-only, or transition beats. Do not invent a
 background person just to fill the array.
 
-`primary_location` is exactly one declared root location or sublocation id.
+`primary_location` is exactly one declared location id. Use a declared
+sublocation id whenever the action is contactable within a root location.
 Never use a free-form location string.
 
 `props_present[]` is an array of declared root prop ids. It may be empty.

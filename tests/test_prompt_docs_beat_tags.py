@@ -63,13 +63,18 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     text = (ROOT / "agent_prompts" / "manifest_hermetic_skeleton.md").read_text(encoding="utf-8")
 
     assert "Cast identity describes permanent physiology and persona only" in text
-    assert "Every cast must have at least one `states[]` entry" in text
+    assert "Every cast must have `base` plus at least one non-base `states[]` entry" in text
+    assert "`base`\nalone is invalid" in text
+    assert "Mandatory minimum: every cast must declare at least one non-base state" in text
     assert "`base` is still a CastStateVariant" in text
-    assert "do not treat the base/identity image as a frame-render\nreference" in text
+    assert "do not treat the\nbase/identity image as a frame-render reference" in text
     assert "## Cast State Planning Mandate" in text
     assert "frame workers cannot invent\nmissing cast states later" in text
     assert "commonly needs\nthree to six states" in text
     assert "`bridal_red_ceremony`" in text
+    assert "Every root location must declare at\nleast one concrete sublocation" in text
+    assert "Mandatory minimum: every root location must declare at least one sublocation" in text
+    assert "Do not use\nbare root locations for beat or frame placement" in text
     assert "Top-level cast identity contains no clothing" in text
     assert "Do not rely on `src_lines`, `DLG`, or text-coordinate handoff" in text
     assert "No legacy marker/DSL tokens appear anywhere in the response" in text
@@ -83,7 +88,7 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     assert "the cast owns identity continuity, an age variant owns non-default lifecycle\nshape" in text
     assert "Do not fork cast ids to express age or state changes." in text
     assert "Create `sub_locations[]` for camera-addressable zones inside that root" in text
-    assert "Beat `primary_location` should use the most specific declared location or\n  sublocation" in text
+    assert "Beat `primary_location` should use the most specific declared sublocation" in text
     assert "aesthetic and temporal grounding only" in text
     assert "`technology_level` names the temporal and material technology envelope" in text
     assert "`architecture_style` names the architectural aesthetic and construction\nlanguage" in text

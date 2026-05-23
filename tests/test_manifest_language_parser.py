@@ -247,6 +247,11 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
             "/:name=Base",
             "/:description=plain outfit",
             "/:clothing::top=red jacket ::bottom=black pants ::condition=clean",
+            "//:State",
+            "/:id=mall_call",
+            "/:name=Mall Call",
+            "/:description=red jacket while holding the phone",
+            "/:clothing::top=red jacket ::bottom=black pants ::condition=holding phone",
             "/:id=cast_marshall",
             "/:name=Marshall",
             "/:age=adult",
@@ -257,11 +262,21 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
             "/:name=Base",
             "/:description=plain outfit",
             "/:clothing::top=white shirt ::bottom=blue jeans ::condition=clean",
+            "//:State",
+            "/:id=watching_sarah",
+            "/:name=Watching Sarah",
+            "/:description=white shirt while watching Sarah",
+            "/:clothing::top=white shirt ::bottom=blue jeans ::condition=attentive",
             "",
             "///Locations",
             "/:id=loc_mall",
             "/:name=Mall",
             "/:description=bright mall",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_mall",
+            "/:id=loc_mall_court",
+            "/:name=Mall Court",
+            "/:description=bright open court inside the mall",
             "",
             "///Props",
             "/:id=prop_phone",
@@ -274,14 +289,14 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
             "/:id=beat_001",
             "/:time_of_day=evening",
             "/:cast_present::cast_sarah::cast_marshall",
-            "/:primary_location::loc_mall",
+            "/:primary_location::loc_mall_court",
             "/:props_present::prop_phone",
             "",
             "//:Frames",
             "/:id=frame_001",
-            "/:cast_visible::cast_sarah::left of frame::foreground::head facing right::body facing camera::base=holding the phone",
-            "/:cast_visible::cast_marshall::right of frame::midground::head facing left::body facing camera::base=watching Sarah",
-            "/:location::loc_mall",
+            "/:cast_visible::cast_sarah::left of frame::foreground::head facing right::body facing camera::mall_call=holding the phone",
+            "/:cast_visible::cast_marshall::right of frame::midground::head facing left::body facing camera::watching_sarah=watching Sarah",
+            "/:location::loc_mall_court",
             "/:props::prop_phone::cast_sarah::held",
             "/:background_visual_description::mall tone::public air=Shoppers move through the background.",
             "/:shot_description=wide shot across the mall court",
@@ -770,6 +785,8 @@ def test_manifest_contract_gate_rejects_grouped_cast_and_missing_state():
             "/:name=Marshall",
             "//:State",
             "/:id=base",
+            "//:State",
+            "/:id=watching_state",
             "",
             "///Locations",
             "/:id=loc_mall",
@@ -916,6 +933,8 @@ def test_manifest_contract_gate_accepts_closed_language():
             "/:name=Marshall",
             "//:State",
             "/:id=base",
+            "//:State",
+            "/:id=watching_state",
             "",
             "///Locations",
             "/:id=loc_mall",
@@ -939,7 +958,7 @@ def test_manifest_contract_gate_accepts_closed_language():
             "//:Frames",
             "/:id=frame_001",
             "/:cast_visible::cast_sarah::frame_left::foreground::head_facing_right::body_facing_toward_camera::uniform=holding phone",
-            "/:cast_visible::cast_marshall::frame_right::midground::head_facing_left::body_facing_toward_camera::base=watching",
+            "/:cast_visible::cast_marshall::frame_right::midground::head_facing_left::body_facing_toward_camera::watching_state=watching",
             "/:location::loc_mall_floor",
             "/:props::prop_phone::cast_sarah::held",
             "/:dialogue::cast_sarah::hurried=I just got off work.",
@@ -952,6 +971,104 @@ def test_manifest_contract_gate_accepts_closed_language():
     assert manifest_language._manifest_contract_issues(text) == []
 
 
+def test_manifest_contract_gate_requires_non_base_cast_state():
+    text = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "",
+            "///Cast",
+            "/:id=cast_sarah",
+            "/:name=Sarah",
+            "//:State",
+            "/:id=base",
+            "",
+            "///Locations",
+            "/:id=loc_mall",
+            "/:name=Mall",
+            "",
+            "///Beats",
+            "/:id=scene_01",
+            "/:cast_present::cast_sarah",
+            "/:primary_location::loc_mall",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:cast_visible::cast_sarah::frame_left::foreground::head_facing_right::body_facing_toward_camera::base=waiting",
+            "/:location::loc_mall",
+            "/:background_visual_description=mall noise",
+            "/:shot_description=medium shot",
+        ]
+    )
+
+    issues = manifest_language._manifest_contract_issues(text)
+
+    assert any("declares no non-base cast state" in issue for issue in issues)
+
+
+def test_manifest_contract_gate_requires_sublocation_per_root_location():
+    text = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "",
+            "///Locations",
+            "/:id=loc_mall",
+            "/:name=Mall",
+            "",
+            "///Beats",
+            "/:id=scene_01",
+            "/:cast_present",
+            "/:primary_location::loc_mall",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:location::loc_mall",
+            "/:background_visual_description=mall noise",
+            "/:shot_description=wide shot",
+        ]
+    )
+
+    issues = manifest_language._manifest_contract_issues(text)
+
+    assert any("declares no sublocations" in issue for issue in issues)
+
+
+def test_manifest_contract_gate_requires_sublocation_frame_placement_when_declared():
+    text = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "",
+            "///Locations",
+            "/:id=loc_mall",
+            "/:name=Mall",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_mall",
+            "/:id=loc_mall_food_court",
+            "/:name=Food Court",
+            "",
+            "///Beats",
+            "/:id=scene_01",
+            "/:cast_present",
+            "/:primary_location::loc_mall",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:location::loc_mall",
+            "/:background_visual_description=mall noise",
+            "/:shot_description=wide shot",
+        ]
+    )
+
+    issues = manifest_language._manifest_contract_issues(text)
+
+    assert any("references root location 'loc_mall'" in issue for issue in issues)
+
+
 def test_manifest_contract_gate_allows_castless_beats():
     text = "\n".join(
         [
@@ -962,6 +1079,10 @@ def test_manifest_contract_gate_allows_castless_beats():
             "///Locations",
             "/:id=loc_drive_in",
             "/:name=Drive-In",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_drive_in",
+            "/:id=loc_drive_in_frontage",
+            "/:name=Drive-In Frontage",
             "",
             "///Props",
             "/:id=prop_charger",
@@ -972,12 +1093,12 @@ def test_manifest_contract_gate_allows_castless_beats():
             "/:title=Empty Exterior",
             "/:time_of_day=night",
             "/:cast_present",
-            "/:primary_location::loc_drive_in",
+            "/:primary_location::loc_drive_in_frontage",
             "/:props_present::prop_charger",
             "",
             "//:Frames",
             "/:id=frame_001",
-            "/:location::loc_drive_in",
+            "/:location::loc_drive_in_frontage",
             "/:props::prop_charger::none::parked_under_neon",
             "/:background_visual_description::neon_hum::empty_lot=The drive-in exterior sits empty under a red and white sign.",
             "/:shot_description=wide establishing shot of the empty restaurant frontage",
@@ -1525,9 +1646,15 @@ def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_ref
             "/:name=Rachel",
             "//:State",
             "/:id=base",
+            "//:State",
+            "/:id=defensive",
             "///Locations",
             "/:id=loc_gotham",
             "/:name=Gotham",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_gotham",
+            "/:id=loc_gotham_apartment",
+            "/:name=Gotham Apartment",
             "///Props",
             "/:id=prop_batsuit",
             "/:name=Batsuit",
@@ -1537,14 +1664,14 @@ def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_ref
             "/:time_of_day=night",
             "/:cast_present::batman::rachel",
             "/:cast_visible::batman::rachel::gordon::symbol::bad::leak",
-            "/:primary_location::loc_gotham",
+            "/:primary_location::loc_gotham_apartment",
             "/:props_present::prop_batsuit",
             "//:Frames",
             "/:id=frame_001",
             "/:cast_visible::batman::center::foreground::towards_rachel::cape_draped::batman=steps from shadow",
-            "/:cast_visible::rachel::left::midground::towards_batman::base=raises a taser",
+            "/:cast_visible::rachel::left::midground::towards_batman::defensive=raises a taser",
             "/:dialogue::batman::low=Leverage.",
-            "/:location::loc_gotham",
+            "/:location::loc_gotham_apartment",
             "/:props::prop_batsuit::batman::worn",
             "/:background_visual_description::rain::tense=apartment at night",
             "/:sfx_description=rain on glass",
@@ -1560,7 +1687,7 @@ def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_ref
     assert "/:cast_visible::batman::rachel::gordon::symbol::bad::leak" not in sanitized
     assert "/:cast_present::cast_bruce_wayne::cast_rachel" in sanitized
     assert "/:cast_visible::cast_bruce_wayne::center::foreground::towards_rachel::cape_draped::batman=steps from shadow" in sanitized
-    assert "/:cast_visible::cast_rachel::left::midground::towards_batman::towards_batman::base=raises a taser" in sanitized
+    assert "/:cast_visible::cast_rachel::left::midground::towards_batman::towards_batman::defensive=raises a taser" in sanitized
     assert "/:dialogue::cast_bruce_wayne::low=Leverage." in sanitized
     assert manifest_language._manifest_contract_issues(sanitized) == []
 
@@ -1576,18 +1703,24 @@ def test_manifest_contract_gate_allows_empty_frame_props():
             "/:name=Sarah",
             "//:State",
             "/:id=base",
+            "//:State",
+            "/:id=waiting_daywear",
             "///Locations",
             "/:id=loc_mall",
             "/:name=Mall",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_mall",
+            "/:id=loc_mall_walkway",
+            "/:name=Mall Walkway",
             "///Beats",
             "/:id=scene_01",
             "/:cast_present::cast_sarah",
-            "/:primary_location::loc_mall",
+            "/:primary_location::loc_mall_walkway",
             "/:props_present",
             "//:Frames",
             "/:id=frame_001",
-            "/:cast_visible::cast_sarah::frame_center::foreground::camera::camera::base=waits",
-            "/:location::loc_mall",
+            "/:cast_visible::cast_sarah::frame_center::foreground::camera::camera::waiting_daywear=waits",
+            "/:location::loc_mall_walkway",
             "/:props::",
             "/:background_visual_description=empty walkway",
             "/:sfx_description=soft crowd",
@@ -1612,11 +1745,14 @@ def test_manifest_contract_gate_allows_declared_location_chain_to_sublocation():
             "/:name=Drew",
             "//:State",
             "/:id=base",
+            "//:State",
+            "/:id=driveway_daywear",
             "///Locations",
             "/:id=loc_drews_house",
             "/:name=Drew's House",
             "//:Sub_Locations",
-            "/:id=sub_driveway",
+            "/:parent_location_id=loc_drews_house",
+            "/:id=loc_drews_house_driveway",
             "/:name=Driveway",
             "///Props",
             "/:id=prop_charger",
@@ -1624,12 +1760,12 @@ def test_manifest_contract_gate_allows_declared_location_chain_to_sublocation():
             "///Beats",
             "/:id=scene_01",
             "/:cast_present::cast_drew",
-            "/:primary_location::loc_drews_house",
+            "/:primary_location::loc_drews_house_driveway",
             "/:props_present::prop_charger",
             "//:Frames",
             "/:id=frame_001",
-            "/:cast_visible::cast_drew::frame_center::foreground::camera::camera::base=stands near the car",
-            "/:location::loc_drews_house::sub_driveway",
+            "/:cast_visible::cast_drew::frame_center::foreground::camera::camera::driveway_daywear=stands near the car",
+            "/:location::loc_drews_house::loc_drews_house_driveway",
             "/:props::prop_charger::cast_drew::leaned_against",
             "/:background_visual_description=driveway outside the house",
             "/:sfx_description=birds",

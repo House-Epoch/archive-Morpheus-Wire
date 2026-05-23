@@ -121,6 +121,7 @@ graph TD
     pipeline_manifest_language["pipeline.manifest_language"]
     pipeline_manifest_language_assembly["pipeline.manifest_language_assembly"]
     pipeline_manifest_runtime["pipeline.manifest_runtime"]
+    pipeline_node_declaration_checks["pipeline.node_declaration_checks"]
     pipeline_orchestrator["pipeline.orchestrator"]
     pipeline_phase1_blueprints["pipeline.phase1_blueprints"]
     pipeline_phase2_contract_healer["pipeline.phase2_contract_healer"]
@@ -842,6 +843,7 @@ graph TD
     pipeline_phase3_simplified_contract --> pipeline_frame_contract
     pipeline_phase3_simplified_contract --> pipeline_graph_schema
     pipeline_phase3_simplified_contract --> pipeline_graph_store
+    pipeline_phase3_simplified_contract --> pipeline_node_declaration_checks
     pipeline_phase5_frame_worker --> pipeline_frame_compose
     pipeline_phase6_dialogue_extension --> pipeline
     pipeline_phase6_dialogue_extension --> pipeline_whisper_check
@@ -888,6 +890,7 @@ graph TD
     pipeline_quality_gates --> pipeline_graph_frame_dialogue
     pipeline_quality_gates --> pipeline_graph_store
     pipeline_quality_gates --> pipeline_graph_validators_prompt_pair
+    pipeline_quality_gates --> pipeline_node_declaration_checks
     pipeline_quality_gates --> pipeline_project_runtime_config
     pipeline_ripple_protocol_aggregator --> pipeline_llm_xai_client
     pipeline_ripple_protocol_aggregator --> pipeline_ripple_protocol_blocking
@@ -1134,7 +1137,10 @@ graph TD
     tests_test_project_cover_generation --> web_sidecar_app
     tests_test_project_cover_generation --> web_workspace_api
     tests_test_project_runtime_config --> pipeline_project_runtime_config
+    tests_test_quality_gates --> pipeline_graph_schema
+    tests_test_quality_gates --> pipeline_graph_store
     tests_test_quality_gates --> pipeline_quality_gates
+    tests_test_quality_gates --> tests_test_pipeline_smoke_e2e
     tests_test_queue_worker_origin --> web_sidecar_app
     tests_test_rep_video_prompt --> pipeline_graph_materializer
     tests_test_rep_video_prompt --> pipeline_graph_prompt_assembler

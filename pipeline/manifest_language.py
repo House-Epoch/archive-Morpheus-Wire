@@ -215,7 +215,7 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
                     "description": {"type": "string"},
                     "head": {"type": "object", "additionalProperties": True},
                     "build": {"type": "object", "additionalProperties": True},
-                    "states": {"type": "array", "items": _MANIFEST_CAST_STATE_SCHEMA},
+                    "states": {"type": "array", "minItems": 1, "items": _MANIFEST_CAST_STATE_SCHEMA},
                     "age_variants": {"type": "array", "items": _MANIFEST_CAST_AGE_SCHEMA},
                 },
             },
@@ -236,7 +236,7 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
                     "south_facing": {"type": "string"},
                     "east_facing": {"type": "string"},
                     "west_facing": {"type": "string"},
-                    "sub_locations": {"type": "array", "items": _MANIFEST_SUBLOCATION_SCHEMA},
+                    "sub_locations": {"type": "array", "minItems": 1, "items": _MANIFEST_SUBLOCATION_SCHEMA},
                 },
             },
         },
@@ -1192,7 +1192,9 @@ def _manifest_contract_issues(text: str) -> list[str]:
     """
     issues: list[str] = []
     declared_cast: set[str] = set()
+    root_locations: set[str] = set()
     declared_locations: set[str] = set()
+    location_sublocations: dict[str, set[str]] = {}
     declared_props: set[str] = set()
     cast_states: dict[str, set[str]] = {}
     removed_manifest_fields = {
@@ -1219,6 +1221,7 @@ def _manifest_contract_issues(text: str) -> list[str]:
     current_child = ""
     current_cast_id = ""
     current_location_id = ""
+    current_sublocation_parent_id = ""
     current_prop_id = ""
 
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
@@ -1246,11 +1249,13 @@ def _manifest_contract_issues(text: str) -> list[str]:
             current_child = ""
             current_cast_id = ""
             current_location_id = ""
+            current_sublocation_parent_id = ""
             current_prop_id = ""
             continue
 
         if line.startswith("//:"):
             current_child = _manifest_gate_norm_key(line[3:].strip())
+            current_sublocation_parent_id = ""
             continue
 
         if not line.startswith("/:"):
@@ -1261,6 +1266,13 @@ def _manifest_contract_issues(text: str) -> list[str]:
             issues.append(f"line {line_no}: /:{key} is not part of the simplified manifest contract")
         if key == "era" and current_main in {"cast", "location", "prop"}:
             issues.append(f"line {line_no}: per-entity /:era is not part of the simplified manifest contract")
+        if (
+            current_main == "location"
+            and current_child in {"sub_locations", "sub_location", "sublocations"}
+            and key == "parent_location_id"
+            and value
+        ):
+            current_sublocation_parent_id = _manifest_gate_entity_id(value, "loc")
         if key != "id" or not value:
             continue
         if current_main == "cast" and not current_child:
@@ -1271,9 +1283,14 @@ def _manifest_contract_issues(text: str) -> list[str]:
             cast_states.setdefault(current_cast_id, set()).add(_manifest_gate_norm_key(value))
         elif current_main == "location" and not current_child:
             current_location_id = _manifest_gate_entity_id(value, "loc")
+            root_locations.add(current_location_id)
             declared_locations.add(current_location_id)
         elif current_main == "location" and current_child in {"sub_locations", "sub_location", "sublocations"}:
-            declared_locations.add(_manifest_gate_entity_id(value, "loc"))
+            sublocation_id = _manifest_gate_entity_id(value, "loc")
+            parent_id = current_sublocation_parent_id or current_location_id
+            declared_locations.add(sublocation_id)
+            if parent_id:
+                location_sublocations.setdefault(parent_id, set()).add(sublocation_id)
         elif current_main == "prop" and not current_child:
             current_prop_id = _manifest_gate_entity_id(value, "prop")
             declared_props.add(current_prop_id)
@@ -1347,6 +1364,10 @@ def _manifest_contract_issues(text: str) -> list[str]:
                 issues.append(
                     f"line {line_no}: /:{key} references undeclared location '{location_id}'"
                 )
+            elif location_id in root_locations and location_sublocations.get(location_id):
+                issues.append(
+                    f"line {line_no}: /:{key} references root location '{location_id}'; use a declared sublocation for frame/beat placement"
+                )
 
         if key == "props_present":
             if in_frame:
@@ -1362,6 +1383,23 @@ def _manifest_contract_issues(text: str) -> list[str]:
             prop_id = _manifest_gate_entity_id(tags[0], "prop")
             if prop_id not in declared_props:
                 issues.append(f"line {line_no}: /:props references undeclared prop '{prop_id}'")
+
+    for cast_id in sorted(declared_cast):
+        non_base_states = {
+            state
+            for state in cast_states.get(cast_id, set())
+            if state and state != "base"
+        }
+        if not non_base_states:
+            issues.append(
+                f"cast '{cast_id}' declares no non-base cast state; every cast must declare at least one state beyond base"
+            )
+
+    for location_id in sorted(root_locations):
+        if not location_sublocations.get(location_id):
+            issues.append(
+                f"location '{location_id}' declares no sublocations; every surfaced location must declare at least one concrete sublocation"
+            )
 
     return _dedupe_issues(issues)
 

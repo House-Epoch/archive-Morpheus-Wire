@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from pipeline.frame_contract import frame_missing_fields
+from pipeline.node_declaration_checks import graph_node_declaration_gaps
 
 
 def write_parser_seed_sidecar(store: Any, graph: Any, *, log_warn: Callable[[str], None]) -> None:
@@ -81,6 +82,8 @@ def phase_3_simplified_contract_gaps(project_dir: Path, graph: Any) -> list[str]
     cast_visible_count = sum(1 for frame in frames if getattr(frame, "cast_visible", None) or getattr(frame, "cast_ids", None))
     if frames and cast_visible_count == 0:
         gaps.append("all frames have empty cast_visible/cast_ids")
+
+    gaps.extend(graph_node_declaration_gaps(graph))
 
     return gaps
 
