@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-23T12:52:29.879745+00:00`
+- Generated at: `2026-05-23T17:13:26.221461+00:00`
 - Repo root: `REPO_ROOT`
-- Python modules indexed: `534`
-- Internal dependency edges: `1100`
+- Python modules indexed: `536`
+- Internal dependency edges: `1101`
 - Standard-library modules referenced: `56`
 - Third-party packages referenced: `24`
 
@@ -18,21 +18,21 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.gateway_app` -> `42` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `20` internal imports
-- `tests.test_team_console_split` -> `14` internal imports
 - `web.workspace_snapshot` -> `14` internal imports
+- `tests.test_team_console_split` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
 - `tests.test_ripple_protocol` -> `13` internal imports
+- `scripts.verify_json_dsl_replacement` -> `12` internal imports
 - `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
-- `scripts.verify_json_dsl_replacement` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
 - `pipeline.handlers.base` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
 - `pipeline.quality_gates` -> `8` internal imports
-- `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
-- `pipeline.handlers` -> `7` internal imports
+- `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `web.workspace_phase_status` -> `7` internal imports
+- `pipeline.handlers` -> `7` internal imports
 
 ## Highest Fan-In Modules
 
@@ -45,38 +45,38 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline` <- `23` internal dependents
 - `pipeline.llm.xai_client` <- `21` internal dependents
 - `web.workspace_state` <- `19` internal dependents
+- `core.project_paths` <- `14` internal dependents
 - `pipeline.graph.api` <- `14` internal dependents
 - `pipeline.graph.prompt_assembler` <- `14` internal dependents
-- `core.project_paths` <- `14` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
-- `core.logging` <- `11` internal dependents
 - `core.screenwire_contracts` <- `11` internal dependents
-- `web.gateway_app` <- `11` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
-- `persistence.runtime` <- `10` internal dependents
+- `core.logging` <- `11` internal dependents
+- `web.gateway_app` <- `11` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
-- `core.telemetry` <- `9` internal dependents
+- `persistence.runtime` <- `10` internal dependents
+- `pipeline.graph.frame_dialogue` <- `9` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `470` time(s)
-- `pathlib` referenced `335` time(s)
-- `typing` referenced `329` time(s)
-- `json` referenced `157` time(s)
-- `dataclasses` referenced `127` time(s)
-- `os` referenced `106` time(s)
+- `__future__` referenced `472` time(s)
+- `pathlib` referenced `337` time(s)
+- `typing` referenced `330` time(s)
+- `json` referenced `159` time(s)
+- `dataclasses` referenced `128` time(s)
+- `os` referenced `107` time(s)
 - `logging` referenced `102` time(s)
 - `asyncio` referenced `97` time(s)
-- `datetime` referenced `95` time(s)
-- `re` referenced `82` time(s)
-- `collections` referenced `80` time(s)
-- `sys` referenced `57` time(s)
-- `time` referenced `52` time(s)
+- `datetime` referenced `96` time(s)
+- `re` referenced `83` time(s)
+- `collections` referenced `81` time(s)
+- `sys` referenced `58` time(s)
+- `time` referenced `53` time(s)
 - `subprocess` referenced `31` time(s)
+- `argparse` referenced `27` time(s)
 - `hashlib` referenced `26` time(s)
-- `argparse` referenced `26` time(s)
 - `types` referenced `19` time(s)
-- `urllib` referenced `13` time(s)
+- `urllib` referenced `16` time(s)
 - `math` referenced `12` time(s)
 - `shutil` referenced `12` time(s)
 - `contextvars` referenced `11` time(s)
@@ -105,7 +105,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `fastapi` referenced `158` time(s)
 - `pytest` referenced `46` time(s)
 - `httpx` referenced `31` time(s)
-- `PIL` referenced `23` time(s)
+- `PIL` referenced `24` time(s)
 - `pydantic` referenced `19` time(s)
 - `watchdog` referenced `10` time(s)
 - `starlette` referenced `9` time(s)
@@ -323,6 +323,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `scripts.generate_operational_risk_audit` -> `scripts/generate_operational_risk_audit.py`
 - `scripts.generate_phase_comparison_report` -> `scripts/generate_phase_comparison_report.py`
 - `scripts.generate_project_cover` -> `scripts/generate_project_cover.py`
+- `scripts.live_pipeline_probe` -> `scripts/live_pipeline_probe.py`
 - `scripts.morpheus_lint` -> `scripts/morpheus_lint.py`
 - `scripts.repbox_driver` -> `scripts/repbox_driver.py`
 - `scripts.sync_projects_to_supabase` -> `scripts/sync_projects_to_supabase.py`
@@ -366,6 +367,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_gateway_write_leases` -> `tests/test_gateway_write_leases.py`
 - `tests.test_graph_validate_video_direction` -> `tests/test_graph_validate_video_direction.py`
 - `tests.test_image_tagger_paths` -> `tests/test_image_tagger_paths.py`
+- `tests.test_live_pipeline_probe` -> `tests/test_live_pipeline_probe.py`
 - `tests.test_manifest_beat_drift` -> `tests/test_manifest_beat_drift.py`
 - `tests.test_manifest_language_assembly` -> `tests/test_manifest_language_assembly.py`
 - `tests.test_manifest_language_parser` -> `tests/test_manifest_language_parser.py`
@@ -1136,6 +1138,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_gateway_write_leases` -> `web.gateway_app`
 - `tests.test_gateway_write_leases` -> `web.gateway_write_leases`
 - `tests.test_image_tagger_paths` -> `media.image_tagger`
+- `tests.test_live_pipeline_probe` -> `scripts.live_pipeline_probe`
 - `tests.test_manifest_beat_drift` -> `pipeline`
 - `tests.test_manifest_beat_drift` -> `pipeline.manifest_language`
 - `tests.test_manifest_language_assembly` -> `pipeline.manifest_language_assembly`

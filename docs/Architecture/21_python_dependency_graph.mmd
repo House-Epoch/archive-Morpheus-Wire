@@ -193,6 +193,7 @@ graph TD
     scripts_generate_operational_risk_audit["scripts.generate_operational_risk_audit"]
     scripts_generate_phase_comparison_report["scripts.generate_phase_comparison_report"]
     scripts_generate_project_cover["scripts.generate_project_cover"]
+    scripts_live_pipeline_probe["scripts.live_pipeline_probe"]
     scripts_morpheus_lint["scripts.morpheus_lint"]
     scripts_repbox_driver["scripts.repbox_driver"]
     scripts_sync_projects_to_supabase["scripts.sync_projects_to_supabase"]
@@ -236,6 +237,7 @@ graph TD
     tests_test_gateway_write_leases["tests.test_gateway_write_leases"]
     tests_test_graph_validate_video_direction["tests.test_graph_validate_video_direction"]
     tests_test_image_tagger_paths["tests.test_image_tagger_paths"]
+    tests_test_live_pipeline_probe["tests.test_live_pipeline_probe"]
     tests_test_manifest_beat_drift["tests.test_manifest_beat_drift"]
     tests_test_manifest_language_assembly["tests.test_manifest_language_assembly"]
     tests_test_manifest_language_parser["tests.test_manifest_language_parser"]
@@ -1003,6 +1005,7 @@ graph TD
     tests_test_gateway_write_leases --> web_gateway_app
     tests_test_gateway_write_leases --> web_gateway_write_leases
     tests_test_image_tagger_paths --> media_image_tagger
+    tests_test_live_pipeline_probe --> scripts_live_pipeline_probe
     tests_test_manifest_beat_drift --> pipeline
     tests_test_manifest_beat_drift --> pipeline_manifest_language
     tests_test_manifest_language_assembly --> pipeline_manifest_language_assembly

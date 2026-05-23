@@ -17,6 +17,7 @@ from pipeline.graph.runtime_state import (
     mark_cast_age_identity_asset,
     mark_cast_variant_asset,
     mark_cast_asset,
+    mark_location_asset,
     mark_prop_variant_asset,
     save_graph_projection,
 )
@@ -26,7 +27,9 @@ from pipeline.graph.schema import (
     CastNode,
     CastStateVariant,
     FramePromptNode,
+    PropStateVariant,
     SpeciesRecord,
+    SubLocationNode,
 )
 from pipeline.graph.store import GraphStore
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
@@ -267,7 +270,7 @@ def test_prop_variant_asset_marks_media_path(tmp_path: Path) -> None:
     assert variant.image_path == "props/variants/prop_signal_pager_lit.png"
 
 
-def test_generate_one_preserves_prop_variant_tag(tmp_path: Path) -> None:
+def test_generate_state_edit_one_preserves_prop_variant_tag_and_base_input(tmp_path: Path) -> None:
     module = _load_graph_generate_assets_module()
 
     class FakeResponse:
@@ -283,18 +286,22 @@ def test_generate_one_preserves_prop_variant_tag(tmp_path: Path) -> None:
 
     class FakeClient:
         async def post(self, url: str, *, json: dict, timeout: int) -> FakeResponse:
-            assert url.endswith("/internal/generate-image")
+            assert url.endswith("/internal/edit-image")
+            assert json["input_path"].endswith("props/generated/prop_signal_pager.png")
             assert json["output_path"].endswith("props/variants/prop_signal_pager_lit.png")
             return FakeResponse()
 
     result = asyncio.run(
-        module.generate_one(
+        module.generate_state_edit_one(
             FakeClient(),
             {
                 "project_dir": tmp_path,
                 "category": "prop_variant",
                 "entity_id": "prop_signal_pager",
                 "variant_tag": "lit",
+                "base_abs": tmp_path / "props/generated/prop_signal_pager.png",
+                "prompt": "edit lit pager from base pager",
+                "size": "landscape_16_9",
                 "prompt_data": {"prompt": "lit pager", "size": "landscape_16_9"},
                 "out_rel": "props/variants/prop_signal_pager_lit.png",
                 "out_abs": tmp_path / "props/variants/prop_signal_pager_lit.png",
@@ -308,6 +315,55 @@ def test_generate_one_preserves_prop_variant_tag(tmp_path: Path) -> None:
     assert result["category"] == "prop_variant"
     assert result["entity_id"] == "prop_signal_pager"
     assert result["variant_tag"] == "lit"
+
+
+def test_phase4_prop_state_work_items_edit_from_base_prop_reference(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "props/generated/prop_signal_pager.png")
+    graph.props["prop_signal_pager"].state_variants["lit"] = PropStateVariant(
+        parent_node_id="prop_signal_pager",
+        state_tag="lit",
+        appearance="green screen actively glowing through the cracked cover",
+        operation="pulsing urgent alert",
+    )
+
+    work_items, projected = module._build_prop_variant_work_items(graph, tmp_path, skip_existing=False)
+
+    assert projected == []
+    assert len(work_items) == 1
+    item = work_items[0]
+    assert item["category"] == "prop_variant"
+    assert item["base_abs"] == tmp_path / "props/generated/prop_signal_pager.png"
+    assert item["out_rel"] == "props/variants/prop_signal_pager_lit.png"
+    assert "source image as the PropIdentity lock" in item["prompt"]
+    assert "green screen actively glowing" in item["prompt"]
+
+
+def test_phase4_location_state_work_items_edit_from_parent_location_reference(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "locations/primary/loc_rooftop.png")
+    mark_location_asset(graph, "loc_rooftop", "locations/primary/loc_rooftop.png")
+    graph.sublocations["loc_rooftop_antenna_bay"] = SubLocationNode(
+        location_id="loc_rooftop_antenna_bay",
+        parent_location_id="loc_rooftop",
+        name="Antenna Bay",
+        description="tight service bay around the antenna mast",
+        structures="antenna mast, cable tray, metal access ladder",
+        eastfacing="city skyline visible past the mast",
+    )
+
+    work_items, projected = module._build_location_state_work_items(graph, tmp_path, skip_existing=False)
+
+    assert projected == []
+    assert len(work_items) == 1
+    item = work_items[0]
+    assert item["category"] == "location_state"
+    assert item["base_abs"] == tmp_path / "locations/primary/loc_rooftop.png"
+    assert item["out_rel"] == "locations/primary/loc_rooftop_antenna_bay.png"
+    assert "source image as the LocationIdentity lock" in item["prompt"]
+    assert "tight service bay around the antenna mast" in item["prompt"]
 
 
 def test_cast_age_variant_assets_mark_nested_media_paths(tmp_path: Path) -> None:

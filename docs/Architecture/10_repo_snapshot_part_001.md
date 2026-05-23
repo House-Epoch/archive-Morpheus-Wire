@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-23T12:52:29.839787+00:00`
+- Generated at: `2026-05-23T17:13:26.178567+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `947`
-- Text files embedded: `910`
+- Included files: `949`
+- Text files embedded: `912`
 - Binary files summarized: `37`
-- Total bytes scanned: `19147368`
+- Total bytes scanned: `19250679`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -46446,6 +46446,7 @@ function renderItem(
   const beatShot = beatShotTypeTag && beatShotTypeTag !== beatShotDescription
     ? beatShotTypeTag
     : textValue(item.camera);
+  const beatInlineText = beatDescription || beatShot;
   const beatLocation = textValue(item.locationId);
   const beatCast = textValue(item.cast);
   const beatBlocking = textValue(item.blocking);
@@ -46459,9 +46460,8 @@ function renderItem(
       <div className="outline-event-topline">
         <span>{beatScene ? `B${beatScene}` : 'Beat'}</span>
         <strong>F{beatFrame}</strong>
-        {beatShot ? <em>{beatShot}</em> : null}
+        {beatInlineText ? <em>{beatInlineText}</em> : null}
       </div>
-      {beatDescription ? <p className="outline-event-action">{beatDescription}</p> : null}
       {beatDialogue ? <p className="outline-event-dialogue">{beatDialogue}</p> : null}
       <div className="outline-event-meta">
         {beatLocation ? <span>{beatLocation}</span> : null}
@@ -98575,9 +98575,16 @@ from pipeline.graph.runtime_state import (
     project_relative_path,
     save_graph_projection,
 )
-from pipeline.graph.schema import CastAgeVariant, CastStateVariant
+from pipeline.graph.schema import CastAgeVariant, CastStateVariant, PropStateVariant
 from pipeline.graph.store import GraphStore
-from media.paths import cast_age_identity_path, cast_composite_path, cast_variant_path, entity_image_candidates
+from media.paths import (
+    cast_age_identity_path,
+    cast_composite_path,
+    cast_variant_path,
+    entity_image_candidates,
+    location_primary_path,
+    prop_image_path,
+)
 from core.telemetry import current_phase, current_run_id
 
 
@@ -98649,10 +98656,7 @@ def _iter_entity_ids(graph, category: str) -> list[str]:
     if category == "cast":
         return sorted(graph.cast.keys())
     if category == "locations":
-        return sorted(
-            list(graph.locations.keys())
-            + list((getattr(graph, "sublocations", {}) or {}).keys())
-        )
+        return sorted(graph.locations.keys())
     if category == "props":
         return sorted(graph.props.keys())
     return []
@@ -99489,6 +99493,53 @@ def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: b
     return work_items, projected_results
 
 
+def _prop_base_reference_path(project_dir: Path, prop_id: str, prop) -> Path:
+    rel = str(getattr(prop, "image_path", "") or "").strip() or prop_image_path(prop_id)
+    return project_dir / rel
+
+
+def _prop_variant_detail_text(variant: PropStateVariant) -> str:
+    parts = [
+        str(getattr(variant, "name", "") or "").strip(),
+        str(getattr(variant, "description", "") or "").strip(),
+        str(getattr(variant, "appearance", "") or "").strip(),
+        str(getattr(variant, "operation", "") or "").strip(),
+        str(getattr(variant, "use", "") or "").strip(),
+        ", ".join(str(item).strip() for item in (getattr(variant, "states", []) or []) if str(item).strip()),
+    ]
+    return "; ".join(part for part in parts if part)
+
+
+def _prop_variant_edit_prompt(prop, variant: PropStateVariant) -> str:
+    tag = str(getattr(variant, "state_tag", "") or "").strip() or "base"
+    details = _prop_variant_detail_text(variant) or (
+        f"make the object appear in the '{_humanize_tag(tag)}' state"
+    )
+    name = str(getattr(prop, "name", "") or getattr(prop, "prop_id", "") or "this prop").strip()
+    base_details = " ".join(
+        part
+        for part in [
+            str(getattr(prop, "description", "") or "").strip(),
+            str(getattr(prop, "appearance", "") or "").strip(),
+            str(getattr(prop, "use", "") or "").strip(),
+        ]
+        if part
+    )
+    base_line = f"Base object identity: {base_details}\n" if base_details else ""
+    return (
+        f"Create one object-only reference image of {name}: prop state '{_humanize_tag(tag)}'.\n"
+        f"Edit instruction: {details}.\n"
+        + base_line
+        + "Use the source image as the PropIdentity lock. Preserve the same object identity, silhouette, scale, "
+        "materials, manufacturing logic, visual style, and neutral presentation. Apply only the visible state details "
+        "required by this PropStateVariant, such as open/closed position, damage, light, wear, contents, operation, "
+        "surface condition, or held-action evidence. Do not redesign the prop into a new object and do not add story "
+        "subjects outside the prop state. Output exactly one object reference on a neutral surface: no people, no hands, "
+        "no faces, no readable text, no pseudo-writing, no labels, no logos, no watermarks, no UI, no split panels, "
+        "no before-and-after layout."
+    )
+
+
 def _build_prop_variant_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
     work_items: list[dict] = []
     projected_results: list[dict] = []
@@ -99496,6 +99547,22 @@ def _build_prop_variant_work_items(graph, project_dir: Path, *, skip_existing: b
         for tag, variant in sorted((getattr(prop, "state_variants", {}) or {}).items()):
             state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip()
             if not state_tag or state_tag == "base":
+                continue
+            base_path = _prop_base_reference_path(project_dir, prop_id, prop)
+            if not _is_decodable_entity_asset(base_path):
+                print(
+                    f"  SKIP: prop variant {prop_id}:{state_tag} — "
+                    f"missing base prop reference {base_path}"
+                )
+                _emit_marker(
+                    "CHECKPOINT",
+                    kind="prop_variant",
+                    id=f"{prop_id}:{state_tag}",
+                    status="skipped",
+                    reason="base_prop_missing",
+                    base_path=str(base_path),
+                    duration_ms=0,
+                )
                 continue
             prompt_data = assemble_prop_prompt(graph, prop_id, state_tag=state_tag)
             out_rel = str(prompt_data["out_path"])
@@ -99520,11 +99587,150 @@ def _build_prop_variant_work_items(graph, project_dir: Path, *, skip_existing: b
                     "category": "prop_variant",
                     "entity_id": prop_id,
                     "variant_tag": state_tag,
+                    "base_abs": base_path,
+                    "prompt": _prop_variant_edit_prompt(prop, variant),
+                    "size": prompt_data.get("size", "landscape_16_9"),
                     "prompt_data": prompt_data,
                     "out_rel": out_rel,
                     "out_abs": out_abs,
                 }
             )
+    return work_items, projected_results
+
+
+def _location_base_reference_path(project_dir: Path, location_id: str, location) -> Path:
+    rel = str(
+        getattr(location, "media_path", "")
+        or getattr(location, "primary_image_path", "")
+        or ""
+    ).strip() or location_primary_path(location_id)
+    return project_dir / rel
+
+
+def _location_state_edit_prompt(graph, sublocation, prompt_data: dict) -> str:
+    location_id = str(getattr(sublocation, "location_id", "") or prompt_data.get("location_id") or "").strip()
+    parent_id = str(getattr(sublocation, "parent_location_id", "") or "").strip()
+    parent = (getattr(graph, "locations", {}) or {}).get(parent_id)
+    parent_name = str(getattr(parent, "name", "") or parent_id or "the parent location").strip()
+    sub_name = str(getattr(sublocation, "name", "") or location_id or "this sublocation").strip()
+    details = " ".join(
+        part
+        for part in [
+            str(getattr(sublocation, "description", "") or "").strip(),
+            str(getattr(sublocation, "size", "") or "").strip(),
+            str(getattr(sublocation, "structures", "") or "").strip(),
+            str(getattr(sublocation, "appearance", "") or "").strip(),
+            str(getattr(sublocation, "northfacing", "") or "").strip(),
+            str(getattr(sublocation, "southfacing", "") or "").strip(),
+            str(getattr(sublocation, "eastfacing", "") or "").strip(),
+            str(getattr(sublocation, "westfacing", "") or "").strip(),
+            str(getattr(sublocation, "exterior_view", "") or "").strip(),
+        ]
+        if part
+    )
+    prompt_text = str(prompt_data.get("prompt") or "").strip()
+    landmarks: list[str] = []
+    for landmark in getattr(sublocation, "landmarks", []) or []:
+        tag = str(getattr(landmark, "tag", "") or "").strip()
+        desc = str(getattr(landmark, "visual_description", "") or "").strip()
+        placement = ", ".join(
+            part
+            for part in [
+                str(getattr(landmark, "wall_or_floor", "") or "").strip(),
+                str(getattr(landmark, "fixed_or_movable", "") or "").strip(),
+            ]
+            if part
+        )
+        if tag and desc:
+            landmarks.append(f"{tag} ({placement}): {desc}" if placement else f"{tag}: {desc}")
+        elif desc:
+            landmarks.append(desc)
+    landmark_line = f" Required fixed landmarks: {'; '.join(landmarks)}." if landmarks else ""
+    return (
+        f"Create one environment reference image for location state '{location_id}' ({sub_name}) inside {parent_name}.\n"
+        f"Edit instruction: recompose the source image into this specific sublocation/state while preserving the parent location identity. "
+        f"State details: {details or prompt_text}."
+        + landmark_line
+        + "\nUse the source image as the LocationIdentity lock. Preserve the same world era, technology level, architectural language, "
+        "materials, scale, atmospheric logic, visual style, and production-design continuity. Apply only the sublocation/state details "
+        "declared for this location id, including spatial orientation anchors and fixed landmarks. Do not introduce new story subjects, "
+        "new technology, new signage, new props, vehicles, weapons, documents, or extra architecture unless explicitly required by this "
+        "sublocation/state. Single coherent environmental reference only: no people, no split panels, no labels, no global title, no "
+        "caption, no watermark, no UI, no readable text."
+    )
+
+
+def _build_location_state_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
+    work_items: list[dict] = []
+    projected_results: list[dict] = []
+    for location_id, sublocation in sorted((getattr(graph, "sublocations", {}) or {}).items()):
+        parent_id = str(getattr(sublocation, "parent_location_id", "") or "").strip()
+        parent = (getattr(graph, "locations", {}) or {}).get(parent_id)
+        if parent is None:
+            print(f"  SKIP: location state {location_id} — missing parent location {parent_id or '<none>'}")
+            _emit_marker(
+                "CHECKPOINT",
+                kind="location_state",
+                id=location_id,
+                status="skipped",
+                reason="parent_location_missing",
+                parent_location_id=parent_id,
+                duration_ms=0,
+            )
+            continue
+        base_path = _location_base_reference_path(project_dir, parent_id, parent)
+        if not _is_decodable_entity_asset(base_path):
+            print(
+                f"  SKIP: location state {location_id} — "
+                f"missing parent location reference {base_path}"
+            )
+            _emit_marker(
+                "CHECKPOINT",
+                kind="location_state",
+                id=location_id,
+                status="skipped",
+                reason="parent_location_reference_missing",
+                base_path=str(base_path),
+                duration_ms=0,
+            )
+            continue
+        prompt_data = assemble_location_prompt(graph, location_id)
+        out_rel = str(prompt_data["out_path"])
+        out_abs = project_dir / out_rel
+        existing_media_path = str(
+            getattr(sublocation, "media_path", "")
+            or getattr(sublocation, "primary_image_path", "")
+            or ""
+        ).strip()
+        existing_path = project_dir / existing_media_path if existing_media_path else out_abs
+        if skip_existing and _is_decodable_entity_asset(existing_path):
+            projected_results.append(
+                {
+                    "success": True,
+                    "existing": True,
+                    "category": "location_state",
+                    "entity_id": location_id,
+                    "parent_location_id": parent_id,
+                    "variant_tag": location_id,
+                    "path": str(existing_path),
+                }
+            )
+            continue
+        work_items.append(
+            {
+                "project_dir": project_dir,
+                "category": "location_state",
+                "entity_id": location_id,
+                "parent_location_id": parent_id,
+                "variant_tag": location_id,
+                "base_abs": base_path,
+                "prompt": _location_state_edit_prompt(graph, sublocation, prompt_data),
+                "size": prompt_data.get("size", "landscape_16_9"),
+                "prompt_data": prompt_data,
+                "out_rel": out_rel,
+                "out_abs": out_abs,
+            }
+        )
     return work_items, projected_results
 
 
@@ -99704,6 +99910,186 @@ async def generate_cast_variant_batch(
                         )
             print(
                 f"  Variant batch {batch_num}/{total_batches} complete — "
+                f"{batch_success} OK, {batch_failed} failed"
+            )
+
+    return success, failed, results
+
+
+async def generate_state_edit_one(
+    client: httpx.AsyncClient,
+    item: dict,
+    *,
+    run_id: str = "",
+    phase: str = "",
+) -> dict:
+    """Generate a state-level reference by editing a base reference image."""
+    import time as _time
+
+    category = str(item.get("category") or "state_variant")
+    entity_id = str(item.get("entity_id") or "")
+    tag = str(item.get("variant_tag") or "")
+    marker_id = f"{entity_id}:{tag}" if tag and tag != entity_id else entity_id
+    out_abs: Path = item["out_abs"]
+    out_abs.parent.mkdir(parents=True, exist_ok=True)
+    started = _time.monotonic()
+
+    _emit_marker(
+        "ACTIVITY",
+        kind=category,
+        id=marker_id,
+        action="edit",
+        endpoint="edit-image",
+    )
+
+    body = {
+        "input_path": str(item["base_abs"]),
+        "prompt": item["prompt"],
+        "size": str(item.get("size") or "landscape_16_9"),
+        "output_path": str(out_abs),
+        "output_format": "png",
+        "run_id": run_id or None,
+        "phase": phase,
+    }
+
+    try:
+        resp = await client.post(f"{SERVER_URL}/internal/edit-image", json=body, timeout=300)
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        if resp.status_code == 502:
+            detail = "502 prediction failure"
+            error_type = "MODEL_ERROR"
+            try:
+                payload = resp.json()
+                detail_payload = payload.get("detail", detail)
+                if isinstance(detail_payload, dict):
+                    error_type = str(detail_payload.get("failure_type") or error_type)
+                    detail = str(detail_payload.get("error") or detail)
+                else:
+                    detail = str(detail_payload)
+            except Exception:
+                if resp.text:
+                    detail = resp.text
+            _emit_marker(
+                "CHECKPOINT",
+                kind=category,
+                id=marker_id,
+                status="failed",
+                error_type=error_type,
+                duration_ms=duration_ms,
+            )
+            return {
+                "success": False,
+                "category": category,
+                "entity_id": entity_id,
+                "variant_tag": tag,
+                "parent_location_id": item.get("parent_location_id", ""),
+                "path": str(out_abs),
+                "error": detail,
+            }
+        resp.raise_for_status()
+        try:
+            response_payload = resp.json() if resp.content else {}
+        except Exception:
+            response_payload = {}
+        model_used = str(response_payload.get("model") or "")
+        _emit_marker(
+            "CHECKPOINT",
+            kind=category,
+            id=marker_id,
+            status="succeeded",
+            path=item["out_rel"],
+            model=model_used,
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": True,
+            "category": category,
+            "entity_id": entity_id,
+            "variant_tag": tag,
+            "parent_location_id": item.get("parent_location_id", ""),
+            "path": str(out_abs),
+            "base_path": str(item["base_abs"]),
+        }
+    except Exception as exc:
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind=category,
+            id=marker_id,
+            status="failed",
+            error_type=type(exc).__name__,
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": False,
+            "category": category,
+            "entity_id": entity_id,
+            "variant_tag": tag,
+            "parent_location_id": item.get("parent_location_id", ""),
+            "path": str(out_abs),
+            "error": str(exc),
+        }
+
+
+async def generate_state_edit_batch(
+    items: list[dict],
+    *,
+    batch_size: int,
+    run_id: str = "",
+    phase: str = "",
+) -> tuple[int, int, list[dict]]:
+    batch_size = min(batch_size, 10)
+    success = 0
+    failed = 0
+    results: list[dict] = []
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for item in items:
+        group_key = str(item.get("parent_location_id") or item.get("entity_id") or "")
+        grouped[group_key].append(item)
+    groups = list(grouped.items())
+
+    async def generate_group(client: httpx.AsyncClient, group_items: list[dict]) -> list[dict]:
+        group_results: list[dict] = []
+        for group_item in group_items:
+            group_results.append(await generate_state_edit_one(client, group_item, run_id=run_id, phase=phase))
+        return group_results
+
+    async with httpx.AsyncClient() as client:
+        for i in range(0, len(groups), batch_size):
+            batch = groups[i:i + batch_size]
+            batch_num = (i // batch_size) + 1
+            total_batches = (len(groups) + batch_size - 1) // batch_size
+            prompt_count = sum(len(group_items) for _, group_items in batch)
+            print(
+                f"  State edit batch {batch_num}/{total_batches} — dispatching "
+                f"{prompt_count} item(s) across {len(batch)} source group(s)"
+            )
+            tasks = [
+                asyncio.create_task(generate_group(client, group_items))
+                for _, group_items in batch
+            ]
+            batch_success = 0
+            batch_failed = 0
+            for completed_idx, task in enumerate(asyncio.as_completed(tasks), 1):
+                group_results = await task
+                for result in group_results:
+                    results.append(result)
+                    if result.get("success"):
+                        success += 1
+                        batch_success += 1
+                        print(
+                            f"  OK: {Path(result['path']).name} "
+                            f"({completed_idx}/{len(batch)} source group in state edit batch)"
+                        )
+                    else:
+                        failed += 1
+                        batch_failed += 1
+                        print(
+                            f"  FAIL: {Path(result['path']).name} — "
+                            f"{result.get('error', 'unknown')}"
+                        )
+            print(
+                f"  State edit batch {batch_num}/{total_batches} complete — "
                 f"{batch_success} OK, {batch_failed} failed"
             )
 
@@ -99914,6 +100300,75 @@ def main() -> None:
             )
             graph_updates += 1
 
+        if category == "locations":
+            location_state_work_items, location_state_projected_results = _build_location_state_work_items(
+                graph,
+                project_dir,
+                skip_existing=args.skip_existing,
+            )
+            location_state_work_items = _dedupe_generation_work_items(
+                location_state_work_items,
+                include_variant=True,
+            )
+            location_state_total = len(location_state_work_items) + len(location_state_projected_results)
+            if location_state_total:
+                _emit_marker(
+                    "SUBSTAGE",
+                    phase=3,
+                    stage="3a",
+                    label="Location state variants",
+                    total=location_state_total,
+                    existing=len(location_state_projected_results),
+                    pending=len(location_state_work_items),
+                )
+                print(f"\n--- Location State Variants ({location_state_total}) ---")
+
+                for result in location_state_projected_results:
+                    print(f"  OK: {Path(result['path']).name} (existing)")
+                    _emit_marker(
+                        "CHECKPOINT",
+                        kind="location_state",
+                        id=str(result.get("entity_id") or ""),
+                        status="succeeded",
+                        path=Path(result["path"]).name,
+                        existing="true",
+                        duration_ms=0,
+                    )
+
+                location_state_success = len(location_state_projected_results)
+                location_state_failed = 0
+                generated_location_state_results: list[dict] = []
+                if location_state_work_items:
+                    batch_success, batch_failed, generated_location_state_results = asyncio.run(
+                        generate_state_edit_batch(
+                            location_state_work_items,
+                            batch_size=args.batch_size,
+                            run_id=run_id,
+                            phase=phase,
+                        )
+                    )
+                    location_state_success += batch_success
+                    location_state_failed += batch_failed
+
+                for result in location_state_projected_results + generated_location_state_results:
+                    if not result.get("success"):
+                        continue
+                    rel_path = project_relative_path(project_dir, result["path"])
+                    if not rel_path:
+                        continue
+                    mark_location_asset(
+                        graph,
+                        str(result.get("entity_id") or ""),
+                        rel_path,
+                        run_id=run_id,
+                        actor="graph_generate_assets",
+                        phase=phase,
+                    )
+                    graph_updates += 1
+                total += location_state_total
+                success += location_state_success
+                failed += location_state_failed
+
         if category == "props":
             prop_variant_work_items, prop_variant_projected_results = _build_prop_variant_work_items(
                 graph,
@@ -99952,7 +100407,7 @@ def main() -> None:
                 generated_prop_variant_results: list[dict] = []
                 if prop_variant_work_items:
                     batch_success, batch_failed, generated_prop_variant_results = asyncio.run(
-                        generate_batch(
+                        generate_state_edit_batch(
                             prop_variant_work_items,
                             batch_size=args.batch_size,
                             run_id=run_id,
@@ -176806,6 +177261,1746 @@ if __name__ == "__main__":
     raise SystemExit(main())
 ```
 
+## `scripts/live_pipeline_probe.py`
+
+```python
+#!/usr/bin/env python3
+"""Run a redacted live pipeline probe against localhost.
+
+The probe is intentionally mechanical: every network contact, Supabase table
+read, graph/prompt/media file read, and reference-path consistency check is
+captured into a JSON report that can be reviewed after a real API run.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+try:
+    from PIL import Image
+except Exception:  # pragma: no cover - PIL is optional for live diagnostics
+    Image = None  # type: ignore[assignment]
+
+
+SECRET_KEY_RE = [REDACTED]
+    r"(password|passwd|secret|token|authorization|apikey|api_key|service_role|anon_key|jwt|refresh)",
+    re.IGNORECASE,
+)
+JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\b")
+LONG_SECRETISH_RE = [REDACTED]
+SENSITIVE_PARAM_RE = re.compile(
+    r"((?:access_token|refresh_token|id_token|token|apikey|api_key|password)=)[^&\s]+",
+    re.IGNORECASE,
+)
+BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]+", re.IGNORECASE)
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".avif"}
+VIDEO_SUFFIXES = {".mp4", ".mov", ".webm"}
+
+
+@dataclass
+class ContactLog:
+    api: list[dict[str, Any]] = field(default_factory=list)
+    supabase: list[dict[str, Any]] = field(default_factory=list)
+    repbox: list[dict[str, Any]] = field(default_factory=list)
+    graph: list[dict[str, Any]] = field(default_factory=list)
+
+
+def redact_for_report(value: Any, key_hint: str = "") -> Any:
+    if SECRET_KEY_RE.search(key_hint) and isinstance(value, str):
+        return "[redacted]"
+    if isinstance(value, dict):
+        return {str(k): redact_for_report(v, str(k)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact_for_report(item, key_hint) for item in value]
+    if isinstance(value, str):
+        text = JWT_RE.sub("[redacted-jwt]", value)
+        text = SENSITIVE_PARAM_RE.sub(r"\1[redacted]", text)
+        text = BEARER_RE.sub(r"\1[redacted]", text)
+        if LONG_SECRETISH_RE.match(text):
+            return "[redacted]"
+        return text
+    return value
+
+
+def parse_env_file(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export ") :].strip()
+        if "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip()
+        if not key:
+            continue
+        if (val.startswith('"') and val.endswith('"')) or (val.startswith("'") and val.endswith("'")):
+            val = val[1:-1]
+        values[key] = val
+    return values
+
+
+def load_probe_env(env_file: Path | None) -> dict[str, str]:
+    loaded: dict[str, str] = {}
+    if env_file is not None:
+        if not env_file.exists():
+            raise FileNotFoundError(f"env file does not exist: {env_file}")
+        loaded = parse_env_file(env_file)
+        for key, value in loaded.items():
+            os.environ[key] = value
+
+    aliases = {
+        "SUPABASE_URL": ("MORPHEUSWIRE_SUPABASE_URL", "VITE_SUPABASE_URL"),
+        "SUPABASE_ANON_KEY": ("MORPHEUSWIRE_SUPABASE_ANON_KEY", "VITE_SUPABASE_ANON_KEY"),
+        "SUPABASE_SERVICE_ROLE_KEY": ("MORPHEUSWIRE_SUPABASE_SERVICE_ROLE_KEY",),
+        "TEST_ACCOUNT_USER": ("MORPHEUSWIRE_DEV_USER_EMAIL", "TEST_USER_EMAIL"),
+        "TEST_USER_PASSWORD": ("MORPHEUSWIRE_DEV_USER_PASSWORD", "TEST_ACCOUNT_PASSWORD"),
+    }
+    for canonical, fallback_names in aliases.items():
+        for fallback in fallback_names:
+            if os.environ.get(fallback):
+                os.environ[canonical] = str(os.environ[fallback])
+                break
+    return loaded
+
+
+def require_env(names: list[str]) -> dict[str, str]:
+    missing = [name for name in names if not str(os.environ.get(name) or "").strip()]
+    if missing:
+        raise RuntimeError(f"missing required env vars: {', '.join(missing)}")
+    return {name: str(os.environ[name]) for name in names}
+
+
+def now_id() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def elapsed_ms(start: float) -> int:
+    return int((time.monotonic() - start) * 1000)
+
+
+class ProbeHTTP:
+    def __init__(self, contacts: ContactLog):
+        self.contacts = contacts
+
+    def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        label: str,
+        headers: dict[str, str] | None = None,
+        json_body: Any | None = None,
+        timeout: float = 30.0,
+        contact_kind: str = "api",
+        store_response_sample: bool = False,
+    ) -> tuple[int, Any, dict[str, str]]:
+        body: bytes | None = None
+        req_headers = dict(headers or {})
+        if json_body is not None:
+            body = json.dumps(json_body).encode("utf-8")
+            req_headers.setdefault("Content-Type", "application/json")
+
+        started = time.monotonic()
+        status = 0
+        parsed: Any = None
+        response_headers: dict[str, str] = {}
+        error: str | None = None
+        try:
+            req = urllib.request.Request(url, data=body, headers=req_headers, method=method.upper())
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                status = int(resp.status)
+                response_headers = dict(resp.headers.items())
+                raw = resp.read()
+                parsed = parse_response_body(raw, response_headers.get("content-type", ""))
+        except urllib.error.HTTPError as exc:
+            status = int(exc.code)
+            response_headers = dict(exc.headers.items())
+            raw = exc.read()
+            parsed = parse_response_body(raw, response_headers.get("content-type", ""))
+            error = short_text(parsed)
+        except Exception as exc:  # noqa: BLE001 - transport diagnostics
+            error = f"{type(exc).__name__}: {exc}"
+
+        entry = {
+            "label": label,
+            "method": method.upper(),
+            "url": redact_url(url),
+            "status": status,
+            "ok": 200 <= status < 300,
+            "duration_ms": elapsed_ms(started),
+            "request_bytes": len(body or b""),
+            "response_shape": response_shape(parsed),
+        }
+        if error:
+            entry["error"] = redact_for_report(error)
+        if store_response_sample:
+            entry["response_sample"] = redact_for_report(response_sample(parsed))
+
+        getattr(self.contacts, contact_kind).append(entry)
+        return status, parsed, response_headers
+
+
+def parse_response_body(raw: bytes, content_type: str) -> Any:
+    if not raw:
+        return None
+    text = raw.decode("utf-8", errors="replace")
+    if "json" in content_type.lower():
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return text[:1000]
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return text[:1000]
+
+
+def response_shape(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return {"type": "object", "keys": sorted(str(k) for k in value.keys())[:30]}
+    if isinstance(value, list):
+        return {"type": "array", "count": len(value), "item_keys": response_shape(value[0]) if value else None}
+    if value is None:
+        return {"type": "null"}
+    return {"type": type(value).__name__, "chars": len(str(value))}
+
+
+def response_sample(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: response_sample(v) for k, v in list(value.items())[:20] if k not in {"screenshot_base64", "html"}}
+    if isinstance(value, list):
+        return [response_sample(item) for item in value[:5]]
+    if isinstance(value, str):
+        return value[:500]
+    return value
+
+
+def short_text(value: Any) -> str:
+    if isinstance(value, (dict, list)):
+        return json.dumps(redact_for_report(value), ensure_ascii=False)[:800]
+    return str(value or "")[:800]
+
+
+def redact_url(url: str) -> str:
+    parsed = urllib.parse.urlsplit(url)
+    query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+    safe_query = [
+        (k, "[redacted]" if SECRET_KEY_RE.search(k) else v)
+        for k, v in query
+    ]
+    return urllib.parse.urlunsplit(
+        (parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(safe_query), parsed.fragment)
+    )
+
+
+def auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def supabase_headers(key: str) -> dict[str, str]:
+    return {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+    }
+
+
+def supabase_get(
+    http: ProbeHTTP,
+    *,
+    base_url: str,
+    service_key: str,
+    table: str,
+    params: dict[str, str],
+    label: str,
+) -> list[dict[str, Any]]:
+    url = f"{base_url.rstrip('/')}/rest/v1/{table}?{urllib.parse.urlencode(params)}"
+    status, data, _ = http.request(
+        "GET",
+        url,
+        label=label,
+        headers=supabase_headers(service_key),
+        timeout=45,
+        contact_kind="supabase",
+    )
+    if status >= 400 or not isinstance(data, list):
+        return []
+    return [row for row in data if isinstance(row, dict)]
+
+
+def sign_in(http: ProbeHTTP, env: dict[str, str]) -> dict[str, Any]:
+    url = f"{env['SUPABASE_URL'].rstrip('/')}/auth/v1/token?grant_type=password"
+    status, data, _ = http.request(
+        "POST",
+        url,
+        label="supabase.auth.password_sign_in",
+        headers={"apikey": env["SUPABASE_ANON_KEY"], "Content-Type": "application/json"},
+        json_body={"email": env["TEST_ACCOUNT_USER"], "password": env["TEST_USER_PASSWORD"]},
+        timeout=45,
+        contact_kind="supabase",
+    )
+    if status >= 400 or not isinstance(data, dict) or not data.get("access_token"):
+        raise RuntimeError("Supabase password sign-in failed; see report api/supabase contacts")
+    return data
+
+
+def normalize_base_url(value: str) -> str:
+    return value.rstrip("/")
+
+
+def create_seed_description(frame_budget: int) -> str:
+    return f"""
+Build a compact diagnostic story for validating cast state, prop state, sublocation, and frame rendering fidelity.
+
+Use exactly about {frame_budget} frames. Keep ids lower_snake_case.
+
+Project intent: every visible state change must become a distinct renderable state, not a note folded into a base cast identity.
+
+World aesthetic: late-1990s public transit mystery, rain-wet concrete, fluorescent maintenance rooms, brass station details, analog radios, no futuristic additions.
+
+Cast:
+- cast_mara, human, age 17. Identity is constant across the story. She must appear in three visible states: school_uniform (navy blazer, white shirt, muddy knee socks, wet satchel), rain_jacket (yellow rain jacket over the uniform, wet hair plastered to cheek), mechanic_coveralls (oversized gray coveralls over the uniform, oil on sleeves, hair tucked under cap).
+- cast_ion, synth person, species synth_human. Identity includes translucent ear seams and matte ceramic fingers. States: dry_formal (black station attendant coat, polished gloves), scorched_rescue (same coat torn at shoulder, one glove missing, soot on ceramic fingers).
+
+Props:
+- prop_brass_locket states closed, open_photo_visible, glowing_blue.
+- prop_field_radio states intact, cracked_sparking.
+
+Locations:
+- loc_central_station root location with sublocations loc_central_station_platform, loc_central_station_locker_room, loc_central_station_service_tunnel.
+- loc_greenhouse_terminal root location with sublocation loc_greenhouse_terminal_north_bench.
+
+Beat requirements:
+1. Platform: Mara in school_uniform holds prop_brass_locket closed while Ion is dry_formal near the tiled timetable wall.
+2. Locker room: Mara changes to rain_jacket, opens the locket, and Ion notices the photo.
+3. Service tunnel: Mara changes to mechanic_coveralls, field radio is cracked_sparking, Ion becomes scorched_rescue.
+4. Greenhouse terminal: locket becomes glowing_blue while both characters are visible, with the sublocation north bench clearly driving the background.
+""".strip()
+
+
+def project_id_from_summary(summary: dict[str, Any], project_name: str) -> str:
+    return str(summary.get("id") or summary.get("projectId") or slugify_project_id(project_name))
+
+
+def slugify_project_id(name: str) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9]+", "_", name.strip().lower()).strip("_")
+    return slug or f"project_{now_id().lower()}"
+
+
+def find_project_dir(projects_root: Path, owner_user_id: str, project_id: str, contacts: ContactLog) -> Path | None:
+    candidates = [
+        projects_root / owner_user_id / project_id,
+        projects_root / project_id,
+    ]
+    found: list[Path] = []
+    for candidate in candidates:
+        record_graph_contact(contacts, "project_dir_candidate", candidate)
+        if candidate.exists() and candidate.is_dir():
+            found.append(candidate.resolve())
+    if projects_root.exists():
+        for owner_dir in projects_root.iterdir():
+            candidate = owner_dir / project_id
+            record_graph_contact(contacts, "project_dir_search_candidate", candidate)
+            if candidate.exists() and candidate.is_dir():
+                found.append(candidate.resolve())
+    if not found:
+        return None
+    unique = list(dict.fromkeys(found))
+    ranked = sorted(unique, key=project_dir_activity_score, reverse=True)
+    for idx, candidate in enumerate(ranked):
+        record_graph_contact(
+            contacts,
+            "project_dir_ranked_candidate",
+            candidate,
+            {"rank": idx + 1, "activity_score": project_dir_activity_score(candidate)},
+        )
+    return ranked[0]
+
+
+def project_dir_activity_score(project_dir: Path) -> float:
+    score = 0.0
+    interesting = [
+        project_dir / "graph" / "narrative_graph.json",
+        project_dir / "project_manifest.json",
+        project_dir / "logs" / "pipeline" / "phase_4_report.json",
+        project_dir / "logs" / "pipeline" / "phase_5_report.json",
+    ]
+    interesting.extend(project_dir.glob("cast/variants/*.png"))
+    interesting.extend(project_dir.glob("props/variants/*.png"))
+    interesting.extend(project_dir.glob("locations/primary/*.png"))
+    interesting.extend(project_dir.glob("frames/composed/*_gen.png"))
+    for path in interesting:
+        try:
+            if path.exists():
+                stat = path.stat()
+                score += stat.st_mtime
+                score += min(stat.st_size, 10_000_000) / 10_000_000
+        except OSError:
+            continue
+    return score
+
+
+def record_graph_contact(contacts: ContactLog, label: str, path: Path, extra: dict[str, Any] | None = None) -> None:
+    entry = {
+        "label": label,
+        "path": str(path),
+        "exists": path.exists(),
+        "is_file": path.is_file(),
+        "is_dir": path.is_dir(),
+    }
+    if path.exists() and path.is_file():
+        try:
+            entry["bytes"] = path.stat().st_size
+        except OSError:
+            pass
+    if extra:
+        entry.update(extra)
+    contacts.graph.append(entry)
+
+
+def load_json_file(path: Path, contacts: ContactLog, label: str) -> Any:
+    record_graph_contact(contacts, label, path)
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        contacts.graph[-1]["parse_error"] = f"{type(exc).__name__}: {exc}"
+        return None
+
+
+def phase_status(project_dir: Path | None, phase: int, contacts: ContactLog) -> str:
+    if project_dir is None:
+        return "unknown"
+    manifest = load_json_file(project_dir / "project_manifest.json", contacts, f"manifest_phase_{phase}") or {}
+    if not isinstance(manifest, dict):
+        return "unknown"
+    phases = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
+    phase_row = phases.get(f"phase_{phase}") if isinstance(phases, dict) else {}
+    return str((phase_row or {}).get("status") or "unknown").strip().lower() or "unknown"
+
+
+def wait_for_phase(
+    http: ProbeHTTP,
+    *,
+    gateway_url: str,
+    project_id: str,
+    token: str,
+    project_dir: Path | None,
+    phase: int,
+    timeout_seconds: int,
+    poll_interval: float,
+    contacts: ContactLog,
+) -> str:
+    deadline = time.monotonic() + timeout_seconds
+    last_status = "unknown"
+    while time.monotonic() < deadline:
+        http.request(
+            "GET",
+            f"{gateway_url}/api/projects/{project_id}/workspace",
+            label=f"gateway.runtime.workspace.poll.phase_{phase}",
+            headers=auth_headers(token),
+            timeout=120,
+        )
+        http.request(
+            "GET",
+            f"{gateway_url}/api/projects/{project_id}/workers",
+            label=f"gateway.runtime.workers.poll.phase_{phase}",
+            headers=auth_headers(token),
+            timeout=60,
+            store_response_sample=True,
+        )
+        last_status = phase_status(project_dir, phase, contacts)
+        if last_status == "complete":
+            return last_status
+        if last_status == "blocked":
+            return last_status
+        latest_jobs = [
+            entry
+            for entry in contacts.api[-8:]
+            if entry.get("label") == f"gateway.runtime.workers.poll.phase_{phase}"
+        ]
+        if latest_jobs and "error" in latest_jobs[-1]:
+            time.sleep(min(poll_interval, 5.0))
+        else:
+            time.sleep(poll_interval)
+    return f"timeout:{last_status}"
+
+
+def approve_gate(http: ProbeHTTP, *, gateway_url: str, project_id: str, token: str, gate: str) -> None:
+    http.request(
+        "POST",
+        f"{gateway_url}/api/projects/{project_id}/approve",
+        label=f"gateway.runtime.approve.{gate}",
+        headers=auth_headers(token),
+        json_body={"gate": gate},
+        timeout=180,
+        store_response_sample=True,
+    )
+
+
+def drive_pipeline(
+    http: ProbeHTTP,
+    *,
+    gateway_url: str,
+    project_id: str,
+    token: str,
+    project_dir: Path | None,
+    target_phase: int,
+    timeout_seconds: int,
+    poll_interval: float,
+    contacts: ContactLog,
+) -> dict[str, str]:
+    phase_results: dict[str, str] = {}
+    per_phase_timeout = max(180, timeout_seconds // max(1, min(target_phase, 5)))
+
+    phase_results["phase_1"] = wait_for_phase(
+        http,
+        gateway_url=gateway_url,
+        project_id=project_id,
+        token=token,
+        project_dir=project_dir,
+        phase=1,
+        timeout_seconds=per_phase_timeout,
+        poll_interval=poll_interval,
+        contacts=contacts,
+    )
+    if phase_results["phase_1"] != "complete" or target_phase <= 1:
+        return phase_results
+
+    approve_gate(http, gateway_url=gateway_url, project_id=project_id, token=token, gate="skeleton")
+    phase_results["phase_3"] = wait_for_phase(
+        http,
+        gateway_url=gateway_url,
+        project_id=project_id,
+        token=token,
+        project_dir=project_dir,
+        phase=3,
+        timeout_seconds=per_phase_timeout,
+        poll_interval=poll_interval,
+        contacts=contacts,
+    )
+    if phase_results["phase_3"] != "complete" or target_phase <= 3:
+        return phase_results
+
+    approve_gate(http, gateway_url=gateway_url, project_id=project_id, token=token, gate="pre_assets")
+    phase_results["phase_4"] = wait_for_phase(
+        http,
+        gateway_url=gateway_url,
+        project_id=project_id,
+        token=token,
+        project_dir=project_dir,
+        phase=4,
+        timeout_seconds=per_phase_timeout,
+        poll_interval=poll_interval,
+        contacts=contacts,
+    )
+    if phase_results["phase_4"] != "complete" or target_phase <= 4:
+        return phase_results
+
+    approve_gate(http, gateway_url=gateway_url, project_id=project_id, token=token, gate="references")
+    phase_results["phase_5"] = wait_for_phase(
+        http,
+        gateway_url=gateway_url,
+        project_id=project_id,
+        token=token,
+        project_dir=project_dir,
+        phase=5,
+        timeout_seconds=per_phase_timeout,
+        poll_interval=poll_interval,
+        contacts=contacts,
+    )
+    return phase_results
+
+
+def collect_supabase_rows(
+    http: ProbeHTTP,
+    *,
+    supabase_url: str,
+    service_key: str,
+    project_id: str,
+) -> dict[str, list[dict[str, Any]]]:
+    rows: dict[str, list[dict[str, Any]]] = {}
+    table_queries = {
+        "screenwire_pipeline_jobs": {
+            "select": "id,project_id,job_key,status,progress,message,active_phase,target_phase,attempt_count,worker_name,payload,created_at,updated_at",
+            "project_id": f"eq.{project_id}",
+            "order": "created_at.desc",
+            "limit": "100",
+        },
+        "screenwire_pipeline_events": {
+            "select": "id,project_id,level,event,message,details,created_at",
+            "project_id": f"eq.{project_id}",
+            "order": "created_at.desc",
+            "limit": "300",
+        },
+        "screenwire_usage_jobs": {
+            "select": "id,project_id,team_id,job_type,phase,frame_id,asset_id,handler,status,duration_ms,estimated_cost_usd,metadata,created_at,updated_at",
+            "project_id": f"eq.{project_id}",
+            "order": "created_at.desc",
+            "limit": "500",
+        },
+        "screenwire_token_usage": {
+            "select": "id,project_id,team_id,provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata,created_at",
+            "project_id": f"eq.{project_id}",
+            "order": "created_at.desc",
+            "limit": "1000",
+        },
+        "screenwire_project_assets": {
+            "select": "project_id,logical_path,storage_bucket,storage_object_path,asset_kind,file_name,content_type,byte_size,metadata,created_at,updated_at",
+            "project_id": f"eq.{project_id}",
+            "order": "logical_path.asc",
+            "limit": "1000",
+        },
+        "screenwire_projects": {
+            "select": "id,manifest_project_id,name,status,team_id,owner_user_id,created_at,updated_at",
+            "id": f"eq.{project_id}",
+            "limit": "1",
+        },
+        "user_projects": {
+            "select": "id,name,description,status,progress,concept,manifest_summary,cover_image_url,current_gate,created_at,updated_at",
+            "id": f"eq.{project_id}",
+            "limit": "1",
+        },
+    }
+    for table, params in table_queries.items():
+        rows[table] = supabase_get(
+            http,
+            base_url=supabase_url,
+            service_key=service_key,
+            table=table,
+            params=params,
+            label=f"supabase.rest.{table}",
+        )
+    return rows
+
+
+def summarize_costs(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    token_rows = rows.get("screenwire_token_usage", [])
+    usage_jobs = rows.get("screenwire_usage_jobs", [])
+    by_provider: dict[str, dict[str, Any]] = {}
+    by_kind: dict[str, dict[str, Any]] = {}
+    totals = {
+        "token_rows": len(token_rows),
+        "usage_jobs": len(usage_jobs),
+        "estimated_cost_usd": 0.0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_tokens": 0,
+        "cached_input_tokens": 0,
+        "media_generation_calls": 0,
+        "image_generations": 0,
+        "video_generations": 0,
+    }
+    for row in token_rows:
+        cost = float(row.get("estimated_cost_usd") or 0)
+        provider = str(row.get("provider") or "unknown")
+        kind = str(row.get("request_kind") or "unknown").lower()
+        for bucket, key in ((by_provider, provider), (by_kind, kind)):
+            entry = bucket.setdefault(key, {"calls": 0, "estimated_cost_usd": 0.0})
+            entry["calls"] += 1
+            entry["estimated_cost_usd"] += cost
+        totals["estimated_cost_usd"] += cost
+        for token_key in ("input_tokens", "output_tokens", "reasoning_tokens", "cached_input_tokens"):
+            totals[token_key] += int(row.get(token_key) or 0)
+        metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+        generation_kind = str(metadata.get("generation_kind") or kind).lower()
+        if bool(metadata.get("media_generation")) or kind in {"image", "video"}:
+            totals["media_generation_calls"] += 1
+            if generation_kind == "video" or kind == "video":
+                totals["video_generations"] += 1
+            else:
+                totals["image_generations"] += 1
+    for bucket in (by_provider, by_kind):
+        for entry in bucket.values():
+            entry["estimated_cost_usd"] = round(float(entry["estimated_cost_usd"]), 6)
+    totals["estimated_cost_usd"] = round(float(totals["estimated_cost_usd"]), 6)
+    return {"totals": totals, "by_provider": by_provider, "by_kind": by_kind}
+
+
+def summarize_assets(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    asset_rows = rows.get("screenwire_project_assets", [])
+    by_kind: dict[str, dict[str, Any]] = {}
+    by_root: dict[str, dict[str, Any]] = {}
+    frame_images: list[dict[str, Any]] = []
+    media_asset_count = 0
+    media_bytes = 0
+    total_bytes = 0
+    for row in asset_rows:
+        logical_path = str(row.get("logical_path") or "")
+        asset_kind = str(row.get("asset_kind") or "unknown")
+        content_type = str(row.get("content_type") or "")
+        byte_size = int(row.get("byte_size") or 0)
+        total_bytes += byte_size
+        root = logical_path.split("/", 1)[0] if logical_path else "unknown"
+        for bucket, key in ((by_kind, asset_kind), (by_root, root)):
+            entry = bucket.setdefault(key, {"count": 0, "bytes": 0})
+            entry["count"] += 1
+            entry["bytes"] += byte_size
+        is_media = content_type.startswith(("image/", "video/")) or Path(logical_path).suffix.lower() in IMAGE_SUFFIXES | VIDEO_SUFFIXES
+        if is_media:
+            media_asset_count += 1
+            media_bytes += byte_size
+        if asset_kind == "frame_image" or logical_path.startswith("frames/composed/"):
+            frame_images.append(
+                {
+                    "logical_path": logical_path,
+                    "asset_kind": asset_kind,
+                    "content_type": content_type,
+                    "byte_size": byte_size,
+                    "storage_bucket": row.get("storage_bucket"),
+                    "storage_object_path": row.get("storage_object_path"),
+                }
+            )
+    return {
+        "total_assets": len(asset_rows),
+        "total_bytes": total_bytes,
+        "media_asset_count": media_asset_count,
+        "media_bytes": media_bytes,
+        "frame_image_count": len(frame_images),
+        "frame_image_bytes": sum(int(row.get("byte_size") or 0) for row in frame_images),
+        "by_kind": by_kind,
+        "by_root": by_root,
+        "frame_images": frame_images,
+    }
+
+
+def summarize_onboarding_input(rows: dict[str, list[dict[str, Any]]], seed_description: str | None = None) -> dict[str, Any]:
+    summary: dict[str, Any] = {}
+    if seed_description is not None:
+        summary["submitted_description_chars"] = len(seed_description)
+        summary["submitted_description_bytes"] = len(seed_description.encode("utf-8"))
+    user_project = rows.get("user_projects", [{}])
+    row = user_project[0] if user_project and isinstance(user_project[0], dict) else {}
+    description = str(row.get("description") or "")
+    concept = row.get("concept")
+    manifest_summary = row.get("manifest_summary")
+    if description:
+        summary["stored_description_chars"] = len(description)
+        summary["stored_description_bytes"] = len(description.encode("utf-8"))
+    if isinstance(concept, (dict, list)):
+        concept_text = json.dumps(concept, ensure_ascii=False, sort_keys=True)
+        summary["stored_concept_json_chars"] = len(concept_text)
+        summary["stored_concept_json_bytes"] = len(concept_text.encode("utf-8"))
+    if isinstance(manifest_summary, (dict, list)):
+        manifest_text = json.dumps(manifest_summary, ensure_ascii=False, sort_keys=True)
+        summary["stored_manifest_summary_json_chars"] = len(manifest_text)
+        summary["stored_manifest_summary_json_bytes"] = len(manifest_text.encode("utf-8"))
+    return summary
+
+
+def derive_observability_failures(report: dict[str, Any]) -> list[str]:
+    failures: list[str] = []
+    costs = (report.get("costs") or {}).get("totals") or {}
+    assets = report.get("asset_breakdown") or {}
+    graph = report.get("graph_analysis") or {}
+    render = graph.get("rendering_breakdown") or {}
+    usage_jobs = ((report.get("supabase_samples") or {}).get("screenwire_usage_jobs") or [])
+    repbox = report.get("repbox") or {}
+    browser_logs = repbox.get("browser_logs") or {}
+
+    if int(costs.get("token_rows") or 0) == 0:
+        failures.append("cost_observability_no_token_usage_rows")
+    if int(assets.get("media_asset_count") or 0) > 0 and int(costs.get("media_generation_calls") or 0) == 0:
+        failures.append(f"cost_observability_media_assets_without_cost_rows:{assets.get('media_asset_count')}")
+    if int(assets.get("frame_image_count") or 0) > 0 and int(render.get("composed_image_ready_count") or 0) == 0:
+        failures.append(f"rendering_outputs_storage_only_local_missing:{assets.get('frame_image_count')}")
+
+    unlinked = 0
+    for row in usage_jobs:
+        metadata = as_dict(as_dict(row).get("metadata"))
+        unlinked += int(metadata.get("local_files_unlinked") or 0)
+    if unlinked:
+        failures.append(f"worker_cleanup_unlinked_local_artifacts:{unlinked}")
+    if int(browser_logs.get("error_count") or 0) > 0:
+        failures.append(f"repbox_browser_console_errors:{browser_logs.get('error_count')}")
+    return failures
+
+
+def analyze_project_graph(
+    project_dir: Path | None,
+    contacts: ContactLog,
+    storage_asset_paths: set[str] | None = None,
+) -> dict[str, Any]:
+    if project_dir is None:
+        return {"available": False, "failure_points": ["local_project_dir_not_found"]}
+    storage_asset_paths = storage_asset_paths or set()
+
+    manifest = load_json_file(project_dir / "project_manifest.json", contacts, "project_manifest") or {}
+    graph = load_json_file(project_dir / "graph" / "narrative_graph.json", contacts, "narrative_graph") or {}
+    workspace = load_json_file(project_dir / "ui_workspace_state.json", contacts, "ui_workspace_state") or {}
+    prompt_files = sorted((project_dir / "frames" / "prompts").glob("*_image.json")) if (project_dir / "frames" / "prompts").exists() else []
+    for prompt_file in prompt_files[:200]:
+        record_graph_contact(contacts, "frame_image_prompt", prompt_file)
+
+    if not isinstance(graph, dict):
+        return {"available": False, "failure_points": ["narrative_graph_missing_or_invalid"]}
+
+    prompt_payloads = {
+        path.stem.replace("_image", ""): load_json_file(path, contacts, f"prompt_json.{path.name}") or {}
+        for path in prompt_files
+    }
+    analysis = {
+        "available": True,
+        "project_dir": str(project_dir),
+        "manifest": summarize_manifest(manifest),
+        "workspace": summarize_workspace(workspace),
+        "files": summarize_files(project_dir),
+        "cast_state_breakdown": analyze_cast_states(project_dir, graph, storage_asset_paths),
+        "prop_state_breakdown": analyze_prop_states(project_dir, graph, storage_asset_paths),
+        "sublocation_breakdown": analyze_sublocations(project_dir, graph, storage_asset_paths),
+        "frame_reference_breakdown": analyze_frame_references(project_dir, graph, prompt_payloads, storage_asset_paths),
+        "rendering_breakdown": analyze_rendering(project_dir, graph, manifest, storage_asset_paths),
+    }
+    analysis["failure_points"] = derive_failure_points(analysis)
+    return analysis
+
+
+def summarize_manifest(manifest: Any) -> dict[str, Any]:
+    if not isinstance(manifest, dict):
+        return {"valid": False}
+    phases = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
+    frames = manifest.get("frames") if isinstance(manifest.get("frames"), list) else []
+    return {
+        "valid": True,
+        "phase_statuses": {
+            key: (value or {}).get("status")
+            for key, value in sorted(phases.items())
+            if isinstance(value, dict)
+        },
+        "frame_count": len(frames),
+        "status": manifest.get("status"),
+        "progress": manifest.get("progress"),
+    }
+
+
+def summarize_workspace(workspace: Any) -> dict[str, Any]:
+    if not isinstance(workspace, dict):
+        return {"valid": False}
+    approvals = workspace.get("approvals") if isinstance(workspace.get("approvals"), dict) else {}
+    invalidations = workspace.get("pipelineInvalidations") if isinstance(workspace.get("pipelineInvalidations"), dict) else {}
+    return {
+        "valid": True,
+        "approvals": sorted(approvals.keys()),
+        "invalidations": sorted(invalidations.keys()),
+    }
+
+
+def summarize_files(project_dir: Path) -> dict[str, int]:
+    counters = {
+        "frame_prompt_json": 0,
+        "video_prompt_json": 0,
+        "reference_images": 0,
+        "composed_images": 0,
+        "videos": 0,
+    }
+    for path in project_dir.rglob("*"):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(project_dir).as_posix()
+        suffix = path.suffix.lower()
+        if rel.startswith("frames/prompts/") and rel.endswith("_image.json"):
+            counters["frame_prompt_json"] += 1
+        elif rel.startswith("video/prompts/") and rel.endswith("_video.json"):
+            counters["video_prompt_json"] += 1
+        elif suffix in IMAGE_SUFFIXES and rel.startswith(("cast/", "locations/", "props/", "references/", "reference_pack/")):
+            counters["reference_images"] += 1
+        elif suffix in IMAGE_SUFFIXES and rel.startswith("frames/composed/"):
+            counters["composed_images"] += 1
+        elif suffix in VIDEO_SUFFIXES:
+            counters["videos"] += 1
+    return counters
+
+
+def analyze_cast_states(project_dir: Path, graph: dict[str, Any], storage_asset_paths: set[str]) -> dict[str, Any]:
+    cast_nodes = as_dict(graph.get("cast"))
+    frames = as_dict(graph.get("frames"))
+    prompt_nodes = as_dict(graph.get("frame_prompt_nodes"))
+    breakdown: dict[str, Any] = {}
+    for cast_id, cast_node in cast_nodes.items():
+        default_states = state_variant_records(cast_node.get("state_variants"), default_age="default")
+        age_states: list[dict[str, Any]] = []
+        for age_tag, age in as_dict(cast_node.get("age_variants")).items():
+            for record in state_variant_records(as_dict(age).get("states"), default_age=age_tag):
+                age_states.append(record)
+        declared = default_states + age_states
+        appearances: list[dict[str, Any]] = []
+        for frame_id, frame in sorted(frames.items()):
+            frame_cast = [item for item in as_list(as_dict(frame).get("cast_visible")) if as_dict(item).get("cast_id") == cast_id]
+            prompt_node = as_dict(prompt_nodes.get(frame_id))
+            for item_raw in frame_cast:
+                item = as_dict(item_raw)
+                state_tag = norm_tag(item.get("active_state_tag") or item.get("state") or item.get("clothing_state") or "base")
+                active_age = norm_tag(item.get("active_age") or cast_node.get("age") or "default")
+                media_path = str(item.get("media_path") or "").strip()
+                prompt_media = str(as_dict(prompt_node.get("cast_media_paths")).get(cast_id) or "").strip()
+                chosen = prompt_media or media_path
+                appearances.append(
+                    {
+                        "frame_id": frame_id,
+                        "age_tag": active_age,
+                        "state_tag": state_tag,
+                        "media_path": media_path,
+                        "prompt_media_path": prompt_media,
+                        "chosen_media_path": chosen,
+                        "media_exists": media_exists(project_dir, chosen, storage_asset_paths),
+                        "uses_base_composite": bool(
+                            chosen
+                            and (
+                                "/composites/" in chosen
+                                or chosen == str(cast_node.get("composite_path") or "")
+                            )
+                            and (state_tag != "base" or active_age not in {"", "default", "base"})
+                        ),
+                    }
+                )
+        state_counts = Counter(f"{item['age_tag']}:{item['state_tag']}" for item in appearances)
+        missing_declared = [
+            item
+            for item in declared
+            if not item["media_path"] or not media_exists(project_dir, item["media_path"], storage_asset_paths)
+        ]
+        missing_frame = [item for item in appearances if not item["chosen_media_path"] or not item["media_exists"]]
+        fallback = [item for item in appearances if item["uses_base_composite"]]
+        breakdown[cast_id] = {
+            "display_name": cast_node.get("display_name") or cast_node.get("name") or cast_id,
+            "species": cast_node.get("species") or as_dict(cast_node.get("identity")).get("species") or "human",
+            "declared_state_count": len(declared),
+            "declared_states": declared,
+            "frame_appearance_count": len(appearances),
+            "used_state_counts": dict(sorted(state_counts.items())),
+            "unique_frame_media_count": len({item["chosen_media_path"] for item in appearances if item["chosen_media_path"]}),
+            "missing_declared_media": missing_declared,
+            "missing_frame_media": missing_frame,
+            "base_composite_fallbacks": fallback,
+            "appearances": appearances,
+        }
+    return breakdown
+
+
+def state_variant_records(value: Any, *, default_age: str) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    for state_tag, state in as_dict(value).items():
+        state_dict = as_dict(state)
+        tag = norm_tag(state_dict.get("state_tag") or state_tag or "base")
+        media = str(state_dict.get("media_path") or state_dict.get("image_path") or "").strip()
+        records.append(
+            {
+                "age_tag": norm_tag(default_age or "default"),
+                "state_tag": tag,
+                "media_path": media,
+                "description_chars": len(
+                    " ".join(
+                        str(state_dict.get(key) or "")
+                        for key in ("description", "clothing", "top", "bottom", "condition", "appearance", "operation")
+                    ).strip()
+                ),
+            }
+        )
+    return records
+
+
+def analyze_prop_states(project_dir: Path, graph: dict[str, Any], storage_asset_paths: set[str]) -> dict[str, Any]:
+    prop_nodes = as_dict(graph.get("props"))
+    frames = as_dict(graph.get("frames"))
+    prompt_nodes = as_dict(graph.get("frame_prompt_nodes"))
+    breakdown: dict[str, Any] = {}
+    for prop_id, prop_node in prop_nodes.items():
+        declared = state_variant_records(prop_node.get("state_variants"), default_age="")
+        appearances: list[dict[str, Any]] = []
+        for frame_id, frame in sorted(frames.items()):
+            frame_props = [item for item in as_list(as_dict(frame).get("prop_visible")) if as_dict(item).get("prop_id") == prop_id]
+            prompt_node = as_dict(prompt_nodes.get(frame_id))
+            for item_raw in frame_props:
+                item = as_dict(item_raw)
+                state_tag = norm_tag(item.get("active_state_tag") or item.get("state") or "base")
+                media_path = str(item.get("media_path") or "").strip()
+                prompt_media = str(as_dict(prompt_node.get("prop_media_paths")).get(prop_id) or "").strip()
+                chosen = prompt_media or media_path
+                appearances.append(
+                    {
+                        "frame_id": frame_id,
+                        "state_tag": state_tag,
+                        "holder_cast_id": item.get("holder_cast_id"),
+                        "condition_or_action": item.get("condition_or_action") or item.get("condition"),
+                        "media_path": media_path,
+                        "prompt_media_path": prompt_media,
+                        "chosen_media_path": chosen,
+                        "media_exists": media_exists(project_dir, chosen, storage_asset_paths),
+                        "uses_base_prop_image": bool(
+                            chosen
+                            and (
+                                "/generated/" in chosen
+                                or chosen == str(prop_node.get("image_path") or "")
+                            )
+                            and state_tag != "base"
+                        ),
+                    }
+                )
+        state_counts = Counter(item["state_tag"] for item in appearances)
+        breakdown[prop_id] = {
+            "name": prop_node.get("name") or prop_id,
+            "declared_state_count": len(declared),
+            "declared_states": declared,
+            "frame_appearance_count": len(appearances),
+            "used_state_counts": dict(sorted(state_counts.items())),
+            "unique_frame_media_count": len({item["chosen_media_path"] for item in appearances if item["chosen_media_path"]}),
+            "missing_declared_media": [
+                item
+                for item in declared
+                if not item["media_path"] or not media_exists(project_dir, item["media_path"], storage_asset_paths)
+            ],
+            "missing_frame_media": [item for item in appearances if not item["chosen_media_path"] or not item["media_exists"]],
+            "base_prop_fallbacks": [item for item in appearances if item["uses_base_prop_image"]],
+            "appearances": appearances,
+        }
+    return breakdown
+
+
+def analyze_sublocations(project_dir: Path, graph: dict[str, Any], storage_asset_paths: set[str]) -> dict[str, Any]:
+    locations = as_dict(graph.get("locations"))
+    sublocations = as_dict(graph.get("sublocations"))
+    frames = as_dict(graph.get("frames"))
+    prompt_nodes = as_dict(graph.get("frame_prompt_nodes"))
+    used = Counter(str(as_dict(frame).get("location_id") or "") for frame in frames.values())
+    records: dict[str, Any] = {}
+    for sub_id, sub in sublocations.items():
+        media = str(as_dict(sub).get("media_path") or as_dict(sub).get("primary_image_path") or "").strip()
+        frame_ids = [fid for fid, frame in frames.items() if as_dict(frame).get("location_id") == sub_id]
+        prompt_media = {
+            fid: str(as_dict(as_dict(prompt_nodes.get(fid)).get("location_media_paths")).get(sub_id) or "").strip()
+            for fid in frame_ids
+        }
+        records[sub_id] = {
+            "name": as_dict(sub).get("name") or sub_id,
+            "parent_location_id": as_dict(sub).get("parent_location_id"),
+            "media_path": media,
+            "media_exists": media_exists(project_dir, media, storage_asset_paths),
+            "frame_count": len(frame_ids),
+            "frame_ids": frame_ids,
+            "prompt_media_paths": prompt_media,
+            "missing_prompt_media_frames": [
+                fid for fid, path in prompt_media.items() if not path or not media_exists(project_dir, path, storage_asset_paths)
+            ],
+        }
+    root_location_usage = {
+        loc_id: int(used.get(loc_id, 0))
+        for loc_id in locations
+        if used.get(loc_id, 0)
+    }
+    return {
+        "sublocation_count": len(records),
+        "used_sublocation_count": sum(1 for item in records.values() if item["frame_count"] > 0),
+        "root_location_frame_usage": root_location_usage,
+        "sublocations": records,
+    }
+
+
+def analyze_frame_references(
+    project_dir: Path,
+    graph: dict[str, Any],
+    prompt_payloads: dict[str, Any],
+    storage_asset_paths: set[str],
+) -> dict[str, Any]:
+    frames = as_dict(graph.get("frames"))
+    prompt_nodes = as_dict(graph.get("frame_prompt_nodes"))
+    frame_rows: dict[str, Any] = {}
+    aggregate = {
+        "frame_count": len(frames),
+        "frames_with_prompt_node": 0,
+        "frames_with_prompt_json": 0,
+        "missing_cast_prompt_media": 0,
+        "missing_prop_prompt_media": 0,
+        "missing_location_prompt_media": 0,
+        "reference_images_missing_on_disk": 0,
+    }
+    for frame_id, frame in sorted(frames.items()):
+        prompt_node = as_dict(prompt_nodes.get(frame_id))
+        prompt_json = as_dict(prompt_payloads.get(frame_id))
+        cast_media = as_dict(prompt_node.get("cast_media_paths"))
+        prop_media = as_dict(prompt_node.get("prop_media_paths"))
+        location_media = as_dict(prompt_node.get("location_media_paths"))
+        reference_images = [str(item) for item in as_list(prompt_json.get("reference_images"))]
+        cast_missing = [cid for cid in as_list(prompt_node.get("visible_cast_ids")) if not cast_media.get(cid)]
+        prop_missing = [pid for pid in as_list(prompt_node.get("visible_prop_ids")) if not prop_media.get(pid)]
+        location_id = str(prompt_node.get("location_id") or as_dict(frame).get("location_id") or "")
+        location_missing = bool(location_id and not location_media.get(location_id))
+        ref_missing = [path for path in reference_images if not media_exists(project_dir, path, storage_asset_paths)]
+
+        aggregate["frames_with_prompt_node"] += 1 if prompt_node else 0
+        aggregate["frames_with_prompt_json"] += 1 if prompt_json else 0
+        aggregate["missing_cast_prompt_media"] += len(cast_missing)
+        aggregate["missing_prop_prompt_media"] += len(prop_missing)
+        aggregate["missing_location_prompt_media"] += 1 if location_missing else 0
+        aggregate["reference_images_missing_on_disk"] += len(ref_missing)
+        frame_rows[frame_id] = {
+            "visible_cast_ids": list(as_list(prompt_node.get("visible_cast_ids"))),
+            "visible_prop_ids": list(as_list(prompt_node.get("visible_prop_ids"))),
+            "location_id": location_id,
+            "cast_media_paths": cast_media,
+            "prop_media_paths": prop_media,
+            "location_media_paths": location_media,
+            "prompt_json_reference_count": len(reference_images),
+            "prompt_json_reference_images": reference_images,
+            "missing_cast_prompt_media": cast_missing,
+            "missing_prop_prompt_media": prop_missing,
+            "missing_location_prompt_media": location_missing,
+            "reference_images_missing_on_disk": ref_missing,
+        }
+    return {"aggregate": aggregate, "frames": frame_rows}
+
+
+def analyze_rendering(
+    project_dir: Path,
+    graph: dict[str, Any],
+    manifest: Any,
+    storage_asset_paths: set[str],
+) -> dict[str, Any]:
+    frames = as_dict(graph.get("frames"))
+    rows: dict[str, Any] = {}
+    ready_count = 0
+    storage_ready_count = 0
+    for frame_id, frame in sorted(frames.items()):
+        rel = str(as_dict(frame).get("composed_image_path") or f"frames/composed/{frame_id}_gen.png").strip()
+        video_rel = str(as_dict(frame).get("video_path") or "").strip()
+        image_info = image_file_info(project_dir / rel) if rel else {"exists": False}
+        image_info["storage_exists"] = bool(rel and rel in storage_asset_paths)
+        video_exists = bool(video_rel and (project_dir / video_rel).exists())
+        ready_count += 1 if image_info.get("exists") else 0
+        storage_ready_count += 1 if image_info.get("storage_exists") else 0
+        rows[frame_id] = {
+            "composed_image_path": rel,
+            "image": image_info,
+            "video_path": video_rel,
+            "video_exists": video_exists,
+            "refs_used": as_dict(frame).get("refs_used"),
+            "status": as_dict(frame).get("status"),
+        }
+    manifest_frames = as_list(as_dict(manifest).get("frames")) if isinstance(manifest, dict) else []
+    return {
+        "graph_frame_count": len(frames),
+        "manifest_frame_count": len(manifest_frames),
+        "composed_image_ready_count": ready_count,
+        "storage_composed_image_ready_count": storage_ready_count,
+        "frames": rows,
+    }
+
+
+def image_file_info(path: Path) -> dict[str, Any]:
+    info: dict[str, Any] = {"exists": path.exists(), "path": str(path)}
+    if not path.exists():
+        return info
+    try:
+        info["bytes"] = path.stat().st_size
+    except OSError:
+        pass
+    if Image is not None:
+        try:
+            with Image.open(path) as img:
+                info["width"], info["height"] = img.size
+                info["mode"] = img.mode
+        except Exception as exc:  # noqa: BLE001
+            info["image_error"] = f"{type(exc).__name__}: {exc}"
+    return info
+
+
+def media_exists(project_dir: Path, rel_path: str | None, storage_asset_paths: set[str] | None = None) -> bool:
+    if not rel_path:
+        return False
+    path = Path(str(rel_path))
+    if path.is_absolute():
+        return path.exists()
+    rel = path.as_posix()
+    return (project_dir / path).exists() or rel in (storage_asset_paths or set())
+
+
+def as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def as_list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def norm_tag(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    text = re.sub(r"[^a-z0-9]+", "_", text).strip("_")
+    return text or "base"
+
+
+def derive_failure_points(analysis: dict[str, Any]) -> list[str]:
+    failures: list[str] = []
+    for cast_id, item in (analysis.get("cast_state_breakdown") or {}).items():
+        if (
+            item.get("declared_state_count", 0) > 1
+            and item.get("frame_appearance_count", 0) > 1
+            and len(item.get("used_state_counts") or {}) <= 1
+        ):
+            failures.append(f"cast_state_not_diversified:{cast_id}")
+        if item.get("missing_declared_media"):
+            failures.append(f"cast_declared_state_media_missing:{cast_id}:{len(item['missing_declared_media'])}")
+        if item.get("missing_frame_media"):
+            failures.append(f"cast_frame_state_media_missing:{cast_id}:{len(item['missing_frame_media'])}")
+        if item.get("base_composite_fallbacks"):
+            failures.append(f"cast_state_base_composite_fallback:{cast_id}:{len(item['base_composite_fallbacks'])}")
+    for prop_id, item in (analysis.get("prop_state_breakdown") or {}).items():
+        if (
+            item.get("declared_state_count", 0) > 1
+            and item.get("frame_appearance_count", 0) > 1
+            and len(item.get("used_state_counts") or {}) <= 1
+        ):
+            failures.append(f"prop_state_not_diversified:{prop_id}")
+        if item.get("missing_declared_media"):
+            failures.append(f"prop_declared_state_media_missing:{prop_id}:{len(item['missing_declared_media'])}")
+        if item.get("missing_frame_media"):
+            failures.append(f"prop_frame_state_media_missing:{prop_id}:{len(item['missing_frame_media'])}")
+        if item.get("base_prop_fallbacks"):
+            failures.append(f"prop_state_base_image_fallback:{prop_id}:{len(item['base_prop_fallbacks'])}")
+    sub = analysis.get("sublocation_breakdown") or {}
+    for sub_id, item in (sub.get("sublocations") or {}).items():
+        if item.get("frame_count", 0) and item.get("missing_prompt_media_frames"):
+            failures.append(f"sublocation_prompt_media_missing:{sub_id}:{len(item['missing_prompt_media_frames'])}")
+    ref_agg = ((analysis.get("frame_reference_breakdown") or {}).get("aggregate") or {})
+    for key in (
+        "missing_cast_prompt_media",
+        "missing_prop_prompt_media",
+        "missing_location_prompt_media",
+        "reference_images_missing_on_disk",
+    ):
+        if int(ref_agg.get(key) or 0) > 0:
+            failures.append(f"frame_reference_{key}:{ref_agg[key]}")
+    render = analysis.get("rendering_breakdown") or {}
+    if (
+        int(render.get("graph_frame_count") or 0)
+        and int(render.get("composed_image_ready_count") or 0) == 0
+        and int(render.get("storage_composed_image_ready_count") or 0) == 0
+    ):
+        failures.append("rendering_no_composed_images_ready")
+    return failures
+
+
+def run_repbox_probe(
+    http: ProbeHTTP,
+    *,
+    repbox_url: str,
+    studio_url: str,
+    supabase_url: str,
+    auth_session: dict[str, Any],
+    project_id: str,
+) -> dict[str, Any]:
+    repbox_url = repbox_url.rstrip("/")
+    result: dict[str, Any] = {"enabled": True, "session_id": None, "issues": []}
+    status, health, _ = http.request(
+        "GET",
+        f"{repbox_url}/health",
+        label="repbox.health",
+        timeout=15,
+        contact_kind="repbox",
+        store_response_sample=True,
+    )
+    if status >= 400:
+        result["enabled"] = False
+        result["issues"].append("repbox_health_unavailable")
+        return result
+
+    browser_studio_url = studio_url.replace("127.0.0.1", "host.docker.internal").replace("localhost", "host.docker.internal")
+    start_url = f"{browser_studio_url.rstrip('/')}/"
+    session_name = f"morpheus-live-probe-{project_id}"
+
+    def create_session() -> tuple[int, Any]:
+        status_code, payload, _ = http.request(
+            "POST",
+            f"{repbox_url}/browser/sessions",
+            label="repbox.browser.create_session",
+            json_body={"name": session_name, "start_url": start_url, "viewport_width": 1440, "viewport_height": 900},
+            timeout=60,
+            contact_kind="repbox",
+        )
+        return status_code, payload
+
+    status, created = create_session()
+    if status == 429:
+        result["closed_stale_sessions"] = close_repbox_probe_sessions(http, repbox_url=repbox_url, project_id=project_id)
+        status, created = create_session()
+
+    session_id = str(as_dict(as_dict(created).get("session")).get("session_id") or as_dict(created).get("session_id") or "")
+    result["session_id"] = session_id or None
+    if status >= 400 or not session_id:
+        result["issues"].append("repbox_session_create_failed")
+        return result
+
+    project_ref = supabase_project_ref(supabase_url)
+    storage_key = f"sb-{project_ref}-auth-token"
+    safe_session = {
+        key: auth_session.get(key)
+        for key in ("access_token", "refresh_token", "expires_in", "expires_at", "token_type", "user")
+        if key in auth_session
+    }
+    inline_script = (
+        "() => {"
+        f"localStorage.setItem({json.dumps(storage_key)}, JSON.stringify({json.dumps(safe_session)}));"
+        "return {ok:true};"
+        "}"
+    )
+    http.request(
+        "POST",
+        f"{repbox_url}/browser/sessions/{session_id}/action",
+        label="repbox.browser.inject_supabase_session",
+        json_body={"action": "evaluate", "script": inline_script, "timeout_ms": 10000},
+        timeout=30,
+        contact_kind="repbox",
+    )
+
+    http.request(
+        "POST",
+        f"{repbox_url}/browser/sessions/{session_id}/navigate",
+        label="repbox.browser.navigate.project",
+        json_body={"url": f"{start_url}projects/{project_id}", "wait_until": "networkidle", "timeout_ms": 60000},
+        timeout=75,
+        contact_kind="repbox",
+    )
+    status, observed, _ = http.request(
+        "POST",
+        f"{repbox_url}/browser/sessions/{session_id}/observe",
+        label="repbox.browser.observe.project",
+        json_body={"include_screenshot": True, "include_dom": True, "full_page": False, "max_text_length": 30000, "max_html_length": 50000, "max_elements": 400},
+        timeout=60,
+        contact_kind="repbox",
+    )
+    observation = as_dict(as_dict(observed).get("observation"))
+    dom = as_dict(observation.get("dom"))
+    result["observe"] = {
+        "status": status,
+        "text_chars": len(str(dom.get("text") or "")),
+        "text_sample": str(dom.get("text") or "")[:1500],
+        "interactive_count": len(as_list(dom.get("interactive"))),
+        "has_screenshot": bool(observation.get("screenshot_base64")),
+        "url": as_dict(observation.get("session")).get("url"),
+    }
+    status, logs, _ = http.request(
+        "GET",
+        f"{repbox_url}/browser/sessions/{session_id}/logs?limit=200",
+        label="repbox.browser.logs",
+        timeout=30,
+        contact_kind="repbox",
+        store_response_sample=True,
+    )
+    events = as_list(as_dict(logs).get("events"))
+    result["browser_logs"] = {
+        "status": status,
+        "event_count": len(events),
+        "error_count": sum(1 for event in events if str(as_dict(event).get("level") or "").lower() == "error"),
+        "warning_count": sum(1 for event in events if str(as_dict(event).get("level") or "").lower() == "warning"),
+        "errors": [
+            {
+                "type": as_dict(event).get("type"),
+                "message": str(as_dict(event).get("message") or "")[:500],
+            }
+            for event in events
+            if str(as_dict(event).get("level") or "").lower() == "error"
+        ][:20],
+        "warnings": [
+            {
+                "type": as_dict(event).get("type"),
+                "message": str(as_dict(event).get("message") or "")[:500],
+            }
+            for event in events
+            if str(as_dict(event).get("level") or "").lower() == "warning"
+        ][:20],
+    }
+    http.request(
+        "POST",
+        f"{repbox_url}/operations/log",
+        label="repbox.operations.log_probe_complete",
+        json_body={
+            "source": "morpheus_live_pipeline_probe",
+            "level": "info",
+            "message": "Morpheus live pipeline probe completed browser observation",
+            "data": {"project_id": project_id},
+            "session_id": session_id,
+        },
+        timeout=15,
+        contact_kind="repbox",
+    )
+    status, _, _ = http.request(
+        "DELETE",
+        f"{repbox_url}/browser/sessions/{session_id}",
+        label="repbox.browser.close_session",
+        timeout=30,
+        contact_kind="repbox",
+    )
+    result["closed_session"] = 200 <= status < 300
+    return result
+
+
+def close_repbox_probe_sessions(http: ProbeHTTP, *, repbox_url: str, project_id: str) -> int:
+    status, payload, _ = http.request(
+        "GET",
+        f"{repbox_url}/browser/sessions",
+        label="repbox.browser.list_sessions_for_cleanup",
+        timeout=30,
+        contact_kind="repbox",
+    )
+    if status >= 400:
+        return 0
+    closed = 0
+    for session in as_list(as_dict(payload).get("sessions")):
+        session_dict = as_dict(session)
+        name = str(session_dict.get("name") or "")
+        session_id = str(session_dict.get("session_id") or "")
+        if not session_id or not name.startswith("morpheus-live-probe-"):
+            continue
+        if project_id not in name:
+            continue
+        close_status, _, _ = http.request(
+            "DELETE",
+            f"{repbox_url}/browser/sessions/{session_id}",
+            label="repbox.browser.close_stale_probe_session",
+            timeout=30,
+            contact_kind="repbox",
+        )
+        if 200 <= close_status < 300:
+            closed += 1
+    return closed
+
+
+def supabase_project_ref(url: str) -> str:
+    host = urllib.parse.urlsplit(url).netloc
+    return host.split(".", 1)[0]
+
+
+def maybe_query_team_console(
+    http: ProbeHTTP,
+    *,
+    gateway_url: str,
+    token: str,
+    project_id: str,
+) -> dict[str, Any]:
+    result: dict[str, Any] = {"available": False}
+    status, teams_payload, _ = http.request(
+        "GET",
+        f"{gateway_url}/api/team/teams",
+        label="gateway.team_console.teams",
+        headers=auth_headers(token),
+        timeout=45,
+        store_response_sample=True,
+    )
+    teams = as_list(as_dict(teams_payload).get("teams"))
+    if status >= 400 or not teams:
+        result["status"] = status
+        return result
+    result["available"] = True
+    result["team_count"] = len(teams)
+    team_id = str(as_dict(teams[0]).get("id") or "")
+    result["team_id"] = team_id
+    if team_id:
+        status, costs, _ = http.request(
+            "GET",
+            f"{gateway_url}/api/team/{team_id}/costs/overview",
+            label="gateway.team_console.costs_overview",
+            headers=auth_headers(token),
+            timeout=90,
+            store_response_sample=True,
+        )
+        project_costs = [
+            row for row in as_list(as_dict(costs).get("project_costs"))
+            if as_dict(row).get("project_id") == project_id
+        ]
+        result["costs_overview_status"] = status
+        result["project_cost_rows"] = redact_for_report(project_costs)
+        result["mechanical_totals"] = redact_for_report(as_dict(costs).get("mechanical_totals"))
+    return result
+
+
+def write_report(out_dir: Path, run_id: str, report: dict[str, Any]) -> tuple[Path, Path]:
+    target_dir = out_dir / run_id
+    target_dir.mkdir(parents=True, exist_ok=True)
+    json_path = target_dir / "report.json"
+    md_path = target_dir / "summary.md"
+    json_path.write_text(json.dumps(redact_for_report(report), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    md_path.write_text(render_markdown_summary(report), encoding="utf-8")
+    return json_path, md_path
+
+
+def render_markdown_summary(report: dict[str, Any]) -> str:
+    project_id = report.get("project_id") or ""
+    phase_results = report.get("phase_results") or {}
+    graph = report.get("graph_analysis") or {}
+    costs = (report.get("costs") or {}).get("totals") or {}
+    assets = report.get("asset_breakdown") or {}
+    onboarding = report.get("onboarding_input") or {}
+    failures = report.get("failure_points") or graph.get("failure_points") or []
+    lines = [
+        f"# Live Pipeline Probe: {project_id}",
+        "",
+        f"- Run id: `{report.get('run_id')}`",
+        f"- Target phase: `{report.get('target_phase')}`",
+        f"- Phase results: `{phase_results}`",
+        f"- Estimated API cost: `${float(costs.get('estimated_cost_usd') or 0):.6f}`",
+        f"- LLM calls/token rows: `{costs.get('token_rows', 0)}`",
+        f"- Image generations: `{costs.get('image_generations', 0)}`",
+        f"- Video generations: `{costs.get('video_generations', 0)}`",
+        f"- Storage media assets: `{assets.get('media_asset_count', 0)}`",
+        f"- Storage frame images: `{assets.get('frame_image_count', 0)}`",
+        f"- Onboarding input chars: `{onboarding.get('submitted_description_chars') or onboarding.get('stored_concept_json_chars') or onboarding.get('stored_description_chars') or 0}`",
+        "",
+        "## Failure Points",
+    ]
+    if failures:
+        lines.extend(f"- `{item}`" for item in failures)
+    else:
+        lines.append("- None detected by the mechanical probe.")
+    render = graph.get("rendering_breakdown") or {}
+    refs = (graph.get("frame_reference_breakdown") or {}).get("aggregate") or {}
+    lines.extend(
+        [
+            "",
+            "## Rendering",
+            f"- Graph frames: `{render.get('graph_frame_count', 0)}`",
+            f"- Composed images ready: `{render.get('composed_image_ready_count', 0)}`",
+            f"- Storage-composed images ready: `{render.get('storage_composed_image_ready_count', 0)}`",
+            f"- Supabase frame image assets: `{assets.get('frame_image_count', 0)}`",
+            f"- Frames with prompt JSON: `{refs.get('frames_with_prompt_json', 0)}`",
+            f"- Missing reference images on disk: `{refs.get('reference_images_missing_on_disk', 0)}`",
+            "",
+            "## Contacts",
+            f"- API contacts: `{len((report.get('contacts') or {}).get('api') or [])}`",
+            f"- Supabase contacts: `{len((report.get('contacts') or {}).get('supabase') or [])}`",
+            f"- Graph contacts: `{len((report.get('contacts') or {}).get('graph') or [])}`",
+            f"- REP-Box contacts: `{len((report.get('contacts') or {}).get('repbox') or [])}`",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run a live Morpheus pipeline probe with redacted mechanical reporting.")
+    parser.add_argument("--env-file", type=Path, default=None)
+    parser.add_argument("--gateway-url", default="http://127.0.0.1:3000")
+    parser.add_argument("--sidecar-url", default="http://127.0.0.1:8000")
+    parser.add_argument("--studio-url", default="http://127.0.0.1:5173")
+    parser.add_argument("--repbox-url", default="http://127.0.0.1:8010")
+    parser.add_argument("--projects-root", type=Path, default=None)
+    parser.add_argument("--out-dir", type=Path, default=Path(".test-artifacts/live_pipeline_probe"))
+    parser.add_argument("--run-id", default=now_id())
+    parser.add_argument("--project-name", default="")
+    parser.add_argument("--existing-project-id", default="")
+    parser.add_argument("--analyze-only", action="store_true", help="Skip phase driving and report on an existing project state.")
+    parser.add_argument("--frame-budget", type=int, default=6)
+    parser.add_argument("--target-phase", type=int, choices=[1, 3, 4, 5], default=4)
+    parser.add_argument("--timeout-seconds", type=int, default=2400)
+    parser.add_argument("--poll-interval", type=float, default=10.0)
+    parser.add_argument("--skip-repbox", action="store_true")
+    parser.add_argument("--cleanup", action="store_true")
+    args = parser.parse_args(argv)
+
+    contacts = ContactLog()
+    http = ProbeHTTP(contacts)
+    report: dict[str, Any] = {
+        "run_id": args.run_id,
+        "started_at": datetime.now(timezone.utc).isoformat(),
+        "target_phase": args.target_phase,
+        "frame_budget": args.frame_budget,
+        "failure_points": [],
+    }
+    project_id = ""
+    token = ""
+    seed_description: str | None = None
+    try:
+        load_probe_env(args.env_file)
+        env = require_env(
+            [
+                "SUPABASE_URL",
+                "SUPABASE_ANON_KEY",
+                "SUPABASE_SERVICE_ROLE_KEY",
+                "TEST_ACCOUNT_USER",
+                "TEST_USER_PASSWORD",
+            ]
+        )
+        gateway_url = normalize_base_url(args.gateway_url)
+        sidecar_url = normalize_base_url(args.sidecar_url)
+
+        auth_session = sign_in(http, env)
+        token = str(auth_session.get("access_token") or "")
+        user = as_dict(auth_session.get("user"))
+        owner_user_id = str(user.get("id") or "")
+        report["auth"] = {
+            "signed_in": True,
+            "user_id": owner_user_id,
+            "email": user.get("email"),
+            "env_file_loaded": bool(args.env_file),
+        }
+
+        http.request("GET", f"{gateway_url}/health", label="gateway.health", timeout=20, store_response_sample=True)
+        http.request("GET", f"{gateway_url}/auth/config", label="gateway.auth.config", timeout=20)
+        http.request("GET", f"{gateway_url}/auth/bootstrap", label="gateway.auth.bootstrap", headers=auth_headers(token), timeout=45, store_response_sample=True)
+        http.request("GET", f"{sidecar_url}/health", label="sidecar.health", timeout=20, store_response_sample=True)
+
+        if args.existing_project_id:
+            project_id = args.existing_project_id
+            report["project_created"] = False
+        else:
+            project_name = args.project_name or f"codex_state_probe_{args.run_id.lower()}"
+            seed_description = create_seed_description(args.frame_budget)
+            report["onboarding_input"] = summarize_onboarding_input({}, seed_description)
+            status, summary, _ = http.request(
+                "POST",
+                f"{gateway_url}/bridge/projects",
+                label="gateway.bridge.create_project",
+                headers=auth_headers(token),
+                json_body={
+                    "name": project_name,
+                    "description": seed_description,
+                    "creativityLevel": "strict",
+                    "frameBudget": args.frame_budget,
+                    "mediaStyle": "live_clear",
+                },
+                timeout=180,
+                store_response_sample=True,
+            )
+            if status >= 400 or not isinstance(summary, dict):
+                raise RuntimeError("Project creation failed; see gateway.bridge.create_project contact")
+            project_id = project_id_from_summary(summary, project_name)
+            report["project_created"] = True
+            report["project_summary"] = redact_for_report(summary)
+
+        report["project_id"] = project_id
+        http.request(
+            "POST",
+            f"{gateway_url}/bridge/projects/{project_id}/select",
+            label="gateway.bridge.select_project",
+            headers=auth_headers(token),
+            timeout=120,
+            store_response_sample=True,
+        )
+
+        if args.projects_root is not None:
+            projects_root = args.projects_root
+        elif str(os.environ.get("SCREENWIRE_PROJECTS_ROOT") or "").strip():
+            projects_root = Path(str(os.environ["SCREENWIRE_PROJECTS_ROOT"]))
+        else:
+            projects_root = Path(os.environ.get("SCREENWIRE_LOCAL_DATA_DIR", "/data")) / "projects"
+        project_dir = find_project_dir(projects_root.expanduser(), owner_user_id, project_id, contacts)
+        report["project_dir"] = str(project_dir) if project_dir else None
+
+        if not args.analyze_only:
+            report["phase_results"] = drive_pipeline(
+                http,
+                gateway_url=gateway_url,
+                project_id=project_id,
+                token=token,
+                project_dir=project_dir,
+                target_phase=args.target_phase,
+                timeout_seconds=args.timeout_seconds,
+                poll_interval=args.poll_interval,
+                contacts=contacts,
+            )
+        else:
+            report["phase_results"] = {"existing_project": "analysis_only"}
+
+        supabase_rows = collect_supabase_rows(
+            http,
+            supabase_url=env["SUPABASE_URL"],
+            service_key=env["SUPABASE_SERVICE_ROLE_KEY"],
+            project_id=project_id,
+        )
+        report["supabase_row_counts"] = {table: len(rows) for table, rows in supabase_rows.items()}
+        report["costs"] = summarize_costs(supabase_rows)
+        report["asset_breakdown"] = summarize_assets(supabase_rows)
+        report["onboarding_input"] = {
+            **as_dict(report.get("onboarding_input")),
+            **summarize_onboarding_input(supabase_rows, seed_description),
+        }
+        report["supabase_samples"] = redact_for_report({table: rows[:10] for table, rows in supabase_rows.items()})
+
+        report["team_console"] = maybe_query_team_console(
+            http,
+            gateway_url=gateway_url,
+            token=token,
+            project_id=project_id,
+        )
+
+        storage_asset_paths = {
+            str(row.get("logical_path") or "")
+            for row in supabase_rows.get("screenwire_project_assets", [])
+            if str(row.get("logical_path") or "")
+        }
+        report["graph_analysis"] = analyze_project_graph(project_dir, contacts, storage_asset_paths)
+        if not args.skip_repbox:
+            report["repbox"] = run_repbox_probe(
+                http,
+                repbox_url=args.repbox_url,
+                studio_url=args.studio_url,
+                supabase_url=env["SUPABASE_URL"],
+                auth_session=auth_session,
+                project_id=project_id,
+            )
+        else:
+            report["repbox"] = {"enabled": False, "skipped": True}
+
+        report["failure_points"] = list(report.get("graph_analysis", {}).get("failure_points") or [])
+        report["failure_points"].extend(derive_observability_failures(report))
+        if any(str(value).startswith("timeout") or value == "blocked" for value in (report.get("phase_results") or {}).values()):
+            report["failure_points"].append("pipeline_phase_timeout_or_blocked")
+        report["failure_points"] = list(dict.fromkeys(report["failure_points"]))
+
+        if args.cleanup and report.get("project_created") and project_id:
+            http.request(
+                "DELETE",
+                f"{gateway_url}/bridge/projects/{project_id}",
+                label="gateway.bridge.delete_project.cleanup",
+                headers=auth_headers(token),
+                timeout=180,
+                store_response_sample=True,
+            )
+
+        report["completed_at"] = datetime.now(timezone.utc).isoformat()
+        report["contacts"] = {
+            "api": contacts.api,
+            "supabase": contacts.supabase,
+            "repbox": contacts.repbox,
+            "graph": contacts.graph,
+        }
+        json_path, md_path = write_report(args.out_dir, args.run_id, report)
+        print(json.dumps({"report_json": str(json_path), "summary_md": str(md_path), "project_id": project_id, "failure_points": report["failure_points"]}, indent=2))
+        return 0 if not report["failure_points"] else 2
+    except Exception as exc:  # noqa: BLE001 - write partial report for debugging
+        report["error"] = f"{type(exc).__name__}: {exc}"
+        report["project_id"] = project_id
+        report["completed_at"] = datetime.now(timezone.utc).isoformat()
+        report["contacts"] = {
+            "api": contacts.api,
+            "supabase": contacts.supabase,
+            "repbox": contacts.repbox,
+            "graph": contacts.graph,
+        }
+        json_path, md_path = write_report(args.out_dir, args.run_id, report)
+        print(json.dumps({"report_json": str(json_path), "summary_md": str(md_path), "error": report["error"]}, indent=2), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
+
 ## `scripts/morpheus_lint.py`
 
 ```python
@@ -186811,6 +189006,7 @@ from pipeline.graph.runtime_state import (
     mark_cast_age_identity_asset,
     mark_cast_variant_asset,
     mark_cast_asset,
+    mark_location_asset,
     mark_prop_variant_asset,
     save_graph_projection,
 )
@@ -186820,7 +189016,9 @@ from pipeline.graph.schema import (
     CastNode,
     CastStateVariant,
     FramePromptNode,
+    PropStateVariant,
     SpeciesRecord,
+    SubLocationNode,
 )
 from pipeline.graph.store import GraphStore
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
@@ -187061,7 +189259,7 @@ def test_prop_variant_asset_marks_media_path(tmp_path: Path) -> None:
     assert variant.image_path == "props/variants/prop_signal_pager_lit.png"
 
 
-def test_generate_one_preserves_prop_variant_tag(tmp_path: Path) -> None:
+def test_generate_state_edit_one_preserves_prop_variant_tag_and_base_input(tmp_path: Path) -> None:
     module = _load_graph_generate_assets_module()
 
     class FakeResponse:
@@ -187077,18 +189275,22 @@ def test_generate_one_preserves_prop_variant_tag(tmp_path: Path) -> None:
 
     class FakeClient:
         async def post(self, url: str, *, json: dict, timeout: int) -> FakeResponse:
-            assert url.endswith("/internal/generate-image")
+            assert url.endswith("/internal/edit-image")
+            assert json["input_path"].endswith("props/generated/prop_signal_pager.png")
             assert json["output_path"].endswith("props/variants/prop_signal_pager_lit.png")
             return FakeResponse()
 
     result = asyncio.run(
-        module.generate_one(
+        module.generate_state_edit_one(
             FakeClient(),
             {
                 "project_dir": tmp_path,
                 "category": "prop_variant",
                 "entity_id": "prop_signal_pager",
                 "variant_tag": "lit",
+                "base_abs": tmp_path / "props/generated/prop_signal_pager.png",
+                "prompt": "edit lit pager from base pager",
+                "size": "landscape_16_9",
                 "prompt_data": {"prompt": "lit pager", "size": "landscape_16_9"},
                 "out_rel": "props/variants/prop_signal_pager_lit.png",
                 "out_abs": tmp_path / "props/variants/prop_signal_pager_lit.png",
@@ -187102,6 +189304,55 @@ def test_generate_one_preserves_prop_variant_tag(tmp_path: Path) -> None:
     assert result["category"] == "prop_variant"
     assert result["entity_id"] == "prop_signal_pager"
     assert result["variant_tag"] == "lit"
+
+
+def test_phase4_prop_state_work_items_edit_from_base_prop_reference(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "props/generated/prop_signal_pager.png")
+    graph.props["prop_signal_pager"].state_variants["lit"] = PropStateVariant(
+        parent_node_id="prop_signal_pager",
+        state_tag="lit",
+        appearance="green screen actively glowing through the cracked cover",
+        operation="pulsing urgent alert",
+    )
+
+    work_items, projected = module._build_prop_variant_work_items(graph, tmp_path, skip_existing=False)
+
+    assert projected == []
+    assert len(work_items) == 1
+    item = work_items[0]
+    assert item["category"] == "prop_variant"
+    assert item["base_abs"] == tmp_path / "props/generated/prop_signal_pager.png"
+    assert item["out_rel"] == "props/variants/prop_signal_pager_lit.png"
+    assert "source image as the PropIdentity lock" in item["prompt"]
+    assert "green screen actively glowing" in item["prompt"]
+
+
+def test_phase4_location_state_work_items_edit_from_parent_location_reference(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "locations/primary/loc_rooftop.png")
+    mark_location_asset(graph, "loc_rooftop", "locations/primary/loc_rooftop.png")
+    graph.sublocations["loc_rooftop_antenna_bay"] = SubLocationNode(
+        location_id="loc_rooftop_antenna_bay",
+        parent_location_id="loc_rooftop",
+        name="Antenna Bay",
+        description="tight service bay around the antenna mast",
+        structures="antenna mast, cable tray, metal access ladder",
+        eastfacing="city skyline visible past the mast",
+    )
+
+    work_items, projected = module._build_location_state_work_items(graph, tmp_path, skip_existing=False)
+
+    assert projected == []
+    assert len(work_items) == 1
+    item = work_items[0]
+    assert item["category"] == "location_state"
+    assert item["base_abs"] == tmp_path / "locations/primary/loc_rooftop.png"
+    assert item["out_rel"] == "locations/primary/loc_rooftop_antenna_bay.png"
+    assert "source image as the LocationIdentity lock" in item["prompt"]
+    assert "tight service bay around the antenna mast" in item["prompt"]
 
 
 def test_cast_age_variant_assets_mark_nested_media_paths(tmp_path: Path) -> None:
@@ -189742,6 +191993,210 @@ def test_cast_composites_remain_taggable(tmp_path: Path) -> None:
     cast_ref = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
 
     assert not _is_never_tag_path(tmp_path, cast_ref)
+```
+
+## `tests/test_live_pipeline_probe.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts.live_pipeline_probe import (
+    ContactLog,
+    analyze_project_graph,
+    redact_for_report,
+    summarize_assets,
+    summarize_costs,
+)
+
+
+def _write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_redaction_strips_tokens_and_secret_keys() -> None:
+    report = redact_for_report(
+        {
+            "access_token": "fake-access-token",
+            "nested": {"Authorization": "Bearer super-secret"},
+            "url": "ws://example.test/path?access_token=fake-token-value&next=1",
+            "safe": "project_id",
+        }
+    )
+
+    assert report["access_token"] == "[redacted]"
+    assert report["nested"]["Authorization"] == "[redacted]"
+    assert "access_token=[redacted]" in report["url"]
+    assert report["safe"] == "project_id"
+
+
+def test_graph_analysis_flags_state_media_and_reference_failures(tmp_path: Path) -> None:
+    (tmp_path / "cast/variants").mkdir(parents=True)
+    (tmp_path / "cast/variants/cast_mara_school_uniform.png").write_bytes(b"png")
+    (tmp_path / "props/generated").mkdir(parents=True)
+    (tmp_path / "props/generated/prop_locket.png").write_bytes(b"png")
+
+    _write_json(
+        tmp_path / "project_manifest.json",
+        {"phases": {"phase_3": {"status": "complete"}}, "frames": [{"frameId": "f_001"}]},
+    )
+    _write_json(
+        tmp_path / "graph" / "narrative_graph.json",
+        {
+            "cast": {
+                "cast_mara": {
+                    "name": "Mara",
+                    "species": "human",
+                    "composite_path": "cast/composites/cast_mara_ref.png",
+                    "state_variants": {
+                        "school_uniform": {
+                            "media_path": "cast/variants/cast_mara_school_uniform.png",
+                            "description": "navy blazer",
+                        },
+                        "rain_jacket": {
+                            "media_path": "cast/variants/cast_mara_rain_jacket.png",
+                            "description": "yellow rain jacket",
+                        },
+                    },
+                }
+            },
+            "props": {
+                "prop_locket": {
+                    "name": "Locket",
+                    "image_path": "props/generated/prop_locket.png",
+                    "state_variants": {
+                        "open_photo_visible": {
+                            "media_path": "",
+                            "description": "open with photo",
+                        }
+                    },
+                }
+            },
+            "locations": {"loc_station": {"name": "Station"}},
+            "sublocations": {
+                "loc_station_platform": {
+                    "parent_location_id": "loc_station",
+                    "media_path": "locations/primary/loc_station_platform.png",
+                }
+            },
+            "frames": {
+                "f_001": {
+                    "frame_id": "f_001",
+                    "location_id": "loc_station_platform",
+                    "cast_visible": [
+                        {
+                            "cast_id": "cast_mara",
+                            "active_state_tag": "rain_jacket",
+                            "media_path": "cast/composites/cast_mara_ref.png",
+                        }
+                    ],
+                    "prop_visible": [
+                        {
+                            "prop_id": "prop_locket",
+                            "active_state_tag": "open_photo_visible",
+                            "media_path": "props/generated/prop_locket.png",
+                        }
+                    ],
+                }
+            },
+            "frame_prompt_nodes": {
+                "f_001": {
+                    "visible_cast_ids": ["cast_mara"],
+                    "visible_prop_ids": ["prop_locket"],
+                    "location_id": "loc_station_platform",
+                    "cast_media_paths": {"cast_mara": "cast/composites/cast_mara_ref.png"},
+                    "prop_media_paths": {"prop_locket": "props/generated/prop_locket.png"},
+                    "location_media_paths": {},
+                }
+            },
+        },
+    )
+    _write_json(
+        tmp_path / "frames" / "prompts" / "f_001_image.json",
+        {"reference_images": ["cast/composites/cast_mara_ref.png", "props/generated/prop_locket.png"]},
+    )
+
+    report = analyze_project_graph(tmp_path, ContactLog())
+
+    failures = report["failure_points"]
+    assert "cast_declared_state_media_missing:cast_mara:1" in failures
+    assert "cast_state_base_composite_fallback:cast_mara:1" in failures
+    assert "prop_declared_state_media_missing:prop_locket:1" in failures
+    assert "prop_state_base_image_fallback:prop_locket:1" in failures
+    assert "sublocation_prompt_media_missing:loc_station_platform:1" in failures
+    assert "frame_reference_reference_images_missing_on_disk:1" in failures
+
+
+def test_summarize_costs_counts_media_generations() -> None:
+    rows = {
+        "screenwire_token_usage": [
+            {
+                "provider": "xai",
+                "request_kind": "chat",
+                "input_tokens": 100,
+                "output_tokens": 25,
+                "estimated_cost_usd": 0.001,
+                "metadata": {},
+            },
+            {
+                "provider": "replicate",
+                "request_kind": "image",
+                "estimated_cost_usd": 0.05,
+                "metadata": {"media_generation": True, "generation_kind": "image"},
+            },
+            {
+                "provider": "replicate",
+                "request_kind": "video",
+                "estimated_cost_usd": 0.25,
+                "metadata": {"media_generation": True, "generation_kind": "video"},
+            },
+        ],
+        "screenwire_usage_jobs": [{"id": "job_1"}],
+    }
+
+    summary = summarize_costs(rows)
+
+    assert summary["totals"]["token_rows"] == 3
+    assert summary["totals"]["input_tokens"] == 100
+    assert summary["totals"]["image_generations"] == 1
+    assert summary["totals"]["video_generations"] == 1
+    assert summary["totals"]["estimated_cost_usd"] == 0.301
+
+
+def test_summarize_assets_counts_storage_frame_images() -> None:
+    rows = {
+        "screenwire_project_assets": [
+            {
+                "logical_path": "frames/composed/f_001_gen.png",
+                "asset_kind": "frame_image",
+                "content_type": "image/png",
+                "byte_size": 100,
+            },
+            {
+                "logical_path": "video/clips/f_001.mp4",
+                "asset_kind": "video_clip",
+                "content_type": "video/mp4",
+                "byte_size": 300,
+            },
+            {
+                "logical_path": "graph/narrative_graph.json",
+                "asset_kind": "graph_artifact",
+                "content_type": "application/json",
+                "byte_size": 20,
+            },
+        ]
+    }
+
+    summary = summarize_assets(rows)
+
+    assert summary["total_assets"] == 3
+    assert summary["media_asset_count"] == 2
+    assert summary["frame_image_count"] == 1
+    assert summary["by_kind"]["frame_image"]["bytes"] == 100
+    assert summary["by_root"]["frames"]["count"] == 1
 ```
 
 ## `tests/test_manifest_beat_drift.py`

@@ -39,9 +39,16 @@ from pipeline.graph.runtime_state import (
     project_relative_path,
     save_graph_projection,
 )
-from pipeline.graph.schema import CastAgeVariant, CastStateVariant
+from pipeline.graph.schema import CastAgeVariant, CastStateVariant, PropStateVariant
 from pipeline.graph.store import GraphStore
-from media.paths import cast_age_identity_path, cast_composite_path, cast_variant_path, entity_image_candidates
+from media.paths import (
+    cast_age_identity_path,
+    cast_composite_path,
+    cast_variant_path,
+    entity_image_candidates,
+    location_primary_path,
+    prop_image_path,
+)
 from core.telemetry import current_phase, current_run_id
 
 
@@ -113,10 +120,7 @@ def _iter_entity_ids(graph, category: str) -> list[str]:
     if category == "cast":
         return sorted(graph.cast.keys())
     if category == "locations":
-        return sorted(
-            list(graph.locations.keys())
-            + list((getattr(graph, "sublocations", {}) or {}).keys())
-        )
+        return sorted(graph.locations.keys())
     if category == "props":
         return sorted(graph.props.keys())
     return []
@@ -953,6 +957,53 @@ def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: b
     return work_items, projected_results
 
 
+def _prop_base_reference_path(project_dir: Path, prop_id: str, prop) -> Path:
+    rel = str(getattr(prop, "image_path", "") or "").strip() or prop_image_path(prop_id)
+    return project_dir / rel
+
+
+def _prop_variant_detail_text(variant: PropStateVariant) -> str:
+    parts = [
+        str(getattr(variant, "name", "") or "").strip(),
+        str(getattr(variant, "description", "") or "").strip(),
+        str(getattr(variant, "appearance", "") or "").strip(),
+        str(getattr(variant, "operation", "") or "").strip(),
+        str(getattr(variant, "use", "") or "").strip(),
+        ", ".join(str(item).strip() for item in (getattr(variant, "states", []) or []) if str(item).strip()),
+    ]
+    return "; ".join(part for part in parts if part)
+
+
+def _prop_variant_edit_prompt(prop, variant: PropStateVariant) -> str:
+    tag = str(getattr(variant, "state_tag", "") or "").strip() or "base"
+    details = _prop_variant_detail_text(variant) or (
+        f"make the object appear in the '{_humanize_tag(tag)}' state"
+    )
+    name = str(getattr(prop, "name", "") or getattr(prop, "prop_id", "") or "this prop").strip()
+    base_details = " ".join(
+        part
+        for part in [
+            str(getattr(prop, "description", "") or "").strip(),
+            str(getattr(prop, "appearance", "") or "").strip(),
+            str(getattr(prop, "use", "") or "").strip(),
+        ]
+        if part
+    )
+    base_line = f"Base object identity: {base_details}\n" if base_details else ""
+    return (
+        f"Create one object-only reference image of {name}: prop state '{_humanize_tag(tag)}'.\n"
+        f"Edit instruction: {details}.\n"
+        + base_line
+        + "Use the source image as the PropIdentity lock. Preserve the same object identity, silhouette, scale, "
+        "materials, manufacturing logic, visual style, and neutral presentation. Apply only the visible state details "
+        "required by this PropStateVariant, such as open/closed position, damage, light, wear, contents, operation, "
+        "surface condition, or held-action evidence. Do not redesign the prop into a new object and do not add story "
+        "subjects outside the prop state. Output exactly one object reference on a neutral surface: no people, no hands, "
+        "no faces, no readable text, no pseudo-writing, no labels, no logos, no watermarks, no UI, no split panels, "
+        "no before-and-after layout."
+    )
+
+
 def _build_prop_variant_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
     work_items: list[dict] = []
     projected_results: list[dict] = []
@@ -960,6 +1011,22 @@ def _build_prop_variant_work_items(graph, project_dir: Path, *, skip_existing: b
         for tag, variant in sorted((getattr(prop, "state_variants", {}) or {}).items()):
             state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip()
             if not state_tag or state_tag == "base":
+                continue
+            base_path = _prop_base_reference_path(project_dir, prop_id, prop)
+            if not _is_decodable_entity_asset(base_path):
+                print(
+                    f"  SKIP: prop variant {prop_id}:{state_tag} — "
+                    f"missing base prop reference {base_path}"
+                )
+                _emit_marker(
+                    "CHECKPOINT",
+                    kind="prop_variant",
+                    id=f"{prop_id}:{state_tag}",
+                    status="skipped",
+                    reason="base_prop_missing",
+                    base_path=str(base_path),
+                    duration_ms=0,
+                )
                 continue
             prompt_data = assemble_prop_prompt(graph, prop_id, state_tag=state_tag)
             out_rel = str(prompt_data["out_path"])
@@ -984,11 +1051,150 @@ def _build_prop_variant_work_items(graph, project_dir: Path, *, skip_existing: b
                     "category": "prop_variant",
                     "entity_id": prop_id,
                     "variant_tag": state_tag,
+                    "base_abs": base_path,
+                    "prompt": _prop_variant_edit_prompt(prop, variant),
+                    "size": prompt_data.get("size", "landscape_16_9"),
                     "prompt_data": prompt_data,
                     "out_rel": out_rel,
                     "out_abs": out_abs,
                 }
             )
+    return work_items, projected_results
+
+
+def _location_base_reference_path(project_dir: Path, location_id: str, location) -> Path:
+    rel = str(
+        getattr(location, "media_path", "")
+        or getattr(location, "primary_image_path", "")
+        or ""
+    ).strip() or location_primary_path(location_id)
+    return project_dir / rel
+
+
+def _location_state_edit_prompt(graph, sublocation, prompt_data: dict) -> str:
+    location_id = str(getattr(sublocation, "location_id", "") or prompt_data.get("location_id") or "").strip()
+    parent_id = str(getattr(sublocation, "parent_location_id", "") or "").strip()
+    parent = (getattr(graph, "locations", {}) or {}).get(parent_id)
+    parent_name = str(getattr(parent, "name", "") or parent_id or "the parent location").strip()
+    sub_name = str(getattr(sublocation, "name", "") or location_id or "this sublocation").strip()
+    details = " ".join(
+        part
+        for part in [
+            str(getattr(sublocation, "description", "") or "").strip(),
+            str(getattr(sublocation, "size", "") or "").strip(),
+            str(getattr(sublocation, "structures", "") or "").strip(),
+            str(getattr(sublocation, "appearance", "") or "").strip(),
+            str(getattr(sublocation, "northfacing", "") or "").strip(),
+            str(getattr(sublocation, "southfacing", "") or "").strip(),
+            str(getattr(sublocation, "eastfacing", "") or "").strip(),
+            str(getattr(sublocation, "westfacing", "") or "").strip(),
+            str(getattr(sublocation, "exterior_view", "") or "").strip(),
+        ]
+        if part
+    )
+    prompt_text = str(prompt_data.get("prompt") or "").strip()
+    landmarks: list[str] = []
+    for landmark in getattr(sublocation, "landmarks", []) or []:
+        tag = str(getattr(landmark, "tag", "") or "").strip()
+        desc = str(getattr(landmark, "visual_description", "") or "").strip()
+        placement = ", ".join(
+            part
+            for part in [
+                str(getattr(landmark, "wall_or_floor", "") or "").strip(),
+                str(getattr(landmark, "fixed_or_movable", "") or "").strip(),
+            ]
+            if part
+        )
+        if tag and desc:
+            landmarks.append(f"{tag} ({placement}): {desc}" if placement else f"{tag}: {desc}")
+        elif desc:
+            landmarks.append(desc)
+    landmark_line = f" Required fixed landmarks: {'; '.join(landmarks)}." if landmarks else ""
+    return (
+        f"Create one environment reference image for location state '{location_id}' ({sub_name}) inside {parent_name}.\n"
+        f"Edit instruction: recompose the source image into this specific sublocation/state while preserving the parent location identity. "
+        f"State details: {details or prompt_text}."
+        + landmark_line
+        + "\nUse the source image as the LocationIdentity lock. Preserve the same world era, technology level, architectural language, "
+        "materials, scale, atmospheric logic, visual style, and production-design continuity. Apply only the sublocation/state details "
+        "declared for this location id, including spatial orientation anchors and fixed landmarks. Do not introduce new story subjects, "
+        "new technology, new signage, new props, vehicles, weapons, documents, or extra architecture unless explicitly required by this "
+        "sublocation/state. Single coherent environmental reference only: no people, no split panels, no labels, no global title, no "
+        "caption, no watermark, no UI, no readable text."
+    )
+
+
+def _build_location_state_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
+    work_items: list[dict] = []
+    projected_results: list[dict] = []
+    for location_id, sublocation in sorted((getattr(graph, "sublocations", {}) or {}).items()):
+        parent_id = str(getattr(sublocation, "parent_location_id", "") or "").strip()
+        parent = (getattr(graph, "locations", {}) or {}).get(parent_id)
+        if parent is None:
+            print(f"  SKIP: location state {location_id} — missing parent location {parent_id or '<none>'}")
+            _emit_marker(
+                "CHECKPOINT",
+                kind="location_state",
+                id=location_id,
+                status="skipped",
+                reason="parent_location_missing",
+                parent_location_id=parent_id,
+                duration_ms=0,
+            )
+            continue
+        base_path = _location_base_reference_path(project_dir, parent_id, parent)
+        if not _is_decodable_entity_asset(base_path):
+            print(
+                f"  SKIP: location state {location_id} — "
+                f"missing parent location reference {base_path}"
+            )
+            _emit_marker(
+                "CHECKPOINT",
+                kind="location_state",
+                id=location_id,
+                status="skipped",
+                reason="parent_location_reference_missing",
+                base_path=str(base_path),
+                duration_ms=0,
+            )
+            continue
+        prompt_data = assemble_location_prompt(graph, location_id)
+        out_rel = str(prompt_data["out_path"])
+        out_abs = project_dir / out_rel
+        existing_media_path = str(
+            getattr(sublocation, "media_path", "")
+            or getattr(sublocation, "primary_image_path", "")
+            or ""
+        ).strip()
+        existing_path = project_dir / existing_media_path if existing_media_path else out_abs
+        if skip_existing and _is_decodable_entity_asset(existing_path):
+            projected_results.append(
+                {
+                    "success": True,
+                    "existing": True,
+                    "category": "location_state",
+                    "entity_id": location_id,
+                    "parent_location_id": parent_id,
+                    "variant_tag": location_id,
+                    "path": str(existing_path),
+                }
+            )
+            continue
+        work_items.append(
+            {
+                "project_dir": project_dir,
+                "category": "location_state",
+                "entity_id": location_id,
+                "parent_location_id": parent_id,
+                "variant_tag": location_id,
+                "base_abs": base_path,
+                "prompt": _location_state_edit_prompt(graph, sublocation, prompt_data),
+                "size": prompt_data.get("size", "landscape_16_9"),
+                "prompt_data": prompt_data,
+                "out_rel": out_rel,
+                "out_abs": out_abs,
+            }
+        )
     return work_items, projected_results
 
 
@@ -1168,6 +1374,186 @@ async def generate_cast_variant_batch(
                         )
             print(
                 f"  Variant batch {batch_num}/{total_batches} complete — "
+                f"{batch_success} OK, {batch_failed} failed"
+            )
+
+    return success, failed, results
+
+
+async def generate_state_edit_one(
+    client: httpx.AsyncClient,
+    item: dict,
+    *,
+    run_id: str = "",
+    phase: str = "",
+) -> dict:
+    """Generate a state-level reference by editing a base reference image."""
+    import time as _time
+
+    category = str(item.get("category") or "state_variant")
+    entity_id = str(item.get("entity_id") or "")
+    tag = str(item.get("variant_tag") or "")
+    marker_id = f"{entity_id}:{tag}" if tag and tag != entity_id else entity_id
+    out_abs: Path = item["out_abs"]
+    out_abs.parent.mkdir(parents=True, exist_ok=True)
+    started = _time.monotonic()
+
+    _emit_marker(
+        "ACTIVITY",
+        kind=category,
+        id=marker_id,
+        action="edit",
+        endpoint="edit-image",
+    )
+
+    body = {
+        "input_path": str(item["base_abs"]),
+        "prompt": item["prompt"],
+        "size": str(item.get("size") or "landscape_16_9"),
+        "output_path": str(out_abs),
+        "output_format": "png",
+        "run_id": run_id or None,
+        "phase": phase,
+    }
+
+    try:
+        resp = await client.post(f"{SERVER_URL}/internal/edit-image", json=body, timeout=300)
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        if resp.status_code == 502:
+            detail = "502 prediction failure"
+            error_type = "MODEL_ERROR"
+            try:
+                payload = resp.json()
+                detail_payload = payload.get("detail", detail)
+                if isinstance(detail_payload, dict):
+                    error_type = str(detail_payload.get("failure_type") or error_type)
+                    detail = str(detail_payload.get("error") or detail)
+                else:
+                    detail = str(detail_payload)
+            except Exception:
+                if resp.text:
+                    detail = resp.text
+            _emit_marker(
+                "CHECKPOINT",
+                kind=category,
+                id=marker_id,
+                status="failed",
+                error_type=error_type,
+                duration_ms=duration_ms,
+            )
+            return {
+                "success": False,
+                "category": category,
+                "entity_id": entity_id,
+                "variant_tag": tag,
+                "parent_location_id": item.get("parent_location_id", ""),
+                "path": str(out_abs),
+                "error": detail,
+            }
+        resp.raise_for_status()
+        try:
+            response_payload = resp.json() if resp.content else {}
+        except Exception:
+            response_payload = {}
+        model_used = str(response_payload.get("model") or "")
+        _emit_marker(
+            "CHECKPOINT",
+            kind=category,
+            id=marker_id,
+            status="succeeded",
+            path=item["out_rel"],
+            model=model_used,
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": True,
+            "category": category,
+            "entity_id": entity_id,
+            "variant_tag": tag,
+            "parent_location_id": item.get("parent_location_id", ""),
+            "path": str(out_abs),
+            "base_path": str(item["base_abs"]),
+        }
+    except Exception as exc:
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind=category,
+            id=marker_id,
+            status="failed",
+            error_type=type(exc).__name__,
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": False,
+            "category": category,
+            "entity_id": entity_id,
+            "variant_tag": tag,
+            "parent_location_id": item.get("parent_location_id", ""),
+            "path": str(out_abs),
+            "error": str(exc),
+        }
+
+
+async def generate_state_edit_batch(
+    items: list[dict],
+    *,
+    batch_size: int,
+    run_id: str = "",
+    phase: str = "",
+) -> tuple[int, int, list[dict]]:
+    batch_size = min(batch_size, 10)
+    success = 0
+    failed = 0
+    results: list[dict] = []
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for item in items:
+        group_key = str(item.get("parent_location_id") or item.get("entity_id") or "")
+        grouped[group_key].append(item)
+    groups = list(grouped.items())
+
+    async def generate_group(client: httpx.AsyncClient, group_items: list[dict]) -> list[dict]:
+        group_results: list[dict] = []
+        for group_item in group_items:
+            group_results.append(await generate_state_edit_one(client, group_item, run_id=run_id, phase=phase))
+        return group_results
+
+    async with httpx.AsyncClient() as client:
+        for i in range(0, len(groups), batch_size):
+            batch = groups[i:i + batch_size]
+            batch_num = (i // batch_size) + 1
+            total_batches = (len(groups) + batch_size - 1) // batch_size
+            prompt_count = sum(len(group_items) for _, group_items in batch)
+            print(
+                f"  State edit batch {batch_num}/{total_batches} — dispatching "
+                f"{prompt_count} item(s) across {len(batch)} source group(s)"
+            )
+            tasks = [
+                asyncio.create_task(generate_group(client, group_items))
+                for _, group_items in batch
+            ]
+            batch_success = 0
+            batch_failed = 0
+            for completed_idx, task in enumerate(asyncio.as_completed(tasks), 1):
+                group_results = await task
+                for result in group_results:
+                    results.append(result)
+                    if result.get("success"):
+                        success += 1
+                        batch_success += 1
+                        print(
+                            f"  OK: {Path(result['path']).name} "
+                            f"({completed_idx}/{len(batch)} source group in state edit batch)"
+                        )
+                    else:
+                        failed += 1
+                        batch_failed += 1
+                        print(
+                            f"  FAIL: {Path(result['path']).name} — "
+                            f"{result.get('error', 'unknown')}"
+                        )
+            print(
+                f"  State edit batch {batch_num}/{total_batches} complete — "
                 f"{batch_success} OK, {batch_failed} failed"
             )
 
@@ -1378,6 +1764,75 @@ def main() -> None:
             )
             graph_updates += 1
 
+        if category == "locations":
+            location_state_work_items, location_state_projected_results = _build_location_state_work_items(
+                graph,
+                project_dir,
+                skip_existing=args.skip_existing,
+            )
+            location_state_work_items = _dedupe_generation_work_items(
+                location_state_work_items,
+                include_variant=True,
+            )
+            location_state_total = len(location_state_work_items) + len(location_state_projected_results)
+            if location_state_total:
+                _emit_marker(
+                    "SUBSTAGE",
+                    phase=3,
+                    stage="3a",
+                    label="Location state variants",
+                    total=location_state_total,
+                    existing=len(location_state_projected_results),
+                    pending=len(location_state_work_items),
+                )
+                print(f"\n--- Location State Variants ({location_state_total}) ---")
+
+                for result in location_state_projected_results:
+                    print(f"  OK: {Path(result['path']).name} (existing)")
+                    _emit_marker(
+                        "CHECKPOINT",
+                        kind="location_state",
+                        id=str(result.get("entity_id") or ""),
+                        status="succeeded",
+                        path=Path(result["path"]).name,
+                        existing="true",
+                        duration_ms=0,
+                    )
+
+                location_state_success = len(location_state_projected_results)
+                location_state_failed = 0
+                generated_location_state_results: list[dict] = []
+                if location_state_work_items:
+                    batch_success, batch_failed, generated_location_state_results = asyncio.run(
+                        generate_state_edit_batch(
+                            location_state_work_items,
+                            batch_size=args.batch_size,
+                            run_id=run_id,
+                            phase=phase,
+                        )
+                    )
+                    location_state_success += batch_success
+                    location_state_failed += batch_failed
+
+                for result in location_state_projected_results + generated_location_state_results:
+                    if not result.get("success"):
+                        continue
+                    rel_path = project_relative_path(project_dir, result["path"])
+                    if not rel_path:
+                        continue
+                    mark_location_asset(
+                        graph,
+                        str(result.get("entity_id") or ""),
+                        rel_path,
+                        run_id=run_id,
+                        actor="graph_generate_assets",
+                        phase=phase,
+                    )
+                    graph_updates += 1
+                total += location_state_total
+                success += location_state_success
+                failed += location_state_failed
+
         if category == "props":
             prop_variant_work_items, prop_variant_projected_results = _build_prop_variant_work_items(
                 graph,
@@ -1416,7 +1871,7 @@ def main() -> None:
                 generated_prop_variant_results: list[dict] = []
                 if prop_variant_work_items:
                     batch_success, batch_failed, generated_prop_variant_results = asyncio.run(
-                        generate_batch(
+                        generate_state_edit_batch(
                             prop_variant_work_items,
                             batch_size=args.batch_size,
                             run_id=run_id,
