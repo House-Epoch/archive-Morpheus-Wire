@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-23T19:03:48.241173+00:00`
+- Generated at: `2026-05-23T19:25:31.735476+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `950`
 - Text files embedded: `913`
 - Binary files summarized: `37`
-- Total bytes scanned: `19292703`
+- Total bytes scanned: `19296591`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -3919,6 +3919,27 @@ age variant's `states[]`. Use `base` only when that selected owner declares a
 `base` state. Do not put emotion, posture, prop ids, other cast ids, or
 symbols in `state`.
 
+State selection is a render-control decision, not a caption. Do not default a
+visible cast to `base` when the ledger provides a state that matches the
+source moment's outfit, grooming, environment, action aftermath, or condition.
+Use the most specific declared state for jacket on/off, wet/dry, dirty/clean,
+injured/bandaged, ceremony/performance, uniform/work role, disguise/suit,
+escape/travel, and other visible continuity changes. The frame prompt node will
+route reference media through this state id, so state mistakes directly produce
+the wrong cast render.
+
+Examples:
+
+- If the ledger declares `training_plain_robes`, `performance_water_sleeves`,
+  `private_game_loose_hair`, and `bridal_red_ceremony`, use the matching state
+  for each story moment instead of keeping the character in `base`.
+- If a character enters wearing `rain_jacket` and later removes it, use
+  `rain_jacket` before removal and `jacket_removed_sweat_damp` after removal
+  when those states are declared.
+- If a fight tears clothing or leaves soot, switch from `base` or `uniform` to
+  `injured_torn_shirt`, `soot_streaked_after_fire`, or the closest declared
+  aftermath state.
+
 `location` is exactly one declared root location or sublocation id. If the
 frame is inside a sublocation, use only that sublocation id. Do not chain root
 and child ids. Do not write loose suffixes or natural-language locations.
@@ -4379,6 +4400,49 @@ establishes:
 
 Do not create new states for emotion, mood, camera angle, lighting-only
 changes, or tiny within-state variation.
+
+## Cast State Planning Mandate
+
+Do not underspecify cast states. The skeleton pass is the only place the
+pipeline can declare renderable cast state owners; frame workers cannot invent
+missing cast states later. If a character's visible form changes across days,
+settings, actions, ceremonies, work roles, weather, wounds, dirt, wetness,
+removed layers, added layers, loosened hair, bound hair, disguise, performance,
+travel, escape, or aftermath, declare a separate state now.
+
+State count should follow the story's visible logic, not a fixed minimum or
+maximum. A lead character in a multi-day or event-driven story commonly needs
+three to six states. A supporting character may need one state when they never
+visibly change, but should still receive additional states when the source
+shows a new outfit, occupational context, ceremony form, injury, or condition.
+
+Do not wait for the source to use explicit costume labels. Infer state breaks
+from visible narrative transitions:
+
+- different day or time passage with changed dress or grooming
+- indoor formal presentation vs private relaxed grooming
+- performance/rehearsal attire vs ordinary work attire
+- outerwear added, jacket removed, sleeves rolled, armor donned, mask removed
+- rain-soaked, mud-stained, ash-streaked, bloodied, bandaged, torn, or repaired
+- ceremonial, bridal, funeral, uniformed, disguise, battle, escape, or aftermath
+
+Examples of good cast state planning:
+
+- Period courtly/courtesan story: `training_plain_robes`,
+  `performance_water_sleeves`, `private_game_loose_hair`,
+  `bridal_red_ceremony`, `street_escape_bridal_red`.
+- Contemporary action story: `office_base`, `rain_jacket`,
+  `jacket_removed_sweat_damp`, `injured_torn_shirt`, `hospital_bandaged`.
+- Mystery/workplace story: `on_shift_uniform`, `off_shift_coat`,
+  `evidence_room_gloves`, `soot_streaked_after_fire`.
+- Fantasy/suit story: `traveler_cloak`, `court_formal`, `armor_helmeted`,
+  `armor_damaged`, `healing_bandages`.
+
+Each state description must be renderable: it should name concrete garments,
+hair/grooming state, accessories, damage/condition, wet/dry/dirty state, and
+what changed from the same cast's base identity. The top-level cast identity
+keeps face/body/species continuity; the state describes the visible form a
+reference image should render.
 
 Alias and alter-ego rule: if a character becomes known by another visual name,
 declare that name as a state on the same cast unless the source establishes a
@@ -206495,6 +206559,10 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     assert "Every cast must have at least one `states[]` entry" in text
     assert "`base` is still a CastStateVariant" in text
     assert "do not treat the base/identity image as a frame-render\nreference" in text
+    assert "## Cast State Planning Mandate" in text
+    assert "frame workers cannot invent\nmissing cast states later" in text
+    assert "commonly needs\nthree to six states" in text
+    assert "`bridal_red_ceremony`" in text
     assert "Top-level cast identity contains no clothing" in text
     assert "Do not rely on `src_lines`, `DLG`, or text-coordinate handoff" in text
     assert "No legacy marker/DSL tokens appear anywhere in the response" in text
@@ -206532,6 +206600,9 @@ def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers
     assert "where the camera is\nin relation to cast and action" in text
     assert "Each `cast_visible[]` entry is the frame-owned equivalent of legacy" in text
     assert "If `active_age` is an age variant id, `state` must exist in that\nage variant's `states[]`" in text
+    assert "State selection is a render-control decision, not a caption" in text
+    assert "Do not default a\nvisible cast to `base`" in text
+    assert "`jacket_removed_sweat_damp`" in text
 
 
 def test_stage2_prose_prompt_authors_creative_dialogue_directly() -> None:

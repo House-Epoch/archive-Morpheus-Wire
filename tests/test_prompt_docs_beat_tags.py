@@ -66,6 +66,10 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     assert "Every cast must have at least one `states[]` entry" in text
     assert "`base` is still a CastStateVariant" in text
     assert "do not treat the base/identity image as a frame-render\nreference" in text
+    assert "## Cast State Planning Mandate" in text
+    assert "frame workers cannot invent\nmissing cast states later" in text
+    assert "commonly needs\nthree to six states" in text
+    assert "`bridal_red_ceremony`" in text
     assert "Top-level cast identity contains no clothing" in text
     assert "Do not rely on `src_lines`, `DLG`, or text-coordinate handoff" in text
     assert "No legacy marker/DSL tokens appear anywhere in the response" in text
@@ -103,6 +107,9 @@ def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers
     assert "where the camera is\nin relation to cast and action" in text
     assert "Each `cast_visible[]` entry is the frame-owned equivalent of legacy" in text
     assert "If `active_age` is an age variant id, `state` must exist in that\nage variant's `states[]`" in text
+    assert "State selection is a render-control decision, not a caption" in text
+    assert "Do not default a\nvisible cast to `base`" in text
+    assert "`jacket_removed_sweat_damp`" in text
 
 
 def test_stage2_prose_prompt_authors_creative_dialogue_directly() -> None:

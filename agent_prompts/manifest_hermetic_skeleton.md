@@ -364,6 +364,49 @@ establishes:
 Do not create new states for emotion, mood, camera angle, lighting-only
 changes, or tiny within-state variation.
 
+## Cast State Planning Mandate
+
+Do not underspecify cast states. The skeleton pass is the only place the
+pipeline can declare renderable cast state owners; frame workers cannot invent
+missing cast states later. If a character's visible form changes across days,
+settings, actions, ceremonies, work roles, weather, wounds, dirt, wetness,
+removed layers, added layers, loosened hair, bound hair, disguise, performance,
+travel, escape, or aftermath, declare a separate state now.
+
+State count should follow the story's visible logic, not a fixed minimum or
+maximum. A lead character in a multi-day or event-driven story commonly needs
+three to six states. A supporting character may need one state when they never
+visibly change, but should still receive additional states when the source
+shows a new outfit, occupational context, ceremony form, injury, or condition.
+
+Do not wait for the source to use explicit costume labels. Infer state breaks
+from visible narrative transitions:
+
+- different day or time passage with changed dress or grooming
+- indoor formal presentation vs private relaxed grooming
+- performance/rehearsal attire vs ordinary work attire
+- outerwear added, jacket removed, sleeves rolled, armor donned, mask removed
+- rain-soaked, mud-stained, ash-streaked, bloodied, bandaged, torn, or repaired
+- ceremonial, bridal, funeral, uniformed, disguise, battle, escape, or aftermath
+
+Examples of good cast state planning:
+
+- Period courtly/courtesan story: `training_plain_robes`,
+  `performance_water_sleeves`, `private_game_loose_hair`,
+  `bridal_red_ceremony`, `street_escape_bridal_red`.
+- Contemporary action story: `office_base`, `rain_jacket`,
+  `jacket_removed_sweat_damp`, `injured_torn_shirt`, `hospital_bandaged`.
+- Mystery/workplace story: `on_shift_uniform`, `off_shift_coat`,
+  `evidence_room_gloves`, `soot_streaked_after_fire`.
+- Fantasy/suit story: `traveler_cloak`, `court_formal`, `armor_helmeted`,
+  `armor_damaged`, `healing_bandages`.
+
+Each state description must be renderable: it should name concrete garments,
+hair/grooming state, accessories, damage/condition, wet/dry/dirty state, and
+what changed from the same cast's base identity. The top-level cast identity
+keeps face/body/species continuity; the state describes the visible form a
+reference image should render.
+
 Alias and alter-ego rule: if a character becomes known by another visual name,
 declare that name as a state on the same cast unless the source establishes a
 different body/voice continuity track. Batman is a state of Bruce Wayne, not a

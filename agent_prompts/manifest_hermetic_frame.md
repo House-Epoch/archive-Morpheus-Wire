@@ -146,6 +146,27 @@ age variant's `states[]`. Use `base` only when that selected owner declares a
 `base` state. Do not put emotion, posture, prop ids, other cast ids, or
 symbols in `state`.
 
+State selection is a render-control decision, not a caption. Do not default a
+visible cast to `base` when the ledger provides a state that matches the
+source moment's outfit, grooming, environment, action aftermath, or condition.
+Use the most specific declared state for jacket on/off, wet/dry, dirty/clean,
+injured/bandaged, ceremony/performance, uniform/work role, disguise/suit,
+escape/travel, and other visible continuity changes. The frame prompt node will
+route reference media through this state id, so state mistakes directly produce
+the wrong cast render.
+
+Examples:
+
+- If the ledger declares `training_plain_robes`, `performance_water_sleeves`,
+  `private_game_loose_hair`, and `bridal_red_ceremony`, use the matching state
+  for each story moment instead of keeping the character in `base`.
+- If a character enters wearing `rain_jacket` and later removes it, use
+  `rain_jacket` before removal and `jacket_removed_sweat_damp` after removal
+  when those states are declared.
+- If a fight tears clothing or leaves soot, switch from `base` or `uniform` to
+  `injured_torn_shirt`, `soot_streaked_after_fire`, or the closest declared
+  aftermath state.
+
 `location` is exactly one declared root location or sublocation id. If the
 frame is inside a sublocation, use only that sublocation id. Do not chain root
 and child ids. Do not write loose suffixes or natural-language locations.
