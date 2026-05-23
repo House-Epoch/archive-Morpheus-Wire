@@ -243,6 +243,7 @@ graph TD
     tests_test_manifest_shim_units["tests.test_manifest_shim_units"]
     tests_test_manifest_v3_validation["tests.test_manifest_v3_validation"]
     tests_test_media_content_types["tests.test_media_content_types"]
+    tests_test_media_generation_cost_tracking["tests.test_media_generation_cost_tracking"]
     tests_test_module_boundaries["tests.test_module_boundaries"]
     tests_test_morpheus_agent_tools["tests.test_morpheus_agent_tools"]
     tests_test_outline_sections["tests.test_outline_sections"]
@@ -294,6 +295,7 @@ graph TD
     tests_test_phase_7_export["tests.test_phase_7_export"]
     tests_test_phase_comparison_report["tests.test_phase_comparison_report"]
     tests_test_phase_resume_reuse["tests.test_phase_resume_reuse"]
+    tests_test_pipeline_architecture_contract["tests.test_pipeline_architecture_contract"]
     tests_test_pipeline_orchestrator["tests.test_pipeline_orchestrator"]
     tests_test_pipeline_reporting["tests.test_pipeline_reporting"]
     tests_test_pipeline_smoke_e2e["tests.test_pipeline_smoke_e2e"]
@@ -375,6 +377,7 @@ graph TD
     tests_test_stale_running_repair["tests.test_stale_running_repair"]
     tests_test_storyboard_export["tests.test_storyboard_export"]
     tests_test_supabase_pipeline_jobs["tests.test_supabase_pipeline_jobs"]
+    tests_test_team_console_mechanics["tests.test_team_console_mechanics"]
     tests_test_team_console_split["tests.test_team_console_split"]
     tests_test_top_level_taxonomy["tests.test_top_level_taxonomy"]
     tests_test_validators_unit["tests.test_validators_unit"]
@@ -505,6 +508,7 @@ graph TD
     web_sidecar_worker_payloads["web.sidecar_worker_payloads"]
     web_sidecar_worker_runtime["web.sidecar_worker_runtime"]
     web_team_console_api["web.team_console_api"]
+    web_team_console_mechanics["web.team_console_mechanics"]
     web_workspace_api["web.workspace_api"]
     web_workspace_assets["web.workspace_assets"]
     web_workspace_chat["web.workspace_chat"]
@@ -742,11 +746,9 @@ graph TD
     pipeline_legacy_runner --> pipeline_cast_identity_quality
     pipeline_legacy_runner --> pipeline_frame_continuity
     pipeline_legacy_runner --> pipeline_graph_bible_builder
-    pipeline_legacy_runner --> pipeline_graph_context_packs
     pipeline_legacy_runner --> pipeline_graph_coordinator
     pipeline_legacy_runner --> pipeline_graph_entity_enricher
     pipeline_legacy_runner --> pipeline_graph_guiding_agents
-    pipeline_legacy_runner --> pipeline_graph_narrative_graph
     pipeline_legacy_runner --> pipeline_graph_parser
     pipeline_legacy_runner --> pipeline_graph_phase2_node_rep
     pipeline_legacy_runner --> pipeline_graph_prompt_assembler
@@ -765,10 +767,7 @@ graph TD
     pipeline_legacy_runner --> pipeline_manifest_runtime
     pipeline_legacy_runner --> pipeline_orchestrator
     pipeline_legacy_runner --> pipeline_phase1_blueprints
-    pipeline_legacy_runner --> pipeline_phase2_contract_healer
-    pipeline_legacy_runner --> pipeline_phase2_graph_healer
     pipeline_legacy_runner --> pipeline_phase2_round_snapshot
-    pipeline_legacy_runner --> pipeline_phase2_schema_auto_coerce
     pipeline_legacy_runner --> pipeline_phase3_graph_builder
     pipeline_legacy_runner --> pipeline_phase3_graph_staleness
     pipeline_legacy_runner --> pipeline_phase3_media_snapshot
@@ -1023,6 +1022,8 @@ graph TD
     tests_test_media_content_types --> persistence
     tests_test_media_content_types --> web_gateway_app
     tests_test_media_content_types --> web_security_headers
+    tests_test_media_generation_cost_tracking --> pipeline_handlers
+    tests_test_media_generation_cost_tracking --> pipeline_handlers_base
     tests_test_morpheus_agent_tools --> persistence_runtime
     tests_test_morpheus_agent_tools --> pipeline_graph_store
     tests_test_morpheus_agent_tools --> pipeline_llm_morpheus_agent
@@ -1071,6 +1072,7 @@ graph TD
     tests_test_phase3_graph_staleness --> pipeline_phase3_graph_staleness
     tests_test_phase3_media_snapshot --> pipeline_phase3_media_snapshot
     tests_test_phase3_postprocessing --> pipeline_phase3_postprocessing
+    tests_test_phase5_frame_worker --> pipeline_frame_compose
     tests_test_phase5_frame_worker --> pipeline_phase5_frame_worker
     tests_test_phase6_dialogue_extension --> pipeline_phase6_dialogue_extension
     tests_test_phase6_dialogue_extension --> pipeline_whisper_check
@@ -1224,6 +1226,7 @@ graph TD
     tests_test_storyboard_export --> web_routes_frame_review
     tests_test_supabase_pipeline_jobs --> persistence
     tests_test_supabase_pipeline_jobs --> persistence_pipeline_jobs
+    tests_test_team_console_mechanics --> web_team_console_mechanics
     tests_test_team_console_split --> web
     tests_test_team_console_split --> web_admin_console
     tests_test_team_console_split --> web_admin_console_api
@@ -1520,6 +1523,8 @@ graph TD
     web_team_console_api --> web_admin_console_state
     web_team_console_api --> web_admin_console_trials
     web_team_console_api --> web_gateway_app
+    web_team_console_api --> web_team_console_mechanics
+    web_team_console_mechanics --> core_project_paths
     web_workspace_api --> media_paths
     web_workspace_api --> web_workspace_assets
     web_workspace_api --> web_workspace_chat

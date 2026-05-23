@@ -29,7 +29,7 @@ from pipeline.video_api_audit import file_metadata, write_video_api_input_audit
 
 from media.paths import frame_video_path, video_input_frame_path
 
-from .base import BaseHandler, REPLICATE_API_BASE, classify_replicate_error
+from .base import BaseHandler, REPLICATE_API_BASE, _replicate_cost_shape, classify_replicate_error
 from .models import (
     MODEL_ROUTES,
     VideoClipInput,
@@ -427,6 +427,31 @@ class VideoClipHandler(BaseHandler):
                 duration=duration,
                 elapsed_s=time.monotonic() - t0,
             )
+
+        multiplier, kind = _replicate_cost_shape(model, pred_input)
+        self._track_replicate_cost(
+            model=model,
+            prediction=prediction,
+            extra_headers=request_headers,
+            per_call_multiplier=multiplier,
+            request_kind=kind,
+            billing_input=pred_input,
+            generation_metadata={
+                "asset_kind": "video_clip",
+                "generation_stage": "base",
+                "frame_id": inp.frame_id,
+                "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                "duration_seconds": duration,
+                "resolution": "720P",
+                "dialogue_chars": len(inp.dialogue_text or ""),
+                "motion_prompt_chars": len(inp.motion_prompt or ""),
+                "prompt_sheet_video_chars": len(inp.prompt_sheet_video_text or ""),
+                "reference_source_count": len(inp.reference_images),
+                "reference_payload_count": len(reference_uris),
+                "cast_reference_count": len(cast_only_refs),
+                "prompt_sheet_included": bool(prompt_sheet_path),
+            },
+        )
 
         output_url = self.extract_output_url(prediction)
         if not output_url:

@@ -26,7 +26,7 @@ from PIL import Image
 
 from media.paths import cast_composite_path
 
-from .base import BaseHandler, classify_replicate_error
+from .base import BaseHandler, _replicate_cost_shape, classify_replicate_error
 from .models import (
     MODEL_ROUTES,
     RESOLUTION_SPECS,
@@ -86,6 +86,13 @@ class CastImageHandler(BaseHandler):
                 self.handler_name,
                 pred_input,
                 extra_headers=request_headers,
+                generation_metadata={
+                    "asset_kind": "cast_reference",
+                    "generation_stage": "base",
+                    "cast_id": inp.cast_id,
+                    "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                    "media_style": inp.media_style,
+                },
             )
         except Exception as exc:
             return CastImageOutput(
@@ -163,6 +170,22 @@ class CastImageHandler(BaseHandler):
                     if up_url:
                         await self.download_output(up_url, output_path)
                         upscaled = True
+                        multiplier, kind = _replicate_cost_shape(upscale_model, upscale_input)
+                        self._track_replicate_cost(
+                            model=upscale_model,
+                            prediction=up_pred,
+                            extra_headers=request_headers,
+                            per_call_multiplier=multiplier,
+                            request_kind=kind,
+                            billing_input=upscale_input,
+                            generation_metadata={
+                                "asset_kind": "cast_reference",
+                                "generation_stage": "upscale",
+                                "cast_id": inp.cast_id,
+                                "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                                "media_style": inp.media_style,
+                            },
+                        )
                         logger.info("Upscale complete for %s", inp.cast_id)
                 else:
                     logger.warning(

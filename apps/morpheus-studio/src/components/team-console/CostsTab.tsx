@@ -28,6 +28,14 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
   }, [load]);
 
   const formatUsd = (v: number) => `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const formatInt = (v: number) => v.toLocaleString();
+  const formatBytes = (v: number) => {
+    if (v >= 1024 * 1024) return `${(v / (1024 * 1024)).toFixed(1)} MB`;
+    if (v >= 1024) return `${(v / 1024).toFixed(1)} KB`;
+    return `${v.toLocaleString()} B`;
+  };
+  const mechanical = overview?.mechanical_totals;
+  const mechanicalProjects = overview?.mechanical_breakdown ?? [];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -76,6 +84,50 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
               <TotalRow label="Infrastructure" value={overview.totals.infra} />
               <TotalRow label="Grand total" value={overview.totals.grand_total} highlight />
             </div>
+          </div>
+        </div>
+      )}
+
+      {mechanical && (
+        <div className="team-console-card-grid">
+          <MetricCard label="LLM input tokens" value={formatInt(mechanical.input_tokens)} sub={`${formatInt(mechanical.llm_calls)} LLM calls`} />
+          <MetricCard label="Media generations" value={formatInt(mechanical.media_generation_calls)} sub={`${formatInt(mechanical.image_generations)} images / ${formatInt(mechanical.video_generations)} videos`} />
+          <MetricCard label="Onboarding + source text" value={formatBytes(mechanical.total_input_text_bytes)} sub={`${formatInt(mechanical.source_file_count)} source files`} />
+          <MetricCard label="Observed prompt chars" value={formatInt(mechanical.observed_input_chars)} sub={`${formatInt(mechanical.request_messages)} request messages`} />
+          <MetricCard label="Observability signals" value={formatInt(mechanical.pipeline_events)} sub={`${formatInt(mechanical.error_events)} errors / ${formatInt(mechanical.warning_events)} warnings`} />
+        </div>
+      )}
+
+      {mechanicalProjects.length > 0 && (
+        <div className="team-console-card">
+          <p className="team-console-eyebrow">Mechanical project breakdown</p>
+          <div style={{ display: 'grid', gap: 12, marginTop: 10 }}>
+            {mechanicalProjects.slice(0, 12).map((project) => (
+              <div key={project.project_id} style={{ borderBottom: '1px solid rgba(15,23,42,0.05)', paddingBottom: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', marginBottom: 8 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 13, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {project.project_name}
+                    </div>
+                    <div style={{ fontSize: 11, color: '#94a3b8', fontFamily: 'monospace' }}>{project.project_id.slice(0, 22)}</div>
+                  </div>
+                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                    <div style={{ fontWeight: 800, fontSize: 13, color: '#0f172a' }}>{formatUsd(project.cost.total)}</div>
+                    <div style={{ fontSize: 11, color: '#64748b' }}>{formatInt(project.usage.input_tokens)} input tokens</div>
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gap: 6 }}>
+                  <BarRow label="Cost" percent={project.bars.cost_percent} value={formatUsd(project.cost.total)} color="#0f62fe" />
+                  <BarRow label="Input" percent={project.bars.input_percent} value={formatBytes(project.mechanics.total_input_text_bytes)} color="#059669" />
+                  <BarRow
+                    label="Signals"
+                    percent={project.bars.observability_percent}
+                    value={`${project.observability.error_events}e / ${project.observability.warning_events}w`}
+                    color="#dc2626"
+                  />
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -149,6 +201,28 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function MetricCard({ label, value, sub }: { label: string; value: string; sub: string }) {
+  return (
+    <div className="team-console-card">
+      <p className="team-console-eyebrow">{label}</p>
+      <div style={{ fontSize: 22, fontWeight: 850, color: '#0f172a', lineHeight: 1.1 }}>{value}</div>
+      <div style={{ fontSize: 12, color: '#64748b', marginTop: 6 }}>{sub}</div>
+    </div>
+  );
+}
+
+function BarRow({ label, percent, value, color }: { label: string; percent: number; value: string; color: string }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: '64px minmax(120px, 1fr) 92px', gap: 10, alignItems: 'center', fontSize: 12 }}>
+      <span style={{ color: '#64748b', fontWeight: 700 }}>{label}</span>
+      <div style={{ height: 8, background: '#e5e7eb', borderRadius: 999, overflow: 'hidden' }}>
+        <div style={{ width: `${Math.max(0, Math.min(100, percent))}%`, height: '100%', background: color }} />
+      </div>
+      <span style={{ color: '#334155', fontWeight: 700, textAlign: 'right' }}>{value}</span>
     </div>
   );
 }

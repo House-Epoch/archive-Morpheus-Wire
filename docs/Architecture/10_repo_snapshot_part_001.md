@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-23T09:17:00.431612+00:00`
+- Generated at: `2026-05-23T10:06:14.131547+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `943`
-- Text files embedded: `906`
+- Included files: `947`
+- Text files embedded: `910`
 - Binary files summarized: `37`
-- Total bytes scanned: `19020897`
+- Total bytes scanned: `19061518`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -52143,6 +52143,14 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
   }, [load]);
 
   const formatUsd = (v: number) => `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const formatInt = (v: number) => v.toLocaleString();
+  const formatBytes = (v: number) => {
+    if (v >= 1024 * 1024) return `${(v / (1024 * 1024)).toFixed(1)} MB`;
+    if (v >= 1024) return `${(v / 1024).toFixed(1)} KB`;
+    return `${v.toLocaleString()} B`;
+  };
+  const mechanical = overview?.mechanical_totals;
+  const mechanicalProjects = overview?.mechanical_breakdown ?? [];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -52191,6 +52199,50 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
               <TotalRow label="Infrastructure" value={overview.totals.infra} />
               <TotalRow label="Grand total" value={overview.totals.grand_total} highlight />
             </div>
+          </div>
+        </div>
+      )}
+
+      {mechanical && (
+        <div className="team-console-card-grid">
+          <MetricCard label="LLM input tokens" value={formatInt(mechanical.input_tokens)} sub={`${formatInt(mechanical.llm_calls)} LLM calls`} />
+          <MetricCard label="Media generations" value={formatInt(mechanical.media_generation_calls)} sub={`${formatInt(mechanical.image_generations)} images / ${formatInt(mechanical.video_generations)} videos`} />
+          <MetricCard label="Onboarding + source text" value={formatBytes(mechanical.total_input_text_bytes)} sub={`${formatInt(mechanical.source_file_count)} source files`} />
+          <MetricCard label="Observed prompt chars" value={formatInt(mechanical.observed_input_chars)} sub={`${formatInt(mechanical.request_messages)} request messages`} />
+          <MetricCard label="Observability signals" value={formatInt(mechanical.pipeline_events)} sub={`${formatInt(mechanical.error_events)} errors / ${formatInt(mechanical.warning_events)} warnings`} />
+        </div>
+      )}
+
+      {mechanicalProjects.length > 0 && (
+        <div className="team-console-card">
+          <p className="team-console-eyebrow">Mechanical project breakdown</p>
+          <div style={{ display: 'grid', gap: 12, marginTop: 10 }}>
+            {mechanicalProjects.slice(0, 12).map((project) => (
+              <div key={project.project_id} style={{ borderBottom: '1px solid rgba(15,23,42,0.05)', paddingBottom: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', marginBottom: 8 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 13, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {project.project_name}
+                    </div>
+                    <div style={{ fontSize: 11, color: '#94a3b8', fontFamily: 'monospace' }}>{project.project_id.slice(0, 22)}</div>
+                  </div>
+                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                    <div style={{ fontWeight: 800, fontSize: 13, color: '#0f172a' }}>{formatUsd(project.cost.total)}</div>
+                    <div style={{ fontSize: 11, color: '#64748b' }}>{formatInt(project.usage.input_tokens)} input tokens</div>
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gap: 6 }}>
+                  <BarRow label="Cost" percent={project.bars.cost_percent} value={formatUsd(project.cost.total)} color="#0f62fe" />
+                  <BarRow label="Input" percent={project.bars.input_percent} value={formatBytes(project.mechanics.total_input_text_bytes)} color="#059669" />
+                  <BarRow
+                    label="Signals"
+                    percent={project.bars.observability_percent}
+                    value={`${project.observability.error_events}e / ${project.observability.warning_events}w`}
+                    color="#dc2626"
+                  />
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -52264,6 +52316,28 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function MetricCard({ label, value, sub }: { label: string; value: string; sub: string }) {
+  return (
+    <div className="team-console-card">
+      <p className="team-console-eyebrow">{label}</p>
+      <div style={{ fontSize: 22, fontWeight: 850, color: '#0f172a', lineHeight: 1.1 }}>{value}</div>
+      <div style={{ fontSize: 12, color: '#64748b', marginTop: 6 }}>{sub}</div>
+    </div>
+  );
+}
+
+function BarRow({ label, percent, value, color }: { label: string; percent: number; value: string; color: string }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: '64px minmax(120px, 1fr) 92px', gap: 10, alignItems: 'center', fontSize: 12 }}>
+      <span style={{ color: '#64748b', fontWeight: 700 }}>{label}</span>
+      <div style={{ height: 8, background: '#e5e7eb', borderRadius: 999, overflow: 'hidden' }}>
+        <div style={{ width: `${Math.max(0, Math.min(100, percent))}%`, height: '100%', background: color }} />
+      </div>
+      <span style={{ color: '#334155', fontWeight: 700, textAlign: 'right' }}>{value}</span>
     </div>
   );
 }
@@ -56109,7 +56183,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Search } from 'lucide-react';
 import {
   fetchAllPlatformProjects,
+  fetchProjectMechanicalBreakdown,
   fetchOperationsSnapshot,
+  type MechanicalProjectEntry,
   type PlatformProject,
   type OperationsSnapshot,
 } from '../../lib/teamConsoleApi';
@@ -56117,6 +56193,7 @@ import {
 export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessToken: string; isSuperAdmin?: boolean }) {
   const [projects, setProjects] = useState<PlatformProject[]>([]);
   const [snapshot, setSnapshot] = useState<OperationsSnapshot | null>(null);
+  const [mechanics, setMechanics] = useState<Record<string, MechanicalProjectEntry>>({});
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -56125,12 +56202,14 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [p, s] = await Promise.all([
+      const [p, s, m] = await Promise.all([
         fetchAllPlatformProjects(teamId, { accessToken, limit: 500 }).catch(() => ({ projects: [] })),
         fetchOperationsSnapshot(teamId, { accessToken, limitJobs: 100, limitEvents: 200 }).catch(() => ({ snapshot: null })),
+        fetchProjectMechanicalBreakdown(teamId, { accessToken }).catch(() => ({ projects: [] as MechanicalProjectEntry[] })),
       ]);
       setProjects(p.projects);
       setSnapshot(s.snapshot);
+      setMechanics(Object.fromEntries(m.projects.map((project) => [project.project_id, project])));
     } catch {
       // ignore
     } finally {
@@ -56150,10 +56229,17 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
 
   const projectJobs = (projectId: string) => snapshot?.recent_jobs.filter((j) => j.project_id === projectId) ?? [];
   const projectEvents = (projectId: string) => snapshot?.recent_events.filter((e) => e.project_id === projectId) ?? [];
+  const formatUsd = (v: number) => `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const formatBytes = (v: number) => {
+    if (v >= 1024 * 1024) return `${(v / (1024 * 1024)).toFixed(1)} MB`;
+    if (v >= 1024) return `${(v / 1024).toFixed(1)} KB`;
+    return `${v.toLocaleString()} B`;
+  };
 
   if (selectedProject) {
     const jobs = projectJobs(selectedProject.id);
     const events = projectEvents(selectedProject.id);
+    const mechanical = mechanics[selectedProject.id];
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -56177,6 +56263,26 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
             <div><strong style={{ fontSize: 13 }}>Updated</strong><div style={{ color: '#5f6b7a', fontSize: 13 }}>{new Date(selectedProject.updated_at).toLocaleString()}</div></div>
           </div>
         </div>
+
+        {mechanical && (
+          <div className="team-console-card">
+            <p className="team-console-eyebrow">Mechanical footprint</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginTop: 10 }}>
+              <ProjectMetric label="Cost" value={formatUsd(mechanical.cost.total)} />
+              <ProjectMetric label="Media" value={`${mechanical.usage.image_generations} images / ${mechanical.usage.video_generations} videos`} />
+              <ProjectMetric label="LLM input" value={`${mechanical.usage.input_tokens.toLocaleString()} tokens`} />
+              <ProjectMetric label="Onboarding" value={formatBytes(mechanical.mechanics.onboarding_bytes)} />
+              <ProjectMetric label="Source text" value={formatBytes(mechanical.mechanics.source_text_bytes)} />
+              <ProjectMetric label="Frames" value={`${mechanical.mechanics.composed_frame_count}/${mechanical.mechanics.graph_frame_count}`} />
+              <ProjectMetric label="Signals" value={`${mechanical.observability.error_events} errors / ${mechanical.observability.warning_events} warnings`} />
+            </div>
+            <div style={{ display: 'grid', gap: 7, marginTop: 14 }}>
+              <ProjectBar label="Cost" percent={mechanical.bars.cost_percent} color="#0f62fe" />
+              <ProjectBar label="Input" percent={mechanical.bars.input_percent} color="#059669" />
+              <ProjectBar label="Signals" percent={mechanical.bars.observability_percent} color="#dc2626" />
+            </div>
+          </div>
+        )}
 
         {/* Phase strip placeholder */}
         <div className="team-console-card">
@@ -56290,12 +56396,15 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
                 <th style={{ padding: '10px 14px' }}>Creator</th>
                 <th style={{ padding: '10px 14px' }}>Status</th>
                 <th style={{ padding: '10px 14px' }}>Progress</th>
+                <th style={{ padding: '10px 14px' }}>Cost</th>
+                <th style={{ padding: '10px 14px' }}>Input</th>
                 <th style={{ padding: '10px 14px' }}>Last active</th>
                 <th style={{ padding: '10px 14px' }}></th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((p) => {
+                const mechanical = mechanics[p.id];
 
                 return (
                   <tr key={p.id} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
@@ -56306,6 +56415,10 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
                     <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{p.owner_email || '—'}</td>
                     <td style={{ padding: '8px 14px' }}><StatusBadge status={p.status} /></td>
                     <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{p.progress ?? 0}%</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{mechanical ? formatUsd(mechanical.cost.total) : '—'}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>
+                      {mechanical ? formatBytes(mechanical.mechanics.total_input_text_bytes) : '—'}
+                    </td>
                     <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12, whiteSpace: 'nowrap' }}>
                       {new Date(p.updated_at).toLocaleDateString()}
                     </td>
@@ -56318,12 +56431,33 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
                 );
               })}
               {filtered.length === 0 && !loading && (
-                <tr><td colSpan={6} style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>No projects match.</td></tr>
+                <tr><td colSpan={8} style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>No projects match.</td></tr>
               )}
             </tbody>
           </table>
         </div>
       </div>
+    </div>
+  );
+}
+
+function ProjectMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div style={{ border: '1px solid rgba(15,23,42,0.08)', borderRadius: 8, padding: 12 }}>
+      <div style={{ fontSize: 11, color: '#64748b', fontWeight: 800, textTransform: 'uppercase' }}>{label}</div>
+      <div style={{ marginTop: 4, fontSize: 14, fontWeight: 800, color: '#0f172a' }}>{value}</div>
+    </div>
+  );
+}
+
+function ProjectBar({ label, percent, color }: { label: string; percent: number; color: string }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: '64px 1fr 44px', gap: 10, alignItems: 'center', fontSize: 12 }}>
+      <span style={{ color: '#64748b', fontWeight: 700 }}>{label}</span>
+      <div style={{ height: 8, borderRadius: 999, background: '#e5e7eb', overflow: 'hidden' }}>
+        <div style={{ height: '100%', width: `${Math.max(0, Math.min(100, percent))}%`, background: color }} />
+      </div>
+      <span style={{ textAlign: 'right', color: '#334155', fontWeight: 700 }}>{Math.round(percent)}%</span>
     </div>
   );
 }
@@ -71410,12 +71544,135 @@ export interface CostModelBreakdown {
 
 export interface CostProjectEntry {
   project_id: string;
+  project_name?: string | null;
   jobs: number;
   replicate: number;
   xai: number;
   elevenlabs: number;
   infra: number;
   total: number;
+  input_tokens?: number;
+  media_generation_calls?: number;
+  image_generations?: number;
+  video_generations?: number;
+  onboarding_bytes?: number;
+  source_text_bytes?: number;
+  warning_events?: number;
+  error_events?: number;
+}
+
+export interface MechanicalProjectEntry {
+  project_id: string;
+  project_name: string;
+  status: string;
+  owner_email: string | null;
+  cost: {
+    external_api: number;
+    infra: number;
+    total: number;
+    replicate: number;
+    xai: number;
+    elevenlabs: number;
+    openai: number;
+    google: number;
+    other: number;
+  };
+  usage: {
+    api_calls: number;
+    llm_calls: number;
+    media_generation_calls: number;
+    image_generations: number;
+    video_generations: number;
+    input_tokens: number;
+    output_tokens: number;
+    reasoning_tokens: number;
+    cached_tokens: number;
+    observed_input_chars: number;
+    request_messages: number;
+    media_prompt_chars: number;
+    reference_images: number;
+    video_duration_seconds: number;
+  };
+  mechanics: {
+    local_project_available: boolean;
+    onboarding_bytes: number;
+    onboarding_config_chars: number;
+    onboarding_text_chars: number;
+    source_file_count: number;
+    source_text_bytes: number;
+    source_text_chars: number;
+    source_binary_bytes: number;
+    creative_output_bytes: number;
+    manifest_bytes: number;
+    graph_bytes: number;
+    manifest_frame_count: number;
+    graph_frame_count: number;
+    frame_prompt_packet_count: number;
+    graph_node_count: number;
+    cast_count: number;
+    location_count: number;
+    prop_count: number;
+    reference_asset_count: number;
+    composed_frame_count: number;
+    video_asset_count: number;
+    total_input_text_bytes: number;
+    total_input_text_chars: number;
+    estimated_input_tokens: number;
+  };
+  observability: {
+    usage_jobs: number;
+    failed_usage_jobs: number;
+    pipeline_events: number;
+    warning_events: number;
+    error_events: number;
+  };
+  bars: {
+    cost_percent: number;
+    input_percent: number;
+    observability_percent: number;
+  };
+}
+
+export interface MechanicalTotals {
+  project_count: number;
+  local_project_count: number;
+  external_api_cost: number;
+  infra_cost: number;
+  total_cost: number;
+  api_calls: number;
+  llm_calls: number;
+  media_generation_calls: number;
+  image_generations: number;
+  video_generations: number;
+  input_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  cached_tokens: number;
+  observed_input_chars: number;
+  request_messages: number;
+  media_prompt_chars: number;
+  reference_images: number;
+  video_duration_seconds: number;
+  onboarding_bytes: number;
+  onboarding_config_chars: number;
+  onboarding_text_chars: number;
+  source_file_count: number;
+  source_text_bytes: number;
+  source_text_chars: number;
+  source_binary_bytes: number;
+  total_input_text_bytes: number;
+  total_input_text_chars: number;
+  estimated_input_tokens: number;
+  manifest_frame_count: number;
+  graph_frame_count: number;
+  frame_prompt_packet_count: number;
+  composed_frame_count: number;
+  video_asset_count: number;
+  usage_jobs: number;
+  failed_usage_jobs: number;
+  pipeline_events: number;
+  warning_events: number;
+  error_events: number;
 }
 
 export interface CostsOverviewResponse {
@@ -71425,6 +71682,8 @@ export interface CostsOverviewResponse {
   source_breakdown: CostSourceBreakdown[];
   model_breakdown: CostModelBreakdown[];
   project_costs: CostProjectEntry[];
+  mechanical_totals: MechanicalTotals;
+  mechanical_breakdown: MechanicalProjectEntry[];
   infra_by_service: Record<string, number>;
   totals: {
     external_api: number;
@@ -71442,6 +71701,25 @@ export async function fetchCostsOverview(
   if (opts.period) params.set('period', opts.period);
   const query = params.toString() ? `?${params.toString()}` : '';
   return request(`/api/team/${encodeURIComponent(teamId)}/costs/overview${query}`, opts);
+}
+
+export interface ProjectMechanicalResponse {
+  period: string;
+  month_start: string;
+  month_end: string;
+  totals: MechanicalTotals;
+  projects: MechanicalProjectEntry[];
+  generated_at: string;
+}
+
+export async function fetchProjectMechanicalBreakdown(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { period?: string },
+): Promise<ProjectMechanicalResponse> {
+  const params = new URLSearchParams();
+  if (opts.period) params.set('period', opts.period);
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/projects/mechanical${query}`, opts);
 }
 
 export interface StaffMember {
@@ -82785,10 +83063,12 @@ Morpheus Wire is being rebuilt around direct graph nodes. The graph is not an en
 Required flow:
 
 ```text
-Phase 1/2 authored delimiter output
+Phase 1 grok-latest JSON construction blocks
+-> deterministic compatibility projection
 -> parser
 -> canonical graph nodes
 -> prompt nodes
+-> Phase 4 reference pack + project cover art
 -> frame/video generation
 ```
 
@@ -82823,6 +83103,17 @@ The active graph shape is the schema described in the redesign document:
 - `VideoPromptNode`
 
 Anything outside this list is a deletion candidate unless it is runtime state, persistence infrastructure, or a narrow validator/helper around these nodes.
+
+## Phase Boundary Rules
+
+- Phase 2 contract/graph healers and schema auto-coercion are retired from the
+  core path. A failed REP/checkpoint blocks instead of silently mutating output.
+- Phase 3 owns deterministic parser, prompt assembly, materialization, graph
+  snapshot persistence, and no project cover or late graph-enrichment pass.
+- Phase 4 owns reference generation, reference-pack reporting, quality gate,
+  and project cover art.
+- Phase 5 consumes FrameNode/FramePromptNode prompt data directly. It does not
+  inject a previous rendered frame through a continuity ladder or lookback.
 
 ## Frame Generation Contract
 
@@ -82946,7 +83237,21 @@ construction blocks as the authored contract. Any delimiter-style
 for the current parser, not model-authored DSL. Phase 3 graph data must be
 stored directly in canonical nodes and used directly for prompts. Do not add
 intermediate adapter objects, renamed field layers, legacy prompt packets, or
-fallback construction paths.
+fallback construction paths. Phase 2 contract/graph healers, schema
+auto-coercion, Phase 3 project-cover generation, Phase 3 late graph enrichment,
+and Phase 5 previous-frame continuity lookback are retired from the core
+pipeline. Cover art belongs to Phase 4 reference-pack generation.
+
+## Team Console Reporting
+
+Team Console cost reporting treats `screenwire_token_usage` as the
+authoritative LLM/API/media-generation cost source. Project-level mechanical
+reporting joins those rows with local onboarding/source-file size, pipeline
+events, usage jobs, and infra sessions through `web/team_console_mechanics.py`.
+New xAI text calls stamp non-content request metrics such as input character
+count, schema size, message count, and image count. Replicate and xAI image /
+video generation rows stamp media kind, prompt size, reference-image counts,
+resolution, duration, and output asset path metadata.
 ```
 
 ## `docs/AGENT_READ_HERE_FIRST/REP_COORDINATION_PROTOCOL.md`
@@ -88129,21 +88434,22 @@ Morpheus Agent QA/Action
 
 Phase 3 Graphing
   cc_parser.parse_cc_output()
-  NarrativeGraph rehydrated from text
-  writer-authored ///FRAME_CONTRACT blocks populate frame/cast/prop/location state
-  deterministic position block token generation
-  continuity_validator
-  prompt_assembler
+  NarrativeGraph rehydrated from authoritative Phase 1 JSON projections / Phase 2 text
+  prompt_assembler + materialization
+  graphsnapshot persistence
 
 Phases 4-7
-  references, frame images, video clips, export
+  references + project cover, frame images, video clips, export
 ```
 
 Key rule: all normal-path LLM interpretation happens before graph construction.
 Morpheus Agent Action edits text documents and calls dirty-marking tools. It
 does not edit graph JSON directly. The graph rebuild is a deterministic
-projection from text. Phase 3 must not ask an LLM to infer frame meaning; legacy
-frame enrichment is an opt-in repair escape hatch only.
+projection from text or the Phase 1 JSON construction blocks. Phase 3 must not
+ask an LLM to infer frame meaning, run late graph enrichment, generate project
+cover art, or invoke deprecated continuity/preflight gates. Phase 2
+contract/graph healers and schema auto-coercion are retired from the core path;
+failures block for another REP/checkpoint pass or operator action.
 
 ## 4. Execution Checklist
 
@@ -102858,6 +103164,7 @@ SENSITIVE_FRAME_TOKENS: frozenset[str] = frozenset({
     "drugged",
     "drug",
     "intimate coercion",
+    "peer pressure",
     "naked",
     "nude",
     "explicit",
@@ -136262,6 +136569,41 @@ def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[fl
     return 1.0, "image"
 
 
+def _count_payload_images(value: Any) -> int:
+    if isinstance(value, str):
+        return 1 if value.startswith(("data:image/", "http://", "https://")) else 0
+    if isinstance(value, list):
+        return sum(_count_payload_images(item) for item in value)
+    if isinstance(value, dict):
+        return sum(_count_payload_images(item) for item in value.values())
+    return 0
+
+
+def _media_generation_metadata(
+    *,
+    handler_name: str,
+    request_kind: str,
+    billing_input: dict[str, Any] | None,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Mechanical, non-content metadata for generated media cost rows."""
+    source = billing_input or {}
+    prompt = str(source.get("prompt") or "")
+    metadata: dict[str, Any] = {
+        "generation_kind": request_kind,
+        "media_generation": True,
+        "handler": handler_name,
+        "request_input_chars": len(prompt),
+        "request_prompt_chars": len(prompt),
+        "reference_image_count": 0,
+    }
+    image_fields = ("image_input", "reference_images", "image", "video")
+    metadata["reference_image_count"] = sum(_count_payload_images(source.get(key)) for key in image_fields)
+    if extra:
+        metadata.update({key: value for key, value in extra.items() if value is not None})
+    return metadata
+
+
 async def _maybe_modulate_replicate_breaker() -> None:
     """Best-effort REP health modulation, throttled to avoid per-call DB load."""
     global _LAST_REP_HEALTH_MODULATION_TS
@@ -136542,6 +136884,7 @@ class BaseHandler(ABC):
         per_call_multiplier: float = 1.0,
         request_kind: str = "image",
         billing_input: dict[str, Any] | None = None,
+        generation_metadata: dict[str, Any] | None = None,
     ) -> None:
         """Fire-and-forget cost row for a successful Replicate prediction.
 
@@ -136578,11 +136921,17 @@ class BaseHandler(ABC):
         if not team_id:
             team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
         trace = _trace_fields(extra_headers)
-        metadata: dict[str, Any] = {
+        metadata: dict[str, Any] = _media_generation_metadata(
+            handler_name=self.handler_name,
+            request_kind=request_kind,
+            billing_input=billing_input,
+            extra=generation_metadata,
+        )
+        metadata.update({
             "prediction_id": str(prediction.get("id") or "") or None,
             "status": str(prediction.get("status") or ""),
             "handler": self.handler_name,
-        }
+        })
         if trace.get("run_id"):
             metadata["run_id"] = trace["run_id"]
         if trace.get("phase"):
@@ -136617,6 +136966,8 @@ class BaseHandler(ABC):
                     metadata["duration_seconds"] = float(duration)
                 except (TypeError, ValueError):
                     pass
+            metadata["per_call_multiplier"] = per_call_multiplier
+        else:
             metadata["per_call_multiplier"] = per_call_multiplier
         try:
             coro = tracker.record_flat_rate_call(
@@ -136863,6 +137214,7 @@ class BaseHandler(ABC):
         base_input: dict,
         *,
         extra_headers: dict[str, str] | None = None,
+        generation_metadata: dict[str, Any] | None = None,
     ) -> tuple[dict, str]:
         """
         Execute a model chain: try primary, then each fallback.
@@ -136905,6 +137257,7 @@ class BaseHandler(ABC):
                         per_call_multiplier=multiplier,
                         request_kind=kind,
                         billing_input=adapted,
+                        generation_metadata=generation_metadata,
                     )
                     return prediction, model
 
@@ -136973,6 +137326,7 @@ class BaseHandler(ABC):
         pred_input: dict,
         *,
         extra_headers: dict[str, str] | None = None,
+        generation_metadata: dict[str, Any] | None = None,
     ) -> tuple[dict, str] | None:
         """
         Downshift 4K -> 2K + ``allow_fallback_model`` on nano-banana-pro.
@@ -137011,6 +137365,7 @@ class BaseHandler(ABC):
                     per_call_multiplier=multiplier,
                     request_kind=kind,
                     billing_input=adapted,
+                    generation_metadata=generation_metadata,
                 )
                 return prediction, model
         except Exception:
@@ -137177,7 +137532,7 @@ from PIL import Image
 
 from media.paths import cast_composite_path
 
-from .base import BaseHandler, classify_replicate_error
+from .base import BaseHandler, _replicate_cost_shape, classify_replicate_error
 from .models import (
     MODEL_ROUTES,
     RESOLUTION_SPECS,
@@ -137237,6 +137592,13 @@ class CastImageHandler(BaseHandler):
                 self.handler_name,
                 pred_input,
                 extra_headers=request_headers,
+                generation_metadata={
+                    "asset_kind": "cast_reference",
+                    "generation_stage": "base",
+                    "cast_id": inp.cast_id,
+                    "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                    "media_style": inp.media_style,
+                },
             )
         except Exception as exc:
             return CastImageOutput(
@@ -137314,6 +137676,22 @@ class CastImageHandler(BaseHandler):
                     if up_url:
                         await self.download_output(up_url, output_path)
                         upscaled = True
+                        multiplier, kind = _replicate_cost_shape(upscale_model, upscale_input)
+                        self._track_replicate_cost(
+                            model=upscale_model,
+                            prediction=up_pred,
+                            extra_headers=request_headers,
+                            per_call_multiplier=multiplier,
+                            request_kind=kind,
+                            billing_input=upscale_input,
+                            generation_metadata={
+                                "asset_kind": "cast_reference",
+                                "generation_stage": "upscale",
+                                "cast_id": inp.cast_id,
+                                "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                                "media_style": inp.media_style,
+                            },
+                        )
                         logger.info("Upscale complete for %s", inp.cast_id)
                 else:
                     logger.warning(
@@ -137579,6 +137957,13 @@ class FrameHandler(BaseHandler):
                 self.handler_name,
                 pred_input,
                 extra_headers=request_headers,
+                generation_metadata={
+                    "asset_kind": "composed_frame",
+                    "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                    "raw_reference_image_count": len(ref_paths),
+                    "packed_reference_image_count": len(upload_paths),
+                    "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
+                },
             )
         except Exception as exc:
             return FrameOutput(
@@ -137617,6 +138002,14 @@ class FrameHandler(BaseHandler):
                     self.handler_name,
                     retry_input,
                     extra_headers=request_headers,
+                    generation_metadata={
+                        "asset_kind": "composed_frame",
+                        "generation_stage": "prompt_sheet_overflow_retry",
+                        "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                        "raw_reference_image_count": len(ref_paths),
+                        "packed_reference_image_count": len(retry_upload_paths),
+                        "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
+                    },
                 )
                 pred_input = retry_input
                 upload_paths = retry_upload_paths
@@ -137632,6 +138025,14 @@ class FrameHandler(BaseHandler):
                 rescue = await self._try_capacity_rescue(
                     pred_input,
                     extra_headers=request_headers,
+                    generation_metadata={
+                        "asset_kind": "composed_frame",
+                        "generation_stage": "capacity_rescue",
+                        "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                        "raw_reference_image_count": len(ref_paths),
+                        "packed_reference_image_count": len(upload_paths),
+                        "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
+                    },
                 )
                 if rescue:
                     prediction, model_used = rescue
@@ -137770,7 +138171,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from .base import BaseHandler, adapt_input_for_model, classify_replicate_error
+from .base import BaseHandler, _replicate_cost_shape, adapt_input_for_model, classify_replicate_error
 from .models import (
     MODEL_ROUTES,
     RESOLUTION_SPECS,
@@ -138072,6 +138473,25 @@ class LocationGridHandler(BaseHandler):
                     error_detail=detail,
                     elapsed_s=time.monotonic() - t0,
                 )
+
+        if not prediction.get("local_output_path"):
+            multiplier, kind = _replicate_cost_shape(model, adapted)
+            self._track_replicate_cost(
+                model=model,
+                prediction=prediction,
+                extra_headers=request_headers,
+                per_call_multiplier=multiplier,
+                request_kind=kind,
+                billing_input=adapted,
+                generation_metadata={
+                    "asset_kind": "location_grid",
+                    "generation_stage": "base",
+                    "location_id": inp.location_id,
+                    "template_type": inp.template_type,
+                    "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                    "media_style": inp.media_style,
+                },
+            )
 
         local_output_path = prediction.get("local_output_path")
         if local_output_path:
@@ -138792,7 +139212,7 @@ from pipeline.video_api_audit import file_metadata, write_video_api_input_audit
 
 from media.paths import frame_video_path, video_input_frame_path
 
-from .base import BaseHandler, REPLICATE_API_BASE, classify_replicate_error
+from .base import BaseHandler, REPLICATE_API_BASE, _replicate_cost_shape, classify_replicate_error
 from .models import (
     MODEL_ROUTES,
     VideoClipInput,
@@ -139191,6 +139611,31 @@ class VideoClipHandler(BaseHandler):
                 elapsed_s=time.monotonic() - t0,
             )
 
+        multiplier, kind = _replicate_cost_shape(model, pred_input)
+        self._track_replicate_cost(
+            model=model,
+            prediction=prediction,
+            extra_headers=request_headers,
+            per_call_multiplier=multiplier,
+            request_kind=kind,
+            billing_input=pred_input,
+            generation_metadata={
+                "asset_kind": "video_clip",
+                "generation_stage": "base",
+                "frame_id": inp.frame_id,
+                "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                "duration_seconds": duration,
+                "resolution": "720P",
+                "dialogue_chars": len(inp.dialogue_text or ""),
+                "motion_prompt_chars": len(inp.motion_prompt or ""),
+                "prompt_sheet_video_chars": len(inp.prompt_sheet_video_text or ""),
+                "reference_source_count": len(inp.reference_images),
+                "reference_payload_count": len(reference_uris),
+                "cast_reference_count": len(cast_only_refs),
+                "prompt_sheet_included": bool(prompt_sheet_path),
+            },
+        )
+
         output_url = self.extract_output_url(prediction)
         if not output_url:
             return VideoClipOutput(
@@ -139365,6 +139810,8 @@ class XAIImageHandler(BaseHandler):
                 model=model,
                 response=response,
                 endpoint=endpoint,
+                prompt=inp.prompt,
+                output_path=output_path,
                 reference_count=billed_ref_count,
                 aspect_ratio=_normalize_xai_aspect_ratio(inp.aspect_ratio),
                 resolution=_normalize_xai_resolution(inp.resolution),
@@ -139485,6 +139932,8 @@ class XAIImageHandler(BaseHandler):
         model: str,
         response: dict[str, Any],
         endpoint: str,
+        prompt: str,
+        output_path: Path,
         reference_count: int,
         aspect_ratio: str,
         resolution: str,
@@ -139513,11 +139962,18 @@ class XAIImageHandler(BaseHandler):
         trace = _trace_fields(extra_headers)
         metadata: dict[str, Any] = {
             "handler": self.handler_name,
+            "media_generation": True,
+            "generation_kind": "image",
+            "asset_kind": "xai_image",
             "endpoint": endpoint,
             "response_id": str(response.get("id") or "") or None,
             "aspect_ratio": aspect_ratio,
             "resolution": resolution,
             "reference_count": reference_count,
+            "reference_image_count": reference_count,
+            "request_input_chars": len(prompt or ""),
+            "request_prompt_chars": len(prompt or ""),
+            "output_asset_path": "/".join(output_path.parts[-3:]),
             "rescue_reason": rescue_reason or None,
         }
         metadata.update({key: value for key, value in trace.items() if value})
@@ -139639,19 +140095,14 @@ from pipeline import phase6_video_extension as _phase6_video_extension
 from pipeline import phase6_video_media as _phase6_video_media
 from pipeline import phase6_video_stitching as _phase6_video_stitching
 from pipeline import phase6_video_transcription as _phase6_video_transcription
-from pipeline import phase2_contract_healer as _phase2_contract_healer
-from pipeline import phase2_graph_healer as _phase2_graph_healer
 from pipeline.ripple_protocol import runtime as _ripple_protocol_runtime
 from pipeline import phase2_round_snapshot as _phase2_round_snapshot
-from pipeline import phase2_schema_auto_coerce as _phase2_schema_auto_coerce
 from pipeline import phase_reuse as _phase_reuse
 from pipeline.cast_identity_quality import (
     is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier,
 )
 from pipeline.frame_continuity import (
-    apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
-    select_frame_ladder_reference,
 )
 from pipeline.schema_rep_rounds import (
     schema_rep_round_budget,
@@ -139778,33 +140229,13 @@ PHASE_1_HEALER_MODEL = resolve_model_alias(
     task_hint="phase1_graph_healer",
 )
 PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
-PHASE_2_HEALER_MODEL = resolve_model_alias(
-    os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-latest"),
-    task_hint="phase2_graph_healer",
-)
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
 
 _manifest_agent_generate = _manifest_language._manifest_agent_generate
 
-# Exit code emitted when the Phase 3C circuit breaker fires a hard halt.
-# Distinct from generic failure (1) so orchestrators / CI can identify
-# continuity-validation halts without parsing stdout.
-EXIT_CODE_CONTINUITY_HALTED  = 87
-# Emitted when the Phase 3 preflight gate fires: continuity score is below
-# MORPHEUSWIRE_CONTINUITY_SCORE_THRESHOLD (default 95.0).  Distinct from
-# EXIT_CODE_CONTINUITY_HALTED (87 — ERROR-severity unresolved issues after
-# all re-enrichment passes) so orchestrators can tell the two halt modes apart
-# without parsing stdout.
-EXIT_CODE_PREFLIGHT_BLOCKED  = 88
 FRAME_GEN_CONCURRENCY = 10
-FRAME_CONTINUITY_LADDER = os.getenv(
-    "MORPHEUSWIRE_FRAME_CONTINUITY_LADDER", "1"
-).strip().lower() not in {"0", "false", "no", "off"}
-FRAME_CONTINUITY_LOOKBACK = max(
-    1, int(os.getenv("MORPHEUSWIRE_FRAME_CONTINUITY_LOOKBACK", "12"))
-)
 VIDEO_GEN_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_CONCURRENCY", "2")))
 VIDEO_REFINE_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_REFINE_CONCURRENCY", "5")))
 VIDEO_GEN_RETRIES = max(1, int(os.getenv("SCREENWIRE_VIDEO_RETRIES", "3")))
@@ -140960,7 +141391,15 @@ def quality_gate_phase_1(base: Path) -> list[str]:
 
 
 def _phase2_drop_removed_pose_issues(issues: list[str]) -> list[str]:
-    return _phase2_contract_healer.drop_removed_pose_issues(issues)
+    removed_fragments = (
+        "high_tension_pose_repetition",
+        "cast.*.posture/cast.*.facing_direction",
+    )
+    return [
+        issue
+        for issue in issues
+        if not any(fragment in str(issue) for fragment in removed_fragments)
+    ]
 
 
 def quality_gate_phase_2(base: Path) -> list[str]:
@@ -142319,131 +142758,6 @@ def _run_prose_batch(
 _SCENE_DRAFT_RE = re.compile(r"scene_(\d+)_draft\.md$")
 
 
-def _auto_coerce_phase_2_schema_misses(
-    project_dir: Path,
-    final_issues: list[str],
-) -> list[str]:
-    return _phase2_schema_auto_coerce.auto_coerce_phase_2_schema_misses(project_dir, final_issues)
-
-
-_PHASE2_SCREEN_POSITION_VALUES = _phase2_contract_healer.PHASE2_SCREEN_POSITION_VALUES
-_PHASE2_FACING_VALUES = _phase2_contract_healer.PHASE2_FACING_VALUES
-_PHASE2_EYE_DIRECTION_VALUES = _phase2_contract_healer.PHASE2_EYE_DIRECTION_VALUES
-_PHASE2_POSTURE_VALUES = _phase2_contract_healer.PHASE2_POSTURE_VALUES
-_PHASE2_CAST_FRAME_ROLE_VALUES = _phase2_contract_healer.PHASE2_CAST_FRAME_ROLE_VALUES
-_PHASE2_PROP_FRAME_ROLE_VALUES = _phase2_contract_healer.PHASE2_PROP_FRAME_ROLE_VALUES
-_phase2_normalize_scene_id = _phase2_contract_healer.normalize_scene_id
-_phase2_issue_scene_ids = _phase2_contract_healer.issue_scene_ids
-_phase2_high_tension_issue_scene_ids = _phase2_contract_healer.high_tension_issue_scene_ids
-_phase2_contract_blocks_from_text = _phase2_contract_healer.contract_blocks_from_text
-
-
-_phase2_clean_contract_value = _phase2_contract_healer.clean_contract_value
-_phase2_allowed_healer_field = _phase2_contract_healer.allowed_healer_field
-_phase2_filter_healer_patches = _phase2_contract_healer.filter_healer_patches
-_phase2_apply_contract_patches_to_text = _phase2_contract_healer.apply_contract_patches_to_text
-_phase2_primary_contract_cast_id = _phase2_contract_healer.primary_contract_cast_id
-_phase2_next_facing = _phase2_contract_healer.next_facing
-
-
-def _phase2_apply_contract_patches(
-    project_dir: Path,
-    patch_fields: dict[tuple[str, int], dict[str, str]],
-) -> dict[str, Any]:
-    return _phase2_contract_healer.apply_contract_patches(
-        project_dir,
-        patch_fields,
-        scan_phase_1_state=_scan_phase_1_state,
-        assemble_creative_output_from_drafts=_assemble_creative_output_from_drafts,
-    )
-
-
-def _phase2_apply_graph_healer_payload(
-    project_dir: Path,
-    payload: dict[str, Any],
-    issues: list[str],
-) -> dict[str, Any]:
-    return _phase2_contract_healer.apply_graph_healer_payload(
-        project_dir,
-        payload,
-        issues,
-        scan_phase_1_state=_scan_phase_1_state,
-        assemble_creative_output_from_drafts=_assemble_creative_output_from_drafts,
-    )
-
-
-def _phase2_deterministic_pose_healer(project_dir: Path, issues: list[str]) -> dict[str, Any]:
-    return _phase2_contract_healer.deterministic_pose_healer(
-        project_dir,
-        issues,
-        scan_phase_1_state=_scan_phase_1_state,
-        assemble_creative_output_from_drafts=_assemble_creative_output_from_drafts,
-    )
-
-
-def _phase2_healer_context(project_dir: Path, issues: list[str]) -> str:
-    return _phase2_graph_healer.healer_context(
-        project_dir,
-        issues,
-        parse_pipe_tag_fields=_parse_pipe_tag_fields,
-    )
-
-
-def _phase2_run_graph_healer(project_dir: Path, issues: list[str]) -> dict[str, Any]:
-    def _generate_text(**kwargs: Any) -> str:
-        return SyncXAIClient().generate_text(**kwargs)
-
-    return _phase2_graph_healer.run_graph_healer(
-        project_dir,
-        issues,
-        phase_2_healer_model=PHASE_2_HEALER_MODEL,
-        parse_pipe_tag_fields=_parse_pipe_tag_fields,
-        generate_text=_generate_text,
-        parse_healer_json=_phase1_parse_healer_json,
-        build_prompt_cache_key=build_prompt_cache_key,
-        apply_graph_healer_payload=_phase2_apply_graph_healer_payload,
-    )
-
-
-def _stamp_phase2_auto_resolved(kind: str, issues: list[str], result: dict[str, Any]) -> None:
-    return _phase2_graph_healer.stamp_phase2_auto_resolved(
-        kind,
-        issues,
-        result,
-        read_manifest=read_manifest,
-        write_manifest=write_manifest,
-    )
-
-
-def _phase2_heal_quality_issues(base: Path, issues: list[str], label: str) -> bool:
-    return _phase2_graph_healer.heal_quality_issues(
-        base,
-        issues,
-        label,
-        phase_2_healer_model=PHASE_2_HEALER_MODEL,
-        dedupe_issues=_dedupe_issues,
-        log_warn=log_warn,
-        run_graph_healer=_phase2_run_graph_healer,
-        deterministic_pose_healer=_phase2_deterministic_pose_healer,
-        write_phase_checkpoint=_write_phase_checkpoint,
-        run_quality_gate=run_quality_gate,
-        quality_gate_phase_2=quality_gate_phase_2,
-        stamp_auto_resolved=_stamp_phase2_auto_resolved,
-    )
-
-
-def _flip_dialogue_coverage_for_frame(
-    text: str,
-    frame_number: str,
-    new_coverage: str,
-) -> str:
-    return _phase2_schema_auto_coerce.flip_dialogue_coverage_for_frame(
-        text,
-        frame_number,
-        new_coverage,
-    )
-
-
 def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     """Phase 2 -- creative writer driver.
 
@@ -142509,18 +142823,10 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
                 + "\n".join(f"- {issue}" for issue in issues)
             )
 
-        # Opt-in Ripple Protocol REP overlay. When
-        # `MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE=1`, run the eleven Ripple
-        # workers (entity_rep, physical_detail_rep, frame_position_rep,
-        # state_variant_rep, shot_composition, frame_atmosphere_rep,
-        # location_description_rep, prop_description_rep, cast_continuity,
-        # rational_logic, socratic_probe) against the manifest's graph so
-        # they populate the optional fields the Stage 1 manifest agent
-        # didn't author (cast_visible[*].relational_position,
-        # FrameNode.sensitivity_hints, sensitivity sub-objects). Workers
-        # ride on grok-latest via response_format=json_schema (Phase C of
-        # the prior migration). Off by default — flip the env var
-        # explicitly to opt a project in.
+        # Single-manifest mode is a checkpoint only. Deprecated Phase 2
+        # graph healers, schema auto-coerce, and late Phase 3 graph
+        # enrichment are retired from the core path; Stage 1's JSON
+        # construction blocks remain authoritative.
         rep_overlay_enabled = os.getenv(
             "MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE", "0"
         ).strip().lower() in {"1", "true", "yes", "on"}
@@ -142530,28 +142836,10 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
             or ""
         )
         if rep_overlay_enabled and rep_api_key:
-            log_ok(
-                "Single-manifest mode + Ripple Protocol overlay enabled — "
-                "running REP workers to populate optional graph fields"
+            log_warn(
+                "MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE is ignored in "
+                "single-manifest mode; late graph enrichment is retired"
             )
-            emit_substage(phase=2, stage="2b", label="Polishing scenes")
-            world_lock_payload: dict[str, Any] = {}
-            try:
-                manifest_doc = read_manifest()
-                world_lock_payload = manifest_doc.get("worldGrounding") or {}
-            except Exception:
-                world_lock_payload = {}
-            try:
-                asyncio.run(_run_phase_2_rep_layer(
-                    base,
-                    api_key=rep_api_key,
-                    world_lock=world_lock_payload,
-                ))
-            except Exception as _rep_exc:
-                log_warn(
-                    "Phase 2 Ripple Protocol overlay skipped due to error: "
-                    f"{type(_rep_exc).__name__}: {_rep_exc}"
-                )
         elif rep_overlay_enabled:
             log_warn(
                 "Phase 2 Ripple Protocol overlay requested but XAI_API_KEY "
@@ -142559,7 +142847,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
             )
         else:
             log_ok(
-                "Single-manifest mode enabled; Phase 2 enrichment is skipped so Stage 1 fields remain authoritative"
+                "Single-manifest mode enabled; Stage 1 JSON fields remain authoritative"
             )
         created_files = [manifest_path] if manifest_path.exists() else []
         save_phase_report(2, timer, "manifest_compatibility_checkpoint", None, created_files)
@@ -142575,16 +142863,11 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
     if not skeleton_path.exists():
         fail(f"Cannot run Phase 2 prose; skeleton missing: {skeleton_path}")
 
-    # ── Phase 2 node-REP fan-out (default; legacy via env flag) ─────────
-    # Replaces the single-prose-worker-per-scene REP loop with a per-node
-    # agent fan-out: one agent per declared scene/frame/cast-in-frame/
-    # prop-in-frame node, each owning ONE narrow job. Structurally
-    # eliminates the count-drift / vocab-violation / missing-field
-    # convergence killers the legacy REP loop hit on Grok-fast.
-    #
-    # Set MORPHEUSWIRE_PHASE2_LEGACY_REP=1 to revert to the old prose REP
-    # coordinator (kept as the rollback escape hatch during initial
-    # rollout).
+    # ── Phase 2 node-REP fan-out ────────────────────────────────────────
+    # The per-node writer is the only automated repair-capable Stage 2
+    # writer on the active path. If it produces parse-invalid output, the
+    # phase blocks instead of falling through to legacy contract/graph
+    # healers or schema auto-coercion.
     legacy_rep = os.getenv("MORPHEUSWIRE_PHASE2_LEGACY_REP", "0").strip().lower() in {"1", "true", "yes", "on"}
     enrich_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
     if not legacy_rep and enrich_key:
@@ -142626,26 +142909,41 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
                 for err in errors[:6]:
                     log_warn(f"  agent error: {err}")
             # Run quality gate against the assembled creative_output.
-            # If it passes, advance; if not, fall through to legacy
-            # path (which may itself fail but at least gives the
-            # operator the same diagnostic surface they're used to).
+            # If it fails, block here. The deprecated Phase 2 healers and
+            # schema auto-coerce layer are no longer on the core pipeline.
             if run_quality_gate(2, base):
                 advance_phase(2, 3, dry_run)
                 log_ok(f"Phase 2 Creative Writer node-REP complete in {timer.elapsed_str()}")
                 return
             node_rep_issues = quality_gate_phase_2(base)
-            if _phase2_heal_quality_issues(base, node_rep_issues, "node_rep"):
-                advance_phase(2, 3, dry_run)
-                log_ok(
-                    f"Phase 2 Creative Writer node-REP complete after graph healing in {timer.elapsed_str()}"
-                )
-                return
-            log_warn("Phase 2 node-REP output failed quality gate; falling through to legacy REP for diagnostics")
-        except Exception as _node_rep_exc:
-            log_warn(
-                f"Phase 2 node-REP failed: {type(_node_rep_exc).__name__}: {_node_rep_exc}; "
-                "falling through to legacy prose REP"
+            block_phase(
+                2,
+                "phase_2_node_rep_quality_gate_failed",
+                {"issues": node_rep_issues[:20]},
+                dry_run=False,
             )
+            fail(
+                "Phase 2 node-REP output failed the quality gate; deprecated "
+                "Phase 2 graph healers/schema auto-coerce are retired"
+            )
+        except Exception as _node_rep_exc:
+            block_phase(
+                2,
+                "phase_2_node_rep_failed",
+                {
+                    "errorType": type(_node_rep_exc).__name__,
+                    "message": str(_node_rep_exc)[:800],
+                },
+                dry_run=False,
+            )
+            fail(
+                f"Phase 2 node-REP failed: {type(_node_rep_exc).__name__}: {_node_rep_exc}"
+            )
+    elif not legacy_rep:
+        log_warn(
+            "Phase 2 node-REP skipped because XAI_API_KEY/GROK_API_KEY is not set; "
+            "running the baseline parallel prose REP without retired healer/coerce fallback"
+        )
 
     state = _scan_phase_1_state(base)
     scene_numbers = list(state["expected_scene_numbers"])
@@ -143022,95 +143320,40 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
 
     created_files = collect_files_in(creative_dir)
     save_phase_report(2, timer, "phase_2_creative_writer_rep", None, created_files)
-    # Schema is the source of truth — prose adapts to schema, never the
-    # other way around. After the REP convergence loop gives up, walk
-    # the residual issues and apply mechanical coercions that bring the
-    # prose into compliance without an LLM round. The user-facing
-    # alternative was a hard fail with operator-targeted vocabulary
-    # ("primary_dialogue_missing_marker at parser_frame_marker") that
-    # no beta user could act on, plus a 5-10 min round-trip via chat
-    # agent every time the writer omitted a dialogue marker.
     if final_issues:
-        coerced = _auto_coerce_phase_2_schema_misses(base, final_issues)
-        if coerced:
-            log_warn(
-                f"Schema auto-coerce applied {len(coerced)} adjustment(s) to bring "
-                f"prose into compliance:"
-            )
-            for note in coerced[:8]:
-                print(f"  - {note}", flush=True)
-            # Re-run the quality gate against the coerced drafts to see
-            # whether the residual issue set is now empty (or only soft
-            # warnings). If it is, we advance silently. If hard issues
-            # remain, the gate's own log_err will fire and we still
-            # fail — but the user-facing message is now the actual
-            # remaining problem, not the one we just fixed.
-            if run_quality_gate(2, base):
-                # Stamp the manifest so the UI / Team Console can show
-                # an "auto-resolved by pipeline" badge for transparency
-                # without forcing the user through a chat repair.
-                try:
-                    manifest = read_manifest()
-                    auto_log = manifest.setdefault("autoResolved", [])
-                    auto_log.append({
-                        "phase": 2,
-                        "at": datetime.now(timezone.utc).isoformat(),
-                        "kind": "schema_coerce",
-                        "adjustments": coerced[:32],
-                    })
-                    write_manifest(manifest)
-                except Exception as _exc:  # noqa: bare-except-ok
-                    pass
-                # Skip the "REP did not converge" fail — we're aligned
-                # with schema now.
-                final_issues = []
-        if final_issues and _phase2_heal_quality_issues(base, final_issues, "integrated_rep_stall"):
-            final_issues = []
-        if final_issues:
-            run_quality_gate(2, base)
-            # Mark Phase 2 blocked on the MANIFEST before exiting so the
-            # studio's status pill reflects the block (matches the job
-            # row's status=error). Without this, manifest stays at
-            # "phase_2.status=ready" and the UI shows a contradictory
-            # "Creative Writing + Graphing" pill next to a red Failed
-            # worker badge — user sees "still running" when in fact
-            # the subprocess died. block_phase + fail in tandem is the
-            # standard pattern; see Phase 4 / Phase 6 block paths.
-            block_phase(
-                2,
-                "rep_did_not_converge",
-                {
-                    "final_issues_count": len(final_issues),
-                    # Forensic + auto-heal anchor: stamp the round budget
-                    # that produced this block. Server-side catch-up
-                    # compares against current REP_ROUND_CAP_VERSION to
-                    # decide whether to clear the block and re-enqueue
-                    # under the new cap. integrated_round_limit may be
-                    # None (no fixed cap) — recorded as such.
-                    "rep_max_rounds": (
-                        None if integrated_round_limit is None else int(integrated_round_limit)
-                    ),
-                    "rep_round_cap_version": REP_ROUND_CAP_VERSION,
-                },
-                dry_run=False,
-            )
-            fail("Phase 2 integrated creative/schema REP did not converge; refusing to advance parse-invalid creative output")
+        run_quality_gate(2, base)
+        # Mark Phase 2 blocked on the MANIFEST before exiting so the
+        # studio's status pill reflects the block (matches the job row's
+        # status=error). Deprecated Phase 2 contract/graph healers and
+        # schema auto-coerce are retired, so unresolved REP output must
+        # be fixed by another REP pass or operator action, not silent
+        # mutation.
+        block_phase(
+            2,
+            "rep_did_not_converge",
+            {
+                "final_issues_count": len(final_issues),
+                "rep_max_rounds": (
+                    None if integrated_round_limit is None else int(integrated_round_limit)
+                ),
+                "rep_round_cap_version": REP_ROUND_CAP_VERSION,
+            },
+            dry_run=False,
+        )
+        fail("Phase 2 integrated creative/schema REP did not converge; refusing to advance parse-invalid creative output")
 
     if not run_quality_gate(2, base):
         gate_issues = quality_gate_phase_2(base)
-        healed_final_gate = bool(gate_issues and _phase2_heal_quality_issues(base, gate_issues, "final_gate"))
-        if not healed_final_gate:
-            # Same manifest-block pattern for the gate-failure variant — the
-            # worker exited with status=error but the manifest must also
-            # reflect blocked so derive_pipeline_blocked surfaces the banner.
-            block_phase(
-                2,
-                "phase_2_quality_gate_failed",
-                None,
-                dry_run=False,
-            )
-            fail("Phase 2 quality gate failed after integrated creative/schema REP convergence")
-        log_ok(f"Phase 2 final quality gate recovered by graph healer in {timer.elapsed_str()}")
+        # Same manifest-block pattern for the gate-failure variant — the
+        # worker exited with status=error but the manifest must also
+        # reflect blocked so derive_pipeline_blocked surfaces the banner.
+        block_phase(
+            2,
+            "phase_2_quality_gate_failed",
+            {"issues": gate_issues[:20]},
+            dry_run=False,
+        )
+        fail("Phase 2 quality gate failed after integrated creative/schema REP convergence")
 
     verify_files("2", [creative_output_path])
 
@@ -143360,16 +143603,6 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
 
         return GraphStore(base)
 
-    project_cover_context = _project_cover_context()
-
-    def ensure_project_cover_art(project_dir: Path, *, dry_run: bool, reason: str) -> None:
-        _project_cover.ensure_project_cover_art(
-            project_dir,
-            dry_run=dry_run,
-            reason=reason,
-            context=project_cover_context,
-        )
-
     return run_phase_3_graph(
         Phase3GraphContext(
             project_dir=PROJECT_DIR,
@@ -143382,7 +143615,6 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
             simplified_contract_gaps=(
                 _phase3_simplified_contract.phase_3_simplified_contract_gaps
             ),
-            ensure_project_cover_art=ensure_project_cover_art,
             advance_phase=advance_phase,
             emit_substage=emit_substage,
             log=log,
@@ -143396,16 +143628,15 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
 
 
 def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 3 -- CC-First deterministic graph construction + enrichment.
+    """Phase 3 -- deterministic graph construction and prompt materialization.
 
-    Step 3a:   Python parser (deterministic, <5 seconds)
-               Reads CC output files → NarrativeGraph with all entities, frames, dialogue, edges.
-    Step 3b:   Writer contract hydration (deterministic; optional legacy LLM frame enricher behind env flag).
-    Step 3b.5: Deterministic cinematic tag assignment for every FrameNode.
-    Step 3c:   Continuity validator — deterministic graph integrity checks (no LLM).
-    Step 3d:   Prompt assembly + materialization (existing deterministic post-processing).
+    Step 3a: Python parser reads the authored manifest/creative text into
+             canonical NarrativeGraph nodes.
+    Step 3d: Prompt assembly + materialization writes prompt nodes and graph
+             projections. Legacy writer hydration, cinematic tags, continuity
+             validation, and preflight gates are retired from the core path.
     """
-    log_header("PHASE 3 -- Graphing (Parser -> Writer Contracts -> Deterministic Tags -> Validator)")
+    log_header("PHASE 3 -- Graphing (Parser -> Prompt Assembly -> Materialization)")
     emit_substage(phase=3, stage="3", label="Building the shot list")
     timer = Timer()
     phase_timers["phase_3"] = timer
@@ -143464,13 +143695,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
                                 f"Phase 3 fast-path: graph already validated "
                                 f"({len(frames)} frames, {len(_fp_graph.cast)} cast, "
                                 f"{len(_fp_graph.locations)} locations). Skipping parse / "
-                                "contract / validate."
-                            )
-                            _project_cover.ensure_project_cover_art(
-                                PROJECT_DIR,
-                                dry_run=dry_run,
-                                reason="Phase 3 fast-path",
-                                context=_project_cover_context(),
+                                "prompt assembly."
                             )
                             advance_phase(3, 4, dry_run)
                             log_ok(f"Phase 3 complete (fast-path) in {timer.elapsed_str()}")
@@ -143552,43 +143777,8 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
         log("[DRY-RUN] Would run cc_parser.parse_cc_output() → NarrativeGraph", YELLOW)
         _phase2_watchdog = None
 
-    # ── Step 3b: Writer contract hydration ────────────────────────────────
-    log_header("  STEP 3b — Writer Frame Contracts")
-    t2b = Timer()
-    if not dry_run:
-        log_ok(
-            f"Frame contracts authored by Phase 1/2 grok-latest structured pipeline — "
-            f"frame enricher removed in Phase 2 redesign ({len(graph.frames)} frame(s))"
-        )
-    else:
-        log("[DRY-RUN] Would hydrate graph from Phase 2 writer frame contracts", YELLOW)
-
-    # ── Step 3b.5: Deterministic cinematic tags ───────────────────────────
-    log_header("  STEP 3b.5 — Deterministic Cinematic Tags")
-    t2b5 = Timer()
-    if not dry_run:
-        log_ok(
-            "Cinematic tags removed in Phase 2 redesign — not used downstream"
-        )
-    else:
-        log("[DRY-RUN] Would assign deterministic cinematic tags from graph state", YELLOW)
-
-    # ── Step 3c: Mechanical continuity validation (disabled) ────────────
-    # The deterministic continuity validator was designed for the legacy
-    # pipeline and is not paired with the current Phase 2 Ripple Protocol.
-    # Its checks flag errors falsely against the new graph structure and
-    # the circuit breaker (sys.exit) caused hard pipeline halts on valid
-    # projects.  Removed in favour of the REP's built-in quality
-    # enforcement.  The validator module is retained on disk for potential
-    # future reuse but is no longer invoked.
-    log_header("  STEP 3c — Mechanical Continuity Validation (disabled)")
-    t2c = Timer()
-    if not dry_run:
-        log_ok("Continuity validation disabled — Phase 2 REP handles quality enforcement")
-    else:
-        log("[DRY-RUN] Continuity validation disabled", YELLOW)
-
     # ── Step 3d: Prompt assembly + materialization ─────────────────────────
+    log_header("  STEP 3d — Prompt Assembly + Materialization")
     if not dry_run:
         _run_phase_3_postprocessing(PROJECT_DIR)
         _ensure_phase_3_simplified_contract(PROJECT_DIR)
@@ -143701,94 +143891,6 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
         except Exception as _qa_exc:
             log_warn(f"QA tidy pass failed (non-fatal): {_qa_exc}")
 
-    # ── Preflight gate (disabled) ────────────────────────────────────────
-    # Preflight gate disabled — the continuity-score + cost-estimate gate
-    # depended on the Step 3C validation issues list (now removed) and
-    # blocked the pipeline with sys.exit on valid projects.
-    log_header("  PREFLIGHT GATE (disabled)")
-    if not dry_run:
-        log_ok("Preflight gate disabled — not paired with current pipeline system")
-    else:
-        log("[DRY-RUN] Preflight gate disabled", YELLOW)
-
-    # ── Phase 3 Ripple Protocol enrichment ──────────────────────────────
-    # Runs the 11 specialist Ripple workers against the freshly-built
-    # narrative graph so the optional surfaces — `relational_position`,
-    # `sensitivity_hints`, cross-entity sensitivities — actually get
-    # populated. On by default; set `MORPHEUSWIRE_PHASE2_REP_LAYER_DISABLE=1`
-    # to opt cost-sensitive batches out. Errors are non-fatal — the
-    # base graph still advances to Phase 4 even if enrichment fails.
-    rep_layer_disabled = os.getenv(
-        "MORPHEUSWIRE_PHASE2_REP_LAYER_DISABLE", "0"
-    ).strip().lower() in {"1", "true", "yes", "on"}
-    if os.getenv("MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE", "").strip().lower() in {"0", "false", "no", "off"}:
-        rep_layer_disabled = True
-    rep_layer_enabled = not rep_layer_disabled
-    rep_api_key_phase3 = (
-        os.environ.get("MORPHEUSWIRE_XAI_API_KEY")
-        or os.environ.get("XAI_API_KEY")
-        or ""
-    )
-    if rep_layer_enabled and rep_api_key_phase3 and not dry_run:
-        emit_substage(phase=3, stage="3b", label="Refining shot direction")
-        log_ok(
-            "Ripple Protocol enrichment enabled — running REP workers "
-            "against the narrative graph to populate optional fields"
-        )
-        try:
-            world_lock_payload = read_manifest().get("worldGrounding") or {}
-        except Exception:
-            world_lock_payload = {}
-        try:
-            asyncio.run(_run_phase_2_rep_layer(
-                PROJECT_DIR,
-                api_key=rep_api_key_phase3,
-                world_lock=world_lock_payload,
-            ))
-            log_ok("Ripple Protocol enrichment complete")
-            # Carve cast_to_cast_relations from the newly-populated
-            # `relational_position` lines so the frame prompt assembler
-            # can surface inter-cast constraints under
-            # `CAST-TO-CAST RELATIONS (advisory)`.
-            try:
-                from pipeline.graph.context_packs import build_frame_context_pack
-                from pipeline.graph.narrative_graph import NarrativeGraph
-                import json as _json
-                graph_path = PROJECT_DIR / "graph" / "narrative_graph.json"
-                if graph_path.exists():
-                    g = NarrativeGraph.model_validate(_json.loads(graph_path.read_text()))
-                    # build_frame_context_pack writes carved relations onto
-                    # graph.cast_to_cast_relations as a side effect.
-                    for fid in list(g.frames.keys()):
-                        build_frame_context_pack(g, fid)
-                    carve_count = sum(len(v) for v in g.cast_to_cast_relations.values())
-                    if carve_count:
-                        graph_path.write_text(g.model_dump_json(indent=2))
-                        log_ok(
-                            f"cast_to_cast_relations carved: {len(g.cast_to_cast_relations)} beat(s), "
-                            f"{carve_count} relation(s) persisted"
-                        )
-                    else:
-                        log(
-                            "cast_to_cast_relations carve: no beats had ≥2 cast in CAST_PRESENT "
-                            "with multi-cast relational_position lines"
-                        )
-            except Exception as _carve_exc:
-                log_warn(
-                    "cast_to_cast_relations carve skipped due to error: "
-                    f"{type(_carve_exc).__name__}: {_carve_exc}"
-                )
-        except Exception as _rep_exc:
-            log_warn(
-                "Ripple Protocol enrichment skipped due to error: "
-                f"{type(_rep_exc).__name__}: {_rep_exc}"
-            )
-    elif rep_layer_enabled and not rep_api_key_phase3:
-        log_warn(
-            "Ripple Protocol enrichment requested but XAI_API_KEY/MORPHEUSWIRE_XAI_API_KEY "
-            "is not set — skipping"
-        )
-
     # Stop the Phase 3 auto-flush watchdog — the final advance_phase()
     # writes the manifest + graph so no work is left to flush. The stop
     # call does one final idempotent checkpoint as a safety net.
@@ -143877,20 +143979,6 @@ def _run_final_frame_worker(
     )
 
 
-def _select_frame_ladder_reference(
-    graph: Any,
-    frame_id: str,
-    available_refs: dict[str, str],
-) -> tuple[str, str] | None:
-    return select_frame_ladder_reference(
-        graph,
-        frame_id,
-        available_refs,
-        project_dir=PROJECT_DIR,
-        lookback=FRAME_CONTINUITY_LOOKBACK,
-    )
-
-
 _SENSITIVE_FRAME_TOKENS = [REDACTED]
 
 
@@ -143899,13 +143987,7 @@ def _frame_prompt_requires_sensitive_context(prompt_data: dict) -> bool:
 
 
 def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
-    """Generate final frames.
-
-    Default mode is a sequential continuity ladder: each frame can use the
-    closest already-rendered prior frame from the same primary location as the
-    primary composition input. Set MORPHEUSWIRE_FRAME_CONTINUITY_LADDER=0 to
-    return to the older continuously topped-up worker pool.
-    """
+    """Generate final frames from FramePromptNode/FrameNode prompt packets."""
     from pipeline.graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
     from pipeline.graph.runtime_state import mark_frame_composed, project_relative_path, save_graph_projection
     from pipeline.graph.store import GraphStore
@@ -143921,7 +144003,6 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     failed = 0
     total = len(graph.frame_order)
     graph_dirty = False
-    available_frame_refs: dict[str, str] = {}
     legacy_image_prompt_warned = False
 
     pending_jobs: list[tuple[int, str, str, dict]] = []
@@ -143950,7 +144031,6 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 actor="frame_generation",
                 phase=os.environ.get(PHASE_ENV, ""),
             )
-            available_frame_refs[job_frame_id] = worker_result["out_rel"]
             generated += 1
             graph_dirty = True
             return
@@ -143994,15 +144074,11 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 phase=os.environ.get(PHASE_ENV, ""),
             )
             skipped += 1
-            available_frame_refs[frame_id] = out_rel
             log(
                 f"  [{i}/{total}] {frame_id}: composed frame exists "
                 f"({out_path.stat().st_size:,}B, {reuse_reason}) — skipping"
             )
             graph_dirty = True
-            if FRAME_CONTINUITY_LADDER and not dry_run:
-                save_graph_projection(graph, PROJECT_DIR, store=store)
-                graph_dirty = False
             continue
         if out_path.exists() and out_path.stat().st_size > 1000:
             log_warn(
@@ -144020,49 +144096,13 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 )
                 legacy_image_prompt_warned = True
             prompt_data = assemble_image_prompt(graph, frame_id, project_dir=PROJECT_DIR)
-        ladder_ref = None
-        if FRAME_CONTINUITY_LADDER:
-            ladder_ref = _select_frame_ladder_reference(graph, frame_id, available_frame_refs)
-            if ladder_ref:
-                previous_frame_id, previous_rel = ladder_ref
-                prompt_data = _apply_frame_continuity_ladder(
-                    prompt_data,
-                    previous_frame_id=previous_frame_id,
-                    previous_rel=previous_rel,
-                )
-
         if dry_run:
-            ladder_text = f", ladder={ladder_ref[0]}" if ladder_ref else ""
             log(
                 f"  [{i}/{total}] [DRY-RUN] Would generate {frame_id} "
-                f"with {len(list(prompt_data.get('reference_images') or []))} ref(s){ladder_text}",
+                f"with {len(list(prompt_data.get('reference_images') or []))} ref(s)",
                 YELLOW,
             )
             generated += 1
-            continue
-
-        if FRAME_CONTINUITY_LADDER:
-            ladder_text = f" · continuity input {ladder_ref[0]}" if ladder_ref else " · no same-location continuity input"
-            log(
-                f"  [{i}/{total}] {frame_id}: generating final frame sequentially "
-                f"with {len(list(prompt_data.get('reference_images') or []))} refs{ladder_text}"
-            )
-            try:
-                worker_result = _run_final_frame_worker(frame_id, prompt_data, out_rel)
-                _handle_worker_completion(i, frame_id, worker_result, None)
-            except Exception as exc:  # noqa: bare-except-ok
-                _handle_worker_completion(i, frame_id, None, exc)
-            if graph_dirty:
-                save_graph_projection(graph, PROJECT_DIR, store=store)
-                graph_dirty = False
-                if frame_id in available_frame_refs:
-                    emit_checkpoint(
-                        kind="frame",
-                        item_id=frame_id,
-                        status="succeeded",
-                        path=available_frame_refs[frame_id],
-                        graph_saved="true",
-                    )
             continue
 
         log(
@@ -144122,8 +144162,6 @@ def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
             project_dir=PROJECT_DIR,
             skills_dir=SKILLS_DIR,
             phase_timers=phase_timers,
-            frame_continuity_ladder=FRAME_CONTINUITY_LADDER,
-            frame_continuity_lookback=FRAME_CONTINUITY_LOOKBACK,
             frame_gen_concurrency=FRAME_GEN_CONCURRENCY,
             timer_factory=Timer,
             read_manifest=read_manifest,
@@ -149237,6 +149275,7 @@ def _track_xai_usage(
     model: str,
     request_kind: str,
     cache_key: str = "",
+    metadata: dict[str, Any] | None = None,
 ) -> None:
     """Record token usage for a completed xAI call.
 
@@ -149273,6 +149312,9 @@ def _track_xai_usage(
         )
     if team_id is None:
         team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
+    metadata_out = dict(metadata or {})
+    if tier:
+        metadata_out.setdefault("tier", tier)
     try:
         coro = tracker.record_token_usage(
             provider="xai",
@@ -149284,7 +149326,7 @@ def _track_xai_usage(
             request_id=getattr(response, "id", None),
             prompt_cache_key=cache_key or None,
             tier=tier,
-            metadata={"tier": tier} if tier else None,
+            metadata=metadata_out or None,
             **usage,
         )
         # Schedule without awaiting — the tracker drains its own queue.
@@ -149298,7 +149340,74 @@ def _track_xai_usage(
             _submit_coroutine(coro)
     except Exception as exc:
         # Observability path — never let tracking break a generation.
-        LOGGER.debug("usage_tracking_failed: %s", exc)
+        logger.debug("usage_tracking_failed: %s", exc)
+
+
+def _request_usage_metadata(
+    messages: list[dict[str, Any]],
+    *,
+    schema_name: str | None = None,
+    schema: dict[str, Any] | None = None,
+    structured_output: bool = False,
+    max_tokens: int | None = None,
+) -> dict[str, Any]:
+    """Mechanical, non-content request metrics for Team Console reporting."""
+    text_chars = 0
+    image_count = 0
+    image_bytes = 0
+
+    def visit(content: Any) -> None:
+        nonlocal text_chars, image_count, image_bytes
+        if isinstance(content, str):
+            text_chars += len(content)
+            return
+        if isinstance(content, list):
+            for item in content:
+                visit(item)
+            return
+        if not isinstance(content, dict):
+            return
+        content_type = str(content.get("type") or "").lower()
+        if content_type in {"text", "input_text"} and isinstance(content.get("text"), str):
+            text_chars += len(content["text"])
+            return
+        image = content.get("image_url") or content.get("input_image") or content.get("image")
+        if isinstance(image, dict):
+            url = str(image.get("url") or "")
+        else:
+            url = str(image or "")
+        if content_type in {"image_url", "input_image", "image"} or url:
+            image_count += 1
+            if url.startswith("data:") and "," in url:
+                image_bytes += int(len(url.split(",", 1)[1]) * 0.75)
+            return
+        for key in ("content", "text"):
+            if key in content:
+                visit(content[key])
+
+    for message in messages:
+        visit(message.get("content"))
+
+    metadata: dict[str, Any] = {
+        "request_input_chars": text_chars,
+        "request_input_text_chars": text_chars,
+        "request_message_count": len(messages),
+        "request_image_count": image_count,
+        "request_image_bytes_estimate": image_bytes,
+        "structured_output": bool(structured_output),
+    }
+    if schema_name:
+        metadata["schema_name"] = schema_name
+    if schema is not None:
+        try:
+            metadata["request_json_schema_chars"] = len(
+                json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+            )
+        except (TypeError, ValueError):
+            metadata["request_json_schema_chars"] = 0
+    if max_tokens is not None:
+        metadata["max_output_tokens"] = max_tokens
+    return metadata
 
 def build_prompt_cache_key(namespace: str, *parts: str) -> str:
     """Build a stable prompt-cache key for repeated prompt prefixes."""
@@ -149576,7 +149685,19 @@ class XAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = await self._chat_create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            metadata=_request_usage_metadata(
+                messages_payload,
+                schema_name=schema_name,
+                schema=STRUCTURED_TEXT_SCHEMA if structured_text else None,
+                structured_output=structured_text,
+                max_tokens=max_tokens,
+            ),
+        )
         raw_text = _extract_chat_text(response)
         if structured_text:
             return _extract_structured_text(raw_text, schema_name=schema_name)
@@ -149599,9 +149720,10 @@ class XAIClient(_BaseXAIClient):
     ) -> dict[str, Any]:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
 
+        messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
         request: dict[str, Any] = {
             "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "messages": messages_payload,
             "temperature": temperature,
             "response_format": {
                 "type": "json_schema",
@@ -149618,7 +149740,19 @@ class XAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = await self._chat_create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            metadata=_request_usage_metadata(
+                messages_payload,
+                schema_name=schema_name,
+                schema=schema,
+                structured_output=True,
+                max_tokens=max_tokens,
+            ),
+        )
         return _parse_json_response(_extract_chat_text(response), context=schema_name)
 
     async def generate_json_with_image(
@@ -149723,7 +149857,19 @@ class SyncXAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = self.client.chat.completions.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            metadata=_request_usage_metadata(
+                messages_payload,
+                schema_name=schema_name,
+                schema=STRUCTURED_TEXT_SCHEMA if structured_text else None,
+                structured_output=structured_text,
+                max_tokens=max_tokens,
+            ),
+        )
         raw_text = _extract_chat_text(response)
         if structured_text:
             return _extract_structured_text(raw_text, schema_name=schema_name)
@@ -149746,9 +149892,10 @@ class SyncXAIClient(_BaseXAIClient):
     ) -> dict[str, Any]:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
 
+        messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
         request: dict[str, Any] = {
             "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "messages": messages_payload,
             "temperature": temperature,
             "response_format": {
                 "type": "json_schema",
@@ -149765,7 +149912,19 @@ class SyncXAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = self.client.chat.completions.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            metadata=_request_usage_metadata(
+                messages_payload,
+                schema_name=schema_name,
+                schema=schema,
+                structured_output=True,
+                max_tokens=max_tokens,
+            ),
+        )
         return _parse_json_response(_extract_chat_text(response), context=schema_name)
 
     def generate_with_action_plan(
@@ -160043,16 +160202,13 @@ def run_phase_2_writer(context: Phase2WriterContext, *, dry_run: bool = False) -
             + "\n".join(f"- {issue}" for issue in issues)
         )
 
-    # Phase 2 stays a thin manifest checkpoint. The Ripple Protocol
-    # enrichment that populates `sensitivity_hints`,
-    # `cast_visible[*].relational_position`, and the cross-entity
-    # sensitivity surfaces lives at the tail of Phase 3 (where the
-    # narrative graph has been built and the workers have something to
-    # read). Off-by-default opt-out via
-    # `MORPHEUSWIRE_PHASE2_REP_LAYER_DISABLE=1`.
+    # Phase 2 stays a thin manifest checkpoint in single-manifest mode.
+    # The core pipeline no longer runs late Phase 2 healers, schema
+    # auto-coercion, or Phase 3 graph enrichment against this artifact;
+    # Stage 1's JSON construction blocks remain authoritative.
     context.log_ok(
-        "Phase 2 manifest checkpoint complete — Ripple Protocol "
-        "enrichment runs at the tail of Phase 3 against the built graph"
+        "Phase 2 manifest checkpoint complete — no retired healer/coerce "
+        "or late graph-enrichment pass will mutate it"
     )
 
     created_files = [manifest_path] if manifest_path.exists() else []
@@ -160088,7 +160244,6 @@ class Phase3GraphContext:
     graph_store_factory: Callable[[Path], Any]
     text_sources_newer_than_graph: Callable[[Path], tuple[bool, Path, float, float]]
     simplified_contract_gaps: Callable[[Path, Any], list[str]]
-    ensure_project_cover_art: Callable[..., Any]
     advance_phase: Callable[[int, int, bool], Any]
     emit_substage: Callable[..., None]
     log: Callable[..., None]
@@ -160099,24 +160254,14 @@ class Phase3GraphContext:
 
 
 def _run_phase_3_dry_run(context: Phase3GraphContext, timer: Any) -> None:
-    context.log_header("PHASE 3 -- Graphing (Parser -> Writer Contracts -> Deterministic Tags -> Validator)")
+    context.log_header("PHASE 3 -- Graphing (Parser -> Prompt Assembly -> Materialization)")
     context.emit_substage(phase=3, stage="3", label="Building the shot list")
     context.phase_timers["phase_3"] = timer
 
     context.log_header("  STEP 3a -- CC Parser (deterministic)")
     context.log("[DRY-RUN] Would run cc_parser.parse_cc_output() -> NarrativeGraph", context.yellow)
-    context.log_header("  STEP 3b -- Writer Frame Contracts")
-    context.log("[DRY-RUN] Would hydrate graph from Phase 2 writer frame contracts", context.yellow)
-    context.log_header("  STEP 3b.5 -- Deterministic Cinematic Tags")
-    context.log("[DRY-RUN] Would assign deterministic cinematic tags from graph state", context.yellow)
-    context.log_header("  STEP 3c -- Mechanical Continuity Validation")
-    context.log("[DRY-RUN] Would run mechanical validate_continuity(fix=False)", context.yellow)
+    context.log_header("  STEP 3d -- Prompt Assembly + Materialization")
     context.log("[DRY-RUN] Would run prompt assembly + materialization (_run_phase_3_postprocessing)", context.yellow)
-    context.log_header("  PREFLIGHT GATE -- Continuity Score + Phase 4 Cost Estimate")
-    context.log(
-        "[DRY-RUN] Would run preflight gate (continuity score check + Phase 4 cost estimation)",
-        context.yellow,
-    )
     context.advance_phase(3, 4, True)
     context.log_ok(f"Phase 3 complete in {timer.elapsed_str()}")
 
@@ -160168,12 +160313,7 @@ def _try_phase_3_fast_path(context: Phase3GraphContext, *, dry_run: bool) -> boo
         context.log_ok(
             f"Phase 3 fast-path: graph already validated "
             f"({len(frames)} frames, {len(graph.cast)} cast, "
-            f"{len(graph.locations)} locations). Skipping parse / contract / validate."
-        )
-        context.ensure_project_cover_art(
-            context.project_dir,
-            dry_run=dry_run,
-            reason="Phase 3 fast-path",
+            f"{len(graph.locations)} locations). Skipping parse / prompt assembly."
         )
         context.advance_phase(3, 4, dry_run)
         context.log_ok(f"Phase 3 complete (fast-path) in {timer.elapsed_str()}")
@@ -160464,8 +160604,6 @@ class Phase5FramesContext:
     project_dir: Path
     skills_dir: Path
     phase_timers: dict[str, Any]
-    frame_continuity_ladder: bool
-    frame_continuity_lookback: int
     frame_gen_concurrency: int
     timer_factory: Callable[[], Any]
     read_manifest: Callable[[], dict[str, Any]]
@@ -160532,16 +160670,10 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
     if not dry_run:
         _phase_5_world_lock_check(context)
 
-    if context.frame_continuity_ladder:
-        context.log(
-            "Generating final frames with the sequential continuity ladder "
-            f"(same-location lookback={context.frame_continuity_lookback})..."
-        )
-    else:
-        context.log(
-            "Generating final frames with a continuously topped-up pool "
-            f"({context.frame_gen_concurrency} concurrent workers)..."
-        )
+    context.log(
+        "Generating final frames from FramePromptNode packets with a continuously "
+        f"topped-up pool ({context.frame_gen_concurrency} concurrent workers)..."
+    )
     generated, skipped, failed = context.generate_final_frames(dry_run)
     context.log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
 
@@ -190742,6 +190874,94 @@ def test_user_media_upload_uses_video_content_type(tmp_path, monkeypatch) -> Non
     assert result["contentType"] == "video/mp4"
 ```
 
+## `tests/test_media_generation_cost_tracking.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from pipeline.handlers import base
+from pipeline.handlers.base import BaseHandler, _media_generation_metadata
+
+
+class DummyHandler(BaseHandler):
+    handler_name = "video_clip"
+
+    async def generate(self, inp: Any) -> Any:
+        return inp
+
+
+def test_media_generation_metadata_counts_prompt_and_reference_payloads() -> None:
+    metadata = _media_generation_metadata(
+        handler_name="frame",
+        request_kind="image",
+        billing_input={
+            "prompt": "Frame prompt",
+            "image_input": ["data:image/png;base64,AAAA", "https://example.test/ref.png"],
+        },
+        extra={"output_asset_path": "frames/composed/f_001_gen.png"},
+    )
+
+    assert metadata["media_generation"] is True
+    assert metadata["generation_kind"] == "image"
+    assert metadata["request_prompt_chars"] == len("Frame prompt")
+    assert metadata["reference_image_count"] == 2
+    assert metadata["output_asset_path"] == "frames/composed/f_001_gen.png"
+
+
+def test_track_replicate_cost_records_video_generation_metadata(monkeypatch) -> None:
+    recorded: list[dict[str, Any]] = []
+
+    class Tracker:
+        async def record_flat_rate_call(self, **kwargs: Any) -> float:
+            recorded.append(kwargs)
+            return 0.25
+
+    monkeypatch.setattr(base, "get_usage_tracker", lambda: Tracker())
+    monkeypatch.setattr(base, "get_current_context", lambda: None)
+    monkeypatch.setenv("SCREENWIRE_CURRENT_PROJECT_ID", "project-a")
+    monkeypatch.setenv("SCREENWIRE_CURRENT_TEAM_ID", "team-a")
+    monkeypatch.setenv("SCREENWIRE_CURRENT_USER_ID", "user-a")
+
+    async def run() -> None:
+        handler = DummyHandler(replicate_token="token")
+        handler._track_replicate_cost(
+            model="xai/grok-imagine-video",
+            prediction={"id": "pred-a", "status": "succeeded"},
+            extra_headers={"X-ScreenWire-Frame-Id": "f_001"},
+            per_call_multiplier=5.0,
+            request_kind="video",
+            billing_input={
+                "prompt": "Video prompt",
+                "reference_images": ["data:image/jpeg;base64,AAAA"],
+                "duration": 5,
+                "resolution": "720p",
+            },
+            generation_metadata={"output_asset_path": "video/clips/f_001.mp4"},
+        )
+        await asyncio.sleep(0)
+
+    asyncio.run(run())
+
+    assert recorded
+    row = recorded[0]
+    assert row["provider"] == "replicate"
+    assert row["project_id"] == "project-a"
+    assert row["request_kind"] == "video"
+    assert row["per_call_multiplier"] == 5.0
+    metadata = row["metadata"]
+    assert metadata["media_generation"] is True
+    assert metadata["generation_kind"] == "video"
+    assert metadata["prediction_id"] == "pred-a"
+    assert metadata["frame_id"] == "f_001"
+    assert metadata["request_prompt_chars"] == len("Video prompt")
+    assert metadata["reference_image_count"] == 1
+    assert metadata["duration_seconds"] == 5.0
+    assert metadata["output_asset_path"] == "video/clips/f_001.mp4"
+```
+
 ## `tests/test_module_boundaries.py`
 
 ```python
@@ -195537,6 +195757,10 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
+import pipeline.phase5_frame_worker as phase5_frame_worker
+from pipeline.frame_compose import FrameComposeError, FrameComposeResult
 from pipeline.phase5_frame_worker import (
     FinalFrameWorkerContext,
     frame_prompt_requires_sensitive_context,
@@ -195550,14 +195774,40 @@ def test_frame_prompt_requires_sensitive_context_detects_prompt_tokens() -> None
     assert not frame_prompt_requires_sensitive_context({"prompt": "A calm wide shot"})
 
 
-def test_run_final_frame_worker_builds_command_and_retries_transient_failure(tmp_path) -> None:
-    calls: list[dict] = []
+def test_run_final_frame_worker_retries_transient_compose_failure(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    compose_calls: list[dict] = []
+    subprocess_calls: list[dict] = []
 
     def stream_subprocess(cmd, *, cwd, label, env):
-        calls.append({"cmd": cmd, "cwd": cwd, "label": label, "env": env})
-        if len(calls) == 1:
-            return SimpleNamespace(returncode=1, stdout="failure_type: UPSTREAM_TRANSIENT", stderr="")
-        return SimpleNamespace(returncode=0, stdout="ok", stderr="")
+        subprocess_calls.append({"cmd": cmd, "cwd": cwd, "label": label, "env": env})
+        return SimpleNamespace(returncode=0, stdout="unused", stderr="")
+
+    def compose_frame(**kwargs):
+        compose_calls.append(kwargs)
+        if len(compose_calls) == 1:
+            raise FrameComposeError(
+                error_type="UPSTREAM_TRANSIENT",
+                frame_id=kwargs["frame_id"],
+                detail="sidecar transient",
+                is_retryable=True,
+            )
+        out_rel = kwargs["out_rel"]
+        return FrameComposeResult(
+            frame_id=kwargs["frame_id"],
+            out_rel=out_rel,
+            out_path=tmp_path / out_rel,
+            reference_images_resolved=["cast/a.png", "locations/b.png"],
+            reference_images_soft_missing=[],
+            model_used="model-test",
+            seed=None,
+            downshifted=False,
+            duration_ms=12,
+        )
+
+    monkeypatch.setattr(phase5_frame_worker, "compose_frame", compose_frame)
 
     context = FinalFrameWorkerContext(
         project_dir=tmp_path,
@@ -195580,26 +195830,10 @@ def test_run_final_frame_worker_builds_command_and_retries_transient_failure(tmp
         context,
     )
 
-    assert [call["label"] for call in calls] == ["frame_f_001", "frame_f_001_retry"]
-    assert calls[0]["cmd"] == [
-        "python",
-        str(tmp_path / "skills" / "sw_generate_frame"),
-        "--prompt",
-        "A vial rests beside the hero",
-        "--out",
-        "frames/f_001.png",
-        "--size",
-        "portrait_9_16",
-        "--frame-id",
-        "f_001",
-        "--prompt-sheet-nodes-text",
-        "sheet text",
-        "--ref-images",
-        "cast/a.png,locations/b.png",
-        "--sensitive-context",
-    ]
+    assert len(compose_calls) == 2
+    assert subprocess_calls == []
     assert result["returncode"] == 0
-    assert result["stdout"] == "ok"
+    assert result["stdout"] == ""
     assert result["out_path"] == tmp_path / "frames" / "f_001.png"
     assert result["reference_images"] == ["cast/a.png", "locations/b.png"]
 ```
@@ -198929,7 +199163,6 @@ def _context(
         graph_store_factory=lambda base: FakeStore(store_exists),
         text_sources_newer_than_graph=lambda base: (False, base / "creative_output" / "creative_output.md", 0.0, 0.0),
         simplified_contract_gaps=lambda base, graph: list(simplified_gaps or []),
-        ensure_project_cover_art=lambda base, **kwargs: calls.append(("ensure_cover", base, kwargs)),
         advance_phase=lambda completed, next_phase, dry_run: calls.append(("advance_phase", completed, next_phase, dry_run)),
         emit_substage=lambda **kwargs: calls.append(("emit_substage", kwargs)),
         log=lambda *args: calls.append(("log", *args)),
@@ -198955,8 +199188,8 @@ def test_run_phase_3_graph_fast_path_advances_without_legacy(tmp_path: Path) -> 
 
     run_phase_3_graph(_context(tmp_path, calls), dry_run=False)
 
-    assert ("ensure_cover", tmp_path, {"dry_run": False, "reason": "Phase 3 fast-path"}) in calls
     assert ("advance_phase", 3, 4, False) in calls
+    assert not any(call[0] == "ensure_cover" for call in calls)
     assert not any(call[0] == "legacy_graphing" for call in calls)
 
 
@@ -199171,8 +199404,6 @@ def _context(
         project_dir=tmp_path,
         skills_dir=tmp_path / "skills",
         phase_timers={},
-        frame_continuity_ladder=True,
-        frame_continuity_lookback=12,
         frame_gen_concurrency=3,
         timer_factory=FakeTimer,
         read_manifest=lambda: manifest or {"worldGrounding": {"era": "1994"}},
@@ -199700,6 +199931,51 @@ def test_phase2_reuse_requires_manifest_even_when_legacy_outputs_exist(tmp_path)
     issues = phase_2_reuse_issues(tmp_path)
 
     assert issues == ["creative_output/manifest.md missing"]
+```
+
+## `tests/test_pipeline_architecture_contract.py`
+
+```python
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _read(rel_path: str) -> str:
+    return (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+
+
+def test_retired_phase2_healers_are_not_wired_into_core_runner() -> None:
+    source = _read("pipeline/legacy_runner.py")
+
+    assert "from pipeline import phase2_contract_healer" not in source
+    assert "from pipeline import phase2_graph_healer" not in source
+    assert "from pipeline import phase2_schema_auto_coerce" not in source
+    assert "_phase2_heal_quality_issues(" not in source
+    assert "_auto_coerce_phase_2_schema_misses(" not in source
+
+
+def test_phase3_does_not_own_project_cover_or_late_rep_enrichment() -> None:
+    phase3_driver = _read("pipeline/phases/phase_3_graph.py")
+    runner = _read("pipeline/legacy_runner.py")
+
+    assert "ensure_project_cover_art" not in phase3_driver
+    assert "ensure_project_cover_art(" not in runner
+    assert "PREFLIGHT GATE" not in runner
+    assert "Phase 3 Ripple Protocol enrichment" not in runner
+
+
+def test_phase5_frame_path_does_not_inject_previous_frame_lookback() -> None:
+    phase5_driver = _read("pipeline/phases/phase_5_frames.py")
+    runner = _read("pipeline/legacy_runner.py")
+
+    assert "frame_continuity_ladder" not in phase5_driver
+    assert "frame_continuity_lookback" not in phase5_driver
+    assert "FRAME_CONTINUITY_LADDER" not in runner
+    assert "FRAME_CONTINUITY_LOOKBACK" not in runner
+    assert "apply_frame_continuity_ladder" not in runner
+    assert "select_frame_ladder_reference" not in runner
 ```
 
 ## `tests/test_pipeline_orchestrator.py`
@@ -212037,6 +212313,127 @@ def test_running_job_payload_preserves_dispatch_metadata():
     assert payload["forcePhase6Regeneration"] is True
 ```
 
+## `tests/test_team_console_mechanics.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from web.team_console_mechanics import build_mechanical_breakdown, collect_project_mechanics
+
+
+def test_collect_project_mechanics_counts_onboarding_source_and_graph(tmp_path: Path) -> None:
+    project_dir = tmp_path / "owner-a" / "project-a"
+    (project_dir / "source_files").mkdir(parents=True)
+    (project_dir / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"projectName": "Signal", "extraDetails": "A subway signal wakes up."}),
+        encoding="utf-8",
+    )
+    (project_dir / "source_files" / "story.txt").write_text("Scene one.\nScene two.\n", encoding="utf-8")
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps({"frames": [{"frameId": "f_001"}, {"frameId": "f_002"}]}),
+        encoding="utf-8",
+    )
+    (project_dir / "graph").mkdir()
+    (project_dir / "graph" / "narrative_graph.json").write_text(
+        json.dumps({
+            "frames": {"f_001": {}, "f_002": {}},
+            "frame_prompt_nodes": {"f_001": {}, "f_002": {}},
+            "cast": {"cast_a": {}},
+            "locations": {"loc_a": {}},
+            "props": {"prop_a": {}},
+        }),
+        encoding="utf-8",
+    )
+    (project_dir / "frames" / "composed").mkdir(parents=True)
+    (project_dir / "frames" / "composed" / "f_001_gen.png").write_bytes(b"png")
+
+    metrics = collect_project_mechanics(project_dir)
+
+    assert metrics["local_project_available"] is True
+    assert metrics["source_file_count"] == 1
+    assert metrics["manifest_frame_count"] == 2
+    assert metrics["graph_frame_count"] == 2
+    assert metrics["frame_prompt_packet_count"] == 2
+    assert metrics["composed_frame_count"] == 1
+    assert metrics["total_input_text_bytes"] > metrics["source_text_bytes"]
+
+
+def test_build_mechanical_breakdown_joins_usage_cost_and_observability(tmp_path: Path) -> None:
+    project_dir = tmp_path / "owner-a" / "project-a"
+    (project_dir / "source_files").mkdir(parents=True)
+    (project_dir / "source_files" / "onboarding_config.json").write_text('{"extraDetails":"Pitch"}', encoding="utf-8")
+    (project_dir / "source_files" / "script.md").write_text("Script text", encoding="utf-8")
+
+    report = build_mechanical_breakdown(
+        project_rows=[
+            {
+                "id": "project-a",
+                "name": "Project A",
+                "status": "running",
+                "owner_user_id": "owner-a",
+                "owner_email": "owner@example.com",
+            }
+        ],
+        token_rows=[
+            {
+                "project_id": "project-a",
+                "provider": "xai",
+                "model": "grok-latest",
+                "input_tokens": 1000,
+                "output_tokens": 200,
+                "reasoning_tokens": 50,
+                "cached_input_tokens": 100,
+                "estimated_cost_usd": 0.5,
+                "metadata": {"request_input_chars": 1200, "request_message_count": 4},
+            },
+            {
+                "project_id": "project-a",
+                "provider": "replicate",
+                "model": "xai/grok-imagine-r2v",
+                "request_kind": "video",
+                "estimated_cost_usd": 0.25,
+                "metadata": {
+                    "media_generation": True,
+                    "generation_kind": "video",
+                    "request_prompt_chars": 800,
+                    "reference_image_count": 3,
+                    "duration_seconds": 5,
+                },
+            }
+        ],
+        usage_job_rows=[{"project_id": "project-a", "status": "failed"}],
+        pipeline_event_rows=[
+            {"project_id": "project-a", "level": "warning"},
+            {"project_id": "project-a", "level": "error"},
+        ],
+        infra_rows=[{"project_id": "project-a", "service_kind": "sidecar", "total_cost_usd": 0.25}],
+        projects_root=tmp_path,
+    )
+
+    entry = report["projects"][0]
+    assert entry["project_name"] == "Project A"
+    assert entry["cost"]["xai"] == 0.5
+    assert entry["cost"]["infra"] == 0.25
+    assert entry["cost"]["total"] == 1.0
+    assert entry["usage"]["input_tokens"] == 1000
+    assert entry["usage"]["observed_input_chars"] == 1200
+    assert entry["usage"]["media_generation_calls"] == 1
+    assert entry["usage"]["video_generations"] == 1
+    assert entry["usage"]["media_prompt_chars"] == 800
+    assert entry["usage"]["reference_images"] == 3
+    assert entry["usage"]["video_duration_seconds"] == 5
+    assert entry["observability"]["failed_usage_jobs"] == 1
+    assert entry["observability"]["warning_events"] == 1
+    assert entry["observability"]["error_events"] == 1
+    assert entry["bars"]["cost_percent"] == 100.0
+    assert report["totals"]["total_cost"] == 1.0
+    assert report["totals"]["media_generation_calls"] == 1
+    assert report["totals"]["local_project_count"] == 1
+```
+
 ## `tests/test_team_console_split.py`
 
 ```python
@@ -212151,6 +212548,16 @@ def test_team_console_import_registers_packaged_project_admin_routes() -> None:
     assert ("/api/team/{team_id}/admin/projects", frozenset({"GET"})) in routes
     assert ("/api/team/{team_id}/admin/all-projects", frozenset({"GET"})) in routes
     assert ("/api/team/{team_id}/admin/projects/{project_id}", frozenset({"PATCH"})) in routes
+
+
+def test_team_console_registers_mechanical_project_route() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if "/projects/mechanical" in getattr(route, "path", "")
+    }
+
+    assert ("/api/team/{team_id}/projects/mechanical", frozenset({"GET"})) in routes
 ```
 
 ## `tests/test_top_level_taxonomy.py`
@@ -214754,7 +215161,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pipeline.llm.xai_client import STRUCTURED_TEXT_SCHEMA, SyncXAIClient
+from pipeline.llm.xai_client import STRUCTURED_TEXT_SCHEMA, SyncXAIClient, _request_usage_metadata
 
 
 def _chat_response(content: str):
@@ -214844,6 +215251,40 @@ def test_generate_json_uses_strict_xai_json_schema() -> None:
         },
     }
     assert request["extra_headers"] == {"x-grok-conv-id": "cache-key"}
+
+
+def test_request_usage_metadata_counts_prompt_schema_and_images() -> None:
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {"ok": {"type": "boolean"}},
+        "required": ["ok"],
+    }
+    metadata = _request_usage_metadata(
+        [
+            {"role": "system", "content": "System contract."},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Describe the frame."},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}},
+                ],
+            },
+        ],
+        schema_name="unit_schema",
+        schema=schema,
+        structured_output=True,
+        max_tokens=123,
+    )
+
+    assert metadata["request_input_chars"] == len("System contract.") + len("Describe the frame.")
+    assert metadata["request_message_count"] == 2
+    assert metadata["request_image_count"] == 1
+    assert metadata["request_image_bytes_estimate"] == 3
+    assert metadata["request_json_schema_chars"] > 0
+    assert metadata["schema_name"] == "unit_schema"
+    assert metadata["structured_output"] is True
+    assert metadata["max_output_tokens"] == 123
 
 
 def test_legacy_generate_multi_agent_fails_closed() -> None:
@@ -236496,6 +236937,7 @@ from fastapi import HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from core.project_paths import default_projects_root
+from web.team_console_mechanics import build_mechanical_breakdown
 
 from web.admin_console.api import router
 from web.admin_console.auth import (
@@ -239264,68 +239706,88 @@ async def agent_query(
     })
 
 
-@router.get("/{team_id}/costs/overview")
-async def costs_overview(
-    team_id: str,
-    request: Request,
-    period: str | None = Query(None, description="YYYY-MM. Default = current month."),
-) -> JSONResponse:
-    """Cost overview: per-model breakdown + per-API external call costs by monthly period.
-
-    Top section of the Costs tab. Returns external API spend grouped by source
-    (Replicate, xAI, ElevenLabs, Supabase) and per-model attribution.
-    """
-    viewer = await _require_admin_viewer(request)
-    await _ensure_team_member(team_id, viewer["token"])
-
-    # Resolve month bounds
+def _cost_period_bounds(period: str | None) -> tuple[str, datetime, datetime]:
     if period:
         try:
-            year, month = period.split("-")
-            month_start = datetime(int(year), int(month), 1, tzinfo=timezone.utc)
-            if int(month) == 12:
-                month_end = datetime(int(year) + 1, 1, 1, tzinfo=timezone.utc)
-            else:
-                month_end = datetime(int(year), int(month) + 1, 1, tzinfo=timezone.utc)
+            year_s, month_s = period.split("-", 1)
+            year = int(year_s)
+            month = int(month_s)
+            if month < 1 or month > 12:
+                raise ValueError
+            month_start = datetime(year, month, 1, tzinfo=timezone.utc)
         except ValueError:
             raise HTTPException(status_code=400, detail="invalid_period_format")
     else:
         today = date.today()
         month_start = datetime(today.year, today.month, 1, tzinfo=timezone.utc)
-        if today.month == 12:
-            month_end = datetime(today.year + 1, 1, 1, tzinfo=timezone.utc)
-        else:
-            month_end = datetime(today.year, today.month + 1, 1, tzinfo=timezone.utc)
+    if month_start.month == 12:
+        month_end = datetime(month_start.year + 1, 1, 1, tzinfo=timezone.utc)
+    else:
+        month_end = datetime(month_start.year, month_start.month + 1, 1, tzinfo=timezone.utc)
+    return period or month_start.strftime("%Y-%m"), month_start, month_end
 
-    # 1. Token usage (model costs) from screenwire_token_usage
+
+async def _cost_reporting_rows(
+    team_id: str,
+    *,
+    month_start: datetime,
+    month_end: datetime,
+) -> dict[str, list[dict[str, Any]]]:
+    project_params = {
+        "team_id": f"eq.{team_id}",
+        "select": "id,name,description,owner_user_id,owner_email,status,progress,current_gate,team_id,created_at,updated_at",
+        "order": "updated_at.desc",
+        "limit": "5000",
+    }
+    try:
+        project_rows = await _pgrest_service_get("user_projects", params=project_params)
+    except HTTPException:
+        project_rows = []
+
+    if not project_rows:
+        try:
+            project_rows = await _pgrest_service_get(
+                "screenwire_projects",
+                params={
+                    "team_id": f"eq.{team_id}",
+                    "select": "id,name,owner_user_id,status,team_id,created_at,updated_at",
+                    "order": "updated_at.desc",
+                    "limit": "5000",
+                },
+            )
+        except HTTPException:
+            project_rows = []
+
     token_params = {
+        "team_id": f"eq.{team_id}",
         "created_at": f"gte.{month_start.isoformat()}",
         "and": f"(created_at.lt.{month_end.isoformat()})",
-        "select": "provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata",
+        "select": (
+            "id,project_id,team_id,provider,model,request_kind,input_tokens,output_tokens,"
+            "reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata,created_at"
+        ),
         "order": "created_at.desc",
-        "limit": "5000",
+        "limit": "50000",
     }
     try:
         token_rows = await _pgrest_service_get("screenwire_token_usage", params=token_params)
     except HTTPException:
         token_rows = []
 
-    # 2. Usage jobs (project-level attribution)
     job_params = {
         "team_id": f"eq.{team_id}",
         "created_at": f"gte.{month_start.isoformat()}",
         "and": f"(created_at.lt.{month_end.isoformat()})",
         "select": "id,project_id,job_type,handler,status,estimated_cost_usd,created_at",
         "order": "created_at.desc",
-        "limit": "5000",
+        "limit": "50000",
     }
     try:
         job_rows = await _pgrest_service_get("screenwire_usage_jobs", params=job_params)
     except HTTPException:
         job_rows = []
 
-    # 3. Infra costs
-    infra_params = {
+    infra_daily_params = {
         "team_id": f"eq.{team_id}",
         "day": f"gte.{month_start.date().isoformat()}",
         "and": f"(day.lt.{month_end.date().isoformat()})",
@@ -239333,9 +239795,70 @@ async def costs_overview(
         "order": "day.desc",
     }
     try:
-        infra_rows = await _pgrest_service_get("screenwire_infra_cost_daily", params=infra_params)
+        infra_daily_rows = await _pgrest_service_get("screenwire_infra_cost_daily", params=infra_daily_params)
+    except HTTPException:
+        infra_daily_rows = []
+
+    infra_session_params = {
+        "team_id": f"eq.{team_id}",
+        "started_at": f"gte.{month_start.isoformat()}",
+        "and": f"(started_at.lt.{month_end.isoformat()})",
+        "select": "id,project_id,service_kind,total_cost_usd,started_at",
+        "order": "started_at.desc",
+        "limit": "50000",
+    }
+    try:
+        infra_rows = await _pgrest_service_get("screenwire_infra_costs", params=infra_session_params)
     except HTTPException:
         infra_rows = []
+
+    event_params = {
+        "team_id": f"eq.{team_id}",
+        "created_at": f"gte.{month_start.isoformat()}",
+        "and": f"(created_at.lt.{month_end.isoformat()})",
+        "select": "id,project_id,level,event,message,details,created_at",
+        "order": "created_at.desc",
+        "limit": "50000",
+    }
+    try:
+        event_rows = await _pgrest_service_get("screenwire_pipeline_events", params=event_params)
+    except HTTPException:
+        event_rows = []
+
+    return {
+        "projects": project_rows,
+        "tokens": token_rows,
+        "usage_jobs": job_rows,
+        "infra_daily": infra_daily_rows,
+        "infra_sessions": infra_rows,
+        "pipeline_events": event_rows,
+    }
+
+
+@router.get("/{team_id}/costs/overview")
+async def costs_overview(
+    team_id: str,
+    request: Request,
+    period: str | None = Query(None, description="YYYY-MM. Default = current month."),
+) -> JSONResponse:
+    """Cost overview: per-model costs plus mechanical per-project reporting."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    period_label, month_start, month_end = _cost_period_bounds(period)
+    rows = await _cost_reporting_rows(team_id, month_start=month_start, month_end=month_end)
+    token_rows = rows["tokens"]
+    job_rows = rows["usage_jobs"]
+    infra_rows = rows["infra_daily"]
+    infra_session_rows = rows["infra_sessions"]
+    mechanical = build_mechanical_breakdown(
+        project_rows=rows["projects"],
+        token_rows=token_rows,
+        usage_job_rows=job_rows,
+        pipeline_event_rows=rows["pipeline_events"],
+        infra_rows=infra_session_rows,
+        projects_root=default_projects_root(),
+    )
 
     # Aggregate per-model
     model_breakdown: dict[str, dict[str, Any]] = {}
@@ -239379,26 +239902,6 @@ async def costs_overview(
         source_totals[src]["calls"] += entry["calls"]
         source_totals[src]["cost"] += entry["total"]
 
-    # Project-level cost attribution
-    project_costs: dict[str, dict[str, Any]] = {}
-    for row in job_rows:
-        pid = str(row.get("project_id") or "unknown")
-        cost = float(row.get("estimated_cost_usd") or 0)
-        if pid not in project_costs:
-            project_costs[pid] = {"project_id": pid, "jobs": 0, "replicate": 0.0, "xai": 0.0, "elevenlabs": 0.0, "infra": 0.0, "total": 0.0}
-        project_costs[pid]["jobs"] += 1
-        project_costs[pid]["total"] += cost
-        # Heuristic: attribute by handler name
-        handler = str(row.get("handler") or "").lower()
-        if "replicate" in handler or "video" in handler or "image" in handler:
-            project_costs[pid]["replicate"] += cost
-        elif "xai" in handler or "grok" in handler:
-            project_costs[pid]["xai"] += cost
-        elif "eleven" in handler or "tts" in handler or "voice" in handler:
-            project_costs[pid]["elevenlabs"] += cost
-        else:
-            project_costs[pid]["infra"] += cost
-
     # Infra rollup
     infra_total = 0.0
     infra_by_service: dict[str, float] = {}
@@ -239407,32 +239910,89 @@ async def costs_overview(
         cost = float(row.get("total_cost_usd") or 0)
         infra_total += cost
         infra_by_service[svc] = infra_by_service.get(svc, 0.0) + cost
+    if not infra_rows:
+        for row in infra_session_rows:
+            svc = str(row.get("service_kind") or "unknown")
+            cost = float(row.get("total_cost_usd") or 0)
+            infra_total += cost
+            infra_by_service[svc] = infra_by_service.get(svc, 0.0) + cost
 
     # Source totals include infra
     if infra_total > 0:
-        source_totals["Infra"] = {"source": "Infra", "calls": len(infra_rows), "cost": round(infra_total, 4)}
+        source_totals["Infra"] = {
+            "source": "Infra",
+            "calls": len(infra_rows) or len(infra_session_rows),
+            "cost": round(infra_total, 4),
+        }
 
-    # Round project costs
-    for p in project_costs.values():
-        for k in ["replicate", "xai", "elevenlabs", "infra", "total"]:
-            p[k] = round(p[k], 4)
+    project_costs = []
+    for entry in mechanical["projects"]:
+        project_costs.append({
+            "project_id": entry["project_id"],
+            "project_name": entry.get("project_name"),
+            "jobs": int((entry.get("observability") or {}).get("usage_jobs") or 0),
+            "replicate": float((entry.get("cost") or {}).get("replicate") or 0),
+            "xai": float((entry.get("cost") or {}).get("xai") or 0),
+            "elevenlabs": float((entry.get("cost") or {}).get("elevenlabs") or 0),
+            "infra": float((entry.get("cost") or {}).get("infra") or 0),
+            "total": float((entry.get("cost") or {}).get("total") or 0),
+            "input_tokens": int((entry.get("usage") or {}).get("input_tokens") or 0),
+            "media_generation_calls": int((entry.get("usage") or {}).get("media_generation_calls") or 0),
+            "image_generations": int((entry.get("usage") or {}).get("image_generations") or 0),
+            "video_generations": int((entry.get("usage") or {}).get("video_generations") or 0),
+            "onboarding_bytes": int((entry.get("mechanics") or {}).get("onboarding_bytes") or 0),
+            "source_text_bytes": int((entry.get("mechanics") or {}).get("source_text_bytes") or 0),
+            "warning_events": int((entry.get("observability") or {}).get("warning_events") or 0),
+            "error_events": int((entry.get("observability") or {}).get("error_events") or 0),
+        })
 
     # Grand total
     grand_total = round(total_external + infra_total, 4)
 
     return JSONResponse({
-        "period": period or month_start.strftime("%Y-%m"),
+        "period": period_label,
         "month_start": month_start.isoformat(),
         "month_end": month_end.isoformat(),
         "source_breakdown": sorted(source_totals.values(), key=lambda x: x["cost"], reverse=True),
         "model_breakdown": sorted(model_breakdown.values(), key=lambda x: x["total"], reverse=True),
-        "project_costs": sorted(project_costs.values(), key=lambda x: x["total"], reverse=True),
+        "project_costs": sorted(project_costs, key=lambda x: x["total"], reverse=True),
+        "mechanical_totals": mechanical["totals"],
+        "mechanical_breakdown": mechanical["projects"],
         "infra_by_service": {k: round(v, 4) for k, v in sorted(infra_by_service.items(), key=lambda x: x[1], reverse=True)},
         "totals": {
             "external_api": round(total_external, 4),
             "infra": round(infra_total, 4),
             "grand_total": grand_total,
         },
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/projects/mechanical")
+async def team_projects_mechanical(
+    team_id: str,
+    request: Request,
+    period: str | None = Query(None, description="YYYY-MM. Default = current month."),
+) -> JSONResponse:
+    """Mechanical per-project reporting for the Projects tab."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    period_label, month_start, month_end = _cost_period_bounds(period)
+    rows = await _cost_reporting_rows(team_id, month_start=month_start, month_end=month_end)
+    mechanical = build_mechanical_breakdown(
+        project_rows=rows["projects"],
+        token_rows=rows["tokens"],
+        usage_job_rows=rows["usage_jobs"],
+        pipeline_event_rows=rows["pipeline_events"],
+        infra_rows=rows["infra_sessions"],
+        projects_root=default_projects_root(),
+    )
+    return JSONResponse({
+        "period": period_label,
+        "month_start": month_start.isoformat(),
+        "month_end": month_end.isoformat(),
+        "totals": mechanical["totals"],
+        "projects": mechanical["projects"],
         "generated_at": datetime.now(timezone.utc).isoformat(),
     })
 
@@ -239710,6 +240270,537 @@ from web.admin_console import news_more as _news_more  # noqa: E402,F401
 from web.admin_console import news_posts as _news_posts  # noqa: E402,F401
 from web.admin_console import projects as _projects  # noqa: E402,F401
 from web.admin_console import trials as _trials  # noqa: E402,F401
+```
+
+## `web/team_console_mechanics.py`
+
+```python
+"""Mechanical project breakdowns for Team Console cost reporting."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from core.project_paths import default_projects_root
+
+TEXT_SOURCE_EXTENSIONS = {
+    ".csv",
+    ".fdx",
+    ".fountain",
+    ".json",
+    ".md",
+    ".srt",
+    ".txt",
+    ".vtt",
+    ".xml",
+    ".yaml",
+    ".yml",
+}
+IMAGE_EXTENSIONS = {".avif", ".jpeg", ".jpg", ".png", ".webp"}
+VIDEO_EXTENSIONS = {".mov", ".mp4", ".webm"}
+SYSTEM_SOURCE_NAMES = {"context_review.md", "onboarding_config.json", "scene_map.json"}
+MAX_TEXT_READ_BYTES = 5_000_000
+
+
+def provider_cost_bucket(provider: str) -> str:
+    normalized = provider.lower()
+    if "replicate" in normalized:
+        return "replicate"
+    if "xai" in normalized or "grok" in normalized:
+        return "xai"
+    if "eleven" in normalized:
+        return "elevenlabs"
+    if "openai" in normalized:
+        return "openai"
+    if "google" in normalized or "gemini" in normalized:
+        return "google"
+    return "other"
+
+
+def resolve_local_project_dir(
+    project: dict[str, Any],
+    *,
+    projects_root: Path | None = None,
+) -> Path | None:
+    """Resolve a project directory across current and legacy layouts."""
+    root = (projects_root or default_projects_root()).expanduser()
+    project_id = str(project.get("id") or project.get("project_id") or "").strip()
+    if not project_id:
+        return None
+
+    candidates: list[Path] = []
+    owner_user_id = str(project.get("owner_user_id") or "").strip()
+    if owner_user_id:
+        candidates.append(root / owner_user_id / project_id)
+    candidates.append(root / project_id)
+
+    for candidate in candidates:
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            continue
+        if resolved.exists() and resolved.is_dir():
+            return resolved
+
+    if not root.exists():
+        return None
+    try:
+        resolved_root = root.resolve()
+        for owner_dir in resolved_root.iterdir():
+            if not owner_dir.is_dir() or owner_dir.name == "_template":
+                continue
+            candidate = (owner_dir / project_id).resolve()
+            if not str(candidate).startswith(str(owner_dir.resolve())):
+                continue
+            if candidate.exists() and candidate.is_dir():
+                return candidate
+    except OSError:
+        return None
+    return None
+
+
+def collect_project_mechanics(project_dir: Path | None) -> dict[str, Any]:
+    """Collect local, file-system derived project metrics without side effects."""
+    metrics: dict[str, Any] = {
+        "local_project_available": False,
+        "onboarding_bytes": 0,
+        "onboarding_config_chars": 0,
+        "onboarding_text_chars": 0,
+        "source_file_count": 0,
+        "source_text_bytes": 0,
+        "source_text_chars": 0,
+        "source_binary_bytes": 0,
+        "creative_output_bytes": 0,
+        "manifest_bytes": 0,
+        "graph_bytes": 0,
+        "manifest_frame_count": 0,
+        "graph_frame_count": 0,
+        "frame_prompt_packet_count": 0,
+        "graph_node_count": 0,
+        "cast_count": 0,
+        "location_count": 0,
+        "prop_count": 0,
+        "reference_asset_count": 0,
+        "composed_frame_count": 0,
+        "video_asset_count": 0,
+        "total_input_text_bytes": 0,
+        "total_input_text_chars": 0,
+        "estimated_input_tokens": 0,
+    }
+    if project_dir is None or not project_dir.exists():
+        return metrics
+
+    metrics["local_project_available"] = True
+    onboarding_path = project_dir / "source_files" / "onboarding_config.json"
+    onboarding = _read_json(onboarding_path)
+    if onboarding_path.exists():
+        metrics["onboarding_bytes"] = _size(onboarding_path)
+        onboarding_text = _read_text(onboarding_path)
+        metrics["onboarding_config_chars"] = len(onboarding_text)
+        metrics["onboarding_text_chars"] = _count_json_string_chars(onboarding)
+
+    source_metrics = _collect_source_metrics(project_dir / "source_files")
+    metrics.update(source_metrics)
+
+    creative_path = project_dir / "creative_output" / "creative_output.md"
+    metrics["creative_output_bytes"] = _size(creative_path)
+
+    manifest_path = project_dir / "project_manifest.json"
+    manifest = _read_json(manifest_path)
+    metrics["manifest_bytes"] = _size(manifest_path)
+    frames = manifest.get("frames") if isinstance(manifest, dict) else None
+    if isinstance(frames, list):
+        metrics["manifest_frame_count"] = len(frames)
+
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph = _read_json(graph_path)
+    metrics["graph_bytes"] = _size(graph_path)
+    if isinstance(graph, dict):
+        graph_frames = graph.get("frames")
+        metrics["graph_frame_count"] = len(graph_frames) if isinstance(graph_frames, dict) else 0
+        prompt_nodes = graph.get("frame_prompt_nodes")
+        metrics["frame_prompt_packet_count"] = len(prompt_nodes) if isinstance(prompt_nodes, dict) else 0
+        nodes = graph.get("nodes")
+        metrics["graph_node_count"] = len(nodes) if isinstance(nodes, dict) else 0
+        metrics["cast_count"] = _entity_count(graph, "cast")
+        metrics["location_count"] = _entity_count(graph, "locations")
+        metrics["prop_count"] = _entity_count(graph, "props")
+
+    metrics["reference_asset_count"] = _count_files(
+        project_dir,
+        ("cast", "locations", "props", "references", "reference_pack", "reference_assets"),
+        IMAGE_EXTENSIONS,
+    )
+    metrics["composed_frame_count"] = _count_files(project_dir, ("frames/composed",), IMAGE_EXTENSIONS)
+    metrics["video_asset_count"] = _count_files(project_dir, ("videos", "frames/videos", "video"), VIDEO_EXTENSIONS)
+
+    metrics["total_input_text_bytes"] = int(metrics["onboarding_bytes"]) + int(metrics["source_text_bytes"])
+    metrics["total_input_text_chars"] = int(metrics["onboarding_text_chars"]) + int(metrics["source_text_chars"])
+    metrics["estimated_input_tokens"] = round(int(metrics["total_input_text_chars"]) / 4)
+    return metrics
+
+
+def build_mechanical_breakdown(
+    *,
+    project_rows: list[dict[str, Any]],
+    token_rows: list[dict[str, Any]],
+    usage_job_rows: list[dict[str, Any]],
+    pipeline_event_rows: list[dict[str, Any]],
+    infra_rows: list[dict[str, Any]],
+    projects_root: Path | None = None,
+) -> dict[str, Any]:
+    """Join cost, local input-size, and observability facts by project."""
+    entries: dict[str, dict[str, Any]] = {}
+
+    def ensure_entry(project_id: str, project: dict[str, Any] | None = None) -> dict[str, Any]:
+        if project_id not in entries:
+            row = project or {"id": project_id}
+            local_metrics = collect_project_mechanics(
+                resolve_local_project_dir(row, projects_root=projects_root)
+            )
+            entries[project_id] = {
+                "project_id": project_id,
+                "project_name": str(row.get("name") or row.get("title") or project_id),
+                "status": str(row.get("status") or "unknown"),
+                "owner_email": row.get("owner_email"),
+                "cost": {
+                    "external_api": 0.0,
+                    "infra": 0.0,
+                    "total": 0.0,
+                    "replicate": 0.0,
+                    "xai": 0.0,
+                    "elevenlabs": 0.0,
+                    "openai": 0.0,
+                    "google": 0.0,
+                    "other": 0.0,
+                },
+                "usage": {
+                    "api_calls": 0,
+                    "llm_calls": 0,
+                    "media_generation_calls": 0,
+                    "image_generations": 0,
+                    "video_generations": 0,
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "reasoning_tokens": 0,
+                    "cached_tokens": 0,
+                    "observed_input_chars": 0,
+                    "request_messages": 0,
+                    "media_prompt_chars": 0,
+                    "reference_images": 0,
+                    "video_duration_seconds": 0.0,
+                },
+                "observability": {
+                    "usage_jobs": 0,
+                    "failed_usage_jobs": 0,
+                    "pipeline_events": 0,
+                    "warning_events": 0,
+                    "error_events": 0,
+                },
+                "mechanics": local_metrics,
+                "bars": {"cost_percent": 0.0, "input_percent": 0.0, "observability_percent": 0.0},
+            }
+        elif project:
+            entry = entries[project_id]
+            entry["project_name"] = str(project.get("name") or project.get("title") or entry["project_name"])
+            entry["status"] = str(project.get("status") or entry["status"])
+            entry["owner_email"] = project.get("owner_email") or entry.get("owner_email")
+        return entries[project_id]
+
+    for project in project_rows:
+        project_id = str(project.get("id") or project.get("project_id") or "").strip()
+        if project_id:
+            ensure_entry(project_id, project)
+
+    for row in token_rows:
+        project_id = str(row.get("project_id") or "unknown")
+        entry = ensure_entry(project_id)
+        cost = _float(row.get("estimated_cost_usd"))
+        provider = str(row.get("provider") or "unknown")
+        bucket = provider_cost_bucket(provider)
+        entry["cost"][bucket] = round(float(entry["cost"].get(bucket, 0.0)) + cost, 6)
+        entry["cost"]["external_api"] = round(float(entry["cost"]["external_api"]) + cost, 6)
+        entry["usage"]["api_calls"] += 1
+        if any(int(row.get(key) or 0) for key in ("input_tokens", "output_tokens", "reasoning_tokens", "cached_input_tokens")):
+            entry["usage"]["llm_calls"] += 1
+        entry["usage"]["input_tokens"] += int(row.get("input_tokens") or 0)
+        entry["usage"]["output_tokens"] += int(row.get("output_tokens") or 0)
+        entry["usage"]["reasoning_tokens"] += int(row.get("reasoning_tokens") or 0)
+        entry["usage"]["cached_tokens"] += int(row.get("cached_input_tokens") or 0)
+        metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+        request_kind = str(row.get("request_kind") or "").lower()
+        generation_kind = str(metadata.get("generation_kind") or request_kind).lower()
+        is_media_generation = bool(metadata.get("media_generation")) or request_kind in {"image", "video"}
+        if is_media_generation:
+            entry["usage"]["media_generation_calls"] += 1
+            if generation_kind == "video" or request_kind == "video":
+                entry["usage"]["video_generations"] += 1
+            else:
+                entry["usage"]["image_generations"] += 1
+            entry["usage"]["media_prompt_chars"] += _int(
+                metadata.get("request_prompt_chars")
+                or metadata.get("request_input_chars")
+                or metadata.get("input_chars")
+            )
+            entry["usage"]["reference_images"] += _int(
+                metadata.get("reference_image_count")
+                or metadata.get("reference_count")
+                or metadata.get("reference_payload_count")
+            )
+            entry["usage"]["video_duration_seconds"] += _float(metadata.get("duration_seconds"))
+        entry["usage"]["observed_input_chars"] += _int(
+            metadata.get("request_input_chars")
+            or metadata.get("request_input_text_chars")
+            or metadata.get("input_chars")
+        )
+        entry["usage"]["request_messages"] += _int(metadata.get("request_message_count"))
+
+    for row in usage_job_rows:
+        project_id = str(row.get("project_id") or "unknown")
+        entry = ensure_entry(project_id)
+        entry["observability"]["usage_jobs"] += 1
+        if str(row.get("status") or "").lower() in {"failed", "error"}:
+            entry["observability"]["failed_usage_jobs"] += 1
+
+    for row in pipeline_event_rows:
+        project_id = str(row.get("project_id") or "unknown")
+        entry = ensure_entry(project_id)
+        level = str(row.get("level") or "").lower()
+        entry["observability"]["pipeline_events"] += 1
+        if level == "warning":
+            entry["observability"]["warning_events"] += 1
+        elif level in {"error", "critical"}:
+            entry["observability"]["error_events"] += 1
+
+    for row in infra_rows:
+        project_id = str(row.get("project_id") or "unknown")
+        entry = ensure_entry(project_id)
+        cost = _float(row.get("total_cost_usd"))
+        entry["cost"]["infra"] = round(float(entry["cost"]["infra"]) + cost, 6)
+
+    max_cost = 0.0
+    max_input = 0
+    max_observability = 0
+    for entry in entries.values():
+        entry["cost"]["total"] = round(float(entry["cost"]["external_api"]) + float(entry["cost"]["infra"]), 6)
+        max_cost = max(max_cost, float(entry["cost"]["total"]))
+        max_input = max(max_input, int(entry["mechanics"]["total_input_text_bytes"]))
+        obs_score = (
+            int(entry["observability"]["failed_usage_jobs"])
+            + int(entry["observability"]["warning_events"])
+            + int(entry["observability"]["error_events"])
+        )
+        max_observability = max(max_observability, obs_score)
+
+    project_list = sorted(entries.values(), key=lambda entry: float(entry["cost"]["total"]), reverse=True)
+    totals = _empty_totals()
+    for entry in project_list:
+        cost = entry["cost"]
+        mechanics = entry["mechanics"]
+        usage = entry["usage"]
+        observability = entry["observability"]
+
+        if max_cost:
+            entry["bars"]["cost_percent"] = round(float(cost["total"]) / max_cost * 100, 2)
+        if max_input:
+            entry["bars"]["input_percent"] = round(int(mechanics["total_input_text_bytes"]) / max_input * 100, 2)
+        obs_score = (
+            int(observability["failed_usage_jobs"])
+            + int(observability["warning_events"])
+            + int(observability["error_events"])
+        )
+        if max_observability:
+            entry["bars"]["observability_percent"] = round(obs_score / max_observability * 100, 2)
+
+        for key in ("external_api", "infra", "total", "replicate", "xai", "elevenlabs", "openai", "google", "other"):
+            cost[key] = round(float(cost[key]), 4)
+        totals["external_api_cost"] += float(cost["external_api"])
+        totals["infra_cost"] += float(cost["infra"])
+        totals["total_cost"] += float(cost["total"])
+        totals["api_calls"] += int(usage["api_calls"])
+        totals["llm_calls"] += int(usage["llm_calls"])
+        totals["media_generation_calls"] += int(usage["media_generation_calls"])
+        totals["image_generations"] += int(usage["image_generations"])
+        totals["video_generations"] += int(usage["video_generations"])
+        totals["input_tokens"] += int(usage["input_tokens"])
+        totals["output_tokens"] += int(usage["output_tokens"])
+        totals["reasoning_tokens"] += int(usage["reasoning_tokens"])
+        totals["cached_tokens"] += int(usage["cached_tokens"])
+        totals["observed_input_chars"] += int(usage["observed_input_chars"])
+        totals["request_messages"] += int(usage["request_messages"])
+        totals["media_prompt_chars"] += int(usage["media_prompt_chars"])
+        totals["reference_images"] += int(usage["reference_images"])
+        totals["video_duration_seconds"] += float(usage["video_duration_seconds"])
+        totals["project_count"] += 1
+        totals["local_project_count"] += 1 if mechanics["local_project_available"] else 0
+        for key in (
+            "onboarding_bytes",
+            "onboarding_config_chars",
+            "onboarding_text_chars",
+            "source_file_count",
+            "source_text_bytes",
+            "source_text_chars",
+            "source_binary_bytes",
+            "total_input_text_bytes",
+            "total_input_text_chars",
+            "estimated_input_tokens",
+            "manifest_frame_count",
+            "graph_frame_count",
+            "frame_prompt_packet_count",
+            "composed_frame_count",
+            "video_asset_count",
+        ):
+            totals[key] += int(mechanics[key])
+        totals["usage_jobs"] += int(observability["usage_jobs"])
+        totals["failed_usage_jobs"] += int(observability["failed_usage_jobs"])
+        totals["pipeline_events"] += int(observability["pipeline_events"])
+        totals["warning_events"] += int(observability["warning_events"])
+        totals["error_events"] += int(observability["error_events"])
+
+    for key in ("external_api_cost", "infra_cost", "total_cost"):
+        totals[key] = round(float(totals[key]), 4)
+    totals["video_duration_seconds"] = round(float(totals["video_duration_seconds"]), 2)
+    return {"totals": totals, "projects": project_list}
+
+
+def _collect_source_metrics(source_dir: Path) -> dict[str, int]:
+    metrics = {
+        "source_file_count": 0,
+        "source_text_bytes": 0,
+        "source_text_chars": 0,
+        "source_binary_bytes": 0,
+    }
+    if not source_dir.exists():
+        return metrics
+    for path in source_dir.rglob("*"):
+        if not path.is_file() or path.name in SYSTEM_SOURCE_NAMES:
+            continue
+        size = _size(path)
+        metrics["source_file_count"] += 1
+        if path.suffix.lower() in TEXT_SOURCE_EXTENSIONS:
+            metrics["source_text_bytes"] += size
+            metrics["source_text_chars"] += len(_read_text(path))
+        else:
+            metrics["source_binary_bytes"] += size
+    return metrics
+
+
+def _count_files(project_dir: Path, rel_dirs: tuple[str, ...], extensions: set[str]) -> int:
+    total = 0
+    for rel_dir in rel_dirs:
+        target = project_dir / rel_dir
+        if not target.exists():
+            continue
+        try:
+            total += sum(1 for path in target.rglob("*") if path.is_file() and path.suffix.lower() in extensions)
+        except OSError:
+            continue
+    return total
+
+
+def _entity_count(graph: dict[str, Any], key: str) -> int:
+    value = graph.get(key)
+    if isinstance(value, dict):
+        return len(value)
+    if isinstance(value, list):
+        return len(value)
+    return 0
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _read_text(path: Path) -> str:
+    try:
+        if path.stat().st_size > MAX_TEXT_READ_BYTES:
+            return path.read_bytes()[:MAX_TEXT_READ_BYTES].decode("utf-8", errors="ignore")
+        return path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return ""
+
+
+def _size(path: Path) -> int:
+    try:
+        return path.stat().st_size if path.exists() else 0
+    except OSError:
+        return 0
+
+
+def _count_json_string_chars(value: Any) -> int:
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, dict):
+        return sum(_count_json_string_chars(item) for item in value.values())
+    if isinstance(value, list):
+        return sum(_count_json_string_chars(item) for item in value)
+    return 0
+
+
+def _float(value: Any) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _int(value: Any) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _empty_totals() -> dict[str, Any]:
+    return {
+        "project_count": 0,
+        "local_project_count": 0,
+        "external_api_cost": 0.0,
+        "infra_cost": 0.0,
+        "total_cost": 0.0,
+        "api_calls": 0,
+        "llm_calls": 0,
+        "media_generation_calls": 0,
+        "image_generations": 0,
+        "video_generations": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_tokens": 0,
+        "cached_tokens": 0,
+        "observed_input_chars": 0,
+        "request_messages": 0,
+        "media_prompt_chars": 0,
+        "reference_images": 0,
+        "video_duration_seconds": 0.0,
+        "onboarding_bytes": 0,
+        "onboarding_config_chars": 0,
+        "onboarding_text_chars": 0,
+        "source_file_count": 0,
+        "source_text_bytes": 0,
+        "source_text_chars": 0,
+        "source_binary_bytes": 0,
+        "total_input_text_bytes": 0,
+        "total_input_text_chars": 0,
+        "estimated_input_tokens": 0,
+        "manifest_frame_count": 0,
+        "graph_frame_count": 0,
+        "frame_prompt_packet_count": 0,
+        "composed_frame_count": 0,
+        "video_asset_count": 0,
+        "usage_jobs": 0,
+        "failed_usage_jobs": 0,
+        "pipeline_events": 0,
+        "warning_events": 0,
+        "error_events": 0,
+    }
 ```
 
 ## `web/workspace_api.py`

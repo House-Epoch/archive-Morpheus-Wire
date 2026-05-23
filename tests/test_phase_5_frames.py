@@ -32,8 +32,6 @@ def _context(
         project_dir=tmp_path,
         skills_dir=tmp_path / "skills",
         phase_timers={},
-        frame_continuity_ladder=True,
-        frame_continuity_lookback=12,
         frame_gen_concurrency=3,
         timer_factory=FakeTimer,
         read_manifest=lambda: manifest or {"worldGrounding": {"era": "1994"}},

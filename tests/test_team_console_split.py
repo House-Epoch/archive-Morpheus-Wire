@@ -109,3 +109,13 @@ def test_team_console_import_registers_packaged_project_admin_routes() -> None:
     assert ("/api/team/{team_id}/admin/projects", frozenset({"GET"})) in routes
     assert ("/api/team/{team_id}/admin/all-projects", frozenset({"GET"})) in routes
     assert ("/api/team/{team_id}/admin/projects/{project_id}", frozenset({"PATCH"})) in routes
+
+
+def test_team_console_registers_mechanical_project_route() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if "/projects/mechanical" in getattr(route, "path", "")
+    }
+
+    assert ("/api/team/{team_id}/projects/mechanical", frozenset({"GET"})) in routes

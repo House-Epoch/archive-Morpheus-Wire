@@ -36,7 +36,11 @@ blocks in a skeleton pass plus per-beat frame waves. The runtime deterministical
 projects those blocks to `creative_output/manifest.md` for the current parser;
 model-authored delimiter/DSL output is retired. Retired outline/prose artifacts
 are compatibility data only and should not be described as the active graph
-source in refreshed architecture reports.
+source in refreshed architecture reports. Phase 2 contract/graph healers and
+schema auto-coercion are not core recovery paths. Phase 3 owns deterministic
+parse plus prompt assembly/materialization only; project cover art is generated
+in Phase 4 with the reference pack. Phase 5 does not inject previous-frame
+continuity ladder/lookback media into frame prompts.
 
 Pipeline dispatch rule: server and worker subprocesses enter through
 `pipeline/orchestrator.py`. The root `run_pipeline.py` entrypoint is deleted;
@@ -71,3 +75,10 @@ small first-read instruction surface aligned to the Morpheus redesign document
 and REP definition. Architecture reports should describe Phase 3 prompt
 assembly as direct `FrameNode` / prompt-node flow. Deleted packet/storyboard
 concepts must not be documented as active runtime architecture.
+
+Team Console reporting rule: LLM/API/media generation spend is
+project-attributed from `screenwire_token_usage`, not inferred from handler
+names on usage jobs. Mechanical project reporting lives in
+`web/team_console_mechanics.py` and combines token cost, image/video generation
+metadata, prompt-input metadata, onboarding/source text size, pipeline events,
+usage jobs, and infra sessions for the Costs and Projects tabs.

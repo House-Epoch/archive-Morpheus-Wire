@@ -53,6 +53,7 @@ SENSITIVE_FRAME_TOKENS: frozenset[str] = frozenset({
     "drugged",
     "drug",
     "intimate coercion",
+    "peer pressure",
     "naked",
     "nude",
     "explicit",

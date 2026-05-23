@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pipeline.llm.xai_client import STRUCTURED_TEXT_SCHEMA, SyncXAIClient
+from pipeline.llm.xai_client import STRUCTURED_TEXT_SCHEMA, SyncXAIClient, _request_usage_metadata
 
 
 def _chat_response(content: str):
@@ -95,6 +95,40 @@ def test_generate_json_uses_strict_xai_json_schema() -> None:
         },
     }
     assert request["extra_headers"] == {"x-grok-conv-id": "cache-key"}
+
+
+def test_request_usage_metadata_counts_prompt_schema_and_images() -> None:
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {"ok": {"type": "boolean"}},
+        "required": ["ok"],
+    }
+    metadata = _request_usage_metadata(
+        [
+            {"role": "system", "content": "System contract."},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Describe the frame."},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}},
+                ],
+            },
+        ],
+        schema_name="unit_schema",
+        schema=schema,
+        structured_output=True,
+        max_tokens=123,
+    )
+
+    assert metadata["request_input_chars"] == len("System contract.") + len("Describe the frame.")
+    assert metadata["request_message_count"] == 2
+    assert metadata["request_image_count"] == 1
+    assert metadata["request_image_bytes_estimate"] == 3
+    assert metadata["request_json_schema_chars"] > 0
+    assert metadata["schema_name"] == "unit_schema"
+    assert metadata["structured_output"] is True
+    assert metadata["max_output_tokens"] == 123
 
 
 def test_legacy_generate_multi_agent_fails_closed() -> None:

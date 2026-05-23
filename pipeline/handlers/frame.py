@@ -229,6 +229,13 @@ class FrameHandler(BaseHandler):
                 self.handler_name,
                 pred_input,
                 extra_headers=request_headers,
+                generation_metadata={
+                    "asset_kind": "composed_frame",
+                    "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                    "raw_reference_image_count": len(ref_paths),
+                    "packed_reference_image_count": len(upload_paths),
+                    "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
+                },
             )
         except Exception as exc:
             return FrameOutput(
@@ -267,6 +274,14 @@ class FrameHandler(BaseHandler):
                     self.handler_name,
                     retry_input,
                     extra_headers=request_headers,
+                    generation_metadata={
+                        "asset_kind": "composed_frame",
+                        "generation_stage": "prompt_sheet_overflow_retry",
+                        "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                        "raw_reference_image_count": len(ref_paths),
+                        "packed_reference_image_count": len(retry_upload_paths),
+                        "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
+                    },
                 )
                 pred_input = retry_input
                 upload_paths = retry_upload_paths
@@ -282,6 +297,14 @@ class FrameHandler(BaseHandler):
                 rescue = await self._try_capacity_rescue(
                     pred_input,
                     extra_headers=request_headers,
+                    generation_metadata={
+                        "asset_kind": "composed_frame",
+                        "generation_stage": "capacity_rescue",
+                        "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                        "raw_reference_image_count": len(ref_paths),
+                        "packed_reference_image_count": len(upload_paths),
+                        "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
+                    },
                 )
                 if rescue:
                     prediction, model_used = rescue

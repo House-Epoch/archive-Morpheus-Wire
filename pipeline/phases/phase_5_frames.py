@@ -15,8 +15,6 @@ class Phase5FramesContext:
     project_dir: Path
     skills_dir: Path
     phase_timers: dict[str, Any]
-    frame_continuity_ladder: bool
-    frame_continuity_lookback: int
     frame_gen_concurrency: int
     timer_factory: Callable[[], Any]
     read_manifest: Callable[[], dict[str, Any]]
@@ -83,16 +81,10 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
     if not dry_run:
         _phase_5_world_lock_check(context)
 
-    if context.frame_continuity_ladder:
-        context.log(
-            "Generating final frames with the sequential continuity ladder "
-            f"(same-location lookback={context.frame_continuity_lookback})..."
-        )
-    else:
-        context.log(
-            "Generating final frames with a continuously topped-up pool "
-            f"({context.frame_gen_concurrency} concurrent workers)..."
-        )
+    context.log(
+        "Generating final frames from FramePromptNode packets with a continuously "
+        f"topped-up pool ({context.frame_gen_concurrency} concurrent workers)..."
+    )
     generated, skipped, failed = context.generate_final_frames(dry_run)
     context.log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
 

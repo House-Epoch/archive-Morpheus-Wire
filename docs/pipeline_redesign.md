@@ -87,21 +87,22 @@ Morpheus Agent QA/Action
 
 Phase 3 Graphing
   cc_parser.parse_cc_output()
-  NarrativeGraph rehydrated from text
-  writer-authored ///FRAME_CONTRACT blocks populate frame/cast/prop/location state
-  deterministic position block token generation
-  continuity_validator
-  prompt_assembler
+  NarrativeGraph rehydrated from authoritative Phase 1 JSON projections / Phase 2 text
+  prompt_assembler + materialization
+  graphsnapshot persistence
 
 Phases 4-7
-  references, frame images, video clips, export
+  references + project cover, frame images, video clips, export
 ```
 
 Key rule: all normal-path LLM interpretation happens before graph construction.
 Morpheus Agent Action edits text documents and calls dirty-marking tools. It
 does not edit graph JSON directly. The graph rebuild is a deterministic
-projection from text. Phase 3 must not ask an LLM to infer frame meaning; legacy
-frame enrichment is an opt-in repair escape hatch only.
+projection from text or the Phase 1 JSON construction blocks. Phase 3 must not
+ask an LLM to infer frame meaning, run late graph enrichment, generate project
+cover art, or invoke deprecated continuity/preflight gates. Phase 2
+contract/graph healers and schema auto-coercion are retired from the core path;
+failures block for another REP/checkpoint pass or operator action.
 
 ## 4. Execution Checklist
 

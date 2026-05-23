@@ -182,6 +182,7 @@ def _track_xai_usage(
     model: str,
     request_kind: str,
     cache_key: str = "",
+    metadata: dict[str, Any] | None = None,
 ) -> None:
     """Record token usage for a completed xAI call.
 
@@ -218,6 +219,9 @@ def _track_xai_usage(
         )
     if team_id is None:
         team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
+    metadata_out = dict(metadata or {})
+    if tier:
+        metadata_out.setdefault("tier", tier)
     try:
         coro = tracker.record_token_usage(
             provider="xai",
@@ -229,7 +233,7 @@ def _track_xai_usage(
             request_id=getattr(response, "id", None),
             prompt_cache_key=cache_key or None,
             tier=tier,
-            metadata={"tier": tier} if tier else None,
+            metadata=metadata_out or None,
             **usage,
         )
         # Schedule without awaiting — the tracker drains its own queue.
@@ -243,7 +247,74 @@ def _track_xai_usage(
             _submit_coroutine(coro)
     except Exception as exc:
         # Observability path — never let tracking break a generation.
-        LOGGER.debug("usage_tracking_failed: %s", exc)
+        logger.debug("usage_tracking_failed: %s", exc)
+
+
+def _request_usage_metadata(
+    messages: list[dict[str, Any]],
+    *,
+    schema_name: str | None = None,
+    schema: dict[str, Any] | None = None,
+    structured_output: bool = False,
+    max_tokens: int | None = None,
+) -> dict[str, Any]:
+    """Mechanical, non-content request metrics for Team Console reporting."""
+    text_chars = 0
+    image_count = 0
+    image_bytes = 0
+
+    def visit(content: Any) -> None:
+        nonlocal text_chars, image_count, image_bytes
+        if isinstance(content, str):
+            text_chars += len(content)
+            return
+        if isinstance(content, list):
+            for item in content:
+                visit(item)
+            return
+        if not isinstance(content, dict):
+            return
+        content_type = str(content.get("type") or "").lower()
+        if content_type in {"text", "input_text"} and isinstance(content.get("text"), str):
+            text_chars += len(content["text"])
+            return
+        image = content.get("image_url") or content.get("input_image") or content.get("image")
+        if isinstance(image, dict):
+            url = str(image.get("url") or "")
+        else:
+            url = str(image or "")
+        if content_type in {"image_url", "input_image", "image"} or url:
+            image_count += 1
+            if url.startswith("data:") and "," in url:
+                image_bytes += int(len(url.split(",", 1)[1]) * 0.75)
+            return
+        for key in ("content", "text"):
+            if key in content:
+                visit(content[key])
+
+    for message in messages:
+        visit(message.get("content"))
+
+    metadata: dict[str, Any] = {
+        "request_input_chars": text_chars,
+        "request_input_text_chars": text_chars,
+        "request_message_count": len(messages),
+        "request_image_count": image_count,
+        "request_image_bytes_estimate": image_bytes,
+        "structured_output": bool(structured_output),
+    }
+    if schema_name:
+        metadata["schema_name"] = schema_name
+    if schema is not None:
+        try:
+            metadata["request_json_schema_chars"] = len(
+                json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+            )
+        except (TypeError, ValueError):
+            metadata["request_json_schema_chars"] = 0
+    if max_tokens is not None:
+        metadata["max_output_tokens"] = max_tokens
+    return metadata
 
 def build_prompt_cache_key(namespace: str, *parts: str) -> str:
     """Build a stable prompt-cache key for repeated prompt prefixes."""
@@ -521,7 +592,19 @@ class XAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = await self._chat_create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            metadata=_request_usage_metadata(
+                messages_payload,
+                schema_name=schema_name,
+                schema=STRUCTURED_TEXT_SCHEMA if structured_text else None,
+                structured_output=structured_text,
+                max_tokens=max_tokens,
+            ),
+        )
         raw_text = _extract_chat_text(response)
         if structured_text:
             return _extract_structured_text(raw_text, schema_name=schema_name)
@@ -544,9 +627,10 @@ class XAIClient(_BaseXAIClient):
     ) -> dict[str, Any]:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
 
+        messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
         request: dict[str, Any] = {
             "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "messages": messages_payload,
             "temperature": temperature,
             "response_format": {
                 "type": "json_schema",
@@ -563,7 +647,19 @@ class XAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = await self._chat_create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            metadata=_request_usage_metadata(
+                messages_payload,
+                schema_name=schema_name,
+                schema=schema,
+                structured_output=True,
+                max_tokens=max_tokens,
+            ),
+        )
         return _parse_json_response(_extract_chat_text(response), context=schema_name)
 
     async def generate_json_with_image(
@@ -668,7 +764,19 @@ class SyncXAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = self.client.chat.completions.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            metadata=_request_usage_metadata(
+                messages_payload,
+                schema_name=schema_name,
+                schema=STRUCTURED_TEXT_SCHEMA if structured_text else None,
+                structured_output=structured_text,
+                max_tokens=max_tokens,
+            ),
+        )
         raw_text = _extract_chat_text(response)
         if structured_text:
             return _extract_structured_text(raw_text, schema_name=schema_name)
@@ -691,9 +799,10 @@ class SyncXAIClient(_BaseXAIClient):
     ) -> dict[str, Any]:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
 
+        messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
         request: dict[str, Any] = {
             "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "messages": messages_payload,
             "temperature": temperature,
             "response_format": {
                 "type": "json_schema",
@@ -710,7 +819,19 @@ class SyncXAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = self.client.chat.completions.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            metadata=_request_usage_metadata(
+                messages_payload,
+                schema_name=schema_name,
+                schema=schema,
+                structured_output=True,
+                max_tokens=max_tokens,
+            ),
+        )
         return _parse_json_response(_extract_chat_text(response), context=schema_name)
 
     def generate_with_action_plan(

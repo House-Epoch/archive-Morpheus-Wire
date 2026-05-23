@@ -61,16 +61,13 @@ def run_phase_2_writer(context: Phase2WriterContext, *, dry_run: bool = False) -
             + "\n".join(f"- {issue}" for issue in issues)
         )
 
-    # Phase 2 stays a thin manifest checkpoint. The Ripple Protocol
-    # enrichment that populates `sensitivity_hints`,
-    # `cast_visible[*].relational_position`, and the cross-entity
-    # sensitivity surfaces lives at the tail of Phase 3 (where the
-    # narrative graph has been built and the workers have something to
-    # read). Off-by-default opt-out via
-    # `MORPHEUSWIRE_PHASE2_REP_LAYER_DISABLE=1`.
+    # Phase 2 stays a thin manifest checkpoint in single-manifest mode.
+    # The core pipeline no longer runs late Phase 2 healers, schema
+    # auto-coercion, or Phase 3 graph enrichment against this artifact;
+    # Stage 1's JSON construction blocks remain authoritative.
     context.log_ok(
-        "Phase 2 manifest checkpoint complete — Ripple Protocol "
-        "enrichment runs at the tail of Phase 3 against the built graph"
+        "Phase 2 manifest checkpoint complete — no retired healer/coerce "
+        "or late graph-enrichment pass will mutate it"
     )
 
     created_files = [manifest_path] if manifest_path.exists() else []

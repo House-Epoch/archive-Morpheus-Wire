@@ -2,6 +2,10 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
+import pipeline.phase5_frame_worker as phase5_frame_worker
+from pipeline.frame_compose import FrameComposeError, FrameComposeResult
 from pipeline.phase5_frame_worker import (
     FinalFrameWorkerContext,
     frame_prompt_requires_sensitive_context,
@@ -15,14 +19,40 @@ def test_frame_prompt_requires_sensitive_context_detects_prompt_tokens() -> None
     assert not frame_prompt_requires_sensitive_context({"prompt": "A calm wide shot"})
 
 
-def test_run_final_frame_worker_builds_command_and_retries_transient_failure(tmp_path) -> None:
-    calls: list[dict] = []
+def test_run_final_frame_worker_retries_transient_compose_failure(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    compose_calls: list[dict] = []
+    subprocess_calls: list[dict] = []
 
     def stream_subprocess(cmd, *, cwd, label, env):
-        calls.append({"cmd": cmd, "cwd": cwd, "label": label, "env": env})
-        if len(calls) == 1:
-            return SimpleNamespace(returncode=1, stdout="failure_type: UPSTREAM_TRANSIENT", stderr="")
-        return SimpleNamespace(returncode=0, stdout="ok", stderr="")
+        subprocess_calls.append({"cmd": cmd, "cwd": cwd, "label": label, "env": env})
+        return SimpleNamespace(returncode=0, stdout="unused", stderr="")
+
+    def compose_frame(**kwargs):
+        compose_calls.append(kwargs)
+        if len(compose_calls) == 1:
+            raise FrameComposeError(
+                error_type="UPSTREAM_TRANSIENT",
+                frame_id=kwargs["frame_id"],
+                detail="sidecar transient",
+                is_retryable=True,
+            )
+        out_rel = kwargs["out_rel"]
+        return FrameComposeResult(
+            frame_id=kwargs["frame_id"],
+            out_rel=out_rel,
+            out_path=tmp_path / out_rel,
+            reference_images_resolved=["cast/a.png", "locations/b.png"],
+            reference_images_soft_missing=[],
+            model_used="model-test",
+            seed=None,
+            downshifted=False,
+            duration_ms=12,
+        )
+
+    monkeypatch.setattr(phase5_frame_worker, "compose_frame", compose_frame)
 
     context = FinalFrameWorkerContext(
         project_dir=tmp_path,
@@ -45,25 +75,9 @@ def test_run_final_frame_worker_builds_command_and_retries_transient_failure(tmp
         context,
     )
 
-    assert [call["label"] for call in calls] == ["frame_f_001", "frame_f_001_retry"]
-    assert calls[0]["cmd"] == [
-        "python",
-        str(tmp_path / "skills" / "sw_generate_frame"),
-        "--prompt",
-        "A vial rests beside the hero",
-        "--out",
-        "frames/f_001.png",
-        "--size",
-        "portrait_9_16",
-        "--frame-id",
-        "f_001",
-        "--prompt-sheet-nodes-text",
-        "sheet text",
-        "--ref-images",
-        "cast/a.png,locations/b.png",
-        "--sensitive-context",
-    ]
+    assert len(compose_calls) == 2
+    assert subprocess_calls == []
     assert result["returncode"] == 0
-    assert result["stdout"] == "ok"
+    assert result["stdout"] == ""
     assert result["out_path"] == tmp_path / "frames" / "f_001.png"
     assert result["reference_images"] == ["cast/a.png", "locations/b.png"]

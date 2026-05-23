@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Search } from 'lucide-react';
 import {
   fetchAllPlatformProjects,
+  fetchProjectMechanicalBreakdown,
   fetchOperationsSnapshot,
+  type MechanicalProjectEntry,
   type PlatformProject,
   type OperationsSnapshot,
 } from '../../lib/teamConsoleApi';
@@ -10,6 +12,7 @@ import {
 export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessToken: string; isSuperAdmin?: boolean }) {
   const [projects, setProjects] = useState<PlatformProject[]>([]);
   const [snapshot, setSnapshot] = useState<OperationsSnapshot | null>(null);
+  const [mechanics, setMechanics] = useState<Record<string, MechanicalProjectEntry>>({});
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -18,12 +21,14 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [p, s] = await Promise.all([
+      const [p, s, m] = await Promise.all([
         fetchAllPlatformProjects(teamId, { accessToken, limit: 500 }).catch(() => ({ projects: [] })),
         fetchOperationsSnapshot(teamId, { accessToken, limitJobs: 100, limitEvents: 200 }).catch(() => ({ snapshot: null })),
+        fetchProjectMechanicalBreakdown(teamId, { accessToken }).catch(() => ({ projects: [] as MechanicalProjectEntry[] })),
       ]);
       setProjects(p.projects);
       setSnapshot(s.snapshot);
+      setMechanics(Object.fromEntries(m.projects.map((project) => [project.project_id, project])));
     } catch {
       // ignore
     } finally {
@@ -43,10 +48,17 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
 
   const projectJobs = (projectId: string) => snapshot?.recent_jobs.filter((j) => j.project_id === projectId) ?? [];
   const projectEvents = (projectId: string) => snapshot?.recent_events.filter((e) => e.project_id === projectId) ?? [];
+  const formatUsd = (v: number) => `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const formatBytes = (v: number) => {
+    if (v >= 1024 * 1024) return `${(v / (1024 * 1024)).toFixed(1)} MB`;
+    if (v >= 1024) return `${(v / 1024).toFixed(1)} KB`;
+    return `${v.toLocaleString()} B`;
+  };
 
   if (selectedProject) {
     const jobs = projectJobs(selectedProject.id);
     const events = projectEvents(selectedProject.id);
+    const mechanical = mechanics[selectedProject.id];
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -70,6 +82,26 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
             <div><strong style={{ fontSize: 13 }}>Updated</strong><div style={{ color: '#5f6b7a', fontSize: 13 }}>{new Date(selectedProject.updated_at).toLocaleString()}</div></div>
           </div>
         </div>
+
+        {mechanical && (
+          <div className="team-console-card">
+            <p className="team-console-eyebrow">Mechanical footprint</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginTop: 10 }}>
+              <ProjectMetric label="Cost" value={formatUsd(mechanical.cost.total)} />
+              <ProjectMetric label="Media" value={`${mechanical.usage.image_generations} images / ${mechanical.usage.video_generations} videos`} />
+              <ProjectMetric label="LLM input" value={`${mechanical.usage.input_tokens.toLocaleString()} tokens`} />
+              <ProjectMetric label="Onboarding" value={formatBytes(mechanical.mechanics.onboarding_bytes)} />
+              <ProjectMetric label="Source text" value={formatBytes(mechanical.mechanics.source_text_bytes)} />
+              <ProjectMetric label="Frames" value={`${mechanical.mechanics.composed_frame_count}/${mechanical.mechanics.graph_frame_count}`} />
+              <ProjectMetric label="Signals" value={`${mechanical.observability.error_events} errors / ${mechanical.observability.warning_events} warnings`} />
+            </div>
+            <div style={{ display: 'grid', gap: 7, marginTop: 14 }}>
+              <ProjectBar label="Cost" percent={mechanical.bars.cost_percent} color="#0f62fe" />
+              <ProjectBar label="Input" percent={mechanical.bars.input_percent} color="#059669" />
+              <ProjectBar label="Signals" percent={mechanical.bars.observability_percent} color="#dc2626" />
+            </div>
+          </div>
+        )}
 
         {/* Phase strip placeholder */}
         <div className="team-console-card">
@@ -183,12 +215,15 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
                 <th style={{ padding: '10px 14px' }}>Creator</th>
                 <th style={{ padding: '10px 14px' }}>Status</th>
                 <th style={{ padding: '10px 14px' }}>Progress</th>
+                <th style={{ padding: '10px 14px' }}>Cost</th>
+                <th style={{ padding: '10px 14px' }}>Input</th>
                 <th style={{ padding: '10px 14px' }}>Last active</th>
                 <th style={{ padding: '10px 14px' }}></th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((p) => {
+                const mechanical = mechanics[p.id];
                 
                 return (
                   <tr key={p.id} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
@@ -199,6 +234,10 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
                     <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{p.owner_email || '—'}</td>
                     <td style={{ padding: '8px 14px' }}><StatusBadge status={p.status} /></td>
                     <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{p.progress ?? 0}%</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{mechanical ? formatUsd(mechanical.cost.total) : '—'}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>
+                      {mechanical ? formatBytes(mechanical.mechanics.total_input_text_bytes) : '—'}
+                    </td>
                     <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12, whiteSpace: 'nowrap' }}>
                       {new Date(p.updated_at).toLocaleDateString()}
                     </td>
@@ -211,12 +250,33 @@ export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessTok
                 );
               })}
               {filtered.length === 0 && !loading && (
-                <tr><td colSpan={6} style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>No projects match.</td></tr>
+                <tr><td colSpan={8} style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>No projects match.</td></tr>
               )}
             </tbody>
           </table>
         </div>
       </div>
+    </div>
+  );
+}
+
+function ProjectMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div style={{ border: '1px solid rgba(15,23,42,0.08)', borderRadius: 8, padding: 12 }}>
+      <div style={{ fontSize: 11, color: '#64748b', fontWeight: 800, textTransform: 'uppercase' }}>{label}</div>
+      <div style={{ marginTop: 4, fontSize: 14, fontWeight: 800, color: '#0f172a' }}>{value}</div>
+    </div>
+  );
+}
+
+function ProjectBar({ label, percent, color }: { label: string; percent: number; color: string }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: '64px 1fr 44px', gap: 10, alignItems: 'center', fontSize: 12 }}>
+      <span style={{ color: '#64748b', fontWeight: 700 }}>{label}</span>
+      <div style={{ height: 8, borderRadius: 999, background: '#e5e7eb', overflow: 'hidden' }}>
+        <div style={{ height: '100%', width: `${Math.max(0, Math.min(100, percent))}%`, background: color }} />
+      </div>
+      <span style={{ textAlign: 'right', color: '#334155', fontWeight: 700 }}>{Math.round(percent)}%</span>
     </div>
   );
 }
