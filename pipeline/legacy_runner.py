@@ -4295,6 +4295,19 @@ def _run_final_frame_worker(
     prompt_data: dict,
     out_rel: str,
 ) -> dict:
+    # Wire the persistence client into the worker context so the
+    # frame_compose library can hydrate any reference the graph
+    # declares but local disk doesn't have yet. Without this the
+    # library's contract guarantee degrades to "we trust the worker
+    # already pulled everything" — a single transient hydrate failure
+    # at Phase 5 claim becomes a silently-broken frame, which is the
+    # exact failure mode the library was extracted to prevent.
+    try:
+        from persistence import get_persistence_client
+        _frame_compose_persistence = get_persistence_client()
+    except Exception:  # noqa: BLE001
+        _frame_compose_persistence = None
+
     return _phase5_frame_worker.run_final_frame_worker(
         frame_id,
         prompt_data,
@@ -4304,6 +4317,7 @@ def _run_final_frame_worker(
             skills_dir=SKILLS_DIR,
             env={**os.environ, "PROJECT_DIR": str(PROJECT_DIR), "SKILLS_DIR": str(SKILLS_DIR)},
             stream_subprocess=_stream_subprocess,
+            persistence=_frame_compose_persistence,
         ),
     )
 
