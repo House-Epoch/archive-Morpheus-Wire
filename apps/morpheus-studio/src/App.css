@@ -1762,6 +1762,13 @@
   box-shadow: none;
 }
 
+.featured-demo-tour-onboarding-panel {
+  justify-self: center;
+  width: min(100%, 780px);
+  transform: scale(0.7);
+  transform-origin: center;
+}
+
 .featured-demo-onboarding-mini.onboarding-wizard {
   min-height: 0;
   padding: 18px;
@@ -4434,6 +4441,11 @@
   .featured-demo-tour-step {
     padding: 14px;
     gap: 14px;
+  }
+
+  .featured-demo-tour-onboarding-panel {
+    width: 100%;
+    transform: none;
   }
 
   .featured-demo-tour-copy h3 {
