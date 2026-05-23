@@ -544,6 +544,8 @@ _MANIFEST_PROP_VISIBLE_SCHEMA = {
     "properties": {
         "prop_id": {"type": "string"},
         "holder_cast_id": {"type": "string"},  # cast_id or literal "none"
+        "state": {"type": "string"},
+        "active_state_tag": {"type": "string"},
         "condition_or_action": {"type": "string"},
     },
 }
@@ -641,12 +643,22 @@ def manifest_frame_batch_json_to_marker(data: dict[str, Any]) -> str:
 
         for prop in frame.get("props") or []:
             holder = (prop.get("holder_cast_id") or "").strip() or "none"
-            _emit_compound_tags(
-                out, "props",
-                prop.get("prop_id"),
-                holder,
-                prop.get("condition_or_action"),
-            )
+            state = _kv(prop.get("state") or prop.get("active_state_tag"))
+            if state:
+                _emit_compound_tags(
+                    out, "props",
+                    prop.get("prop_id"),
+                    holder,
+                    state,
+                    trailing_value=prop.get("condition_or_action"),
+                )
+            else:
+                _emit_compound_tags(
+                    out, "props",
+                    prop.get("prop_id"),
+                    holder,
+                    prop.get("condition_or_action"),
+                )
 
         for dlg in frame.get("dialogue") or []:
             _emit_compound_tags(

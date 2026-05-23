@@ -21,6 +21,7 @@ def test_workspace_api_reexports_entity_helpers_for_compatibility():
         "_build_cast_state_variants",
         "_build_cast_variant_entities",
         "_build_entities",
+        "_build_prop_state_variants",
         "_completed_reference_entity_count",
         "_entity_story_summary",
         "_expected_reference_entity_count",
@@ -100,6 +101,85 @@ def test_cast_variant_builders_surface_ready_pending_and_skipped_states(tmp_path
         {"state_variants": {"formal": {"description": "Black suit."}}},
     )
     assert skipped[0]["status"] == "skipped"
+
+
+def test_entity_builders_surface_age_prop_state_and_sublocation_media(tmp_path):
+    graph = {
+        "cast": {
+            "cast_nova": {
+                "display_name": "Nova Vale",
+                "composite_path": "cast/composites/cast_nova_ref.png",
+                "age_variants": {
+                    "child_8": {
+                        "tag": "child_8",
+                        "media_path": "cast/composites/cast_nova_child_8_ref.png",
+                        "states": {
+                            "school_uniform": {
+                                "description": "Blue school uniform with muddy knees.",
+                                "media_path": "cast/variants/cast_nova_child_8_school_uniform.png",
+                            }
+                        },
+                    }
+                },
+            }
+        },
+        "locations": {
+            "loc_mall": {
+                "name": "Mall",
+                "primary_image_path": "locations/primary/loc_mall.png",
+            }
+        },
+        "sublocations": {
+            "loc_mall_arcade": {
+                "name": "Arcade",
+                "parent_location_id": "loc_mall",
+                "description": "Neon arcade bay.",
+                "media_path": "locations/primary/loc_mall_arcade.png",
+            }
+        },
+        "props": {
+            "prop_pager": {
+                "name": "Pager",
+                "image_path": "props/generated/prop_pager.png",
+                "state_variants": {
+                    "lit": {
+                        "description": "Green screen lit.",
+                        "media_path": "props/variants/prop_pager_lit.png",
+                    }
+                },
+            }
+        },
+    }
+    _write_graph(tmp_path, graph)
+
+    manifest = {
+        "cast": [{"castId": "cast_nova", "name": "Nova"}],
+        "locations": [{"locationId": "loc_mall", "name": "Mall"}],
+        "props": [{"propId": "prop_pager", "name": "Pager"}],
+    }
+
+    entities = workspace_entities._build_entities(tmp_path, manifest)
+    by_id = {item["id"]: item for item in entities}
+
+    age_state = by_id["cast_nova:child_8:school_uniform"]
+    assert age_state["type"] == "cast_variant"
+    assert age_state["parentId"] == "cast_nova"
+    assert age_state["tag"] == "child_8:school_uniform"
+    assert age_state["metadata"]["age_tag"] == "child_8"
+    assert by_id["cast_nova"]["stateVariants"][0]["tag"] == "child_8:school_uniform"
+    assert by_id["cast_nova"]["stateVariants"][0]["imageUrl"].endswith(
+        "/cast/variants/cast_nova_child_8_school_uniform.png"
+    )
+
+    prop_variants = by_id["prop_pager"]["stateVariants"]
+    assert prop_variants[0]["tag"] == "lit"
+    assert prop_variants[0]["imageUrl"].endswith("/props/variants/prop_pager_lit.png")
+
+    sublocation = by_id["loc_mall_arcade"]
+    assert sublocation["type"] == "location"
+    assert sublocation["parentId"] == "loc_mall"
+    assert sublocation["metadata"]["is_sublocation"] is True
+    assert sublocation["imageUrl"].endswith("/locations/primary/loc_mall_arcade.png")
 
 
 def test_build_entities_merges_manifest_and_graph_records(tmp_path):

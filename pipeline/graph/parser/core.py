@@ -1372,7 +1372,12 @@ def _manifest_build_name_map(doc: dict[str, Any]) -> tuple[dict[str, str], dict[
     for node in prop_nodes:
         prop_id = _manifest_entity_id(node, prefix="prop", fallback_name=node.get("name_hint") or "prop")
         name = _manifest_entity_name(node, node.get("name_hint") or "", prop_id, "prop")
-        prop_meta[prop_id] = {"node": node, "name": name}
+        state_tags = [
+            _manifest_norm_key(_manifest_first(child, "state_tag", "id", "name") or child.get("name_hint") or "state")
+            for child in (node.get("children") or [])
+            if "state" in str(child.get("kind") or "") or "variant" in str(child.get("kind") or "")
+        ]
+        prop_meta[prop_id] = {"node": node, "name": name, "state_tags": set(tag for tag in state_tags if tag)}
         for token in {name, prop_id, _slugify(name), _compact_token(name)}:
             if token:
                 name_map[str(token).lower()] = prop_id
@@ -2012,17 +2017,35 @@ def _manifest_translate_beats(
 
             prop_entries = _manifest_entries(frame, "Props", "Prop")
             frame_prop_ids: list[str] = []
-            prop_contracts: list[tuple[str, str, str]] = []
+            prop_contracts: list[tuple[str, str, str, str]] = []
             for entry in prop_entries:
                 tags = [str(tag).strip() for tag in entry.get("tags") or []]
                 if not tags:
                     continue
                 prop_id = _manifest_resolve_entity(tags[0], "prop", name_map)
-                holder = _manifest_resolve_entity(tags[1], "cast", name_map) if len(tags) > 1 else ""
-                relation = _manifest_norm_key(tags[2]) if len(tags) > 2 else "visible"
+                holder_token = str(tags[1]).strip() if len(tags) > 1 else ""
+                holder = (
+                    ""
+                    if holder_token.lower() in {"", "none", "no_holder", "unheld"}
+                    else _manifest_resolve_entity(holder_token, "cast", name_map)
+                )
+                state_tag = "base"
+                condition_or_action = str(entry.get("value") or "").strip()
+                if len(tags) > 2:
+                    candidate = _manifest_norm_key(tags[2])
+                    declared_states = prop_meta.get(prop_id, {}).get("state_tags") or set()
+                    if candidate in declared_states:
+                        state_tag = candidate
+                    else:
+                        condition_or_action = condition_or_action or candidate
+                        if candidate in declared_states:
+                            state_tag = candidate
+                if len(tags) > 3:
+                    condition_or_action = condition_or_action or _manifest_humanize_text(tags[3])
+                condition_or_action = condition_or_action or state_tag or "visible"
                 if prop_id:
                     frame_prop_ids.append(prop_id)
-                    prop_contracts.append((prop_id, holder, relation))
+                    prop_contracts.append((prop_id, holder, state_tag, condition_or_action))
                     if holder in frame_cast_ids:
                         looking_at.setdefault(holder, prop_id)
 
@@ -2217,13 +2240,16 @@ def _manifest_translate_beats(
                     f"| cast.{cid}.acting_cue: {acting_cues.get(cid, 'play the beat truthfully')}",
                     f"| cast.{cid}.voice_quality: {voice_quality.get(cid, 'silent')}",
                 ])
-            for prop_id, holder, relation in prop_contracts:
+            for prop_id, holder, state_tag, condition_or_action in prop_contracts:
                 creative_lines.extend([
                     f"| prop.{prop_id}.frame_role: active_held" if holder else f"| prop.{prop_id}.frame_role: passive_present",
                     f"| prop.{prop_id}.holder_cast_id: {holder}",
-                    f"| prop.{prop_id}.spatial_position: {relation or 'visible'}",
+                    f"| prop.{prop_id}.active_state_tag: {state_tag or 'base'}",
+                    f"| prop.{prop_id}.state: {state_tag or 'base'}",
+                    f"| prop.{prop_id}.spatial_position: {condition_or_action or 'visible'}",
                     f"| prop.{prop_id}.screen_position: frame_center",
-                    f"| prop.{prop_id}.condition: {relation or 'visible'}",
+                    f"| prop.{prop_id}.condition: {condition_or_action or 'visible'}",
+                    f"| prop.{prop_id}.condition_or_action: {condition_or_action or 'visible'}",
                 ])
             if frame_location_id:
                 creative_lines.extend([
@@ -3898,6 +3924,26 @@ def _prop_media_path(prop_node: PropNode | None, state_tag: str = "") -> str:
     return ""
 
 
+def _prop_frame_state_tag(prop_node: PropNode | None, state: FramePropVisible) -> str:
+    explicit = _manifest_norm_key(
+        getattr(state, "active_state_tag", "")
+        or getattr(state, "state", "")
+        or ""
+    )
+    if explicit and explicit != "base":
+        return explicit
+    variants = (getattr(prop_node, "state_variants", {}) or {}) if prop_node is not None else {}
+    for value in (
+        getattr(state, "condition", ""),
+        getattr(state, "condition_or_action", ""),
+        getattr(state, "condition_detail", ""),
+    ):
+        candidate = _manifest_norm_key(value)
+        if candidate and candidate in variants:
+            return candidate
+    return explicit or "base"
+
+
 def _location_media_path(location: LocationNode | SubLocationNode | None) -> str:
     if location is None:
         return ""
@@ -4060,13 +4106,16 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         prop_visible: list[FramePropVisible] = []
         for state in getattr(frame, "prop_visible", []) or []:
             prop_node = (graph.props or {}).get(state.prop_id)
+            state_tag = _prop_frame_state_tag(prop_node, state)
             prop_visible.append(
                 FramePropVisible(
                     prop_id=state.prop_id,
                     frame_id=frame_id,
                     holder_cast_id=state.holder_cast_id,
                     condition_or_action=_join_prompt_parts(state.condition_detail, state.condition, state.spatial_position),
-                    media_path=_prop_media_path(prop_node, state.condition),
+                    state=state_tag,
+                    active_state_tag=state_tag,
+                    media_path=_prop_media_path(prop_node, state_tag),
                     condition=state.condition,
                     condition_detail=state.condition_detail,
                     spatial_position=state.spatial_position,
@@ -4327,8 +4376,14 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             cast_media_paths={item.cast_id: item.media_path for item in frame.cast_visible if item.media_path},
             prop_media_paths={item.prop_id: item.media_path for item in frame.prop_visible if item.media_path},
             location_media_paths={
-                frame.location_id: _location_media_path((graph.locations or {}).get(frame.location_id or ""))
-            } if frame.location_id and _location_media_path((graph.locations or {}).get(frame.location_id)) else {},
+                frame.location_id: _location_media_path(
+                    (graph.locations or {}).get(frame.location_id or "")
+                    or (graph.sublocations or {}).get(frame.location_id or "")
+                )
+            } if frame.location_id and _location_media_path(
+                (graph.locations or {}).get(frame.location_id or "")
+                or (graph.sublocations or {}).get(frame.location_id or "")
+            ) else {},
             cast_state_prompts={
                 item.cast_id: _join_prompt_parts(
                     (
@@ -4346,7 +4401,13 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             },
             prop_state_prompts={
                 item.prop_id: _join_prompt_parts(
+                    (
+                        graph.prop_prompt_nodes.get(item.prop_id).state_prompts.get(item.state)
+                        if graph.prop_prompt_nodes.get(item.prop_id) and item.state
+                        else ""
+                    ),
                     item.holder_cast_id,
+                    item.state,
                     item.condition_or_action,
                 )
                 for item in frame.prop_visible

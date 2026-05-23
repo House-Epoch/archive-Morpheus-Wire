@@ -939,18 +939,37 @@ export function DetailPanel() {
       }
 
       case 'props': {
-        const propLightboxItems: LightboxItem[] = props.map((p) => ({
-          id: p.id,
-          name: p.name,
-          imageUrl: p.thumbnailUrl || p.imageUrl,
-          subtitle: 'Prop',
+        const propStateCards: Array<{
+          prop: typeof props[number];
+          variant: { tag: string; status: 'ready' | 'pending' | 'skipped'; imageUrl?: string | null; description?: string | null } | null;
+        }> = [];
+        props.forEach((prop) => {
+          propStateCards.push({ prop, variant: null });
+          (prop.stateVariants || []).forEach((variant) => {
+            if (!variant.tag || variant.tag === 'base') return;
+            propStateCards.push({
+              prop,
+              variant: {
+                tag: variant.tag,
+                status: variant.status,
+                imageUrl: variant.imageUrl,
+                description: variant.description,
+              },
+            });
+          });
+        });
+        const propLightboxItems: LightboxItem[] = propStateCards.map(({ prop, variant }) => ({
+          id: variant ? `${prop.id}:${variant.tag}` : prop.id,
+          name: variant ? `${prop.name} — ${variant.tag.replace(/_/g, ' ')}` : prop.name,
+          imageUrl: variant ? variant.imageUrl : prop.thumbnailUrl || prop.imageUrl,
+          subtitle: variant ? `Prop state · ${variant.tag.replace(/_/g, ' ')}` : 'Prop',
         }));
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="entity-grid">
-              {props.length > 0 ? (
-                props.map((prop, index) =>
-                  renderEntityCard(prop, 'Prop', index, null, propLightboxItems, index),
+              {propStateCards.length > 0 ? (
+                propStateCards.map(({ prop, variant }, index) =>
+                  renderEntityCard(prop, 'Prop', index, variant, propLightboxItems, index),
                 )
               ) : (
                 <div style={{ 

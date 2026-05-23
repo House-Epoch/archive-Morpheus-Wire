@@ -446,6 +446,20 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
             ],
         }
     ]
+    data["props"] = [
+        {
+            "id": "prop_phone",
+            "name": "Phone",
+            "description": "black phone",
+            "states": [
+                {
+                    "id": "in_hand",
+                    "description": "phone pressed to Sarah's ear",
+                    "appearance": "screen lit against Sarah's cheek",
+                }
+            ],
+        }
+    ]
     data["beats"][0]["primary_location"] = "loc_mall_floor"
     skeleton = manifest_language.manifest_skeleton_json_to_marker(data)
     frame_text = manifest_language.manifest_frame_batch_json_to_marker(
@@ -464,6 +478,14 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
                             "body_facing": "body_facing_toward_camera",
                             "state": "school_uniform",
                             "interaction": "standing beside the fountain in memory",
+                        }
+                    ],
+                    "props": [
+                        {
+                            "prop_id": "prop_phone",
+                            "holder_cast_id": "cast_sarah",
+                            "state": "in_hand",
+                            "condition_or_action": "held against Sarah's ear",
                         }
                     ],
                     "background_visual_description": "The lower floor fountain glints behind Sarah.",
@@ -493,11 +515,17 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
     assert sarah.age_variants["child_8"].states["school_uniform"].bottom == "blue jumper"
     assert graph.sublocations["loc_mall_floor"].parent_location_id == "loc_mall"
     assert graph.sublocations["loc_mall_floor"].landmarks[0].tag == "fountain"
+    assert graph.props["prop_phone"].state_variants["in_hand"].appearance == "screen lit against Sarah's cheek"
 
     visible = graph.frames["f_001"].cast_visible[0]
     assert visible.cast_id == "cast_sarah"
     assert visible.active_age == "child_8"
     assert visible.active_state_tag == "school_uniform"
+    prop_visible = graph.frames["f_001"].prop_visible[0]
+    assert prop_visible.prop_id == "prop_phone"
+    assert prop_visible.active_state_tag == "in_hand"
+    assert prop_visible.state == "in_hand"
+    assert prop_visible.condition_or_action == "held against Sarah's ear"
 
 
 def test_manifest_agent_generate_uses_schema_json_for_grok_fast(monkeypatch):

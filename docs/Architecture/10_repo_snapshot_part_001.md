@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-23T12:14:22.398183+00:00`
+- Generated at: `2026-05-23T12:52:29.839787+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `947`
 - Text files embedded: `910`
 - Binary files summarized: `37`
-- Total bytes scanned: `19108015`
+- Total bytes scanned: `19147368`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -3820,6 +3820,7 @@ manifest marker tokens such as `///`, `//:`, or `/:`.
         {
           "prop_id": "prop_id",
           "holder_cast_id": "cast_id_or_none",
+          "state": "declared_prop_state_id_or_base",
           "condition_or_action": "concrete condition or held action"
         }
       ],
@@ -3881,8 +3882,9 @@ Frame relationship ownership is JSON, not legacy tagged packets:
   sublocation, the skeleton already owns the root relationship through
   `parent_location_id`; do not repeat or chain both ids here.
 - `props[]` entries use root prop ids and describe only the prop's visible
-  frame condition or held action. The skeleton owns prop states through
-  `props[].states[]`.
+  frame condition or held action. The `state` field pins the declared
+  prop-state owner for this frame so downstream reference images use the
+  prop-state media, not the base prop media.
 
 ## Field Rules
 
@@ -3917,6 +3919,11 @@ and child ids. Do not write loose suffixes or natural-language locations.
 prop ids. `props[].holder_cast_id` is the cast holding the prop, or the literal
 string `none` when the prop is visible but not held. Omit `props` or emit `[]`
 when the frame has no focal prop.
+
+`props[].state` is `base` or one exact state id declared in the matching
+`props[].states[]` ledger. Use it whenever the prop is visibly lit, broken,
+open, transformed, held in a special configuration, bloodied, powered, or
+otherwise different from the base prop reference.
 
 ## Frame Density
 
@@ -38190,18 +38197,37 @@ export function DetailPanel() {
       }
 
       case 'props': {
-        const propLightboxItems: LightboxItem[] = props.map((p) => ({
-          id: p.id,
-          name: p.name,
-          imageUrl: p.thumbnailUrl || p.imageUrl,
-          subtitle: 'Prop',
+        const propStateCards: Array<{
+          prop: typeof props[number];
+          variant: { tag: string; status: 'ready' | 'pending' | 'skipped'; imageUrl?: string | null; description?: string | null } | null;
+        }> = [];
+        props.forEach((prop) => {
+          propStateCards.push({ prop, variant: null });
+          (prop.stateVariants || []).forEach((variant) => {
+            if (!variant.tag || variant.tag === 'base') return;
+            propStateCards.push({
+              prop,
+              variant: {
+                tag: variant.tag,
+                status: variant.status,
+                imageUrl: variant.imageUrl,
+                description: variant.description,
+              },
+            });
+          });
+        });
+        const propLightboxItems: LightboxItem[] = propStateCards.map(({ prop, variant }) => ({
+          id: variant ? `${prop.id}:${variant.tag}` : prop.id,
+          name: variant ? `${prop.name} — ${variant.tag.replace(/_/g, ' ')}` : prop.name,
+          imageUrl: variant ? variant.imageUrl : prop.thumbnailUrl || prop.imageUrl,
+          subtitle: variant ? `Prop state · ${variant.tag.replace(/_/g, ' ')}` : 'Prop',
         }));
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="entity-grid">
-              {props.length > 0 ? (
-                props.map((prop, index) =>
-                  renderEntityCard(prop, 'Prop', index, null, propLightboxItems, index),
+              {propStateCards.length > 0 ? (
+                propStateCards.map(({ prop, variant }, index) =>
+                  renderEntityCard(prop, 'Prop', index, variant, propLightboxItems, index),
                 )
               ) : (
                 <div style={{
@@ -78093,6 +78119,8 @@ export interface CastStateVariant {
   /** State tag (e.g. "wonderstruck", "wet", "wounded"). Never "base"; the
    * base composite is the cast member's primary `imageUrl`. */
   tag: string;
+  ageTag?: string;
+  stateTag?: string;
   description?: string | null;
   /** Resolved URL to the rendered variant image, or null when still
    * pending / skipped. */
@@ -78104,6 +78132,7 @@ export interface CastStateVariant {
    *   - `skipped` base composite missing — variant can't generate
    *               (Phase 4 cast generation failed or hasn't run) */
   status: 'ready' | 'pending' | 'skipped';
+  mediaPath?: string | null;
   /** Frame ID that first triggered this variant (the frame whose
    * `active_state_tag` matched). Optional — only set if the CC parser
    * or `_ensure_cast_state_variants_from_frames` populated it. */
@@ -78124,10 +78153,8 @@ export interface Entity {
   imageUrl?: string;
   thumbnailUrl?: string;
   status: 'pending' | 'generating' | 'complete' | 'error' | 'ready' | 'skipped';
-  /** Cast-only: declared state variants (wet / wounded / etc.) the
-   * pipeline plans to render via image-edit on top of the base
-   * composite. Surfaced so the UI can show placeholder cards before
-   * generation and a "skipped" badge if the base never landed. */
+  /** Cast/prop declared state variants surfaced so the UI can show
+   * placeholder cards before generation and resolved cards afterward. */
   stateVariants?: CastStateVariant[];
   metadata?: Record<string, unknown>;
 }
@@ -91316,6 +91343,7 @@ KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
     ("cast/composites/", "cast"),
     ("cast/", "cast"),
     ("locations/", "locations"),
+    ("props/variants/", "props"),
     ("props/", "props"),
     ("frames/composed/", "frames"),
     ("video/clips/", "clips"),
@@ -91381,6 +91409,11 @@ def location_primary_path(location_id: str, suffix: str = ".png") -> str:
 
 def prop_image_path(prop_id: str, suffix: str = ".png") -> str:
     return f"props/generated/{prop_id}{suffix}"
+
+
+def prop_variant_path(prop_id: str, state_tag: str, suffix: str = ".png") -> str:
+    state = safe_state_tag(state_tag)
+    return f"props/variants/{prop_id}_{state}{suffix}"
 
 
 def frame_image_path(frame_id: str, suffix: str = ".png") -> str:
@@ -91591,6 +91624,8 @@ def canonical_graph_media_path(
         return location_primary_path(entity_id, suffix)
     if kind_norm == "prop":
         return prop_image_path(entity_id, suffix)
+    if kind_norm == "prop_variant":
+        return prop_variant_path(entity_id, state_tag, suffix)
     if kind_norm == "frame_image":
         return frame_image_path(entity_id, suffix)
     if kind_norm == "frame_video":
@@ -98536,6 +98571,7 @@ from pipeline.graph.runtime_state import (
     mark_cast_variant_asset,
     mark_location_asset,
     mark_prop_asset,
+    mark_prop_variant_asset,
     project_relative_path,
     save_graph_projection,
 )
@@ -98613,7 +98649,10 @@ def _iter_entity_ids(graph, category: str) -> list[str]:
     if category == "cast":
         return sorted(graph.cast.keys())
     if category == "locations":
-        return sorted(graph.locations.keys())
+        return sorted(
+            list(graph.locations.keys())
+            + list((getattr(graph, "sublocations", {}) or {}).keys())
+        )
     if category == "props":
         return sorted(graph.props.keys())
     return []
@@ -98683,7 +98722,7 @@ def _entity_status(graph, category: str, entity_id: str) -> str:
         node = graph.cast.get(entity_id)
         return str(getattr(node, "composite_status", "") or "").strip() if node else ""
     if category == "locations":
-        node = graph.locations.get(entity_id)
+        node = graph.locations.get(entity_id) or (getattr(graph, "sublocations", {}) or {}).get(entity_id)
         return str(getattr(node, "image_status", "") or "").strip() if node else ""
     if category == "props":
         node = graph.props.get(entity_id)
@@ -98699,8 +98738,8 @@ def _set_entity_status(graph, category: str, entity_id: str, status: str) -> Non
         if node:
             node.composite_status = status
     elif category == "locations":
-        node = graph.locations.get(entity_id)
-        if node:
+        node = graph.locations.get(entity_id) or (getattr(graph, "sublocations", {}) or {}).get(entity_id)
+        if node and hasattr(node, "image_status"):
             node.image_status = status
     elif category == "props":
         node = graph.props.get(entity_id)
@@ -98727,14 +98766,20 @@ def _preserve_locked_entity_from_disk(project_dir: Path, graph, category: str, e
         node.composite_status = status
         node.composite_path = str(getattr(current_node, "composite_path", "") or node.composite_path or "")
     elif category == "locations":
-        current_node = current_graph.locations.get(entity_id) if current_graph is not None else None
+        current_node = (
+            current_graph.locations.get(entity_id)
+            or (getattr(current_graph, "sublocations", {}) or {}).get(entity_id)
+            if current_graph is not None
+            else None
+        )
         status = str(getattr(current_node, "image_status", "") or "").strip()
         if status not in LOCKED_ENTITY_IMAGE_STATUSES:
             return False
-        node = graph.locations.get(entity_id)
+        node = graph.locations.get(entity_id) or (getattr(graph, "sublocations", {}) or {}).get(entity_id)
         if not node:
             return False
-        node.image_status = status
+        if hasattr(node, "image_status"):
+            node.image_status = status
         node.primary_image_path = str(getattr(current_node, "primary_image_path", "") or node.primary_image_path or "")
     elif category == "props":
         current_node = current_graph.props.get(entity_id) if current_graph is not None else None
@@ -98761,8 +98806,12 @@ def _declared_entity_asset_rel(graph, category: str, entity_id: str) -> str:
         node = graph.cast.get(entity_id)
         return str(getattr(node, "composite_path", "") or "").strip() if node else ""
     if category == "locations":
-        node = graph.locations.get(entity_id)
-        return str(getattr(node, "primary_image_path", "") or "").strip() if node else ""
+        node = graph.locations.get(entity_id) or (getattr(graph, "sublocations", {}) or {}).get(entity_id)
+        return str(
+            getattr(node, "primary_image_path", "")
+            or getattr(node, "media_path", "")
+            or ""
+        ).strip() if node else ""
     if category == "props":
         node = graph.props.get(entity_id)
         return str(getattr(node, "image_path", "") or "").strip() if node else ""
@@ -98924,6 +98973,8 @@ async def generate_one(
     category = item["category"]
     entity_id = item["entity_id"]
     age_tag = str(item.get("age_tag") or "")
+    variant_tag = str(item.get("variant_tag") or "")
+    marker_id = f"{entity_id}:{variant_tag}" if variant_tag else entity_id
     out_abs: Path = item["out_abs"]
     out_abs.parent.mkdir(parents=True, exist_ok=True)
 
@@ -98966,7 +99017,7 @@ async def generate_one(
     _emit_marker(
         "ACTIVITY",
         kind=category,
-        id=entity_id,
+        id=marker_id,
         action="generate",
         endpoint=endpoint.rsplit("/", 1)[-1],
     )
@@ -98990,7 +99041,7 @@ async def generate_one(
             _emit_marker(
                 "CHECKPOINT",
                 kind=category,
-                id=entity_id,
+                id=marker_id,
                 status="failed",
                 error_type=error_type,
                 duration_ms=duration_ms,
@@ -99000,6 +99051,7 @@ async def generate_one(
                 "category": category,
                 "entity_id": entity_id,
                 "age_tag": age_tag,
+                "variant_tag": variant_tag,
                 "path": str(out_abs),
                 "error": detail,
             }
@@ -99017,7 +99069,7 @@ async def generate_one(
         _emit_marker(
             "CHECKPOINT",
             kind=category,
-            id=entity_id,
+            id=marker_id,
             status="succeeded",
             path=rel_path,
             model=model_used,
@@ -99028,6 +99080,7 @@ async def generate_one(
             "category": category,
             "entity_id": entity_id,
             "age_tag": age_tag,
+            "variant_tag": variant_tag,
             "path": str(out_abs),
             "locked_reference": bool(response_payload.get("locked_reference")),
         }
@@ -99036,7 +99089,7 @@ async def generate_one(
         _emit_marker(
             "CHECKPOINT",
             kind=category,
-            id=entity_id,
+            id=marker_id,
             status="failed",
             error_type=type(exc).__name__,
             duration_ms=duration_ms,
@@ -99046,6 +99099,7 @@ async def generate_one(
             "category": category,
             "entity_id": entity_id,
             "age_tag": age_tag,
+            "variant_tag": variant_tag,
             "path": str(out_abs),
             "error": str(exc),
         }
@@ -99435,6 +99489,45 @@ def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: b
     return work_items, projected_results
 
 
+def _build_prop_variant_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
+    work_items: list[dict] = []
+    projected_results: list[dict] = []
+    for prop_id, prop in sorted(graph.props.items()):
+        for tag, variant in sorted((getattr(prop, "state_variants", {}) or {}).items()):
+            state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip()
+            if not state_tag or state_tag == "base":
+                continue
+            prompt_data = assemble_prop_prompt(graph, prop_id, state_tag=state_tag)
+            out_rel = str(prompt_data["out_path"])
+            out_abs = project_dir / out_rel
+            existing_media_path = str(getattr(variant, "media_path", "") or getattr(variant, "image_path", "") or "").strip()
+            existing_path = project_dir / existing_media_path if existing_media_path else out_abs
+            if skip_existing and _is_decodable_entity_asset(existing_path):
+                projected_results.append(
+                    {
+                        "success": True,
+                        "existing": True,
+                        "category": "prop_variant",
+                        "entity_id": prop_id,
+                        "variant_tag": state_tag,
+                        "path": str(existing_path),
+                    }
+                )
+                continue
+            work_items.append(
+                {
+                    "project_dir": project_dir,
+                    "category": "prop_variant",
+                    "entity_id": prop_id,
+                    "variant_tag": state_tag,
+                    "prompt_data": prompt_data,
+                    "out_rel": out_rel,
+                    "out_abs": out_abs,
+                }
+            )
+    return work_items, projected_results
+
+
 async def generate_cast_variant_one(
     client: httpx.AsyncClient,
     item: dict,
@@ -99711,7 +99804,7 @@ def main() -> None:
                         )
                         continue
             elif category == "locations":
-                entity_obj = graph.locations.get(entity_id)
+                entity_obj = graph.locations.get(entity_id) or (getattr(graph, "sublocations", {}) or {}).get(entity_id)
                 if entity_obj and getattr(entity_obj, "image_status", "") in LOCKED_ENTITY_IMAGE_STATUSES:
                     if _is_decodable_entity_asset(out_abs):
                         projected_results.append(
@@ -99820,6 +99913,74 @@ def main() -> None:
                 phase=phase,
             )
             graph_updates += 1
+
+        if category == "props":
+            prop_variant_work_items, prop_variant_projected_results = _build_prop_variant_work_items(
+                graph,
+                project_dir,
+                skip_existing=args.skip_existing,
+            )
+            prop_variant_work_items = _dedupe_generation_work_items(prop_variant_work_items, include_variant=True)
+            prop_variant_total = len(prop_variant_work_items) + len(prop_variant_projected_results)
+            if prop_variant_total:
+                _emit_marker(
+                    "SUBSTAGE",
+                    phase=3,
+                    stage="3a",
+                    label="Prop state variants",
+                    total=prop_variant_total,
+                    existing=len(prop_variant_projected_results),
+                    pending=len(prop_variant_work_items),
+                )
+                print(f"\n--- Prop State Variants ({prop_variant_total}) ---")
+
+                for result in prop_variant_projected_results:
+                    marker_id = f"{result.get('entity_id', '')}:{result.get('variant_tag', '')}"
+                    print(f"  OK: {Path(result['path']).name} (existing)")
+                    _emit_marker(
+                        "CHECKPOINT",
+                        kind="prop_variant",
+                        id=marker_id,
+                        status="succeeded",
+                        path=Path(result["path"]).name,
+                        existing="true",
+                        duration_ms=0,
+                    )
+
+                prop_variant_success = len(prop_variant_projected_results)
+                prop_variant_failed = 0
+                generated_prop_variant_results: list[dict] = []
+                if prop_variant_work_items:
+                    batch_success, batch_failed, generated_prop_variant_results = asyncio.run(
+                        generate_batch(
+                            prop_variant_work_items,
+                            batch_size=args.batch_size,
+                            run_id=run_id,
+                            phase=phase,
+                        )
+                    )
+                    prop_variant_success += batch_success
+                    prop_variant_failed += batch_failed
+
+                for result in prop_variant_projected_results + generated_prop_variant_results:
+                    if not result.get("success"):
+                        continue
+                    rel_path = project_relative_path(project_dir, result["path"])
+                    if not rel_path:
+                        continue
+                    if mark_prop_variant_asset(
+                        graph,
+                        str(result.get("entity_id") or ""),
+                        str(result.get("variant_tag") or ""),
+                        rel_path,
+                        run_id=run_id,
+                        actor="graph_generate_assets",
+                        phase=phase,
+                    ):
+                        graph_updates += 1
+                total += prop_variant_total
+                success += prop_variant_success
+                failed += prop_variant_failed
 
         if category == "cast":
             age_work_items, age_projected_results = _build_cast_age_identity_work_items(
@@ -105608,6 +105769,8 @@ def _build_continuity_deltas(
             prop_changes: list[str] = []
             if prev_state.condition != curr_state.condition:
                 prop_changes.append(f"condition={curr_state.condition}")
+            if getattr(prev_state, "active_state_tag", "") != getattr(curr_state, "active_state_tag", ""):
+                prop_changes.append(f"active_state_tag={getattr(curr_state, 'active_state_tag', 'base') or 'base'}")
             if prev_state.holder_cast_id != curr_state.holder_cast_id and curr_state.holder_cast_id:
                 prop_changes.append(f"holder={curr_state.holder_cast_id}")
             if prev_state.visibility != curr_state.visibility:
@@ -105678,7 +105841,8 @@ def _build_prop_invariants(graph: NarrativeGraph, prop_states: list[FramePropVis
     for state in prop_states:
         prop = graph.props.get(state.prop_id)
         name = prop.name if prop else state.prop_id
-        bits = [name, f"condition {state.condition}", f"visibility {state.visibility}"]
+        active_state = getattr(state, "active_state_tag", "") or getattr(state, "state", "") or "base"
+        bits = [name, f"state {active_state}", f"condition {state.condition}", f"visibility {state.visibility}"]
         if state.holder_cast_id:
             bits.append(f"held by {state.holder_cast_id}")
         if state.spatial_position:
@@ -113049,7 +113213,12 @@ def _manifest_build_name_map(doc: dict[str, Any]) -> tuple[dict[str, str], dict[
     for node in prop_nodes:
         prop_id = _manifest_entity_id(node, prefix="prop", fallback_name=node.get("name_hint") or "prop")
         name = _manifest_entity_name(node, node.get("name_hint") or "", prop_id, "prop")
-        prop_meta[prop_id] = {"node": node, "name": name}
+        state_tags = [
+            _manifest_norm_key(_manifest_first(child, "state_tag", "id", "name") or child.get("name_hint") or "state")
+            for child in (node.get("children") or [])
+            if "state" in str(child.get("kind") or "") or "variant" in str(child.get("kind") or "")
+        ]
+        prop_meta[prop_id] = {"node": node, "name": name, "state_tags": set(tag for tag in state_tags if tag)}
         for token in {name, prop_id, _slugify(name), _compact_token(name)}:
             if token:
                 name_map[str(token).lower()] = prop_id
@@ -113689,17 +113858,35 @@ def _manifest_translate_beats(
 
             prop_entries = _manifest_entries(frame, "Props", "Prop")
             frame_prop_ids: list[str] = []
-            prop_contracts: list[tuple[str, str, str]] = []
+            prop_contracts: list[tuple[str, str, str, str]] = []
             for entry in prop_entries:
                 tags = [str(tag).strip() for tag in entry.get("tags") or []]
                 if not tags:
                     continue
                 prop_id = _manifest_resolve_entity(tags[0], "prop", name_map)
-                holder = _manifest_resolve_entity(tags[1], "cast", name_map) if len(tags) > 1 else ""
-                relation = _manifest_norm_key(tags[2]) if len(tags) > 2 else "visible"
+                holder_token = str(tags[1]).strip() if len(tags) > 1 else ""
+                holder = (
+                    ""
+                    if holder_token.lower() in {"", "none", "no_holder", "unheld"}
+                    else _manifest_resolve_entity(holder_token, "cast", name_map)
+                )
+                state_tag = "base"
+                condition_or_action = str(entry.get("value") or "").strip()
+                if len(tags) > 2:
+                    candidate = _manifest_norm_key(tags[2])
+                    declared_states = prop_meta.get(prop_id, {}).get("state_tags") or set()
+                    if candidate in declared_states:
+                        state_tag = candidate
+                    else:
+                        condition_or_action = condition_or_action or candidate
+                        if candidate in declared_states:
+                            state_tag = candidate
+                if len(tags) > 3:
+                    condition_or_action = condition_or_action or _manifest_humanize_text(tags[3])
+                condition_or_action = condition_or_action or state_tag or "visible"
                 if prop_id:
                     frame_prop_ids.append(prop_id)
-                    prop_contracts.append((prop_id, holder, relation))
+                    prop_contracts.append((prop_id, holder, state_tag, condition_or_action))
                     if holder in frame_cast_ids:
                         looking_at.setdefault(holder, prop_id)
 
@@ -113894,13 +114081,16 @@ def _manifest_translate_beats(
                     f"| cast.{cid}.acting_cue: {acting_cues.get(cid, 'play the beat truthfully')}",
                     f"| cast.{cid}.voice_quality: {voice_quality.get(cid, 'silent')}",
                 ])
-            for prop_id, holder, relation in prop_contracts:
+            for prop_id, holder, state_tag, condition_or_action in prop_contracts:
                 creative_lines.extend([
                     f"| prop.{prop_id}.frame_role: active_held" if holder else f"| prop.{prop_id}.frame_role: passive_present",
                     f"| prop.{prop_id}.holder_cast_id: {holder}",
-                    f"| prop.{prop_id}.spatial_position: {relation or 'visible'}",
+                    f"| prop.{prop_id}.active_state_tag: {state_tag or 'base'}",
+                    f"| prop.{prop_id}.state: {state_tag or 'base'}",
+                    f"| prop.{prop_id}.spatial_position: {condition_or_action or 'visible'}",
                     f"| prop.{prop_id}.screen_position: frame_center",
-                    f"| prop.{prop_id}.condition: {relation or 'visible'}",
+                    f"| prop.{prop_id}.condition: {condition_or_action or 'visible'}",
+                    f"| prop.{prop_id}.condition_or_action: {condition_or_action or 'visible'}",
                 ])
             if frame_location_id:
                 creative_lines.extend([
@@ -115575,6 +115765,26 @@ def _prop_media_path(prop_node: PropNode | None, state_tag: str = "") -> str:
     return ""
 
 
+def _prop_frame_state_tag(prop_node: PropNode | None, state: FramePropVisible) -> str:
+    explicit = _manifest_norm_key(
+        getattr(state, "active_state_tag", "")
+        or getattr(state, "state", "")
+        or ""
+    )
+    if explicit and explicit != "base":
+        return explicit
+    variants = (getattr(prop_node, "state_variants", {}) or {}) if prop_node is not None else {}
+    for value in (
+        getattr(state, "condition", ""),
+        getattr(state, "condition_or_action", ""),
+        getattr(state, "condition_detail", ""),
+    ):
+        candidate = _manifest_norm_key(value)
+        if candidate and candidate in variants:
+            return candidate
+    return explicit or "base"
+
+
 def _location_media_path(location: LocationNode | SubLocationNode | None) -> str:
     if location is None:
         return ""
@@ -115737,13 +115947,16 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         prop_visible: list[FramePropVisible] = []
         for state in getattr(frame, "prop_visible", []) or []:
             prop_node = (graph.props or {}).get(state.prop_id)
+            state_tag = _prop_frame_state_tag(prop_node, state)
             prop_visible.append(
                 FramePropVisible(
                     prop_id=state.prop_id,
                     frame_id=frame_id,
                     holder_cast_id=state.holder_cast_id,
                     condition_or_action=_join_prompt_parts(state.condition_detail, state.condition, state.spatial_position),
-                    media_path=_prop_media_path(prop_node, state.condition),
+                    state=state_tag,
+                    active_state_tag=state_tag,
+                    media_path=_prop_media_path(prop_node, state_tag),
                     condition=state.condition,
                     condition_detail=state.condition_detail,
                     spatial_position=state.spatial_position,
@@ -116004,8 +116217,14 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             cast_media_paths={item.cast_id: item.media_path for item in frame.cast_visible if item.media_path},
             prop_media_paths={item.prop_id: item.media_path for item in frame.prop_visible if item.media_path},
             location_media_paths={
-                frame.location_id: _location_media_path((graph.locations or {}).get(frame.location_id or ""))
-            } if frame.location_id and _location_media_path((graph.locations or {}).get(frame.location_id)) else {},
+                frame.location_id: _location_media_path(
+                    (graph.locations or {}).get(frame.location_id or "")
+                    or (graph.sublocations or {}).get(frame.location_id or "")
+                )
+            } if frame.location_id and _location_media_path(
+                (graph.locations or {}).get(frame.location_id or "")
+                or (graph.sublocations or {}).get(frame.location_id or "")
+            ) else {},
             cast_state_prompts={
                 item.cast_id: _join_prompt_parts(
                     (
@@ -116023,7 +116242,13 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             },
             prop_state_prompts={
                 item.prop_id: _join_prompt_parts(
+                    (
+                        graph.prop_prompt_nodes.get(item.prop_id).state_prompts.get(item.state)
+                        if graph.prop_prompt_nodes.get(item.prop_id) and item.state
+                        else ""
+                    ),
                     item.holder_cast_id,
+                    item.state,
                     item.condition_or_action,
                 )
                 for item in frame.prop_visible
@@ -122003,7 +122228,14 @@ from pipeline.graph.reference_collector import (
 
 from pipeline.graph.store import GraphStore
 from core.telemetry import current_run_id
-from media.paths import cast_age_identity_path, cast_composite_path, frame_image_path, location_primary_path, prop_image_path
+from media.paths import (
+    cast_age_identity_path,
+    cast_composite_path,
+    frame_image_path,
+    location_primary_path,
+    prop_image_path,
+    prop_variant_path,
+)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -124304,6 +124536,29 @@ def _frame_reference_images(
         if len(reference_images) > before:
             cast_refs.append(reference_images[-1])
 
+    location_id = _compact_text(
+        str(getattr(frame, "location_id", "") or (getattr(prompt_node, "location_id", "") if prompt_node else ""))
+    )
+    if prompt_node is not None:
+        for value in (prompt_node.location_media_paths or {}).values():
+            before = len(reference_images)
+            _direct_prompt_add_ref(reference_images, seen, project_dir, value)
+            if len(reference_images) > before:
+                location_refs.append(reference_images[-1])
+    if location_id:
+        location = graph.locations.get(location_id) or (getattr(graph, "sublocations", {}) or {}).get(location_id)
+        before = len(reference_images)
+        _direct_prompt_add_ref(
+            reference_images,
+            seen,
+            project_dir,
+            getattr(location, "media_path", "")
+            or getattr(location, "primary_image_path", "")
+            or location_primary_path(location_id),
+        )
+        if len(reference_images) > before:
+            location_refs.append(reference_images[-1])
+
     for prop_id in _frame_visible_prop_ids(graph, frame, prompt_node):
         prop_node = graph.props.get(prop_id)
         visible_item = next(
@@ -124325,27 +124580,6 @@ def _frame_reference_images(
         )
         if len(reference_images) > before:
             prop_refs.append(reference_images[-1])
-
-    location_id = _compact_text(
-        str(getattr(frame, "location_id", "") or (getattr(prompt_node, "location_id", "") if prompt_node else ""))
-    )
-    if prompt_node is not None:
-        for value in (prompt_node.location_media_paths or {}).values():
-            before = len(reference_images)
-            _direct_prompt_add_ref(reference_images, seen, project_dir, value)
-            if len(reference_images) > before:
-                location_refs.append(reference_images[-1])
-    if location_id:
-        location = graph.locations.get(location_id) or (getattr(graph, "sublocations", {}) or {}).get(location_id)
-        before = len(reference_images)
-        _direct_prompt_add_ref(
-            reference_images,
-            seen,
-            project_dir,
-            getattr(location, "primary_image_path", "") or location_primary_path(location_id),
-        )
-        if len(reference_images) > before:
-            location_refs.append(reference_images[-1])
 
     return reference_images, cast_refs, location_refs, prop_refs
 
@@ -124415,6 +124649,8 @@ def _frame_prompt_node_sheet_text(
         prop_lines.append(f"  prop_id: {prop_id}")
         for label, value in (
             ("holder_cast_id", getattr(item, "holder_cast_id", "")),
+            ("state", getattr(item, "state", "")),
+            ("active_state_tag", getattr(item, "active_state_tag", "")),
             ("condition_or_action", getattr(item, "condition_or_action", "")),
         ):
             text = _compact_text(str(value or ""))
@@ -125209,12 +125445,17 @@ def _soften_unrenderable_text(wardrobe: str) -> str:
 
 def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
     """Build a single primary location reference prompt."""
-    loc = graph.locations.get(location_id)
+    loc = graph.locations.get(location_id) or (getattr(graph, "sublocations", {}) or {}).get(location_id)
     if not loc:
         raise KeyError(f"Location {location_id} not found")
+    parent_location_id = str(getattr(loc, "parent_location_id", "") or "").strip()
 
     style_prefix = _resolve_style_prefix(graph)
-    prompt_node = getattr(graph, "location_prompt_nodes", {}).get(location_id) if getattr(graph, "location_prompt_nodes", None) else None
+    prompt_node = None
+    if getattr(graph, "location_prompt_nodes", None):
+        prompt_node = graph.location_prompt_nodes.get(location_id)
+        if prompt_node is None and parent_location_id:
+            prompt_node = graph.location_prompt_nodes.get(parent_location_id)
 
     def _clean(value: object) -> str:
         if value is None:
@@ -125223,7 +125464,11 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             return ", ".join(str(item).strip() for item in value if str(item).strip())
         return str(value).strip()
 
-    canonical_prompt = _clean(getattr(prompt_node, "prompt_text", "")) if prompt_node is not None else ""
+    canonical_prompt = ""
+    if prompt_node is not None and parent_location_id:
+        canonical_prompt = _clean((prompt_node.sublocation_prompts or {}).get(location_id))
+    if not canonical_prompt and prompt_node is not None and not parent_location_id:
+        canonical_prompt = _clean(getattr(prompt_node, "prompt_text", ""))
     if not canonical_prompt:
         canonical_prompt = " ".join(
             part
@@ -125247,6 +125492,12 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
         style_prefix + "Cinematic wide establishing shot.",
         f"{loc.name}: {canonical_prompt}." if canonical_prompt else f"{loc.name}.",
     ]
+    if parent_location_id and parent_location_id in graph.locations:
+        parent = graph.locations[parent_location_id]
+        parts.append(
+            f"This is sublocation {location_id} inside {parent.name or parent_location_id}; "
+            "render the sublocation itself as the active reference, not a broad root-location overview."
+        )
     if world_grounding:
         parts.append("World and period lock: " + world_grounding + ". Use only these world fields as environmental production-design constraints.")
     parts.append(
@@ -125277,9 +125528,15 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
     # subsequent frame prompts can reference "carved peony lattice door
     # on the east wall" instead of inventing one per frame.
     landmark_lines: list[str] = []
-    for sl in getattr(graph, "sublocations", {}).values():
-        if (sl.parent_location_id or "") != location_id:
-            continue
+    sublocation_landmark_sources = (
+        [loc]
+        if parent_location_id
+        else [
+            sl for sl in getattr(graph, "sublocations", {}).values()
+            if (sl.parent_location_id or "") == location_id
+        ]
+    )
+    for sl in sublocation_landmark_sources:
         for landmark in getattr(sl, "landmarks", []) or []:
             tag = (landmark.tag or "").strip()
             desc = _clean(landmark.visual_description)
@@ -125316,11 +125573,13 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
         "size": size_map.get(ar, "landscape_16_9"),  # canonical schema key — do not use legacy 'image_size'
         "out_path": location_primary_path(location_id),
     }
-def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str) -> dict:
+def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str, state_tag: str = "") -> dict:
     """Build a prop reference image prompt."""
     prop = graph.props.get(prop_id)
     if not prop:
         raise KeyError(f"Prop {prop_id} not found")
+    state = str(state_tag or "").strip()
+    variant = (prop.state_variants or {}).get(state) if state and state != "base" else None
 
     style_prefix = _resolve_style_prefix(graph)
     prompt_node = getattr(graph, "prop_prompt_nodes", {}).get(prop_id) if getattr(graph, "prop_prompt_nodes", None) else None
@@ -125332,7 +125591,25 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str) -> dict:
             return ", ".join(str(item).strip() for item in value if str(item).strip())
         return str(value).strip()
 
-    canonical_prompt = _clean(getattr(prompt_node, "prompt_text", "")) if prompt_node is not None else ""
+    canonical_prompt = ""
+    if variant is not None:
+        canonical_prompt = " ".join(
+            part
+            for part in [
+                prop.name,
+                prop.description,
+                prop.appearance,
+                prop.use,
+                variant.name,
+                variant.description,
+                variant.appearance,
+                variant.operation,
+                variant.use,
+            ]
+            if _clean(part)
+        )
+    if not canonical_prompt:
+        canonical_prompt = _clean(getattr(prompt_node, "prompt_text", "")) if prompt_node is not None else ""
     if not canonical_prompt:
         canonical_prompt = " ".join(
             part for part in [prop.name, prop.description, prop.appearance, prop.use] if _clean(part)
@@ -125341,6 +125618,7 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str) -> dict:
 
     parts = [
         style_prefix + f"Detailed product-shot style image of {prop.name}.",
+        f"Active prop state: {state}." if variant is not None else "",
         "Prop details: " + canonical_prompt + "." if canonical_prompt else "",
         "World and period lock: " + world_grounding + ". Use only these world fields as object material and manufacturing constraints." if world_grounding else "",
         "Centered composition, clean presentation, slight dramatic lighting.",
@@ -125357,9 +125635,10 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str) -> dict:
 
     return {
         "prop_id": prop_id,
+        "state_tag": state or "base",
         "prompt": " ".join(p for p in parts if p),
         "size": size_map.get(ar, "landscape_16_9"),  # canonical schema key — do not use legacy 'image_size'
-        "out_path": prop_image_path(prop_id),
+        "out_path": prop_variant_path(prop_id, state) if variant is not None else prop_image_path(prop_id),
     }
 
 
@@ -125475,8 +125754,9 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
         except Exception as e:
             print(f"WARNING: Failed to assemble composite for {cast_id}: {e}")
 
-    # Location prompts — single primary references
-    for loc_id in graph.locations:
+    # Location prompts — root and sublocation primary references
+    location_ids = list(graph.locations.keys()) + list((getattr(graph, "sublocations", {}) or {}).keys())
+    for loc_id in location_ids:
         try:
             lp = assemble_location_prompt(graph, loc_id)
             (loc_prompt_dir / f"{loc_id}_location.json").write_text(
@@ -128821,6 +129101,15 @@ def _screen_position_rank(value: str) -> int:
     return 4
 
 
+def _state_token(value: object) -> str:
+    token = str(value or "").strip()
+    return token or "base"
+
+
+def _state_key(value: object) -> str:
+    return _state_token(value).lower().replace("-", "_").replace(" ", "_")
+
+
 def _new_cast_bible(*, run_id: str = "", sequence_id: str = "") -> dict[str, Any]:
     return {
         "characters": {},
@@ -129303,8 +129592,8 @@ class ReferenceImageCollector:
             or (str(getattr(parent, "description", "") or "").strip() if parent is not None else "")
         )
         primary_image_path = (
-            getattr(location, "primary_image_path", None)
-            or getattr(location, "media_path", None)
+            getattr(location, "media_path", None)
+            or getattr(location, "primary_image_path", None)
             or (getattr(parent, "primary_image_path", None) if parent is not None else None)
         )
         return {
@@ -129587,6 +129876,11 @@ class ReferenceImageCollector:
         frame = self.graph.frames.get(frame_id)
         if not frame or not frame.location_id:
             return None
+        prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+        if prompt_node is not None:
+            media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
+            if media_path:
+                return self._to_absolute(media_path)
 
         loc = (
             self.graph.locations.get(frame.location_id)
@@ -129609,8 +129903,12 @@ class ReferenceImageCollector:
                 or ""
             )
         primary_path: Optional[Path] = None
-        if loc.primary_image_path:
-            primary_path = self._to_absolute(loc.primary_image_path)
+        location_media_path = (
+            str(getattr(loc, "media_path", "") or "").strip()
+            or str(getattr(loc, "primary_image_path", "") or "").strip()
+        )
+        if location_media_path:
+            primary_path = self._to_absolute(location_media_path)
         else:
             primary_path = self.project_dir / "locations" / "primary" / f"{frame.location_id}.png"
 
@@ -129633,12 +129931,46 @@ class ReferenceImageCollector:
 
         return primary_path
 
+    def _prop_state_tag(self, prop: Any, prop_state: Any) -> str:
+        explicit = _state_key(
+            getattr(prop_state, "active_state_tag", "")
+            or getattr(prop_state, "state", "")
+        )
+        if explicit and explicit != "base":
+            return explicit
+        variants = getattr(prop, "state_variants", {}) or {}
+        for value in (
+            getattr(prop_state, "condition", ""),
+            getattr(prop_state, "condition_or_action", ""),
+            getattr(prop_state, "condition_detail", ""),
+        ):
+            candidate = _state_key(value)
+            if candidate in variants:
+                return candidate
+        return explicit or "base"
+
+    def _prop_media_path(self, prop: Any, prop_state: Any) -> str:
+        state_tag = self._prop_state_tag(prop, prop_state)
+        variant = (getattr(prop, "state_variants", {}) or {}).get(state_tag)
+        for value in (
+            getattr(prop_state, "media_path", None),
+            getattr(variant, "media_path", None) if variant is not None else None,
+            getattr(variant, "image_path", None) if variant is not None else None,
+            getattr(prop, "image_path", None) if state_tag == "base" else None,
+            getattr(prop, "storage_object_path", None) if state_tag == "base" else None,
+        ):
+            text = str(value or "").strip()
+            if text:
+                return text
+        return ""
+
     def _resolve_props(self, frame_id: str) -> list[Path]:
         """Resolve prop reference images for props active in this frame.
 
         Uses FrameNode.prop_visible to identify which props appear here.
         Cap: _PROP_MAX (3).
         """
+        prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
         prop_states = get_frame_prop_records(self.graph, frame_id)
         paths: list[Path] = []
 
@@ -129652,9 +129984,12 @@ class ReferenceImageCollector:
                 )
                 continue
 
-            # Graph-tracked path
-            if prop.image_path:
-                paths.append(self._to_absolute(prop.image_path))
+            media_path = str(getattr(ps, "media_path", "") or "").strip()
+            if not media_path and prompt_node is not None:
+                media_path = str((prompt_node.prop_media_paths or {}).get(ps.prop_id) or "").strip()
+            media_path = media_path or self._prop_media_path(prop, ps)
+            if media_path:
+                paths.append(self._to_absolute(media_path))
                 continue
 
             # Convention fallback: props/generated/{prop_id}.png
@@ -129963,6 +130298,52 @@ def _cast_state_media_path(cast: object | None, state_tag: str, *, age_tag: str 
     return ""
 
 
+def _prop_state_tag(prop: object | None, visible: object) -> str:
+    explicit = _state_tag_text(
+        getattr(visible, "active_state_tag", "")
+        or getattr(visible, "state", "")
+    )
+    if explicit and explicit != "base":
+        return explicit
+    variants = getattr(prop, "state_variants", None) or {}
+    for attr in ("condition", "condition_or_action", "condition_detail"):
+        token = _state_tag_text(getattr(visible, attr, "")).lower().replace("-", "_").replace(" ", "_")
+        if token in variants:
+            return token
+    return explicit or "base"
+
+
+def _prop_state_media_path(prop: object | None, state_tag: str) -> str:
+    if prop is None:
+        return ""
+    tag = _state_tag_text(state_tag)
+    variant = (getattr(prop, "state_variants", None) or {}).get(tag)
+    for value in (
+        getattr(variant, "media_path", None) if variant is not None else None,
+        getattr(variant, "image_path", None) if variant is not None else None,
+    ):
+        text = str(value or "").strip()
+        if text:
+            return text
+    if tag == "base":
+        return str(getattr(prop, "image_path", "") or "").strip()
+    return ""
+
+
+def _location_media_path(location: object | None) -> str:
+    if location is None:
+        return ""
+    for value in (
+        getattr(location, "media_path", None),
+        getattr(location, "primary_image_path", None),
+        getattr(location, "storage_object_path", None),
+    ):
+        text = str(value or "").strip()
+        if text:
+            return text
+    return ""
+
+
 def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
     """Fill frame-owned cast reference paths from active cast state variants.
 
@@ -130009,6 +130390,79 @@ def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
     return changed
 
 
+def refresh_frame_prop_media_paths(graph: NarrativeGraph) -> int:
+    """Fill frame-owned prop references from the frame's active prop state.
+
+    Frame generation reads `FramePropVisible.media_path` and
+    `FramePromptNode.prop_media_paths`. Prop node images are only a fallback for
+    the synthetic `base` state; non-base prop state variants must be selected by
+    the FrameNode record.
+    """
+    changed = 0
+    prompt_nodes = getattr(graph, "frame_prompt_nodes", {}) or {}
+    for frame_id, frame in (getattr(graph, "frames", {}) or {}).items():
+        prompt_node = prompt_nodes.get(frame_id)
+        prompt_prop_paths = dict(getattr(prompt_node, "prop_media_paths", {}) or {}) if prompt_node else {}
+        for visible in getattr(frame, "prop_visible", []) or []:
+            prop_id = str(getattr(visible, "prop_id", "") or "").strip()
+            if not prop_id:
+                continue
+            prop = (getattr(graph, "props", {}) or {}).get(prop_id)
+            state_tag = _prop_state_tag(prop, visible)
+            desired = _prop_state_media_path(prop, state_tag)
+            if state_tag and getattr(visible, "active_state_tag", "") != state_tag:
+                visible.active_state_tag = state_tag
+                changed += 1
+            if state_tag and getattr(visible, "state", "") != state_tag:
+                visible.state = state_tag
+                changed += 1
+            if not desired:
+                continue
+            current = str(getattr(visible, "media_path", "") or "").strip()
+            base_path = str(getattr(prop, "image_path", "") or "").strip() if prop is not None else ""
+            should_replace = (
+                not current
+                or current == base_path
+                or current.startswith("props/generated/")
+            )
+            if current != desired and should_replace:
+                visible.media_path = desired
+                current = desired
+                changed += 1
+            if prompt_node is not None and current and prompt_prop_paths.get(prop_id) != current:
+                prompt_prop_paths[prop_id] = current
+                changed += 1
+        if prompt_node is not None and prompt_prop_paths != (getattr(prompt_node, "prop_media_paths", {}) or {}):
+            prompt_node.prop_media_paths = prompt_prop_paths
+    return changed
+
+
+def refresh_frame_location_media_paths(graph: NarrativeGraph) -> int:
+    """Fill frame prompt location media from the exact FrameNode location id."""
+    changed = 0
+    prompt_nodes = getattr(graph, "frame_prompt_nodes", {}) or {}
+    for frame_id, frame in (getattr(graph, "frames", {}) or {}).items():
+        location_id = str(getattr(frame, "location_id", "") or "").strip()
+        if not location_id:
+            continue
+        location = (
+            (getattr(graph, "locations", {}) or {}).get(location_id)
+            or (getattr(graph, "sublocations", {}) or {}).get(location_id)
+        )
+        desired = _location_media_path(location)
+        if not desired:
+            continue
+        prompt_node = prompt_nodes.get(frame_id)
+        if prompt_node is None:
+            continue
+        paths = dict(getattr(prompt_node, "location_media_paths", {}) or {})
+        if paths.get(location_id) != desired:
+            paths[location_id] = desired
+            prompt_node.location_media_paths = paths
+            changed += 1
+    return changed
+
+
 def mark_location_asset(
     graph: NarrativeGraph,
     location_id: str,
@@ -130022,9 +130476,14 @@ def mark_location_asset(
 ) -> None:
     location = graph.locations.get(location_id)
     if location is None:
+        location = (getattr(graph, "sublocations", {}) or {}).get(location_id)
+    if location is None:
         return
     location.primary_image_path = validate_graph_media_path("location", location_id, path_value)
-    location.image_status = "generated"
+    if hasattr(location, "media_path"):
+        location.media_path = location.primary_image_path
+    if hasattr(location, "image_status"):
+        location.image_status = "generated"
     if storage_object_path:
         location.storage_object_path = str(storage_object_path).strip()
     if storage_bucket:
@@ -130053,6 +130512,38 @@ def mark_prop_asset(
     if storage_bucket:
         prop.storage_bucket = str(storage_bucket).strip()
     touch_provenance(prop.provenance, run_id=run_id, actor=actor, phase=phase)
+
+
+def mark_prop_variant_asset(
+    graph: NarrativeGraph,
+    prop_id: str,
+    state_tag: str,
+    path_value: str | Path,
+    *,
+    run_id: str = "",
+    actor: str = "",
+    phase: str = "",
+) -> bool:
+    prop = graph.props.get(prop_id)
+    if prop is None:
+        return False
+    tag = str(state_tag or "").strip()
+    if not tag:
+        raise ValueError(f"Missing prop variant state tag for {prop_id}")
+    from .schema import PropStateVariant
+
+    variant = prop.state_variants.get(tag)
+    if variant is None:
+        variant = PropStateVariant(parent_node_id=prop_id, state_tag=tag, derived_from="base")
+        prop.state_variants[tag] = variant
+    variant.parent_node_id = variant.parent_node_id or prop_id
+    variant.state_tag = tag
+    variant.derived_from = variant.derived_from or "base"
+    media_path = validate_graph_media_path("prop_variant", prop_id, path_value, state_tag=tag)
+    variant.media_path = media_path
+    variant.image_path = media_path
+    touch_provenance(prop.provenance, run_id=run_id, actor=actor, phase=phase)
+    return True
 
 
 def mark_frame_composed(
@@ -130118,6 +130609,8 @@ def save_graph_projection(
     project_path = Path(project_dir)
     graph_store = store or GraphStore(project_path)
     refresh_frame_cast_media_paths(graph)
+    refresh_frame_prop_media_paths(graph)
+    refresh_frame_location_media_paths(graph)
     graph_store.save(graph)
     materialize_manifest(graph, project_path / "project_manifest.json")
     return graph_store.graph_path
@@ -133196,6 +133689,8 @@ class FramePropVisible(BaseModel):
     prop_id: str
     frame_id: str = ""
     holder_cast_id: Optional[str] = None
+    state: str = "base"
+    active_state_tag: str = "base"
     condition_or_action: str = ""
     media_path: Optional[str] = None
 
@@ -133212,6 +133707,14 @@ class FramePropVisible(BaseModel):
 
     @model_validator(mode="after")
     def _sync_frame_prop_aliases(self) -> "FramePropVisible":
+        if (not self.active_state_tag or self.active_state_tag == "base") and self.state and self.state != "base":
+            self.active_state_tag = self.state
+        if (not self.state or self.state == "base") and self.active_state_tag and self.active_state_tag != "base":
+            self.state = self.active_state_tag
+        if not self.active_state_tag:
+            self.active_state_tag = self.state or "base"
+        if not self.state:
+            self.state = self.active_state_tag or "base"
         if not self.condition_or_action:
             self.condition_or_action = " ".join(
                 part
@@ -151230,6 +151733,8 @@ _MANIFEST_PROP_VISIBLE_SCHEMA = {
     "properties": {
         "prop_id": {"type": "string"},
         "holder_cast_id": {"type": "string"},  # cast_id or literal "none"
+        "state": {"type": "string"},
+        "active_state_tag": {"type": "string"},
         "condition_or_action": {"type": "string"},
     },
 }
@@ -151327,12 +151832,22 @@ def manifest_frame_batch_json_to_marker(data: dict[str, Any]) -> str:
 
         for prop in frame.get("props") or []:
             holder = (prop.get("holder_cast_id") or "").strip() or "none"
-            _emit_compound_tags(
-                out, "props",
-                prop.get("prop_id"),
-                holder,
-                prop.get("condition_or_action"),
-            )
+            state = _kv(prop.get("state") or prop.get("active_state_tag"))
+            if state:
+                _emit_compound_tags(
+                    out, "props",
+                    prop.get("prop_id"),
+                    holder,
+                    state,
+                    trailing_value=prop.get("condition_or_action"),
+                )
+            else:
+                _emit_compound_tags(
+                    out, "props",
+                    prop.get("prop_id"),
+                    holder,
+                    prop.get("condition_or_action"),
+                )
 
         for dlg in frame.get("dialogue") or []:
             _emit_compound_tags(
@@ -186296,9 +186811,17 @@ from pipeline.graph.runtime_state import (
     mark_cast_age_identity_asset,
     mark_cast_variant_asset,
     mark_cast_asset,
+    mark_prop_variant_asset,
     save_graph_projection,
 )
-from pipeline.graph.schema import CastAgeVariant, CastIdentity, CastNode, CastStateVariant, FramePromptNode, SpeciesRecord
+from pipeline.graph.schema import (
+    CastAgeVariant,
+    CastIdentity,
+    CastNode,
+    CastStateVariant,
+    FramePromptNode,
+    SpeciesRecord,
+)
 from pipeline.graph.store import GraphStore
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
@@ -186521,6 +187044,64 @@ def test_cast_variant_asset_marks_media_path(tmp_path: Path) -> None:
     variant = graph.cast["cast_nova"].state_variants["rain_drenched"]
     assert variant.media_path == "cast/variants/cast_nova_rain_drenched.png"
     assert variant.image_path == "cast/variants/cast_nova_rain_drenched.png"
+
+
+def test_prop_variant_asset_marks_media_path(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+
+    assert mark_prop_variant_asset(
+        graph,
+        "prop_signal_pager",
+        "lit",
+        "props/variants/prop_signal_pager_lit.png",
+    )
+
+    variant = graph.props["prop_signal_pager"].state_variants["lit"]
+    assert variant.media_path == "props/variants/prop_signal_pager_lit.png"
+    assert variant.image_path == "props/variants/prop_signal_pager_lit.png"
+
+
+def test_generate_one_preserves_prop_variant_tag(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+
+    class FakeResponse:
+        status_code = 200
+        content = b"{}"
+        text = "{}"
+
+        def json(self) -> dict[str, str]:
+            return {"model": "test-model"}
+
+        def raise_for_status(self) -> None:
+            return None
+
+    class FakeClient:
+        async def post(self, url: str, *, json: dict, timeout: int) -> FakeResponse:
+            assert url.endswith("/internal/generate-image")
+            assert json["output_path"].endswith("props/variants/prop_signal_pager_lit.png")
+            return FakeResponse()
+
+    result = asyncio.run(
+        module.generate_one(
+            FakeClient(),
+            {
+                "project_dir": tmp_path,
+                "category": "prop_variant",
+                "entity_id": "prop_signal_pager",
+                "variant_tag": "lit",
+                "prompt_data": {"prompt": "lit pager", "size": "landscape_16_9"},
+                "out_rel": "props/variants/prop_signal_pager_lit.png",
+                "out_abs": tmp_path / "props/variants/prop_signal_pager_lit.png",
+            },
+            run_id="test",
+            phase="phase_4",
+        )
+    )
+
+    assert result["success"] is True
+    assert result["category"] == "prop_variant"
+    assert result["entity_id"] == "prop_signal_pager"
+    assert result["variant_tag"] == "lit"
 
 
 def test_cast_age_variant_assets_mark_nested_media_paths(tmp_path: Path) -> None:
@@ -187268,7 +187849,19 @@ from pipeline.graph.prompt_assembler import (
     assemble_video_prompt,
     frame_prompt_node_to_handler_prompt,
 )
-from pipeline.graph.schema import FrameCastVisible, FrameDialogueTurn, FramePromptNode, FrameSensitivityHints
+from pipeline.graph.schema import (
+    FrameCastVisible,
+    FrameDialogueTurn,
+    FramePromptNode,
+    FramePropVisible,
+    FrameSensitivityHints,
+    CastStateVariant,
+    PropStateVariant,
+    SubLocationNode,
+)
+from pipeline.graph.reference_collector import ReferenceImageCollector
+from pipeline.graph.runtime_state import save_graph_projection
+from pipeline.graph.store import GraphStore
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -187500,6 +188093,80 @@ def test_frame_prompt_does_not_fallback_to_base_cast_composite(tmp_path: Path) -
 
     assert "cast/composites/cast_nova_ref.png" not in prompt_data["reference_images"]
     assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
+
+
+def test_frame_references_prioritize_frame_owned_prop_state_and_sublocation_media(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "cast/variants/cast_nova_base.png")
+    _write_image(tmp_path / "props/generated/prop_signal_pager.png")
+    _write_image(tmp_path / "props/variants/prop_signal_pager_lit.png")
+    _write_image(tmp_path / "locations/primary/loc_rooftop.png")
+    _write_image(tmp_path / "locations/primary/loc_rooftop_antenna_bay.png")
+
+    graph.cast["cast_nova"].state_variants["base"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="base",
+        media_path="cast/variants/cast_nova_base.png",
+    )
+    graph.props["prop_signal_pager"].state_variants["lit"] = PropStateVariant(
+        parent_node_id="prop_signal_pager",
+        state_tag="lit",
+        description="pager screen lit green",
+        media_path="props/variants/prop_signal_pager_lit.png",
+    )
+    graph.sublocations["loc_rooftop_antenna_bay"] = SubLocationNode(
+        location_id="loc_rooftop_antenna_bay",
+        parent_location_id="loc_rooftop",
+        name="Antenna Bay",
+        description="tight bay around the rooftop antenna mast",
+        media_path="locations/primary/loc_rooftop_antenna_bay.png",
+    )
+
+    frame = graph.frames["f_002"]
+    frame.location_id = "loc_rooftop_antenna_bay"
+    frame.prop_visible = [
+        FramePropVisible(
+            prop_id="prop_signal_pager",
+            frame_id="f_002",
+            holder_cast_id="cast_nova",
+            state="lit",
+            condition_or_action="screen pulsing green in Nova's hand",
+        )
+    ]
+    graph.frame_prompt_nodes["f_002"] = FramePromptNode(
+        frame_id="f_002",
+        parent_beat_id=frame.parent_beat_id,
+        visible_cast_ids=["cast_nova"],
+        visible_prop_ids=["prop_signal_pager"],
+        location_id="loc_rooftop_antenna_bay",
+        frame=frame,
+    )
+
+    save_graph_projection(graph, tmp_path)
+    saved = GraphStore(tmp_path).load()
+
+    saved_frame = saved.frames["f_002"]
+    assert saved_frame.prop_visible[0].active_state_tag == "lit"
+    assert saved_frame.prop_visible[0].media_path == "props/variants/prop_signal_pager_lit.png"
+    assert (
+        saved.frame_prompt_nodes["f_002"].prop_media_paths["prop_signal_pager"]
+        == "props/variants/prop_signal_pager_lit.png"
+    )
+    assert (
+        saved.frame_prompt_nodes["f_002"].location_media_paths["loc_rooftop_antenna_bay"]
+        == "locations/primary/loc_rooftop_antenna_bay.png"
+    )
+
+    refs = ReferenceImageCollector(saved, tmp_path).get_frame_references("f_002")
+    assert tmp_path / "props/variants/prop_signal_pager_lit.png" in refs.props
+    assert tmp_path / "props/generated/prop_signal_pager.png" not in refs.props
+    assert refs.location_primary == tmp_path / "locations/primary/loc_rooftop_antenna_bay.png"
+
+    prompt_data = assemble_image_prompt(saved, "f_002", project_dir=tmp_path)
+    assert "props/variants/prop_signal_pager_lit.png" in prompt_data["reference_images"]
+    assert "locations/primary/loc_rooftop_antenna_bay.png" in prompt_data["reference_images"]
+    assert "props/generated/prop_signal_pager.png" not in prompt_data["reference_images"]
+    assert "state: lit" in prompt_data["prompt_sheet_nodes_text"]
 
 
 def test_forward_cast_schema_excludes_legacy_derived_metrics(tmp_path: Path) -> None:
@@ -189704,6 +190371,20 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
             ],
         }
     ]
+    data["props"] = [
+        {
+            "id": "prop_phone",
+            "name": "Phone",
+            "description": "black phone",
+            "states": [
+                {
+                    "id": "in_hand",
+                    "description": "phone pressed to Sarah's ear",
+                    "appearance": "screen lit against Sarah's cheek",
+                }
+            ],
+        }
+    ]
     data["beats"][0]["primary_location"] = "loc_mall_floor"
     skeleton = manifest_language.manifest_skeleton_json_to_marker(data)
     frame_text = manifest_language.manifest_frame_batch_json_to_marker(
@@ -189722,6 +190403,14 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
                             "body_facing": "body_facing_toward_camera",
                             "state": "school_uniform",
                             "interaction": "standing beside the fountain in memory",
+                        }
+                    ],
+                    "props": [
+                        {
+                            "prop_id": "prop_phone",
+                            "holder_cast_id": "cast_sarah",
+                            "state": "in_hand",
+                            "condition_or_action": "held against Sarah's ear",
                         }
                     ],
                     "background_visual_description": "The lower floor fountain glints behind Sarah.",
@@ -189751,11 +190440,17 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
     assert sarah.age_variants["child_8"].states["school_uniform"].bottom == "blue jumper"
     assert graph.sublocations["loc_mall_floor"].parent_location_id == "loc_mall"
     assert graph.sublocations["loc_mall_floor"].landmarks[0].tag == "fountain"
+    assert graph.props["prop_phone"].state_variants["in_hand"].appearance == "screen lit against Sarah's cheek"
 
     visible = graph.frames["f_001"].cast_visible[0]
     assert visible.cast_id == "cast_sarah"
     assert visible.active_age == "child_8"
     assert visible.active_state_tag == "school_uniform"
+    prop_visible = graph.frames["f_001"].prop_visible[0]
+    assert prop_visible.prop_id == "prop_phone"
+    assert prop_visible.active_state_tag == "in_hand"
+    assert prop_visible.state == "in_hand"
+    assert prop_visible.condition_or_action == "held against Sarah's ear"
 
 
 def test_manifest_agent_generate_uses_schema_json_for_grok_fast(monkeypatch):
@@ -214738,6 +215433,7 @@ def test_workspace_api_reexports_entity_helpers_for_compatibility():
         "_build_cast_state_variants",
         "_build_cast_variant_entities",
         "_build_entities",
+        "_build_prop_state_variants",
         "_completed_reference_entity_count",
         "_entity_story_summary",
         "_expected_reference_entity_count",
@@ -214817,6 +215513,85 @@ def test_cast_variant_builders_surface_ready_pending_and_skipped_states(tmp_path
         {"state_variants": {"formal": {"description": "Black suit."}}},
     )
     assert skipped[0]["status"] == "skipped"
+
+
+def test_entity_builders_surface_age_prop_state_and_sublocation_media(tmp_path):
+    graph = {
+        "cast": {
+            "cast_nova": {
+                "display_name": "Nova Vale",
+                "composite_path": "cast/composites/cast_nova_ref.png",
+                "age_variants": {
+                    "child_8": {
+                        "tag": "child_8",
+                        "media_path": "cast/composites/cast_nova_child_8_ref.png",
+                        "states": {
+                            "school_uniform": {
+                                "description": "Blue school uniform with muddy knees.",
+                                "media_path": "cast/variants/cast_nova_child_8_school_uniform.png",
+                            }
+                        },
+                    }
+                },
+            }
+        },
+        "locations": {
+            "loc_mall": {
+                "name": "Mall",
+                "primary_image_path": "locations/primary/loc_mall.png",
+            }
+        },
+        "sublocations": {
+            "loc_mall_arcade": {
+                "name": "Arcade",
+                "parent_location_id": "loc_mall",
+                "description": "Neon arcade bay.",
+                "media_path": "locations/primary/loc_mall_arcade.png",
+            }
+        },
+        "props": {
+            "prop_pager": {
+                "name": "Pager",
+                "image_path": "props/generated/prop_pager.png",
+                "state_variants": {
+                    "lit": {
+                        "description": "Green screen lit.",
+                        "media_path": "props/variants/prop_pager_lit.png",
+                    }
+                },
+            }
+        },
+    }
+    _write_graph(tmp_path, graph)
+
+    manifest = {
+        "cast": [{"castId": "cast_nova", "name": "Nova"}],
+        "locations": [{"locationId": "loc_mall", "name": "Mall"}],
+        "props": [{"propId": "prop_pager", "name": "Pager"}],
+    }
+
+    entities = workspace_entities._build_entities(tmp_path, manifest)
+    by_id = {item["id"]: item for item in entities}
+
+    age_state = by_id["cast_nova:child_8:school_uniform"]
+    assert age_state["type"] == "cast_variant"
+    assert age_state["parentId"] == "cast_nova"
+    assert age_state["tag"] == "child_8:school_uniform"
+    assert age_state["metadata"]["age_tag"] == "child_8"
+    assert by_id["cast_nova"]["stateVariants"][0]["tag"] == "child_8:school_uniform"
+    assert by_id["cast_nova"]["stateVariants"][0]["imageUrl"].endswith(
+        "/cast/variants/cast_nova_child_8_school_uniform.png"
+    )
+
+    prop_variants = by_id["prop_pager"]["stateVariants"]
+    assert prop_variants[0]["tag"] == "lit"
+    assert prop_variants[0]["imageUrl"].endswith("/props/variants/prop_pager_lit.png")
+
+    sublocation = by_id["loc_mall_arcade"]
+    assert sublocation["type"] == "location"
+    assert sublocation["parentId"] == "loc_mall"
+    assert sublocation["metadata"]["is_sublocation"] is True
+    assert sublocation["imageUrl"].endswith("/locations/primary/loc_mall_arcade.png")
 
 
 def test_build_entities_merges_manifest_and_graph_records(tmp_path):
@@ -241977,6 +242752,7 @@ from web.workspace_entities import (
     _build_cast_state_variants,
     _build_cast_variant_entities,
     _build_entities,
+    _build_prop_state_variants,
     _completed_reference_entity_count,
     _entity_story_summary,
     _expected_reference_entity_count,
@@ -242996,8 +243772,6 @@ def _build_cast_variant_entities(
 ) -> list[dict[str, Any]]:
     """Emit one top-level entity row per non-base cast state_variant."""
     state_variants = graph_item.get("state_variants") or {}
-    if not isinstance(state_variants, dict):
-        return []
     base_composite_path = (
         graph_item.get("composite_path")
         or graph_item.get("storage_object_path")
@@ -243005,21 +243779,33 @@ def _build_cast_variant_entities(
     )
     base_available = bool((base_composite_path or "").strip())
     rows: list[dict[str, Any]] = []
-    for tag, raw in sorted(state_variants.items()):
+    if not isinstance(state_variants, dict):
+        state_variants = {}
+
+    def _append_variant(
+        tag: str,
+        raw: dict[str, Any],
+        *,
+        age_tag: str = "default",
+        base_path: str | None = None,
+    ) -> None:
         tag_clean = str(tag or "").strip()
         if not tag_clean or tag_clean == "base":
-            continue
-        if not isinstance(raw, dict):
-            continue
+            return
         variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
+        variant_base_available = bool((base_path or base_composite_path or "").strip())
         if variant_image_path:
             status = "ready"
-        elif not base_available:
+        elif not variant_base_available:
             status = "skipped"
         else:
             status = "pending"
+        is_age_variant = age_tag not in {"", "default"}
+        row_tag = f"{age_tag}:{tag_clean}" if is_age_variant else tag_clean
         pretty_tag = tag_clean.replace("_", " ")
-        display_name = f"{base_name} ({pretty_tag})" if base_name else f"{cast_id} ({pretty_tag})"
+        pretty_age = age_tag.replace("_", " ")
+        display_suffix = f"{pretty_age} / {pretty_tag}" if is_age_variant else pretty_tag
+        display_name = f"{base_name} ({display_suffix})" if base_name else f"{cast_id} ({display_suffix})"
         image_url = (
             _project_file_url(project_dir, variant_image_path)
             if variant_image_path
@@ -243027,13 +243813,13 @@ def _build_cast_variant_entities(
         )
         rows.append(
             {
-                "id": f"{cast_id}:{tag_clean}",
+                "id": f"{cast_id}:{row_tag}",
                 "type": "cast_variant",
                 "parentId": cast_id,
-                "tag": tag_clean,
+                "tag": row_tag,
                 "name": display_name,
                 "description": str(raw.get("description") or "").strip()
-                or f"State variant of {base_name or cast_id}: {pretty_tag}",
+                or f"State variant of {base_name or cast_id}: {display_suffix}",
                 "storySummary": str(raw.get("description") or "").strip(),
                 "imageUrl": image_url,
                 "status": status,
@@ -243041,6 +243827,7 @@ def _build_cast_variant_entities(
                 "metadata": {
                     "parent_cast_id": cast_id,
                     "parent_name": base_name,
+                    "age_tag": age_tag,
                     "state_tag": tag_clean,
                     "derived_from": raw.get("derived_from") or "base",
                     "media_path": variant_image_path,
@@ -243049,6 +243836,27 @@ def _build_cast_variant_entities(
                 },
             }
         )
+
+    for tag, raw in sorted(state_variants.items()):
+        if isinstance(raw, dict):
+            _append_variant(str(tag), raw)
+
+    age_variants = graph_item.get("age_variants") or {}
+    if isinstance(age_variants, dict):
+        for age_tag, age_raw in sorted(age_variants.items()):
+            if not isinstance(age_raw, dict):
+                continue
+            age_clean = str(age_raw.get("tag") or age_tag or "").strip()
+            if not age_clean or age_clean == "default":
+                continue
+            age_base_path = (
+                str(age_raw.get("media_path") or age_raw.get("image_path") or "").strip()
+                or str(base_composite_path or "").strip()
+            )
+            states = age_raw.get("states") if isinstance(age_raw.get("states"), dict) else {}
+            for tag, raw in sorted(states.items()):
+                if isinstance(raw, dict):
+                    _append_variant(str(tag), raw, age_tag=age_clean, base_path=age_base_path)
     return rows
 
 
@@ -243059,8 +243867,6 @@ def _build_cast_state_variants(
 ) -> list[dict[str, Any]]:
     """Build the per-variant payload the frontend renders as placeholder cards."""
     state_variants = graph_item.get("state_variants") or {}
-    if not isinstance(state_variants, dict):
-        return []
     base_composite_path = (
         graph_item.get("composite_path")
         or graph_item.get("storage_object_path")
@@ -243068,13 +243874,80 @@ def _build_cast_state_variants(
     )
     base_available = bool((base_composite_path or "").strip())
     variants: list[dict[str, Any]] = []
-    for tag, raw in sorted(state_variants.items()):
+
+    def _append_variant(
+        tag: str,
+        raw: dict[str, Any],
+        *,
+        age_tag: str = "default",
+        base_path: str | None = None,
+    ) -> None:
         tag_clean = str(tag or "").strip()
         if not tag_clean or tag_clean == "base":
-            continue
+            return
+        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
+        variant_base_available = bool((base_path or base_composite_path or "").strip())
+        if variant_image_path:
+            status = "ready"
+        elif not variant_base_available:
+            status = "skipped"
+        else:
+            status = "pending"
+        is_age_variant = age_tag not in {"", "default"}
+        row_tag = f"{age_tag}:{tag_clean}" if is_age_variant else tag_clean
+        variants.append(
+            {
+                "tag": row_tag,
+                "ageTag": age_tag,
+                "stateTag": tag_clean,
+                "description": (str(raw.get("description") or "").strip() or None),
+                "imageUrl": _project_file_url(project_dir, variant_image_path) if variant_image_path else None,
+                "mediaPath": variant_image_path,
+                "status": status,
+                "triggerFrame": raw.get("trigger_frame") or None,
+            }
+        )
+    if isinstance(state_variants, dict):
+        for tag, raw in sorted(state_variants.items()):
+            if isinstance(raw, dict):
+                _append_variant(str(tag), raw)
+
+    age_variants = graph_item.get("age_variants") or {}
+    if isinstance(age_variants, dict):
+        for age_tag, age_raw in sorted(age_variants.items()):
+            if not isinstance(age_raw, dict):
+                continue
+            age_clean = str(age_raw.get("tag") or age_tag or "").strip()
+            if not age_clean or age_clean == "default":
+                continue
+            age_base_path = (
+                str(age_raw.get("media_path") or age_raw.get("image_path") or "").strip()
+                or str(base_composite_path or "").strip()
+            )
+            states = age_raw.get("states") if isinstance(age_raw.get("states"), dict) else {}
+            for tag, raw in sorted(states.items()):
+                if isinstance(raw, dict):
+                    _append_variant(str(tag), raw, age_tag=age_clean, base_path=age_base_path)
+    return variants
+
+
+def _build_prop_state_variants(
+    project_dir: Path,
+    graph_item: dict[str, Any],
+) -> list[dict[str, Any]]:
+    state_variants = graph_item.get("state_variants") or {}
+    if not isinstance(state_variants, dict):
+        return []
+    base_image_path = graph_item.get("image_path") or graph_item.get("storage_object_path") or ""
+    base_available = bool(str(base_image_path or "").strip())
+    variants: list[dict[str, Any]] = []
+    for tag, raw in sorted(state_variants.items()):
         if not isinstance(raw, dict):
             continue
-        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
+        tag_clean = str(tag or raw.get("state_tag") or "").strip()
+        if not tag_clean or tag_clean == "base":
+            continue
+        variant_image_path = str(raw.get("media_path") or raw.get("image_path") or "").strip() or None
         if variant_image_path:
             status = "ready"
         elif not base_available:
@@ -243084,7 +243957,11 @@ def _build_cast_state_variants(
         variants.append(
             {
                 "tag": tag_clean,
-                "description": (str(raw.get("description") or "").strip() or None),
+                "stateTag": tag_clean,
+                "description": (
+                    str(raw.get("description") or raw.get("appearance") or raw.get("operation") or "").strip()
+                    or None
+                ),
                 "imageUrl": _project_file_url(project_dir, variant_image_path) if variant_image_path else None,
                 "mediaPath": variant_image_path,
                 "status": status,
@@ -243244,6 +244121,46 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
         )
         seen_ids.add(("location", location_id))
 
+    graph_sublocations = _graph_registry(graph, "sublocations")
+    for sublocation_id, graph_item in graph_sublocations.items():
+        if ("location", sublocation_id) in seen_ids:
+            continue
+        if not isinstance(graph_item, dict):
+            continue
+        parent_id = str(graph_item.get("parent_location_id") or "").strip()
+        ready_rel_path = _resolve_entity_image_rel(
+            project_dir,
+            "location",
+            sublocation_id,
+            graph_item.get("primary_image_path") or graph_item.get("media_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        display_rel_path = _resolve_entity_image_display_rel(
+            project_dir,
+            "location",
+            sublocation_id,
+            graph_item.get("primary_image_path") or graph_item.get("media_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        metadata = dict(graph_item)
+        metadata.setdefault("parent_location_id", parent_id)
+        metadata.setdefault("is_sublocation", True)
+        entities.append(
+            {
+                "id": sublocation_id,
+                "type": "location",
+                "parentId": parent_id or None,
+                "tag": sublocation_id,
+                "name": graph_item.get("name") or sublocation_id,
+                "description": graph_item.get("description") or graph_item.get("appearance") or "",
+                "storySummary": _entity_story_summary("location", graph_item),
+                "imageUrl": _project_file_url(project_dir, display_rel_path),
+                "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "metadata": metadata,
+            }
+        )
+        seen_ids.add(("location", sublocation_id))
+
     graph_props = _graph_registry(graph, "props")
     for item in manifest.get("props") or []:
         prop_id = item.get("propId")
@@ -243273,6 +244190,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "storySummary": _entity_story_summary("prop", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": item.get("imageStatus") or graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "stateVariants": _build_prop_state_variants(project_dir, graph_item),
                 "metadata": graph_item,
             }
         )
@@ -243304,6 +244222,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "storySummary": _entity_story_summary("prop", graph_item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "stateVariants": _build_prop_state_variants(project_dir, graph_item),
                 "metadata": graph_item,
             }
         )

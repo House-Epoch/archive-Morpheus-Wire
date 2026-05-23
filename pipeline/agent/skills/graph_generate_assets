@@ -35,6 +35,7 @@ from pipeline.graph.runtime_state import (
     mark_cast_variant_asset,
     mark_location_asset,
     mark_prop_asset,
+    mark_prop_variant_asset,
     project_relative_path,
     save_graph_projection,
 )
@@ -112,7 +113,10 @@ def _iter_entity_ids(graph, category: str) -> list[str]:
     if category == "cast":
         return sorted(graph.cast.keys())
     if category == "locations":
-        return sorted(graph.locations.keys())
+        return sorted(
+            list(graph.locations.keys())
+            + list((getattr(graph, "sublocations", {}) or {}).keys())
+        )
     if category == "props":
         return sorted(graph.props.keys())
     return []
@@ -182,7 +186,7 @@ def _entity_status(graph, category: str, entity_id: str) -> str:
         node = graph.cast.get(entity_id)
         return str(getattr(node, "composite_status", "") or "").strip() if node else ""
     if category == "locations":
-        node = graph.locations.get(entity_id)
+        node = graph.locations.get(entity_id) or (getattr(graph, "sublocations", {}) or {}).get(entity_id)
         return str(getattr(node, "image_status", "") or "").strip() if node else ""
     if category == "props":
         node = graph.props.get(entity_id)
@@ -198,8 +202,8 @@ def _set_entity_status(graph, category: str, entity_id: str, status: str) -> Non
         if node:
             node.composite_status = status
     elif category == "locations":
-        node = graph.locations.get(entity_id)
-        if node:
+        node = graph.locations.get(entity_id) or (getattr(graph, "sublocations", {}) or {}).get(entity_id)
+        if node and hasattr(node, "image_status"):
             node.image_status = status
     elif category == "props":
         node = graph.props.get(entity_id)
@@ -226,14 +230,20 @@ def _preserve_locked_entity_from_disk(project_dir: Path, graph, category: str, e
         node.composite_status = status
         node.composite_path = str(getattr(current_node, "composite_path", "") or node.composite_path or "")
     elif category == "locations":
-        current_node = current_graph.locations.get(entity_id) if current_graph is not None else None
+        current_node = (
+            current_graph.locations.get(entity_id)
+            or (getattr(current_graph, "sublocations", {}) or {}).get(entity_id)
+            if current_graph is not None
+            else None
+        )
         status = str(getattr(current_node, "image_status", "") or "").strip()
         if status not in LOCKED_ENTITY_IMAGE_STATUSES:
             return False
-        node = graph.locations.get(entity_id)
+        node = graph.locations.get(entity_id) or (getattr(graph, "sublocations", {}) or {}).get(entity_id)
         if not node:
             return False
-        node.image_status = status
+        if hasattr(node, "image_status"):
+            node.image_status = status
         node.primary_image_path = str(getattr(current_node, "primary_image_path", "") or node.primary_image_path or "")
     elif category == "props":
         current_node = current_graph.props.get(entity_id) if current_graph is not None else None
@@ -260,8 +270,12 @@ def _declared_entity_asset_rel(graph, category: str, entity_id: str) -> str:
         node = graph.cast.get(entity_id)
         return str(getattr(node, "composite_path", "") or "").strip() if node else ""
     if category == "locations":
-        node = graph.locations.get(entity_id)
-        return str(getattr(node, "primary_image_path", "") or "").strip() if node else ""
+        node = graph.locations.get(entity_id) or (getattr(graph, "sublocations", {}) or {}).get(entity_id)
+        return str(
+            getattr(node, "primary_image_path", "")
+            or getattr(node, "media_path", "")
+            or ""
+        ).strip() if node else ""
     if category == "props":
         node = graph.props.get(entity_id)
         return str(getattr(node, "image_path", "") or "").strip() if node else ""
@@ -423,6 +437,8 @@ async def generate_one(
     category = item["category"]
     entity_id = item["entity_id"]
     age_tag = str(item.get("age_tag") or "")
+    variant_tag = str(item.get("variant_tag") or "")
+    marker_id = f"{entity_id}:{variant_tag}" if variant_tag else entity_id
     out_abs: Path = item["out_abs"]
     out_abs.parent.mkdir(parents=True, exist_ok=True)
 
@@ -465,7 +481,7 @@ async def generate_one(
     _emit_marker(
         "ACTIVITY",
         kind=category,
-        id=entity_id,
+        id=marker_id,
         action="generate",
         endpoint=endpoint.rsplit("/", 1)[-1],
     )
@@ -489,7 +505,7 @@ async def generate_one(
             _emit_marker(
                 "CHECKPOINT",
                 kind=category,
-                id=entity_id,
+                id=marker_id,
                 status="failed",
                 error_type=error_type,
                 duration_ms=duration_ms,
@@ -499,6 +515,7 @@ async def generate_one(
                 "category": category,
                 "entity_id": entity_id,
                 "age_tag": age_tag,
+                "variant_tag": variant_tag,
                 "path": str(out_abs),
                 "error": detail,
             }
@@ -516,7 +533,7 @@ async def generate_one(
         _emit_marker(
             "CHECKPOINT",
             kind=category,
-            id=entity_id,
+            id=marker_id,
             status="succeeded",
             path=rel_path,
             model=model_used,
@@ -527,6 +544,7 @@ async def generate_one(
             "category": category,
             "entity_id": entity_id,
             "age_tag": age_tag,
+            "variant_tag": variant_tag,
             "path": str(out_abs),
             "locked_reference": bool(response_payload.get("locked_reference")),
         }
@@ -535,7 +553,7 @@ async def generate_one(
         _emit_marker(
             "CHECKPOINT",
             kind=category,
-            id=entity_id,
+            id=marker_id,
             status="failed",
             error_type=type(exc).__name__,
             duration_ms=duration_ms,
@@ -545,6 +563,7 @@ async def generate_one(
             "category": category,
             "entity_id": entity_id,
             "age_tag": age_tag,
+            "variant_tag": variant_tag,
             "path": str(out_abs),
             "error": str(exc),
         }
@@ -934,6 +953,45 @@ def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: b
     return work_items, projected_results
 
 
+def _build_prop_variant_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
+    work_items: list[dict] = []
+    projected_results: list[dict] = []
+    for prop_id, prop in sorted(graph.props.items()):
+        for tag, variant in sorted((getattr(prop, "state_variants", {}) or {}).items()):
+            state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip()
+            if not state_tag or state_tag == "base":
+                continue
+            prompt_data = assemble_prop_prompt(graph, prop_id, state_tag=state_tag)
+            out_rel = str(prompt_data["out_path"])
+            out_abs = project_dir / out_rel
+            existing_media_path = str(getattr(variant, "media_path", "") or getattr(variant, "image_path", "") or "").strip()
+            existing_path = project_dir / existing_media_path if existing_media_path else out_abs
+            if skip_existing and _is_decodable_entity_asset(existing_path):
+                projected_results.append(
+                    {
+                        "success": True,
+                        "existing": True,
+                        "category": "prop_variant",
+                        "entity_id": prop_id,
+                        "variant_tag": state_tag,
+                        "path": str(existing_path),
+                    }
+                )
+                continue
+            work_items.append(
+                {
+                    "project_dir": project_dir,
+                    "category": "prop_variant",
+                    "entity_id": prop_id,
+                    "variant_tag": state_tag,
+                    "prompt_data": prompt_data,
+                    "out_rel": out_rel,
+                    "out_abs": out_abs,
+                }
+            )
+    return work_items, projected_results
+
+
 async def generate_cast_variant_one(
     client: httpx.AsyncClient,
     item: dict,
@@ -1210,7 +1268,7 @@ def main() -> None:
                         )
                         continue
             elif category == "locations":
-                entity_obj = graph.locations.get(entity_id)
+                entity_obj = graph.locations.get(entity_id) or (getattr(graph, "sublocations", {}) or {}).get(entity_id)
                 if entity_obj and getattr(entity_obj, "image_status", "") in LOCKED_ENTITY_IMAGE_STATUSES:
                     if _is_decodable_entity_asset(out_abs):
                         projected_results.append(
@@ -1319,6 +1377,74 @@ def main() -> None:
                 phase=phase,
             )
             graph_updates += 1
+
+        if category == "props":
+            prop_variant_work_items, prop_variant_projected_results = _build_prop_variant_work_items(
+                graph,
+                project_dir,
+                skip_existing=args.skip_existing,
+            )
+            prop_variant_work_items = _dedupe_generation_work_items(prop_variant_work_items, include_variant=True)
+            prop_variant_total = len(prop_variant_work_items) + len(prop_variant_projected_results)
+            if prop_variant_total:
+                _emit_marker(
+                    "SUBSTAGE",
+                    phase=3,
+                    stage="3a",
+                    label="Prop state variants",
+                    total=prop_variant_total,
+                    existing=len(prop_variant_projected_results),
+                    pending=len(prop_variant_work_items),
+                )
+                print(f"\n--- Prop State Variants ({prop_variant_total}) ---")
+
+                for result in prop_variant_projected_results:
+                    marker_id = f"{result.get('entity_id', '')}:{result.get('variant_tag', '')}"
+                    print(f"  OK: {Path(result['path']).name} (existing)")
+                    _emit_marker(
+                        "CHECKPOINT",
+                        kind="prop_variant",
+                        id=marker_id,
+                        status="succeeded",
+                        path=Path(result["path"]).name,
+                        existing="true",
+                        duration_ms=0,
+                    )
+
+                prop_variant_success = len(prop_variant_projected_results)
+                prop_variant_failed = 0
+                generated_prop_variant_results: list[dict] = []
+                if prop_variant_work_items:
+                    batch_success, batch_failed, generated_prop_variant_results = asyncio.run(
+                        generate_batch(
+                            prop_variant_work_items,
+                            batch_size=args.batch_size,
+                            run_id=run_id,
+                            phase=phase,
+                        )
+                    )
+                    prop_variant_success += batch_success
+                    prop_variant_failed += batch_failed
+
+                for result in prop_variant_projected_results + generated_prop_variant_results:
+                    if not result.get("success"):
+                        continue
+                    rel_path = project_relative_path(project_dir, result["path"])
+                    if not rel_path:
+                        continue
+                    if mark_prop_variant_asset(
+                        graph,
+                        str(result.get("entity_id") or ""),
+                        str(result.get("variant_tag") or ""),
+                        rel_path,
+                        run_id=run_id,
+                        actor="graph_generate_assets",
+                        phase=phase,
+                    ):
+                        graph_updates += 1
+                total += prop_variant_total
+                success += prop_variant_success
+                failed += prop_variant_failed
 
         if category == "cast":
             age_work_items, age_projected_results = _build_cast_age_identity_work_items(

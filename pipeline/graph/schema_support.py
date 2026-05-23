@@ -380,6 +380,8 @@ class FramePropVisible(BaseModel):
     prop_id: str
     frame_id: str = ""
     holder_cast_id: Optional[str] = None
+    state: str = "base"
+    active_state_tag: str = "base"
     condition_or_action: str = ""
     media_path: Optional[str] = None
 
@@ -396,6 +398,14 @@ class FramePropVisible(BaseModel):
 
     @model_validator(mode="after")
     def _sync_frame_prop_aliases(self) -> "FramePropVisible":
+        if (not self.active_state_tag or self.active_state_tag == "base") and self.state and self.state != "base":
+            self.active_state_tag = self.state
+        if (not self.state or self.state == "base") and self.active_state_tag and self.active_state_tag != "base":
+            self.state = self.active_state_tag
+        if not self.active_state_tag:
+            self.active_state_tag = self.state or "base"
+        if not self.state:
+            self.state = self.active_state_tag or "base"
         if not self.condition_or_action:
             self.condition_or_action = " ".join(
                 part

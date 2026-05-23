@@ -1285,6 +1285,8 @@ def _build_continuity_deltas(
             prop_changes: list[str] = []
             if prev_state.condition != curr_state.condition:
                 prop_changes.append(f"condition={curr_state.condition}")
+            if getattr(prev_state, "active_state_tag", "") != getattr(curr_state, "active_state_tag", ""):
+                prop_changes.append(f"active_state_tag={getattr(curr_state, 'active_state_tag', 'base') or 'base'}")
             if prev_state.holder_cast_id != curr_state.holder_cast_id and curr_state.holder_cast_id:
                 prop_changes.append(f"holder={curr_state.holder_cast_id}")
             if prev_state.visibility != curr_state.visibility:
@@ -1355,7 +1357,8 @@ def _build_prop_invariants(graph: NarrativeGraph, prop_states: list[FramePropVis
     for state in prop_states:
         prop = graph.props.get(state.prop_id)
         name = prop.name if prop else state.prop_id
-        bits = [name, f"condition {state.condition}", f"visibility {state.visibility}"]
+        active_state = getattr(state, "active_state_tag", "") or getattr(state, "state", "") or "base"
+        bits = [name, f"state {active_state}", f"condition {state.condition}", f"visibility {state.visibility}"]
         if state.holder_cast_id:
             bits.append(f"held by {state.holder_cast_id}")
         if state.spatial_position:

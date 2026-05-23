@@ -177,6 +177,8 @@ export interface CastStateVariant {
   /** State tag (e.g. "wonderstruck", "wet", "wounded"). Never "base"; the
    * base composite is the cast member's primary `imageUrl`. */
   tag: string;
+  ageTag?: string;
+  stateTag?: string;
   description?: string | null;
   /** Resolved URL to the rendered variant image, or null when still
    * pending / skipped. */
@@ -188,6 +190,7 @@ export interface CastStateVariant {
    *   - `skipped` base composite missing — variant can't generate
    *               (Phase 4 cast generation failed or hasn't run) */
   status: 'ready' | 'pending' | 'skipped';
+  mediaPath?: string | null;
   /** Frame ID that first triggered this variant (the frame whose
    * `active_state_tag` matched). Optional — only set if the CC parser
    * or `_ensure_cast_state_variants_from_frames` populated it. */
@@ -208,10 +211,8 @@ export interface Entity {
   imageUrl?: string;
   thumbnailUrl?: string;
   status: 'pending' | 'generating' | 'complete' | 'error' | 'ready' | 'skipped';
-  /** Cast-only: declared state variants (wet / wounded / etc.) the
-   * pipeline plans to render via image-edit on top of the base
-   * composite. Surfaced so the UI can show placeholder cards before
-   * generation and a "skipped" badge if the base never landed. */
+  /** Cast/prop declared state variants surfaced so the UI can show
+   * placeholder cards before generation and resolved cards afterward. */
   stateVariants?: CastStateVariant[];
   metadata?: Record<string, unknown>;
 }

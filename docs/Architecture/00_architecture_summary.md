@@ -1,30 +1,30 @@
 # Architecture Summary
 
-- Generated at: `2026-05-23T12:14:22.438071+00:00`
+- Generated at: `2026-05-23T12:52:29.881283+00:00`
 - Repo root: `REPO_ROOT`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
 - Files scanned: `947`
 - Python modules indexed: `534`
-- Internal dependency edges: `1097`
+- Internal dependency edges: `1100`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 
 ## Top-Level Directory Coverage
 
-- `apps`: `219` files, `7162920` bytes
-- `tests`: `211` files, `1122811` bytes
-- `pipeline`: `168` files, `2891499` bytes
-- `web`: `123` files, `1189286` bytes
+- `apps`: `219` files, `7163882` bytes
+- `tests`: `211` files, `1132624` bytes
+- `pipeline`: `168` files, `2912869` bytes
+- `web`: `123` files, `1195763` bytes
 - `supabase`: `64` files, `258314` bytes
-- `agent_prompts`: `41` files, `406472` bytes
+- `agent_prompts`: `41` files, `406893` bytes
 - `docs`: `31` files, `5042079` bytes
 - `scripts`: `21` files, `303135` bytes
 - `persistence`: `16` files, `182487` bytes
 - `core`: `13` files, `125147` bytes
 - `.`: `11` files, `45117` bytes
 - `observability`: `7` files, `39719` bytes
-- `media`: `5` files, `80656` bytes
+- `media`: `5` files, `80966` bytes
 - `alpha_gating`: `4` files, `11194` bytes
 - `.agents`: `3` files, `17281` bytes
 - `bin`: `3` files, `34290` bytes
@@ -47,7 +47,7 @@
 - `apps/morpheus-studio/package-lock.json`: `336115` bytes
 - `docs/e2e_prompt_capture/e2e_prompts_20260514T220448Z.jsonl`: `322230` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
-- `pipeline/graph/parser/core.py`: `265989` bytes
+- `pipeline/graph/parser/core.py`: `268982` bytes
 - `apps/morpheus-studio/src/App.css`: `262669` bytes
 - `apps/morpheus-studio/public/media-styles/live_soft_light.jpg`: `228708` bytes
 - `pipeline/legacy_runner.py`: `221214` bytes
@@ -59,11 +59,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260523T121421Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260523T121421Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260523T121421Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260523T121421Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260523T121421Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260523T125228Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260523T125228Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260523T125228Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260523T125228Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260523T125228Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

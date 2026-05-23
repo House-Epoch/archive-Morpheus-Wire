@@ -40,7 +40,14 @@ from pipeline.graph.reference_collector import (
 
 from pipeline.graph.store import GraphStore
 from core.telemetry import current_run_id
-from media.paths import cast_age_identity_path, cast_composite_path, frame_image_path, location_primary_path, prop_image_path
+from media.paths import (
+    cast_age_identity_path,
+    cast_composite_path,
+    frame_image_path,
+    location_primary_path,
+    prop_image_path,
+    prop_variant_path,
+)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -2341,6 +2348,29 @@ def _frame_reference_images(
         if len(reference_images) > before:
             cast_refs.append(reference_images[-1])
 
+    location_id = _compact_text(
+        str(getattr(frame, "location_id", "") or (getattr(prompt_node, "location_id", "") if prompt_node else ""))
+    )
+    if prompt_node is not None:
+        for value in (prompt_node.location_media_paths or {}).values():
+            before = len(reference_images)
+            _direct_prompt_add_ref(reference_images, seen, project_dir, value)
+            if len(reference_images) > before:
+                location_refs.append(reference_images[-1])
+    if location_id:
+        location = graph.locations.get(location_id) or (getattr(graph, "sublocations", {}) or {}).get(location_id)
+        before = len(reference_images)
+        _direct_prompt_add_ref(
+            reference_images,
+            seen,
+            project_dir,
+            getattr(location, "media_path", "")
+            or getattr(location, "primary_image_path", "")
+            or location_primary_path(location_id),
+        )
+        if len(reference_images) > before:
+            location_refs.append(reference_images[-1])
+
     for prop_id in _frame_visible_prop_ids(graph, frame, prompt_node):
         prop_node = graph.props.get(prop_id)
         visible_item = next(
@@ -2362,27 +2392,6 @@ def _frame_reference_images(
         )
         if len(reference_images) > before:
             prop_refs.append(reference_images[-1])
-
-    location_id = _compact_text(
-        str(getattr(frame, "location_id", "") or (getattr(prompt_node, "location_id", "") if prompt_node else ""))
-    )
-    if prompt_node is not None:
-        for value in (prompt_node.location_media_paths or {}).values():
-            before = len(reference_images)
-            _direct_prompt_add_ref(reference_images, seen, project_dir, value)
-            if len(reference_images) > before:
-                location_refs.append(reference_images[-1])
-    if location_id:
-        location = graph.locations.get(location_id) or (getattr(graph, "sublocations", {}) or {}).get(location_id)
-        before = len(reference_images)
-        _direct_prompt_add_ref(
-            reference_images,
-            seen,
-            project_dir,
-            getattr(location, "primary_image_path", "") or location_primary_path(location_id),
-        )
-        if len(reference_images) > before:
-            location_refs.append(reference_images[-1])
 
     return reference_images, cast_refs, location_refs, prop_refs
 
@@ -2452,6 +2461,8 @@ def _frame_prompt_node_sheet_text(
         prop_lines.append(f"  prop_id: {prop_id}")
         for label, value in (
             ("holder_cast_id", getattr(item, "holder_cast_id", "")),
+            ("state", getattr(item, "state", "")),
+            ("active_state_tag", getattr(item, "active_state_tag", "")),
             ("condition_or_action", getattr(item, "condition_or_action", "")),
         ):
             text = _compact_text(str(value or ""))
@@ -3246,12 +3257,17 @@ def _soften_unrenderable_text(wardrobe: str) -> str:
 
 def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
     """Build a single primary location reference prompt."""
-    loc = graph.locations.get(location_id)
+    loc = graph.locations.get(location_id) or (getattr(graph, "sublocations", {}) or {}).get(location_id)
     if not loc:
         raise KeyError(f"Location {location_id} not found")
+    parent_location_id = str(getattr(loc, "parent_location_id", "") or "").strip()
 
     style_prefix = _resolve_style_prefix(graph)
-    prompt_node = getattr(graph, "location_prompt_nodes", {}).get(location_id) if getattr(graph, "location_prompt_nodes", None) else None
+    prompt_node = None
+    if getattr(graph, "location_prompt_nodes", None):
+        prompt_node = graph.location_prompt_nodes.get(location_id)
+        if prompt_node is None and parent_location_id:
+            prompt_node = graph.location_prompt_nodes.get(parent_location_id)
 
     def _clean(value: object) -> str:
         if value is None:
@@ -3260,7 +3276,11 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             return ", ".join(str(item).strip() for item in value if str(item).strip())
         return str(value).strip()
 
-    canonical_prompt = _clean(getattr(prompt_node, "prompt_text", "")) if prompt_node is not None else ""
+    canonical_prompt = ""
+    if prompt_node is not None and parent_location_id:
+        canonical_prompt = _clean((prompt_node.sublocation_prompts or {}).get(location_id))
+    if not canonical_prompt and prompt_node is not None and not parent_location_id:
+        canonical_prompt = _clean(getattr(prompt_node, "prompt_text", ""))
     if not canonical_prompt:
         canonical_prompt = " ".join(
             part
@@ -3284,6 +3304,12 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
         style_prefix + "Cinematic wide establishing shot.",
         f"{loc.name}: {canonical_prompt}." if canonical_prompt else f"{loc.name}.",
     ]
+    if parent_location_id and parent_location_id in graph.locations:
+        parent = graph.locations[parent_location_id]
+        parts.append(
+            f"This is sublocation {location_id} inside {parent.name or parent_location_id}; "
+            "render the sublocation itself as the active reference, not a broad root-location overview."
+        )
     if world_grounding:
         parts.append("World and period lock: " + world_grounding + ". Use only these world fields as environmental production-design constraints.")
     parts.append(
@@ -3314,9 +3340,15 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
     # subsequent frame prompts can reference "carved peony lattice door
     # on the east wall" instead of inventing one per frame.
     landmark_lines: list[str] = []
-    for sl in getattr(graph, "sublocations", {}).values():
-        if (sl.parent_location_id or "") != location_id:
-            continue
+    sublocation_landmark_sources = (
+        [loc]
+        if parent_location_id
+        else [
+            sl for sl in getattr(graph, "sublocations", {}).values()
+            if (sl.parent_location_id or "") == location_id
+        ]
+    )
+    for sl in sublocation_landmark_sources:
         for landmark in getattr(sl, "landmarks", []) or []:
             tag = (landmark.tag or "").strip()
             desc = _clean(landmark.visual_description)
@@ -3353,11 +3385,13 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
         "size": size_map.get(ar, "landscape_16_9"),  # canonical schema key — do not use legacy 'image_size'
         "out_path": location_primary_path(location_id),
     }
-def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str) -> dict:
+def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str, state_tag: str = "") -> dict:
     """Build a prop reference image prompt."""
     prop = graph.props.get(prop_id)
     if not prop:
         raise KeyError(f"Prop {prop_id} not found")
+    state = str(state_tag or "").strip()
+    variant = (prop.state_variants or {}).get(state) if state and state != "base" else None
 
     style_prefix = _resolve_style_prefix(graph)
     prompt_node = getattr(graph, "prop_prompt_nodes", {}).get(prop_id) if getattr(graph, "prop_prompt_nodes", None) else None
@@ -3369,7 +3403,25 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str) -> dict:
             return ", ".join(str(item).strip() for item in value if str(item).strip())
         return str(value).strip()
 
-    canonical_prompt = _clean(getattr(prompt_node, "prompt_text", "")) if prompt_node is not None else ""
+    canonical_prompt = ""
+    if variant is not None:
+        canonical_prompt = " ".join(
+            part
+            for part in [
+                prop.name,
+                prop.description,
+                prop.appearance,
+                prop.use,
+                variant.name,
+                variant.description,
+                variant.appearance,
+                variant.operation,
+                variant.use,
+            ]
+            if _clean(part)
+        )
+    if not canonical_prompt:
+        canonical_prompt = _clean(getattr(prompt_node, "prompt_text", "")) if prompt_node is not None else ""
     if not canonical_prompt:
         canonical_prompt = " ".join(
             part for part in [prop.name, prop.description, prop.appearance, prop.use] if _clean(part)
@@ -3378,6 +3430,7 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str) -> dict:
 
     parts = [
         style_prefix + f"Detailed product-shot style image of {prop.name}.",
+        f"Active prop state: {state}." if variant is not None else "",
         "Prop details: " + canonical_prompt + "." if canonical_prompt else "",
         "World and period lock: " + world_grounding + ". Use only these world fields as object material and manufacturing constraints." if world_grounding else "",
         "Centered composition, clean presentation, slight dramatic lighting.",
@@ -3394,9 +3447,10 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str) -> dict:
 
     return {
         "prop_id": prop_id,
+        "state_tag": state or "base",
         "prompt": " ".join(p for p in parts if p),
         "size": size_map.get(ar, "landscape_16_9"),  # canonical schema key — do not use legacy 'image_size'
-        "out_path": prop_image_path(prop_id),
+        "out_path": prop_variant_path(prop_id, state) if variant is not None else prop_image_path(prop_id),
     }
 
 
@@ -3512,8 +3566,9 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
         except Exception as e:
             print(f"WARNING: Failed to assemble composite for {cast_id}: {e}")
 
-    # Location prompts — single primary references
-    for loc_id in graph.locations:
+    # Location prompts — root and sublocation primary references
+    location_ids = list(graph.locations.keys()) + list((getattr(graph, "sublocations", {}) or {}).keys())
+    for loc_id in location_ids:
         try:
             lp = assemble_location_prompt(graph, loc_id)
             (loc_prompt_dir / f"{loc_id}_location.json").write_text(

@@ -47,6 +47,7 @@ manifest marker tokens such as `///`, `//:`, or `/:`.
         {
           "prop_id": "prop_id",
           "holder_cast_id": "cast_id_or_none",
+          "state": "declared_prop_state_id_or_base",
           "condition_or_action": "concrete condition or held action"
         }
       ],
@@ -108,8 +109,9 @@ Frame relationship ownership is JSON, not legacy tagged packets:
   sublocation, the skeleton already owns the root relationship through
   `parent_location_id`; do not repeat or chain both ids here.
 - `props[]` entries use root prop ids and describe only the prop's visible
-  frame condition or held action. The skeleton owns prop states through
-  `props[].states[]`.
+  frame condition or held action. The `state` field pins the declared
+  prop-state owner for this frame so downstream reference images use the
+  prop-state media, not the base prop media.
 
 ## Field Rules
 
@@ -144,6 +146,11 @@ and child ids. Do not write loose suffixes or natural-language locations.
 prop ids. `props[].holder_cast_id` is the cast holding the prop, or the literal
 string `none` when the prop is visible but not held. Omit `props` or emit `[]`
 when the frame has no focal prop.
+
+`props[].state` is `base` or one exact state id declared in the matching
+`props[].states[]` ledger. Use it whenever the prop is visibly lit, broken,
+open, transformed, held in a special configuration, bloodied, powered, or
+otherwise different from the base prop reference.
 
 ## Frame Density
 

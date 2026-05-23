@@ -17,9 +17,17 @@ from pipeline.graph.runtime_state import (
     mark_cast_age_identity_asset,
     mark_cast_variant_asset,
     mark_cast_asset,
+    mark_prop_variant_asset,
     save_graph_projection,
 )
-from pipeline.graph.schema import CastAgeVariant, CastIdentity, CastNode, CastStateVariant, FramePromptNode, SpeciesRecord
+from pipeline.graph.schema import (
+    CastAgeVariant,
+    CastIdentity,
+    CastNode,
+    CastStateVariant,
+    FramePromptNode,
+    SpeciesRecord,
+)
 from pipeline.graph.store import GraphStore
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
@@ -242,6 +250,64 @@ def test_cast_variant_asset_marks_media_path(tmp_path: Path) -> None:
     variant = graph.cast["cast_nova"].state_variants["rain_drenched"]
     assert variant.media_path == "cast/variants/cast_nova_rain_drenched.png"
     assert variant.image_path == "cast/variants/cast_nova_rain_drenched.png"
+
+
+def test_prop_variant_asset_marks_media_path(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+
+    assert mark_prop_variant_asset(
+        graph,
+        "prop_signal_pager",
+        "lit",
+        "props/variants/prop_signal_pager_lit.png",
+    )
+
+    variant = graph.props["prop_signal_pager"].state_variants["lit"]
+    assert variant.media_path == "props/variants/prop_signal_pager_lit.png"
+    assert variant.image_path == "props/variants/prop_signal_pager_lit.png"
+
+
+def test_generate_one_preserves_prop_variant_tag(tmp_path: Path) -> None:
+    module = _load_graph_generate_assets_module()
+
+    class FakeResponse:
+        status_code = 200
+        content = b"{}"
+        text = "{}"
+
+        def json(self) -> dict[str, str]:
+            return {"model": "test-model"}
+
+        def raise_for_status(self) -> None:
+            return None
+
+    class FakeClient:
+        async def post(self, url: str, *, json: dict, timeout: int) -> FakeResponse:
+            assert url.endswith("/internal/generate-image")
+            assert json["output_path"].endswith("props/variants/prop_signal_pager_lit.png")
+            return FakeResponse()
+
+    result = asyncio.run(
+        module.generate_one(
+            FakeClient(),
+            {
+                "project_dir": tmp_path,
+                "category": "prop_variant",
+                "entity_id": "prop_signal_pager",
+                "variant_tag": "lit",
+                "prompt_data": {"prompt": "lit pager", "size": "landscape_16_9"},
+                "out_rel": "props/variants/prop_signal_pager_lit.png",
+                "out_abs": tmp_path / "props/variants/prop_signal_pager_lit.png",
+            },
+            run_id="test",
+            phase="phase_4",
+        )
+    )
+
+    assert result["success"] is True
+    assert result["category"] == "prop_variant"
+    assert result["entity_id"] == "prop_signal_pager"
+    assert result["variant_tag"] == "lit"
 
 
 def test_cast_age_variant_assets_mark_nested_media_paths(tmp_path: Path) -> None:

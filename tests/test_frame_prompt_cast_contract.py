@@ -10,7 +10,19 @@ from pipeline.graph.prompt_assembler import (
     assemble_video_prompt,
     frame_prompt_node_to_handler_prompt,
 )
-from pipeline.graph.schema import FrameCastVisible, FrameDialogueTurn, FramePromptNode, FrameSensitivityHints
+from pipeline.graph.schema import (
+    FrameCastVisible,
+    FrameDialogueTurn,
+    FramePromptNode,
+    FramePropVisible,
+    FrameSensitivityHints,
+    CastStateVariant,
+    PropStateVariant,
+    SubLocationNode,
+)
+from pipeline.graph.reference_collector import ReferenceImageCollector
+from pipeline.graph.runtime_state import save_graph_projection
+from pipeline.graph.store import GraphStore
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -242,6 +254,80 @@ def test_frame_prompt_does_not_fallback_to_base_cast_composite(tmp_path: Path) -
 
     assert "cast/composites/cast_nova_ref.png" not in prompt_data["reference_images"]
     assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
+
+
+def test_frame_references_prioritize_frame_owned_prop_state_and_sublocation_media(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "cast/variants/cast_nova_base.png")
+    _write_image(tmp_path / "props/generated/prop_signal_pager.png")
+    _write_image(tmp_path / "props/variants/prop_signal_pager_lit.png")
+    _write_image(tmp_path / "locations/primary/loc_rooftop.png")
+    _write_image(tmp_path / "locations/primary/loc_rooftop_antenna_bay.png")
+
+    graph.cast["cast_nova"].state_variants["base"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="base",
+        media_path="cast/variants/cast_nova_base.png",
+    )
+    graph.props["prop_signal_pager"].state_variants["lit"] = PropStateVariant(
+        parent_node_id="prop_signal_pager",
+        state_tag="lit",
+        description="pager screen lit green",
+        media_path="props/variants/prop_signal_pager_lit.png",
+    )
+    graph.sublocations["loc_rooftop_antenna_bay"] = SubLocationNode(
+        location_id="loc_rooftop_antenna_bay",
+        parent_location_id="loc_rooftop",
+        name="Antenna Bay",
+        description="tight bay around the rooftop antenna mast",
+        media_path="locations/primary/loc_rooftop_antenna_bay.png",
+    )
+
+    frame = graph.frames["f_002"]
+    frame.location_id = "loc_rooftop_antenna_bay"
+    frame.prop_visible = [
+        FramePropVisible(
+            prop_id="prop_signal_pager",
+            frame_id="f_002",
+            holder_cast_id="cast_nova",
+            state="lit",
+            condition_or_action="screen pulsing green in Nova's hand",
+        )
+    ]
+    graph.frame_prompt_nodes["f_002"] = FramePromptNode(
+        frame_id="f_002",
+        parent_beat_id=frame.parent_beat_id,
+        visible_cast_ids=["cast_nova"],
+        visible_prop_ids=["prop_signal_pager"],
+        location_id="loc_rooftop_antenna_bay",
+        frame=frame,
+    )
+
+    save_graph_projection(graph, tmp_path)
+    saved = GraphStore(tmp_path).load()
+
+    saved_frame = saved.frames["f_002"]
+    assert saved_frame.prop_visible[0].active_state_tag == "lit"
+    assert saved_frame.prop_visible[0].media_path == "props/variants/prop_signal_pager_lit.png"
+    assert (
+        saved.frame_prompt_nodes["f_002"].prop_media_paths["prop_signal_pager"]
+        == "props/variants/prop_signal_pager_lit.png"
+    )
+    assert (
+        saved.frame_prompt_nodes["f_002"].location_media_paths["loc_rooftop_antenna_bay"]
+        == "locations/primary/loc_rooftop_antenna_bay.png"
+    )
+
+    refs = ReferenceImageCollector(saved, tmp_path).get_frame_references("f_002")
+    assert tmp_path / "props/variants/prop_signal_pager_lit.png" in refs.props
+    assert tmp_path / "props/generated/prop_signal_pager.png" not in refs.props
+    assert refs.location_primary == tmp_path / "locations/primary/loc_rooftop_antenna_bay.png"
+
+    prompt_data = assemble_image_prompt(saved, "f_002", project_dir=tmp_path)
+    assert "props/variants/prop_signal_pager_lit.png" in prompt_data["reference_images"]
+    assert "locations/primary/loc_rooftop_antenna_bay.png" in prompt_data["reference_images"]
+    assert "props/generated/prop_signal_pager.png" not in prompt_data["reference_images"]
+    assert "state: lit" in prompt_data["prompt_sheet_nodes_text"]
 
 
 def test_forward_cast_schema_excludes_legacy_derived_metrics(tmp_path: Path) -> None:

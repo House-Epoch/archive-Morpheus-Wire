@@ -24,6 +24,7 @@ KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
     ("cast/composites/", "cast"),
     ("cast/", "cast"),
     ("locations/", "locations"),
+    ("props/variants/", "props"),
     ("props/", "props"),
     ("frames/composed/", "frames"),
     ("video/clips/", "clips"),
@@ -89,6 +90,11 @@ def location_primary_path(location_id: str, suffix: str = ".png") -> str:
 
 def prop_image_path(prop_id: str, suffix: str = ".png") -> str:
     return f"props/generated/{prop_id}{suffix}"
+
+
+def prop_variant_path(prop_id: str, state_tag: str, suffix: str = ".png") -> str:
+    state = safe_state_tag(state_tag)
+    return f"props/variants/{prop_id}_{state}{suffix}"
 
 
 def frame_image_path(frame_id: str, suffix: str = ".png") -> str:
@@ -299,6 +305,8 @@ def canonical_graph_media_path(
         return location_primary_path(entity_id, suffix)
     if kind_norm == "prop":
         return prop_image_path(entity_id, suffix)
+    if kind_norm == "prop_variant":
+        return prop_variant_path(entity_id, state_tag, suffix)
     if kind_norm == "frame_image":
         return frame_image_path(entity_id, suffix)
     if kind_norm == "frame_video":
