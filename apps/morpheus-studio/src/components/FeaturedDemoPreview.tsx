@@ -7,16 +7,17 @@ import {
   type ComponentType,
   type CSSProperties,
   type MouseEvent,
+  type PointerEvent,
 } from 'react';
 import {
-  ArrowRight,
   Check,
   ChevronDown,
   Clock3,
-  Download,
+  FileText,
   Film,
   Image,
   MapPin,
+  MessageSquare,
   MousePointer2,
   Package,
   Play,
@@ -27,6 +28,8 @@ import {
 import { MEDIA_STYLES } from '../types';
 
 type DemoTab = 'timeline' | 'cast' | 'locations' | 'props' | 'clip';
+type DemoTimelineMediaView = 'image' | 'prompt' | 'video';
+type DemoTimelineEdgeDirection = 'left' | 'right' | null;
 
 interface FeaturedDemoEntity {
   id: string;
@@ -556,8 +559,8 @@ function FeaturedDemoTour({
   const visibleFrames = frames.slice(0, 6);
   const incomingCast = cast[0] ?? null;
   const generatedCast = cast.slice(1, 4);
-  const dialogueFrame = frames.find((frame) => frame.dialogue?.length) ?? activeFrame ?? frames[1] ?? frames[0] ?? null;
-  const dialogue = dialogueFrame?.dialogue?.[0] ?? null;
+  const selectedStoryFrame = visibleFrames.find((frame) => frame.id === activeFrame?.id) ?? visibleFrames[0] ?? null;
+  const dialogue = selectedStoryFrame?.dialogue?.[0] ?? null;
   const videoPoster = demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || undefined;
 
   return (
@@ -670,30 +673,13 @@ function FeaturedDemoTour({
           />
           <div className="featured-demo-tour-panel featured-demo-project-panel">
             <div className="detail-content">
-              <div className="storyboard-toolbar">
-                <span className="storyboard-toolbar-count">
-                  {frames.length} frame{frames.length === 1 ? '' : 's'}
-                </span>
-                <button type="button" className="storyboard-download-link">
-                  <Download size={15} />
-                  Download ZIP
-                </button>
-              </div>
-              <div className="storyboard-grid featured-demo-storyboard-grid">
-                {visibleFrames.slice(0, 3).map((frame, index) => (
-                  <DemoStoryboardPanel
-                    frame={frame}
-                    isSelected={frame.id === dialogueFrame?.id || (!dialogueFrame && index === 1)}
-                    key={frame.id}
-                    onActivate={onFrameActivate}
-                  />
-                ))}
-              </div>
+              <DemoStoryboardFocus frame={selectedStoryFrame} dialogue={dialogue} />
             </div>
             <DemoTimelineStrip
               frames={visibleFrames}
-              activeFrame={dialogueFrame}
-              dialogue={dialogue}
+              activeFrame={selectedStoryFrame}
+              videoUrl={demo.overviewVideoUrl || null}
+              posterUrl={videoPoster}
               onFrameActivate={onFrameActivate}
             />
           </div>
@@ -733,44 +719,6 @@ function FeaturedDemoTour({
                       </div>
                     </div>
                   )}
-                  <div className="video-panel-overlay">
-                    <div className="video-panel-copy">
-                      <span className="video-panel-kicker">Silent video preview</span>
-                      <strong className="video-panel-title">{activeFrame?.label || 'Clip review'}</strong>
-                      <span className="video-panel-description">{demo.summary}</span>
-                    </div>
-                    <div className="video-panel-actions">
-                      <button
-                        type="button"
-                        className="video-panel-mode-toggle is-playthrough"
-                        aria-label="Switch video preview mode"
-                      >
-                        <span className="video-panel-mode-track" aria-hidden="true">
-                          <span className="video-panel-mode-slot video-panel-mode-slot-left">
-                            <Video size={14} />
-                          </span>
-                          <span className="video-panel-mode-slot video-panel-mode-slot-center">
-                            <span className="video-panel-mode-center-primary">
-                              <Video size={14} />
-                            </span>
-                            <span className="video-panel-mode-center-secondary">
-                              <ArrowRight size={14} />
-                            </span>
-                          </span>
-                          <span className="video-panel-mode-slot video-panel-mode-slot-right">
-                            <Video size={14} />
-                          </span>
-                        </span>
-                      </button>
-                      <button type="button" className="video-panel-action is-secondary">
-                        <Download size={15} />
-                        Export
-                      </button>
-                    </div>
-                  </div>
-                  <button className="video-panel-playhead" type="button" aria-label="Play video preview">
-                    <Play size={24} />
-                  </button>
                 </div>
               </div>
             </div>
@@ -885,134 +833,338 @@ function DemoEntityProjectCard({
   );
 }
 
-function DemoStoryboardPanel({
+function DemoStoryboardFocus({
   frame,
-  isSelected,
-  onActivate,
+  dialogue,
 }: {
-  frame: FeaturedDemoFrame;
-  isSelected: boolean;
-  onActivate(frameId: string): void;
+  frame: FeaturedDemoFrame | null;
+  dialogue: FeaturedDemoDialogue | null;
 }) {
+  if (!frame) {
+    return null;
+  }
+
   return (
-    <button
-      type="button"
-      className={`storyboard-panel ${frame.imageUrl ? 'has-image' : 'no-image'} ${isSelected ? 'is-selected' : ''}`.trim()}
-      onMouseEnter={() => onActivate(frame.id)}
-      onFocus={() => onActivate(frame.id)}
-    >
-      {frame.imageUrl ? (
-        <div className="overflow-media-slot">
+    <div className="featured-demo-storyboard-focus">
+      <div className={`featured-demo-storyboard-focus-media ${frame.imageUrl ? 'has-image' : 'no-image'}`.trim()}>
+        {frame.imageUrl ? (
           <img src={frame.imageUrl} alt={frame.label} />
-        </div>
-      ) : (
-        <div className="storyboard-panel-text">
-          <div className="storyboard-panel-meta">
-            <span className="storyboard-panel-sequence">#{frame.sequence}</span>
-            <span className="storyboard-panel-shot">{frame.label}</span>
+        ) : (
+          <div className="timeline-media-window-placeholder">
+            <Image size={20} />
+            <span>Image pending</span>
           </div>
-          <p className="storyboard-panel-copy">{frame.beat}</p>
+        )}
+      </div>
+      <div className="featured-demo-storyboard-focus-copy">
+        <span className="featured-demo-storyboard-kicker">Selected frame</span>
+        <div className="featured-demo-storyboard-heading">
+          <strong>{frame.label}</strong>
+          <span>{formatDuration(frame.duration)}</span>
         </div>
-      )}
-      {frame.imageUrl ? (
-        <div className="storyboard-panel-overlay">
-          <div className="storyboard-panel-overlay-meta">
-            <span className="storyboard-panel-sequence">#{frame.sequence}</span>
-            <span className="storyboard-panel-shot">{frame.label}</span>
+        <p>{frame.beat || frame.emotion || 'This selected frame updates as you move through the timeline.'}</p>
+        {dialogue ? (
+          <div className="featured-demo-storyboard-dialogue">
+            <span>{dialogue.speakerTag || 'Dialogue'}</span>
+            <p>{dialogue.text}</p>
           </div>
-          <p className="storyboard-panel-overlay-copy">{frame.beat || frame.emotion}</p>
-        </div>
-      ) : null}
-      {isSelected ? (
-        <div className="storyboard-panel-selected-mark" aria-hidden="true">
-          <Check size={14} style={{ color: 'var(--bg-primary)' }} />
-        </div>
-      ) : null}
-    </button>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
 function DemoTimelineStrip({
   frames,
   activeFrame,
-  dialogue,
+  videoUrl,
+  posterUrl,
   onFrameActivate,
 }: {
   frames: FeaturedDemoFrame[];
   activeFrame: FeaturedDemoFrame | null;
-  dialogue: FeaturedDemoDialogue | null;
+  videoUrl: string | null;
+  posterUrl?: string;
   onFrameActivate(frameId: string): void;
 }) {
+  const [mediaView, setMediaView] = useState<DemoTimelineMediaView>('image');
+  const [showDialogueOverlay, setShowDialogueOverlay] = useState(true);
+  const [edgeDirection, setEdgeDirection] = useState<DemoTimelineEdgeDirection>(null);
+  const timelineScrollRef = useRef<HTMLDivElement | null>(null);
+  const edgeScrollRef = useRef<{
+    direction: DemoTimelineEdgeDirection;
+    speed: number;
+    frame: number;
+    lastTimestamp: number;
+  }>({
+    direction: null,
+    speed: 0,
+    frame: 0,
+    lastTimestamp: 0,
+  });
+  const selectedIndex = Math.max(0, frames.findIndex((frame) => frame.id === activeFrame?.id));
+  const selectedFrame = activeFrame ?? frames[0] ?? null;
+  const totalDuration = frames.reduce((total, frame) => total + (frame.duration || 4), 0);
+  const minimapStyle = {
+    '--timeline-minimap-window-left': '0%',
+    '--timeline-minimap-window-width': '100%',
+    '--timeline-minimap-selected': `${frames.length > 1 ? (selectedIndex / (frames.length - 1)) * 100 : 0}%`,
+  } as CSSProperties;
+
+  const stopTimelineHoverScroll = useCallback(() => {
+    const state = edgeScrollRef.current;
+    if (state.frame) {
+      cancelAnimationFrame(state.frame);
+    }
+    state.direction = null;
+    state.speed = 0;
+    state.frame = 0;
+    state.lastTimestamp = 0;
+    setEdgeDirection(null);
+  }, []);
+
+  const runTimelineHoverScroll = useCallback((timestamp: number) => {
+    const state = edgeScrollRef.current;
+    const scroller = timelineScrollRef.current;
+    if (!state.direction || !scroller) {
+      stopTimelineHoverScroll();
+      return;
+    }
+    const deltaTime = state.lastTimestamp ? Math.min(48, timestamp - state.lastTimestamp) : 16;
+    state.lastTimestamp = timestamp;
+    const directionMultiplier = state.direction === 'right' ? 1 : -1;
+    scroller.scrollLeft += directionMultiplier * state.speed * (deltaTime / 1000);
+    state.frame = requestAnimationFrame(runTimelineHoverScroll);
+  }, [stopTimelineHoverScroll]);
+
+  const handleTimelineHoverMove = useCallback((event: MouseEvent<HTMLDivElement> | PointerEvent<HTMLDivElement>) => {
+    const scroller = timelineScrollRef.current;
+    if (!scroller || scroller.scrollWidth <= scroller.clientWidth) {
+      stopTimelineHoverScroll();
+      return;
+    }
+    const rect = scroller.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const edgeZone = Math.min(170, rect.width * 0.18);
+    let direction: DemoTimelineEdgeDirection = null;
+    let intensity = 0;
+    if (x < edgeZone) {
+      direction = 'left';
+      intensity = 1 - x / edgeZone;
+    } else if (x > rect.width - edgeZone) {
+      direction = 'right';
+      intensity = 1 - (rect.width - x) / edgeZone;
+    }
+    if (!direction || intensity <= 0) {
+      stopTimelineHoverScroll();
+      return;
+    }
+    const state = edgeScrollRef.current;
+    state.direction = direction;
+    state.speed = 80 + Math.min(1, intensity) * 1170;
+    setEdgeDirection(direction);
+    if (!state.frame) {
+      state.lastTimestamp = performance.now();
+      state.frame = requestAnimationFrame(runTimelineHoverScroll);
+    }
+  }, [runTimelineHoverScroll, stopTimelineHoverScroll]);
+
+  const handleMinimapPointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const rawIndex = Math.floor(((event.clientX - rect.left) / rect.width) * frames.length);
+    const nextFrame = frames[Math.max(0, Math.min(frames.length - 1, rawIndex))];
+    if (nextFrame) {
+      onFrameActivate(nextFrame.id);
+    }
+  }, [frames, onFrameActivate]);
+
+  useEffect(() => stopTimelineHoverScroll, [stopTimelineHoverScroll]);
+
+  const renderDialogueOverlay = (frame: FeaturedDemoFrame, isSelected: boolean) => {
+    if (!showDialogueOverlay || isSelected || !frame.dialogue?.length) {
+      return null;
+    }
+    return (
+      <div className="timeline-dialogue-overlay" style={{ '--timeline-dialogue-font-size': '12px' } as CSSProperties}>
+        <div className="timeline-dialogue-stack">
+          {frame.dialogue.slice(0, 2).map((line, index) => (
+            <div className="timeline-dialogue-line" key={`${frame.id}-dialogue-${index}`}>
+              <span className="timeline-dialogue-speaker">{line.speakerTag || 'Dialogue'}:</span>{' '}
+              <span className="timeline-dialogue-copy">{line.text}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  const renderFrameMedia = (frame: FeaturedDemoFrame) => {
+    if (mediaView === 'prompt') {
+      return (
+        <div className="featured-demo-timeline-prompt-card">
+          <span>{frame.beat || frame.emotion || 'Prompt material ready for review.'}</span>
+        </div>
+      );
+    }
+    return frame.imageUrl ? (
+      <img src={frame.imageUrl} alt={frame.label} />
+    ) : (
+      <div className="timeline-media-window-placeholder">
+        <Image size={18} />
+        <span>Image pending</span>
+      </div>
+    );
+  };
+
+  const renderFrame = (frame: FeaturedDemoFrame, index: number) => {
+    const isSelected = frame.id === selectedFrame?.id;
+    const frameWidth = Math.max(110, Math.min(340, Math.round((frame.duration || 4) * 50)));
+    return (
+      <div className="timeline-frame compact" data-timeline-index={index} data-frame-id={frame.id} key={frame.id}>
+        <div className="timeline-frame-shell" style={{ width: `${frameWidth}px`, gridTemplateColumns: `minmax(0, ${frameWidth}px)` }}>
+          <button
+            type="button"
+            aria-label={`Select ${frame.label}`}
+            className={`timeline-frame-thumb compact ${isSelected ? 'selected' : ''}`.trim()}
+            onMouseEnter={() => onFrameActivate(frame.id)}
+            onFocus={() => onFrameActivate(frame.id)}
+            onClick={() => onFrameActivate(frame.id)}
+          >
+            {renderFrameMedia(frame)}
+            {mediaView === 'image' ? renderDialogueOverlay(frame, isSelected) : null}
+          </button>
+        </div>
+        <span className="timeline-frame-number">#{frame.sequence}</span>
+      </div>
+    );
+  };
+
+  const renderVideoSegment = () => (
+    <div className="timeline-video-segment compact bundle" style={{ width: `${Math.max(420, Math.round(totalDuration * 50))}px` }}>
+      <div className="timeline-video-segment-shell">
+        <button type="button" className="timeline-video-segment-card selected" aria-label="Review video bundle">
+          <div className="timeline-video-segment-media">
+            {videoUrl ? (
+              <video
+                className="timeline-video-segment-preview"
+                src={videoUrl}
+                poster={posterUrl}
+                preload="none"
+                muted
+                playsInline
+              />
+            ) : (
+              <div className="timeline-media-window-placeholder">
+                <Play size={16} />
+                <span>Clip pending</span>
+              </div>
+            )}
+            <div className="timeline-video-sheen" />
+            <span className="timeline-video-segment-play">
+              <Play size={14} fill="currentColor" />
+            </span>
+            <div className="timeline-video-segment-stills" aria-hidden="true">
+              {frames.slice(0, 4).map((frame) => (
+                <span className="timeline-video-segment-still" key={`tour-still-${frame.id}`}>
+                  {frame.imageUrl ? <img src={frame.imageUrl} alt="" /> : null}
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="timeline-video-segment-meta">
+            <span className="timeline-video-segment-kicker">Video Bundle</span>
+            <span className="timeline-video-segment-range">
+              #{frames[0]?.sequence ?? 1}-{frames[frames.length - 1]?.sequence ?? frames.length}
+            </span>
+            <span className="timeline-video-segment-detail">
+              {frames.length} frames · {totalDuration.toFixed(1)}s
+            </span>
+          </div>
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="timeline-bar featured-demo-tour-timeline">
       <div className="timeline-bar-header">
-        <div className="timeline-bar-side">
+        <div className="timeline-bar-side timeline-bar-side-left">
           <span className="timeline-bar-title">Timeline</span>
           <span className="timeline-bar-meta">{frames.length} frames</span>
         </div>
-        <div className="timeline-minimap" aria-hidden="true">
-          <div className="timeline-minimap-track">
-            {frames.map((frame) => (
-              <span
-                key={`mini-${frame.id}`}
-                className={`timeline-minimap-segment has-media ${
-                  frame.id === activeFrame?.id ? 'is-selected' : ''
-                }`.trim()}
-              />
-            ))}
-          </div>
-          <span className="timeline-minimap-readout">#{activeFrame?.sequence ?? 1}</span>
-        </div>
-        <div className="timeline-bar-side timeline-bar-side-right">
-          <div className="timeline-media-toggle">
-            <button className="timeline-media-pill active" type="button">
-              <Image size={12} />
-              Image
+
+        <div className="timeline-media-toggle">
+          {(['image', 'prompt', 'video'] as const).map((view) => (
+            <button
+              className={`timeline-media-pill ${mediaView === view ? 'active' : ''}`.trim()}
+              data-testid={`featured-demo-timeline-media-toggle-${view}`}
+              key={view}
+              onClick={() => setMediaView(view)}
+              type="button"
+            >
+              {view === 'image' ? <Image size={12} /> : null}
+              {view === 'prompt' ? <FileText size={12} /> : null}
+              {view === 'video' ? <Play size={12} /> : null}
+              {view}
             </button>
+          ))}
+          <button
+            className={`timeline-media-pill ${showDialogueOverlay ? 'active' : ''}`.trim()}
+            data-testid="featured-demo-timeline-dialogue-toggle"
+            onClick={() => setShowDialogueOverlay((current) => !current)}
+            type="button"
+          >
+            <MessageSquare size={12} />
+            Display Dialogue
+          </button>
+        </div>
+
+        <div className="timeline-bar-side timeline-bar-side-right">
+          <div
+            className="timeline-minimap"
+            role="slider"
+            tabIndex={0}
+            aria-label="Timeline minimap navigation"
+            aria-valuemin={1}
+            aria-valuemax={frames.length}
+            aria-valuenow={selectedIndex + 1}
+            aria-valuetext={`Frame ${selectedFrame?.sequence ?? selectedIndex + 1}`}
+            style={minimapStyle}
+            onPointerDown={handleMinimapPointerDown}
+          >
+            <div className="timeline-minimap-track" aria-hidden="true">
+              <span className="timeline-minimap-window" />
+              <span className="timeline-minimap-selected" />
+              {frames.map((frame, index) => (
+                <span
+                  key={`mini-${frame.id}`}
+                  className={`timeline-minimap-segment has-media ${index === selectedIndex ? 'is-selected' : ''}`.trim()}
+                  style={{ flexGrow: Math.max(1, frame.duration || 4) }}
+                />
+              ))}
+            </div>
+            <span className="timeline-minimap-readout">#{selectedFrame?.sequence ?? 1}</span>
           </div>
         </div>
       </div>
-      <div className="timeline-bar-content">
-        <div className="timeline-rail timeline-linear-strip">
-          {frames.map((frame) => {
-            const isSelected = frame.id === activeFrame?.id;
-            return (
-              <button
-                className="timeline-frame compact"
-                type="button"
-                key={frame.id}
-                onMouseEnter={() => onFrameActivate(frame.id)}
-                onFocus={() => onFrameActivate(frame.id)}
-              >
-                <span className="timeline-frame-shell">
-                  <span className={`timeline-frame-thumb compact ${isSelected ? 'selected' : ''}`.trim()}>
-                    {frame.imageUrl ? <img src={frame.imageUrl} alt="" /> : <Image size={18} />}
-                    {isSelected && dialogue ? (
-                      <span className="timeline-dialogue-overlay">
-                        <span className="timeline-dialogue-stack">
-                          <span className="timeline-dialogue-line">
-                            <span className="timeline-dialogue-speaker">{dialogue.speakerTag || 'Dialogue'}:</span>{' '}
-                            <span className="timeline-dialogue-copy">{dialogue.text}</span>
-                          </span>
-                        </span>
-                      </span>
-                    ) : null}
-                  </span>
-                </span>
-                <span className="timeline-frame-number">#{frame.sequence}</span>
-              </button>
-            );
-          })}
+      <div
+        className={[
+          'timeline-bar-content',
+          edgeDirection === 'left' ? 'is-edge-scroll-left' : '',
+          edgeDirection === 'right' ? 'is-edge-scroll-right' : '',
+        ].filter(Boolean).join(' ')}
+        onMouseEnter={handleTimelineHoverMove}
+        onMouseLeave={stopTimelineHoverScroll}
+        onMouseMoveCapture={handleTimelineHoverMove}
+        onPointerEnter={handleTimelineHoverMove}
+        onPointerLeave={stopTimelineHoverScroll}
+        onPointerMoveCapture={handleTimelineHoverMove}
+        ref={timelineScrollRef}
+      >
+        <div className={`timeline-rail timeline-linear-strip ${mediaView === 'video' ? 'is-video-strip' : 'is-frame-strip'}`}>
+          {mediaView === 'video' ? renderVideoSegment() : frames.map((frame, index) => renderFrame(frame, index))}
         </div>
       </div>
-      {dialogue ? (
-        <div className="featured-demo-dialogue-strip">
-          <div className="timeline-dialogue-line">
-            <span className="timeline-dialogue-speaker">{dialogue.speakerTag || 'Dialogue'}:</span>{' '}
-            <span className="timeline-dialogue-copy">{dialogue.text}</span>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }
