@@ -1354,7 +1354,17 @@ class Assets(Usage):
                     updated_at_raw: str,
                 ) -> None:
                     async with sem:
-                        content = await self.download_storage_object(bucket, object_path)
+                        # Per-asset timeout. Without it a single slow object
+                        # would burn the frontend's 75s workspace-fetch
+                        # ceiling, then retry on the next tick, then again —
+                        # the user sees a 5-minute "loading" spinner with no
+                        # signal. 12s/asset is generous for a small JSON on
+                        # Supabase Storage and tight enough that a hung pull
+                        # surfaces inside one hydrate pass.
+                        content = await asyncio.wait_for(
+                            self.download_storage_object(bucket, object_path),
+                            timeout=12.0,
+                        )
                         target.write_bytes(content)
                         # Stamp the local mtime to match the DB row so the
                         # next TTL tick can short-circuit via the mtime
