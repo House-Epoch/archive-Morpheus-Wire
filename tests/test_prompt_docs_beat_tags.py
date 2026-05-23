@@ -107,13 +107,17 @@ def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers
     assert "If the source summarizes speech\nwithout giving a direct quote, omit `dialogue[]`" in text
     assert "Creative and unbounded invented dialogue appears only when the tier allows it" in text
     assert "No legacy marker/DSL tokens appear anywhere in the response" in text
-    assert '"active_age": "default_or_declared_age_variant_id"' in text
+    assert '"active_age": "default_or_declared_age_id"' in text
     assert '"lighting"' not in text
     assert '"emotion"' not in text
     assert "driving visual prompt" in text
     assert "where the camera is\nin relation to cast and action" in text
     assert "Each `cast_visible[]` entry is the frame-owned equivalent of legacy" in text
-    assert "If `active_age` is an age variant id, `state` must exist in that\nage variant's `states[]`" in text
+    assert "age ids from the matching cast's `ages[].id`" in text
+    assert "cast state ids from the selected age owner's `ages[].states[].id`" in text
+    assert "Never shorten ids. All ids are the mandatory canonical format" in text
+    assert "`{\"cast_id\": \"cast_bruce_wayne\", \"active_age\": \"default\", \"state\": \"batman\"}`" in text
+    assert "If `active_age` is a non-default age id, `state` must\nexist in that exact age object's `states[]`" in text
     assert "State selection is a render-control decision, not a caption" in text
     assert "Do not default a\nvisible cast to `base`" in text
     assert "`jacket_removed_sweat_damp`" in text
