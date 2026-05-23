@@ -137,7 +137,6 @@ export function AccessPortal({
         <div className="access-nav-links" aria-label="Landing sections">
           <a href="#pipeline">Pipeline</a>
           <a href="#studio">Studio</a>
-          <a href="#manifesto">Manifesto</a>
         </div>
         {isAuthenticatedLanding ? (
           <button className="access-nav-cta" type="button" onClick={onEnterStudio}>
@@ -216,6 +215,10 @@ export function AccessPortal({
             <h2 className="access-section-title">
               Bring a <em>dream</em>.
             </h2>
+            <p className="access-section-lede">
+              <strong>Morpheus Wire</strong> gives directors a language-native way to make images,
+              scenes and timelines move together. <em>Dream, prompt, see.</em>
+            </p>
 
             <FeaturedDemoPreview mode="timeline" />
           </div>
@@ -223,23 +226,10 @@ export function AccessPortal({
 
         <section className="access-block" id="studio">
           <div className="access-container">
-            <p className="access-section-eyebrow">Studio</p>
-            <h2 className="access-section-title">
-              Prompt to film and <em>script to visuals</em> in one room.
-            </h2>
-
             <div id="onboarding-walkthrough">
               <FeaturedDemoPreview mode="tour" />
             </div>
           </div>
-        </section>
-
-        <section className="access-manifesto" id="manifesto">
-          <p>
-            <strong>Morpheus Wire</strong> gives directors a language-native way to make images,
-            scenes and timelines move together. <em>Dream, prompt, see.</em>
-          </p>
-          <span>Private beta for production builders</span>
         </section>
 
         <section className="access-waitlist" id="access-form">
