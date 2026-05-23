@@ -902,14 +902,8 @@ function DemoTimelineStrip({
     frame: 0,
     lastTimestamp: 0,
   });
-  const selectedIndex = Math.max(0, frames.findIndex((frame) => frame.id === activeFrame?.id));
   const selectedFrame = activeFrame ?? frames[0] ?? null;
   const totalDuration = frames.reduce((total, frame) => total + (frame.duration || 4), 0);
-  const minimapStyle = {
-    '--timeline-minimap-window-left': '0%',
-    '--timeline-minimap-window-width': '100%',
-    '--timeline-minimap-selected': `${frames.length > 1 ? (selectedIndex / (frames.length - 1)) * 100 : 0}%`,
-  } as CSSProperties;
 
   const stopTimelineHoverScroll = useCallback(() => {
     const state = edgeScrollRef.current;
@@ -968,15 +962,6 @@ function DemoTimelineStrip({
       state.frame = requestAnimationFrame(runTimelineHoverScroll);
     }
   }, [runTimelineHoverScroll, stopTimelineHoverScroll]);
-
-  const handleMinimapPointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const rawIndex = Math.floor(((event.clientX - rect.left) / rect.width) * frames.length);
-    const nextFrame = frames[Math.max(0, Math.min(frames.length - 1, rawIndex))];
-    if (nextFrame) {
-      onFrameActivate(nextFrame.id);
-    }
-  }, [frames, onFrameActivate]);
 
   useEffect(() => stopTimelineHoverScroll, [stopTimelineHoverScroll]);
 
@@ -1117,34 +1102,6 @@ function DemoTimelineStrip({
             <MessageSquare size={12} />
             Display Dialogue
           </button>
-        </div>
-
-        <div className="timeline-bar-side timeline-bar-side-right">
-          <div
-            className="timeline-minimap"
-            role="slider"
-            tabIndex={0}
-            aria-label="Timeline minimap navigation"
-            aria-valuemin={1}
-            aria-valuemax={frames.length}
-            aria-valuenow={selectedIndex + 1}
-            aria-valuetext={`Frame ${selectedFrame?.sequence ?? selectedIndex + 1}`}
-            style={minimapStyle}
-            onPointerDown={handleMinimapPointerDown}
-          >
-            <div className="timeline-minimap-track" aria-hidden="true">
-              <span className="timeline-minimap-window" />
-              <span className="timeline-minimap-selected" />
-              {frames.map((frame, index) => (
-                <span
-                  key={`mini-${frame.id}`}
-                  className={`timeline-minimap-segment has-media ${index === selectedIndex ? 'is-selected' : ''}`.trim()}
-                  style={{ flexGrow: Math.max(1, frame.duration || 4) }}
-                />
-              ))}
-            </div>
-            <span className="timeline-minimap-readout">#{selectedFrame?.sequence ?? 1}</span>
-          </div>
         </div>
       </div>
       <div

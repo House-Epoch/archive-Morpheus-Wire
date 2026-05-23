@@ -2102,6 +2102,14 @@
   min-height: 52px;
 }
 
+.featured-demo-tour-timeline .timeline-bar-header {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.featured-demo-tour-timeline .timeline-media-toggle {
+  justify-self: end;
+}
+
 .featured-demo-tour-timeline .timeline-bar-content,
 .featured-demo-video-strip .timeline-bar-content {
   padding: 16px;
