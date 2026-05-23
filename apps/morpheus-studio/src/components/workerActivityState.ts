@@ -152,16 +152,16 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   if (primaryWorker?.status === 'queued') {
     const pos = primaryWorker.queuePosition ?? null;
     if (pos !== null && pos <= 0) {
-      supportingMessage = 'A worker slot is available; this build should start on the next worker poll.';
+      supportingMessage = 'Starting shortly — a worker slot is available.';
     } else if (pos && pos > 1) {
       const ahead = pos - 1;
       // Copy is deliberately vague about *how many* workers run in
       // parallel — the cap lives in SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS
       // and can change per deploy. "Will start shortly" matches reality
       // whether the backend has 1 or N slots.
-      supportingMessage = `Waiting in queue — ${ahead} job${ahead === 1 ? '' : 's'} ahead. Will start shortly as a worker slot frees up.`;
+      supportingMessage = `Waiting in queue — ${ahead} job${ahead === 1 ? '' : 's'} ahead.`;
     } else {
-      supportingMessage = 'Next up — will start as soon as a worker slot frees up.';
+      supportingMessage = 'Next up — starting as soon as a slot frees up.';
     }
   } else {
     supportingMessage =

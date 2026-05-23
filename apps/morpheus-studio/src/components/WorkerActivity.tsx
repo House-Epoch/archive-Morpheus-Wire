@@ -160,10 +160,15 @@ export function WorkerNavStrip() {
   // substage \u2192 message \u2192 headline so we always have something to show.
   const activity = primaryWorker?.currentActivity ?? null;
   const subStage = primaryWorker?.subStage ?? null;
-  const lineCopy = activity
-    ? `${activity.action.replace(/[_-]+/g, ' ')} ${activity.id || activity.kind || 'asset'}`.trim()
-    : subStage?.label
-      ? subStage.label
+  // Prefer the user-facing substage label over the raw per-asset
+  // activity line. The activity line used to surface here directly
+  // ("edit cast_mei:game", "generate loc_lu_xian") which leaks internal
+  // slugs. The substage already names what's happening and the
+  // sub-counter shows how far, so the activity adds noise.
+  const lineCopy = subStage?.label
+    ? subStage.label
+    : activity
+      ? `${activity.action.replace(/[_-]+/g, ' ')} ${activity.id || activity.kind || 'asset'}`.trim()
       : (supportingMessage || headline);
 
   // Stale-review-gate override — if the last worker status update is
