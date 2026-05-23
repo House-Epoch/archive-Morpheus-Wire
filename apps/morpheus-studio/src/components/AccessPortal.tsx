@@ -134,10 +134,6 @@ export function AccessPortal({
         <a className="access-mark" href="#top" aria-label="Morpheus Wire home">
           <Wordmark size={36} />
         </a>
-        <div className="access-nav-links" aria-label="Landing sections">
-          <a href="#pipeline">Pipeline</a>
-          <a href="#studio">Studio</a>
-        </div>
         {isAuthenticatedLanding ? (
           <button className="access-nav-cta" type="button" onClick={onEnterStudio}>
             Open studio

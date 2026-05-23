@@ -562,10 +562,22 @@ function FeaturedDemoTour({
   const selectedStoryFrame = visibleFrames.find((frame) => frame.id === activeFrame?.id) ?? visibleFrames[0] ?? null;
   const dialogue = selectedStoryFrame?.dialogue?.[0] ?? null;
   const videoPoster = demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || undefined;
+  const coverArtUrl = demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || null;
 
   return (
     <div className="featured-demo-preview featured-demo-tour" aria-label="Featured project workflow tour">
       <div className="featured-demo-tour-stack">
+        <section className="featured-demo-tour-step">
+          <div className="featured-demo-tour-copy">
+            <h3>See how we built {demo.title}</h3>
+          </div>
+          <div className="featured-demo-tour-panel">
+            <div className="featured-demo-media">
+              {coverArtUrl ? <img src={coverArtUrl} alt={`${demo.title} cover art`} /> : <Film size={34} />}
+            </div>
+          </div>
+        </section>
+
         <section className="featured-demo-tour-step">
           <TourStepCopy
             title="Onboard the project"
