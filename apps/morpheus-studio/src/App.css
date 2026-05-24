@@ -353,12 +353,11 @@
   overflow: visible;
 }
 
-/* Brand graphic — fills the square ribbon visual block. The
-   AnimatedLogo component renders a full-size SVG inside this wrapper
-   that re-paths its torus ribbon every frame via useTime, so the art
-   actually moves. A subtle CSS breath layered on top adds aura-pulse
-   sync with the surrounding glow. */
+/* Brand graphic — fills the square ribbon visual block. The reusable
+   MorpheusRibbonAnimation component owns the rAF path timing, echo
+   ribbons, pose light sweep, and aura used by the branded loader. */
 .access-ribbon-anim {
+  position: relative;
   width: 100%;
   height: 100%;
   display: grid;
@@ -14246,7 +14245,7 @@ button.outline-section-item {
    Replaces the previous .access-shell-loading lighthouse card. Self-
    contained palette + fonts so the boot screen looks coherent even before
    the rest of the app paints. The .mw-loader-ribbon animation is driven
-   imperatively by rAF in LoadingScreen; this file only sizes / composes.
+   by MorpheusRibbonAnimation; this file only sizes / composes.
    ======================================================================== */
 
 .mw-loader {
@@ -14267,6 +14266,30 @@ button.outline-section-item {
   min-height: 100%;
   z-index: 1;
   border-radius: inherit;
+}
+
+.mw-ribbon-animation {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.mw-ribbon-animation svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  shape-rendering: geometricPrecision;
+}
+
+.mw-ribbon-animation-aura {
+  position: absolute;
+  inset: -15%;
+  z-index: -1;
+  background: radial-gradient(circle, rgba(123,92,255,0.22) 0%, rgba(77,201,255,0.06) 40%, transparent 65%);
+  filter: blur(32px);
+  animation: mw-loader-aura 4s ease-in-out infinite alternate;
 }
 
 .mw-loader-bg-vignette,

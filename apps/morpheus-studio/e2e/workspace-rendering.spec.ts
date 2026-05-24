@@ -251,6 +251,62 @@ async function mountNewProjectWorkspace(page: Page) {
   await expect(page.locator('.left-panel')).toBeVisible();
 }
 
+async function mountLandingPage(page: Page) {
+  await page.route('**/', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: `<!doctype html>
+        <html>
+          <head>
+            <title>E2E landing</title>
+            <script type="module">
+              import RefreshRuntime from '/@react-refresh';
+              RefreshRuntime.injectIntoGlobalHook(window);
+              window.$RefreshReg$ = () => {};
+              window.$RefreshSig$ = () => (type) => type;
+              window.__vite_plugin_react_preamble_installed__ = true;
+            </script>
+          </head>
+          <body><div id="e2e-root"></div></body>
+        </html>`,
+    });
+  });
+  await page.goto('/');
+  await page.unroute('**/');
+  await page.evaluate(async () => {
+    const ReactModule = await import('/node_modules/.vite/deps/react.js');
+    const React = ReactModule.default || ReactModule;
+    const ReactDOMClient = await import('/node_modules/.vite/deps/react-dom_client.js');
+    const createRoot = ReactDOMClient.createRoot || ReactDOMClient.default?.createRoot;
+
+    await import('/src/App.css');
+    const { LandingPage } = await import('/src/components/LandingPage.tsx');
+
+    const noop = () => undefined;
+    createRoot(document.getElementById('e2e-root')).render(
+      React.createElement(LandingPage, {
+        mode: 'lookup',
+        email: '',
+        busy: false,
+        authEnabled: true,
+        supportEmail: 'support@morpheuswire.io',
+        statusMessage: null,
+        protectionMessage: null,
+        onEmailChange: noop,
+        onLookupSubmit: (event: Event) => event.preventDefault(),
+        onCredentialModeChange: noop,
+        onReset: noop,
+        onSignIn: noop,
+        onSignUp: noop,
+        onForgotPassword: noop,
+        onResetPassword: noop,
+      }),
+    );
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+  });
+}
+
 async function mountHomeScreen(page: Page) {
   await page.route('**/', async (route) => {
     await route.fulfill({
@@ -331,6 +387,23 @@ test.describe('@smoke new project workspace rendering', () => {
     await expect(page.getByTestId('video-export-wizard')).toBeVisible();
     await expect(page.getByText('Final video', { exact: true })).toBeVisible();
     await expect(page.getByText('Individual clips ZIP', { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('@smoke landing brand animation', () => {
+  test('uses the reusable ribbon animation in the hero', async ({ page }) => {
+    await mountLandingPage(page);
+
+    const ribbon = page.locator('.access-ribbon-anim');
+    await expect(ribbon).toBeVisible();
+    await expect(ribbon.locator('svg')).toBeVisible();
+    await expect(ribbon.locator('path')).toHaveCount(10);
+
+    const animatedPath = ribbon.locator('path').nth(7);
+    await expect(animatedPath).toHaveAttribute('d', /M /);
+    const firstPath = await animatedPath.getAttribute('d');
+    await page.waitForTimeout(120);
+    await expect(animatedPath).not.toHaveAttribute('d', firstPath || '');
   });
 });
 
