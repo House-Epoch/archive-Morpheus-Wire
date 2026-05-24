@@ -22,7 +22,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Install test / audit tools
-        run: pip install pytest pip-audit
+        run: pip install -r requirements-dev.txt
       - name: Run tests
         env:
           SCREENWIRE_PROJECTS_ROOT: /tmp/projects
