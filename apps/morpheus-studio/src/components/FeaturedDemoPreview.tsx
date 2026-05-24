@@ -278,7 +278,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
   ];
   const isTimelineMode = mode === 'timeline';
   const showcaseLabel = isTimelineMode
-    ? 'Timeline hover rail'
+    ? 'Project Tour'
     : mode === 'tour'
       ? 'Project operations tour'
       : 'Project tabs';
@@ -333,14 +333,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
           <span>{showcaseLabel}</span>
           <strong>{demo.title}</strong>
         </div>
-        {isTimelineMode ? (
-          <div className="featured-demo-mode-pills" aria-label="Timeline source counts">
-            <span>{frames.length} frames</span>
-            <span>{cast.length} cast</span>
-            <span>{locations.length} locations</span>
-            <span>{props.length} props</span>
-          </div>
-        ) : (
+        {!isTimelineMode ? (
           <div className="featured-demo-tabs" role="tablist" aria-label="Featured demo sections">
             {tabItems.map((item) => {
               const Icon = item.icon;
@@ -362,7 +355,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
               );
             })}
           </div>
-        )}
+        ) : null}
       </div>
 
       <div className="featured-demo-grid">
@@ -394,12 +387,14 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
             </div>
           </div>
 
-          <div className="featured-demo-frame-meta">
-            <span>{demo.counts?.frames ?? frames.length} frames</span>
-            <span>{demo.counts?.cast ?? cast.length} cast</span>
-            <span>{demo.counts?.locations ?? locations.length} location</span>
-            <span>{demo.counts?.props ?? props.length} props</span>
-          </div>
+          {!isTimelineMode ? (
+            <div className="featured-demo-frame-meta">
+              <span>{demo.counts?.frames ?? frames.length} frames</span>
+              <span>{demo.counts?.cast ?? cast.length} cast</span>
+              <span>{demo.counts?.locations ?? locations.length} location</span>
+              <span>{demo.counts?.props ?? props.length} props</span>
+            </div>
+          ) : null}
         </div>
 
         <aside className="featured-demo-inspector">
