@@ -117,3 +117,43 @@ def test_model_chain_retries_safety_flagged_prediction_before_returning_success(
     assert model == "google/nano-banana-2"
     assert prediction["id"] == "pred-3"
     assert calls == ["google/nano-banana-2", "google/nano-banana-2", "google/nano-banana-2"]
+
+
+def test_cast_image_chain_falls_back_after_safety_filter() -> None:
+    calls: list[str] = []
+
+    async def run() -> tuple[dict[str, Any], str]:
+        handler = DummyHandler(replicate_token="token")
+
+        async def predict(model: str, _pred_input: dict[str, Any], *, extra_headers: dict | None = None) -> dict[str, Any]:
+            calls.append(model)
+            if model == "prunaai/p-image":
+                return {
+                    "id": f"blocked-{len(calls)}",
+                    "status": "failed",
+                    "error": "Generated image was flagged by the upstream safety filter",
+                }
+            return {
+                "id": "cast-rescue",
+                "status": "succeeded",
+                "output": ["https://example.test/cast.png"],
+            }
+
+        async def resolve(prediction: dict[str, Any], *, extra_headers: dict | None = None) -> dict[str, Any]:
+            return prediction
+
+        handler._replicate_predict = predict  # type: ignore[method-assign]
+        handler._resolve_prediction = resolve  # type: ignore[method-assign]
+        handler._track_replicate_cost = lambda **_kwargs: None  # type: ignore[method-assign]
+        return await handler._run_model_chain("cast_image", {"prompt": "p", "aspect_ratio": "9:16"})
+
+    prediction, model = asyncio.run(run())
+
+    assert model == "google/nano-banana-2"
+    assert prediction["id"] == "cast-rescue"
+    assert calls == [
+        "prunaai/p-image",
+        "prunaai/p-image",
+        "prunaai/p-image",
+        "google/nano-banana-2",
+    ]

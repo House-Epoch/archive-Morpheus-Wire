@@ -35,6 +35,7 @@ class ModelRoute(BaseModel):
 MODEL_ROUTES: dict[str, ModelRoute] = {
     "cast_image": ModelRoute(
         primary="prunaai/p-image",
+        fallback=["google/nano-banana-2", "google/nano-banana-pro"],
         upscale="prunaai/p-image-upscale",
     ),
     "location_grid": ModelRoute(
@@ -76,9 +77,11 @@ class ResolutionSpec(BaseModel):
 #
 # Both nano-banana models accept the literal string "1K" in their
 # `resolution` parameter — see docs/AGENT_READ_HERE_FIRST/replicate_nano-banana-{2,pro}.md.
-# cast_image stays on prunaai/p-image (not nano-banana), but it uses a
-# portrait aspect ratio because square full-body prompts tend to produce
-# turnarounds/contact sheets instead of one isolated character.
+# cast_image starts on prunaai/p-image, then falls back to nano-banana
+# when upstream safety/capacity/model errors would otherwise leave a
+# required graph cast reference missing. It keeps a portrait aspect
+# ratio because square full-body prompts tend to produce turnarounds or
+# contact sheets instead of one isolated character.
 RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     "cast_image": ResolutionSpec(aspect_ratio="9:16", target_megapixels=1.0),
     "location_grid": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
@@ -154,7 +157,7 @@ class CastImageInput(HandlerInput):
     """
     Input for cast member reference image generation.
 
-    Model: prunaai/p-image (outputs JPG natively).
+    Model chain: prunaai/p-image -> google/nano-banana-2 -> google/nano-banana-pro.
     Post-process: live-action styles -> prunaai/p-image-upscale to 2 MP.
     Aspect: 9:16.
     Content: one full-body cast member, head-to-toes, one pose.

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-24T10:16:49.001075+00:00`
+- Generated at: `2026-05-24T10:26:10.920935+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `911`
 - Text files embedded: `871`
 - Binary files summarized: `40`
-- Total bytes scanned: `12623284`
+- Total bytes scanned: `12625075`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -139949,6 +139949,7 @@ class ModelRoute(BaseModel):
 MODEL_ROUTES: dict[str, ModelRoute] = {
     "cast_image": ModelRoute(
         primary="prunaai/p-image",
+        fallback=["google/nano-banana-2", "google/nano-banana-pro"],
         upscale="prunaai/p-image-upscale",
     ),
     "location_grid": ModelRoute(
@@ -139990,9 +139991,11 @@ class ResolutionSpec(BaseModel):
 #
 # Both nano-banana models accept the literal string "1K" in their
 # `resolution` parameter — see docs/AGENT_READ_HERE_FIRST/replicate_nano-banana-{2,pro}.md.
-# cast_image stays on prunaai/p-image (not nano-banana), but it uses a
-# portrait aspect ratio because square full-body prompts tend to produce
-# turnarounds/contact sheets instead of one isolated character.
+# cast_image starts on prunaai/p-image, then falls back to nano-banana
+# when upstream safety/capacity/model errors would otherwise leave a
+# required graph cast reference missing. It keeps a portrait aspect
+# ratio because square full-body prompts tend to produce turnarounds or
+# contact sheets instead of one isolated character.
 RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     "cast_image": ResolutionSpec(aspect_ratio="9:16", target_megapixels=1.0),
     "location_grid": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
@@ -140068,7 +140071,7 @@ class CastImageInput(HandlerInput):
     """
     Input for cast member reference image generation.
 
-    Model: prunaai/p-image (outputs JPG natively).
+    Model chain: prunaai/p-image -> google/nano-banana-2 -> google/nano-banana-pro.
     Post-process: live-action styles -> prunaai/p-image-upscale to 2 MP.
     Aspect: 9:16.
     Content: one full-body cast member, head-to-toes, one pose.
@@ -191001,6 +191004,46 @@ def test_model_chain_retries_safety_flagged_prediction_before_returning_success(
     assert model == "google/nano-banana-2"
     assert prediction["id"] == "pred-3"
     assert calls == ["google/nano-banana-2", "google/nano-banana-2", "google/nano-banana-2"]
+
+
+def test_cast_image_chain_falls_back_after_safety_filter() -> None:
+    calls: list[str] = []
+
+    async def run() -> tuple[dict[str, Any], str]:
+        handler = DummyHandler(replicate_token="token")
+
+        async def predict(model: str, _pred_input: dict[str, Any], *, extra_headers: dict | None = None) -> dict[str, Any]:
+            calls.append(model)
+            if model == "prunaai/p-image":
+                return {
+                    "id": f"blocked-{len(calls)}",
+                    "status": "failed",
+                    "error": "Generated image was flagged by the upstream safety filter",
+                }
+            return {
+                "id": "cast-rescue",
+                "status": "succeeded",
+                "output": ["https://example.test/cast.png"],
+            }
+
+        async def resolve(prediction: dict[str, Any], *, extra_headers: dict | None = None) -> dict[str, Any]:
+            return prediction
+
+        handler._replicate_predict = predict  # type: ignore[method-assign]
+        handler._resolve_prediction = resolve  # type: ignore[method-assign]
+        handler._track_replicate_cost = lambda **_kwargs: None  # type: ignore[method-assign]
+        return await handler._run_model_chain("cast_image", {"prompt": "p", "aspect_ratio": "9:16"})
+
+    prediction, model = asyncio.run(run())
+
+    assert model == "google/nano-banana-2"
+    assert prediction["id"] == "cast-rescue"
+    assert calls == [
+        "prunaai/p-image",
+        "prunaai/p-image",
+        "prunaai/p-image",
+        "google/nano-banana-2",
+    ]
 ```
 
 ## `tests/test_module_boundaries.py`
