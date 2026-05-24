@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-24T08:30:17.402766+00:00`
+- Generated at: `2026-05-24T08:39:48.435818+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `515`
-- Internal dependency edges: `1063`
+- Internal dependency edges: `1064`
 - Standard-library modules referenced: `56`
 - Third-party packages referenced: `20`
 
@@ -21,17 +21,17 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.workspace_snapshot` -> `14` internal imports
 - `tests.test_team_console_split` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
-- `persistence.runtime` -> `12` internal imports
 - `persistence` -> `12` internal imports
+- `persistence.runtime` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
 - `pipeline.handlers.base` -> `11` internal imports
-- `pipeline.llm.project_tools` -> `9` internal imports
 - `pipeline.quality_gates` -> `9` internal imports
-- `scripts.verify_json_dsl_replacement` -> `8` internal imports
+- `pipeline.llm.project_tools` -> `9` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
-- `pipeline.handlers` -> `7` internal imports
-- `pipeline.manifest_language` -> `7` internal imports
+- `scripts.verify_json_dsl_replacement` -> `8` internal imports
+- `pipeline.graph.prompt_assembler.core` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
+- `pipeline.manifest_language` -> `7` internal imports
 - `web.workspace_phase_status` -> `7` internal imports
 
 ## Highest Fan-In Modules
@@ -46,16 +46,16 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.workspace_state` <- `19` internal dependents
 - `pipeline.llm.xai_client` <- `16` internal dependents
 - `pipeline.graph.api` <- `14` internal dependents
-- `core.project_paths` <- `13` internal dependents
 - `pipeline.graph.prompt_assembler` <- `13` internal dependents
-- `core.usage_tracking` <- `12` internal dependents
+- `core.project_paths` <- `13` internal dependents
 - `web.gateway_app` <- `12` internal dependents
-- `web.workspace_utils` <- `11` internal dependents
+- `core.usage_tracking` <- `12` internal dependents
 - `core.logging` <- `11` internal dependents
 - `core.screenwire_contracts` <- `11` internal dependents
+- `web.workspace_utils` <- `11` internal dependents
+- `persistence.runtime` <- `10` internal dependents
 - `web.workspace_assets` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
-- `core.telemetry` <- `10` internal dependents
 
 ## Standard Library Modules
 
@@ -63,9 +63,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pathlib` referenced `323` time(s)
 - `typing` referenced `315` time(s)
 - `json` referenced `148` time(s)
-- `dataclasses` referenced `117` time(s)
+- `dataclasses` referenced `118` time(s)
 - `os` referenced `98` time(s)
-- `asyncio` referenced `94` time(s)
+- `asyncio` referenced `96` time(s)
 - `datetime` referenced `93` time(s)
 - `logging` referenced `93` time(s)
 - `collections` referenced `78` time(s)
@@ -85,8 +85,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `contextlib` referenced `9` time(s)
 - `mimetypes` referenced `9` time(s)
 - `threading` referenced `7` time(s)
+- `io` referenced `7` time(s)
 - `uuid` referenced `6` time(s)
-- `io` referenced `6` time(s)
 - `importlib` referenced `5` time(s)
 - `ast` referenced `5` time(s)
 - `textwrap` referenced `4` time(s)
@@ -107,8 +107,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `httpx` referenced `32` time(s)
 - `PIL` referenced `25` time(s)
 - `pydantic` referenced `19` time(s)
+- `starlette` referenced `10` time(s)
 - `watchdog` referenced `10` time(s)
-- `starlette` referenced `9` time(s)
 - `dotenv` referenced `9` time(s)
 - `reportlab` referenced `8` time(s)
 - `opentelemetry` referenced `7` time(s)
@@ -1456,6 +1456,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.routes.context_review` -> `core.visual_references`
 - `web.routes.entities` -> `media.image_tagger`
 - `web.routes.gateway_auth` -> `web.auth_middleware`
+- `web.routes.gateway_bridge_covers` -> `web.sidecar_upload_helpers`
 - `web.routes.gateway_bridge_media` -> `media.paths`
 - `web.routes.gateway_bridge_projects` -> `core.ulid`
 - `web.routes.gateway_health` -> `core.gateway_metrics`

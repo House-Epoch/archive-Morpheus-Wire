@@ -6,8 +6,8 @@ only after proving the gateway is connected to Supabase. It writes a fresh
 inspection fixture to:
     tests/projects/test-<timestamp>/
 
-It intentionally has no fixture-reuse, skip-on-missing-server, mock API, or
-no-Supabase mode. A missing live stack is a failing smoke test.
+It intentionally has no fixture-reuse, mock API, no-Supabase mode, or local
+opt-out gate. A missing live stack is a failing smoke test.
 
 It intentionally exercises the current graph-driven path:
     graph -> materialize -> prompt assembly -> reference asset generation ->
@@ -86,7 +86,6 @@ TIMESTAMP = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 TESTS_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = TESTS_DIR / "projects" / f"test-{TIMESTAMP}"
 SUMMARY_PATH = PROJECT_DIR / "smoke_summary.json"
-
 STYLE_PREFIX = (
     "live action, clinical midnight thriller photography with hard edge practicals "
     "and cool city spill carving subjects out of shadow. "
@@ -610,11 +609,11 @@ class PipelineSmokeE2ETest(unittest.TestCase):
         self.assertCountEqual(
             image_prompt["ref_images"],
             [
-                "cast/composites/cast_nova_ref.png",
                 "locations/primary/loc_rooftop.png",
                 "props/generated/prop_signal_pager.png",
             ],
         )
+        self.assertEqual(image_prompt["reference_manifest"]["cast_composites"], [])
         self.assertIn("SHOT DESCRIPTION:", image_prompt["prompt"])
         self.assertNotIn("CONTINUITY:", image_prompt["prompt"])
         self.assertIn("reading the vibrating pager", image_prompt["prompt"])
@@ -629,6 +628,10 @@ class PipelineSmokeE2ETest(unittest.TestCase):
 
         self.assertEqual(frames["f_002"]["castIds"], ["cast_nova"])
         self.assertEqual(frames["f_002"]["propIds"], ["prop_signal_pager"])
+        self.assertEqual(
+            frames["f_002"]["castBibleSnapshot"]["characters"][0]["appearance_notes"]["composite_path"],
+            "cast/composites/cast_nova_ref.png",
+        )
         self.assertEqual(frames["f_002"]["generatedImagePath"], "frames/composed/f_002_gen.png")
         self.assertEqual(frames["f_002"]["videoPath"], "video/clips/f_002.mp4")
 

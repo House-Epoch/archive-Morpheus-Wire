@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
+from starlette.datastructures import Headers, UploadFile
 
 from web.routes import gateway_bridge_covers
 
@@ -70,3 +73,72 @@ def test_bridge_regenerate_project_cover_updates_listing_metadata(tmp_path: Path
     assert calls["touch"][0] == ("owner_1", "project_1")
     assert calls["touch"][1]["cover_image_url"] == result["coverImageUrl"]
     assert "manifest_summary" not in calls["touch"][1]
+
+
+def test_bridge_upload_project_cover_persists_and_updates_listing_metadata(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    deps = _deps(tmp_path, calls)
+
+    import asyncio
+
+    raw = BytesIO()
+    Image.new("RGB", (24, 32), (200, 40, 90)).save(raw, format="PNG")
+    raw.seek(0)
+    upload = UploadFile(
+        filename="cover.png",
+        file=raw,
+        headers=Headers({"content-type": "image/png"}),
+    )
+
+    result = asyncio.run(
+        gateway_bridge_covers.bridge_upload_project_cover(
+            "project_1",
+            object(),
+            upload,
+            deps=deps,
+        )
+    )
+
+    cover_path = tmp_path / "owner_1" / "project_1" / "reports" / "project_cover.png"
+    meta_path = tmp_path / "owner_1" / "project_1" / "reports" / "project_cover_meta.json"
+
+    assert result["applied"] is True
+    assert result["coverImageUrl"].startswith("/bridge/projects/project_1/cover?v=")
+    assert result["coverSummary"] == "User uploaded project cover."
+    assert cover_path.exists()
+    assert gateway_bridge_covers.bridge_cover_is_valid(cover_path.parent.parent)
+    assert gateway_bridge_covers.json.loads(meta_path.read_text(encoding="utf-8"))["generationStatus"] == "uploaded"
+    assert calls["touch"][0] == ("owner_1", "project_1")
+    assert calls["touch"][1]["cover_image_url"] == result["coverImageUrl"]
+
+
+def test_bridge_regenerate_project_cover_writes_fallback_when_generator_fails(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    deps = _deps(tmp_path, calls)
+
+    async def fail_regenerate(_project_id: str, _project_dir: Path) -> dict[str, Any]:
+        raise RuntimeError("cover model unavailable")
+
+    deps = replace(deps, regenerate_project_cover=fail_regenerate)
+
+    import asyncio
+
+    result = asyncio.run(
+        gateway_bridge_covers.bridge_regenerate_project_cover(
+            "project_1",
+            object(),
+            deps=deps,
+        )
+    )
+
+    cover_path = tmp_path / "owner_1" / "project_1" / "reports" / "project_cover.png"
+    meta_path = tmp_path / "owner_1" / "project_1" / "reports" / "project_cover_meta.json"
+    meta = gateway_bridge_covers.json.loads(meta_path.read_text(encoding="utf-8"))
+
+    assert result["applied"] is True
+    assert result["coverImageUrl"].startswith("/bridge/projects/project_1/cover?v=")
+    assert result["generationStatus"] == "regenerate_fallback"
+    assert meta["generationStatus"] == "regenerate_fallback"
+    assert cover_path.exists()
+    assert gateway_bridge_covers.bridge_cover_is_valid(cover_path.parent.parent)
+    assert calls["touch"][0] == ("owner_1", "project_1")

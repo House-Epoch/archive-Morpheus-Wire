@@ -685,7 +685,8 @@ class PromptPairValidator:
         Checks:
           - image ref_images is non-empty
           - ref_images count does not exceed documented maximum (14)
-          - If visible cast present, at least one cast composite ref is expected
+          - visible cast is validated by structured prompt evidence; base cast
+            composites are cast-bible source assets, not mandatory frame refs
           - video input_image_path filename matches image out_path filename
         """
         issues: list[PromptPairIssue] = []
@@ -702,8 +703,8 @@ class PromptPairValidator:
                 severity=IssueSeverity.WARNING,
                 description="Image prompt ref_images is empty — no reference images will be sent",
                 suggested_fix=(
-                    "resolve_ref_images should always return at least a cast composite "
-                    "or location primary image. Verify asset files exist on disk."
+                    "Prompt assembly should return at least one frame-owned cast media, "
+                    "location primary, or prop reference image when assets exist on disk."
                 ),
             ))
 
@@ -722,27 +723,6 @@ class PromptPairValidator:
                     "Verify the cap logic is applying correctly."
                 ),
             ))
-
-        # Visible cast members should have at least one cast composite in refs
-        if visible_cast and ref_images:
-            cast_refs = [
-                r for r in ref_images
-                if "cast" in r.lower() or "composite" in r.lower()
-            ]
-            if not cast_refs:
-                issues.append(PromptPairIssue(
-                    category=PromptPairCategory.REFERENCE_LIST_PARITY,
-                    frame_id=frame_id,
-                    severity=IssueSeverity.WARNING,
-                    description=(
-                        f"FrameNode has {len(visible_cast)} visible cast member(s) "
-                        "but no cast composite ref images found in ref_images"
-                    ),
-                    suggested_fix=(
-                        "resolve_ref_images should include cast composites for each visible "
-                        "cast member. Verify cast composite images exist in the project."
-                    ),
-                ))
 
         # video input_image_path filename must match image out_path filename
         img_out = (image_prompt.get("out_path") or "").strip()

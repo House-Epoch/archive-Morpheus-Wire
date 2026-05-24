@@ -134,12 +134,13 @@ def test_run_phase_7_export_closes_manifest_for_valid_export(tmp_path: Path) -> 
     assert ("save_report", 7, "ffmpeg_export", 2) in calls
 
 
-def test_run_phase_7_export_blocks_when_no_clips_normalize(tmp_path: Path) -> None:
+def test_run_phase_7_export_blocks_immediately_when_no_clips_exist(tmp_path: Path) -> None:
     calls: list[Any] = []
     context = _context(tmp_path, calls, manifest={"slug": "demo", "frames": []})
 
-    with pytest.raises(RuntimeError, match="0 of 0 clips normalized"):
+    with pytest.raises(RuntimeError, match="no video clips found"):
         run_phase_7_export(context, dry_run=False)
 
-    assert ("save_report", 7, "ffmpeg_export", 0) in calls
+    assert any(call[0] == "err" and "No clips found" in call[1] for call in calls)
+    assert not any(call[0] == "save_report" for call in calls)
     assert not any(call[0] == "mark_complete" for call in calls)

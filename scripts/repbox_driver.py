@@ -27,7 +27,7 @@ Usage
 
 Env / settings
 --------------
-  * REP-Box assumed at http://localhost:8000.
+  * REP-Box URL read from REPBOX_URL, defaulting to http://localhost:8000.
   * Auth creds read from ~/.claude/.env via standard naming
     (MORPHEUSWIRE_DEV_USER_EMAIL / MORPHEUSWIRE_DEV_USER_PASSWORD).
 """
@@ -42,7 +42,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SANDBOX = "http://localhost:8000"
+SANDBOX = os.environ.get("REPBOX_URL", "http://localhost:8000").rstrip("/")
 LOG_PATH = Path("/tmp/repbox_walk_log.jsonl")
 
 

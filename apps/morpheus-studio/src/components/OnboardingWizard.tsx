@@ -385,7 +385,7 @@ export function OnboardingWizard() {
             name: PIPELINE_WORKER_NAMES.creativeOutline,
             status: 'running',
             progress: 5,
-            message: job.message || 'Building the creative outline, Bible, and scene packs...',
+            message: job.message || 'Preparing the creative outline, Bible, and scene packs...',
           },
         ]);
         updateProjectStatus(currentProject.id, 'generating_assets');
@@ -399,7 +399,7 @@ export function OnboardingWizard() {
         // banner sits below the fold on small screens and the user is
         // commonly already scrolled to the submit button. The toast is
         // the only surface that's visible from any scroll position.
-        toast.error('Could not start the build', { description: message });
+        toast.error('Could not start the project', { description: message });
       } finally {
         setIsSubmitting(false);
       }
@@ -862,7 +862,7 @@ export function OnboardingWizard() {
                   <span>Wiring the dream…</span>
                 </>
               ) : (
-                'Build Visual Plan'
+                'Create Visual Plan'
               )
             ) : (
               'Next'

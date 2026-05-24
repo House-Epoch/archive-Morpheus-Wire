@@ -6,7 +6,7 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   draft: 'Draft',
   onboarding: 'Setup',
   skeleton_review: 'Context Review',
-  generating_assets: 'Script Build',
+  generating_assets: 'Script Setup',
   entity_review: 'Reference Upload',
   generating_references: 'Reference Asset Generation',
   reference_review: 'Asset Review',
@@ -32,8 +32,8 @@ export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
 };
 
 export const PIPELINE_WORKER_NAMES = {
-  creativeOutline: 'Script Build',
-  creativeBuild: 'Script Build',
+  creativeOutline: 'Script Setup',
+  creativeBuild: 'Script Setup',
   referencePopulate: 'Reference Asset Generation',
   frameGeneration: 'Frame Generation',
   videoGeneration: 'Video Generation',
@@ -50,7 +50,7 @@ export function continueTitleForGate(gate: WorkflowGate): string {
 export function continueButtonLabelForGate(gate: WorkflowGate): string {
   switch (gate) {
     case 'skeleton':
-      return 'Build Script';
+      return 'Create Script';
     case 'entity_review':
       return 'Generate References';
     case 'references':

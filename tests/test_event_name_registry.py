@@ -65,6 +65,11 @@ def _iter_literal_event_uses() -> list[EventUse]:
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
                 function_name = _call_name(node.func)
+                for keyword in node.keywords:
+                    if keyword.arg == "event_name":
+                        value = _literal_string(keyword.value)
+                        if value is not None:
+                            uses.append(EventUse(value, path, node.lineno))
                 if function_name in EVENT_FUNCTIONS:
                     for keyword in node.keywords:
                         if keyword.arg == "event":

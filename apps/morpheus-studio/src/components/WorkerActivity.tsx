@@ -276,7 +276,7 @@ export function WorkerNavStrip() {
           </div>
           <div className="nav-worker-strip-copy">
             <span className="nav-worker-strip-message">
-              {primaryWorker?.message || 'Build failed'}
+              {primaryWorker?.message || 'Project failed'}
             </span>
             {failureMessage && failureMessage !== primaryWorker?.message ? (
               <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
@@ -289,7 +289,7 @@ export function WorkerNavStrip() {
           <span
             className="worker-events-badge is-error"
             data-testid="nav-worker-failure-badge"
-            title={failureMessage || 'Build failed'}
+            title={failureMessage || 'Project failed'}
           >
             Failed
           </span>
@@ -323,7 +323,7 @@ export function WorkerNavStrip() {
             {isStaleReviewGate
               ? 'Ready for review — click Continue'
               : isStalledSentinel
-                ? 'Investigating — build appears stalled'
+                ? 'Investigating — project appears stalled'
                 : lineCopy}
           </span>
           {(subCounterText || etaText) && (
@@ -341,7 +341,7 @@ export function WorkerNavStrip() {
           <span
             className="nav-worker-stale-banner nav-worker-stalled-indicator"
             data-testid="nav-worker-stalled-indicator"
-            title={`Build appears stalled (${Math.round(subProgress?.stalledForSeconds ?? 0)}s since last update)`}
+            title={`Project appears stalled (${Math.round(subProgress?.stalledForSeconds ?? 0)}s since last update)`}
           >
             Investigating
           </span>
@@ -416,8 +416,8 @@ function WorkerResumeButton({
       disabled={isResuming}
       data-testid="nav-worker-resume-btn"
       data-worker-id={workerId}
-      aria-label={pausedMessage ? `Resume paused build: ${pausedMessage}` : 'Resume paused build'}
-      title={pausedMessage ? `Resume: ${pausedMessage}` : 'Resume paused build'}
+      aria-label={pausedMessage ? `Resume paused project: ${pausedMessage}` : 'Resume paused project'}
+      title={pausedMessage ? `Resume: ${pausedMessage}` : 'Resume paused project'}
     >
       <Play size={11} />
       <span>{isResuming ? 'Resuming...' : 'Resume'}</span>
@@ -476,8 +476,8 @@ function WorkerRetryButton({
       disabled={isRetrying}
       data-testid="nav-worker-retry-btn"
       data-worker-id={workerId}
-      aria-label={failureMessage ? `Retry failed build: ${failureMessage}` : 'Retry failed build'}
-      title={failureMessage ? `Retry: ${failureMessage}` : 'Retry failed build'}
+      aria-label={failureMessage ? `Retry failed project: ${failureMessage}` : 'Retry failed project'}
+      title={failureMessage ? `Retry: ${failureMessage}` : 'Retry failed project'}
     >
       <RefreshCw size={11} />
       <span>{isRetrying ? 'Retrying...' : 'Retry'}</span>

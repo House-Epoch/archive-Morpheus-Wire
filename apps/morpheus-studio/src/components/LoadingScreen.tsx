@@ -85,7 +85,7 @@ export function LoadingScreen({
   headlineItems,
   compact = false,
   showProgress = true,
-  bottomNote = 'Dream · Connect · Build',
+  bottomNote = 'Dream · Connect · Create',
   showBackButton,
   onBack,
   backLabel = 'Back',
@@ -191,7 +191,7 @@ export function LoadingScreen({
           <div className="mw-loader-bottom-note">{bottomNote}</div>
           <div className="mw-loader-bottom-right">
             <span>
-              <span className="mw-loader-bottom-dot" /> Guided build
+              <span className="mw-loader-bottom-dot" /> Guided project
             </span>
             <span>Private beta</span>
           </div>

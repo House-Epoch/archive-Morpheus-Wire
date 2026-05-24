@@ -68,6 +68,7 @@ import './App.css';
 
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
 type AppSurface = 'studio' | 'team_console' | 'landing' | 'news_more';
+const STUDIO_PROJECT_HISTORY_VIEW = 'project';
 
 function formatAuthRedirectError() {
   const location = readAuthLocationState();
@@ -193,6 +194,40 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
   } else {
     window.history.pushState({}, document.title, next);
   }
+}
+
+function isPlainHistoryState(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isStudioProjectHistoryState(value: unknown): boolean {
+  return isPlainHistoryState(value) && value.morpheusStudioView === STUDIO_PROJECT_HISTORY_VIEW;
+}
+
+function pushStudioProjectHistoryEntry(projectId: string) {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  const currentState = isPlainHistoryState(window.history.state) ? window.history.state : {};
+  if (
+    currentState.morpheusStudioView === STUDIO_PROJECT_HISTORY_VIEW &&
+    currentState.morpheusProjectId === projectId
+  ) {
+    return;
+  }
+  const url = new URL(window.location.href);
+  url.searchParams.set('surface', 'studio');
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  window.history.pushState(
+    {
+      ...currentState,
+      morpheusSurface: 'studio',
+      morpheusStudioView: STUDIO_PROJECT_HISTORY_VIEW,
+      morpheusProjectId: projectId,
+    },
+    document.title,
+    next,
+  );
 }
 
 function readTrialInviteFromLocation(): { email: string; token: string } | null {
@@ -382,13 +417,43 @@ function StudioRuntime({
     // Auto-resume only ACTIVE projects. Drafts and onboarding state
     // are too easy to leave half-finished, and ambushing the user
     // back into a months-old wizard step on a routine `/` visit
-    // hides the home / Team Console / New Build affordances. Stay on
+    // hides the home / Team Console / New Project affordances. Stay on
     // home in those cases so the user picks the card they want.
     if (currentProjectStatus === 'onboarding' || currentProjectStatus === 'draft') {
       return;
     }
     setCurrentView('project');
   }, [currentProject, currentProjectId, currentProjectStatus, currentView, setCurrentView, selectProject, userDismissedAutoSelect]);
+
+  useEffect(() => {
+    if (currentView !== 'project' || !currentProjectId) {
+      return;
+    }
+    pushStudioProjectHistoryEntry(currentProjectId);
+  }, [currentProjectId, currentView]);
+
+  useEffect(() => {
+    const handleProjectHistoryBack = (event: PopStateEvent) => {
+      if (currentView !== 'project') {
+        return;
+      }
+      if (isStudioProjectHistoryState(event.state)) {
+        return;
+      }
+      selectProject(null);
+      setCurrentView('home');
+      if (bridgeService.isAvailable()) {
+        void bridgeService.returnToProjects().catch((error) => {
+          console.warn('Background returnToProjects failed (non-fatal):', error);
+        });
+      }
+    };
+
+    window.addEventListener('popstate', handleProjectHistoryBack);
+    return () => {
+      window.removeEventListener('popstate', handleProjectHistoryBack);
+    };
+  }, [currentView, selectProject, setCurrentView]);
 
   // Studio onboarding tour, react-joyride@3 (React 19 compatible).
   // The Help menu's "Tour the studio" button calls handleStartTour
@@ -427,7 +492,7 @@ function StudioRuntime({
       </Suspense>
 
       <main className={`main-content ${showNavigation ? '' : 'without-navigation'}`.trim()}>
-        {currentView === 'home' && <HomeScreen onOpenNewsMore={onOpenNewsMore} />}
+        {currentView === 'home' && <HomeScreen />}
         {currentView === 'onboarding' && (
           <Suspense fallback={<LoadingScreen message="Loading onboarding…" />}>
             <OnboardingWizard />

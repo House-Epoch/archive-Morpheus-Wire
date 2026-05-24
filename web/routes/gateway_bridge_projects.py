@@ -126,8 +126,8 @@ def summary_from_row(
     summary = row.get("manifest_summary") or {}
     project_id = str(row.get("id") or "")
     cover_image_url = row.get("cover_image_url")
-    if not cover_image_url and project_id:
-        cover_image_url = f"/bridge/projects/{project_id}/cover?v=remote"
+    if isinstance(cover_image_url, str) and "v=remote" in cover_image_url:
+        cover_image_url = None
     manifest_summary = summary if isinstance(summary, dict) else {}
     return {
         "id": project_id or row.get("id"),

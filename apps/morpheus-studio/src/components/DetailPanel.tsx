@@ -863,7 +863,7 @@ export function DetailPanel() {
               timelineFrames={timelineFrames}
             />
           ) : (
-            <TabWaitSurface message="Building the script..." />
+            <TabWaitSurface message="Preparing the script..." />
           )
         );
       }

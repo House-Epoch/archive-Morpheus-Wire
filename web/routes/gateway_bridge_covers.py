@@ -9,9 +9,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 from PIL import Image, ImageDraw, ImageFont
+
+from web.sidecar_upload_helpers import record_cover_upload_meta, save_cover_upload_as_png
 
 
 @dataclass(frozen=True)
@@ -51,8 +53,14 @@ def placeholder_project_cover_url(project_id: str) -> str:
 def bridge_cover_is_valid(project_dir: Path) -> bool:
     cover_path = project_dir / "reports" / "project_cover.png"
     try:
-        return cover_path.exists() and cover_path.stat().st_size >= COVER_MIN_VALID_SIZE
-    except OSError:
+        if not cover_path.exists() or not cover_path.is_file():
+            return False
+        if cover_path.stat().st_size >= COVER_MIN_VALID_SIZE:
+            return True
+        with Image.open(cover_path) as image:
+            image.verify()
+        return True
+    except (OSError, ValueError):
         return False
 
 
@@ -382,6 +390,89 @@ async def ensure_bridge_project_cover(
     return bridge_cover_is_valid(project_dir)
 
 
+async def sync_bridge_project_cover_outputs(
+    project_id: str,
+    project_dir: Path,
+    *,
+    status: str,
+    deps: GatewayBridgeCoverDependencies,
+) -> None:
+    persistence = deps.get_assets_persistence(None)
+    if persistence is None:
+        return
+    for rel in (
+        "reports/project_cover.png",
+        "reports/project_cover_summary.md",
+        "reports/project_cover_meta.json",
+        "project_manifest.json",
+    ):
+        path = project_dir / rel
+        if not path.exists() or not path.is_file():
+            continue
+        try:
+            await persistence.ensure_asset_synced(
+                project_dir,
+                rel,
+                local_path=path,
+                metadata={"source": "bridge_project_cover", "status": status},
+            )
+        except Exception as exc:
+            deps.gateway_log(
+                logging.WARNING,
+                "bridge_cover_sync_failed",
+                project_id=project_id,
+                rel_path=rel,
+                status=status,
+                error=str(exc)[:300],
+            )
+
+
+async def touch_bridge_project_cover_row(
+    owner_user_id: str,
+    project_id: str,
+    image_url: str,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+    event_name: str,
+) -> None:
+    try:
+        await deps.touch_user_project_row(
+            owner_user_id,
+            project_id,
+            cover_image_url=image_url,
+        )
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            event_name,
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+
+
+def bridge_project_cover_response(
+    project_id: str,
+    project_dir: Path,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+) -> dict[str, Any]:
+    cover_path = project_dir / "reports" / "project_cover.png"
+    meta = deps.read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
+    meta = meta if isinstance(meta, dict) else {}
+    image_url = f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
+    cover_summary = str(meta.get("summary") or "").strip() or None
+    return {
+        "applied": True,
+        "projectId": project_id,
+        "path": "reports/project_cover.png",
+        "imageUrl": image_url,
+        "coverImageUrl": image_url,
+        "coverSummary": cover_summary,
+        "generationStatus": meta.get("generationStatus"),
+        "bytes": cover_path.stat().st_size,
+    }
+
+
 async def bridge_project_cover(
     project_id: str,
     request: Request,
@@ -450,6 +541,47 @@ async def bridge_project_cover(
     )
 
 
+async def bridge_upload_project_cover(
+    project_id: str,
+    request: Request,
+    file: UploadFile,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    if file.content_type and not file.content_type.startswith("image/"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cover must be an image, got {file.content_type}",
+        )
+
+    data = await file.read()
+    save_cover_upload_as_png(project_dir, data)
+    record_cover_upload_meta(project_dir)
+    if not bridge_cover_is_valid(project_dir):
+        raise HTTPException(status_code=415, detail="Uploaded cover did not produce a valid image.")
+
+    await sync_bridge_project_cover_outputs(project_id, project_dir, status="uploaded", deps=deps)
+    response = bridge_project_cover_response(project_id, project_dir, deps=deps)
+    await touch_bridge_project_cover_row(
+        owner_user_id,
+        project_id,
+        str(response["coverImageUrl"]),
+        deps=deps,
+        event_name="bridge_cover_upload_project_row_patch_failed",
+    )
+    deps.gateway_log(
+        logging.INFO,
+        "bridge_cover_uploaded",
+        project_id=project_id,
+        bytes=response["bytes"],
+    )
+    return response
+
+
 async def bridge_regenerate_project_cover(
     project_id: str,
     request: Request,
@@ -460,46 +592,49 @@ async def bridge_regenerate_project_cover(
     owner_user_id = str(user.get("id") or "")
     project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
 
-    result = await deps.regenerate_project_cover(project_id, project_dir) or {}
-    cover_path = project_dir / "reports" / "project_cover.png"
-    if not bridge_cover_is_valid(project_dir):
-        raise HTTPException(status_code=502, detail="Project cover regeneration did not produce a valid cover image.")
-
-    meta = deps.read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
-    meta = meta if isinstance(meta, dict) else {}
-    image_url = f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
-    cover_summary = str(meta.get("summary") or "").strip() or None
-
+    result: dict[str, Any] = {}
+    fallback_reason = ""
     try:
-        await deps.touch_user_project_row(
-            owner_user_id,
-            project_id,
-            cover_image_url=image_url,
-        )
+        result = await deps.regenerate_project_cover(project_id, project_dir) or {}
     except Exception as exc:
+        fallback_reason = str(exc)[:500]
         deps.gateway_log(
             logging.WARNING,
-            "bridge_cover_regenerate_project_row_patch_failed",
+            "bridge_cover_regenerate_failed_writing_fallback",
             project_id=project_id,
-            error=str(exc)[:300],
+            error=fallback_reason,
         )
+
+    if not bridge_cover_is_valid(project_dir):
+        payload = build_bridge_cover_payload(project_dir, deps=deps)
+        write_bridge_cover_fallback(project_dir, payload)
+        write_bridge_cover_meta(project_dir, payload, status="regenerate_fallback", deps=deps)
+        result = {
+            **result,
+            "generationStatus": "regenerate_fallback",
+            "generationError": fallback_reason or "regenerate_missing_valid_output",
+        }
+
+    status = str(result.get("generationStatus") or "").strip() or "generated"
+    await sync_bridge_project_cover_outputs(project_id, project_dir, status=status, deps=deps)
+    response = bridge_project_cover_response(project_id, project_dir, deps=deps)
+    if result.get("generationStatus") and not response.get("generationStatus"):
+        response["generationStatus"] = result.get("generationStatus")
+    await touch_bridge_project_cover_row(
+        owner_user_id,
+        project_id,
+        str(response["coverImageUrl"]),
+        deps=deps,
+        event_name="bridge_cover_regenerate_project_row_patch_failed",
+    )
 
     deps.gateway_log(
         logging.INFO,
         "bridge_cover_regenerated",
         project_id=project_id,
-        status=str(meta.get("generationStatus") or result.get("generationStatus") or ""),
+        status=str(response.get("generationStatus") or result.get("generationStatus") or ""),
     )
-    return {
-        "applied": True,
-        "projectId": project_id,
-        "path": "reports/project_cover.png",
-        "imageUrl": image_url,
-        "coverImageUrl": image_url,
-        "coverSummary": cover_summary,
-        "generationStatus": meta.get("generationStatus") or result.get("generationStatus"),
-        "bytes": cover_path.stat().st_size,
-    }
+    return response
 
 
 def register_gateway_bridge_cover_routes(
@@ -509,6 +644,14 @@ def register_gateway_bridge_cover_routes(
     @app.get("/bridge/projects/{project_id}/cover")
     async def bridge_project_cover_route(project_id: str, request: Request):
         return await bridge_project_cover(project_id, request, deps=deps_factory())
+
+    @app.post("/bridge/projects/{project_id}/cover")
+    async def bridge_upload_project_cover_route(
+        project_id: str,
+        request: Request,
+        file: UploadFile = File(...),
+    ) -> dict[str, Any]:
+        return await bridge_upload_project_cover(project_id, request, file, deps=deps_factory())
 
     @app.post("/bridge/projects/{project_id}/cover/regenerate")
     async def bridge_regenerate_project_cover_route(project_id: str, request: Request) -> dict[str, Any]:

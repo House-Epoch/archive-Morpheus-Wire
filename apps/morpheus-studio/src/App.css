@@ -3797,20 +3797,20 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: #ff8ba0;
+  color: rgba(255, 139, 160, 0.7);
   cursor: pointer;
   transition: color 140ms ease, transform 140ms ease, filter 140ms ease;
 }
 
 .help-menu-trigger:hover {
   background: transparent;
-  color: #ff9aae;
+  color: rgba(255, 154, 174, 0.7);
   filter: drop-shadow(0 0 10px rgba(255, 139, 160, 0.22));
 }
 
 .help-menu-trigger.is-open {
   background: transparent;
-  color: #ff9aae;
+  color: rgba(255, 154, 174, 0.7);
 }
 
 .help-menu-icon {
@@ -6243,30 +6243,13 @@
   display: block;
   /* Card chrome matches the reference screenshot: clean neutral light
      border, soft drop shadow, no colored glow ring. Stage color is
-     surfaced as a tiny hairline accent only (set via --stage-accent
-     overrides below) so the cover art stays the hero. */
-  --stage-accent: rgba(255, 255, 255, 0.18);
+     surfaced as a small status light on the cover so the art stays the hero. */
   border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.04),
     0 12px 28px rgba(0, 0, 0, 0.42);
   transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
 }
-
-/* Phase color is held in --stage-accent only — used by the thin status
-   underline at the top of the bottom name bar (see .directory-project-
-   card-namebar::before). Border + shadow stay neutral so the row of
-   cards reads as a uniform gallery. */
-.directory-project-card.stage-0,
-.directory-project-card.stage-1,
-.directory-project-card.stage-2,
-.directory-project-card.stage-3 {
-  --stage-accent: rgba(239, 68, 68, 0.7);
-}
-.directory-project-card.stage-4 { --stage-accent: rgba(249, 115, 22, 0.78); }
-.directory-project-card.stage-5 { --stage-accent: rgba(234, 179, 8, 0.82); }
-.directory-project-card.stage-6 { --stage-accent: rgba(74, 222, 128, 0.7); }
-.directory-project-card.stage-7 { --stage-accent: rgba(34, 255, 120, 0.95); }
 
 .directory-project-card-delete {
   position: absolute;
@@ -6340,24 +6323,6 @@
 }
 .directory-project-card-namebar input {
   pointer-events: auto;
-}
-/* Hairline phase accent inside the gradient overlay — sits just
-   above the name as a subtle progress hint. */
-.directory-project-card-namebar::before {
-  content: '';
-  position: absolute;
-  left: 18%;
-  right: 18%;
-  bottom: 44px;
-  height: 2px;
-  background: var(--stage-accent);
-  opacity: 0.85;
-  border-radius: 2px;
-}
-/* Hide the phase hairline in manage mode — its position assumes the
-   small-namebar layout and would clash with the giant centered title. */
-.directory-project-card-wrap.is-managing .directory-project-card-namebar::before {
-  display: none;
 }
 .directory-project-card-namebar .directory-project-card-title {
   display: block;
@@ -6475,6 +6440,20 @@
   flex: 1 1 100%;
 }
 
+.directory-project-card-progress-light {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 3;
+  width: 7px;
+  height: 7px;
+  border: 1px solid rgba(6, 11, 18, 0.68);
+  filter: blur(0.35px);
+  box-shadow:
+    0 0 0 2px rgba(6, 11, 18, 0.42),
+    0 6px 12px rgba(0, 0, 0, 0.34);
+}
+
 .directory-project-card-image,
 .directory-project-card-gradient {
   position: absolute;
@@ -6485,6 +6464,74 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.directory-project-cover-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  isolation: isolate;
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.86);
+  background:
+    linear-gradient(145deg, rgba(17, 24, 39, 0.96), rgba(68, 25, 42, 0.78) 58%, rgba(10, 15, 26, 0.98)),
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.05) 0,
+      rgba(255, 255, 255, 0.05) 1px,
+      transparent 1px,
+      transparent 18px
+    );
+}
+
+.directory-project-card-cover > .directory-project-cover-placeholder {
+  position: absolute;
+  inset: 0;
+}
+
+.directory-feature-cover-placeholder.directory-feature-portrait-image {
+  position: relative;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 4;
+  opacity: 0.92;
+}
+
+.directory-project-cover-placeholder::before {
+  content: '';
+  position: absolute;
+  inset: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.directory-project-cover-placeholder-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  padding: 18px;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.48);
+}
+
+.directory-project-cover-placeholder-inner span {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.52);
+}
+
+.directory-project-cover-placeholder-inner strong {
+  font-size: clamp(18px, 2.4vw, 25px);
+  font-weight: 650;
+  line-height: 1;
 }
 
 .directory-project-card-gradient {

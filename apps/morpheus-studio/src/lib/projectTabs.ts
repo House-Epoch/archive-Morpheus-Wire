@@ -106,11 +106,11 @@ export function tabUnlockHint(tabId: TabType): string {
     case 'script':
       return 'Script unlocks once Phase 1 writes frame beats.';
     case 'cast':
-      return 'Cast unlocks after the script build, before reference assets are generated.';
+      return 'Cast unlocks after the script setup, before reference assets are generated.';
     case 'locations':
-      return 'Locations unlocks after the script build, before reference assets are generated.';
+      return 'Locations unlocks after the script setup, before reference assets are generated.';
     case 'props':
-      return 'Props unlocks after the script build, before reference assets are generated.';
+      return 'Props unlocks after the script setup, before reference assets are generated.';
     case 'storyboard':
       return 'Frames unlock once image generation produces the first composed frame.';
     case 'video':

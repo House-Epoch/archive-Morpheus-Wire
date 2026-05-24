@@ -212,7 +212,7 @@ export function MainStage() {
           Review Your Materials
         </h2>
         <p style={{ color: 'var(--text-secondary)' }}>
-          Organize the idea, entity notes, and uploaded references before the next build step.
+          Organize the idea, entity notes, and uploaded references before the next project step.
         </p>
       </div>
 

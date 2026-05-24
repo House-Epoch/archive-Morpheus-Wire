@@ -60,13 +60,18 @@ async function bridgeFetch<T>(path: string, options: RequestInit = {}, allowRetr
   const authHeaders: Record<string, string> = bridgeAccessToken
     ? { Authorization: `Bearer ${bridgeAccessToken}` }
     : {};
+  const callerHeaders = new Headers(options.headers || {});
+  const shouldSetJsonContentType = !(options.body instanceof FormData) && !callerHeaders.has('Content-Type');
+  const headers: Record<string, string> = {
+    ...(shouldSetJsonContentType ? { 'Content-Type': 'application/json' } : {}),
+    ...authHeaders,
+  };
+  callerHeaders.forEach((value, name) => {
+    headers[name] = value;
+  });
   const response = await fetch(`${bridgeBaseUrl}${path}`, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...authHeaders,
-      ...(options.headers || {}),
-    },
+    headers,
   });
 
   if (!response.ok) {
@@ -223,6 +228,40 @@ export const bridgeService = {
       generationStatus?: string | null;
       bytes?: number;
     }>(`/bridge/projects/${encodeURIComponent(projectId)}/cover/regenerate`, { method: 'POST' });
+    const coverImageUrl = withBridgeAccessToken(result.coverImageUrl || result.imageUrl) ?? null;
+    return {
+      ...result,
+      imageUrl: coverImageUrl,
+      coverImageUrl,
+      coverSummary: result.coverSummary ?? null,
+    };
+  },
+
+  async uploadProjectCover(projectId: string, file: File): Promise<{
+    applied: boolean;
+    projectId: string;
+    path: string;
+    imageUrl: string | null;
+    coverImageUrl: string | null;
+    coverSummary: string | null;
+    generationStatus?: string | null;
+    bytes?: number;
+  }> {
+    const form = new FormData();
+    form.append('file', file);
+    const result = await bridgeFetch<{
+      applied: boolean;
+      projectId: string;
+      path: string;
+      imageUrl?: string | null;
+      coverImageUrl?: string | null;
+      coverSummary?: string | null;
+      generationStatus?: string | null;
+      bytes?: number;
+    }>(`/bridge/projects/${encodeURIComponent(projectId)}/cover`, {
+      method: 'POST',
+      body: form,
+    });
     const coverImageUrl = withBridgeAccessToken(result.coverImageUrl || result.imageUrl) ?? null;
     return {
       ...result,

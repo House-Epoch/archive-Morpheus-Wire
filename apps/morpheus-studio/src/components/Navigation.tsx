@@ -74,7 +74,7 @@ function formatBlockedReason(reason: string): string {
     // so a user knows the pipeline is paused waiting on a fix, not crashed.
     graph_validation: 'Validator needs your input — open chat in apply mode and ask Morpheus to fix the flagged item',
     pipeline_fail: 'Pipeline blocked — open the activity feed for the actionable detail and ask Morpheus to repair',
-    phase_4_references_blocked: 'Reference build blocked — review the failed assets and re-run, or ask Morpheus to regenerate them',
+    phase_4_references_blocked: 'Reference project blocked — review the failed assets and re-run, or ask Morpheus to regenerate them',
     phase_6_video_generation_blocked: 'Video generation blocked — every clip failed (likely Replicate outage); retry shortly',
     unknown: 'Pipeline blocked — see the activity feed for details',
   };
@@ -421,12 +421,12 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
               className="btn-accent nav-create-btn"
               type="button"
               data-testid="home-start-creating"
-              aria-label="Create new film build"
-              title="Create new film build"
+              aria-label="Create new film project"
+              title="Create new film project"
               onClick={handleStartCreating}
             >
               <Plus size={16} />
-              New Build
+              New Project
             </button>
           ) : showProjectChrome && currentProject ? (
             <>
@@ -438,7 +438,7 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
                   data-testid="workflow-continue-button"
                   disabled={continueDisabled}
                   aria-busy={isContinuing}
-                  aria-label={showExportAction ? 'Export film' : 'Continue build'}
+                  aria-label={showExportAction ? 'Export film' : 'Continue project'}
                   title={
                     showExportAction
                       ? exportUrl

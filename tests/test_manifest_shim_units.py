@@ -187,8 +187,8 @@ def test_translate_entities_produces_cast(canonical_doc, canonical_maps):
 def test_translate_entities_cast_has_state_variants(canonical_doc, canonical_maps):
     name_map, cast_meta, loc_meta, prop_meta = canonical_maps
     skeleton = _manifest_translate_entities(canonical_doc, name_map, cast_meta, loc_meta, prop_meta)
-    variant_lines = [line for line in skeleton if "[//:variants" in line]
-    assert len(variant_lines) == 3  # sarah has 2 states, marshall has 1
+    state_lines = [line for line in skeleton if "[//:age_state" in line]
+    assert len(state_lines) == 3  # sarah has 2 states, marshall has 1
 
 
 def test_translate_entities_produces_location(canonical_doc, canonical_maps):

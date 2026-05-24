@@ -6,7 +6,6 @@ import {
   ImagePlus,
   Link as LinkIcon,
   Loader2,
-  Newspaper,
   Pencil,
   Plus,
   RefreshCw,
@@ -27,18 +26,6 @@ const LAST_OPENED_PROJECT_KEY = 'morpheus-last-opened-project-id';
 const RECENT_PROJECT_LIMIT = 4;
 const HOME_PROJECT_REFRESH_VISIBLE_MS = 20000;
 const HOME_PROJECT_REFRESH_HIDDEN_MS = 60000;
-
-const PROJECT_COVERS = [
-  '/storyboard-01.jpg',
-  '/storyboard-02.jpg',
-  '/storyboard-03.jpg',
-  '/storyboard-04.jpg',
-  '/storyboard-05.jpg',
-  '/storyboard-06.jpg',
-  '/timeline-01.jpg',
-  '/timeline-02.jpg',
-  '/timeline-03.jpg',
-];
 
 function getStoredProjectId(key: string): string | null {
   if (typeof window === 'undefined') {
@@ -95,11 +82,22 @@ function projectPhaseStage(status: string): number {
   }
 }
 
-interface HomeScreenProps {
-  onOpenNewsMore?(): void;
+function ProjectCoverPlaceholder({ projectName, className = '' }: { projectName: string; className?: string }) {
+  return (
+    <div
+      className={['directory-project-cover-placeholder', className].filter(Boolean).join(' ')}
+      role="img"
+      aria-label={`${projectName} cover art coming soon`}
+    >
+      <div className="directory-project-cover-placeholder-inner">
+        <span>Cover art</span>
+        <strong>Coming soon</strong>
+      </div>
+    </div>
+  );
 }
 
-export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
+export function HomeScreen() {
   const { projects, selectProject, setCurrentView, currentProject } = useMorpheusStore();
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
@@ -182,7 +180,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
   }, [regeneratingCoverId, uploadingCoverId]);
 
   const handleShareProject = useCallback((project: Project) => {
-    // Build a deterministic deep link the user can paste anywhere.
+    // Create a deterministic deep link the user can paste anywhere.
     // Honors the current origin so it works on local dev, dev Railway,
     // and production without configuration.
     const link = `${window.location.origin}/?project=${encodeURIComponent(project.id)}`;
@@ -204,19 +202,25 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
         setActionError('Cover must be an image file.');
         return;
       }
+      setActionError(null);
       setUploadingCoverId(projectId);
       try {
-        const form = new FormData();
-        form.append('file', file);
-        const url = `/api/projects/${encodeURIComponent(projectId)}/cover`;
-        const res = await fetch(url, { method: 'POST', body: form });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        setCoverCacheBusters((prev) => ({ ...prev, [projectId]: Date.now() }));
+        const result = await bridgeService.uploadProjectCover(projectId, file);
+        const bustedAt = Date.now();
+        setCoverCacheBusters((prev) => ({ ...prev, [projectId]: bustedAt }));
         // Bust the cover image cache for this project so the new one
         // shows up immediately.
-        setDisplayProjects((prev) => prev.map((p) => ({ ...p })));
+        setDisplayProjects((prev) =>
+          prev.map((p) =>
+            p.id === projectId
+              ? {
+                  ...p,
+                  coverImageUrl: result.coverImageUrl || p.coverImageUrl,
+                  coverSummary: result.coverSummary ?? p.coverSummary,
+                }
+              : p,
+          ),
+        );
       } catch (err) {
         console.error('cover upload failed:', err);
         setActionError('Could not upload cover image.');
@@ -278,7 +282,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
           setIsInitialProjectListLoading(false);
         }
       } catch (error) {
-        console.error('Failed to load Morpheus builds:', error);
+        console.error('Failed to load Morpheus projects:', error);
         if (!cancelled) {
           if (surfaceErrors) {
             setActionError('Failed to load web projects.');
@@ -380,7 +384,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
       setShowNewProjectModal(false);
       setNewProjectName('');
     } catch (error) {
-      console.error('Failed to create Morpheus build:', error);
+      console.error('Failed to create Morpheus project:', error);
       setActionError(error instanceof Error ? error.message : 'Failed to create project.');
     } finally {
       setIsCreatingProject(false);
@@ -455,7 +459,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
         return;
       }
     } catch (error) {
-      console.error('Failed to select Morpheus build:', error);
+      console.error('Failed to select Morpheus project:', error);
       restoreHomeWithError(error instanceof Error ? error.message : 'Failed to open project.');
     } finally {
       setOpeningProjectId(null);
@@ -487,12 +491,35 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
   const shouldShowHomeLoading = showSplash || isInitialProjectListLoading;
   const shouldFadeHomeLoading = showSplash && isSplashFading && !isInitialProjectListLoading;
 
-  const getProjectCover = (index: number) => PROJECT_COVERS[index % PROJECT_COVERS.length];
-  const coverForProject = (project: Project, index: number) => {
+  const coverForProject = (project: Project) => {
     const primary = withBridgeAccessToken(project.coverImageUrl);
     const bust = coverCacheBusters[project.id];
-    if (!primary) return getProjectCover(index);
+    if (!primary) return null;
     return bust ? `${primary}${primary.includes('?') ? '&' : '?'}coverUpload=${bust}` : primary;
+  };
+
+  const renderProjectCover = (
+    project: Project,
+    className: string,
+    options: { eager?: boolean; placeholderClassName?: string } = {},
+  ) => {
+    const coverImageUrl = coverForProject(project);
+    if (!coverImageUrl) {
+      return (
+        <ProjectCoverPlaceholder
+          projectName={project.name}
+          className={[className, options.placeholderClassName].filter(Boolean).join(' ')}
+        />
+      );
+    }
+    return (
+      <MediaImage
+        src={coverImageUrl}
+        alt={project.name}
+        className={className}
+        eager={options.eager}
+      />
+    );
   };
 
   const formatDate = (date: Date) =>
@@ -511,7 +538,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
   // const activeProjects = sortedProjects.filter((project) => project.status !== 'complete').length;
   // const completedProjects = sortedProjects.filter((project) => project.status === 'complete').length;
 
-  const renderProjectCard = (project: Project, index: number) => {
+  const renderProjectCard = (project: Project) => {
     const isOpening = openingProjectId === project.id;
     const isDeletingThis = deletingProjectId === project.id;
     // Phase-driven glow color matching the user's spec:
@@ -558,11 +585,11 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
           title={`${PROJECT_STATUS_LABELS[project.status]} · ${project.progress}%`}
         >
           <div className="directory-project-card-cover">
-            <MediaImage
-              src={coverForProject(project, index)}
-              alt={project.name}
-              className="directory-project-card-image"
+            <span
+              className={`directory-recent-list-dot directory-project-card-progress-light stage-${phaseStage}`}
+              aria-hidden="true"
             />
+            {renderProjectCover(project, 'directory-project-card-image')}
             {isOpening ? (
               <div className="directory-project-card-loading" aria-hidden>
                 <Loader2 size={18} className="btn-spinner" />
@@ -702,8 +729,8 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
           data-testid="home-projects-loading"
         >
           <LoadingScreen
-            message="Loading your prompt-to-film workspace, reference worlds, and recent visual builds."
-            bottomNote="Morpheus Wire · Project library · Visual builds"
+            message="Loading your prompt-to-film workspace, reference worlds, and recent visual projects."
+            bottomNote="Morpheus Wire · Project library · Visual projects"
             totalDurationSeconds={HOME_SPLASH_MIN_DURATION_MS / 1000}
           />
         </div>
@@ -732,12 +759,10 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
               <span className="directory-feature-portrait-kicker">
                 {featuredProject.id === lastOpenedProjectId ? 'Last opened' : 'Latest update'}
               </span>
-              <MediaImage
-                src={coverForProject(featuredProject, 0)}
-                alt={featuredProject.name}
-                className="directory-feature-portrait-image"
-                eager
-              />
+              {renderProjectCover(featuredProject, 'directory-feature-portrait-image', {
+                eager: true,
+                placeholderClassName: 'directory-feature-cover-placeholder',
+              })}
               <div className="directory-feature-portrait-overlay">
                 <h3 className="directory-feature-portrait-title">{featuredProject.name}</h3>
               </div>
@@ -751,7 +776,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
 
             {/* CENTER: project description + Open workspace CTA. */}
             <div className="directory-feature-description glass-panel">
-              <span className="directory-feature-kicker">Keep building the dream</span>
+              <span className="directory-feature-kicker">Keep shaping the dream</span>
               <h2 className="directory-feature-title">{featuredProject.name}</h2>
               <p className="directory-feature-summary">{projectSummary(featuredProject)}</p>
               <div className="directory-feature-meta">
@@ -780,21 +805,11 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
                   </>
                 )}
               </button>
-              {onOpenNewsMore ? (
-                <button
-                  type="button"
-                  className="directory-feature-news-cta"
-                  onClick={onOpenNewsMore}
-                >
-                  <Newspaper size={14} />
-                  News &amp; More
-                </button>
-              ) : null}
             </div>
 
             {/* RIGHT: quick recent-project list. */}
             <aside className="directory-recent-list glass-panel">
-              <span className="section-kicker">Recent builds</span>
+              <span className="section-kicker">Recent projects</span>
               <ul className="directory-recent-list-items">
                 {sortedProjects.slice(0, RECENT_PROJECT_LIMIT + 2).map((p) => {
                   const isActive = p.id === featuredProject.id;
@@ -825,18 +840,12 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
               <div className="directory-empty-state glass-panel">
             <span className="workspace-empty-kicker">Dream queue empty</span>
             <h2>Start with an idea.</h2>
-            <p>Share a prompt, script, or reference images. Morpheus Wire will build the first visual workspace from there.</p>
+            <p>Share a prompt, script, or reference images. Morpheus Wire will create the first visual workspace from there.</p>
             <div className="directory-empty-actions">
               <button type="button" className="btn-accent" onClick={openCreateProjectModal}>
                 <Plus size={15} />
-                Start the first film build
+                Start the first project
               </button>
-              {onOpenNewsMore ? (
-                <button type="button" className="btn-secondary" onClick={onOpenNewsMore}>
-                  <Newspaper size={15} />
-                  News &amp; More
-                </button>
-              ) : null}
             </div>
           </div>
             )}
@@ -844,7 +853,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
             <section className={`directory-recent-section glass-panel${isManageMode ? ' is-managing' : ''}`}>
           <div className="directory-section-header">
             <div>
-              <span className="section-kicker">All film builds</span>
+              <span className="section-kicker">All Projects</span>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -861,7 +870,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
 
           {visibleProjects.length > 0 ? (
             <div className="directory-project-grid">
-              {visibleProjects.map((project, index) => renderProjectCard(project, isManageMode ? index : index + 1))}
+              {visibleProjects.map((project) => renderProjectCard(project))}
             </div>
           ) : featuredProject ? (
             <div className="directory-recent-empty">
@@ -897,7 +906,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
             }}
           >
             <div className="modal-header">
-              <h3 className="modal-title">Start a Morpheus Wire build</h3>
+              <h3 className="modal-title">Start a Morpheus Wire project</h3>
               <p className="modal-subtitle">
                 Name the dream first. You will add the idea, script, and reference images next.
               </p>
@@ -910,7 +919,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
             ) : null}
 
             <div className="modal-form-group">
-              <label className="field-label">Film build name *</label>
+              <label className="field-label">Project name *</label>
               <input
                 type="text"
                 className="input-field"
@@ -947,7 +956,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
                     <span>Creating…</span>
                   </>
                 ) : (
-                  'Start Build'
+                  'Start Project'
                 )}
               </button>
             </div>

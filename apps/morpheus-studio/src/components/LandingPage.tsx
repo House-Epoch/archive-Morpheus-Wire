@@ -131,7 +131,7 @@ export function LandingPage({
 
   const copy = useMemo(() => {
     if (isAuthenticatedLanding) {
-      return 'You are signed in. Open the studio when you are ready to continue building.';
+      return 'You are signed in. Open the studio when you are ready to continue the project.';
     }
     if (mode === 'reset_password') {
       return 'Set a new password, then return to the studio with the same approved email.';

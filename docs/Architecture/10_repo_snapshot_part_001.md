@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-24T08:30:17.364228+00:00`
+- Generated at: `2026-05-24T08:39:48.399540+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `909`
 - Text files embedded: `869`
 - Binary files summarized: `40`
-- Total bytes scanned: `12594205`
+- Total bytes scanned: `12606318`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -23449,20 +23449,20 @@ if __name__ == "__main__":
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: #ff8ba0;
+  color: rgba(255, 139, 160, 0.7);
   cursor: pointer;
   transition: color 140ms ease, transform 140ms ease, filter 140ms ease;
 }
 
 .help-menu-trigger:hover {
   background: transparent;
-  color: #ff9aae;
+  color: rgba(255, 154, 174, 0.7);
   filter: drop-shadow(0 0 10px rgba(255, 139, 160, 0.22));
 }
 
 .help-menu-trigger.is-open {
   background: transparent;
-  color: #ff9aae;
+  color: rgba(255, 154, 174, 0.7);
 }
 
 .help-menu-icon {
@@ -25895,30 +25895,13 @@ if __name__ == "__main__":
   display: block;
   /* Card chrome matches the reference screenshot: clean neutral light
      border, soft drop shadow, no colored glow ring. Stage color is
-     surfaced as a tiny hairline accent only (set via --stage-accent
-     overrides below) so the cover art stays the hero. */
-  --stage-accent: rgba(255, 255, 255, 0.18);
+     surfaced as a small status light on the cover so the art stays the hero. */
   border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.04),
     0 12px 28px rgba(0, 0, 0, 0.42);
   transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
 }
-
-/* Phase color is held in --stage-accent only — used by the thin status
-   underline at the top of the bottom name bar (see .directory-project-
-   card-namebar::before). Border + shadow stay neutral so the row of
-   cards reads as a uniform gallery. */
-.directory-project-card.stage-0,
-.directory-project-card.stage-1,
-.directory-project-card.stage-2,
-.directory-project-card.stage-3 {
-  --stage-accent: rgba(239, 68, 68, 0.7);
-}
-.directory-project-card.stage-4 { --stage-accent: rgba(249, 115, 22, 0.78); }
-.directory-project-card.stage-5 { --stage-accent: rgba(234, 179, 8, 0.82); }
-.directory-project-card.stage-6 { --stage-accent: rgba(74, 222, 128, 0.7); }
-.directory-project-card.stage-7 { --stage-accent: rgba(34, 255, 120, 0.95); }
 
 .directory-project-card-delete {
   position: absolute;
@@ -25992,24 +25975,6 @@ if __name__ == "__main__":
 }
 .directory-project-card-namebar input {
   pointer-events: auto;
-}
-/* Hairline phase accent inside the gradient overlay — sits just
-   above the name as a subtle progress hint. */
-.directory-project-card-namebar::before {
-  content: '';
-  position: absolute;
-  left: 18%;
-  right: 18%;
-  bottom: 44px;
-  height: 2px;
-  background: var(--stage-accent);
-  opacity: 0.85;
-  border-radius: 2px;
-}
-/* Hide the phase hairline in manage mode — its position assumes the
-   small-namebar layout and would clash with the giant centered title. */
-.directory-project-card-wrap.is-managing .directory-project-card-namebar::before {
-  display: none;
 }
 .directory-project-card-namebar .directory-project-card-title {
   display: block;
@@ -26127,6 +26092,20 @@ if __name__ == "__main__":
   flex: 1 1 100%;
 }
 
+.directory-project-card-progress-light {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 3;
+  width: 7px;
+  height: 7px;
+  border: 1px solid rgba(6, 11, 18, 0.68);
+  filter: blur(0.35px);
+  box-shadow:
+    0 0 0 2px rgba(6, 11, 18, 0.42),
+    0 6px 12px rgba(0, 0, 0, 0.34);
+}
+
 .directory-project-card-image,
 .directory-project-card-gradient {
   position: absolute;
@@ -26137,6 +26116,74 @@ if __name__ == "__main__":
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.directory-project-cover-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  isolation: isolate;
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.86);
+  background:
+    linear-gradient(145deg, rgba(17, 24, 39, 0.96), rgba(68, 25, 42, 0.78) 58%, rgba(10, 15, 26, 0.98)),
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.05) 0,
+      rgba(255, 255, 255, 0.05) 1px,
+      transparent 1px,
+      transparent 18px
+    );
+}
+
+.directory-project-card-cover > .directory-project-cover-placeholder {
+  position: absolute;
+  inset: 0;
+}
+
+.directory-feature-cover-placeholder.directory-feature-portrait-image {
+  position: relative;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 4;
+  opacity: 0.92;
+}
+
+.directory-project-cover-placeholder::before {
+  content: '';
+  position: absolute;
+  inset: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.directory-project-cover-placeholder-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  padding: 18px;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.48);
+}
+
+.directory-project-cover-placeholder-inner span {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.52);
+}
+
+.directory-project-cover-placeholder-inner strong {
+  font-size: clamp(18px, 2.4vw, 25px);
+  font-weight: 650;
+  line-height: 1;
 }
 
 .directory-project-card-gradient {
@@ -34530,6 +34577,7 @@ import './App.css';
 
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
 type AppSurface = 'studio' | 'team_console' | 'landing' | 'news_more';
+const STUDIO_PROJECT_HISTORY_VIEW = 'project';
 
 function formatAuthRedirectError() {
   const location = readAuthLocationState();
@@ -34655,6 +34703,40 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
   } else {
     window.history.pushState({}, document.title, next);
   }
+}
+
+function isPlainHistoryState(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isStudioProjectHistoryState(value: unknown): boolean {
+  return isPlainHistoryState(value) && value.morpheusStudioView === STUDIO_PROJECT_HISTORY_VIEW;
+}
+
+function pushStudioProjectHistoryEntry(projectId: string) {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  const currentState = isPlainHistoryState(window.history.state) ? window.history.state : {};
+  if (
+    currentState.morpheusStudioView === STUDIO_PROJECT_HISTORY_VIEW &&
+    currentState.morpheusProjectId === projectId
+  ) {
+    return;
+  }
+  const url = new URL(window.location.href);
+  url.searchParams.set('surface', 'studio');
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  window.history.pushState(
+    {
+      ...currentState,
+      morpheusSurface: 'studio',
+      morpheusStudioView: STUDIO_PROJECT_HISTORY_VIEW,
+      morpheusProjectId: projectId,
+    },
+    document.title,
+    next,
+  );
 }
 
 function readTrialInviteFromLocation(): { email: string; token: string } | null {
@@ -34844,13 +34926,43 @@ function StudioRuntime({
     // Auto-resume only ACTIVE projects. Drafts and onboarding state
     // are too easy to leave half-finished, and ambushing the user
     // back into a months-old wizard step on a routine `/` visit
-    // hides the home / Team Console / New Build affordances. Stay on
+    // hides the home / Team Console / New Project affordances. Stay on
     // home in those cases so the user picks the card they want.
     if (currentProjectStatus === 'onboarding' || currentProjectStatus === 'draft') {
       return;
     }
     setCurrentView('project');
   }, [currentProject, currentProjectId, currentProjectStatus, currentView, setCurrentView, selectProject, userDismissedAutoSelect]);
+
+  useEffect(() => {
+    if (currentView !== 'project' || !currentProjectId) {
+      return;
+    }
+    pushStudioProjectHistoryEntry(currentProjectId);
+  }, [currentProjectId, currentView]);
+
+  useEffect(() => {
+    const handleProjectHistoryBack = (event: PopStateEvent) => {
+      if (currentView !== 'project') {
+        return;
+      }
+      if (isStudioProjectHistoryState(event.state)) {
+        return;
+      }
+      selectProject(null);
+      setCurrentView('home');
+      if (bridgeService.isAvailable()) {
+        void bridgeService.returnToProjects().catch((error) => {
+          console.warn('Background returnToProjects failed (non-fatal):', error);
+        });
+      }
+    };
+
+    window.addEventListener('popstate', handleProjectHistoryBack);
+    return () => {
+      window.removeEventListener('popstate', handleProjectHistoryBack);
+    };
+  }, [currentView, selectProject, setCurrentView]);
 
   // Studio onboarding tour, react-joyride@3 (React 19 compatible).
   // The Help menu's "Tour the studio" button calls handleStartTour
@@ -34889,7 +35001,7 @@ function StudioRuntime({
       </Suspense>
 
       <main className={`main-content ${showNavigation ? '' : 'without-navigation'}`.trim()}>
-        {currentView === 'home' && <HomeScreen onOpenNewsMore={onOpenNewsMore} />}
+        {currentView === 'home' && <HomeScreen />}
         {currentView === 'onboarding' && (
           <Suspense fallback={<LoadingScreen message="Loading onboarding…" />}>
             <OnboardingWizard />
@@ -37887,7 +37999,7 @@ export function DetailPanel() {
               timelineFrames={timelineFrames}
             />
           ) : (
-            <TabWaitSurface message="Building the script..." />
+            <TabWaitSurface message="Preparing the script..." />
           )
         );
       }
@@ -40394,7 +40506,6 @@ import {
   ImagePlus,
   Link as LinkIcon,
   Loader2,
-  Newspaper,
   Pencil,
   Plus,
   RefreshCw,
@@ -40415,18 +40526,6 @@ const LAST_OPENED_PROJECT_KEY = 'morpheus-last-opened-project-id';
 const RECENT_PROJECT_LIMIT = 4;
 const HOME_PROJECT_REFRESH_VISIBLE_MS = 20000;
 const HOME_PROJECT_REFRESH_HIDDEN_MS = 60000;
-
-const PROJECT_COVERS = [
-  '/storyboard-01.jpg',
-  '/storyboard-02.jpg',
-  '/storyboard-03.jpg',
-  '/storyboard-04.jpg',
-  '/storyboard-05.jpg',
-  '/storyboard-06.jpg',
-  '/timeline-01.jpg',
-  '/timeline-02.jpg',
-  '/timeline-03.jpg',
-];
 
 function getStoredProjectId(key: string): string | null {
   if (typeof window === 'undefined') {
@@ -40483,11 +40582,22 @@ function projectPhaseStage(status: string): number {
   }
 }
 
-interface HomeScreenProps {
-  onOpenNewsMore?(): void;
+function ProjectCoverPlaceholder({ projectName, className = '' }: { projectName: string; className?: string }) {
+  return (
+    <div
+      className={['directory-project-cover-placeholder', className].filter(Boolean).join(' ')}
+      role="img"
+      aria-label={`${projectName} cover art coming soon`}
+    >
+      <div className="directory-project-cover-placeholder-inner">
+        <span>Cover art</span>
+        <strong>Coming soon</strong>
+      </div>
+    </div>
+  );
 }
 
-export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
+export function HomeScreen() {
   const { projects, selectProject, setCurrentView, currentProject } = useMorpheusStore();
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
@@ -40570,7 +40680,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
   }, [regeneratingCoverId, uploadingCoverId]);
 
   const handleShareProject = useCallback((project: Project) => {
-    // Build a deterministic deep link the user can paste anywhere.
+    // Create a deterministic deep link the user can paste anywhere.
     // Honors the current origin so it works on local dev, dev Railway,
     // and production without configuration.
     const link = `${window.location.origin}/?project=${encodeURIComponent(project.id)}`;
@@ -40592,19 +40702,25 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
         setActionError('Cover must be an image file.');
         return;
       }
+      setActionError(null);
       setUploadingCoverId(projectId);
       try {
-        const form = new FormData();
-        form.append('file', file);
-        const url = `/api/projects/${encodeURIComponent(projectId)}/cover`;
-        const res = await fetch(url, { method: 'POST', body: form });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        setCoverCacheBusters((prev) => ({ ...prev, [projectId]: Date.now() }));
+        const result = await bridgeService.uploadProjectCover(projectId, file);
+        const bustedAt = Date.now();
+        setCoverCacheBusters((prev) => ({ ...prev, [projectId]: bustedAt }));
         // Bust the cover image cache for this project so the new one
         // shows up immediately.
-        setDisplayProjects((prev) => prev.map((p) => ({ ...p })));
+        setDisplayProjects((prev) =>
+          prev.map((p) =>
+            p.id === projectId
+              ? {
+                  ...p,
+                  coverImageUrl: result.coverImageUrl || p.coverImageUrl,
+                  coverSummary: result.coverSummary ?? p.coverSummary,
+                }
+              : p,
+          ),
+        );
       } catch (err) {
         console.error('cover upload failed:', err);
         setActionError('Could not upload cover image.');
@@ -40666,7 +40782,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
           setIsInitialProjectListLoading(false);
         }
       } catch (error) {
-        console.error('Failed to load Morpheus builds:', error);
+        console.error('Failed to load Morpheus projects:', error);
         if (!cancelled) {
           if (surfaceErrors) {
             setActionError('Failed to load web projects.');
@@ -40768,7 +40884,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
       setShowNewProjectModal(false);
       setNewProjectName('');
     } catch (error) {
-      console.error('Failed to create Morpheus build:', error);
+      console.error('Failed to create Morpheus project:', error);
       setActionError(error instanceof Error ? error.message : 'Failed to create project.');
     } finally {
       setIsCreatingProject(false);
@@ -40843,7 +40959,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
         return;
       }
     } catch (error) {
-      console.error('Failed to select Morpheus build:', error);
+      console.error('Failed to select Morpheus project:', error);
       restoreHomeWithError(error instanceof Error ? error.message : 'Failed to open project.');
     } finally {
       setOpeningProjectId(null);
@@ -40875,12 +40991,35 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
   const shouldShowHomeLoading = showSplash || isInitialProjectListLoading;
   const shouldFadeHomeLoading = showSplash && isSplashFading && !isInitialProjectListLoading;
 
-  const getProjectCover = (index: number) => PROJECT_COVERS[index % PROJECT_COVERS.length];
-  const coverForProject = (project: Project, index: number) => {
+  const coverForProject = (project: Project) => {
     const primary = withBridgeAccessToken(project.coverImageUrl);
     const bust = coverCacheBusters[project.id];
-    if (!primary) return getProjectCover(index);
+    if (!primary) return null;
     return bust ? `${primary}${primary.includes('?') ? '&' : '?'}coverUpload=${bust}` : primary;
+  };
+
+  const renderProjectCover = (
+    project: Project,
+    className: string,
+    options: { eager?: boolean; placeholderClassName?: string } = {},
+  ) => {
+    const coverImageUrl = coverForProject(project);
+    if (!coverImageUrl) {
+      return (
+        <ProjectCoverPlaceholder
+          projectName={project.name}
+          className={[className, options.placeholderClassName].filter(Boolean).join(' ')}
+        />
+      );
+    }
+    return (
+      <MediaImage
+        src={coverImageUrl}
+        alt={project.name}
+        className={className}
+        eager={options.eager}
+      />
+    );
   };
 
   const formatDate = (date: Date) =>
@@ -40899,7 +41038,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
   // const activeProjects = sortedProjects.filter((project) => project.status !== 'complete').length;
   // const completedProjects = sortedProjects.filter((project) => project.status === 'complete').length;
 
-  const renderProjectCard = (project: Project, index: number) => {
+  const renderProjectCard = (project: Project) => {
     const isOpening = openingProjectId === project.id;
     const isDeletingThis = deletingProjectId === project.id;
     // Phase-driven glow color matching the user's spec:
@@ -40946,11 +41085,11 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
           title={`${PROJECT_STATUS_LABELS[project.status]} · ${project.progress}%`}
         >
           <div className="directory-project-card-cover">
-            <MediaImage
-              src={coverForProject(project, index)}
-              alt={project.name}
-              className="directory-project-card-image"
+            <span
+              className={`directory-recent-list-dot directory-project-card-progress-light stage-${phaseStage}`}
+              aria-hidden="true"
             />
+            {renderProjectCover(project, 'directory-project-card-image')}
             {isOpening ? (
               <div className="directory-project-card-loading" aria-hidden>
                 <Loader2 size={18} className="btn-spinner" />
@@ -41090,8 +41229,8 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
           data-testid="home-projects-loading"
         >
           <LoadingScreen
-            message="Loading your prompt-to-film workspace, reference worlds, and recent visual builds."
-            bottomNote="Morpheus Wire · Project library · Visual builds"
+            message="Loading your prompt-to-film workspace, reference worlds, and recent visual projects."
+            bottomNote="Morpheus Wire · Project library · Visual projects"
             totalDurationSeconds={HOME_SPLASH_MIN_DURATION_MS / 1000}
           />
         </div>
@@ -41120,12 +41259,10 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
               <span className="directory-feature-portrait-kicker">
                 {featuredProject.id === lastOpenedProjectId ? 'Last opened' : 'Latest update'}
               </span>
-              <MediaImage
-                src={coverForProject(featuredProject, 0)}
-                alt={featuredProject.name}
-                className="directory-feature-portrait-image"
-                eager
-              />
+              {renderProjectCover(featuredProject, 'directory-feature-portrait-image', {
+                eager: true,
+                placeholderClassName: 'directory-feature-cover-placeholder',
+              })}
               <div className="directory-feature-portrait-overlay">
                 <h3 className="directory-feature-portrait-title">{featuredProject.name}</h3>
               </div>
@@ -41139,7 +41276,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
 
             {/* CENTER: project description + Open workspace CTA. */}
             <div className="directory-feature-description glass-panel">
-              <span className="directory-feature-kicker">Keep building the dream</span>
+              <span className="directory-feature-kicker">Keep shaping the dream</span>
               <h2 className="directory-feature-title">{featuredProject.name}</h2>
               <p className="directory-feature-summary">{projectSummary(featuredProject)}</p>
               <div className="directory-feature-meta">
@@ -41168,21 +41305,11 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
                   </>
                 )}
               </button>
-              {onOpenNewsMore ? (
-                <button
-                  type="button"
-                  className="directory-feature-news-cta"
-                  onClick={onOpenNewsMore}
-                >
-                  <Newspaper size={14} />
-                  News &amp; More
-                </button>
-              ) : null}
             </div>
 
             {/* RIGHT: quick recent-project list. */}
             <aside className="directory-recent-list glass-panel">
-              <span className="section-kicker">Recent builds</span>
+              <span className="section-kicker">Recent projects</span>
               <ul className="directory-recent-list-items">
                 {sortedProjects.slice(0, RECENT_PROJECT_LIMIT + 2).map((p) => {
                   const isActive = p.id === featuredProject.id;
@@ -41213,18 +41340,12 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
               <div className="directory-empty-state glass-panel">
             <span className="workspace-empty-kicker">Dream queue empty</span>
             <h2>Start with an idea.</h2>
-            <p>Share a prompt, script, or reference images. Morpheus Wire will build the first visual workspace from there.</p>
+            <p>Share a prompt, script, or reference images. Morpheus Wire will create the first visual workspace from there.</p>
             <div className="directory-empty-actions">
               <button type="button" className="btn-accent" onClick={openCreateProjectModal}>
                 <Plus size={15} />
-                Start the first film build
+                Start the first project
               </button>
-              {onOpenNewsMore ? (
-                <button type="button" className="btn-secondary" onClick={onOpenNewsMore}>
-                  <Newspaper size={15} />
-                  News &amp; More
-                </button>
-              ) : null}
             </div>
           </div>
             )}
@@ -41232,7 +41353,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
             <section className={`directory-recent-section glass-panel${isManageMode ? ' is-managing' : ''}`}>
           <div className="directory-section-header">
             <div>
-              <span className="section-kicker">All film builds</span>
+              <span className="section-kicker">All Projects</span>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -41249,7 +41370,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
 
           {visibleProjects.length > 0 ? (
             <div className="directory-project-grid">
-              {visibleProjects.map((project, index) => renderProjectCard(project, isManageMode ? index : index + 1))}
+              {visibleProjects.map((project) => renderProjectCard(project))}
             </div>
           ) : featuredProject ? (
             <div className="directory-recent-empty">
@@ -41285,7 +41406,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
             }}
           >
             <div className="modal-header">
-              <h3 className="modal-title">Start a Morpheus Wire build</h3>
+              <h3 className="modal-title">Start a Morpheus Wire project</h3>
               <p className="modal-subtitle">
                 Name the dream first. You will add the idea, script, and reference images next.
               </p>
@@ -41298,7 +41419,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
             ) : null}
 
             <div className="modal-form-group">
-              <label className="field-label">Film build name *</label>
+              <label className="field-label">Project name *</label>
               <input
                 type="text"
                 className="input-field"
@@ -41335,7 +41456,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
                     <span>Creating…</span>
                   </>
                 ) : (
-                  'Start Build'
+                  'Start Project'
                 )}
               </button>
             </div>
@@ -42466,7 +42587,7 @@ export function LandingPage({
 
   const copy = useMemo(() => {
     if (isAuthenticatedLanding) {
-      return 'You are signed in. Open the studio when you are ready to continue building.';
+      return 'You are signed in. Open the studio when you are ready to continue the project.';
     }
     if (mode === 'reset_password') {
       return 'Set a new password, then return to the studio with the same approved email.';
@@ -43438,7 +43559,7 @@ export function LoadingScreen({
   headlineItems,
   compact = false,
   showProgress = true,
-  bottomNote = 'Dream · Connect · Build',
+  bottomNote = 'Dream · Connect · Create',
   showBackButton,
   onBack,
   backLabel = 'Back',
@@ -43544,7 +43665,7 @@ export function LoadingScreen({
           <div className="mw-loader-bottom-note">{bottomNote}</div>
           <div className="mw-loader-bottom-right">
             <span>
-              <span className="mw-loader-bottom-dot" /> Guided build
+              <span className="mw-loader-bottom-dot" /> Guided project
             </span>
             <span>Private beta</span>
           </div>
@@ -43783,7 +43904,7 @@ export function MainStage() {
           Review Your Materials
         </h2>
         <p style={{ color: 'var(--text-secondary)' }}>
-          Organize the idea, entity notes, and uploaded references before the next build step.
+          Organize the idea, entity notes, and uploaded references before the next project step.
         </p>
       </div>
 
@@ -46797,7 +46918,7 @@ function formatBlockedReason(reason: string): string {
     // so a user knows the pipeline is paused waiting on a fix, not crashed.
     graph_validation: 'Validator needs your input — open chat in apply mode and ask Morpheus to fix the flagged item',
     pipeline_fail: 'Pipeline blocked — open the activity feed for the actionable detail and ask Morpheus to repair',
-    phase_4_references_blocked: 'Reference build blocked — review the failed assets and re-run, or ask Morpheus to regenerate them',
+    phase_4_references_blocked: 'Reference project blocked — review the failed assets and re-run, or ask Morpheus to regenerate them',
     phase_6_video_generation_blocked: 'Video generation blocked — every clip failed (likely Replicate outage); retry shortly',
     unknown: 'Pipeline blocked — see the activity feed for details',
   };
@@ -47144,12 +47265,12 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
               className="btn-accent nav-create-btn"
               type="button"
               data-testid="home-start-creating"
-              aria-label="Create new film build"
-              title="Create new film build"
+              aria-label="Create new film project"
+              title="Create new film project"
               onClick={handleStartCreating}
             >
               <Plus size={16} />
-              New Build
+              New Project
             </button>
           ) : showProjectChrome && currentProject ? (
             <>
@@ -47161,7 +47282,7 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
                   data-testid="workflow-continue-button"
                   disabled={continueDisabled}
                   aria-busy={isContinuing}
-                  aria-label={showExportAction ? 'Export film' : 'Continue build'}
+                  aria-label={showExportAction ? 'Export film' : 'Continue project'}
                   title={
                     showExportAction
                       ? exportUrl
@@ -47865,7 +47986,7 @@ export function OnboardingWizard() {
             name: PIPELINE_WORKER_NAMES.creativeOutline,
             status: 'running',
             progress: 5,
-            message: job.message || 'Building the creative outline, Bible, and scene packs...',
+            message: job.message || 'Preparing the creative outline, Bible, and scene packs...',
           },
         ]);
         updateProjectStatus(currentProject.id, 'generating_assets');
@@ -47879,7 +48000,7 @@ export function OnboardingWizard() {
         // banner sits below the fold on small screens and the user is
         // commonly already scrolled to the submit button. The toast is
         // the only surface that's visible from any scroll position.
-        toast.error('Could not start the build', { description: message });
+        toast.error('Could not start the project', { description: message });
       } finally {
         setIsSubmitting(false);
       }
@@ -48342,7 +48463,7 @@ export function OnboardingWizard() {
                   <span>Wiring the dream…</span>
                 </>
               ) : (
-                'Build Visual Plan'
+                'Create Visual Plan'
               )
             ) : (
               'Next'
@@ -52979,7 +53100,7 @@ const HOME_STEPS: Step[] = [
   {
     target: '[data-tour="project-status"]',
     content:
-      'Your active build status sits up top — phase, gate, and a quick way back to your projects list.',
+      'Your active project status sits up top — phase, gate, and a quick way back to your projects list.',
     skipBeacon: true,
   },
 ];
@@ -52988,7 +53109,7 @@ const PROJECT_STEPS: Step[] = [
   {
     target: '[data-tour="left-panel"]',
     content:
-      'The build flow lives on the left. Pick a tab to see the cast, locations, props, frames, or final video.',
+      'The project flow lives on the left. Pick a tab to see the cast, locations, props, frames, or final video.',
     skipBeacon: true,
   },
   {
@@ -53649,7 +53770,7 @@ export function WorkerNavStrip() {
           </div>
           <div className="nav-worker-strip-copy">
             <span className="nav-worker-strip-message">
-              {primaryWorker?.message || 'Build failed'}
+              {primaryWorker?.message || 'Project failed'}
             </span>
             {failureMessage && failureMessage !== primaryWorker?.message ? (
               <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
@@ -53662,7 +53783,7 @@ export function WorkerNavStrip() {
           <span
             className="worker-events-badge is-error"
             data-testid="nav-worker-failure-badge"
-            title={failureMessage || 'Build failed'}
+            title={failureMessage || 'Project failed'}
           >
             Failed
           </span>
@@ -53696,7 +53817,7 @@ export function WorkerNavStrip() {
             {isStaleReviewGate
               ? 'Ready for review — click Continue'
               : isStalledSentinel
-                ? 'Investigating — build appears stalled'
+                ? 'Investigating — project appears stalled'
                 : lineCopy}
           </span>
           {(subCounterText || etaText) && (
@@ -53714,7 +53835,7 @@ export function WorkerNavStrip() {
           <span
             className="nav-worker-stale-banner nav-worker-stalled-indicator"
             data-testid="nav-worker-stalled-indicator"
-            title={`Build appears stalled (${Math.round(subProgress?.stalledForSeconds ?? 0)}s since last update)`}
+            title={`Project appears stalled (${Math.round(subProgress?.stalledForSeconds ?? 0)}s since last update)`}
           >
             Investigating
           </span>
@@ -53789,8 +53910,8 @@ function WorkerResumeButton({
       disabled={isResuming}
       data-testid="nav-worker-resume-btn"
       data-worker-id={workerId}
-      aria-label={pausedMessage ? `Resume paused build: ${pausedMessage}` : 'Resume paused build'}
-      title={pausedMessage ? `Resume: ${pausedMessage}` : 'Resume paused build'}
+      aria-label={pausedMessage ? `Resume paused project: ${pausedMessage}` : 'Resume paused project'}
+      title={pausedMessage ? `Resume: ${pausedMessage}` : 'Resume paused project'}
     >
       <Play size={11} />
       <span>{isResuming ? 'Resuming...' : 'Resume'}</span>
@@ -53849,8 +53970,8 @@ function WorkerRetryButton({
       disabled={isRetrying}
       data-testid="nav-worker-retry-btn"
       data-worker-id={workerId}
-      aria-label={failureMessage ? `Retry failed build: ${failureMessage}` : 'Retry failed build'}
-      title={failureMessage ? `Retry: ${failureMessage}` : 'Retry failed build'}
+      aria-label={failureMessage ? `Retry failed project: ${failureMessage}` : 'Retry failed project'}
+      title={failureMessage ? `Retry: ${failureMessage}` : 'Retry failed project'}
     >
       <RefreshCw size={11} />
       <span>{isRetrying ? 'Retrying...' : 'Retry'}</span>
@@ -58905,7 +59026,7 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
           <div className="team-console-usage-empty">
             <Receipt size={20} />
             <p>
-              No expense reports yet. Click <em>Generate latest</em> to build the previous calendar month's
+              No expense reports yet. Click <em>Generate latest</em> to generate the previous calendar month's
               report, or wait for the scheduled job on the 1st.
             </p>
           </div>
@@ -68534,7 +68655,7 @@ export interface SiteConfig {
 
 export const siteConfig: SiteConfig = {
   title: "Morpheus Wire",
-  description: "Dream, prompt, and see your idea become moving images with the first natural-language video building engine.",
+  description: "Dream, prompt, and see your idea become moving images with the first natural-language video project engine.",
   language: "en",
 };
 
@@ -68577,7 +68698,7 @@ export const heroConfig: HeroConfig = {
   title: "Morpheus Wire",
   subtitle: "Dream. Prompt. See.",
   backgroundImage: "/hero-lighthouse.jpg",
-  servicesLabel: "Natural language video building",
+  servicesLabel: "Natural language video projects",
   copyright: "Prompt to film. Script to visuals.",
 };
 
@@ -68600,7 +68721,7 @@ export interface AboutConfig {
 
 export const aboutConfig: AboutConfig = {
   titleLine1: "The first natural-language",
-  titleLine2: "video building engine",
+  titleLine2: "video project engine",
   description: "Morpheus Wire turns an idea, script, treatment, or reference image pack into a living production workspace: story logic, cast, locations, composed frames, timeline clips, and final delivery.",
   image1: "/storyboard-01.jpg",
   image1Alt: "Composed frame generated from a natural language prompt",
@@ -68630,9 +68751,9 @@ export interface WorksConfig {
 
 export const worksConfig: WorksConfig = {
   title: "From idea to moving image",
-  subtitle: "Use your own references, share the concept, then watch Morpheus Wire build the visual path from script to frames.",
+  subtitle: "Use your own references, share the concept, then watch Morpheus Wire create the visual path from script to frames.",
   projects: [
-    { id: 1, title: "Prompt to Film", category: "Natural language build", image: "/storyboard-02.jpg" },
+    { id: 1, title: "Prompt to Film", category: "Natural language project", image: "/storyboard-02.jpg" },
     { id: 2, title: "Script to Visuals", category: "Scene and frame generation", image: "/storyboard-04.jpg" },
     { id: 3, title: "Reference-Guided Worlds", category: "Cast, locations, and props", image: "/timeline-02.jpg" },
   ],
@@ -68674,7 +68795,7 @@ export const servicesConfig: ServicesConfig = {
     {
       id: "see",
       title: "See",
-      description: "Review visual references, generated frames, timeline frames, clip previews, and the assembled film as the system builds.",
+      description: "Review visual references, generated frames, timeline frames, clip previews, and the assembled film as the system creates.",
       image: "/timeline-03.jpg",
     },
   ],
@@ -68765,7 +68886,7 @@ export const faqConfig: FAQConfig = {
   faqs: [
     {
       question: "What is Morpheus Wire?",
-      answer: "Morpheus Wire is a natural-language video building engine: describe an idea, upload references, and move through script, frame, clip, and export review.",
+      answer: "Morpheus Wire is a natural-language video project engine: describe an idea, upload references, and move through script, frame, clip, and export review.",
     },
     {
       question: "Can I use my own images?",
@@ -68802,7 +68923,7 @@ export interface BlogConfig {
 }
 
 export const blogConfig: BlogConfig = {
-  title: "Build notes from the wire",
+  title: "Project notes from the wire",
   subtitle: "Product notes on natural-language production, reference-guided generation, and prompt-to-film workflows.",
   allPostsLabel: "All notes",
   readMoreLabel: "Read note",
@@ -68848,7 +68969,7 @@ export const contactConfig: ContactConfig = {
   nameLabel: "Name",
   emailLabel: "Email",
   projectTypeLabel: "Project type",
-  projectTypePlaceholder: "Choose a build path",
+  projectTypePlaceholder: "Choose a project path",
   projectTypeOptions: [
     { value: "prompt-to-film", label: "Prompt to film" },
     { value: "script-to-visuals", label: "Script to visuals" },
@@ -68892,10 +69013,10 @@ export const footerConfig: FooterConfig = {
     { label: "Access", href: "#contact" },
     { label: "FAQ", href: "#faq" },
   ],
-  ctaText: "Start a film build",
+  ctaText: "Start a film project",
   ctaHref: "#contact",
   copyright: "© Morpheus Wire",
-  tagline: "The natural-language video building engine.",
+  tagline: "The natural-language video project engine.",
 };
 ```
 
@@ -71931,7 +72052,7 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   draft: 'Draft',
   onboarding: 'Setup',
   skeleton_review: 'Context Review',
-  generating_assets: 'Script Build',
+  generating_assets: 'Script Setup',
   entity_review: 'Reference Upload',
   generating_references: 'Reference Asset Generation',
   reference_review: 'Asset Review',
@@ -71957,8 +72078,8 @@ export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
 };
 
 export const PIPELINE_WORKER_NAMES = {
-  creativeOutline: 'Script Build',
-  creativeBuild: 'Script Build',
+  creativeOutline: 'Script Setup',
+  creativeBuild: 'Script Setup',
   referencePopulate: 'Reference Asset Generation',
   frameGeneration: 'Frame Generation',
   videoGeneration: 'Video Generation',
@@ -71975,7 +72096,7 @@ export function continueTitleForGate(gate: WorkflowGate): string {
 export function continueButtonLabelForGate(gate: WorkflowGate): string {
   switch (gate) {
     case 'skeleton':
-      return 'Build Script';
+      return 'Create Script';
     case 'entity_review':
       return 'Generate References';
     case 'references':
@@ -72101,11 +72222,11 @@ export function tabUnlockHint(tabId: TabType): string {
     case 'script':
       return 'Script unlocks once Phase 1 writes frame beats.';
     case 'cast':
-      return 'Cast unlocks after the script build, before reference assets are generated.';
+      return 'Cast unlocks after the script setup, before reference assets are generated.';
     case 'locations':
-      return 'Locations unlocks after the script build, before reference assets are generated.';
+      return 'Locations unlocks after the script setup, before reference assets are generated.';
     case 'props':
-      return 'Props unlocks after the script build, before reference assets are generated.';
+      return 'Props unlocks after the script setup, before reference assets are generated.';
     case 'storyboard':
       return 'Frames unlock once image generation produces the first composed frame.';
     case 'video':
@@ -78922,13 +79043,18 @@ async function bridgeFetch<T>(path: string, options: RequestInit = {}, allowRetr
   const authHeaders: Record<string, string> = bridgeAccessToken
     ? { Authorization: `Bearer ${bridgeAccessToken}` }
     : {};
+  const callerHeaders = new Headers(options.headers || {});
+  const shouldSetJsonContentType = !(options.body instanceof FormData) && !callerHeaders.has('Content-Type');
+  const headers: Record<string, string> = {
+    ...(shouldSetJsonContentType ? { 'Content-Type': 'application/json' } : {}),
+    ...authHeaders,
+  };
+  callerHeaders.forEach((value, name) => {
+    headers[name] = value;
+  });
   const response = await fetch(`${bridgeBaseUrl}${path}`, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...authHeaders,
-      ...(options.headers || {}),
-    },
+    headers,
   });
 
   if (!response.ok) {
@@ -79085,6 +79211,40 @@ export const bridgeService = {
       generationStatus?: string | null;
       bytes?: number;
     }>(`/bridge/projects/${encodeURIComponent(projectId)}/cover/regenerate`, { method: 'POST' });
+    const coverImageUrl = withBridgeAccessToken(result.coverImageUrl || result.imageUrl) ?? null;
+    return {
+      ...result,
+      imageUrl: coverImageUrl,
+      coverImageUrl,
+      coverSummary: result.coverSummary ?? null,
+    };
+  },
+
+  async uploadProjectCover(projectId: string, file: File): Promise<{
+    applied: boolean;
+    projectId: string;
+    path: string;
+    imageUrl: string | null;
+    coverImageUrl: string | null;
+    coverSummary: string | null;
+    generationStatus?: string | null;
+    bytes?: number;
+  }> {
+    const form = new FormData();
+    form.append('file', file);
+    const result = await bridgeFetch<{
+      applied: boolean;
+      projectId: string;
+      path: string;
+      imageUrl?: string | null;
+      coverImageUrl?: string | null;
+      coverSummary?: string | null;
+      generationStatus?: string | null;
+      bytes?: number;
+    }>(`/bridge/projects/${encodeURIComponent(projectId)}/cover`, {
+      method: 'POST',
+      body: form,
+    });
     const coverImageUrl = withBridgeAccessToken(result.coverImageUrl || result.imageUrl) ?? null;
     return {
       ...result,
@@ -82452,7 +82612,13 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "bridge_cover_heal_sync_failed",
     "bridge_cover_healed_signed_url_failed",
     "bridge_cover_placeholder",
+    "bridge_cover_regenerate_failed_writing_fallback",
+    "bridge_cover_regenerate_project_row_patch_failed",
+    "bridge_cover_regenerated",
     "bridge_cover_signed_url_failed",
+    "bridge_cover_sync_failed",
+    "bridge_cover_upload_project_row_patch_failed",
+    "bridge_cover_uploaded",
     "bridge_list_projects_cloud_lookup_failed",
     "bridge_project_update_failed",
     "bridge_project_updated",
@@ -82475,6 +82641,10 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "delete_project_table_failed",
     "ensure_project_slug_conflict_retry",
     "fetch_user_project_approvals_failed",
+    "featured_demo_asset_urls_unavailable",
+    "featured_demo_image_transform_sign_failed",
+    "featured_demo_scaffold_hydrate_failed",
+    "featured_demo_setting_unavailable",
     "failed_queue_job_lookup_failed",
     "frame_export_asset_read_failed",
     "frame_generated",
@@ -82491,6 +82661,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "handler_replicate_prediction_create_failed",
     "handler_replicate_prediction_created",
     "handler_replicate_prediction_poll_failed",
+    "handler_replicate_prediction_safety_retry",
     "handler_replicate_prediction_status",
     "http_request_failed",
     "hydrate_asset_failed",
@@ -136627,7 +136798,8 @@ class PromptPairValidator:
         Checks:
           - image ref_images is non-empty
           - ref_images count does not exceed documented maximum (14)
-          - If visible cast present, at least one cast composite ref is expected
+          - visible cast is validated by structured prompt evidence; base cast
+            composites are cast-bible source assets, not mandatory frame refs
           - video input_image_path filename matches image out_path filename
         """
         issues: list[PromptPairIssue] = []
@@ -136644,8 +136816,8 @@ class PromptPairValidator:
                 severity=IssueSeverity.WARNING,
                 description="Image prompt ref_images is empty — no reference images will be sent",
                 suggested_fix=(
-                    "resolve_ref_images should always return at least a cast composite "
-                    "or location primary image. Verify asset files exist on disk."
+                    "Prompt assembly should return at least one frame-owned cast media, "
+                    "location primary, or prop reference image when assets exist on disk."
                 ),
             ))
 
@@ -136664,27 +136836,6 @@ class PromptPairValidator:
                     "Verify the cap logic is applying correctly."
                 ),
             ))
-
-        # Visible cast members should have at least one cast composite in refs
-        if visible_cast and ref_images:
-            cast_refs = [
-                r for r in ref_images
-                if "cast" in r.lower() or "composite" in r.lower()
-            ]
-            if not cast_refs:
-                issues.append(PromptPairIssue(
-                    category=PromptPairCategory.REFERENCE_LIST_PARITY,
-                    frame_id=frame_id,
-                    severity=IssueSeverity.WARNING,
-                    description=(
-                        f"FrameNode has {len(visible_cast)} visible cast member(s) "
-                        "but no cast composite ref images found in ref_images"
-                    ),
-                    suggested_fix=(
-                        "resolve_ref_images should include cast composites for each visible "
-                        "cast member. Verify cast composite images exist in the project."
-                    ),
-                ))
 
         # video input_image_path filename must match image out_path filename
         img_out = (image_prompt.get("out_path") or "").strip()
@@ -173564,7 +173715,7 @@ Usage
 
 Env / settings
 --------------
-  * REP-Box assumed at http://localhost:8000.
+  * REP-Box URL read from REPBOX_URL, defaulting to http://localhost:8000.
   * Auth creds read from ~/.claude/.env via standard naming
     (MORPHEUSWIRE_DEV_USER_EMAIL / MORPHEUSWIRE_DEV_USER_PASSWORD).
 """
@@ -173579,7 +173730,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SANDBOX = "http://localhost:8000"
+SANDBOX = os.environ.get("REPBOX_URL", "http://localhost:8000").rstrip("/")
 LOG_PATH = Path("/tmp/repbox_walk_log.jsonl")
 
 
@@ -184128,6 +184279,11 @@ def _iter_literal_event_uses() -> list[EventUse]:
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
                 function_name = _call_name(node.func)
+                for keyword in node.keywords:
+                    if keyword.arg == "event_name":
+                        value = _literal_string(keyword.value)
+                        if value is not None:
+                            uses.append(EventUse(value, path, node.lineno))
                 if function_name in EVENT_FUNCTIONS:
                     for keyword in node.keywords:
                         if keyword.arg == "event":
@@ -185470,11 +185626,14 @@ def test_auth_bootstrap_surfaces_transient_auth_as_retryable_503() -> None:
 ```python
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
+from starlette.datastructures import Headers, UploadFile
 
 from web.routes import gateway_bridge_covers
 
@@ -185540,6 +185699,75 @@ def test_bridge_regenerate_project_cover_updates_listing_metadata(tmp_path: Path
     assert calls["touch"][0] == ("owner_1", "project_1")
     assert calls["touch"][1]["cover_image_url"] == result["coverImageUrl"]
     assert "manifest_summary" not in calls["touch"][1]
+
+
+def test_bridge_upload_project_cover_persists_and_updates_listing_metadata(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    deps = _deps(tmp_path, calls)
+
+    import asyncio
+
+    raw = BytesIO()
+    Image.new("RGB", (24, 32), (200, 40, 90)).save(raw, format="PNG")
+    raw.seek(0)
+    upload = UploadFile(
+        filename="cover.png",
+        file=raw,
+        headers=Headers({"content-type": "image/png"}),
+    )
+
+    result = asyncio.run(
+        gateway_bridge_covers.bridge_upload_project_cover(
+            "project_1",
+            object(),
+            upload,
+            deps=deps,
+        )
+    )
+
+    cover_path = tmp_path / "owner_1" / "project_1" / "reports" / "project_cover.png"
+    meta_path = tmp_path / "owner_1" / "project_1" / "reports" / "project_cover_meta.json"
+
+    assert result["applied"] is True
+    assert result["coverImageUrl"].startswith("/bridge/projects/project_1/cover?v=")
+    assert result["coverSummary"] == "User uploaded project cover."
+    assert cover_path.exists()
+    assert gateway_bridge_covers.bridge_cover_is_valid(cover_path.parent.parent)
+    assert gateway_bridge_covers.json.loads(meta_path.read_text(encoding="utf-8"))["generationStatus"] == "uploaded"
+    assert calls["touch"][0] == ("owner_1", "project_1")
+    assert calls["touch"][1]["cover_image_url"] == result["coverImageUrl"]
+
+
+def test_bridge_regenerate_project_cover_writes_fallback_when_generator_fails(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    deps = _deps(tmp_path, calls)
+
+    async def fail_regenerate(_project_id: str, _project_dir: Path) -> dict[str, Any]:
+        raise RuntimeError("cover model unavailable")
+
+    deps = replace(deps, regenerate_project_cover=fail_regenerate)
+
+    import asyncio
+
+    result = asyncio.run(
+        gateway_bridge_covers.bridge_regenerate_project_cover(
+            "project_1",
+            object(),
+            deps=deps,
+        )
+    )
+
+    cover_path = tmp_path / "owner_1" / "project_1" / "reports" / "project_cover.png"
+    meta_path = tmp_path / "owner_1" / "project_1" / "reports" / "project_cover_meta.json"
+    meta = gateway_bridge_covers.json.loads(meta_path.read_text(encoding="utf-8"))
+
+    assert result["applied"] is True
+    assert result["coverImageUrl"].startswith("/bridge/projects/project_1/cover?v=")
+    assert result["generationStatus"] == "regenerate_fallback"
+    assert meta["generationStatus"] == "regenerate_fallback"
+    assert cover_path.exists()
+    assert gateway_bridge_covers.bridge_cover_is_valid(cover_path.parent.parent)
+    assert calls["touch"][0] == ("owner_1", "project_1")
 ```
 
 ## `tests/test_gateway_bridge_job_routes.py`
@@ -185878,6 +186106,38 @@ def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:
         "project_id": "project_1",
         "patch": {"name": "Renamed Project"},
     }
+
+
+def test_summary_from_row_does_not_fabricate_missing_cover_url(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, {})
+
+    summary = gateway_bridge_projects.summary_from_row(
+        {
+            "id": "project_1",
+            "name": "Project One",
+            "cover_image_url": None,
+            "manifest_summary": {},
+        },
+        deps=deps,
+    )
+
+    assert summary["coverImageUrl"] is None
+
+
+def test_summary_from_row_discards_legacy_remote_cover_placeholder(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, {})
+
+    summary = gateway_bridge_projects.summary_from_row(
+        {
+            "id": "project_1",
+            "name": "Project One",
+            "cover_image_url": "/bridge/projects/project_1/cover?v=remote",
+            "manifest_summary": {},
+        },
+        deps=deps,
+    )
+
+    assert summary["coverImageUrl"] is None
 
 
 def test_bridge_select_project_starts_runtime_and_marks_opened(tmp_path: Path) -> None:
@@ -187243,7 +187503,7 @@ def test_repair_creative_output_parity_drops_orphan_and_backfills_required_keys(
 
     assert "orphan contract" not in repaired
     assert "kept contract" in repaired
-    assert "| video_optimized_prompt_block: subject in scene; ambient lighting; neutral mood" in repaired
+    assert "| video_optimized_prompt_block: subject in scene; neutral mood" in repaired
     assert "| dialogue.coverage: none" in repaired
     assert "| _backfilled:" in repaired
     assert any("dropped 1 orphan" in item for item in logs)
@@ -189498,8 +189758,8 @@ def test_translate_entities_produces_cast(canonical_doc, canonical_maps):
 def test_translate_entities_cast_has_state_variants(canonical_doc, canonical_maps):
     name_map, cast_meta, loc_meta, prop_meta = canonical_maps
     skeleton = _manifest_translate_entities(canonical_doc, name_map, cast_meta, loc_meta, prop_meta)
-    variant_lines = [line for line in skeleton if "[//:variants" in line]
-    assert len(variant_lines) == 3  # sarah has 2 states, marshall has 1
+    state_lines = [line for line in skeleton if "[//:age_state" in line]
+    assert len(state_lines) == 3  # sarah has 2 states, marshall has 1
 
 
 def test_translate_entities_produces_location(canonical_doc, canonical_maps):
@@ -199221,14 +199481,15 @@ def test_run_phase_7_export_closes_manifest_for_valid_export(tmp_path: Path) -> 
     assert ("save_report", 7, "ffmpeg_export", 2) in calls
 
 
-def test_run_phase_7_export_blocks_when_no_clips_normalize(tmp_path: Path) -> None:
+def test_run_phase_7_export_blocks_immediately_when_no_clips_exist(tmp_path: Path) -> None:
     calls: list[Any] = []
     context = _context(tmp_path, calls, manifest={"slug": "demo", "frames": []})
 
-    with pytest.raises(RuntimeError, match="0 of 0 clips normalized"):
+    with pytest.raises(RuntimeError, match="no video clips found"):
         run_phase_7_export(context, dry_run=False)
 
-    assert ("save_report", 7, "ffmpeg_export", 0) in calls
+    assert any(call[0] == "err" and "No clips found" in call[1] for call in calls)
+    assert not any(call[0] == "save_report" for call in calls)
     assert not any(call[0] == "mark_complete" for call in calls)
 ```
 
@@ -199718,8 +199979,8 @@ only after proving the gateway is connected to Supabase. It writes a fresh
 inspection fixture to:
     tests/projects/test-<timestamp>/
 
-It intentionally has no fixture-reuse, skip-on-missing-server, mock API, or
-no-Supabase mode. A missing live stack is a failing smoke test.
+It intentionally has no fixture-reuse, mock API, no-Supabase mode, or local
+opt-out gate. A missing live stack is a failing smoke test.
 
 It intentionally exercises the current graph-driven path:
     graph -> materialize -> prompt assembly -> reference asset generation ->
@@ -199798,7 +200059,6 @@ TIMESTAMP = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 TESTS_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = TESTS_DIR / "projects" / f"test-{TIMESTAMP}"
 SUMMARY_PATH = PROJECT_DIR / "smoke_summary.json"
-
 STYLE_PREFIX = (
     "live action, clinical midnight thriller photography with hard edge practicals "
     "and cool city spill carving subjects out of shadow. "
@@ -200322,11 +200582,11 @@ class PipelineSmokeE2ETest(unittest.TestCase):
         self.assertCountEqual(
             image_prompt["ref_images"],
             [
-                "cast/composites/cast_nova_ref.png",
                 "locations/primary/loc_rooftop.png",
                 "props/generated/prop_signal_pager.png",
             ],
         )
+        self.assertEqual(image_prompt["reference_manifest"]["cast_composites"], [])
         self.assertIn("SHOT DESCRIPTION:", image_prompt["prompt"])
         self.assertNotIn("CONTINUITY:", image_prompt["prompt"])
         self.assertIn("reading the vibrating pager", image_prompt["prompt"])
@@ -200341,6 +200601,10 @@ class PipelineSmokeE2ETest(unittest.TestCase):
 
         self.assertEqual(frames["f_002"]["castIds"], ["cast_nova"])
         self.assertEqual(frames["f_002"]["propIds"], ["prop_signal_pager"])
+        self.assertEqual(
+            frames["f_002"]["castBibleSnapshot"]["characters"][0]["appearance_notes"]["composite_path"],
+            "cast/composites/cast_nova_ref.png",
+        )
         self.assertEqual(frames["f_002"]["generatedImagePath"], "frames/composed/f_002_gen.png")
         self.assertEqual(frames["f_002"]["videoPath"], "video/clips/f_002.mp4")
 
@@ -220302,14 +220566,7 @@ def workspace_state_with_user_project_row(
 def project_cover_url(project_id: str, cover_path: Path) -> str | None:
     if cover_path.exists():
         return f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
-    manifest_path = cover_path.parent.parent / "project_manifest.json"
-    cache_buster = "remote"
-    if manifest_path.exists():
-        try:
-            cache_buster = str(manifest_path.stat().st_mtime_ns)
-        except OSError:
-            pass
-    return f"/bridge/projects/{project_id}/cover?v={cache_buster}"
+    return None
 
 
 def build_project_summary_scoped(
@@ -222516,9 +222773,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 from PIL import Image, ImageDraw, ImageFont
+
+from web.sidecar_upload_helpers import record_cover_upload_meta, save_cover_upload_as_png
 
 
 @dataclass(frozen=True)
@@ -222558,8 +222817,14 @@ def placeholder_project_cover_url(project_id: str) -> str:
 def bridge_cover_is_valid(project_dir: Path) -> bool:
     cover_path = project_dir / "reports" / "project_cover.png"
     try:
-        return cover_path.exists() and cover_path.stat().st_size >= COVER_MIN_VALID_SIZE
-    except OSError:
+        if not cover_path.exists() or not cover_path.is_file():
+            return False
+        if cover_path.stat().st_size >= COVER_MIN_VALID_SIZE:
+            return True
+        with Image.open(cover_path) as image:
+            image.verify()
+        return True
+    except (OSError, ValueError):
         return False
 
 
@@ -222889,6 +223154,89 @@ async def ensure_bridge_project_cover(
     return bridge_cover_is_valid(project_dir)
 
 
+async def sync_bridge_project_cover_outputs(
+    project_id: str,
+    project_dir: Path,
+    *,
+    status: str,
+    deps: GatewayBridgeCoverDependencies,
+) -> None:
+    persistence = deps.get_assets_persistence(None)
+    if persistence is None:
+        return
+    for rel in (
+        "reports/project_cover.png",
+        "reports/project_cover_summary.md",
+        "reports/project_cover_meta.json",
+        "project_manifest.json",
+    ):
+        path = project_dir / rel
+        if not path.exists() or not path.is_file():
+            continue
+        try:
+            await persistence.ensure_asset_synced(
+                project_dir,
+                rel,
+                local_path=path,
+                metadata={"source": "bridge_project_cover", "status": status},
+            )
+        except Exception as exc:
+            deps.gateway_log(
+                logging.WARNING,
+                "bridge_cover_sync_failed",
+                project_id=project_id,
+                rel_path=rel,
+                status=status,
+                error=str(exc)[:300],
+            )
+
+
+async def touch_bridge_project_cover_row(
+    owner_user_id: str,
+    project_id: str,
+    image_url: str,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+    event_name: str,
+) -> None:
+    try:
+        await deps.touch_user_project_row(
+            owner_user_id,
+            project_id,
+            cover_image_url=image_url,
+        )
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            event_name,
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+
+
+def bridge_project_cover_response(
+    project_id: str,
+    project_dir: Path,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+) -> dict[str, Any]:
+    cover_path = project_dir / "reports" / "project_cover.png"
+    meta = deps.read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
+    meta = meta if isinstance(meta, dict) else {}
+    image_url = f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
+    cover_summary = str(meta.get("summary") or "").strip() or None
+    return {
+        "applied": True,
+        "projectId": project_id,
+        "path": "reports/project_cover.png",
+        "imageUrl": image_url,
+        "coverImageUrl": image_url,
+        "coverSummary": cover_summary,
+        "generationStatus": meta.get("generationStatus"),
+        "bytes": cover_path.stat().st_size,
+    }
+
+
 async def bridge_project_cover(
     project_id: str,
     request: Request,
@@ -222957,6 +223305,47 @@ async def bridge_project_cover(
     )
 
 
+async def bridge_upload_project_cover(
+    project_id: str,
+    request: Request,
+    file: UploadFile,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    if file.content_type and not file.content_type.startswith("image/"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cover must be an image, got {file.content_type}",
+        )
+
+    data = await file.read()
+    save_cover_upload_as_png(project_dir, data)
+    record_cover_upload_meta(project_dir)
+    if not bridge_cover_is_valid(project_dir):
+        raise HTTPException(status_code=415, detail="Uploaded cover did not produce a valid image.")
+
+    await sync_bridge_project_cover_outputs(project_id, project_dir, status="uploaded", deps=deps)
+    response = bridge_project_cover_response(project_id, project_dir, deps=deps)
+    await touch_bridge_project_cover_row(
+        owner_user_id,
+        project_id,
+        str(response["coverImageUrl"]),
+        deps=deps,
+        event_name="bridge_cover_upload_project_row_patch_failed",
+    )
+    deps.gateway_log(
+        logging.INFO,
+        "bridge_cover_uploaded",
+        project_id=project_id,
+        bytes=response["bytes"],
+    )
+    return response
+
+
 async def bridge_regenerate_project_cover(
     project_id: str,
     request: Request,
@@ -222967,46 +223356,49 @@ async def bridge_regenerate_project_cover(
     owner_user_id = str(user.get("id") or "")
     project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
 
-    result = await deps.regenerate_project_cover(project_id, project_dir) or {}
-    cover_path = project_dir / "reports" / "project_cover.png"
-    if not bridge_cover_is_valid(project_dir):
-        raise HTTPException(status_code=502, detail="Project cover regeneration did not produce a valid cover image.")
-
-    meta = deps.read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
-    meta = meta if isinstance(meta, dict) else {}
-    image_url = f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
-    cover_summary = str(meta.get("summary") or "").strip() or None
-
+    result: dict[str, Any] = {}
+    fallback_reason = ""
     try:
-        await deps.touch_user_project_row(
-            owner_user_id,
-            project_id,
-            cover_image_url=image_url,
-        )
+        result = await deps.regenerate_project_cover(project_id, project_dir) or {}
     except Exception as exc:
+        fallback_reason = str(exc)[:500]
         deps.gateway_log(
             logging.WARNING,
-            "bridge_cover_regenerate_project_row_patch_failed",
+            "bridge_cover_regenerate_failed_writing_fallback",
             project_id=project_id,
-            error=str(exc)[:300],
+            error=fallback_reason,
         )
+
+    if not bridge_cover_is_valid(project_dir):
+        payload = build_bridge_cover_payload(project_dir, deps=deps)
+        write_bridge_cover_fallback(project_dir, payload)
+        write_bridge_cover_meta(project_dir, payload, status="regenerate_fallback", deps=deps)
+        result = {
+            **result,
+            "generationStatus": "regenerate_fallback",
+            "generationError": fallback_reason or "regenerate_missing_valid_output",
+        }
+
+    status = str(result.get("generationStatus") or "").strip() or "generated"
+    await sync_bridge_project_cover_outputs(project_id, project_dir, status=status, deps=deps)
+    response = bridge_project_cover_response(project_id, project_dir, deps=deps)
+    if result.get("generationStatus") and not response.get("generationStatus"):
+        response["generationStatus"] = result.get("generationStatus")
+    await touch_bridge_project_cover_row(
+        owner_user_id,
+        project_id,
+        str(response["coverImageUrl"]),
+        deps=deps,
+        event_name="bridge_cover_regenerate_project_row_patch_failed",
+    )
 
     deps.gateway_log(
         logging.INFO,
         "bridge_cover_regenerated",
         project_id=project_id,
-        status=str(meta.get("generationStatus") or result.get("generationStatus") or ""),
+        status=str(response.get("generationStatus") or result.get("generationStatus") or ""),
     )
-    return {
-        "applied": True,
-        "projectId": project_id,
-        "path": "reports/project_cover.png",
-        "imageUrl": image_url,
-        "coverImageUrl": image_url,
-        "coverSummary": cover_summary,
-        "generationStatus": meta.get("generationStatus") or result.get("generationStatus"),
-        "bytes": cover_path.stat().st_size,
-    }
+    return response
 
 
 def register_gateway_bridge_cover_routes(
@@ -223016,6 +223408,14 @@ def register_gateway_bridge_cover_routes(
     @app.get("/bridge/projects/{project_id}/cover")
     async def bridge_project_cover_route(project_id: str, request: Request):
         return await bridge_project_cover(project_id, request, deps=deps_factory())
+
+    @app.post("/bridge/projects/{project_id}/cover")
+    async def bridge_upload_project_cover_route(
+        project_id: str,
+        request: Request,
+        file: UploadFile = File(...),
+    ) -> dict[str, Any]:
+        return await bridge_upload_project_cover(project_id, request, file, deps=deps_factory())
 
     @app.post("/bridge/projects/{project_id}/cover/regenerate")
     async def bridge_regenerate_project_cover_route(project_id: str, request: Request) -> dict[str, Any]:
@@ -223535,8 +223935,8 @@ def summary_from_row(
     summary = row.get("manifest_summary") or {}
     project_id = str(row.get("id") or "")
     cover_image_url = row.get("cover_image_url")
-    if not cover_image_url and project_id:
-        cover_image_url = f"/bridge/projects/{project_id}/cover?v=remote"
+    if isinstance(cover_image_url, str) and "v=remote" in cover_image_url:
+        cover_image_url = None
     manifest_summary = summary if isinstance(summary, dict) else {}
     return {
         "id": project_id or row.get("id"),
