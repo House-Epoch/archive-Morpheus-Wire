@@ -2,6 +2,8 @@
 
 > **Branch:** `Economy-Install` off `dev`
 > **Goal:** Implement a full credit-based economy with PAYG rates, subscription tiers, credit packs, per-API-call cost tracking, and pre-transaction balance gates on job launches.
+>
+> **Trial model:** No permanent free tier. Trial access is invite-code-gated, granting **$5 in credits** and a hard **30-frame cap** per project. Users must subscribe or purchase credit packs after the trial.
 
 ---
 
@@ -60,13 +62,13 @@ Defines the available subscription plans. Seed data, rarely mutated.
 
 ```sql
 create table if not exists public.screenwire_subscription_tiers (
-    id                  text primary key,           -- 'free','starter','creator','pro'
+    id                  text primary key,           -- 'payg','starter','creator','pro','trial'
     name                text not null,
     monthly_price_usd   numeric(10,2) not null default 0,
     included_credits    numeric(10,2) not null default 0,
     api_markup_rate     numeric(5,4) not null default 0.75,  -- 0.75 = 75% PAYG, 0.25 = 25% Pro
     max_active_projects integer,                     -- null = unlimited
-    features            jsonb not null default '[]'::jsonb,
+    features            jsonb not null default '{}'::jsonb,
     priority_queue      boolean not null default false,
     display_order       integer not null default 0,
     active              boolean not null default true,
@@ -79,7 +81,8 @@ Seed rows:
 
 | id | monthly_price_usd | included_credits | api_markup_rate |
 |----|-------------------|------------------|-----------------|
-| free | 0 | 0 | 0.75 |
+| payg | 0 | 0 | 0.75 |
+| trial | 0 | 5.00 | 0.75 |
 | starter | 24.99 | 35.00 | 0.50 |
 | creator | 44.99 | 65.00 | 0.35 |
 | pro | 69.99 | 100.00 | 0.25 |
@@ -121,7 +124,7 @@ create table if not exists public.screenwire_user_subscriptions (
 );
 
 create unique index if not exists ux_user_subscriptions_active
-    on public.screenwire_user_subscriptions(user_id) where status = 'active';
+    on public.screenwire_user_subscriptions(user_id) where status in ('active','trialing','past_due');
 ```
 
 ### 2.4 `screenwire_credit_wallets` (per-user balance)
@@ -157,7 +160,8 @@ create table if not exists public.screenwire_credit_transactions (
         'admin_grant',             -- manual admin credit grant
         'admin_debit',             -- manual admin debit
         'refund',                  -- refund for failed generation
-        'expiry'                   -- unused subscription credits expired at period end
+        'expiry',                  -- unused subscription credits expired at period end
+        'trial_grant'              -- credits granted on trial invite redemption
     )),
     credits             numeric(12,4) not null,  -- positive = deposit, negative = debit
     balance_after       numeric(12,4) not null,
@@ -224,6 +228,11 @@ declare
     v_wallet public.screenwire_credit_wallets;
     v_txn public.screenwire_credit_transactions;
 begin
+    -- Validate input
+    if p_credits <= 0 then
+        raise exception 'invalid_amount: p_credits must be positive, got %', p_credits;
+    end if;
+
     -- Lock wallet row
     select * into v_wallet from public.screenwire_credit_wallets
     where user_id = p_user_id for update;
@@ -276,12 +285,17 @@ declare
     v_txn public.screenwire_credit_transactions;
 begin
     -- Upsert wallet
-    insert into public.screenwire_credit_wallets (user_id, balance_credits, lifetime_granted)
-    values (p_user_id, p_credits, case when p_kind in ('subscription_grant','admin_grant') then p_credits else 0 end)
+    insert into public.screenwire_credit_wallets (user_id, balance_credits, lifetime_granted, lifetime_purchased)
+    values (
+        p_user_id,
+        p_credits,
+        case when p_kind in ('subscription_grant','admin_grant','trial_grant') then p_credits else 0 end,
+        case when p_kind = 'pack_purchase' then p_credits else 0 end
+    )
     on conflict (user_id) do update
     set balance_credits = screenwire_credit_wallets.balance_credits + p_credits,
         lifetime_granted = screenwire_credit_wallets.lifetime_granted +
-            case when p_kind in ('subscription_grant','admin_grant') then p_credits else 0 end,
+            case when p_kind in ('subscription_grant','admin_grant','trial_grant') then p_credits else 0 end,
         lifetime_purchased = screenwire_credit_wallets.lifetime_purchased +
             case when p_kind = 'pack_purchase' then p_credits else 0 end,
         updated_at = now()
@@ -323,7 +337,7 @@ $$;
 | `core/usage_tracking.py` | Add `FALLBACK_MARKUP_RATES` dict matching tier → markup rate |
 
 **Migration seed data:**
-- 4 subscription tiers (free/starter/creator/pro)
+- 5 subscription tiers (payg/trial/starter/creator/pro)
 - 5 credit packs (spark/flame/blaze/inferno/supernova)
 - PAYG project open fees per profile size
 - RLS policies: users read own wallet/transactions, service role writes all
@@ -555,7 +569,7 @@ apps/morpheus-studio/src/services/economyService.ts
 
 ## 7. Rollout Strategy
 
-1. **Migration first** — Deploy schema migration. All new tables are additive; no existing tables are altered destructively. The `economy_preflight_gate()` defaults to allowing all requests when the wallet table is empty (graceful degradation).
+1. **Migration first** — Deploy schema migration. All new tables are additive; no existing tables are altered destructively. The `economy_preflight_gate()` auto-creates a wallet for trial users on first encounter (via `economy_credit_credits()` upsert) and defaults to allowing all requests when the economy is disabled via env var (graceful degradation).
 
 2. **Backend second** — Deploy `core/economy.py`, settlement, persistence, and API routes. The gate is initially in **audit mode**: logs what it would block but doesn't actually block. This lets us verify cost estimates match reality.
 
@@ -573,7 +587,8 @@ apps/morpheus-studio/src/services/economyService.ts
 |----------|---------|---------|
 | `SCREENWIRE_ECONOMY_ENABLED` | `false` | Master switch for credit gate enforcement |
 | `SCREENWIRE_ECONOMY_AUDIT_MODE` | `true` | Log blocks but don't enforce (for testing) |
-| `SCREENWIRE_DEFAULT_FREE_CREDITS` | `2.00` | Credits granted to new free-tier users |
+| `SCREENWIRE_DEFAULT_TRIAL_CREDITS` | `5.00` | Credits granted on trial invite redemption |
+| `SCREENWIRE_TRIAL_FRAME_CAP` | `30` | Max frame budget for trial-role users |
 | `SCREENWIRE_HOLD_BUFFER_PERCENT` | `0.20` | Hold 20% more than estimate to absorb variance |
 | `SCREENWIRE_STRIPE_SECRET_KEY` | — | Stripe API key (Phase 2) |
 | `SCREENWIRE_STRIPE_WEBHOOK_SECRET` | — | Stripe webhook signing secret (Phase 2) |
@@ -596,7 +611,7 @@ apps/morpheus-studio/src/services/economyService.ts
 
 ## 10. File Manifest
 
-Complete list of files created or modified in this PR:
+Files planned for creation or modification during implementation:
 
 ### New Files
 - `docs/ECONOMY_INSTALL_PLAN.md` — This document
