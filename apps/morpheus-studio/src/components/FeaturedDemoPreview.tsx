@@ -1410,7 +1410,41 @@ function DemoTimelineStrip({
     if (edgeScrollRef.current.direction) {
       event.preventDefault();
       event.stopPropagation();
+      const lock = verticalScrollLockRef.current;
+      if (lock && Math.abs(window.scrollY - lock.scrollY) > 1) {
+        window.scrollTo(window.scrollX, lock.scrollY);
+      }
     }
+  }, []);
+
+  useEffect(() => {
+    const scroller = timelineScrollRef.current;
+    if (!scroller) {
+      return undefined;
+    }
+
+    const handleLockedWheel = (event: globalThis.WheelEvent) => {
+      const lock = verticalScrollLockRef.current;
+      if (!edgeScrollRef.current.direction || !lock) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (event.deltaX !== 0) {
+        const maxScrollLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+        scroller.scrollLeft = Math.max(0, Math.min(maxScrollLeft, scroller.scrollLeft + event.deltaX));
+      }
+      if (Math.abs(window.scrollY - lock.scrollY) > 1) {
+        window.scrollTo(window.scrollX, lock.scrollY);
+      }
+    };
+
+    scroller.addEventListener('wheel', handleLockedWheel, { passive: false, capture: true });
+    return () => {
+      scroller.removeEventListener('wheel', handleLockedWheel, true);
+    };
   }, []);
 
   useEffect(() => stopTimelineHoverScroll, [stopTimelineHoverScroll]);
