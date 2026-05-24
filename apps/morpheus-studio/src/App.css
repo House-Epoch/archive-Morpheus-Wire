@@ -1606,6 +1606,10 @@
   overflow: visible;
 }
 
+.featured-demo-preview.featured-demo-cover-block {
+  margin-top: 0;
+}
+
 .featured-demo-tour {
   background: transparent;
 }

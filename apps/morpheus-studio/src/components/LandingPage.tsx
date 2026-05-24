@@ -207,22 +207,23 @@ export function LandingPage({
 
         <section className="access-block" id="pipeline">
           <div className="access-container">
-            <p className="access-section-eyebrow">Project timeline</p>
-            <h2 className="access-section-title">
-              Bring a <em>dream</em>.
-            </h2>
-            <p className="access-section-lede">
-              <strong>Morpheus Wire</strong> gives directors a language-native way to make images,
-              scenes and timelines move together. <em>Dream, prompt, see.</em>
-            </p>
-
-            <FeaturedDemoPreview mode="timeline" />
+            <FeaturedDemoPreview mode="cover" />
           </div>
         </section>
 
         <section className="access-block" id="studio">
           <div className="access-container">
             <div id="onboarding-walkthrough">
+              <p className="access-section-eyebrow">Project timeline</p>
+              <h2 className="access-section-title">
+                Bring a <em>dream</em>.
+              </h2>
+              <p className="access-section-lede">
+                <strong>Morpheus Wire</strong> gives directors a language-native way to make images,
+                scenes and timelines move together. <em>Dream, prompt, see.</em>
+              </p>
+
+              <FeaturedDemoPreview mode="timeline" />
               <FeaturedDemoPreview mode="tour" />
             </div>
           </div>

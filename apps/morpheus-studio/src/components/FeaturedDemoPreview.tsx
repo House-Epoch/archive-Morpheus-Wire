@@ -92,7 +92,7 @@ interface TabItem {
 }
 
 interface FeaturedDemoPreviewProps {
-  mode?: 'timeline' | 'tabs' | 'tour';
+  mode?: 'timeline' | 'tabs' | 'tour' | 'cover';
 }
 
 const FEATURED_DEMO_MANIFEST_URLS = [
@@ -309,6 +309,16 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
         activeFrame={activeFrame}
         activeImageUrl={activeImageUrl}
         onFrameActivate={setActiveFrameId}
+      />
+    );
+  }
+
+  if (mode === 'cover') {
+    return (
+      <FeaturedDemoCoverBlock
+        demo={demo}
+        frames={frames}
+        activeImageUrl={activeImageUrl}
       />
     );
   }
@@ -565,6 +575,43 @@ interface FeaturedDemoTourProps {
   onFrameActivate(frameId: string): void;
 }
 
+function FeaturedDemoCoverBlock({
+  demo,
+  frames,
+  activeImageUrl,
+}: {
+  demo: FeaturedDemoManifest;
+  frames: FeaturedDemoFrame[];
+  activeImageUrl: string | null;
+}) {
+  const coverArtUrl = demo.coverImageUrl || demo.posterUrl || activeImageUrl || frames[0]?.imageUrl || null;
+
+  return (
+    <div className="featured-demo-preview featured-demo-tour featured-demo-cover-block" aria-label="Featured project cover walkthrough">
+      <div className="featured-demo-tour-stack">
+        <section className="featured-demo-tour-step">
+          <div className="featured-demo-tour-copy">
+            <span className="access-section-eyebrow">Project timeline</span>
+            <h2 className="access-section-title">
+              See how we built <em>{demo.title}</em>.
+            </h2>
+            <div className="access-section-lede">
+              Follow one project from cover art into references, frames, dialogue and motion.
+            </div>
+          </div>
+          <div className="featured-demo-tour-panel">
+            <div className="featured-demo-media" style={COVER_ART_MEDIA_STYLE}>
+              {coverArtUrl ? (
+                <img src={coverArtUrl} alt={`${demo.title} cover art`} style={COVER_ART_IMAGE_STYLE} />
+              ) : null}
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
 function FeaturedDemoTour({
   demo,
   frames,
@@ -587,30 +634,10 @@ function FeaturedDemoTour({
   const selectedStoryFrame = visibleFrames.find((frame) => frame.id === activeFrame?.id) ?? visibleFrames[0] ?? null;
   const dialogue = selectedStoryFrame?.dialogue?.[0] ?? null;
   const videoPoster = demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || undefined;
-  const coverArtUrl = demo.coverImageUrl || demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || null;
 
   return (
     <div className="featured-demo-preview featured-demo-tour" aria-label="Featured project workflow tour">
       <div className="featured-demo-tour-stack">
-        <section className="featured-demo-tour-step">
-          <div className="featured-demo-tour-copy">
-            <span className="access-section-eyebrow">Project timeline</span>
-            <h2 className="access-section-title">
-              See how we built <em>{demo.title}</em>.
-            </h2>
-            <div className="access-section-lede">
-              Follow one project from cover art into references, frames, dialogue and motion.
-            </div>
-          </div>
-          <div className="featured-demo-tour-panel">
-            <div className="featured-demo-media" style={COVER_ART_MEDIA_STYLE}>
-              {coverArtUrl ? (
-                <img src={coverArtUrl} alt={`${demo.title} cover art`} style={COVER_ART_IMAGE_STYLE} />
-              ) : null}
-            </div>
-          </div>
-        </section>
-
         <section className="featured-demo-tour-step">
           <TourStepCopy
             title="Onboard the project"
