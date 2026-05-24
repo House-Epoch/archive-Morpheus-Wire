@@ -504,6 +504,63 @@ test.describe('@smoke landing brand animation', () => {
       .poll(async () => timelineContent.evaluate((element) => element.classList.contains('is-vertical-scroll-locked')))
       .toBe(false);
   });
+
+  test('plays the landing preview video through project clips', async ({ page }) => {
+    await page.route('**/api/demo/featured', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          version: 1,
+          source: 'featured_demo_project',
+          sourceProjectId: 'demo-playthrough',
+          title: 'Playthrough Demo',
+          summary: 'Clip sequence regression project.',
+          mediaStyle: 'chiaroscuro_live',
+          counts: { cast: 0, locations: 0, props: 0, frames: 2 },
+          entities: { cast: [], locations: [], props: [] },
+          timeline: [
+            {
+              id: 'f_001',
+              sequence: 1,
+              label: 'Frame 001',
+              imageUrl: '/demo/featured/frames/frame_001.png',
+              thumbnailUrl: '/demo/featured/frames/frame_001.png',
+              videoPath: 'video/clips/f_001.mp4',
+              videoUrl: '/demo/featured/clips/silent-overview.mp4?clip=1',
+              duration: 4,
+            },
+            {
+              id: 'f_002',
+              sequence: 2,
+              label: 'Frame 002',
+              imageUrl: '/demo/featured/frames/frame_002.png',
+              thumbnailUrl: '/demo/featured/frames/frame_002.png',
+              videoPath: 'video/clips/f_002.mp4',
+              videoUrl: '/demo/featured/clips/silent-overview.mp4?clip=2',
+              duration: 4,
+            },
+          ],
+          overviewVideoUrl: null,
+          coverImageUrl: null,
+          posterUrl: '/demo/featured/frames/frame_001.png',
+        }),
+      });
+    });
+    await mountLandingPage(page);
+
+    const previewVideo = page.getByTestId('featured-demo-video-playthrough');
+    await previewVideo.scrollIntoViewIfNeeded();
+    await expect(previewVideo).toHaveAttribute('data-clip-count', '2');
+    await expect(previewVideo).toHaveAttribute('data-active-clip', 'video/clips/f_001.mp4');
+
+    await previewVideo.evaluate((node) => {
+      node.dispatchEvent(new Event('ended', { bubbles: true }));
+    });
+
+    await expect(previewVideo).toHaveAttribute('data-active-clip', 'video/clips/f_002.mp4');
+    await expect(previewVideo).toHaveAttribute('src', /clip=2/);
+  });
 });
 
 test.describe('@smoke home project loading', () => {

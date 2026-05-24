@@ -108,6 +108,9 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
     frame_dir = project_dir / "frames" / "composed"
     frame_dir.mkdir(parents=True)
     (frame_dir / "f_001_gen.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    video_dir = project_dir / "video" / "clips"
+    video_dir.mkdir(parents=True)
+    (video_dir / "f_001.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
     reports_dir = project_dir / "reports"
     reports_dir.mkdir()
     (reports_dir / "project_cover.png").write_bytes(b"\x89PNG\r\n\x1a\n")
@@ -121,6 +124,7 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
                         "frameId": "f_001",
                         "sequenceIndex": 1,
                         "generatedImagePath": "frames/composed/f_001_gen.png",
+                        "videoPath": "video/clips/f_001.mp4",
                         "narrativeBeat": "First frame.",
                         "castIds": ["cast_ava"],
                     }
@@ -158,6 +162,7 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
     assert payload["counts"] == {"cast": 1, "locations": 0, "props": 0, "frames": 1}
     assert payload["coverImageUrl"] == "/api/demo/featured/file/reports/project_cover.png"
     assert payload["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/composed/f_001_gen.png"
+    assert payload["timeline"][0]["videoUrl"] == "/api/demo/featured/file/video/clips/f_001.mp4"
 
 
 def test_public_featured_demo_file_only_serves_selected_project_media(tmp_path: Path) -> None:
@@ -167,6 +172,9 @@ def test_public_featured_demo_file_only_serves_selected_project_media(tmp_path: 
     frame_dir = project_dir / "frames"
     frame_dir.mkdir(parents=True)
     (frame_dir / "f_001.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    video_dir = project_dir / "video" / "clips"
+    video_dir.mkdir(parents=True)
+    (video_dir / "f_001.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
     (project_dir / "source_files").mkdir()
     (project_dir / "source_files" / "pitch.md").write_text("private text", encoding="utf-8")
 
@@ -184,6 +192,7 @@ def test_public_featured_demo_file_only_serves_selected_project_media(tmp_path: 
     )
 
     assert client.get("/api/demo/featured/file/frames/f_001.png").status_code == 200
+    assert client.get("/api/demo/featured/file/video/clips/f_001.mp4").status_code == 200
     assert client.get("/api/demo/featured/file/source_files/pitch.md").status_code == 403
 
 
@@ -324,6 +333,7 @@ def test_public_featured_demo_uses_signed_remote_project_media(tmp_path: Path) -
     payload = response.json()
     assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame-large.webp"
     assert payload["timeline"][0]["thumbnailUrl"] == "https://cdn.example.test/frame-thumb.webp"
+    assert payload["timeline"][0]["videoUrl"] == "https://cdn.example.test/clip.mp4"
     assert payload["entities"]["cast"][0]["imageUrl"] == "https://cdn.example.test/cast-large.webp"
     assert payload["entities"]["cast"][0]["thumbnailUrl"] == "https://cdn.example.test/cast-thumb.webp"
     assert payload["overviewVideoUrl"] == "https://cdn.example.test/clip.mp4"

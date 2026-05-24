@@ -56,6 +56,8 @@ interface FeaturedDemoFrame {
   beat?: string;
   imageUrl?: string | null;
   thumbnailUrl?: string | null;
+  videoPath?: string | null;
+  videoUrl?: string | null;
   duration?: number;
   castIds?: string[];
   locationId?: string | null;
@@ -96,6 +98,13 @@ interface TabItem {
 
 interface FeaturedDemoPreviewProps {
   mode?: 'timeline' | 'tabs' | 'tour' | 'cover';
+}
+
+interface DemoVideoClip {
+  key: string;
+  src: string;
+  poster?: string;
+  label: string;
 }
 
 const FEATURED_DEMO_MANIFEST_URLS = [
@@ -361,6 +370,40 @@ function frameThumbnailUrl(frame: FeaturedDemoFrame | null | undefined): string 
   return frame?.thumbnailUrl || frame?.imageUrl || null;
 }
 
+function demoVideoClips(
+  demo: FeaturedDemoManifest,
+  frames: FeaturedDemoFrame[],
+  fallbackPoster: string | null,
+): DemoVideoClip[] {
+  const clips: DemoVideoClip[] = [];
+  const seen = new Set<string>();
+  for (const frame of frames) {
+    if (!frame.videoUrl) {
+      continue;
+    }
+    const key = frame.videoPath || frame.videoUrl || frame.id;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    clips.push({
+      key,
+      src: frame.videoUrl,
+      poster: frameThumbnailUrl(frame) || fallbackPoster || undefined,
+      label: frame.label || `Frame ${frame.sequence}`,
+    });
+  }
+  if (clips.length === 0 && demo.overviewVideoUrl) {
+    clips.push({
+      key: demo.overviewVideoUrl,
+      src: demo.overviewVideoUrl,
+      poster: demo.posterUrl || fallbackPoster || undefined,
+      label: `${demo.title} preview`,
+    });
+  }
+  return clips;
+}
+
 function formatDuration(seconds: number | undefined): string {
   if (!seconds || !Number.isFinite(seconds)) {
     return '4s';
@@ -446,6 +489,10 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
   const activeFrame =
     frames.find((frame) => frame.id === activeFrameId) ?? frames[0] ?? null;
   const activeImageUrl = activeFrame?.imageUrl || demo?.posterUrl || frames[0]?.imageUrl || null;
+  const previewVideoClips = useMemo(
+    () => (demo ? demoVideoClips(demo, frames, activeImageUrl) : []),
+    [activeImageUrl, demo, frames],
+  );
 
   const castNameById = useMemo(() => new Map(cast.map((item) => [item.id, item.name])), [cast]);
   const locationNameById = useMemo(
@@ -460,9 +507,9 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
       { id: 'cast', label: 'Cast', count: cast.length, icon: Users },
       { id: 'locations', label: 'Location', count: locations.length, icon: MapPin },
       { id: 'props', label: 'Props', count: props.length, icon: Package },
-      { id: 'clip', label: 'Clip', count: demo?.overviewVideoUrl ? 1 : 0, icon: Video },
+      { id: 'clip', label: 'Clip', count: previewVideoClips.length, icon: Video },
     ],
-    [cast.length, demo?.overviewVideoUrl, frames.length, locations.length, props.length],
+    [cast.length, frames.length, locations.length, previewVideoClips.length, props.length],
   );
 
   const activeFrameCast = namesForIds(activeFrame?.castIds, castNameById);
@@ -590,18 +637,8 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
       <div className="featured-demo-grid">
         <div className="featured-demo-stage">
           <div className="featured-demo-media">
-            {activeTab === 'clip' && demo.overviewVideoUrl ? (
-              <video
-                key={demo.overviewVideoUrl}
-                src={demo.overviewVideoUrl}
-                poster={demo.posterUrl || activeImageUrl || undefined}
-                className="featured-demo-video"
-                muted
-                autoPlay
-                loop
-                playsInline
-                preload="metadata"
-              />
+            {activeTab === 'clip' && previewVideoClips.length > 0 ? (
+              <DemoVideoPlaythrough clips={previewVideoClips} className="featured-demo-video" />
             ) : activeImageUrl ? (
               <img src={activeImageUrl} alt={activeFrame?.label || demo.title} />
             ) : (
@@ -880,6 +917,10 @@ function FeaturedDemoTour({
   const selectedStoryFrame = visibleFrames.find((frame) => frame.id === activeFrame?.id) ?? visibleFrames[0] ?? null;
   const dialogue = selectedStoryFrame?.dialogue?.[0] ?? null;
   const videoPoster = demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || undefined;
+  const clips = useMemo(
+    () => demoVideoClips(demo, frames, videoPoster || null),
+    [demo, frames, videoPoster],
+  );
 
   return (
     <div
@@ -1012,19 +1053,10 @@ function FeaturedDemoTour({
           <div className="featured-demo-tour-panel featured-demo-project-panel">
             <div className="detail-content detail-content-video featured-demo-video-detail">
               <div className="video-panel-shell">
-                <div className={`video-panel-stage ${demo.overviewVideoUrl ? 'has-video' : 'is-empty'}`.trim()}>
-                  {demo.overviewVideoUrl ? (
+                <div className={`video-panel-stage ${clips.length > 0 ? 'has-video' : 'is-empty'}`.trim()}>
+                  {clips.length > 0 ? (
                     <div className="video-panel-player-stack">
-                      <video
-                        className="video-panel-player is-active"
-                        src={demo.overviewVideoUrl}
-                        poster={videoPoster}
-                        muted
-                        autoPlay
-                        loop
-                        playsInline
-                        preload="metadata"
-                      />
+                      <DemoVideoPlaythrough clips={clips} />
                     </div>
                   ) : (
                     <div className="video-panel-empty-state">
@@ -1062,6 +1094,66 @@ function TourStepCopy({
       <p>{body}</p>
       {result ? <small>{result}</small> : null}
     </div>
+  );
+}
+
+function DemoVideoPlaythrough({
+  clips,
+  className = 'video-panel-player is-active',
+}: {
+  clips: DemoVideoClip[];
+  className?: string;
+}) {
+  const [activeClipIndex, setActiveClipIndex] = useState(0);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const clipSignature = clips.map((clip) => clip.key).join('|');
+  const activeClip = clips[activeClipIndex] ?? clips[0] ?? null;
+
+  useEffect(() => {
+    setActiveClipIndex(0);
+  }, [clipSignature]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !activeClip) {
+      return;
+    }
+    video.currentTime = 0;
+    void video.play().catch(() => {
+      // Muted autoplay can still be paused by browser policy or tab state.
+    });
+  }, [activeClip]);
+
+  const advanceClip = useCallback(() => {
+    if (clips.length <= 1) {
+      return;
+    }
+    setActiveClipIndex((current) => (current + 1) % clips.length);
+  }, [clips.length]);
+
+  if (!activeClip) {
+    return null;
+  }
+
+  return (
+    <video
+      className={className}
+      data-active-clip={activeClip.key}
+      data-clip-count={clips.length}
+      data-testid="featured-demo-video-playthrough"
+      key={activeClip.key}
+      muted
+      onEnded={advanceClip}
+      onError={advanceClip}
+      playsInline
+      poster={activeClip.poster}
+      preload="auto"
+      ref={videoRef}
+      src={activeClip.src}
+      title={activeClip.label}
+      autoPlay
+      loop={clips.length <= 1}
+    />
   );
 }
 

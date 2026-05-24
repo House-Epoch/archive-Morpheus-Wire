@@ -30,6 +30,7 @@ VIDEO_SUFFIXES = {".mp4", ".mov", ".webm"}
 IMAGE_SUFFIX_ORDER = (".webp", ".avif", ".jpg", ".jpeg", ".png", ".gif")
 VIDEO_SUFFIX_ORDER = (".webm", ".mp4", ".mov")
 DEMO_VIDEO_PREFIXES = ("reports/demo/", "video/demo/", "demo/")
+DEMO_CLIP_VIDEO_PREFIXES = ("video/clips/",)
 REMOTE_ASSET_PROFILE_SEPARATOR = "#"
 
 
@@ -635,6 +636,13 @@ async def _build_public_demo_manifest(
         frame_id = str(frame.get("frameId") or frame.get("id") or f"frame_{index:03d}")
         image_url = _frame_image_url(project_dir, frame, remote_asset_urls, remote_profile="frame")
         thumbnail_url = _frame_image_url(project_dir, frame, remote_asset_urls, remote_profile="thumb")
+        video_path = str(frame.get("videoPath") or "").strip()
+        video_url = _first_media_url(
+            project_dir,
+            [video_path or None],
+            allowed_suffixes=VIDEO_SUFFIXES,
+            remote_asset_urls=remote_asset_urls,
+        )
         timeline.append(
             {
                 "id": frame_id,
@@ -649,6 +657,8 @@ async def _build_public_demo_manifest(
                 "propIds": [str(value) for value in frame.get("propIds", []) if str(value).strip()],
                 "emotion": str(frame.get("emotion") or "").strip(),
                 "dialogue": _frame_dialogue(frame),
+                "videoPath": video_path or None,
+                "videoUrl": video_url,
             }
         )
 
@@ -786,7 +796,8 @@ async def public_featured_demo_file(
     if suffix not in IMAGE_SUFFIXES:
         is_demo_video = suffix in VIDEO_SUFFIXES and rel.startswith(DEMO_VIDEO_PREFIXES)
         is_silent_video = "silent" in target.name.lower()
-        if not (is_demo_video and is_silent_video):
+        is_project_clip_video = suffix in VIDEO_SUFFIXES and rel.startswith(DEMO_CLIP_VIDEO_PREFIXES)
+        if not ((is_demo_video and is_silent_video) or is_project_clip_video):
             raise HTTPException(status_code=403, detail="demo_file_type_not_allowed")
     return FileResponse(target)
 
