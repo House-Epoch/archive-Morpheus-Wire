@@ -98,7 +98,7 @@ _GROUP_COUNT_RE = re.compile(
     re.IGNORECASE,
 )
 _PEOPLE_COUNT_RE = re.compile(
-    rf"\b({_NUMBER_PATTERN})[-\s]?(?:person|people|subject|subjects|faces)\b",
+    rf"\b({_NUMBER_PATTERN})\s+(?:person|people|subject|subjects|faces)\b",
     re.IGNORECASE,
 )
 _COLLECTIVE_VISIBLE_TOKENS: tuple[str, ...] = (
@@ -240,6 +240,15 @@ def _extract_declared_subject_limit(prompt_text: str) -> Optional[int]:
 
 
 def _implied_subject_floor_from_text(text: str) -> int:
+    """Infer only explicit current-frame visible subject counts from prose.
+
+    Persisted graph visibility is the source of truth for ordinary cast count.
+    This text pass is deliberately narrow: it catches direct contradictions
+    such as "three people" in a one-subject prompt, but it does not count
+    hyphenated camera/transition adjectives such as "two-person supervision"
+    or "two-shot". Those phrases often describe prior staging or variation
+    intent, not the current visible cast contract.
+    """
     lowered = (text or "").lower()
     if any(token in lowered for token in _EMPTY_TRANSITION_TOKENS):
         return 0

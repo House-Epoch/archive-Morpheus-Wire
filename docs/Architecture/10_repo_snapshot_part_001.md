@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-24T09:59:47.004601+00:00`
+- Generated at: `2026-05-24T10:16:49.001075+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `911`
 - Text files embedded: `871`
 - Binary files summarized: `40`
-- Total bytes scanned: `12610644`
+- Total bytes scanned: `12623284`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -19658,6 +19658,12 @@ if __name__ == "__main__":
 
 .mw-full-error-toast {
   width: min(560px, calc(100vw - 32px));
+  align-items: flex-start !important;
+}
+
+.mw-full-error-toast [data-content] {
+  min-width: 0;
+  flex: 1;
 }
 
 .mw-toast-description {
@@ -71681,6 +71687,57 @@ export function fullDialogueForOutlineItem(
 import { toast } from 'sonner';
 
 const FULL_ERROR_TOAST_DURATION_MS = 15_000;
+const ERROR_REPORT_MESSAGE_LIMIT = 8_000;
+
+async function copyTextToClipboard(text: string): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  if (typeof document === 'undefined') {
+    throw new Error('Clipboard is unavailable in this environment.');
+  }
+
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.left = '-9999px';
+  document.body.appendChild(textarea);
+  textarea.select();
+  try {
+    if (!document.execCommand('copy')) {
+      throw new Error('Clipboard copy command failed.');
+    }
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
+
+async function reportToastErrorToTeamConsole(
+  title: string,
+  description: string,
+  metadata: Record<string, unknown> = {},
+): Promise<void> {
+  const baseUrl = import.meta.env.VITE_API_URL || '';
+  const response = await fetch(`${baseUrl}/api/client-errors`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      error_message: `${title}\n\n${description}`.slice(0, ERROR_REPORT_MESSAGE_LIMIT),
+      url: typeof window !== 'undefined' ? window.location.href : undefined,
+      metadata: {
+        source: 'full_error_toast',
+        title,
+        fullMessage: description,
+        ...metadata,
+      },
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`Team Console report failed with HTTP ${response.status}`);
+  }
+}
 
 export function errorMessageFromUnknown(error: unknown, fallback = 'Unknown error'): string {
   if (error instanceof Error) {
@@ -71716,6 +71773,7 @@ export function showFullErrorToast(
     fallback?: string;
     id?: string | number;
     duration?: number;
+    reportMetadata?: Record<string, unknown>;
   } = {},
 ): string {
   const description = errorMessageFromUnknown(error, options.fallback);
@@ -71726,6 +71784,37 @@ export function showFullErrorToast(
     closeButton: true,
     className: 'mw-full-error-toast',
     descriptionClassName: 'mw-toast-description',
+    action: {
+      label: 'Copy',
+      onClick: () => {
+        void copyTextToClipboard(`${title}\n\n${description}`)
+          .then(() => {
+            toast.success('Error copied', { duration: 2_000 });
+          })
+          .catch((copyError) => {
+            toast.error('Copy failed', {
+              description: errorMessageFromUnknown(copyError, 'Clipboard unavailable.'),
+              duration: 4_000,
+            });
+          });
+      },
+    },
+    cancel: {
+      label: 'Report',
+      onClick: () => {
+        void reportToastErrorToTeamConsole(title, description, options.reportMetadata)
+          .then(() => {
+            toast.success('Error reported to Team Console', { duration: 3_000 });
+          })
+          .catch((reportError) => {
+            toast.error('Report failed', {
+              description: errorMessageFromUnknown(reportError, 'Could not send the error report.'),
+              duration: 5_000,
+              closeButton: true,
+            });
+          });
+      },
+    },
   });
   return description;
 }
@@ -136281,7 +136370,7 @@ _GROUP_COUNT_RE = re.compile(
     re.IGNORECASE,
 )
 _PEOPLE_COUNT_RE = re.compile(
-    rf"\b({_NUMBER_PATTERN})[-\s]?(?:person|people|subject|subjects|faces)\b",
+    rf"\b({_NUMBER_PATTERN})\s+(?:person|people|subject|subjects|faces)\b",
     re.IGNORECASE,
 )
 _COLLECTIVE_VISIBLE_TOKENS: tuple[str, ...] = (
@@ -136423,6 +136512,15 @@ def _extract_declared_subject_limit(prompt_text: str) -> Optional[int]:
 
 
 def _implied_subject_floor_from_text(text: str) -> int:
+    """Infer only explicit current-frame visible subject counts from prose.
+
+    Persisted graph visibility is the source of truth for ordinary cast count.
+    This text pass is deliberately narrow: it catches direct contradictions
+    such as "three people" in a one-subject prompt, but it does not count
+    hyphenated camera/transition adjectives such as "two-person supervision"
+    or "two-shot". Those phrases often describe prior staging or variation
+    intent, not the current visible cast contract.
+    """
     lowered = (text or "").lower()
     if any(token in lowered for token in _EMPTY_TRANSITION_TOKENS):
         return 0
@@ -186931,6 +187029,68 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
     assert payload["timeline"][0]["videoUrl"] == "/api/demo/featured/file/video/clips/f_001.mp4"
 
 
+def test_public_featured_demo_project_uses_graph_frames_when_manifest_frames_empty(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_graph_frames"
+    project_dir = tmp_path / owner_id / project_id
+    frame_dir = project_dir / "frames" / "composed"
+    frame_dir.mkdir(parents=True)
+    (frame_dir / "f_001_gen.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    video_dir = project_dir / "video" / "clips"
+    video_dir.mkdir(parents=True)
+    (video_dir / "f_001.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Graph Frame Demo", "frames": []}),
+        encoding="utf-8",
+    )
+    (project_dir / "graph").mkdir()
+    (project_dir / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frame_order": ["f_001"],
+                "frames": {
+                    "f_001": {
+                        "scene_id": "scene_1",
+                        "sequence_index": 1,
+                        "source_text": "Graph frame should render.",
+                        "suggested_duration": 6,
+                        "cast_visible": [{"cast_id": "cast_ava", "frame_role": "foreground"}],
+                        "composed_image_path": "frames/composed/f_001_gen.png",
+                        "video_path": "video/clips/f_001.mp4",
+                        "dialogue": [{"speaker_tag": "Ava", "text": "The graph owns this line."}],
+                    }
+                },
+                "cast": {"cast_ava": {"display_name": "Ava"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Graph Frame Demo",
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["counts"]["frames"] == 1
+    assert payload["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/composed/f_001_gen.png"
+    assert payload["timeline"][0]["videoUrl"] == "/api/demo/featured/file/video/clips/f_001.mp4"
+    assert payload["timeline"][0]["castIds"] == ["cast_ava"]
+    assert payload["timeline"][0]["dialogue"][0]["text"] == "The graph owns this line."
+
+
 def test_public_featured_demo_file_only_serves_selected_project_media(tmp_path: Path) -> None:
     owner_id = "00000000-0000-0000-0000-000000000001"
     project_id = "staff_project_01kabc"
@@ -187104,6 +187264,68 @@ def test_public_featured_demo_uses_signed_remote_project_media(tmp_path: Path) -
     assert payload["entities"]["cast"][0]["thumbnailUrl"] == "https://cdn.example.test/cast-thumb.webp"
     assert payload["overviewVideoUrl"] == "https://cdn.example.test/clip.mp4"
     assert payload["coverImageUrl"] == "https://cdn.example.test/cover-large.webp"
+
+
+def test_public_featured_demo_uses_signed_remote_graph_frame_media(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_remote_graph_media"
+    project_dir = tmp_path / owner_id / project_id
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Remote Graph Demo", "frames": []}),
+        encoding="utf-8",
+    )
+    (project_dir / "graph").mkdir()
+    (project_dir / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frame_order": ["f_001"],
+                "frames": {
+                    "f_001": {
+                        "sequence_index": 1,
+                        "composed_image_path": "frames/composed/f_001_gen.png",
+                        "video_path": "video/clips/f_001.mp4",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def project_asset_urls(selected_project_id: str, logical_paths: list[str] | None = None) -> dict[str, str]:
+        assert selected_project_id == project_id
+        assert logical_paths is not None
+        assert "frames/composed/f_001_gen.png" in logical_paths
+        assert "video/clips/f_001.mp4" in logical_paths
+        return {
+            "frames/composed/f_001_gen.png#frame": "https://cdn.example.test/graph-frame-large.webp",
+            "frames/composed/f_001_gen.png#thumb": "https://cdn.example.test/graph-frame-thumb.webp",
+            "video/clips/f_001.mp4": "https://cdn.example.test/graph-clip.mp4",
+        }
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Remote Graph Demo",
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+        project_asset_urls=project_asset_urls,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["counts"]["frames"] == 1
+    assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/graph-frame-large.webp"
+    assert payload["timeline"][0]["thumbnailUrl"] == "https://cdn.example.test/graph-frame-thumb.webp"
+    assert payload["timeline"][0]["videoUrl"] == "https://cdn.example.test/graph-clip.mp4"
 ```
 
 ## `tests/test_gateway_sidecar_launch.py`
@@ -213247,6 +213469,111 @@ def test_prompt_pair_validator_validate_minimal():
     # validate() requires direct FrameNode evidence.
     # We test instantiation and basic validation structure
     assert validator is not None
+
+
+def test_prompt_pair_subject_count_ignores_transition_adjectives():
+    from pipeline.graph.validators.prompt_pair import (
+        FramePromptEvidence,
+        IssueSeverity,
+        PromptPairCategory,
+        PromptPairValidator,
+    )
+
+    validator = PromptPairValidator()
+    image_prompt = {
+        "frame_id": "f_002",
+        "scene_id": "beat_1",
+        "dialogue_coverage_roles": [],
+        "dialogue_present": False,
+        "prompt": (
+            "medium over-shoulder single subject framing; "
+            "shift from two-person supervision to solitary focus on Mei\n\n"
+            "SUBJECT COUNT:\n- Exactly 1 visible subject(s)."
+        ),
+    }
+    video_prompt = {
+        "frame_id": "f_002",
+        "scene_id": "beat_1",
+        "dialogue_coverage_roles": [],
+        "dialogue_present": False,
+        "dialogue_fit_status": "no_dialogue",
+        "prompt": (
+            "Do not exceed 1 visible subject(s). "
+            "Camera tightens from wide two-shot to medium single."
+        ),
+    }
+    frame_prompt = FramePromptEvidence(
+        frame_id="f_002",
+        scene_id="beat_1",
+        location_id="loc_1",
+        subject_count=1,
+        visible_cast_ids=["cast_mei"],
+        visible_prop_ids=[],
+        current_beat=(
+            "single subject over-shoulder framing; "
+            "shift from two-person supervision to solitary focus on Mei"
+        ),
+        video_optimized_prompt_block="cast_mei writing at desk",
+        shot_description="tighten from wide two-shot to medium single",
+        continuity_deltas=[],
+        dialogue_turn_count=0,
+    )
+
+    issues = validator.validate(image_prompt, video_prompt, frame_prompt)
+
+    assert not [
+        issue
+        for issue in issues
+        if issue.category == PromptPairCategory.SUBJECT_COUNT_CONSISTENCY
+        and issue.severity == IssueSeverity.ERROR
+    ]
+
+
+def test_prompt_pair_subject_count_flags_current_people_count():
+    from pipeline.graph.validators.prompt_pair import (
+        FramePromptEvidence,
+        IssueSeverity,
+        PromptPairCategory,
+        PromptPairValidator,
+    )
+
+    validator = PromptPairValidator()
+    image_prompt = {
+        "frame_id": "f_003",
+        "scene_id": "beat_1",
+        "dialogue_coverage_roles": [],
+        "dialogue_present": False,
+        "prompt": "SUBJECT COUNT:\n- Exactly 1 visible subject(s).",
+    }
+    video_prompt = {
+        "frame_id": "f_003",
+        "scene_id": "beat_1",
+        "dialogue_coverage_roles": [],
+        "dialogue_present": False,
+        "dialogue_fit_status": "no_dialogue",
+        "prompt": "Do not exceed 1 visible subject(s).",
+    }
+    frame_prompt = FramePromptEvidence(
+        frame_id="f_003",
+        scene_id="beat_1",
+        location_id="loc_1",
+        subject_count=1,
+        visible_cast_ids=["cast_mei"],
+        visible_prop_ids=[],
+        current_beat="three people gather around the writing desk",
+        video_optimized_prompt_block="",
+        shot_description="",
+        continuity_deltas=[],
+        dialogue_turn_count=0,
+    )
+
+    issues = validator.validate(image_prompt, video_prompt, frame_prompt)
+
+    assert any(
+        issue.category == PromptPairCategory.SUBJECT_COUNT_CONSISTENCY
+        and issue.severity == IssueSeverity.ERROR
+        for issue in issues
+    )
 ```
 
 ## `tests/test_video_clip_handler.py`
@@ -225175,6 +225502,8 @@ from urllib.parse import quote
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 
+from web.workspace_timeline import _materialized_manifest_frames
+
 
 @dataclass(frozen=True)
 class GatewayPublicDependencies:
@@ -225556,6 +225885,23 @@ def _graph_registry(graph: dict[str, Any], name: str) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _public_demo_frames(manifest: dict[str, Any], graph: dict[str, Any]) -> list[dict[str, Any]]:
+    frames = _materialized_manifest_frames(manifest, graph)
+    graph_frames = _graph_registry(graph, "frames")
+    for frame in frames:
+        frame_id = str(frame.get("frameId") or frame.get("id") or "").strip()
+        graph_frame = graph_frames.get(frame_id)
+        if not isinstance(graph_frame, dict):
+            continue
+        if not frame.get("dialogue") and isinstance(graph_frame.get("dialogue"), list):
+            frame["dialogue"] = graph_frame.get("dialogue")
+        if not frame.get("emotion") and graph_frame.get("emotion"):
+            frame["emotion"] = graph_frame.get("emotion")
+        if not frame.get("videoDuration") and graph_frame.get("suggested_duration"):
+            frame["videoDuration"] = graph_frame.get("suggested_duration")
+    return frames
+
+
 def _first_frame_url_for_entity(
     timeline: list[dict[str, Any]],
     *,
@@ -225786,10 +226132,7 @@ async def _build_public_demo_manifest(
     cover_meta = cover_meta if isinstance(cover_meta, dict) else {}
     pitch = _read_text(project_dir / "source_files" / "pitch.md")
     project_id = str(row.get("project_id") or project_dir.name)
-    frames = sorted(
-        [item for item in manifest.get("frames", []) if isinstance(item, dict)],
-        key=_frame_sort_key,
-    )[:frame_limit]
+    frames = sorted(_public_demo_frames(manifest, graph), key=_frame_sort_key)[:frame_limit]
     remote_asset_urls = await _load_project_asset_urls(
         deps,
         project_id,

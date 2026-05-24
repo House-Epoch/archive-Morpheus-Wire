@@ -6,6 +6,12 @@
 
 .mw-full-error-toast {
   width: min(560px, calc(100vw - 32px));
+  align-items: flex-start !important;
+}
+
+.mw-full-error-toast [data-content] {
+  min-width: 0;
+  flex: 1;
 }
 
 .mw-toast-description {
