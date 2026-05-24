@@ -28,7 +28,7 @@ from media.paths import (
     video_clips_dir,
 )
 from persistence.graph_snapshots import _lift_world_lock_pre_persist
-from persistence.usage import Usage
+from persistence.economy import Economy
 from core.logging import configure_logging, log_event
 
 LOGGER = configure_logging("screenwire-runtime")
@@ -233,7 +233,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     return True
 
 
-class Assets(Usage):
+class Assets(Economy):
     async def get_asset_by_rel_path(self, project_id: str, rel_path: str) -> dict[str, Any] | None:
         rows = await self.select_rows(
             SCREENWIRE_PROJECT_ASSETS_TABLE,

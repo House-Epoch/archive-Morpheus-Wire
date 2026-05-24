@@ -16,6 +16,7 @@ from persistence.runtime import SupabasePersistence
 from persistence.runtime import get_persistence_client as _get_runtime_persistence_client
 from persistence.teams import Teams
 from persistence.usage import Usage
+from persistence.economy import Economy
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +32,7 @@ class PersistenceBundle:
     grants: Grants
     teams: Teams
     usage: Usage
+    economy: Economy
     assets: Assets
     whitelist: Whitelist
     contact_requests: ContactRequests
@@ -49,6 +51,7 @@ class PersistenceBundle:
             grants=_as_domain(client, Grants, "grants"),
             teams=_as_domain(client, Teams, "teams"),
             usage=_as_domain(client, Usage, "usage"),
+            economy=_as_domain(client, Economy, "economy"),
             assets=_as_domain(client, Assets, "assets"),
             whitelist=_as_domain(client, Whitelist, "whitelist"),
             contact_requests=_as_domain(client, ContactRequests, "contact_requests"),
@@ -133,6 +136,10 @@ def get_beta_signups_persistence(http_client: Any | None = None) -> BetaSignups 
     return _get_domain("beta_signups", http_client)
 
 
+def get_economy_persistence(http_client: Any | None = None) -> Economy | None:
+    return _get_domain("economy", http_client)
+
+
 def get_alpha_persistence(http_client: Any | None = None) -> Alpha | None:
     return _get_domain("alpha", http_client)
 
@@ -153,9 +160,11 @@ __all__ = [
     "SupabasePersistence",
     "SupabaseSettings",
     "Teams",
+    "Economy",
     "Usage",
     "Whitelist",
     "bundle_from_client",
+    "get_economy_persistence",
     "get_alpha_persistence",
     "get_assets_persistence",
     "get_beta_signups_persistence",

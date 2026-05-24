@@ -1694,6 +1694,15 @@ except Exception as _tc_exc:  # pragma: no cover - defensive import guard
         "team_console_router_import_failed: %s", _tc_exc
     )
 
+# Economy API router (credit balance, tiers, packs, transactions, estimates).
+try:
+    from web.economy_api import router as _economy_router
+    app.include_router(_economy_router)
+except Exception as _econ_exc:  # pragma: no cover - defensive import guard
+    logging.getLogger("gateway").warning(
+        "economy_router_import_failed: %s", _econ_exc
+    )
+
 # RFC 7807 Problem Details — consistent error response format across all
 # endpoints. Handles HTTPException, RequestValidationError, and unhandled
 # exceptions with structured application/problem+json bodies.
