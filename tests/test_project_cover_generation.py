@@ -14,6 +14,7 @@ from pipeline.project_cover import (
     build_project_cover_context,
     ensure_project_cover_art,
     generate_project_cover_art,
+    project_cover_entity_candidates,
     project_cover_generation_lock_path,
 )
 import web.sidecar_app as server
@@ -168,7 +169,7 @@ def test_phase_three_cover_heal_skips_existing_cover(tmp_path: Path, monkeypatch
     assert cover_path.read_bytes() == b"x" * (MIN_VALID_SIZE + 1)
 
 
-def test_phase_four_cover_generation_refreshes_existing_generated_cover_with_references(tmp_path: Path, monkeypatch) -> None:
+def test_phase_four_cover_generation_refreshes_existing_generated_cover_with_cast_state_references(tmp_path: Path, monkeypatch) -> None:
     cover_path = tmp_path / "reports" / "project_cover.png"
     cover_path.parent.mkdir(parents=True)
     cover_path.write_bytes(b"x" * (MIN_VALID_SIZE + 1))
@@ -176,20 +177,55 @@ def test_phase_four_cover_generation_refreshes_existing_generated_cover_with_ref
         json.dumps({"generationStatus": "fallback", "model": "local/fallback-poster"}),
         encoding="utf-8",
     )
-    ref_path = tmp_path / "cast" / "composites" / "cast_mei_composite.png"
-    ref_path.parent.mkdir(parents=True)
-    ref_path.write_bytes(b"reference image")
+    identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
+    identity_path.parent.mkdir(parents=True)
+    identity_path.write_bytes(b"identity image")
+    state_path = tmp_path / "cast" / "variants" / "cast_mei_ceremony.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {
+                    "f_001": {
+                        "cast_visible": [
+                            {
+                                "cast_id": "cast_mei",
+                                "frame_id": "f_001",
+                                "active_state_tag": "ceremony",
+                            }
+                        ]
+                    }
+                },
+                "cast": {
+                    "cast_mei": {
+                        "display_name": "Mei",
+                        "state_variants": {
+                            "ceremony": {
+                                "state_tag": "ceremony",
+                                "media_path": "cast/variants/cast_mei_ceremony.png",
+                            }
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
 
     def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
         assert "--ref-images" in cmd
         ref_arg = cmd[cmd.index("--ref-images") + 1]
-        assert str(ref_path) in ref_arg
+        assert str(state_path) in ref_arg
+        assert str(identity_path) not in ref_arg
         out_path = Path(cmd[cmd.index("--out") + 1])
         Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
         return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
 
     payload = _cover_summary()
-    payload["topEntities"][0]["imagePath"] = "cast/composites/cast_mei_composite.png"
+    payload["topEntities"][0]["entityId"] = "cast_mei"
+    payload["topEntities"][0]["imagePath"] = "cast/composites/cast_mei_ref.png"
 
     generate_project_cover_art(
         tmp_path,
@@ -200,8 +236,52 @@ def test_phase_four_cover_generation_refreshes_existing_generated_cover_with_ref
 
     meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
     assert meta["generationStatus"] == "generated"
-    assert meta["referenceImagePaths"] == ["cast/composites/cast_mei_composite.png"]
+    assert meta["referenceImagePaths"] == ["cast/variants/cast_mei_ceremony.png"]
+    assert meta["topEntities"][0]["imageKind"] == "cast_state"
+    assert meta["topEntities"][0]["stateTag"] == "ceremony"
     assert cover_path.stat().st_size >= MIN_VALID_SIZE
+
+
+def test_project_cover_entity_candidates_never_use_cast_identity_reference(tmp_path: Path) -> None:
+    identity_path = tmp_path / "cast" / "composites" / "cast_nova_ref.png"
+    identity_path.parent.mkdir(parents=True)
+    identity_path.write_bytes(b"identity image")
+    state_path = tmp_path / "cast" / "variants" / "cast_nova_base.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {
+                    "f_001": {
+                        "cast_visible": [
+                            {"cast_id": "cast_nova", "frame_id": "f_001", "active_state_tag": "base"}
+                        ]
+                    }
+                },
+                "cast": {
+                    "cast_nova": {
+                        "display_name": "Nova",
+                        "identity": {"hair": "black bob", "eyes": "brown"},
+                        "state_variants": {
+                            "base": {
+                                "state_tag": "base",
+                                "media_path": "cast/variants/cast_nova_base.png",
+                            }
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    candidates = project_cover_entity_candidates(tmp_path)
+
+    assert candidates[0]["entityType"] == "cast"
+    assert candidates[0]["imagePath"] == "cast/variants/cast_nova_base.png"
+    assert candidates[0]["imageKind"] == "cast_state"
 
 
 def test_phase_four_cover_generation_skips_existing_generated_cover(tmp_path: Path, monkeypatch) -> None:
