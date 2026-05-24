@@ -412,6 +412,14 @@ test.describe('@smoke landing brand animation', () => {
     const reactiveDemo = page.locator('.featured-demo-scroll-reactive').first();
     await expect(reactiveDemo).toBeVisible();
     await expect(page.locator('.featured-demo-tour-panel').first()).toBeVisible();
+    await expect
+      .poll(async () => {
+        const shadow = await reactiveDemo.evaluate((element) =>
+          getComputedStyle(element).getPropertyValue('--demo-scroll-purple-shadow'),
+        );
+        return shadow.trim();
+      })
+      .toMatch(/^12(\.00)?px 28(\.00)?px /);
 
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.waitForTimeout(80);
@@ -425,6 +433,38 @@ test.describe('@smoke landing brand animation', () => {
         return Math.abs(Number.parseFloat(drift));
       })
       .toBeGreaterThan(0.1);
+  });
+
+  test('locks vertical scroll while the storyboard timeline edge-scrolls', async ({ page }) => {
+    await mountLandingPage(page);
+
+    const timelineContent = page.locator('.featured-demo-tour-timeline .timeline-bar-content').first();
+    await expect(timelineContent).toBeVisible();
+    await timelineContent.scrollIntoViewIfNeeded();
+
+    const box = await timelineContent.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+
+    const initialScrollY = await page.evaluate(() => window.scrollY);
+    await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2);
+
+    await expect
+      .poll(async () => timelineContent.evaluate((element) => element.classList.contains('is-vertical-scroll-locked')))
+      .toBe(true);
+    await expect
+      .poll(async () => page.evaluate(() => getComputedStyle(document.body).overflowY))
+      .toBe('hidden');
+
+    await page.mouse.wheel(0, 540);
+    await page.waitForTimeout(80);
+    const lockedScrollY = await page.evaluate(() => window.scrollY);
+    expect(Math.abs(lockedScrollY - initialScrollY)).toBeLessThanOrEqual(1);
+
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect
+      .poll(async () => timelineContent.evaluate((element) => element.classList.contains('is-vertical-scroll-locked')))
+      .toBe(false);
   });
 });
 

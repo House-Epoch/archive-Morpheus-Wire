@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type MouseEvent,
   type PointerEvent,
+  type WheelEvent,
 } from 'react';
 import {
   Check,
@@ -127,6 +128,12 @@ const COVER_ART_IMAGE_STYLE: CSSProperties = {
 };
 
 const SCROLL_GLOW_REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+const SCROLL_GLOW_RESTING_SHADOW = {
+  x: 12,
+  y: 28,
+  blur: 46,
+  alpha: 0.11,
+};
 
 function clampNumber(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -150,6 +157,17 @@ function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
       root.style.setProperty('--demo-scroll-glow-opacity', '0');
       root.style.setProperty('--demo-scroll-glow-blur', '18px');
       root.style.setProperty('--demo-scroll-glow-brightness', '1');
+      root.style.setProperty('--demo-scroll-purple-shadow', '12px 28px 46px rgba(123, 92, 255, 0.11)');
+      root.style.setProperty('--demo-scroll-cyan-shadow', '7px 24px 40px rgba(77, 201, 255, 0.062)');
+      root.style.setProperty('--demo-scroll-component-purple-shadow', '12px 28px 46px rgba(123, 92, 255, 0.11)');
+      root.style.setProperty('--demo-scroll-component-cyan-shadow', '7px 24px 40px rgba(77, 201, 255, 0.062)');
+      root.style.setProperty('--demo-scroll-motion-opacity', '0');
+      root.style.setProperty('--demo-scroll-motion-blur', '24px');
+      root.style.setProperty('--demo-scroll-motion-scale-x', '1');
+      root.style.setProperty('--demo-scroll-motion-scale-y', '1');
+      root.style.setProperty('--demo-scroll-motion-origin-y', '50%');
+      root.style.setProperty('--demo-scroll-smear-x', '0px');
+      root.style.setProperty('--demo-scroll-smear-y', '0px');
       return undefined;
     }
 
@@ -163,10 +181,17 @@ function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
       opacity: 0,
       blur: 18,
       brightness: 1,
-      shadowX: 0,
-      shadowY: 22,
-      shadowBlur: 42,
-      shadowAlpha: 0.1,
+      shadowX: SCROLL_GLOW_RESTING_SHADOW.x,
+      shadowY: SCROLL_GLOW_RESTING_SHADOW.y,
+      shadowBlur: SCROLL_GLOW_RESTING_SHADOW.blur,
+      shadowAlpha: SCROLL_GLOW_RESTING_SHADOW.alpha,
+      smearX: 0,
+      smearY: 0,
+      motionOpacity: 0,
+      motionBlur: 24,
+      motionScaleX: 1,
+      motionScaleY: 1,
+      motionOriginY: 50,
     };
     const target = { ...current };
 
@@ -174,7 +199,7 @@ function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
       const purpleShadow = `${current.shadowX.toFixed(2)}px ${current.shadowY.toFixed(2)}px ${current.shadowBlur.toFixed(
         2,
       )}px rgba(123, 92, 255, ${current.shadowAlpha.toFixed(3)})`;
-      const cyanShadow = `${(current.shadowX * -0.55).toFixed(2)}px ${(current.shadowY * 0.86).toFixed(2)}px ${(
+      const cyanShadow = `${(current.shadowX * 0.55).toFixed(2)}px ${(current.shadowY * 0.86).toFixed(2)}px ${(
         current.shadowBlur * 0.88
       ).toFixed(2)}px rgba(77, 201, 255, ${(current.shadowAlpha * 0.56).toFixed(3)})`;
 
@@ -187,6 +212,13 @@ function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
       root.style.setProperty('--demo-scroll-cyan-shadow', cyanShadow);
       root.style.setProperty('--demo-scroll-component-purple-shadow', purpleShadow);
       root.style.setProperty('--demo-scroll-component-cyan-shadow', cyanShadow);
+      root.style.setProperty('--demo-scroll-motion-opacity', current.motionOpacity.toFixed(3));
+      root.style.setProperty('--demo-scroll-motion-blur', `${current.motionBlur.toFixed(2)}px`);
+      root.style.setProperty('--demo-scroll-motion-scale-x', current.motionScaleX.toFixed(3));
+      root.style.setProperty('--demo-scroll-motion-scale-y', current.motionScaleY.toFixed(3));
+      root.style.setProperty('--demo-scroll-motion-origin-y', `${current.motionOriginY.toFixed(2)}%`);
+      root.style.setProperty('--demo-scroll-smear-x', `${current.smearX.toFixed(2)}px`);
+      root.style.setProperty('--demo-scroll-smear-y', `${current.smearY.toFixed(2)}px`);
     };
 
     const scheduleFrame = () => {
@@ -201,10 +233,17 @@ function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
       target.opacity = 0;
       target.blur = 18;
       target.brightness = 1;
-      target.shadowX = 0;
-      target.shadowY = 22;
-      target.shadowBlur = 42;
-      target.shadowAlpha = 0.1;
+      target.shadowX = SCROLL_GLOW_RESTING_SHADOW.x;
+      target.shadowY = SCROLL_GLOW_RESTING_SHADOW.y;
+      target.shadowBlur = SCROLL_GLOW_RESTING_SHADOW.blur;
+      target.shadowAlpha = SCROLL_GLOW_RESTING_SHADOW.alpha;
+      target.smearX = 0;
+      target.smearY = 0;
+      target.motionOpacity = 0;
+      target.motionBlur = 24;
+      target.motionScaleX = 1;
+      target.motionScaleY = 1;
+      target.motionOriginY = 50;
       scheduleFrame();
     };
 
@@ -219,6 +258,13 @@ function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
       current.shadowY += (target.shadowY - current.shadowY) * 0.16;
       current.shadowBlur += (target.shadowBlur - current.shadowBlur) * 0.18;
       current.shadowAlpha += (target.shadowAlpha - current.shadowAlpha) * 0.18;
+      current.smearX += (target.smearX - current.smearX) * 0.2;
+      current.smearY += (target.smearY - current.smearY) * 0.2;
+      current.motionOpacity += (target.motionOpacity - current.motionOpacity) * 0.2;
+      current.motionBlur += (target.motionBlur - current.motionBlur) * 0.18;
+      current.motionScaleX += (target.motionScaleX - current.motionScaleX) * 0.18;
+      current.motionScaleY += (target.motionScaleY - current.motionScaleY) * 0.18;
+      current.motionOriginY += (target.motionOriginY - current.motionOriginY) * 0.14;
       writeScrollGlowVariables();
 
       const stillMoving =
@@ -227,7 +273,16 @@ function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
         Math.abs(target.opacity - current.opacity) > 0.002 ||
         Math.abs(target.blur - current.blur) > 0.04 ||
         Math.abs(target.brightness - current.brightness) > 0.002 ||
-        Math.abs(target.shadowAlpha - current.shadowAlpha) > 0.002;
+        Math.abs(target.shadowX - current.shadowX) > 0.05 ||
+        Math.abs(target.shadowY - current.shadowY) > 0.05 ||
+        Math.abs(target.shadowBlur - current.shadowBlur) > 0.05 ||
+        Math.abs(target.shadowAlpha - current.shadowAlpha) > 0.002 ||
+        Math.abs(target.smearX - current.smearX) > 0.05 ||
+        Math.abs(target.smearY - current.smearY) > 0.05 ||
+        Math.abs(target.motionOpacity - current.motionOpacity) > 0.002 ||
+        Math.abs(target.motionScaleX - current.motionScaleX) > 0.002 ||
+        Math.abs(target.motionScaleY - current.motionScaleY) > 0.002 ||
+        Math.abs(target.motionOriginY - current.motionOriginY) > 0.05;
 
       if (stillMoving) {
         scheduleFrame();
@@ -241,18 +296,26 @@ function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
       const deltaTime = Math.max(16, now - lastTimestamp);
       const velocity = deltaY / deltaTime;
       const intensity = clampNumber(Math.abs(velocity) / 2.4, 0, 1);
+      const direction = velocity === 0 ? 0 : velocity > 0 ? 1 : -1;
 
       lastScrollY = scrollY;
       lastTimestamp = now;
-      target.x = clampNumber(velocity * 2.8, -11, 11);
-      target.y = clampNumber(velocity * 7.6, -30, 30);
-      target.opacity = intensity * 0.24;
+      target.x = clampNumber(velocity * 4.6, -16, 16);
+      target.y = clampNumber(velocity * 14, -54, 54);
+      target.opacity = intensity * 0.3;
       target.blur = 18 + intensity * 22;
       target.brightness = 1 + intensity * 0.34;
-      target.shadowX = clampNumber(velocity * 8.5, -26, 26);
-      target.shadowY = 22 + clampNumber(velocity * 9, -16, 24);
-      target.shadowBlur = 42 + intensity * 42;
-      target.shadowAlpha = 0.1 + intensity * 0.14;
+      target.shadowX = SCROLL_GLOW_RESTING_SHADOW.x + clampNumber(velocity * 14, -38, 38);
+      target.shadowY = SCROLL_GLOW_RESTING_SHADOW.y + intensity * 20;
+      target.shadowBlur = SCROLL_GLOW_RESTING_SHADOW.blur + intensity * 48;
+      target.shadowAlpha = SCROLL_GLOW_RESTING_SHADOW.alpha + intensity * 0.14;
+      target.smearX = clampNumber(velocity * 2.8, -12, 12);
+      target.smearY = clampNumber(velocity * 28, -96, 96);
+      target.motionOpacity = intensity * 0.42;
+      target.motionBlur = 24 + intensity * 34;
+      target.motionScaleX = 1 + intensity * 0.08;
+      target.motionScaleY = 1 + intensity * 1.18;
+      target.motionOriginY = direction > 0 ? 16 : direction < 0 ? 84 : 50;
       scheduleFrame();
 
       if (settleTimer) {
@@ -1146,6 +1209,11 @@ function DemoTimelineStrip({
   const [showDialogueOverlay, setShowDialogueOverlay] = useState(true);
   const [edgeDirection, setEdgeDirection] = useState<DemoTimelineEdgeDirection>(null);
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
+  const verticalScrollLockRef = useRef<{
+    scrollY: number;
+    htmlOverflowY: string;
+    bodyOverflowY: string;
+  } | null>(null);
   const edgeScrollRef = useRef<{
     direction: DemoTimelineEdgeDirection;
     speed: number;
@@ -1160,6 +1228,32 @@ function DemoTimelineStrip({
   const selectedFrame = activeFrame ?? frames[0] ?? null;
   const totalDuration = frames.reduce((total, frame) => total + (frame.duration || 4), 0);
 
+  const lockTimelineVerticalScroll = useCallback(() => {
+    if (typeof window === 'undefined' || verticalScrollLockRef.current) {
+      return;
+    }
+    verticalScrollLockRef.current = {
+      scrollY: window.scrollY,
+      htmlOverflowY: document.documentElement.style.overflowY,
+      bodyOverflowY: document.body.style.overflowY,
+    };
+    document.documentElement.style.overflowY = 'hidden';
+    document.body.style.overflowY = 'hidden';
+  }, []);
+
+  const unlockTimelineVerticalScroll = useCallback(() => {
+    const lock = verticalScrollLockRef.current;
+    if (!lock || typeof window === 'undefined') {
+      return;
+    }
+    document.documentElement.style.overflowY = lock.htmlOverflowY;
+    document.body.style.overflowY = lock.bodyOverflowY;
+    if (Math.abs(window.scrollY - lock.scrollY) > 1) {
+      window.scrollTo(window.scrollX, lock.scrollY);
+    }
+    verticalScrollLockRef.current = null;
+  }, []);
+
   const stopTimelineHoverScroll = useCallback(() => {
     const state = edgeScrollRef.current;
     if (state.frame) {
@@ -1169,8 +1263,9 @@ function DemoTimelineStrip({
     state.speed = 0;
     state.frame = 0;
     state.lastTimestamp = 0;
+    unlockTimelineVerticalScroll();
     setEdgeDirection(null);
-  }, []);
+  }, [unlockTimelineVerticalScroll]);
 
   const runTimelineHoverScroll = useCallback((timestamp: number) => {
     const state = edgeScrollRef.current;
@@ -1209,6 +1304,7 @@ function DemoTimelineStrip({
       return;
     }
     const state = edgeScrollRef.current;
+    lockTimelineVerticalScroll();
     state.direction = direction;
     state.speed = 80 + Math.min(1, intensity) * 1170;
     setEdgeDirection(direction);
@@ -1216,7 +1312,14 @@ function DemoTimelineStrip({
       state.lastTimestamp = performance.now();
       state.frame = requestAnimationFrame(runTimelineHoverScroll);
     }
-  }, [runTimelineHoverScroll, stopTimelineHoverScroll]);
+  }, [lockTimelineVerticalScroll, runTimelineHoverScroll, stopTimelineHoverScroll]);
+
+  const handleTimelineWheel = useCallback((event: WheelEvent<HTMLDivElement>) => {
+    if (edgeScrollRef.current.direction) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, []);
 
   useEffect(() => stopTimelineHoverScroll, [stopTimelineHoverScroll]);
 
@@ -1365,6 +1468,7 @@ function DemoTimelineStrip({
           'timeline-bar-content',
           edgeDirection === 'left' ? 'is-edge-scroll-left' : '',
           edgeDirection === 'right' ? 'is-edge-scroll-right' : '',
+          edgeDirection ? 'is-vertical-scroll-locked' : '',
         ].filter(Boolean).join(' ')}
         onMouseEnter={handleTimelineHoverMove}
         onMouseLeave={stopTimelineHoverScroll}
@@ -1372,6 +1476,7 @@ function DemoTimelineStrip({
         onPointerEnter={handleTimelineHoverMove}
         onPointerLeave={stopTimelineHoverScroll}
         onPointerMoveCapture={handleTimelineHoverMove}
+        onWheelCapture={handleTimelineWheel}
         ref={timelineScrollRef}
       >
         <div className={`timeline-rail timeline-linear-strip ${mediaView === 'video' ? 'is-video-strip' : 'is-frame-strip'}`}>

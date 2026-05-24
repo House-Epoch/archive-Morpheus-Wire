@@ -850,10 +850,17 @@
   --demo-scroll-glow-opacity: 0;
   --demo-scroll-glow-blur: 18px;
   --demo-scroll-glow-brightness: 1;
-  --demo-scroll-purple-shadow: 0px 22px 42px rgba(123, 92, 255, 0.1);
-  --demo-scroll-cyan-shadow: 0px 18px 36px rgba(77, 201, 255, 0.056);
-  --demo-scroll-component-purple-shadow: 0px 22px 42px rgba(123, 92, 255, 0.1);
-  --demo-scroll-component-cyan-shadow: 0px 18px 36px rgba(77, 201, 255, 0.056);
+  --demo-scroll-purple-shadow: 12px 28px 46px rgba(123, 92, 255, 0.11);
+  --demo-scroll-cyan-shadow: 7px 24px 40px rgba(77, 201, 255, 0.062);
+  --demo-scroll-component-purple-shadow: 12px 28px 46px rgba(123, 92, 255, 0.11);
+  --demo-scroll-component-cyan-shadow: 7px 24px 40px rgba(77, 201, 255, 0.062);
+  --demo-scroll-motion-opacity: 0;
+  --demo-scroll-motion-blur: 24px;
+  --demo-scroll-motion-scale-x: 1;
+  --demo-scroll-motion-scale-y: 1;
+  --demo-scroll-motion-origin-y: 50%;
+  --demo-scroll-smear-x: 0px;
+  --demo-scroll-smear-y: 0px;
 }
 
 .featured-demo-scroll-reactive.featured-demo-preview:not(.featured-demo-tour) {
@@ -884,6 +891,34 @@
     drop-shadow(var(--demo-scroll-purple-shadow))
     drop-shadow(var(--demo-scroll-cyan-shadow));
   transform: translate3d(var(--demo-scroll-drift-x), var(--demo-scroll-drift-y), 0);
+}
+
+.featured-demo-scroll-reactive.featured-demo-preview:not(.featured-demo-tour)::after {
+  content: '';
+  position: absolute;
+  inset: clamp(-64px, -5vw, -32px);
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 28px;
+  opacity: var(--demo-scroll-motion-opacity);
+  background:
+    radial-gradient(
+      ellipse at 50% var(--demo-scroll-motion-origin-y),
+      rgba(244, 246, 250, 0.2) 0%,
+      rgba(179, 181, 255, 0.26) 10%,
+      rgba(123, 92, 255, 0.2) 23%,
+      rgba(77, 201, 255, 0.1) 38%,
+      transparent 55%
+    );
+  filter:
+    blur(var(--demo-scroll-motion-blur))
+    brightness(var(--demo-scroll-glow-brightness))
+    drop-shadow(var(--demo-scroll-purple-shadow))
+    drop-shadow(var(--demo-scroll-cyan-shadow));
+  transform:
+    translate3d(var(--demo-scroll-smear-x), var(--demo-scroll-smear-y), 0)
+    scale(var(--demo-scroll-motion-scale-x), var(--demo-scroll-motion-scale-y));
+  transform-origin: 50% var(--demo-scroll-motion-origin-y);
 }
 
 .featured-demo-scroll-reactive.featured-demo-preview:not(.featured-demo-tour) > * {
@@ -1869,6 +1904,34 @@
   transform-origin: var(--demo-brand-glow-x) var(--demo-brand-glow-y);
 }
 
+.featured-demo-tour-panel::after {
+  content: '';
+  position: absolute;
+  inset: clamp(-46px, -5vw, -24px);
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 36px;
+  opacity: var(--demo-scroll-motion-opacity);
+  background:
+    radial-gradient(
+      ellipse at 50% var(--demo-scroll-motion-origin-y),
+      rgba(244, 246, 250, 0.2) 0%,
+      rgba(179, 181, 255, 0.3) 10%,
+      rgba(123, 92, 255, 0.22) 24%,
+      rgba(77, 201, 255, 0.11) 39%,
+      transparent 56%
+    );
+  filter:
+    blur(var(--demo-scroll-motion-blur))
+    brightness(var(--demo-scroll-glow-brightness))
+    drop-shadow(var(--demo-scroll-purple-shadow))
+    drop-shadow(var(--demo-scroll-cyan-shadow));
+  transform:
+    translate3d(var(--demo-scroll-smear-x), var(--demo-scroll-smear-y), 0)
+    scale(var(--demo-scroll-motion-scale-x), var(--demo-scroll-motion-scale-y));
+  transform-origin: 50% var(--demo-scroll-motion-origin-y);
+}
+
 .featured-demo-tour-panel > * {
   position: relative;
   z-index: 1;
@@ -1908,6 +1971,13 @@
     --demo-scroll-glow-opacity: 0;
     --demo-scroll-glow-blur: 18px;
     --demo-scroll-glow-brightness: 1;
+    --demo-scroll-motion-opacity: 0;
+    --demo-scroll-motion-blur: 24px;
+    --demo-scroll-motion-scale-x: 1;
+    --demo-scroll-motion-scale-y: 1;
+    --demo-scroll-motion-origin-y: 50%;
+    --demo-scroll-smear-x: 0px;
+    --demo-scroll-smear-y: 0px;
   }
 }
 
@@ -2274,6 +2344,11 @@
 .featured-demo-tour-timeline .timeline-bar-content,
 .featured-demo-video-strip .timeline-bar-content {
   padding: 16px;
+}
+
+.featured-demo-tour-timeline .timeline-bar-content.is-vertical-scroll-locked {
+  overscroll-behavior: contain;
+  touch-action: pan-x;
 }
 
 .featured-demo-tour-timeline .timeline-frame {
