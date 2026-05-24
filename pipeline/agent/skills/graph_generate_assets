@@ -29,6 +29,7 @@ from pipeline.graph.prompt_assembler import (
     assemble_location_prompt,
     assemble_prop_prompt,
 )
+from pipeline.handlers.location_grid import build_grid_prompt
 from pipeline.graph.runtime_state import (
     mark_cast_age_identity_asset,
     mark_cast_asset,
@@ -1062,7 +1063,19 @@ def _location_base_reference_path(project_dir: Path, location_id: str, location)
     return project_dir / rel
 
 
-def _location_state_edit_prompt(graph, sublocation, prompt_data: dict) -> str:
+_LOCATION_SINGLE_REFERENCE_DIRECTIVE = (
+    "Single coherent reference image only. No split panels, no labels, no collage, "
+    "no character presence. Environmental focus with production-design clarity."
+)
+
+
+def _location_state_edit_prompt(
+    graph,
+    sublocation,
+    prompt_data: dict,
+    *,
+    template_type: str = "exterior",
+) -> str:
     location_id = str(getattr(sublocation, "location_id", "") or prompt_data.get("location_id") or "").strip()
     parent_id = str(getattr(sublocation, "parent_location_id", "") or "").strip()
     parent = (getattr(graph, "locations", {}) or {}).get(parent_id)
@@ -1101,17 +1114,37 @@ def _location_state_edit_prompt(graph, sublocation, prompt_data: dict) -> str:
         elif desc:
             landmarks.append(desc)
     landmark_line = f" Required fixed landmarks: {'; '.join(landmarks)}." if landmarks else ""
-    return (
-        f"Create one environment reference image for location state '{location_id}' ({sub_name}) inside {parent_name}.\n"
-        f"Edit instruction: recompose the source image into this specific sublocation/state while preserving the parent location identity. "
-        f"State details: {details or prompt_text}."
+
+    prompt_text = prompt_text.replace(_LOCATION_SINGLE_REFERENCE_DIRECTIVE, "").strip()
+    state_details = details or prompt_text
+    base_prompt = (
+        f"location state '{location_id}' ({sub_name}) inside {parent_name}. "
+        f"Active sublocation/state details: {state_details}."
         + landmark_line
-        + "\nUse the source image as the LocationIdentity lock. Preserve the same world era, technology level, architectural language, "
-        "materials, scale, atmospheric logic, visual style, and production-design continuity. Apply only the sublocation/state details "
-        "declared for this location id, including spatial orientation anchors and fixed landmarks. Do not introduce new story subjects, "
-        "new technology, new signage, new props, vehicles, weapons, documents, or extra architecture unless explicitly required by this "
-        "sublocation/state. Single coherent environmental reference only: no people, no split panels, no labels, no global title, no "
-        "caption, no watermark, no UI, no readable text."
+        + " Use this sublocation as the active environmental reference, not the broad parent overview."
+    )
+    selected_template_type = str(template_type or prompt_data.get("template_type") or "exterior").strip() or "exterior"
+    try:
+        grid_prompt = build_grid_prompt(
+            base_prompt=base_prompt,
+            template_type=selected_template_type,
+        )
+    except ValueError:
+        grid_prompt = build_grid_prompt(
+            base_prompt=base_prompt,
+            template_type="exterior",
+        )
+
+    return (
+        "Use the source image as the LocationIdentity lock for the owning location. "
+        "Preserve the same world era, technology level, architectural language, materials, scale, atmospheric logic, visual style, "
+        "and production-design continuity.\n"
+        "Generate this sublocation in the same 2x2 directional grid style as the owning location.\n"
+        + grid_prompt
+        + "\nApply only the sublocation/state details declared for this location id, including spatial orientation anchors and fixed "
+        "landmarks. Do not introduce new story subjects, new technology, new signage, new props, vehicles, weapons, documents, or "
+        "extra architecture unless explicitly required by this sublocation/state. No people, no global title, no caption, no "
+        "watermark, no UI, no readable text beyond the four small directional labels."
     )
 
 
@@ -1150,6 +1183,16 @@ def _build_location_state_work_items(graph, project_dir: Path, *, skip_existing:
             )
             continue
         prompt_data = assemble_location_prompt(graph, location_id)
+        parent_prompt_data: dict = {}
+        try:
+            parent_prompt_data = assemble_location_prompt(graph, parent_id)
+        except Exception:
+            parent_prompt_data = {}
+        parent_template_type = str(
+            parent_prompt_data.get("template_type")
+            or prompt_data.get("template_type")
+            or "exterior"
+        )
         out_rel = str(prompt_data["out_path"])
         out_abs = project_dir / out_rel
         existing_media_path = str(
@@ -1179,7 +1222,12 @@ def _build_location_state_work_items(graph, project_dir: Path, *, skip_existing:
                 "parent_location_id": parent_id,
                 "variant_tag": location_id,
                 "base_abs": base_path,
-                "prompt": _location_state_edit_prompt(graph, sublocation, prompt_data),
+                "prompt": _location_state_edit_prompt(
+                    graph,
+                    sublocation,
+                    prompt_data,
+                    template_type=parent_template_type,
+                ),
                 "size": prompt_data.get("size", "landscape_16_9"),
                 "prompt_data": prompt_data,
                 "out_rel": out_rel,

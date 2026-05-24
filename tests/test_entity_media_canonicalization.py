@@ -363,7 +363,12 @@ def test_phase4_location_state_work_items_edit_from_parent_location_reference(tm
     assert item["base_abs"] == tmp_path / "locations/primary/loc_rooftop.png"
     assert item["out_rel"] == "locations/primary/loc_rooftop_antenna_bay.png"
     assert "source image as the LocationIdentity lock" in item["prompt"]
+    assert "Generate this sublocation in the same 2x2 directional grid style as the owning location" in item["prompt"]
+    assert "Generate a 2x2 grid image" in item["prompt"]
+    assert "NORTH = top-left panel" in item["prompt"]
     assert "tight service bay around the antenna mast" in item["prompt"]
+    assert "Single coherent environmental reference only" not in item["prompt"]
+    assert "No split panels" not in item["prompt"]
 
 
 def test_cast_age_variant_assets_mark_nested_media_paths(tmp_path: Path) -> None:
