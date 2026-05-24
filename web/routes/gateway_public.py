@@ -34,6 +34,7 @@ VIDEO_SUFFIX_ORDER = (".webm", ".mp4", ".mov")
 DEMO_VIDEO_PREFIXES = ("reports/demo/", "video/demo/", "demo/")
 DEMO_CLIP_VIDEO_PREFIXES = ("video/clips/",)
 REMOTE_ASSET_PROFILE_SEPARATOR = "#"
+FALLBACK_COVER_STATUSES = {"fallback", "healed_fallback", "regenerate_fallback"}
 
 
 def remote_asset_profile_key(rel: str, profile: str | None = None) -> str:
@@ -235,7 +236,35 @@ def _overview_video_candidates(manifest: dict[str, Any]) -> list[str | None]:
     ]
 
 
+def _manifest_cover_status(manifest: dict[str, Any]) -> str:
+    cover = manifest.get("cover")
+    cover = cover if isinstance(cover, dict) else {}
+    project = manifest.get("project")
+    project = project if isinstance(project, dict) else {}
+    project_cover = project.get("cover")
+    project_cover = project_cover if isinstance(project_cover, dict) else {}
+    for value in (
+        cover.get("generationStatus"),
+        project_cover.get("generationStatus"),
+        manifest.get("coverGenerationStatus"),
+    ):
+        status = str(value or "").strip().lower()
+        if status:
+            return status
+    return ""
+
+
+def _cover_is_generated_placeholder(manifest: dict[str, Any], cover_meta: dict[str, Any]) -> bool:
+    status = str(cover_meta.get("generationStatus") or "").strip().lower()
+    if not status:
+        status = _manifest_cover_status(manifest)
+    model = str(cover_meta.get("model") or "").strip().lower()
+    return status in FALLBACK_COVER_STATUSES or "fallback" in status or "fallback-poster" in model
+
+
 def _cover_image_candidates(manifest: dict[str, Any], cover_meta: dict[str, Any]) -> list[str | None]:
+    if _cover_is_generated_placeholder(manifest, cover_meta):
+        return []
     return [
         str(cover_meta.get("imagePath") or "").strip() or None,
         _manifest_project_cover_path(manifest),
