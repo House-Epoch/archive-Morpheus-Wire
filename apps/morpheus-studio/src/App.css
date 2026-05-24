@@ -6266,8 +6266,10 @@
   );
   pointer-events: none;
 }
-.directory-project-card-namebar input,
 .directory-project-card-namebar > * {
+  pointer-events: none;
+}
+.directory-project-card-namebar input {
   pointer-events: auto;
 }
 /* Hairline phase accent inside the gradient overlay — sits just
@@ -6367,7 +6369,7 @@
 }
 
 /* Manage-mode overlay — covers each card when "Manage projects" is on.
-   Stacks the four actions over the card with a soft scrim so the cover
+   Stacks the card actions over the cover with a soft scrim so the cover
    stays visible behind. Drop-hint appears when an image is being dragged
    onto the card. */
 .directory-project-card-manage-overlay {
@@ -6375,7 +6377,7 @@
   inset: 0;
   z-index: 4;
   display: grid;
-  grid-template-rows: repeat(4, auto);
+  grid-template-rows: repeat(5, auto);
   /* Anchor actions to the TOP so the bottom of the card stays clear
      for the now-much-larger project name. Was align-content: center
      which placed buttons over the name area. */

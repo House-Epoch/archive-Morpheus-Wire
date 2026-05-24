@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 from PIL import Image, ImageDraw, ImageFont
 
@@ -18,6 +18,7 @@ from PIL import Image, ImageDraw, ImageFont
 class GatewayBridgeCoverDependencies:
     require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
     resolve_authorized_project_dir: Callable[[str, str], Awaitable[Path]]
+    regenerate_project_cover: Callable[[str, Path], Awaitable[dict[str, Any]]]
     read_json_if_exists: Callable[[Path, Any], Any]
     phase_completion_state: Callable[[Path, dict[str, Any]], dict[int, bool]]
     get_assets_persistence: Callable[[Any], Any]
@@ -449,6 +450,58 @@ async def bridge_project_cover(
     )
 
 
+async def bridge_regenerate_project_cover(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    result = await deps.regenerate_project_cover(project_id, project_dir) or {}
+    cover_path = project_dir / "reports" / "project_cover.png"
+    if not bridge_cover_is_valid(project_dir):
+        raise HTTPException(status_code=502, detail="Project cover regeneration did not produce a valid cover image.")
+
+    meta = deps.read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
+    meta = meta if isinstance(meta, dict) else {}
+    image_url = f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
+    cover_summary = str(meta.get("summary") or "").strip() or None
+
+    try:
+        await deps.touch_user_project_row(
+            owner_user_id,
+            project_id,
+            cover_image_url=image_url,
+        )
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "bridge_cover_regenerate_project_row_patch_failed",
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+
+    deps.gateway_log(
+        logging.INFO,
+        "bridge_cover_regenerated",
+        project_id=project_id,
+        status=str(meta.get("generationStatus") or result.get("generationStatus") or ""),
+    )
+    return {
+        "applied": True,
+        "projectId": project_id,
+        "path": "reports/project_cover.png",
+        "imageUrl": image_url,
+        "coverImageUrl": image_url,
+        "coverSummary": cover_summary,
+        "generationStatus": meta.get("generationStatus") or result.get("generationStatus"),
+        "bytes": cover_path.stat().st_size,
+    }
+
+
 def register_gateway_bridge_cover_routes(
     app: FastAPI,
     deps_factory: Callable[[], GatewayBridgeCoverDependencies],
@@ -456,3 +509,7 @@ def register_gateway_bridge_cover_routes(
     @app.get("/bridge/projects/{project_id}/cover")
     async def bridge_project_cover_route(project_id: str, request: Request):
         return await bridge_project_cover(project_id, request, deps=deps_factory())
+
+    @app.post("/bridge/projects/{project_id}/cover/regenerate")
+    async def bridge_regenerate_project_cover_route(project_id: str, request: Request) -> dict[str, Any]:
+        return await bridge_regenerate_project_cover(project_id, request, deps=deps_factory())

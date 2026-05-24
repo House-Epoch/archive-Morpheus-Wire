@@ -190,6 +190,48 @@ export const bridgeService = {
     return project ? toProject(project) : null;
   },
 
+  async updateProject(projectId: string, patch: Pick<Partial<Project>, 'name'>): Promise<{
+    updated: string;
+    patch: Record<string, unknown>;
+  }> {
+    return bridgeFetch<{ updated: string; patch: Record<string, unknown> }>(
+      `/bridge/projects/${encodeURIComponent(projectId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
+    );
+  },
+
+  async regenerateProjectCover(projectId: string): Promise<{
+    applied: boolean;
+    projectId: string;
+    path: string;
+    imageUrl: string | null;
+    coverImageUrl: string | null;
+    coverSummary: string | null;
+    generationStatus?: string | null;
+    bytes?: number;
+  }> {
+    const result = await bridgeFetch<{
+      applied: boolean;
+      projectId: string;
+      path: string;
+      imageUrl?: string | null;
+      coverImageUrl?: string | null;
+      coverSummary?: string | null;
+      generationStatus?: string | null;
+      bytes?: number;
+    }>(`/bridge/projects/${encodeURIComponent(projectId)}/cover/regenerate`, { method: 'POST' });
+    const coverImageUrl = withBridgeAccessToken(result.coverImageUrl || result.imageUrl) ?? null;
+    return {
+      ...result,
+      imageUrl: coverImageUrl,
+      coverImageUrl,
+      coverSummary: result.coverSummary ?? null,
+    };
+  },
+
   async selectProject(projectId: string): Promise<{ projectId: string; apiBaseUrl: string } | null> {
     const result = await bridgeFetch<{ projectId: string; apiBaseUrl: string }>(
       `/bridge/projects/${encodeURIComponent(projectId)}/select`,

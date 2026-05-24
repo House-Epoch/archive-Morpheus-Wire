@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMorpheusStore } from '../store';
-import API from '../services/api';
 import {
   ArrowRight,
   Clock3,
@@ -10,6 +9,7 @@ import {
   Newspaper,
   Pencil,
   Plus,
+  RefreshCw,
   Trash2,
 } from 'lucide-react';
 import { HowItWorksModal } from './HowItWorksModal';
@@ -130,6 +130,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [uploadingCoverId, setUploadingCoverId] = useState<string | null>(null);
+  const [regeneratingCoverId, setRegeneratingCoverId] = useState<string | null>(null);
   const [coverDragOverId, setCoverDragOverId] = useState<string | null>(null);
   const [coverCacheBusters, setCoverCacheBusters] = useState<Record<string, number>>({});
   const [shareToastId, setShareToastId] = useState<string | null>(null);
@@ -141,7 +142,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
       setRenameDraft('');
       if (!draft) return;
       try {
-        await API.projects.update(projectId, { name: draft });
+        await bridgeService.updateProject(projectId, { name: draft });
         setDisplayProjects((prev) =>
           prev.map((p) => (p.id === projectId ? { ...p, name: draft } : p)),
         );
@@ -152,6 +153,33 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
     },
     [renameDraft],
   );
+
+  const handleRegenerateCover = useCallback(async (projectId: string) => {
+    if (regeneratingCoverId || uploadingCoverId) return;
+    setActionError(null);
+    setRegeneratingCoverId(projectId);
+    try {
+      const result = await bridgeService.regenerateProjectCover(projectId);
+      const bustedAt = Date.now();
+      setCoverCacheBusters((prev) => ({ ...prev, [projectId]: bustedAt }));
+      setDisplayProjects((prev) =>
+        prev.map((p) =>
+          p.id === projectId
+            ? {
+                ...p,
+                coverImageUrl: result.coverImageUrl || p.coverImageUrl,
+                coverSummary: result.coverSummary ?? p.coverSummary,
+              }
+            : p,
+        ),
+      );
+    } catch (err) {
+      console.error('cover regenerate failed:', err);
+      setActionError('Could not regenerate project cover.');
+    } finally {
+      setRegeneratingCoverId(null);
+    }
+  }, [regeneratingCoverId, uploadingCoverId]);
 
   const handleShareProject = useCallback((project: Project) => {
     // Build a deterministic deep link the user can paste anywhere.
@@ -494,6 +522,8 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
     //   complete                           → bright neon green
     const phaseStage = projectPhaseStage(project.status);
     const isUploading = uploadingCoverId === project.id;
+    const isRegeneratingCover = regeneratingCoverId === project.id;
+    const isCoverBusy = isUploading || isRegeneratingCover;
     const isDragOver = coverDragOverId === project.id;
     const isRenaming = renamingProjectId === project.id;
     const showShareToast = shareToastId === project.id;
@@ -545,10 +575,10 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
                 <span>Deleting…</span>
               </div>
             ) : null}
-            {isUploading ? (
+            {isCoverBusy ? (
               <div className="directory-project-card-loading" aria-hidden>
                 <Loader2 size={18} className="btn-spinner" />
-                <span>Uploading cover…</span>
+                <span>{isRegeneratingCover ? 'Regenerating cover…' : 'Uploading cover…'}</span>
               </div>
             ) : null}
           </div>
@@ -581,7 +611,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
         </button>
 
         {/* Manage-mode overlay — appears over each card when manage
-            projects is on. Edit, Delete, Share link, Upload cover. */}
+            projects is on. Edit, Delete, Share link, Upload/regenerate cover. */}
         {isManageMode ? (
           <div className="directory-project-card-manage-overlay" data-testid={`project-card-manage-${project.id}`}>
             <button
@@ -612,6 +642,20 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
                 }}
               />
             </label>
+
+            <button
+              type="button"
+              className="directory-project-card-manage-action"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleRegenerateCover(project.id);
+              }}
+              disabled={isCoverBusy}
+              title="Regenerate project cover"
+            >
+              {isRegeneratingCover ? <Loader2 size={14} className="btn-spinner" /> : <RefreshCw size={14} />}
+              <span>{isRegeneratingCover ? 'Regenerating' : 'Regenerate cover'}</span>
+            </button>
 
             <button
               type="button"

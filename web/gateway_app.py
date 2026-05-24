@@ -53,6 +53,7 @@ from pipeline.graph.api import (
     new_correlation_id,
     reset_correlation_id,
 )
+from pipeline import project_cover as _project_cover
 from persistence import (
     get_assets_persistence,
     get_pipeline_events_persistence,
@@ -63,6 +64,7 @@ from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
 from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
 from core.logging import configure_logging, log_event
 from core.project_paths import default_projects_root, project_template_root
+from core.telemetry import generate_run_id
 from persistence.runtime import install_pipeline_event_sink
 from web.workspace_api import (
     phase_completion_state,
@@ -182,6 +184,7 @@ TEMPLATE_ROOT = Path(os.getenv("SCREENWIRE_TEMPLATE_ROOT", project_template_root
 FRONTEND_DIST = APP_DIR / "apps" / "morpheus-studio" / "dist"
 SIDECAR_APP_MODULE = os.getenv("MORPHEUSWIRE_SIDECAR_APP_MODULE", "web.sidecar:app")
 CREATE_PROJECT_SCRIPT = APP_DIR / "scripts" / "create_project.py"
+SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 SUPABASE_URL = (os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL") or "").rstrip("/")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY") or os.getenv("VITE_SUPABASE_ANON_KEY") or ""
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or ""
@@ -518,6 +521,38 @@ def _gateway_project_summary_dependencies() -> _gateway_project_summary.GatewayP
 
 def read_json_if_exists(path: Path, fallback: Any) -> Any:
     return _gateway_project_summary.read_json_if_exists(path, fallback)
+
+
+async def regenerate_project_cover_for_bridge(project_id: str, project_dir: Path) -> dict[str, Any]:
+    run_id = current_correlation_id() or generate_run_id()
+
+    def cover_log(level: int, event: str, message: str) -> None:
+        gateway_log(level, event, project_id=project_id, message=message[:500])
+
+    context = _project_cover.ProjectCoverContext(
+        skills_dir=SKILLS_DIR,
+        pipeline_run_id=run_id,
+        phase="cover_regenerate",
+        stream_subprocess=_project_cover.run_project_cover_subprocess,
+        log=lambda message, *_args, **_kwargs: cover_log(logging.INFO, "bridge_cover_regenerate_log", str(message)),
+        log_ok=lambda message: cover_log(logging.INFO, "bridge_cover_regenerate_ok", str(message)),
+        log_warn=lambda message: cover_log(logging.WARNING, "bridge_cover_regenerate_warn", str(message)),
+        sync_outputs=lambda cover_project_dir, status: _project_cover.sync_project_cover_outputs(
+            cover_project_dir,
+            status=status,
+            log_warn=lambda message: cover_log(logging.WARNING, "bridge_cover_regenerate_sync_warn", str(message)),
+        ),
+    )
+    await asyncio.to_thread(
+        _project_cover.generate_project_cover_art,
+        project_dir,
+        dry_run=False,
+        context=context,
+        force_reference_refresh=True,
+        force_regenerate=True,
+    )
+    meta = read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
+    return meta if isinstance(meta, dict) else {}
 
 
 def _should_force_cloud_scaffold() -> bool:
@@ -2054,6 +2089,7 @@ def _gateway_bridge_cover_dependencies() -> _gateway_bridge_covers.GatewayBridge
     return _gateway_bridge_covers.GatewayBridgeCoverDependencies(
         require_authenticated_user=require_authenticated_user,
         resolve_authorized_project_dir=resolve_authorized_project_dir,
+        regenerate_project_cover=regenerate_project_cover_for_bridge,
         read_json_if_exists=read_json_if_exists,
         phase_completion_state=phase_completion_state,
         get_assets_persistence=get_assets_persistence,

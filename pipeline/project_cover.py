@@ -831,19 +831,25 @@ def generate_project_cover_art(
     dry_run: bool,
     context: ProjectCoverContext,
     force_reference_refresh: bool = False,
+    force_regenerate: bool = False,
 ) -> None:
     if dry_run:
         context.log("[DRY-RUN] Would generate project cover artwork poster", context.yellow)
         return
 
     cover_path = project_dir / "reports" / "project_cover.png"
-    if project_cover_is_user_uploaded(project_dir) and cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE:
+    if (
+        not force_regenerate
+        and project_cover_is_user_uploaded(project_dir)
+        and cover_path.exists()
+        and cover_path.stat().st_size >= MIN_VALID_SIZE
+    ):
         context.log_ok("User-uploaded project cover already present; skipping generated cover")
         return
 
     existing_status = project_cover_generation_status(project_dir)
     if cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE:
-        if not force_reference_refresh or existing_status not in PROJECT_COVER_REFRESHABLE_STATUSES:
+        if not force_regenerate and (not force_reference_refresh or existing_status not in PROJECT_COVER_REFRESHABLE_STATUSES):
             context.log_ok("Project cover artwork already present; skipping duplicate cover generation")
             return
 
@@ -857,7 +863,7 @@ def generate_project_cover_art(
         cover_path = reports_dir / "project_cover.png"
         existing_status = project_cover_generation_status(project_dir)
         if cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE:
-            if not force_reference_refresh or existing_status not in PROJECT_COVER_REFRESHABLE_STATUSES:
+            if not force_regenerate and (not force_reference_refresh or existing_status not in PROJECT_COVER_REFRESHABLE_STATUSES):
                 context.log_ok("Project cover artwork already present; skipping duplicate cover generation")
                 return
 

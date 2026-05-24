@@ -347,6 +347,36 @@ def test_project_cover_generation_preserves_user_uploaded_cover(tmp_path: Path, 
     assert cover_path.read_bytes() == original
 
 
+def test_project_cover_force_regenerate_replaces_user_uploaded_cover(tmp_path: Path, monkeypatch) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    cover_path.write_bytes(b"u" * (MIN_VALID_SIZE + 1))
+    (tmp_path / "reports" / "project_cover_meta.json").write_text(
+        json.dumps({"generationStatus": "uploaded", "model": "user-upload"}),
+        encoding="utf-8",
+    )
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
+        with out_path.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        force_reference_refresh=True,
+        force_regenerate=True,
+        context=_cover_context(tmp_path, fake_stream_subprocess),
+    )
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert meta["generationStatus"] == "generated"
+    assert meta["model"] == "google/nano-banana-2 -> google/nano-banana-pro"
+    assert cover_path.read_bytes() != b"u" * (MIN_VALID_SIZE + 1)
+
+
 def test_bridge_cover_heal_waits_for_reference_phase(tmp_path: Path, monkeypatch) -> None:
     project_dir = tmp_path / "owner" / "cover_heal_project"
     project_dir.mkdir(parents=True)

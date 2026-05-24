@@ -503,6 +503,99 @@ test.describe('@smoke landing brand animation', () => {
 });
 
 test.describe('@smoke home project loading', () => {
+  test('manage mode renames projects and offers cover regeneration', async ({ page }) => {
+    let renamePayload: unknown = null;
+    let regenerateCalled = false;
+
+    await page.route('**/bridge/projects?*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items: [
+            {
+              id: 'project_featured',
+              name: 'Featured Build',
+              description: 'Featured regression project.',
+              status: 'entity_review',
+              createdAt: '2026-05-23T00:33:31.488Z',
+              updatedAt: '2026-05-23T00:45:35.507Z',
+              creativityLevel: 'balanced',
+              generationMode: 'assisted',
+              progress: 44,
+              coverImageUrl: null,
+              coverSummary: null,
+            },
+            {
+              id: 'project_manage',
+              name: 'Manage Build',
+              description: 'Manage regression project.',
+              status: 'entity_review',
+              createdAt: '2026-05-22T00:33:31.488Z',
+              updatedAt: '2026-05-22T00:45:35.507Z',
+              creativityLevel: 'balanced',
+              generationMode: 'assisted',
+              progress: 40,
+              coverImageUrl: null,
+              coverSummary: 'Old cover.',
+            },
+          ],
+          total: 2,
+          limit: 20,
+          offset: 0,
+          nextOffset: null,
+        }),
+      });
+    });
+    await page.route('**/bridge/projects/project_manage', async (route) => {
+      renamePayload = route.request().postDataJSON();
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ updated: 'project_manage', patch: { name: 'Renamed Build' } }),
+      });
+    });
+    await page.route('**/bridge/projects/project_manage/cover/regenerate', async (route) => {
+      regenerateCalled = true;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          applied: true,
+          projectId: 'project_manage',
+          path: 'reports/project_cover.png',
+          imageUrl: '/bridge/projects/project_manage/cover?v=new',
+          coverImageUrl: '/bridge/projects/project_manage/cover?v=new',
+          coverSummary: 'Fresh cover.',
+          generationStatus: 'generated',
+          bytes: 12000,
+        }),
+      });
+    });
+    await page.route('**/bridge/projects/project_manage/cover?*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'image/png',
+        body: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=',
+          'base64',
+        ),
+      });
+    });
+
+    await mountHomeScreen(page);
+    await page.getByTestId('home-manage-projects-toggle').click();
+    await page.getByTestId('project-card-manage-project_manage').getByText('Edit name').click();
+    await page.locator('.directory-project-card-rename-input').fill('Renamed Build');
+    await page.locator('.directory-project-card-rename-input').press('Enter');
+
+    await expect(page.getByTestId('project-card-project_manage').getByText('Renamed Build')).toBeVisible();
+    expect(renamePayload).toEqual({ name: 'Renamed Build' });
+
+    await page.getByTestId('project-card-manage-project_manage').getByText('Regenerate cover').click();
+    await expect.poll(() => regenerateCalled).toBe(true);
+  });
+
   test('keeps the loading page visible until the project list completes', async ({ page }) => {
     let releaseProjects!: () => void;
     const projectsReady = new Promise<void>((resolve) => {
