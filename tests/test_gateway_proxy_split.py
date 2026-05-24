@@ -75,6 +75,7 @@ def test_runtime_proxy_route_forwards_auth_context_and_strips_hop_headers(tmp_pa
         headers={
             "connection": "close",
             "host": "client.example",
+            "accept-encoding": "gzip, deflate, br, zstd",
             "x-screenwire-session-id": "session-a",
         },
     )
