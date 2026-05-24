@@ -1,6 +1,6 @@
 """
-Phase 2 Node-REP — per-node agent fan-out replacement for the
-single-prose-worker-per-scene pattern.
+Phase 2 Node-REP — per-node agent fan-out for mandatory Stage 2
+frame-contract authoring.
 
 Phase 1's outline declares the node graph (scenes, cast, props,
 frame budget per scene). This module spawns one agent per declared
@@ -49,7 +49,7 @@ Why this is structurally robust:
     INPUTS to the agent, not values it generates; the schema enum
     rejects non-canonical ids
 
-The class of failures that consumed Phase 2 prose REP rounds today
+The class of failures that consumed the retired Phase 2 prose fallback
 (count drift, vocab violations, missing fields, hallucinated ids)
 becomes structurally impossible. Node-REP is the mandatory Phase 2
 authoring path.

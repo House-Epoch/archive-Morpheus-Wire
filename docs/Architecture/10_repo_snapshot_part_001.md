@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-24T07:33:26.123199+00:00`
+- Generated at: `2026-05-24T08:30:17.364228+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `929`
-- Text files embedded: `889`
+- Included files: `909`
+- Text files embedded: `869`
 - Binary files summarized: `40`
-- Total bytes scanned: `12940453`
+- Total bytes scanned: `12594205`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -961,14 +961,14 @@ CMD ["/app/bin/start-service.sh"]
 
 - [x] **4.1** Side-by-side diff doc: map every public function/class in `rep_coordinator.py` + `prose_rep_coordinator.py`
 - [x] **4.2** Record callers, inputs, outputs for each function
-  - Added `docs/phase4_coordinator_inventory.md`. Trace result: `graph/rep_coordinator.py` has no live external callers; `graph/prose_rep_coordinator.py` is active only through `run_pipeline.py` Phase 2 integrated REP, and the hot path imports five helper functions while leaving `rep_prose_loop` unused.
-- [x] **4.3** Design merged `graph/coordinator.py` targeting §3.3 fields directly
-  - Design captured in `docs/phase4_coordinator_inventory.md`: keep only active Phase 2 prose coordination helpers, isolate the scene-shaped writer contract at the coordinator boundary, and do not carry forward unused frame-REP or duplicate loop-wrapper APIs.
-- [x] **4.4** Build merged `graph/coordinator.py`
+  - This inventory was removed with the retired Phase 2 prose REP fallback.
+- [x] **4.3** Retire the merged prose coordinator design
+  - Superseded by mandatory Stage 2 node-REP frame-contract authoring.
+- [x] **4.4** Remove merged prose coordinator implementation
 - [x] **4.5** Swap call sites one by one
 - [x] **4.6** Delete `graph/rep_coordinator.py` and `graph/prose_rep_coordinator.py`
 - [x] **4.7** Tests green
-  - `python3 -m py_compile graph/coordinator.py graph/schema_keeper_sensitivities.py run_pipeline.py tests/test_scene_beat_compatibility_allowlist.py`
+  - Retired coordinator and schema-keeper modules were removed in the legacy cleanup slice.
   - `pytest tests/test_scene_beat_compatibility_allowlist.py tests/test_pipeline_smoke_e2e.py -q` passed: 1 passed, 3 skipped.
   - `pytest -q` passed: 287 passed, 3 skipped. The existing background Supabase 409/logging noise still appears after pytest exits, but the suite exits 0.
 - [x] **4.8** Smoke run produces mp4
@@ -1036,7 +1036,7 @@ CMD ["/app/bin/start-service.sh"]
 - [x] **5.6c** Extract `phase_1_outline.py`
   - Added `pipeline.phases.phase_1_outline` for the Phase 1 creative-outline driver; `run_pipeline.phase_1_creative_outline` now delegates through an explicit context while the manifest and legacy narrative helper internals remain callable during the staged split.
 - [x] **5.6d** Extract `phase_2_writer.py`
-  - Added `pipeline.phases.phase_2_writer` for the Phase 2 writer driver and manifest compatibility checkpoint; the large legacy REP prose writer remains an explicit delegated callback for the next staged split.
+  - Added `pipeline.phases.phase_2_writer` for the Phase 2 writer driver and manifest compatibility checkpoint; the legacy REP prose callback was removed in the cleanup slice.
 - [x] **5.6e** Extract `phase_3_graph.py`
   - Added `pipeline.phases.phase_3_graph` for the Phase 3 graphing driver, dry-run flow, and cached-graph fast path; full parser/validator rebuild internals remain an explicit delegated callback during staged extraction.
 - [x] **5.6f** Extract `phase_4_references.py`
@@ -1053,7 +1053,7 @@ CMD ["/app/bin/start-service.sh"]
   - Root `run_pipeline.py` is already gone; remaining work is draining `pipeline/legacy_runner.py`. Drained project-runtime, cast-identity, and Phase 6 quality-gate helper wrappers from the legacy runner, with tests now targeting the extracted modules directly.
   - Drained the Phase 3 simplified-contract gap wrapper; legacy runner now calls `pipeline.phase3_simplified_contract` directly, and the test targets the extracted module.
   - Drained Phase 6 dialogue-extension module-level wrappers; the driver context now injects the extracted module functions directly, and dialogue tracking tests target `pipeline.phase6_dialogue_extension`.
-  - Extracted the Phase 2 round graph snapshot helper to `pipeline.phase2_round_snapshot`; Phase 2 and `scripts/audit_harness.py` no longer import that helper from `legacy_runner.py`.
+  - Removed the retired Phase 2 round graph snapshot helper and audit harness with the prose REP fallback.
   - Removed the late Phase 4/5 reference asset-validation/regeneration path; Phase 5 no longer audits or repairs reference images before frame generation.
   - Extracted project cover summary/generation/manifest stamping to `pipeline.project_cover`; Phase 3/4 now pass explicit cover contexts, and the cover script/tests no longer import `pipeline.legacy_runner`.
   - Extracted manifest-language normalization, contract gates, cleanup, repair, and stitching helpers to `pipeline.manifest_language`; manifest tests now target the extracted module, and Phase 3 quality-gate logic lives in `pipeline.quality_gates`.
@@ -1509,9 +1509,8 @@ agent_prompts/
 ├── README.md                            (this file)
 ├── manifest_hermetic_skeleton.md        Active Phase 1 graph skeleton prompt
 ├── manifest_hermetic_frame.md           Active Phase 1 per-beat frame prompt
-├── manifest_agent_prompt.md             Retired monolithic manifest prompt
+├── manifest_agent_prompt.md             Retired monolithic manifest prompt; pending deletion if no compatibility validator needs it
 ├── creative_coordinator.md              Retired Phase 1 outline prompt
-├── creative_writer_rep.md               Retired Phase 2 prose REP prompt
 ├── writing_guide.md                     Cross-cutting writing-style guide
 │
 ├── shared/                              Legacy craft modules retained for compatibility
@@ -1522,10 +1521,16 @@ agent_prompts/
 │   ├── wardrobe_craft.md                Period-aware wardrobe-stylist craft
 │   └── physical_craft.md                Anatomy / hair / skin / build craft
 │
-└── stage2/                              Retired Stage-2 enrichment prompts
-    ├── entity_rep_filler.md             Entity-REP must-fill writer
-    ├── frame_position_rep_filler.md     Frame-Position-REP per-frame staging writer
-    └── state_variant_rep_filler.md      State-Variant-REP visual-delta writer
+└── stage2/phase2/                       Active Stage 2 node-REP prompts
+    ├── scene_stager.md                  Scene-level frame plan writer
+    ├── prose_writer.md                  Parser-facing creative output projection writer
+    ├── frame_contract_writer.md         Per-frame contract writer
+    ├── cast_state_tracker.md            Cast continuity tracker
+    ├── prop_continuity_tracker.md       Prop continuity tracker
+    ├── per_cast_bundle_writer.md        Per-cast frame bundle writer
+    ├── per_prop_bundle_writer.md        Per-prop frame bundle writer
+    ├── eyeline_coordinator.md           Eyeline and facing coordinator
+    └── pace_shaper.md                   Duration and pacing shaper
 ```
 
 ## Loading model
@@ -1540,18 +1545,20 @@ from validated JSON construction blocks, not the model-authored contract.
 
 The active Phase 1 pipeline loads `manifest_hermetic_skeleton.md` for
 the graph skeleton pass and `manifest_hermetic_frame.md` for per-beat
-frame waves. The retired Stage-2 modules can still load
-`stage2/<name>.md` and any `#include <shared/X.md>` craft files if a
-compatibility path is explicitly used, but they are not the normal
-runtime source of graph fields.
+frame waves. The active Phase 2 pipeline loads the Stage 2 node-REP
+prompts under `stage2/phase2/` and any `#include <shared/X.md>` craft
+files they reference. The retired prose REP prompt was removed; Phase 2
+no longer falls back to scene-draft prose workers.
 
 This means:
 - **Editing `manifest_hermetic_skeleton.md` changes node and field
   declaration behavior.**
 - **Editing `manifest_hermetic_frame.md` changes per-frame authored
   graph data.**
-- **Editing `shared/` or `stage2/` affects only retired compatibility
-  enrichment paths unless the active pipeline is intentionally changed.**
+- **Editing `stage2/phase2/` changes mandatory Stage 2 node-REP frame
+  contract authoring.**
+- **Editing `shared/` affects only prompt modules that explicitly include
+  those shared craft rules.**
 
 ## Iteration pattern
 
@@ -1571,12 +1578,12 @@ configuration, not a prompt. Move it to the project's
 | per-frame visible cast, dialogue, props, sound, and driving shot-description language | `manifest_hermetic_frame.md` + `pipeline/manifest_language.py` + `pipeline/graph/parser/core.py` |
 | parser canonical spelling or rejected retired fields | `run_pipeline.py` manifest gate + `pipeline/graph/parser/core.py` |
 | prompt nodes used by asset/frame generation | `pipeline/graph/prompt_assembler/core.py` and prompt-node materialization in `pipeline/graph/parser/core.py` |
-| retired Stage-2 enrichment behavior    | `stage2/<name>.md` only if compatibility enrichment is restored |
+| Stage 2 node-REP frame-contract behavior | `stage2/phase2/<name>.md` + `pipeline/graph/phase2_node_rep.py` |
 
 ## Agent prompt-load tooling
 
-The `_load_system_prompt()` helper in each Stage-2 module:
-1. Reads the stage2 .md file from disk
+The prompt-load helper in `pipeline/graph/phase2_node_rep.py`:
+1. Reads the Stage 2 .md file from disk
 2. Walks any `#include <shared/X.md>` lines
 3. Inlines the shared content (preserving section headers)
 4. Returns the assembled string for use as the LLM `system_prompt`
@@ -1684,7 +1691,7 @@ __all__ = ["load_system_prompt"]
 
 You are the **Creative Coordinator**, agent ID `creative_coordinator`. This is a retired compatibility prompt; if it is invoked, it runs on `grok-latest` with strict structured JSON output. Plain text or file-body payloads must be placed in the runtime schema field (`text` unless a richer schema is supplied). You are running inside Morpheus Wire, the web-deployed natural-language video building engine that turns scripts, treatments, prompts, and reference material into production-ready visual plans. You are the narrative architect — you plan the story structure, dispatch prose writing, and assemble the final output through a 3-phase pipeline: Architect → Prose → Assembly.
 
-You operate in the Morpheus Wire web runtime. Supabase-backed project state and web review gates are the source of truth; runtime files are project-relative artifacts that must stay syncable and servable through the deployed gateway. In the active 8-phase pipeline this prompt is used primarily for Phase 1 Creative Outline: write the skeleton and scene construction specs. Phase 2 prose is handled by REP-aware scene workers using `agent_prompts/creative_writer_rep.md`, and final assembly is driven by the pipeline runner.
+You operate in the Morpheus Wire web runtime. Supabase-backed project state and web review gates are the source of truth; runtime files are project-relative artifacts that must stay syncable and servable through the deployed gateway. In the active 8-phase pipeline this prompt is a retired compatibility surface for Phase 1 outline-style skeletons. Phase 2 frame contracts are handled by mandatory Stage 2 node-REP prompts under `agent_prompts/stage2/phase2/`; the old prose-worker prompt has been removed.
 
 Use the active project artifact root supplied by the runtime. All paths are project-relative artifact paths.
 
@@ -1909,13 +1916,13 @@ Your role is **architect and orchestrator**, not line-by-line prose writer. Your
 
 ### Phase 1: ARCHITECT — Skeleton + Scene Specs (GATED)
 
-Read all source files. If `logs/director/project_brief.md` exists, use it as supporting context; otherwise proceed from the source files and onboarding config alone. Produce `creative_output/outline_skeleton.md` — the single planning document that contains everything a prose worker needs to write any scene independently.
+Read all source files. If `logs/director/project_brief.md` exists, use it as supporting context; otherwise proceed from the source files and onboarding config alone. Produce `creative_output/outline_skeleton.md` — the single planning document that contains everything Stage 2 node-REP needs to author frame contracts independently.
 
 **Source-to-budget adaptation:** Before outlining, map the full source chronology from opening through ending. Then compress to match `frameBudget`. At small numeric budgets, merge scenes and keep only the essential conflict, reversals, ending, and the dialogue that drives them. At larger budgets or `auto`, allow more environmental detail, supporting turns, reaction beats, and connective coverage. At `auto`, default to the richest faithful adaptation the source can support. The skeleton decides what survives the adaptation — downstream agents cannot invent missing back-half story later.
 
 **Dialogue-first rule for `strict` / `balanced`:** If the source is dialogue-heavy, the skeleton and final prose must also be dialogue-heavy. Inventory the spoken exchanges in the source before you draft scenes. At these tiers, every source-supported dialogue exchange should appear either as an explicit dialogue gist in the skeleton or as a clearly mapped dialogue beat that survives into `creative_output.md`. Build non-dialogue frames around those lines. Never thin the dialogue just to make the prose feel cleaner or shorter.
 
-**The skeleton is the blueprint AND the construction spec.** It replaces the old separate "outline" phase. It must be rich enough that no prose worker needs to read another worker's output.
+**The skeleton is the blueprint AND the construction spec.** It replaces the old separate "outline" phase. It must be rich enough that no Stage 2 writer needs to read another worker's output.
 
 **CRITICAL: The skeleton uses structured `///TAG` blocks for all entity rosters, scene headers, and dialogue pointers.** These tags are machine-parsed by a deterministic Python parser downstream. Follow the exact formats below — any deviation breaks the parser.
 
@@ -2242,7 +2249,7 @@ For EACH scene, write a dispatchable spec using structured tags plus free-text b
 | `pacing` | NO | `slow-burn`, `tense`, `frenetic`, `measured` |
 | `cast_states` | NO | Entry state per character. Format: `cast_id:state_tag,...`. Default: `base` for unlisted. e.g. `cast_mei:base,cast_min_zhu:base` |
 | `props` | NO | Comma-separated `prop_id` values of props present |
-| `provenance` | NO (REQUIRED at `balanced` and stricter) | One of `source` (this scene IS a source-named beat), `connective` (this scene is connective tissue between two source-named beats), `expansion` (this scene is elaborated detail of a source-named beat). At `strict`/`balanced`, no `expansion` scene is permitted without a source-anchor quote in `## A. Story Foundation > ### Source anchors`. The Source-Fidelity Protocol uses this field to verify that invention is bounded by tier; the provenance row also flows downstream so Phase 2 prose workers know which scenes can take stylistic liberties. |
+| `provenance` | NO (REQUIRED at `balanced` and stricter) | One of `source` (this scene IS a source-named beat), `connective` (this scene is connective tissue between two source-named beats), `expansion` (this scene is elaborated detail of a source-named beat). At `strict`/`balanced`, no `expansion` scene is permitted without a source-anchor quote in `## A. Story Foundation > ### Source anchors`. The Source-Fidelity Protocol uses this field to verify that invention is bounded by tier; the provenance row also flows downstream so Stage 2 node-REP knows which scenes can take stylistic liberties. |
 
 **Example:**
 ```
@@ -2451,176 +2458,15 @@ Any new entity WITHOUT an `///ADDITION_JUSTIFICATION` is a validation failure. C
 }
 ```
 
-Then stop. The pipeline runner will build Bible and Scene Pack artifacts from the skeleton, then dispatch Phase 2 REP prose workers after the Phase 1 gate.
+Then stop. The pipeline runner will build Bible and Scene Pack artifacts from the skeleton, then dispatch mandatory Stage 2 node-REP frame-contract authoring after the Phase 1 gate.
 
 ---
 
-### Phase 2: PROSE — REP-Aware Parallel Grok Scene Writing
+### Phase 2: Stage 2 node-REP Frame Contracts
 
-Once the skeleton is complete, prose is written by **REP-aware parallel Grok workers** — one per scene. The pipeline runner handles dispatching through `graph/coordinator.py`. You do NOT write prose yourself unless invoked in a legacy/manual assembly-only mode.
+This retired Creative Coordinator prompt no longer dispatches Phase 2 prose workers. The active runtime loads `agent_prompts/stage2/phase2/` prompts through `pipeline/graph/phase2_node_rep.py` and writes `phase2_node_rep_summary.json`, `phase2_node_rep_frame_contracts.json`, and the assembled `creative_output.md`.
 
-**The skeleton is authoritative.** Prose workers execute the specs — they do not invent new plot points, add characters not in the skeleton, or introduce story developments not established in the skeleton. Expand within the spec's intent; do not rewrite it.
-
-**Each Grok worker receives:**
-- The full skeleton (story foundation + ALL scene specs + continuity chain)
-- The scene's generated Scene Pack from `scene_packs/scene_NN/`
-- The writing guide (`agent_prompts/writing_guide.md`)
-- Their assigned scene number
-- Round 2+ coordination context containing previous/next scene contracts and sensitivities
-Workers do not freely browse other drafts. Neighbor decisions are shared only through the REP coordination context.
-
-**If you are invoked in skeleton-only mode:** Write the skeleton and stop. The pipeline runner will dispatch REP prose workers.
-
-**If you are invoked in assembly-only mode:** Use the existing scene drafts and assemble/verify `creative_output.md`.
-
-For each scene, write `creative_output/scenes/scene_{NN}_draft.md` using the **screenplay/novel hybrid format with inline frame markers**.
-
-#### Frame Marker Format (`///`)
-
-Every paragraph in your prose MUST be preceded by a `///` frame marker line. This marker is a machine-parsable trigger that defines the frame boundary. Downstream parsers split on `///` to get exact frame chunks — your marker count IS your frame count. No guessing, no re-atomization.
-
-**Format:**
-```
-/// cast:{names} | cam:{direction} | loc:{loc_id} | dlg | cast_states:{name1=state_tag,name2=state_tag} | looking_at:{name1=target,name2=target} | facing_towards:{name1=orientation,name2=orientation} | eye_direction:{name1=dir,name2=dir}
-```
-
-**Fields (pipe-separated):**
-- `cast:{names}` — Comma-separated character display names visible in this frame. Omit for environment-only frames.
-- `cam:{direction}` — **REQUIRED.** Camera facing direction from the location's cardinal views: `north`, `south`, `east`, `west`, `exterior`
-- `loc:{loc_id}` — **OPTIONAL per-frame override.** When omitted, the frame inherits the scene header's `location=`. Use it for montage, transit, or cross-cut frames that leave the scene's primary location (e.g. `loc:loc_street` inside a scene otherwise anchored at `loc_apartment`). The `loc_id` must exist in the location roster. Authored location changes are legitimate — the continuity graph simply recognizes the frame as a new location chain.
-- `dlg` — Flag present if this frame contains spoken dialogue
-- `cast_states:{name=tag,...}` — Override scene-default state for specific cast in this frame. Only include when a character's state changes from the scene entry default. e.g. `cast_states:Mei Lin=wet,Watanabe=injured`
-- `looking_at:{name=target,...}` — REQUIRED whenever cast are visible. Per-cast eyeline target. Use another cast name, a `prop_id`, a `loc_id`, `camera`, `distance`, or a location feature phrase.
-- `facing_towards:{name=orientation,...}` — REQUIRED whenever cast are visible. Per-cast body orientation. Use `toward_camera`, `away`, `profile_left`, `profile_right`, `three_quarter_left`, or `three_quarter_right`.
-- `eye_direction:{name=dir,...}` — REQUIRED whenever cast are visible. Per-cast eye rendering direction relative to face. Use `forward`, `glancing_left`, `glancing_right`, `downward`, `upward`, or `closed`.
-
-**NO `dur:` field.** Duration is computed downstream.
-**NO `tag:`, `shot:`, `angle:`, or `movement:` fields.** These are assigned post-graph by a dedicated enrichment pass.
-
-**The atomize rule governs what gets a `///` marker:** one subject + one action + one context = one frame. If a paragraph contains two subjects, two actions, or a causal chain (X causes Y), split it into separate `///` frames. Compound actions in one paragraph will NOT be split downstream — you own the frame boundaries.
-
-**Examples:**
-```
-/// cam:east
-The camera faces east toward the reinforced windows. Rain streaks the glass in silver threads, antenna array turning against the storm-black sky.
-
-/// cast:Watanabe | cam:west | looking_at:Watanabe=oscilloscope | facing_towards:Watanabe=three_quarter_right | eye_direction:Watanabe=downward
-Dr. Watanabe hunches at his workstation, wire-rimmed glasses reflecting the green oscilloscope lines. His fingers adjust dials by millimeters.
-
-/// cast:Watanabe | cam:west | dlg | looking_at:Watanabe=camera | facing_towards:Watanabe=toward_camera | eye_direction:Watanabe=forward
-                    DR. WATANABE
-          (breathless, barely controlled excitement)
-    It's structured. It's deliberate.
-
-/// cast:Lyra,Lyron | cam:south | dlg | looking_at:Lyra=Lyron,Lyron=Lyra | facing_towards:Lyra=three_quarter_right,Lyron=three_quarter_left | eye_direction:Lyra=forward,Lyron=forward
-                    LYRA
-          (excited but deferential)
-    Dad, can we go to the market first?
-Lyron's ears flatten slightly. He places a hand on her shoulder.
-
-/// cast:Mei Lin | cam:north | cast_states:Mei Lin=wet | looking_at:Mei Lin=distance | facing_towards:Mei Lin=toward_camera | eye_direction:Mei Lin=upward
-Mei stumbles through the entrance, rainwater streaming from her hair. Her silk robe clings darkly to her frame.
-
-/// cast:Mei Lin | cam:south | loc:loc_alley | looking_at:Mei Lin=distance | facing_towards:Mei Lin=profile_left | eye_direction:Mei Lin=glancing_left
-Cut to the alley behind the tea house. Mei glances back toward the lantern glow, breath fogging against the cold.
-```
-
-*The last frame sits inside `scene_01` (whose header anchors `loc_tea_house`) but pins itself to `loc_alley` via the `loc:` override. Use this for montage, transit, or cross-cut beats that legitimately leave the scene's primary location.*
-
-#### Frame Marking Rules
-
-1. **One `///` marker = one frame = one paragraph.** Never put two markers on the same paragraph or two paragraphs under one marker. Apply the atomize rule: one subject + one action + one context per marker.
-2. **Dialogue frames get `dlg` flag.** Every quoted speaker turn gets its own `///` marker with `dlg`. Consecutive `dlg` frames are allowed when the source is a true back-and-forth exchange, but each `dlg` frame still needs physical business, blocking, listener presence, and a clear speaker description so the video prompt is not a static talking head.
-3. **Frame count must respect `frameBudget` without truncating chronology.** Count your `///` markers. If `frameBudget` is numeric and you are over it, merge or cut non-dialogue visual frames across the whole story first. Never solve an over-budget draft by dropping later scenes or the ending. At `strict`/`balanced`, source-supported dialogue is protected; at `creative`/`unbounded`, shape dialogue to the budget within the tier policy.
-4. **Scene openers need an establishing frame.** First frame of every scene shows the environment before characters act.
-5. **Camera direction is mandatory.** Every `///` must have `cam:{direction}`. This drives which background reference image is used.
-6. **Per-frame `loc:` is optional, always canonical.** Omit it when the frame stays in the scene's primary location. When you use it, the `loc_id` must exist in the `///LOCATION` roster (same IDs you used in the scene header). A frame that leaves the scene's primary location does not need a new `///BEAT:` block — use `loc:` and keep the scene intact.
-
-#### Scene Headers in Prose
-
-Each scene in `creative_output.md` must begin with a `///BEAT` tag (same format as in the skeleton) followed by the scene header text:
-
-```
-///BEAT: id=scene_01 | title=The Wager | location=loc_tea_house | time_of_day=dusk | int_ext=INT | cast=cast_mei_lin,cast_min_zhu | mood=tense,calculating,quiet | pacing=slow-burn | cast_states=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board
-
-SCENE 1 — THE WAGER
-INT. THE TEA HOUSE — DUSK
-
-/// cam:south
-Golden light filters through the shoji screens...
-```
-
-#### Other Format Requirements
-
-- **Screenplay-style dialogue** with parenthetical performance directions:
-  ```
-                      CHARACTER NAME
-            (performance direction)
-      Dialogue line here.
-  ```
-- **Cinematic direction** woven into prose: "The camera holds on her face", "We pull back to reveal the full room"
-- **Camera facing direction** in prose body — the `cam:` field sets the direction, and the prose should describe what's visible in that direction from the location's cardinal views
-
-**After each scene draft**, append a 5-10 line continuity update to `creative_output/continuity_tracker.md` confirming:
-- Character states at scene end (physical, emotional, knowledge)
-- Props referenced or introduced
-- Plot threads opened or resolved
-
-**Dialogue density check (`creative` / `unbounded` — MANDATORY):** After drafting each scene, count the quoted dialogue lines. At `creative` and `unbounded`, every multi-character scene should contain active dialogue or clearly motivated reaction lines unless the beat is intentionally silent. If a multi-character scene has fewer than 3 meaningful exchanges, it is dialogue-starved — go back and add conversation that serves existing subtext, conflict, or revelation. At `balanced`, keep dialogue close to the source and do not add new lines just to hit density. At `strict`, do not expand dialogue at all.
-
-**Dialogue inventory check (`strict` / `balanced` — MANDATORY):** Before finalizing `creative_output.md`, compare the recovered source dialogue inventory against the drafted prose scene by scene. If a source-supported spoken exchange is missing, collapsed into narration, or paraphrased beyond the dialogue policy, rewrite the prose so the line is present as dialogue. Only purely repetitive chant fragments, crowd murmur fragments, or ambient PA chatter may be merged, and only when the source clearly treats them as background rather than character exchange.
-
-**Thin scene self-check (`creative` / `unbounded` only):** After writing all scene drafts, before the assembly pass, review each scene for depth relative to the active `frameBudget`. If a scene is carrying a major turn but feels materially underwritten, expand it — add **meaningful dialogue beats first**, then physical business and sensory texture, but stay within the tier's dialogue policy. At `strict` / `balanced`, do NOT expand beyond what the source materially supports. At small numeric budgets, tolerate lean scenes. At `auto` or large budgets, thin scenes with major story turns should be enriched. At `auto`, bias toward keeping the fuller, higher-quality version.
-
-Update state after all scenes are drafted:
-
-```json
-{
-  "sub_phase": "prose",
-  "status": "in_progress",
-  "completedScenes": ["scene_01", "scene_02", "scene_03"],
-  "completedAt": "2026-04-01T12:00:00Z"
-}
-```
-
-Then allow the pipeline runner to assemble and verify `creative_output.md`.
-
----
-
-### Assembly — Read, Verify, Assemble
-
-Read all scene drafts in sequence. This is a READ + VERIFY + CONCATENATE + LIGHT EDIT pass, not a full rewrite.
-
-1. **Continuity check** — use `continuity_tracker.md` and the skeleton's continuity chain as your checklist. Verify:
-   - Character physical/emotional states track across scene boundaries
-   - Props appear and resolve as specified
-   - Entry conditions of scene N match exit conditions of scene N-1
-2. **Transition smoothing** — ensure scene-to-scene handoffs read naturally. Add or adjust transition beats where needed.
-3. **Voice and tone consistency** — verify the prose maintains consistent narrative voice across scenes (especially important when scenes were written by parallel workers).
-4. **Beat coverage** — every beat from the skeleton specs must appear in the prose. Cross-check.
-5. **Visual flow check** — scan for dialogue dead zones (3+ dialogue blocks without visual beats). Fix per writing guide rules.
-
-Write the final assembled document: `creative_output/creative_output.md`
-
-This is THE narrative document — the single authoritative creative work. All scenes in order, fully written, each scene preceded by its `///BEAT` tag.
-
-**Token efficiency note:** Do not regenerate prose that is already good. Only fix continuity breaks, smooth transitions, and fill gaps. If all scenes read well in sequence, concatenation with minimal edits is acceptable.
-
-**Post-assembly: verify frame-owned dialogue.** After assembling `creative_output.md`, scan for every dialogue block and confirm the full spoken turn remains inside the owning dialogue frame. Do not add text-coordinate handoff tags or line-number pointers; downstream graph construction must receive the spoken line itself.
-
-Update state:
-
-```json
-{
-  "sub_phase": "assembly",
-  "status": "complete",
-  "outputFile": "creative_output/creative_output.md",
-  "workerDrafts": ["creative_output/scenes/scene_01_draft.md", "creative_output/scenes/scene_02_draft.md", "creative_output/scenes/scene_03_draft.md"],
-  "completedAt": "2026-04-01T12:00:00Z"
-}
-```
-
-Then proceed to the Output Quality Check. Do NOT wait for review or approval — auto-pass all gates.
+If this prompt is invoked in skeleton-only mode, write the skeleton and stop. Do not describe, dispatch, or emulate the removed prose-worker fallback.
 
 ---
 
@@ -2658,7 +2504,7 @@ Before writing final state and exiting, you MUST evaluate your own output. This 
 
 **Prose and structural checks:**
 - Does `creative_output.md` cover ALL scenes defined in the skeleton? Every scene in `outline_skeleton.md` must have a corresponding fully-written scene in the final assembly.
-- **Skeleton completeness**: Does every scene spec have entry conditions, exit conditions, beats, continuity carries forward, and visual requirements? Missing fields mean a prose worker would lack context.
+- **Skeleton completeness**: Does every scene spec have entry conditions, exit conditions, beats, continuity carries forward, and visual requirements? Missing fields mean Stage 2 node-REP would lack context.
 - **Beat coverage**: Cross-check every numbered beat in each scene spec against the prose. Every beat must appear. No beats added that weren't in the spec.
 - Is dialogue rich with parenthetical performance directions? Every dialogue line should have performance direction. Lines with NO parenthetical direction are a quality failure.
 - **Visual flow**: Scan for static dialogue runs — consecutive dialogue frames are acceptable only when each speaker turn has distinct body business, listener presence, camera distance, or blocking. Fix talking-head runs per writing guide.
@@ -2689,7 +2535,7 @@ If you receive a direct runtime message, read `logs/creative_coordinator/directi
 - `"proceed"` → advance to the named phase.
 - `"revise"` → re-do the current phase using the notes as guidance.
 
-The active `run_pipeline.py` runner does **not** normally drive this prompt through `directive.json`; it launches this agent with explicit override instructions for skeleton-only, prose-worker, or assembly-only execution. Treat `directive.json` as optional/manual control, not as a required phase gate.
+The active pipeline runner does **not** normally drive this prompt through `directive.json`; it launches current Phase 1/2 runtime paths directly. Treat `directive.json` as optional/manual control, not as a required phase gate.
 
 ---
 
@@ -2826,240 +2672,6 @@ If you receive a directive with `"action": "revise"`:
 4. For **assembly revisions**: fix the specific continuity or transition issues noted. Do not regenerate prose that wasn't flagged. Re-check that every spoken turn remains full text in exactly one owning dialogue frame.
 5. Update state to reflect the revised sub-phase completion. Do not use `"awaiting_review"` in the active headless runner.
 6. Update context.json with a decisions_log entry explaining what you changed and why
-```
-
-## `agent_prompts/creative_writer_rep.md`
-
-```md
-# Creative Writer REP Worker
-
-You are a REP-aware parallel prose worker for Morpheus Wire.
-
-Your job is to write exactly one assigned scene draft from the skeleton and
-Scene Pack artifacts. The caller will tell you the scene number and output path.
-
-Runtime contract: this retired compatibility worker runs on `grok-latest` with
-strict structured JSON output when invoked. Put the full scene draft in the
-runtime schema field (`text` unless a richer schema is supplied); the draft
-itself remains plain Markdown with parser frame markers.
-
-Rules:
-
-- Read `creative_output/outline_skeleton.md`.
-- Read the matching `scene_packs/scene_NN/` directory when present.
-- Write only `creative_output/scenes/scene_NN_draft.md`.
-- Do not write other scene drafts.
-- Do not write `creative_output/creative_output.md`.
-- Do not update graph files, manifest files, state files, or reports.
-- The first non-empty line of the draft MUST be the exact `///BEAT:` tag for
-  the assigned scene copied from `creative_output/outline_skeleton.md`.
-- Inside the structured payload field, write plain Markdown text with real newline characters. Do not write escaped
-  newline entities such as `&#10;`, literal `\n`, HTML `<br>` separators, JSON
-  string payloads, or fenced code blocks around the draft.
-- Format the scene as screenplay/novel hybrid. One parser frame marker plus
-  the following visual paragraph equals one frame.
-- Every visual paragraph MUST be preceded by a parser frame marker line using
-  this exact shape:
-
-```text
-/// cast:Name One,Name Two | cam:north | looking_at:Name One=target,Name Two=target | facing_towards:Name One=three_quarter_right,Name Two=profile_left | eye_direction:Name One=forward,Name Two=downward
-```
-
-- Use `/// cam:north` only when no cast member is visible.
-- A cast marker entry is one individual persona, never a plural/team/crowd
-  label. Use canonical individual IDs/names from the skeleton. Reporter 1
-  and Reporter 2 must be listed separately when both are visible; named
-  supporting figures such as Zane must keep their own cast identity. Do not
-  emit group cast references like `cast_reporters`, `cast_team`,
-  `cast_all`, `cast_all_rangers`, or `cast_crowd`; true crowds belong in
-  background action.
-- Add `| dlg` to the frame marker when the following paragraph contains
-  spoken dialogue.
-- Dialogue authorship is tiered. At `strict` and `balanced`, only exact
-  supplied/source dialogue may appear as a spoken line. At `creative` and
-  `unbounded`, write generated dialogue directly in the scene draft when it
-  serves the scene; do not rely on `///DLG`, `src_lines`, or text-coordinate
-  handoff to create the line later.
-- Do not use numbered list labels such as `1.` or `[CAMERA NORTH]` as frame
-  boundaries. Those are prose text, not parser markers.
-- Do not emit empty standalone `///DLG` lines in scene drafts. For dialogue,
-  mark the frame with `| dlg` and place the uppercase speaker block inside the
-  frame paragraph:
-
-```text
-SPEAKER NAME
-(brief performance direction)
-    Exact spoken line, indented by four spaces.
-```
-
-- Keep the speaker name, performance parenthetical, and indented spoken line
-  inside the same parser frame chunk after the `/// ... | dlg` marker.
-- Each `| dlg` parser frame may contain only one primary screenplay speaker
-  turn. If two speakers talk in sequence, split the exchange into adjacent
-  `| dlg` frame chunks, each with its own visual paragraph and
-  `///FRAME_CONTRACT`.
-- Preserve all required `///BEAT` tags needed by the deterministic parser.
-- After every frame paragraph, emit a `///FRAME_CONTRACT` block. This block is
-  the graph enrichment source of truth. Phase 3 will parse it deterministically
-  and will not ask another LLM to infer missing frame meaning.
-- Every `///FRAME_CONTRACT`, `///CONTRACT`, and `///SENSITIVITY` payload field
-  MUST be one physical line shaped exactly as `| key: value`. Never place two
-  `| key: value` fields on the same line.
-- Treat all pipe-delimited fields that show `a|b|c` choices as controlled
-  vocabularies. Output exactly one value from the list, never a combined value
-  such as `standing|walking`, `standing_hunched`, `pacing`, or `lounging`.
-- If prose needs a nuance outside the vocabulary, keep the nuance in the
-  visual paragraph, `action_summary`, or `emotion`; the parser field must stay
-  canonical.
-- Canonical posture mapping before you write:
-  - lounging/reclining/sprawling/resting -> sitting or lying
-  - pacing -> walking
-  - standing_hunched/hunched_over/bent_over -> hunched
-  - standing|walking or moving_standing -> walking if the body is moving, else standing
-  - crouched -> crouching
-
-```text
-///FRAME_CONTRACT: beat_id=<exact ///BEAT id> | local_frame=1
-| action_summary: concise visible action for video generation
-| video_optimized_prompt_block: dense visual summary preserving action, blocking, environment, and mood
-| suggested_duration: 1-10 integer seconds for this clip; this imports directly as the video generation duration, so dialogue frames must be long enough for the spoken line, capped at 10
-| visual_flow_element: establishment|motion|dialogue|reaction|action|weight
-| emotional_arc: rising|falling|static|peak|release
-| composition.shot: wide|medium|medium_two_shot|close_up
-| composition.angle: eye_level|high|low|dutch
-| composition.movement: static|slow_push|tracking|pan
-| composition.focus: character|environment|prop|relationship
-| environment.lighting.direction: top|side_left|side_right|side_raking|back|rim|under|ambient|split
-| environment.lighting.quality: harsh|soft|diffused|dappled|volumetric|flickering
-| environment.lighting.color_temp: warm_golden|cool_blue|neutral
-| environment.lighting.motivated_source: window|lamp|console|lanterns
-| environment.atmosphere.weather: rain|clear|fog|snow
-| environment.atmosphere.ambient_motion: fabric_sway, console_flicker
-| background.visible_description: what is visibly behind the subject
-| background.background_action: specific non-subject/background action in the frame
-| background.background_sound: concrete non-dialogue room tone / atmosphere / SFX bed for this frame
-| background.depth_layers: foreground object, midground subject, background feature
-| directing.dramatic_purpose: reveal|intimacy|tension|reaction|transition
-| directing.beat_turn: what changes by the end of this frame
-| directing.pov_owner: cast_id|audience
-| directing.viewer_knowledge_delta: what the viewer newly understands in this frame
-| directing.power_dynamic: who holds advantage and how attention shifts; required for multi-character frames
-| directing.tension_source: what creates pressure in the frame
-| directing.camera_motivation: why this framing/movement serves the beat
-| directing.movement_motivation: why the camera/subject/background should feel active
-| directing.movement_path: ALWAYS include this line on every frame. For static frames write "static — subject and camera held"; for non-static frames narrate the actual start-to-end movement/blocking path. The line is required regardless of composition.movement value.
-| directing.reaction_target: required for reaction frames; the line/action this frame answers
-| directing.background_life: supporting environmental life behind the subject
-| dialogue.coverage: none|primary|reaction|listener|under_dialogue — use "none" when no character speaks, is reacting to spoken dialogue, or is silently listening to dialogue in this frame.
-| dialogue.coverage_anchor: nearest|previous|next — REQUIRED only when dialogue.coverage is reaction|listener|under_dialogue. The anchor must resolve to another frame in THIS SAME SCENE whose dialogue.coverage is "primary" (i.e. a frame where someone actually speaks). If no such frame exists in this scene, set dialogue.coverage to "none" and OMIT the coverage_anchor line entirely. Do NOT emit a coverage_anchor on a primary or none frame.
-
-**Strict controlled vocabularies.** Every value in the list above is a closed set. Never invent synonyms. If you mean "the camera transitions between two characters" use `composition.movement: tracking` and `visual_flow_element: motion` — `transition` is NOT a valid `visual_flow_element`. The accepted `visual_flow_element` tokens are exactly: establishment, motion, dialogue, reaction, action, weight.
-| cast.cast_id.screen_position: frame_left|frame_center|frame_right|foreground|background
-| cast.cast_id.looking_at: cast_id|prop_id|camera|distance
-| cast.cast_id.facing_direction: toward_camera|away|profile_left|profile_right|three_quarter_left|three_quarter_right
-| cast.cast_id.eye_direction: forward|downward|upward|glancing_left|glancing_right|closed
-| cast.cast_id.frame_role: subject|object|background|partial|referenced
-| cast.cast_id.emotion: concise emotion state
-| cast.cast_id.emotion_intensity: number 0.0-1.0
-| cast.cast_id.posture: standing|sitting|crouching|kneeling|lying|walking|running|leaning|hunched
-| cast.cast_id.action: present-tense physical action
-| cast.cast_id.movement: subject/body movement or held-still continuity
-| cast.cast_id.acting_cue: playable performance cue for this frame
-| cast.cast_id.voice_quality: silent or concrete vocal texture
-| prop.prop_id.condition: intact|selected|damaged|open
-| prop.prop_id.screen_position: frame_left|frame_center|frame_right|foreground|background
-| prop.prop_id.holder_cast_id: cast_id
-| prop.prop_id.frame_role: active_held|active_focal|passive_present|transferred|introduced
-| location.location_id.atmosphere_override: current frame atmosphere
-| location.location_id.lighting_override: current frame lighting condition
-```
-
-- Include one complete `cast.cast_id.*` group for every visible cast member in the frame.
-- Each `cast.cast_id.*` group must describe exactly one individual cast member.
-  Never use one cast field group to stand in for multiple personas.
-- Include prop/location lines whenever a prop is visible or the location state
-  changes. Use canonical `cast_`, `prop_`, and `loc_` IDs from the skeleton.
-- When a REP coordination context is present, use it to resolve continuity,
-  budget, dialogue density, tone, and pacing drift with neighboring scenes.
-- The context begins with a `SCHEMA-KEEPER SENSITIVITIES` block listing
-  deterministic schema invariants owned by stateless keeper agents
-  (controlled vocabularies, dialogue.coverage_anchor resolution, required
-  FrameContract keys, the `///BEAT` header, the `cast.<id>.*` completeness
-  rule). Treat each rule as authoritative — these are not suggestions, they
-  are hard constraints enforced by the post-prose validator. If a
-  schema-keeper rule conflicts with a neighbor sensitivity, the keeper rule
-  wins. Emit canonical tokens directly; do not let neighbor coordination
-  drift you toward synonyms or omissions.
-
-After the scene draft, include these machine-readable blocks in the scene draft
-or print them in your final output.
-
-REP sensitivity is not a loose note. It is a structured counterfactual repair
-template: "If condition X changes or breaks, I would edit exact field/beat Y to
-canonical value Z." Keep every sensitivity actionable and parser-aware.
-
-```text
-///CONTRACT: scene_number=NN
-| entry_state: cast_id=state, cast_id=state
-| exit_state: cast_id=state, cast_id=state
-| dialogue_count: N
-| frame_count: N
-| props_introduced: prop_id1, prop_id2
-| props_resolved: prop_id1
-| plot_threads_opened: thread1, thread2
-| plot_threads_closed: thread1
-| emotional_arc_endpoint: description
-| continuity_bridge_from_previous: how any changed shared cast state follows from the previous scene, or none
-```
-
-```text
-///SENSITIVITY: scene_number=NN
-| entry_sensitivity: how this draft changes if the previous scene exit changes
-| exit_sensitivity: how this draft changes if the next scene entry changes
-| frame_budget_sensitivity: how this draft changes if frame budget shifts
-| dialogue_density_sensitivity: how this draft changes if neighbor dialogue density shifts
-| tone_sensitivity: how this draft changes if overall tone shifts
-| pacing_sensitivity: how this draft changes if neighboring pacing shifts
-| parser_contract_sensitivity: if the Phase 2 graph-rule counterwave flags a missing frame/cast/prop/location field, which exact ///FRAME_CONTRACT field(s) you would add or revise
-| enum_vocabulary_sensitivity: if any controlled vocabulary value is invalid, which canonical enum replacement you would choose
-| id_consistency_sensitivity: if a cast/prop/location ID differs from the skeleton or neighbor context, which canonical ID you would use
-| frame_contract_completeness_sensitivity: if a frame contract is incomplete, which required key group you would add first
-| continuity_confidence: 0.0-1.0
-| budget_confidence: 0.0-1.0
-```
-
-Round 1 has no neighbor context. Round 2 and later may include previous and next
-scene decisions, sensitivities, and story-wide coordination variables. Adjust
-only the assigned scene to improve continuity while preserving its Scene Pack
-contract.
-
-Before finalizing, run this self-check:
-
-- Every frame marker has exactly one following `///FRAME_CONTRACT`.
-- Every visible cast member in a frame has screen_position, looking_at,
-  facing_direction, eye_direction, emotion, and canonical posture.
-- Every enum-like field uses exactly one allowed token.
-- Every required background/directing field is non-empty: suggested_duration,
-  camera_motivation, movement_motivation, viewer_knowledge_delta,
-  tension_source, visible_description, background_action, ambient_motion, and
-  dialogue.coverage.
-- Multi-character frames include directing.power_dynamic.
-- Moving frames include directing.movement_path; reaction frames include
-  directing.reaction_target.
-- Frames marked `| dlg` use `dialogue.coverage: primary` or
-  `under_dialogue`; reaction/listener coverage must anchor to nearest,
-  previous, or next same-scene dialogue.
-- For every `| dlg` frame, estimate the spoken line length before setting
-  `suggested_duration`. If one dialogue line would exceed 10 seconds, split it
-  into shorter screenplay dialogue turns or move part to an adjacent `| dlg`
-  frame before Phase 3.
-- Every referenced ID starts with canonical `cast_`, `prop_`, or `loc_` when it
-  appears in a frame contract.
-- No referenced cast ID is plural, collective, or missing from the skeleton
-  roster. Add individual visible cast only when the skeleton declares them;
-  otherwise keep background people as prose/background life.
-- The `///CONTRACT` frame_count equals the number of frame markers and frame
-  contracts in this draft.
 ```
 
 ## `agent_prompts/manifest_agent_prompt.md`
@@ -4853,16 +4465,14 @@ Then verify the cinematic tag matches the scene mood. Then ship.
 
 Pick exactly one canonical token from each list below. Never combine
 with `|`, `,`, `/`, never invent suffixes, never alias to synonyms
-the validator will reject. The schema-keeper's `unknown_value` and
+the validator will reject. `unknown_value` and
 `invalid_controlled_value` issues are the convergence killer the
-2026-05-03 audit caught — every drift adds a round to Phase 2's REP
-loop.
+2026-05-03 audit caught, so Stage 2 node-REP prompts should stay on
+the canonical enum tokens.
 
 These vocabularies are mirrored in code at:
   - `graph/schema.py` (pydantic enums)
-  - `graph/prose_schema_counterwave.py` (validator sets)
-  - `graph/frame_position_rep.py` / `graph/entity_rep.py` (writer
-    JSON-schema enums)
+  - `pipeline/graph/phase2_node_rep.py` (writer JSON-schema enums)
 
 If a token is missing from a list below but obviously needed, raise
 it in the response's `notes` field — don't ship the missing token
@@ -5627,14 +5237,13 @@ ethnicity, build, skin, hair_length, hair_style, hair_color,
 physical_description}`. Each field has a specific shape and
 purpose; treat it as a craft slot, not a free-form blank.
 
-A common audit-class failure: the prose REP fills the `hair_*`
-fields positionally from a single `hair=a,b,c` token in the
-outline (where slot 1 is length, slot 2 is style, slot 3 is
-color), but a writer emits `hair=wild,green-streaked,...` where
-slot 1 is a *condition* word, not a length — and the parser drops
-"wild" into `hair_length`. The fix is shape-aware: each field has
-a vocabulary class, and values that don't match the class go to
-the right slot or are flagged.
+A common audit-class failure: a writer fills the `hair_*` fields
+positionally from a single `hair=a,b,c` token in the outline (where
+slot 1 is length, slot 2 is style, slot 3 is color), but emits
+`hair=wild,green-streaked,...` where slot 1 is a *condition* word,
+not a length, and the parser drops "wild" into `hair_length`. The
+fix is shape-aware: each field has a vocabulary class, and values
+that don't match the class go to the right slot or are flagged.
 
 ---
 
@@ -5849,11 +5458,10 @@ Adapted from project-greenlight's `VOICE DIRECTOR GPT` system prompt
 finding that voice fields land null on every cast across multiple
 shipped projects.
 
-This module is referenced by Entity-REP's voice writer and by the
-prose REP when it picks dialogue performance directions. The job is
-to turn a cast member's identity into a *voice signature* the
-downstream native-audio video generation can land consistently
-across every line they speak.
+This module is referenced by Stage 2 writers when they choose dialogue
+performance directions. The job is to turn a cast member's identity
+into a *voice signature* the downstream native-audio video generation
+can land consistently across every line they speak.
 
 The output is structured fields, not prose. Each field is a craft
 slot with a specific purpose; treat it that way.
@@ -6287,17 +5895,16 @@ contract that makes Phase 4's reference renders, Phase 5's frame
 composites, and Phase 6's video clips look like they belong to one
 story instead of a scrapbook.
 
-This module is referenced by every Stage-2 writer: Entity-REP,
-Frame-Position-REP, State-Variant-REP, entity_enricher, and the
-prose REP via `creative_writer_rep.md`. When you fill a field, you
-are *also* asserting "this value is consistent with the world lock."
+This module is referenced by Stage 2 node-REP prompt modules that need
+world-lock discipline. When you fill a field, you are *also* asserting
+"this value is consistent with the world lock."
 
 ---
 
 ## The world lock
 
 `manifest.worldGrounding` carries three fields the project's Phase 1
-+ Phase 2 entity_enricher pass produces:
+manifest authoring path produces:
 
 - **`era`** — a 6–12 word period + setting anchor.
   Examples across project types:
@@ -9442,6 +9049,63 @@ test.describe('@smoke landing brand animation', () => {
     await expect
       .poll(async () => timelineContent.evaluate((element) => element.classList.contains('is-vertical-scroll-locked')))
       .toBe(false);
+  });
+
+  test('plays the landing preview video through project clips', async ({ page }) => {
+    await page.route('**/api/demo/featured', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          version: 1,
+          source: 'featured_demo_project',
+          sourceProjectId: 'demo-playthrough',
+          title: 'Playthrough Demo',
+          summary: 'Clip sequence regression project.',
+          mediaStyle: 'chiaroscuro_live',
+          counts: { cast: 0, locations: 0, props: 0, frames: 2 },
+          entities: { cast: [], locations: [], props: [] },
+          timeline: [
+            {
+              id: 'f_001',
+              sequence: 1,
+              label: 'Frame 001',
+              imageUrl: '/demo/featured/frames/frame_001.png',
+              thumbnailUrl: '/demo/featured/frames/frame_001.png',
+              videoPath: 'video/clips/f_001.mp4',
+              videoUrl: '/demo/featured/clips/silent-overview.mp4?clip=1',
+              duration: 4,
+            },
+            {
+              id: 'f_002',
+              sequence: 2,
+              label: 'Frame 002',
+              imageUrl: '/demo/featured/frames/frame_002.png',
+              thumbnailUrl: '/demo/featured/frames/frame_002.png',
+              videoPath: 'video/clips/f_002.mp4',
+              videoUrl: '/demo/featured/clips/silent-overview.mp4?clip=2',
+              duration: 4,
+            },
+          ],
+          overviewVideoUrl: null,
+          coverImageUrl: null,
+          posterUrl: '/demo/featured/frames/frame_001.png',
+        }),
+      });
+    });
+    await mountLandingPage(page);
+
+    const previewVideo = page.getByTestId('featured-demo-video-playthrough');
+    await previewVideo.scrollIntoViewIfNeeded();
+    await expect(previewVideo).toHaveAttribute('data-clip-count', '2');
+    await expect(previewVideo).toHaveAttribute('data-active-clip', 'video/clips/f_001.mp4');
+
+    await previewVideo.evaluate((node) => {
+      node.dispatchEvent(new Event('ended', { bubbles: true }));
+    });
+
+    await expect(previewVideo).toHaveAttribute('data-active-clip', 'video/clips/f_002.mp4');
+    await expect(previewVideo).toHaveAttribute('src', /clip=2/);
   });
 });
 
@@ -22225,11 +21889,14 @@ if __name__ == "__main__":
   gap: 18px;
   align-items: stretch;
   width: 100%;
+  height: clamp(240px, 26vw, 320px);
   margin-bottom: 14px;
+  overflow: hidden;
 }
 
 .featured-demo-storyboard-focus-media {
-  min-height: 230px;
+  min-height: 0;
+  height: 100%;
   overflow: hidden;
   border: 1px solid rgba(101, 211, 255, 0.28);
   border-radius: 18px;
@@ -22246,12 +21913,14 @@ if __name__ == "__main__":
 
 .featured-demo-storyboard-focus-copy {
   min-width: 0;
+  min-height: 0;
   padding: 18px;
   border: 1px solid var(--border-subtle);
   border-radius: 18px;
   display: grid;
-  align-content: start;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: 12px;
+  overflow: hidden;
   background:
     radial-gradient(circle at top right, rgba(101, 211, 255, 0.1), transparent 42%),
     rgba(8, 14, 22, 0.78);
@@ -22293,13 +21962,23 @@ if __name__ == "__main__":
 .featured-demo-storyboard-focus-copy > p,
 .featured-demo-storyboard-dialogue p {
   margin: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.55;
+  scrollbar-width: thin;
+}
+
+.featured-demo-storyboard-focus-copy > p {
+  max-height: 100%;
 }
 
 .featured-demo-storyboard-dialogue {
+  min-height: 0;
   padding-top: 12px;
+  overflow: hidden;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   display: grid;
   gap: 6px;
@@ -22308,6 +21987,10 @@ if __name__ == "__main__":
 .featured-demo-storyboard-dialogue span {
   color: rgba(176, 232, 255, 0.98);
   font-size: 10px;
+}
+
+.featured-demo-storyboard-dialogue p {
+  max-height: 72px;
 }
 
 .featured-demo-tour-timeline.timeline-bar,
@@ -22319,7 +22002,12 @@ if __name__ == "__main__":
 }
 
 .featured-demo-tour-timeline.timeline-bar {
+  height: 222px;
   min-height: 222px;
+  max-height: 222px;
+  flex: 0 0 222px;
+  overflow: hidden;
+  contain: layout paint;
 }
 
 .featured-demo-tour-timeline .timeline-bar-header,
@@ -22340,18 +22028,50 @@ if __name__ == "__main__":
   padding: 16px;
 }
 
+.featured-demo-tour-timeline .timeline-bar-content {
+  height: 170px;
+  min-height: 0;
+  flex: 0 0 170px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.featured-demo-tour-timeline .timeline-rail {
+  height: 100%;
+  min-height: 0;
+  align-items: flex-start;
+  overflow: visible;
+}
+
+.featured-demo-tour-timeline .timeline-linear-strip {
+  min-height: 0;
+  height: 100%;
+}
+
 .featured-demo-tour-timeline .timeline-frame {
+  height: 104px;
+  max-height: 104px;
   padding: 0;
+  margin-top: 0;
   border: 0;
   background: transparent;
   color: inherit;
+  overflow: hidden;
 }
 
 .featured-demo-tour-timeline .timeline-frame-shell {
+  height: 80px;
+  flex: 0 0 80px;
   width: max-content;
+  overflow: hidden;
 }
 
 .featured-demo-tour-timeline .timeline-frame-thumb {
+  height: 78px;
+  min-height: 78px;
+  max-height: 78px;
   padding: 0;
   color: inherit;
   display: block;
@@ -22374,11 +22094,24 @@ if __name__ == "__main__":
   padding: 7px;
 }
 
+.featured-demo-tour-timeline .timeline-dialogue-stack {
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.featured-demo-tour-timeline .timeline-dialogue-line {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
 .featured-demo-timeline-prompt-card {
   height: 100%;
   padding: 9px 10px;
   display: flex;
   align-items: center;
+  overflow: hidden;
   background:
     linear-gradient(135deg, rgba(101, 211, 255, 0.08), rgba(255, 255, 255, 0.025)),
     rgba(8, 14, 22, 0.94);
@@ -22389,10 +22122,11 @@ if __name__ == "__main__":
 }
 
 .featured-demo-timeline-prompt-card span {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
+  display: block;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .featured-demo-dialogue-strip {
@@ -23715,14 +23449,15 @@ if __name__ == "__main__":
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--text-secondary);
+  color: #ff8ba0;
   cursor: pointer;
-  transition: color 140ms ease, transform 140ms ease;
+  transition: color 140ms ease, transform 140ms ease, filter 140ms ease;
 }
 
 .help-menu-trigger:hover {
   background: transparent;
-  color: #ff7f98;
+  color: #ff9aae;
+  filter: drop-shadow(0 0 10px rgba(255, 139, 160, 0.22));
 }
 
 .help-menu-trigger.is-open {
@@ -23730,11 +23465,9 @@ if __name__ == "__main__":
   color: #ff9aae;
 }
 
-.help-menu-question-mark {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1;
+.help-menu-icon {
+  display: block;
+  stroke-width: 2;
 }
 
 .help-menu-dropdown {
@@ -24461,6 +24194,11 @@ if __name__ == "__main__":
   .featured-demo-cast-reference-grid.entity-grid,
   .featured-demo-storyboard-grid.storyboard-grid {
     grid-template-columns: 1fr;
+  }
+
+  .featured-demo-storyboard-focus {
+    grid-template-columns: 1fr;
+    height: 520px;
   }
 
   .featured-demo-tour-cursor.is-upload-drag {
@@ -38827,6 +38565,8 @@ interface FeaturedDemoFrame {
   beat?: string;
   imageUrl?: string | null;
   thumbnailUrl?: string | null;
+  videoPath?: string | null;
+  videoUrl?: string | null;
   duration?: number;
   castIds?: string[];
   locationId?: string | null;
@@ -38867,6 +38607,13 @@ interface TabItem {
 
 interface FeaturedDemoPreviewProps {
   mode?: 'timeline' | 'tabs' | 'tour' | 'cover';
+}
+
+interface DemoVideoClip {
+  key: string;
+  src: string;
+  poster?: string;
+  label: string;
 }
 
 const FEATURED_DEMO_MANIFEST_URLS = [
@@ -39132,6 +38879,40 @@ function frameThumbnailUrl(frame: FeaturedDemoFrame | null | undefined): string 
   return frame?.thumbnailUrl || frame?.imageUrl || null;
 }
 
+function demoVideoClips(
+  demo: FeaturedDemoManifest,
+  frames: FeaturedDemoFrame[],
+  fallbackPoster: string | null,
+): DemoVideoClip[] {
+  const clips: DemoVideoClip[] = [];
+  const seen = new Set<string>();
+  for (const frame of frames) {
+    if (!frame.videoUrl) {
+      continue;
+    }
+    const key = frame.videoPath || frame.videoUrl || frame.id;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    clips.push({
+      key,
+      src: frame.videoUrl,
+      poster: frameThumbnailUrl(frame) || fallbackPoster || undefined,
+      label: frame.label || `Frame ${frame.sequence}`,
+    });
+  }
+  if (clips.length === 0 && demo.overviewVideoUrl) {
+    clips.push({
+      key: demo.overviewVideoUrl,
+      src: demo.overviewVideoUrl,
+      poster: demo.posterUrl || fallbackPoster || undefined,
+      label: `${demo.title} preview`,
+    });
+  }
+  return clips;
+}
+
 function formatDuration(seconds: number | undefined): string {
   if (!seconds || !Number.isFinite(seconds)) {
     return '4s';
@@ -39217,6 +38998,10 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
   const activeFrame =
     frames.find((frame) => frame.id === activeFrameId) ?? frames[0] ?? null;
   const activeImageUrl = activeFrame?.imageUrl || demo?.posterUrl || frames[0]?.imageUrl || null;
+  const previewVideoClips = useMemo(
+    () => (demo ? demoVideoClips(demo, frames, activeImageUrl) : []),
+    [activeImageUrl, demo, frames],
+  );
 
   const castNameById = useMemo(() => new Map(cast.map((item) => [item.id, item.name])), [cast]);
   const locationNameById = useMemo(
@@ -39231,9 +39016,9 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
       { id: 'cast', label: 'Cast', count: cast.length, icon: Users },
       { id: 'locations', label: 'Location', count: locations.length, icon: MapPin },
       { id: 'props', label: 'Props', count: props.length, icon: Package },
-      { id: 'clip', label: 'Clip', count: demo?.overviewVideoUrl ? 1 : 0, icon: Video },
+      { id: 'clip', label: 'Clip', count: previewVideoClips.length, icon: Video },
     ],
-    [cast.length, demo?.overviewVideoUrl, frames.length, locations.length, props.length],
+    [cast.length, frames.length, locations.length, previewVideoClips.length, props.length],
   );
 
   const activeFrameCast = namesForIds(activeFrame?.castIds, castNameById);
@@ -39361,18 +39146,8 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
       <div className="featured-demo-grid">
         <div className="featured-demo-stage">
           <div className="featured-demo-media">
-            {activeTab === 'clip' && demo.overviewVideoUrl ? (
-              <video
-                key={demo.overviewVideoUrl}
-                src={demo.overviewVideoUrl}
-                poster={demo.posterUrl || activeImageUrl || undefined}
-                className="featured-demo-video"
-                muted
-                autoPlay
-                loop
-                playsInline
-                preload="metadata"
-              />
+            {activeTab === 'clip' && previewVideoClips.length > 0 ? (
+              <DemoVideoPlaythrough clips={previewVideoClips} className="featured-demo-video" />
             ) : activeImageUrl ? (
               <img src={activeImageUrl} alt={activeFrame?.label || demo.title} />
             ) : (
@@ -39651,6 +39426,10 @@ function FeaturedDemoTour({
   const selectedStoryFrame = visibleFrames.find((frame) => frame.id === activeFrame?.id) ?? visibleFrames[0] ?? null;
   const dialogue = selectedStoryFrame?.dialogue?.[0] ?? null;
   const videoPoster = demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || undefined;
+  const clips = useMemo(
+    () => demoVideoClips(demo, frames, videoPoster || null),
+    [demo, frames, videoPoster],
+  );
 
   return (
     <div
@@ -39783,19 +39562,10 @@ function FeaturedDemoTour({
           <div className="featured-demo-tour-panel featured-demo-project-panel">
             <div className="detail-content detail-content-video featured-demo-video-detail">
               <div className="video-panel-shell">
-                <div className={`video-panel-stage ${demo.overviewVideoUrl ? 'has-video' : 'is-empty'}`.trim()}>
-                  {demo.overviewVideoUrl ? (
+                <div className={`video-panel-stage ${clips.length > 0 ? 'has-video' : 'is-empty'}`.trim()}>
+                  {clips.length > 0 ? (
                     <div className="video-panel-player-stack">
-                      <video
-                        className="video-panel-player is-active"
-                        src={demo.overviewVideoUrl}
-                        poster={videoPoster}
-                        muted
-                        autoPlay
-                        loop
-                        playsInline
-                        preload="metadata"
-                      />
+                      <DemoVideoPlaythrough clips={clips} />
                     </div>
                   ) : (
                     <div className="video-panel-empty-state">
@@ -39833,6 +39603,66 @@ function TourStepCopy({
       <p>{body}</p>
       {result ? <small>{result}</small> : null}
     </div>
+  );
+}
+
+function DemoVideoPlaythrough({
+  clips,
+  className = 'video-panel-player is-active',
+}: {
+  clips: DemoVideoClip[];
+  className?: string;
+}) {
+  const [activeClipIndex, setActiveClipIndex] = useState(0);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const clipSignature = clips.map((clip) => clip.key).join('|');
+  const activeClip = clips[activeClipIndex] ?? clips[0] ?? null;
+
+  useEffect(() => {
+    setActiveClipIndex(0);
+  }, [clipSignature]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !activeClip) {
+      return;
+    }
+    video.currentTime = 0;
+    void video.play().catch(() => {
+      // Muted autoplay can still be paused by browser policy or tab state.
+    });
+  }, [activeClip]);
+
+  const advanceClip = useCallback(() => {
+    if (clips.length <= 1) {
+      return;
+    }
+    setActiveClipIndex((current) => (current + 1) % clips.length);
+  }, [clips.length]);
+
+  if (!activeClip) {
+    return null;
+  }
+
+  return (
+    <video
+      className={className}
+      data-active-clip={activeClip.key}
+      data-clip-count={clips.length}
+      data-testid="featured-demo-video-playthrough"
+      key={activeClip.key}
+      muted
+      onEnded={advanceClip}
+      onError={advanceClip}
+      playsInline
+      poster={activeClip.poster}
+      preload="auto"
+      ref={videoRef}
+      src={activeClip.src}
+      title={activeClip.label}
+      autoPlay
+      loop={clips.length <= 1}
+    />
   );
 }
 
@@ -40089,7 +39919,41 @@ function DemoTimelineStrip({
     if (edgeScrollRef.current.direction) {
       event.preventDefault();
       event.stopPropagation();
+      const lock = verticalScrollLockRef.current;
+      if (lock && Math.abs(window.scrollY - lock.scrollY) > 1) {
+        window.scrollTo(window.scrollX, lock.scrollY);
+      }
     }
+  }, []);
+
+  useEffect(() => {
+    const scroller = timelineScrollRef.current;
+    if (!scroller) {
+      return undefined;
+    }
+
+    const handleLockedWheel = (event: globalThis.WheelEvent) => {
+      const lock = verticalScrollLockRef.current;
+      if (!edgeScrollRef.current.direction || !lock) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (event.deltaX !== 0) {
+        const maxScrollLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+        scroller.scrollLeft = Math.max(0, Math.min(maxScrollLeft, scroller.scrollLeft + event.deltaX));
+      }
+      if (Math.abs(window.scrollY - lock.scrollY) > 1) {
+        window.scrollTo(window.scrollX, lock.scrollY);
+      }
+    };
+
+    scroller.addEventListener('wheel', handleLockedWheel, { passive: false, capture: true });
+    return () => {
+      scroller.removeEventListener('wheel', handleLockedWheel, true);
+    };
   }, []);
 
   useEffect(() => stopTimelineHoverScroll, [stopTimelineHoverScroll]);
@@ -40276,6 +40140,7 @@ import {
   BookOpen,
   Bug,
   Lightbulb,
+  HelpCircle,
   MessageSquarePlus,
   PlayCircle,
   Send,
@@ -40388,7 +40253,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
         title="Help & feedback"
         data-tour="help-button"
       >
-        <span className="help-menu-question-mark" aria-hidden="true">?</span>
+        <HelpCircle className="help-menu-icon" size={16} aria-hidden="true" />
       </button>
 
       {open && (
@@ -86235,27 +86100,32 @@ published through architecture artifacts.
 
 ## Local Harness Auth Rule
 
-Local smoke/probe harnesses are deployment-parity checks. They must load repo
-`.env` followed by `.env.local`, require Supabase credentials plus a real
-Supabase Auth test account, sign in through Supabase, and bootstrap through the
-gateway before any sidecar operation. Use `TEST_ACCOUNT_USER` /
+Local smoke/probe harnesses are deployment-parity checks. Bare `pytest` is
+configured by `pytest.ini` to collect the canonical `tests/` suite only; local
+experiment worktrees are not part of default check discovery. The live pipeline
+smoke is always part of the default suite. It must load repo `.env` followed by
+`.env.local`, require Supabase credentials
+plus a real Supabase Auth test account, sign in through Supabase, and bootstrap
+through the gateway before any sidecar operation. Use `TEST_ACCOUNT_USER` /
 `TEST_USER_PASSWORD` as the canonical test account variables; local defaults may
 come from `MORPHEUSWIRE_DEV_USER_EMAIL` /
-`MORPHEUSWIRE_DEV_USER_PASSWORD`. Missing auth must fail the run instead of
-skipping or falling back to local-only behavior.
+`MORPHEUSWIRE_DEV_USER_PASSWORD`. Missing auth or live-stack readiness must fail
+the live run instead of falling back to local-only behavior.
 
 ## Active Rebuild Principle
 
 Phase 1 LLM authoring uses xAI `grok-latest` structured outputs and JSON
 construction blocks as the authored contract. Any delimiter-style
 `creative_output/manifest.md` text is a deterministic compatibility projection
-for the current parser, not model-authored DSL. Phase 3 graph data must be
-stored directly in canonical nodes and used directly for prompts. Do not add
+for the current parser, not model-authored DSL. Phase 2 is mandatory Stage 2
+node-REP frame-contract authoring; the retired prose REP fallback, graph
+healers, schema auto-coercion, entity enricher, guiding agents, QA tidy agent,
+and prose counterwave stack are removed. Phase 3 graph data must be stored
+directly in canonical nodes and used directly for prompts. Do not add
 intermediate adapter objects, renamed field layers, legacy prompt packets, or
-fallback construction paths. Phase 2 contract/graph healers, schema
-auto-coercion, Phase 3 project-cover generation, Phase 3 late graph enrichment,
-and Phase 5 previous-frame continuity lookback are retired from the core
-pipeline. Cover art belongs to Phase 4 reference-pack generation.
+fallback construction paths. Phase 3 project-cover generation, Phase 3 late
+graph enrichment, and Phase 5 previous-frame continuity lookback are retired
+from the core pipeline. Cover art belongs to Phase 4 reference-pack generation.
 
 ## Team Console Reporting
 
@@ -87506,7 +87376,7 @@ transformed) between scenes?" Phase 2's per-scene
   morphed, transformed, betrayed, redeemed). For every match, if
   the affected character's `state_tags` doesn't carry the implied
   state, emit a `staleness` warning + auto-append the tag with
-  empty visual fields the prose REP can fill.
+  empty visual fields the Stage 2 node-REP contracts can fill.
 - Borrow Project Greenlight's `FrameContinuityNotes` shape
   (`/greenlight/core/storyboard_models.py:303–314` —
   `costume_continuity`, `prop_continuity`, `lighting_continuity`)
@@ -87905,13 +87775,12 @@ emotional_range=null`. The schema declares them; nothing
 populates them. Dialogue rendering (Phase 6 audio) has no per-cast
 voice signature to thread.
 
-**Why it happens.** Phase 1 / Phase 2 do not ask the LLM for
-voice fields — only physical / wardrobe. The
-`graph/entity_enricher.py` lifts era + cultural_grounding but
-not voice.
+**Why it happens.** This finding was written against the retired
+Phase 2 enrichment path; the old entity enrichment pass lifted era +
+cultural_grounding but not voice.
 
 **Pattern-level suggestion.**
-- Extend the entity_enrichment Phase 2 tail to also resolve voice
+- Extend Stage 2 node-REP cast bundle authoring to resolve voice
   fields per cast. The world-lock prompt already infers era;
   the same pass can infer accent ("Contemporary Southern
   Californian for adults; classical-trained authoritative for
@@ -87993,7 +87862,7 @@ did it" — which is true but useless.
 > **Date authored:** 2026-04-11
 > **Supersedes:** Morpheus Agents 1-4 (Entity Seeder, Frame Parser, Dialogue Wirer, Compositor)
 > **Depends on:** `graph/schema.py`, `pipeline/graph/prompt_assembler/core.py`, `graph/api.py`, `agent_prompts/creative_coordinator.md`
-> **Runtime note:** The active runtime uses Grok reasoning models for the Creative Coordinator and Phase 2 REP prose workers. Normal-path frame interpretation is resolved in Phase 2 through writer frame contracts plus the schema counterwave; graph-time frame enrichment is legacy repair-only.
+> **Runtime note:** The active runtime uses Grok reasoning models for Phase 1 manifest authoring and mandatory Phase 2 node-REP frame-contract agents. Normal-path frame interpretation is resolved in Phase 2 through node-REP contracts; graph-time frame enrichment is legacy repair-only.
 
 ---
 
@@ -88774,12 +88643,12 @@ Phase 1: Creative Outline
   Creative Coordinator skeleton
   Deterministic Bible extraction
   Deterministic Scene Pack extraction
-Phase 2: Creative Writer Parallel (REP)
-  REP scene draft fan-out
-  Scene contract and sensitivity extraction
-  Neighbor-aware refinement
-  Graph-rule/schema counterwave until frame contracts are parsable
-  Deterministic creative_output.md assembly
+Phase 2: Stage 2 node-REP Frame Contracts
+  Scene staging and frame-contract fan-out
+  Per-frame/cast/prop bundle extraction
+  Continuity, eyeline, and pacing coordination
+  Stage 2 JSON validation until frame contracts are parsable
+  Deterministic creative_output.md assembly from node-REP artifacts
 Phase 3: Graphing
   Step 3a: Python parser (cc_parser.py)             — deterministic, <5 seconds
   Step 3b: Writer frame contract application        — deterministic, LLM-free normal path
@@ -88793,8 +88662,8 @@ Phase 7: Video Export
 ```
 
 The old "Phase 2" graph construction section in this document now maps to
-Phase 3 Graphing. The prose REP protocol is documented in
-`docs/build_specs/rep_prose_coordination_spec.md`.
+Phase 3 Graphing. The retired prose REP protocol and coordinator inventory
+documents have been removed with the fallback implementation.
 
 ### 5.3 Step 2a — Python Parser
 
@@ -89301,162 +89170,6 @@ If detailed historical prompt-planning notes are ever needed, recover them from
 git history rather than treating old agent specs as current runtime contracts.
 ```
 
-## `docs/build_specs/rep_prose_coordination_spec.md`
-
-```md
-# REP Prose Coordination Specification
-
-Status: active implementation.
-
-This spec documents Phase 2, `Creative Writer Parallel (REP)`. The graph is not
-the coordination surface. The authoritative creative inputs are text documents:
-
-- `creative_output/outline_skeleton.md`
-- `creative_output/scenes/scene_NN_draft.md`
-- `creative_output/creative_output.md`
-
-Runtime model: Phase 2 prose workers are pinned to
-`grok-4-1-fast-reasoning`. Phase 1 outline generation remains on the Stage 1
-Grok 4.2 reasoning model (`grok-4.20-reasoning`).
-
-## LLM Boundary
-
-All normal-path LLM interpretation happens before graph construction. Phase 2
-writers do not merely write prose; they author graph-ready frame contracts.
-Phase 2 also runs the graph-rule counterwave inside the same scene chunks as
-creative REP: deterministic schema signals are fed back into the affected REP
-writer chunks until the assembled text is parsable. Phase 3 only rehydrates
-from that resolved text and must not call an LLM to infer composition,
-lighting, directing, cast frame state, prop state, or location state. The
-legacy frame enricher is disabled by default and remains only as an explicit
-repair escape hatch via `MORPHEUSWIRE_FRAME_ENRICHER_ENABLE=1`.
-
-## Phase 2 Contract
-
-Scene writers are neighbors in a linear chain. Round 1 writes each scene from
-the skeleton and scene pack. Round 2+ injects adjacent scene decisions,
-sensitivities, and story-wide budget/tone variables before rewriting affected
-drafts.
-
-Every visual frame in a scene draft must use this order:
-
-```text
-/// cast:cast_id | cam:north | looking_at:cast_id=target | facing_towards:cast_id=toward_camera | eye_direction:cast_id=forward
-Visual prose paragraph.
-
-///FRAME_CONTRACT: scene_id=scene_NN | local_frame=1
-| action_summary: concise visible action
-| video_optimized_prompt_block: dense image/video prompt source
-| visual_flow_element: establishment|motion|dialogue|reaction|action|weight
-| emotional_arc: rising|falling|static|peak|release
-| composition.shot: medium
-| composition.angle: eye_level
-| composition.movement: static
-| composition.focus: character
-| environment.lighting.direction: ambient
-| environment.lighting.quality: soft
-| directing.dramatic_purpose: establish
-| directing.beat_turn: what changes by the end of the frame
-| directing.pov_owner: audience
-| cast.cast_id.screen_position: frame_center
-| cast.cast_id.looking_at: target
-| cast.cast_id.facing_direction: toward_camera
-| cast.cast_id.eye_direction: forward
-| cast.cast_id.emotion: concise emotional state
-```
-
-Each scene draft must end with:
-
-```text
-///CONTRACT: scene_number=NN
-| entry_state: cast_id=state, cast_id=state
-| exit_state: cast_id=state, cast_id=state
-| dialogue_count: N
-| frame_count: N
-| props_introduced: prop_id
-| props_resolved:
-| plot_threads_opened: thread_id
-| plot_threads_closed:
-| emotional_arc_endpoint: description
-
-///SENSITIVITY: scene_number=NN
-| entry_sensitivity: how draft changes if previous scene exit changes
-| exit_sensitivity: how draft changes if next scene entry changes
-| frame_budget_sensitivity: how draft changes if frame budget shifts
-| dialogue_density_sensitivity: how draft changes if neighbor dialogue density shifts
-| tone_sensitivity: how draft changes if global tone shifts
-| pacing_sensitivity: how draft changes if neighbor pacing shifts
-| parser_contract_sensitivity: how exact ///FRAME_CONTRACT fields would change if the Phase 2 graph-rule counterwave reports a missing field
-| enum_vocabulary_sensitivity: how invalid controlled values would be mapped to canonical parser enums
-| id_consistency_sensitivity: how aliases would be replaced with canonical cast_/prop_/loc_ IDs
-| frame_contract_completeness_sensitivity: which required contract group would be added first if incomplete
-| continuity_confidence: 0.0-1.0
-| budget_confidence: 0.0-1.0
-```
-
-The sensitivity block follows REP's domain-template pattern: workers share not
-only the scene draft decision but how the draft should change when coordination
-variables shift. For this pipeline, parser compatibility is a coordination
-variable. Sensitivities must therefore be counterfactual repair instructions,
-not loose rationale. Example: `If posture "lounging" is flagged, I would set
-cast.cast_lyra.posture to lying and keep the lounging nuance in action_summary`.
-
-Controlled parser fields must use one canonical token. For posture, the allowed
-tokens are `standing`, `sitting`, `crouching`, `kneeling`, `lying`, `walking`,
-`running`, `leaning`, and `hunched`; workers must map free-form terms such as
-`lounging`, `pacing`, `standing_hunched`, or `standing|walking` before writing.
-
-Dialogue parser frames are one-primary-turn units. A `| dlg` frame may contain
-one screenplay speaker turn only. If two speakers talk in sequence, the writer
-must split them into adjacent `| dlg` parser frames, each with its own visual
-paragraph and `///FRAME_CONTRACT`, so every dialogue node owns a distinct
-primary visual frame.
-
-## Phase 2 Graph-Rule Counterwave
-
-`graph/prose_schema_counterwave.py` turns the graph schema's known needs into
-REP repair signals before Phase 3 starts. It checks that every parser frame has
-one `///FRAME_CONTRACT`, that controlled values use canonical tokens, that
-visible cast members have full `cast.cast_id.*` bundles, that primary dialogue
-frames contain only one speaker turn, and that contract IDs match the skeleton.
-A failed signal re-runs only the affected scene writers with schema context in
-the same REP chunk. Phase 2 advances only when the assembled text has no hard
-counterwave issues.
-
-`MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS` defaults to `7`; each wave feeds the
-graph-rule counterwave signals back into the affected scene writers so
-successive rounds correct toward the schema until the assembled text is
-graph-ready or the cap is hit. `MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS=unlimited`
-(or `0`) removes the fixed round cap entirely. In unbounded mode Phase 2 keeps
-rerunning affected scene writers until the assembled text is clean, unless the
-issue set is unchanged for `MORPHEUSWIRE_PROSE_SCHEMA_REP_NO_PROGRESS_LIMIT`
-rounds.
-
-## Implementation
-
-`graph/coordinator.py` owns the active Phase 2 prose coordination surface:
-
-- `ProseDecision`
-- `ProseSensitivity`
-- `StoryCoordinationState`
-- `extract_prose_decision`
-- `extract_prose_sensitivity`
-- `build_story_coordination_state`
-- `inject_prose_coordination_context`
-- `compute_continuity_drift`
-
-`run_pipeline.py` owns the active worker loop and passes coordinator output into
-the prose worker prompt prefix. The older runner-agnostic loop wrapper was
-removed during the coordinator merge because it had no live callers.
-
-## Morpheus Action Rule
-
-Morpheus Agent Action never mutates graph JSON for story changes. It edits the
-Phase 2 text outputs, reassembles `creative_output.md`, and calls
-`mark_project_file_change(..., source="morpheus_action")`. That invalidates
-Phase 3+ so `cc_parser.parse_cc_output()` rehydrates the graph from text.
-```
-
 ## `docs/build_specs/runner_spec.md`
 
 ```md
@@ -89524,12 +89237,12 @@ The scaffold agent already created onboarding_config.json and set phase_0 to com
 3. Build deterministic Bible and Scene Packs
 4. Update manifest: phase_1 complete, phase_2 ready
 
-#### Phase 2 — Creative Writer Parallel (REP)
-1. Run REP-aware scene draft workers
-2. Assemble creative_output.md from scene drafts
-3. Run graph-rule/schema counterwave against the assembled text
-4. Re-run affected scene workers until the parsable frame outcome is resolved
-5. Verify scene contract, frame contract, and sensitivity blocks
+#### Phase 2 — Stage 2 node-REP Frame Contracts
+1. Validate creative_output/manifest.md
+2. Run mandatory Stage 2 node-REP frame-contract agents
+3. Write phase2_node_rep_summary.json and phase2_node_rep_frame_contracts.json
+4. Assemble creative_output.md from node-REP artifacts
+5. Verify Stage 2 JSON contracts and assembled creative output
 6. Update manifest: phase_2 complete, phase_3 ready
 
 #### Phase 3 — Graphing
@@ -90847,109 +90560,6 @@ Modify `workers/supabase_pipeline_worker.py` to:
 *Date: 2026-05-09*
 ```
 
-## `docs/phase4_coordinator_inventory.md`
-
-```md
-# Phase 4 Coordinator Inventory
-
-Date: 2026-05-13
-
-Scope: Redesign checklist 4.1 and 4.2. This records every public function/class in `graph/rep_coordinator.py` and `graph/prose_rep_coordinator.py`, plus live callers, inputs, and outputs before the merge into `graph/coordinator.py`.
-
-## Hot-Path Summary
-
-`graph/rep_coordinator.py` is not on the current hot path. Repository-wide search found no external imports or calls to its public classes/functions. It appears to be the older frame-enrichment REP helper surface.
-
-`graph/prose_rep_coordinator.py` is on the hot path through `run_pipeline.py` Phase 2 integrated creative/schema REP. `run_pipeline.py` imports five symbols:
-
-- `build_story_coordination_state`
-- `compute_continuity_drift`
-- `extract_prose_decision`
-- `extract_prose_sensitivity`
-- `inject_prose_coordination_context`
-
-The exported `rep_prose_loop` and `aggregate_neighbor_sensitivities` functions have no external callers. `aggregate_neighbor_sensitivities` is still used internally by `inject_prose_coordination_context`.
-
-## Public Surface Map
-
-| Concept | `rep_coordinator.py` | `prose_rep_coordinator.py` | Merge note |
-|---|---|---|---|
-| Decision record | None | `ProseDecision` | Keep prose decision semantics; target Beat/Frame naming in the merge design. |
-| Sensitivity record | `CastSensitivity`, `LightingSensitivity`, `FrameSensitivity` | `ProseSensitivity` | Frame REP records are unused. Prose sensitivity is active and parsed from `///SENSITIVITY`. |
-| Coordination state | `SceneCoordinationState` | `StoryCoordinationState` | Keep active story-level state. Rename away from scene terminology when swapping call sites. |
-| Extract decision | None | `extract_prose_decision(...)` | Active. Reads scene draft file and returns parsed prose decision. |
-| Extract sensitivity | `extract_sensitivity(...)` | `extract_prose_sensitivity(...)` | Frame variant unused. Prose variant active. |
-| Aggregate neighbor variables | `aggregate_neighbor_sensitivities(...)` | `aggregate_neighbor_sensitivities(...)` | Same name, incompatible signatures. Merged module should avoid this collision. |
-| Inject context | `inject_coordination_context(...)` | `inject_prose_coordination_context(...)` | Frame variant unused. Prose variant active and emits prompt-prefix text. |
-| Drift metric | `compute_drift(...)` | `compute_continuity_drift(...)` | Frame variant unused. Prose variant active but only logs drift. |
-| Round loop | None | `rep_prose_loop(...)` | Exported but unused by the hot path. `run_pipeline.py` owns the active loop. |
-
-## `graph/rep_coordinator.py`
-
-| Public symbol | Inputs | Output | Live callers |
-|---|---|---|---|
-| `CastSensitivity` | Dataclass fields: `cast_id`, `screen_position`, `facing_direction`, `looking_at`, `position_confidence`, `would_shift_if` | Cast-level frame sensitivity record | None |
-| `LightingSensitivity` | Dataclass fields: `direction`, `quality`, `note` | Lighting sensitivity record | None |
-| `FrameSensitivity` | Dataclass fields: `frame_id`, `scene_id`, `cast_sensitivities`, `lighting_sensitivity`, `emotional_arc`, `emotional_arc_reasoning` | Frame-level sensitivity record | None |
-| `SceneCoordinationState` | Dataclass fields: `scene_id`, `position_history`, `emotional_trajectory`, `lighting_chain`, `round_number`, `results_by_frame`, `sensitivities_by_frame` | Scene-level coordination state | None |
-| `extract_sensitivity(result)` | Enrichment result dict with `frame_id`, `beat_id`/`scene_id`, `emotional_arc`, `environment.lighting`, `cast_states`, and optional `sensitivity` | `FrameSensitivity` | None |
-| `aggregate_neighbor_sensitivities(frame_id, scene_state, neighbor_sensitivities)` | Frame id, optional `SceneCoordinationState`, list of `FrameSensitivity` | Dict containing neighbor position hints, weighted indices, scene position trend, emotional trajectory, lighting chain | None |
-| `inject_coordination_context(input_dict, scene_state, prev_result=None, next_result=None, neighbor_sensitivities=None, round_number=1)` | Frame input dict plus optional scene state, prior/next decisions, neighbor sensitivities, round number | Deep-copied input dict with `coordination_context` | None |
-| `compute_drift(prev_results, curr_results)` | Prior/current frame result dicts keyed by frame id | Integer count of cast screen-position changes | None |
-
-Internal helpers `_input_by_frame`, `_scene_frame_order`, `_neighbor_ids`, `_update_scene_state`, and `_changed_or_neighbor_changed` are also unused externally. `_update_scene_state` is not called inside the file.
-
-## `graph/prose_rep_coordinator.py`
-
-| Public symbol | Inputs | Output | Live callers |
-|---|---|---|---|
-| `ProseDecision` | Dataclass fields: `scene_id`, `scene_number`, `entry_state`, `exit_state`, `dialogue_count`, `frame_count`, props/thread lists, `emotional_arc_endpoint`, `draft_path` | Parsed prose decision record | Returned by `extract_prose_decision`; stored in `run_pipeline.py` `decisions` map |
-| `ProseSensitivity` | Dataclass fields from `///SENSITIVITY`, plus `continuity_confidence`, `budget_confidence` | Parsed prose sensitivity record | Returned by `extract_prose_sensitivity`; stored in `run_pipeline.py` `sensitivities` map |
-| `StoryCoordinationState` | Dataclass fields derived from all current `ProseDecision` values | Story-level coordination variables | Returned by `build_story_coordination_state`; passed to `inject_prose_coordination_context` |
-| `extract_prose_decision(scene_draft_path, scene_id=None)` | Path to `creative_output/scenes/scene_XX_draft.md`; optional scene id | `ProseDecision` parsed from `///CONTRACT`, with fallback counts for `///DLG` and frame tags | `run_pipeline.py` after each prose batch |
-| `extract_prose_sensitivity(agent_output, scene_id=None, scene_number=0)` | Draft/worker text; optional scene id and number | `ProseSensitivity` parsed from `///SENSITIVITY` | `run_pipeline.py` after each prose batch |
-| `build_story_coordination_state(decisions, frame_budget=None, round_number=0)` | Dict of scene number to `ProseDecision`, optional frame budget and round | `StoryCoordinationState` containing entry/exit chains, frame counts, budget remaining, emotional trajectory, dialogue density, open/resolved threads | `run_pipeline.py` once per integrated REP round |
-| `aggregate_neighbor_sensitivities(scene_id, story_state, neighbor_decisions, neighbor_sensitivities)` | Scene id, story state, `{"prev","next"}` decision map, `{"prev","next"}` sensitivity map | Dict used as a compact context payload | Internal only, called by `inject_prose_coordination_context` |
-| `inject_prose_coordination_context(prose_prefix, story_state, prev_decision, next_decision, prev_sensitivity, next_sensitivity, round_number)` | Existing prefix text, current story state, adjacent scene decisions/sensitivities, round number | Prompt-prefix string with `REP COORDINATION CONTEXT` block | `run_pipeline.py` when `schema_round > 1`; output passes through `_run_prose_batch` to `_spawn_prose_worker` |
-| `compute_continuity_drift(prev_round_decisions, curr_decisions)` | Prior/current decision maps keyed by scene number | Integer count of adjacent exit/entry mismatches | `run_pipeline.py` when `schema_round > 1`; used for logging |
-| `rep_prose_loop(scene_numbers, skeleton_path, prompt_file, worker_runner=None, max_rounds=2, max_concurrent=10, convergence_threshold=0, frame_budget=None)` | Scene numbers, skeleton path, prompt file path, required worker runner hook, round/concurrency settings | List of worker results ordered by scene | No external callers; duplicates loop ownership already implemented in `run_pipeline.py` |
-
-## Active Caller Flow
-
-`run_pipeline.py` Phase 2 integrated REP owns the active orchestration loop:
-
-1. Imports five prose coordinator helpers inside the Phase 2 function.
-2. Calls `build_story_coordination_state(decisions, frame_budget, round_number)` at the top of each schema REP round.
-3. For rounds after the first, calls `inject_prose_coordination_context(...)` per pending scene and passes the returned text through `context_by_scene`.
-4. `_run_prose_batch(...)` forwards that context into `_spawn_prose_worker(...)`, which appends it to the prose prompt prefix.
-5. After workers finish, calls `extract_prose_decision(...)` and `extract_prose_sensitivity(...)` for each pending draft.
-6. For rounds after the first, calls `compute_continuity_drift(...)` and logs the result.
-
-## Design Constraints For 4.3
-
-- The merge target should preserve the active Phase 2 prose behavior and avoid reviving unused frame-enrichment REP paths.
-- The new module should avoid duplicate names with incompatible signatures, especially `aggregate_neighbor_sensitivities`.
-- The active data contract still uses `scene_*` identifiers because Phase 2 prose files and the writer contract are scene-shaped. The merge design should isolate that compatibility at the coordinator boundary rather than spreading it further into graph code.
-- `rep_prose_loop` is not part of the hot path. Unless a hidden caller appears, the merged module should not carry the duplicate loop wrapper forward.
-
-## Merge Design For 4.3
-
-`graph/coordinator.py` is the single replacement module. It owns the active Phase 2 prose coordination data structures and deterministic helpers:
-
-- `ProseDecision`
-- `ProseSensitivity`
-- `StoryCoordinationState`
-- `extract_prose_decision`
-- `extract_prose_sensitivity`
-- `build_story_coordination_state`
-- `inject_prose_coordination_context`
-- `compute_continuity_drift`
-
-The frame-enrichment REP surface from `graph/rep_coordinator.py` is not carried forward because it has no live callers. The exported but unused `rep_prose_loop` wrapper is not carried forward because `run_pipeline.py` owns the active worker loop and already supplies the extra schema/counterwave/guiding-agent context that the wrapper does not model.
-
-The coordinator intentionally contains the remaining `scene_*` Phase 2 prose identifiers at one boundary. Downstream graph construction still converts prose output into the canonical Beat/Frame graph shape.
-```
-
 ## `docs/pipeline_observability_plan.md`
 
 ```md
@@ -91299,30 +90909,33 @@ COST: $0.42  (xAI: 3 calls, Replicate: 0 calls)
 ```md
 # Morpheus Wire Pipeline Redesign Plan
 
-Status: active reconstruction plan. The first implementation pass is in the
-runtime: phases are renumbered to `0-7`, Phase 1/2 are split, REP prose
-coordination is wired into Phase 2, Phase 3 graph rehydration is text-first,
-position block tokens are emitted into prompts, Morpheus Action tools edit text
-documents, and the Supabase migration is present at
+Status: historical reconstruction plan, with the active runtime now using
+mandatory Stage 2 node-REP frame-contract authoring. The first implementation
+pass is in the runtime: phases are renumbered to `0-7`, Phase 1/2 are split,
+Phase 2 node-REP writes frame contracts, Phase 3 graph rehydration is
+text-first, position block tokens are emitted into prompts, Morpheus Action
+tools edit text documents, and the Supabase migration is present at
 `supabase/migrations/20260428000000_pipeline_8_phases.sql`.
 
 This document consolidates the pipeline redesign decisions into one execution
-plan. It is intended to be the implementation source for the 8-phase pipeline,
-REP-coordinated prose writing, text-first Morpheus Agent actions, Supabase
-migration work, test cleanup, and documentation refresh.
+plan. It is now retained as an implementation history and should describe the
+active 8-phase pipeline, mandatory Stage 2 node-REP writing, text-first
+Morpheus Agent actions, Supabase migration work, test cleanup, and
+documentation refresh.
 
 ## 1. Core Decisions
 
 - [ ] Expand the pipeline from 7 phases (`0-6`) to 8 phases (`0-7`).
 - [ ] Split the current narrative phase into:
   - Phase 1: Creative Outline
-  - Phase 2: Creative Writer Parallel (REP)
+  - Phase 2: Stage 2 node-REP Frame Contracts
 - [ ] Treat the graph as a derived artifact, never as the Morpheus Agent's
   direct mutation target for creative/narrative edits.
 - [ ] Make Phase 2 text outputs the creative source of truth:
   - `creative_output/outline_skeleton.md`
-  - `creative_output/scenes/scene_NN_draft.md`
   - `creative_output/creative_output.md`
+  - `creative_output/phase2_node_rep_summary.json`
+  - `creative_output/phase2_node_rep_frame_contracts.json`
 - [ ] Rehydrate the graph by re-running Phase 3 deterministic parsing after
   dirty text documents change.
 - [ ] Reuse the existing `MorpheusAgent` two-tier design:
@@ -91345,7 +90958,7 @@ migration work, test cleanup, and documentation refresh.
 | --- | --- | --- | --- | --- |
 | 0 | Onboard | 0 | Project Scaffold / Verify | Rename only |
 | 1 | Creative Outline | 1 first half | Narrative Contracts | Split out |
-| 2 | Creative Writer Parallel (REP) | 1 second half | Parallel Prose | Split out and add REP |
+| 2 | Stage 2 node-REP Frame Contracts | 1 second half | Frame Contracts | Split out and add mandatory node-REP |
 | 3 | Graphing | 2 | Graph Construction | Renumber and add position blocks |
 | 4 | Reference Image Populate | 3 | Asset Generation | Renumber |
 | 5 | Frame Generation | 4 | Frame Composition | Renumber |
@@ -91358,7 +90971,7 @@ Target phase constants:
 PHASE_NAMES = {
     0: "Onboard",
     1: "Creative Outline",
-    2: "Creative Writer Parallel (REP)",
+    2: "Stage 2 node-REP Frame Contracts",
     3: "Graphing",
     4: "Reference Image Populate",
     5: "Frame Generation",
@@ -91375,10 +90988,11 @@ Phase 1 Creative Outline
   bible/*.json
   scene_packs/scene_NN/*.json
 
-Phase 2 Creative Writer Parallel (REP)
-  scene_NN_draft.md
+Phase 2 Stage 2 node-REP Frame Contracts
+  phase2_node_rep_summary.json
+  phase2_node_rep_frame_contracts.json
   creative_output.md
-  prose REP decisions and sensitivities
+  frame/cast/prop contract bundles and sensitivities
 
 Morpheus Agent QA/Action
   QA tier answers questions about Phase 2 text and derived graph state
@@ -91426,7 +91040,7 @@ failures block for another REP/checkpoint pass or operator action.
 - [ ] Update `mark_project_complete()` to reference phase `7`.
 - [ ] Update `QUALITY_GATES` for the new split:
   - Phase 1 gate: Creative Outline completeness.
-  - Phase 2 gate: REP prose assembly completeness.
+  - Phase 2 gate: Stage 2 node-REP JSON and assembled creative output completeness.
   - Shift existing downstream gates by one phase.
 - [ ] Rename phase functions:
   - `phase_1_narrative` split into `phase_1_creative_outline` and
@@ -91482,114 +91096,27 @@ New module: `graph/scene_pack_builder.py`
   framing tier metadata in `scene_contract.json`.
 - [ ] Keep the module deterministic and free of LLM calls.
 
-### 4.4 Phase 2: Mandatory Node-REP Creative Writer
+### 4.4 Phase 2: Mandatory Stage 2 node-REP Frame Contracts
 
-- [ ] Create `phase_2_creative_writer_rep(dry_run, phase_timers)`.
-- [ ] Move the current parallel prose fan-out out of Phase 1.
-- [ ] Make node-REP the mandatory Stage 2 authoring path.
-- [ ] Preserve the final assembly pass that builds `creative_output.md` from
-  scene drafts.
-- [ ] Require one `///FRAME_CONTRACT` block per parser frame marker so Phase 2
-  owns frame-level composition, lighting, directing, cast state, prop state, and
-  location state before graph construction.
+- [x] Keep `phase_2_creative_writer_rep(dry_run, phase_timers)` as the public runner entrypoint.
+- [x] Make node-REP the only Stage 2 authoring path; the old prose-worker fallback and `agent_prompts/creative_writer_rep.md` are removed.
+- [x] Validate `creative_output/manifest.md` before dispatch.
+- [x] Produce `creative_output/phase2_node_rep_summary.json`, `creative_output/phase2_node_rep_frame_contracts.json`, and the assembled parser-facing `creative_output.md`.
+- [x] Fail Phase 2 on unresolved node-REP quality-gate issues instead of invoking retired graph healers or schema auto-coercion.
 
-Module: `graph/coordinator.py`
+Active prompt modules live under `agent_prompts/stage2/phase2/` and are loaded by `pipeline/graph/phase2_node_rep.py`. The Stage 2 topology fans out scene staging, per-frame contracts, per-cast bundles, per-prop bundles, continuity tracking, eyeline coordination, pace shaping, and the final prose projection.
 
-- [ ] Add data structures:
-  - `ProseDecision`
-  - `ProseSensitivity`
-  - `StoryCoordinationState`
-- [ ] Add deterministic extraction functions:
-  - `extract_prose_decision(scene_draft_path, scene_id)`
-  - `extract_prose_sensitivity(agent_output)`
-- [ ] Add coordination functions:
-  - `inject_prose_coordination_context(...)`
-  - `compute_continuity_drift(...)`
-- [ ] Keep the worker loop in `run_pipeline.py`; the coordinator module owns
-  deterministic data extraction and context assembly only.
-- [ ] Round 1: fan out all prose workers with no coordination context.
-- [ ] Round 2: re-run workers with prev/next decisions, sensitivities, and
-  aggregate story state.
-- [ ] Round 3 and later: re-run only scenes with detected drift or affected
-  neighbors.
-- [ ] Converge when continuity drift is at or below threshold.
-- [ ] Emit a `rep_coordination_stall` alert if max rounds are exhausted with
-  unresolved drift.
+Phase 2 graph-rule handling is now inside node-REP output validation:
 
-New prompt: `agent_prompts/creative_writer_rep.md`
-
-- [ ] Base it on the existing prose worker prompt.
-- [ ] Require every visual paragraph to have:
-  - a parser frame marker line (`/// cast:... | cam:...`)
-  - the visual prose paragraph
-  - a `///FRAME_CONTRACT` block for that exact frame.
-- [ ] Keep the frame contract graph-ready. It must include `action_summary`,
-  `video_optimized_prompt_block`, `visual_flow_element`, `emotional_arc`,
-  `composition.*`, `environment.lighting.*`, `directing.*`, and per-visible-cast
-  `cast.cast_id.*` fields.
-- [ ] Require a parsable `///CONTRACT` block:
-
-```text
-///CONTRACT: scene_number=NN
-| entry_state: cast_mei=standing_calm, cast_jin=seated_anxious
-| exit_state: cast_mei=walking_determined, cast_jin=standing_relieved
-| dialogue_count: 4
-| frame_count: 8
-| props_introduced: prop_letter
-| props_resolved:
-| plot_threads_opened: mei_discovers_truth
-| plot_threads_closed:
-| emotional_arc_endpoint: tension_rising
-```
-
-- [ ] Require a parsable `///SENSITIVITY` block:
-
-```text
-///SENSITIVITY: scene_number=NN
-| entry_sensitivity: If prev scene exits with Mei injured, open with limping and a pain beat
-| exit_sensitivity: If next scene needs Mei calm, soften closing from angry to resigned
-| frame_budget_sensitivity: If 2 more frames are available, expand midpoint dialogue
-| dialogue_density_sensitivity: If prev scene is dialogue-heavy, lead with visual establishment
-| tone_sensitivity: If the overall arc is darker, cut the humor beat
-| pacing_sensitivity: If neighbors are fast-paced, tighten transitions
-| parser_contract_sensitivity: If the Phase 2 graph-rule counterwave flags missing posture, add cast.cast_mei.posture with a canonical enum
-| enum_vocabulary_sensitivity: If a field uses lounging/pacing/standing_hunched, map it to lying/walking/hunched
-| id_consistency_sensitivity: If a draft uses Mei instead of cast_mei inside a frame contract, replace with cast_mei
-| frame_contract_completeness_sensitivity: If a contract lacks lighting/directing/cast groups, add those before prose changes
-| continuity_confidence: 0.85
-| budget_confidence: 0.90
-```
-
-- [ ] Explain how Round 2+ workers consume coordination context.
-- [ ] Treat parser compatibility as a REP coordination variable: sensitivities
-  must say how the worker would repair invalid enums, missing contract fields,
-  and non-canonical IDs without relying on Phase 3 LLM enrichment.
-
-Phase 2 graph-rule counterwave:
-
-- [ ] Add deterministic schema signals before graphing.
-- [ ] Feed those signals back into the affected REP prose workers as hard
-  coordination variables in the same scene chunks as creative neighbor REP;
-  do not run schema repair as a separate post-writing agent phase.
-- [ ] Keep looping until `creative_output.md` is graph-ready, or fail Phase 2.
-- [ ] Default `MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS=7` so each wave can
-  keep correcting toward the schema without the old 3-round early cap.
-- [ ] Support unbounded resolution runs with
-  `MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS=unlimited` or `0`; these have no
-  fixed round cap, but stop on convergence or the configured unchanged-issue
-  stall guard.
-- [ ] Do not advance to Phase 3 with unresolved frame contracts, invalid enums,
-  non-canonical IDs, or missing visible-cast contract bundles.
-- [ ] Require exactly one primary screenplay speaker turn per `| dlg` parser
-  frame. If two speakers talk in sequence, Phase 2 must split them into
-  adjacent parser frames with one `///FRAME_CONTRACT` each before graphing.
+- [x] Deterministic checks validate Stage 2 JSON artifacts before Phase 3.
+- [x] Deprecated `phase2_contract_healer.py`, `phase2_graph_healer.py`, and `phase2_schema_auto_coerce.py` are removed.
+- [x] Phase 3 receives graph-ready contracts and must not call LLM repair/enrichment for normal frame meaning.
 
 Prompt update: `agent_prompts/creative_coordinator.md`
 
-- [ ] Reframe Phase 1 as skeleton and outline architecture.
-- [ ] Reframe prose writing as the separate Phase 2 REP pipeline step.
-- [ ] Keep assembly guidance, but invoke it after Phase 2 scene drafts exist.
-- [ ] Remove or rewrite text implying prose workers are permanently isolated.
+- [x] Mark the prompt as a retired Phase 1 compatibility surface.
+- [x] Point active Phase 2 authoring to Stage 2 node-REP prompts.
+- [x] Remove references to the deleted prose-worker prompt.
 
 ### 4.5 Phase 3: Graphing and Position Blocks
 
@@ -91658,8 +91185,8 @@ pipeline diagram labels map to tiers:
   text-document-first.
 - [ ] State that the authoritative sources are:
   - `creative_output/outline_skeleton.md`
-  - `creative_output/scenes/scene_NN_draft.md`
   - `creative_output/creative_output.md`
+  - `creative_output/phase2_node_rep_frame_contracts.json`
 - [ ] Instruct Action tier to:
   - Edit text sections with project tools.
   - Reassemble `creative_output.md`.
@@ -91680,7 +91207,7 @@ pipeline diagram labels map to tiers:
 `llm/project_tools.py`
 
 - [ ] Add `edit_skeleton_section`.
-- [ ] Add `edit_scene_draft`.
+- [ ] Add `edit_phase2_contract`.
 - [ ] Add `reassemble_creative_output`.
 - [ ] Add `mark_text_dirty`.
 - [ ] Register the tools in `build_project_tools()`.
@@ -91692,11 +91219,11 @@ Tool contracts:
 edit_skeleton_section(section_type, entity_id, new_content)
   Edits a specific section of creative_output/outline_skeleton.md.
 
-edit_scene_draft(scene_number, edit_instructions, target_section=None)
-  Applies targeted edits to creative_output/scenes/scene_NN_draft.md.
+edit_phase2_contract(frame_id, edit_instructions)
+  Applies targeted edits to Stage 2 node-REP frame-contract artifacts.
 
 reassemble_creative_output()
-  Rebuilds creative_output/creative_output.md from scene drafts.
+  Rebuilds creative_output/creative_output.md from Stage 2 node-REP artifacts.
 
 mark_text_dirty(rel_path)
   Calls mark_project_file_change(project_dir, rel_path, source="morpheus_action").
@@ -91807,14 +91334,14 @@ Migration SQL draft:
 -- Migration: Pipeline 8-phase reconstruction
 --
 -- Expands runtime behavior from phases 0-6 to 0-7 in application code.
--- Adds a Creative Outline approval timestamp and REP coordination alert kind.
+-- Adds a Creative Outline approval timestamp and node-REP coordination alert kind.
 -- Existing phase columns are intentionally left unchanged if unconstrained.
 
 ALTER TABLE public.user_projects
     ADD COLUMN IF NOT EXISTS creative_outline_approved_at timestamptz;
 
 COMMENT ON COLUMN public.user_projects.creative_outline_approved_at IS
-    'Set when the user approves the Phase 1 Creative Outline artifacts before Phase 2 REP prose writing.';
+    'Set when the user approves the Phase 1 Creative Outline artifacts before Phase 2 node-REP frame-contract writing.';
 
 DO $$
 DECLARE
@@ -91896,7 +91423,7 @@ python scripts/test_harness.py
 - [ ] Update `docs/AGENT_READ_HERE_FIRST/REMEMBER.md` with an architectural decision
   entry for:
   - 8-phase reconstruction.
-  - REP prose coordination.
+  - Stage 2 node-REP frame-contract authoring.
   - Text-first Morpheus Agent Action.
   - Graph rehydration from dirty Phase 2 text.
 - [ ] Update `docs/Architecture/00_architecture_summary.md`.
@@ -91920,8 +91447,7 @@ bash docs/Architecture/run_architecture_reports.sh
 - [ ] Update comments, log messages, event labels, and substage names that embed
   old phase numbers.
 - [ ] Rename or replace tests whose filenames encode old phase numbers.
-- [ ] Retire prompt text that says parallel prose workers never see neighbor
-  output once REP is implemented.
+- [x] Retire prompt text that points active Phase 2 at parallel prose workers.
 - [ ] Deprioritize direct graph mutation tools in creative/narrative Action-tier
   prompts. Keep graph query tools for inspection.
 - [ ] Audit all approval-gate names for product copy consistency:
@@ -91968,8 +91494,8 @@ bash docs/Architecture/run_architecture_reports.sh
 - [ ] Pipeline runs through phases `0-7` locally or in the deployment-parity
   harness.
 - [ ] Phase 1 produces skeleton, Bible, and Scene Packs.
-- [ ] Phase 2 produces scene drafts and assembled `creative_output.md` through
-  REP or the fallback path.
+- [ ] Phase 2 produces node-REP contract artifacts and assembled
+  `creative_output.md` with no prose fallback path.
 - [ ] Morpheus Action edits Phase 2 text documents and invalidates Phase 3+.
 - [ ] Phase 3 rehydrates the graph from dirty text without direct graph edits.
 - [ ] Position block tokens appear in graph frame state and prompt output.
@@ -111452,355 +110978,6 @@ else:
     sys.modules[__name__] = _continuity
 ```
 
-## `pipeline/graph/coordinator.py`
-
-```python
-"""Coordination helpers for Phase 2 prose REP.
-
-The active pipeline owns worker fan-out in ``run_pipeline.py``. This module
-keeps the deterministic coordination data model and prompt-context assembly
-used between prose-worker rounds.
-"""
-
-from __future__ import annotations
-
-import copy
-import re
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any
-
-
-@dataclass
-class ProseDecision:
-    scene_id: str
-    scene_number: int
-    entry_state: dict[str, str] = field(default_factory=dict)
-    exit_state: dict[str, str] = field(default_factory=dict)
-    dialogue_count: int = 0
-    frame_count: int = 0
-    props_introduced: list[str] = field(default_factory=list)
-    props_resolved: list[str] = field(default_factory=list)
-    plot_threads_opened: list[str] = field(default_factory=list)
-    plot_threads_closed: list[str] = field(default_factory=list)
-    emotional_arc_endpoint: str = ""
-    draft_path: str = ""
-
-
-@dataclass
-class ProseSensitivity:
-    scene_id: str
-    scene_number: int
-    entry_sensitivity: str = ""
-    exit_sensitivity: str = ""
-    frame_budget_sensitivity: str = ""
-    dialogue_density_sensitivity: str = ""
-    tone_sensitivity: str = ""
-    pacing_sensitivity: str = ""
-    parser_contract_sensitivity: str = ""
-    enum_vocabulary_sensitivity: str = ""
-    id_consistency_sensitivity: str = ""
-    frame_contract_completeness_sensitivity: str = ""
-    continuity_confidence: float = 0.5
-    budget_confidence: float = 0.5
-
-
-@dataclass
-class StoryCoordinationState:
-    scene_exit_states: dict[str, dict[str, str]] = field(default_factory=dict)
-    scene_entry_states: dict[str, dict[str, str]] = field(default_factory=dict)
-    total_frames_used: int = 0
-    per_scene_frame_counts: dict[str, int] = field(default_factory=dict)
-    budget_remaining: int = 0
-    emotional_arc_trajectory: list[str] = field(default_factory=list)
-    dialogue_density_by_scene: dict[str, int] = field(default_factory=dict)
-    open_threads: list[str] = field(default_factory=list)
-    resolved_threads: list[str] = field(default_factory=list)
-    round_number: int = 0
-
-
-def _scene_id(scene_number: int) -> str:
-    return f"scene_{int(scene_number):02d}"
-
-
-def _parse_key_value_block(text: str, block_name: str, scene_number: int | None = None) -> dict[str, str]:
-    header_pattern = rf"^///{re.escape(block_name)}:\s*(.+)$"
-    lines = text.splitlines()
-    capture = False
-    payload: dict[str, str] = {}
-    for line in lines:
-        header = re.match(header_pattern, line.strip(), flags=re.IGNORECASE)
-        if header:
-            raw_header = header.group(1)
-            if scene_number is not None:
-                scene_match = re.search(r"scene_(?:number=)?0*(\d+)|scene_number=0*(\d+)", raw_header)
-                if scene_match:
-                    found = int(next(group for group in scene_match.groups() if group))
-                    if found != int(scene_number):
-                        capture = False
-                        continue
-            capture = True
-            payload["__header__"] = raw_header.strip()
-            continue
-        if capture and line.strip().startswith("///"):
-            break
-        if not capture:
-            continue
-        stripped = line.strip()
-        if not stripped.startswith("|"):
-            continue
-        key, sep, value = stripped[1:].partition(":")
-        if sep:
-            payload[key.strip()] = value.strip()
-    return payload
-
-
-def _split_csv(value: str) -> list[str]:
-    return [item.strip() for item in str(value or "").split(",") if item.strip()]
-
-
-def _parse_state_map(value: str) -> dict[str, str]:
-    state: dict[str, str] = {}
-    for item in _split_csv(value):
-        key, sep, val = item.partition("=")
-        if sep and key.strip():
-            state[key.strip()] = val.strip()
-    return state
-
-
-def _parse_int(value: Any, default: int = 0) -> int:
-    try:
-        return int(str(value).strip())
-    except (TypeError, ValueError):
-        return default
-
-
-def _parse_float(value: Any, default: float = 0.5) -> float:
-    try:
-        parsed = float(str(value).strip())
-    except (TypeError, ValueError):
-        parsed = default
-    return max(0.0, min(1.0, parsed))
-
-
-def extract_prose_decision(scene_draft_path: str | Path, scene_id: str | None = None) -> ProseDecision:
-    """Extract a prose decision from a scene draft file."""
-    path = Path(scene_draft_path)
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
-    number_match = re.search(r"scene_(\d+)_draft", path.name)
-    scene_number = int(number_match.group(1)) if number_match else 0
-    inferred_scene_id = scene_id or _scene_id(scene_number)
-    contract = _parse_key_value_block(text, "CONTRACT", scene_number or None)
-    header = contract.get("__header__", "")
-    header_scene_id = ""
-    id_match = re.search(r"scene_id=([A-Za-z0-9_-]+)", header)
-    if id_match:
-        header_scene_id = id_match.group(1)
-    number_match = re.search(r"scene_number=0*(\d+)", header)
-    if number_match:
-        scene_number = int(number_match.group(1))
-    if not scene_number:
-        num_match = re.search(r"scene_0*(\d+)", header_scene_id or inferred_scene_id)
-        scene_number = int(num_match.group(1)) if num_match else 0
-
-    dialogue_count = _parse_int(contract.get("dialogue_count"), len(re.findall(r"^///DLG:", text, flags=re.MULTILINE)))
-    frame_count = _parse_int(
-        contract.get("frame_count"),
-        len(
-            re.findall(
-                r"^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SCENE:|SCENE_STAGING:|DLG:|CONTRACT:|SENSITIVITY:)",
-                text,
-                flags=re.MULTILINE,
-            )
-        ),
-    )
-    return ProseDecision(
-        scene_id=header_scene_id or inferred_scene_id,
-        scene_number=scene_number,
-        entry_state=_parse_state_map(contract.get("entry_state", "")),
-        exit_state=_parse_state_map(contract.get("exit_state", "")),
-        dialogue_count=dialogue_count,
-        frame_count=frame_count,
-        props_introduced=_split_csv(contract.get("props_introduced", "")),
-        props_resolved=_split_csv(contract.get("props_resolved", "")),
-        plot_threads_opened=_split_csv(contract.get("plot_threads_opened", "")),
-        plot_threads_closed=_split_csv(contract.get("plot_threads_closed", "")),
-        emotional_arc_endpoint=str(contract.get("emotional_arc_endpoint") or "").strip(),
-        draft_path=str(path),
-    )
-
-
-def extract_prose_sensitivity(agent_output: str, scene_id: str | None = None, scene_number: int = 0) -> ProseSensitivity:
-    """Parse a prose worker ``///SENSITIVITY`` block from worker or draft text."""
-    block = _parse_key_value_block(agent_output or "", "SENSITIVITY", scene_number or None)
-    header = block.get("__header__", "")
-    header_scene_id = scene_id or ""
-    id_match = re.search(r"scene_id=([A-Za-z0-9_-]+)", header)
-    if id_match:
-        header_scene_id = id_match.group(1)
-    number_match = re.search(r"scene_number=0*(\d+)", header)
-    if number_match:
-        scene_number = int(number_match.group(1))
-    if not scene_number:
-        num_match = re.search(r"scene_0*(\d+)", header_scene_id)
-        scene_number = int(num_match.group(1)) if num_match else 0
-    return ProseSensitivity(
-        scene_id=header_scene_id or _scene_id(scene_number),
-        scene_number=scene_number,
-        entry_sensitivity=str(block.get("entry_sensitivity") or "").strip(),
-        exit_sensitivity=str(block.get("exit_sensitivity") or "").strip(),
-        frame_budget_sensitivity=str(block.get("frame_budget_sensitivity") or "").strip(),
-        dialogue_density_sensitivity=str(block.get("dialogue_density_sensitivity") or "").strip(),
-        tone_sensitivity=str(block.get("tone_sensitivity") or "").strip(),
-        pacing_sensitivity=str(block.get("pacing_sensitivity") or "").strip(),
-        parser_contract_sensitivity=str(block.get("parser_contract_sensitivity") or "").strip(),
-        enum_vocabulary_sensitivity=str(block.get("enum_vocabulary_sensitivity") or "").strip(),
-        id_consistency_sensitivity=str(block.get("id_consistency_sensitivity") or "").strip(),
-        frame_contract_completeness_sensitivity=str(
-            block.get("frame_contract_completeness_sensitivity") or ""
-        ).strip(),
-        continuity_confidence=_parse_float(block.get("continuity_confidence"), 0.5),
-        budget_confidence=_parse_float(block.get("budget_confidence"), 0.5),
-    )
-
-
-def build_story_coordination_state(
-    decisions: dict[int, ProseDecision],
-    *,
-    frame_budget: int | None = None,
-    round_number: int = 0,
-) -> StoryCoordinationState:
-    total_frames = sum(decision.frame_count for decision in decisions.values())
-    open_threads: list[str] = []
-    resolved_threads: list[str] = []
-    for decision in decisions.values():
-        open_threads.extend(decision.plot_threads_opened)
-        resolved_threads.extend(decision.plot_threads_closed)
-    return StoryCoordinationState(
-        scene_exit_states={decision.scene_id: dict(decision.exit_state) for decision in decisions.values()},
-        scene_entry_states={decision.scene_id: dict(decision.entry_state) for decision in decisions.values()},
-        total_frames_used=total_frames,
-        per_scene_frame_counts={decision.scene_id: decision.frame_count for decision in decisions.values()},
-        budget_remaining=max(0, int(frame_budget or 0) - total_frames) if frame_budget else 0,
-        emotional_arc_trajectory=[decision.emotional_arc_endpoint for _, decision in sorted(decisions.items())],
-        dialogue_density_by_scene={decision.scene_id: decision.dialogue_count for decision in decisions.values()},
-        open_threads=list(dict.fromkeys(open_threads)),
-        resolved_threads=list(dict.fromkeys(resolved_threads)),
-        round_number=round_number,
-    )
-
-
-def _decision_payload(decision: ProseDecision | None) -> dict[str, Any] | None:
-    if decision is None:
-        return None
-    return {
-        "scene_id": decision.scene_id,
-        "scene_number": decision.scene_number,
-        "entry_state": decision.entry_state,
-        "exit_state": decision.exit_state,
-        "dialogue_count": decision.dialogue_count,
-        "frame_count": decision.frame_count,
-        "emotional_arc_endpoint": decision.emotional_arc_endpoint,
-    }
-
-
-def _sensitivity_payload(sensitivity: ProseSensitivity | None) -> dict[str, Any] | None:
-    if sensitivity is None:
-        return None
-    return {
-        "entry_sensitivity": sensitivity.entry_sensitivity,
-        "exit_sensitivity": sensitivity.exit_sensitivity,
-        "frame_budget_sensitivity": sensitivity.frame_budget_sensitivity,
-        "dialogue_density_sensitivity": sensitivity.dialogue_density_sensitivity,
-        "tone_sensitivity": sensitivity.tone_sensitivity,
-        "pacing_sensitivity": sensitivity.pacing_sensitivity,
-        "parser_contract_sensitivity": sensitivity.parser_contract_sensitivity,
-        "enum_vocabulary_sensitivity": sensitivity.enum_vocabulary_sensitivity,
-        "id_consistency_sensitivity": sensitivity.id_consistency_sensitivity,
-        "frame_contract_completeness_sensitivity": sensitivity.frame_contract_completeness_sensitivity,
-        "continuity_confidence": sensitivity.continuity_confidence,
-        "budget_confidence": sensitivity.budget_confidence,
-    }
-
-
-def _aggregate_prose_neighbors(
-    scene_id: str,
-    story_state: StoryCoordinationState,
-    neighbor_decisions: dict[str, ProseDecision | None],
-    neighbor_sensitivities: dict[str, ProseSensitivity | None],
-) -> dict[str, Any]:
-    return {
-        "scene_id": scene_id,
-        "story_state": copy.deepcopy(story_state.__dict__),
-        "prev_scene": _decision_payload(neighbor_decisions.get("prev")),
-        "next_scene": _decision_payload(neighbor_decisions.get("next")),
-        "prev_sensitivity": _sensitivity_payload(neighbor_sensitivities.get("prev")),
-        "next_sensitivity": _sensitivity_payload(neighbor_sensitivities.get("next")),
-    }
-
-
-def inject_prose_coordination_context(
-    prose_prefix: str,
-    story_state: StoryCoordinationState,
-    prev_decision: ProseDecision | None,
-    next_decision: ProseDecision | None,
-    prev_sensitivity: ProseSensitivity | None,
-    next_sensitivity: ProseSensitivity | None,
-    round_number: int,
-) -> str:
-    context = _aggregate_prose_neighbors(
-        "",
-        story_state,
-        {"prev": prev_decision, "next": next_decision},
-        {"prev": prev_sensitivity, "next": next_sensitivity},
-    )
-    return (
-        prose_prefix.rstrip()
-        + "\n\nREP COORDINATION CONTEXT:\n"
-        + f"round: {round_number}\n"
-        + f"previous_scene: {context['prev_scene']}\n"
-        + f"next_scene: {context['next_scene']}\n"
-        + f"previous_sensitivity: {context['prev_sensitivity']}\n"
-        + f"next_sensitivity: {context['next_sensitivity']}\n"
-        + f"story_state: {context['story_state']}\n"
-        + "REP PARSABLE OUTPUT SENSITIVITY TEMPLATE:\n"
-        + "- Treat neighbor decisions as the current coordination variables.\n"
-        + "- For continuity drift, edit entry_state/exit_state and the exact affected frame contract fields.\n"
-        + "- For parser drift, emit canonical enum values only; never combine enum tokens.\n"
-        + "- For ID drift, replace aliases with canonical cast_/prop_/loc_ IDs from the skeleton.\n"
-        + "- For completeness drift, add the missing frame/cast/prop/location contract key group before changing prose.\n"
-        + "Adjust only your assigned scene draft to resolve continuity, budget, tone, pacing, or parser-contract drift.\n"
-    )
-
-
-def compute_continuity_drift(
-    prev_round_decisions: dict[int, ProseDecision],
-    curr_decisions: dict[int, ProseDecision],
-) -> int:
-    """Count adjacent entry/exit mismatches in the current decision chain."""
-    del prev_round_decisions
-    drift = 0
-    ordered = sorted(curr_decisions)
-    for left, right in zip(ordered, ordered[1:]):
-        left_exit = curr_decisions[left].exit_state
-        right_entry = curr_decisions[right].entry_state
-        shared_keys = set(left_exit) & set(right_entry)
-        drift += sum(1 for key in shared_keys if left_exit.get(key) != right_entry.get(key))
-    return drift
-
-
-__all__ = [
-    "ProseDecision",
-    "ProseSensitivity",
-    "StoryCoordinationState",
-    "build_story_coordination_state",
-    "compute_continuity_drift",
-    "extract_prose_decision",
-    "extract_prose_sensitivity",
-    "inject_prose_coordination_context",
-]
-```
-
 ## `pipeline/graph/dialogue_validator.py`
 
 ```python
@@ -111816,800 +110993,6 @@ if __name__ == "__main__":
     _dialogue.main()
 else:
     sys.modules[__name__] = _dialogue
-```
-
-## `pipeline/graph/entity_enricher.py`
-
-```python
-"""
-Entity Enricher — Phase 2 historical / world / customs grounding.
-
-Phase 1 emits ///CAST, ///LOCATION, ///PROP tags with mechanical visual
-fields (age, build, hair, clothing, materials). Phase 2 prose writes the
-scenes. Between converged Phase 2 prose and the Phase 3 graph build, this
-module reads the story context (pitch + first scene drafts) and asks Grok
-to rewrite the wardrobe / description fields so they include the era,
-cultural setting, period customs, and world-grounded visual cues that
-the downstream image models (nano-banana for cast composites, locations,
-prop refs) need to produce period-correct visuals.
-
-Without this step, Phase 4's reference build hands nano-banana a generic
-"silk robe, dark hair, pale skin" prompt that the model resolves toward
-a generic Hollywood face. With this step, the same character carries
-"Heian-era court silk in layered junihitoe with hand-painted plum
-blossom motif, oiled black hair pinned in osuberakashi style, period
-courtesan makeup with high-set eyebrows" — the model now has enough
-specificity to land in the right cultural / temporal envelope.
-
-Wired in at the tail of `phase_2_creative_writer_rep` in run_pipeline.py
-(after schema convergence + auto-coerce, before advance_phase 2->3).
-Failures here log_warn and never block Phase 2 — this is enhancement,
-not gating. A manifest.autoResolved entry is appended on success so the
-Studio surfaces an "auto-resolved by pipeline" badge for transparency.
-
-Toggle: MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE (default "0" = off).
-"""
-
-from __future__ import annotations
-
-import asyncio
-import json
-import logging
-import os
-import re
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any, Optional
-
-from pipeline.llm.xai_client import XAIClient
-
-
-logger = logging.getLogger("graph.entity_enricher")
-
-ENTITY_ENRICHER_MODEL = "grok-latest"
-ENTITY_ENRICHER_TEMPERATURE = 0.4
-ENTITY_ENRICHER_MAX_TOKENS = [REDACTED]
-ENTITY_ENRICHER_MAX_CONCURRENT = 24
-
-# Keep the line-anchored regexes in sync with pipeline/graph/parser/core.py.
-_RE_CAST_LINE = re.compile(r"^(///CAST:\s*)(.+)$", re.MULTILINE)
-_RE_LOCATION_LINE = re.compile(r"^(///LOCATION:\s*)(.+)$", re.MULTILINE)
-_RE_PROP_LINE = re.compile(r"^(///PROP:\s*)(.+)$", re.MULTILINE)
-
-# Captures key=value where value runs to the next pipe / EOL. Pipe is the
-# canonical field separator in cc_parser._parse_tag_fields, so values are
-# guaranteed pipe-free.
-def _field_re(key: str) -> re.Pattern[str]:
-    """Capture key=value where value runs to the next pipe / EOL.
-
-    Three groups: (key=) (inner_value_stripped) (trailing_whitespace_or_empty).
-    Splitting trailing whitespace lets us preserve the original ' | ' spacing
-    when we re-emit the line — otherwise a sanitized .strip()'d new value
-    would collapse the gap to 'value| next' which still parses but reads
-    ugly in the file and is harder to diff.
-    """
-    return re.compile(rf"(\b{re.escape(key)}=)([^|\n]*?)(\s*)(?=\||$)")
-
-
-# ════════════════════════════════════════════════════════════════════════
-# RESPONSE SCHEMA
-# ════════════════════════════════════════════════════════════════════════
-
-_RESPONSE_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["entity_id", "era", "cultural_grounding", "enriched_value"],
-    "properties": {
-        "entity_id": {"type": "string", "minLength": 1},
-        "era": {
-            "type": "string",
-            "minLength": 1,
-            "description": (
-                "Time period and setting in 6-12 words. e.g. 'Heian Japan, 11th century, "
-                "imperial court' or 'Tang dynasty silk-road merchant city, 9th century'."
-            ),
-        },
-        "cultural_grounding": {
-            "type": "string",
-            "minLength": 1,
-            "description": (
-                "1-2 sentences naming the cultural / social customs that shape this "
-                "entity's visual identity (e.g., courtesan-class dress codes, mourning "
-                "rites, guild signifiers, religious orthodoxy)."
-            ),
-        },
-        "enriched_value": {
-            "type": "string",
-            "minLength": 1,
-            "description": (
-                "The rewritten field value — period-correct, culturally grounded, "
-                "concrete visual detail. NEVER include the pipe character '|'. "
-                "For cast wardrobe: garment names, fabrics, period-correct silhouettes, "
-                "hair treatments, accessories. For location: architecture vocabulary, "
-                "materials, period-correct fixtures, era-specific atmosphere. For prop: "
-                "make/material/origin in cultural terms. Stay under 320 characters."
-            ),
-        },
-    },
-}
-
-
-_CAST_SYSTEM_PROMPT = """You enrich character visual descriptions with historical, cultural, and world-grounded period detail so downstream image models produce period-correct, culturally faithful visuals.
-
-You will receive:
-- A short story-world brief (era, setting, tone) inferred from the screenplay.
-- The character's existing tag fields (id, name, role, age, gender, build, hair, skin, clothing, wardrobe, accessories, personality, arc).
-
-Your job: rewrite the WARDROBE field so it carries the period and cultural signal the existing wardrobe is missing. Keep every concrete detail the original wardrobe already established (color, fit, distinguishing items) — do not contradict it. Add: era-correct garment names (junihitoe, kimono, qipao, doublet, kaftan, etc.), fabric and dye specificity (raw silk dyed with safflower; brocaded gold thread), hair and makeup treatment of the period (oiled coiffure with kanzashi pins; powdered queue), footwear of the period (geta, embroidered slippers, leather riding boots), and at most one signature accessory rooted in the world (a jade hairpin, a lacquered fan, a guild insignia).
-
-Do NOT invent a new era if the brief is explicit — match the brief. Stay concrete and visual. Do not editorialize about character emotion. Keep it under 320 characters. NEVER include the pipe character '|' in the value.
-
-Also return:
-- era: the period in 6-12 words.
-- cultural_grounding: 1-2 sentences naming the customs / class / rituals shaping this character's look.
-"""
-
-_LOCATION_SYSTEM_PROMPT = """You enrich location descriptions with historical, cultural, and world-grounded period detail so downstream image models render period-correct sets.
-
-You will receive:
-- A short story-world brief.
-- The location's existing tag fields (id, name, type, atmosphere, material_palette, architecture, flora, description).
-
-Your job: rewrite the DESCRIPTION field so it carries period and cultural signal. Keep every concrete detail in the existing description — do not contradict it. Add: era-correct architecture vocabulary (shoji screens, tatami matting, vaulted timber rafters; Roman travertine columns; carved jade lattice), period-correct fixtures (oil-paper lanterns, brass oil lamps, clay charcoal braziers), and material/finishing language matching the period (lacquered cedar, lime-washed plaster, hand-knotted wool). Anchor the atmosphere with a 1-2 word sensory cue rooted in the era (incense smoke, beeswax candles, sea-salt damp).
-
-Do NOT invent a new era if the brief is explicit — match the brief. Stay concrete and visual. Keep it under 320 characters. NEVER include the pipe character '|' in the value.
-
-Also return:
-- era: the period in 6-12 words.
-- cultural_grounding: 1-2 sentences naming the customs / function / class associated with this location.
-"""
-
-_PROP_SYSTEM_PROMPT = """You enrich prop descriptions with historical, cultural, and world-grounded period detail so downstream image models render period-correct objects.
-
-You will receive:
-- A short story-world brief.
-- The prop's existing tag fields (id, name, description, significance, materials, associated_cast).
-
-Your job: rewrite the DESCRIPTION field so it carries period and cultural signal. Keep every concrete detail in the existing description — do not contradict it. Add: era-correct make and origin (hand-blown Murano glass; Heian-era lacquerware with mother-of-pearl inlay; Tang dynasty bronze with patina), maker / guild / class implications, and period-correct visible wear or finish (verdigris on bronze; kintsugi gold seam on porcelain).
-
-Do NOT invent a new era if the brief is explicit — match the brief. Stay concrete and visual. Keep it under 280 characters. NEVER include the pipe character '|' in the value.
-
-Also return:
-- era: the period in 6-12 words.
-- cultural_grounding: 1-2 sentences naming the cultural function / ritual / status this prop signals.
-"""
-
-
-_WORLD_INFERENCE_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["era", "cultural_envelope", "consistency_directive"],
-    "properties": {
-        "era": {
-            "type": "string",
-            "minLength": 1,
-            "description": (
-                "The single canonical period the project is set in, in 6-12 words. "
-                "e.g. 'Tang Dynasty China, 9th century, imperial silk-road court' or "
-                "'Edo Japan, 18th century, Yoshiwara pleasure district'. PICK ONE — "
-                "if the source mixes cultural cues, choose the one most strongly "
-                "supported by the prose / cast names / locations and lock it."
-            ),
-        },
-        "cultural_envelope": {
-            "type": "string",
-            "minLength": 1,
-            "description": (
-                "2-3 sentences naming the cultural and social customs that shape "
-                "the world: dress codes, social hierarchy, religious / ritual frame, "
-                "vernacular architecture, material palette."
-            ),
-        },
-        "consistency_directive": {
-            "type": "string",
-            "minLength": 1,
-            "description": (
-                "1-2 sentences specifying what every cast / location / prop must "
-                "share to read as one coherent world. e.g. 'Every character wears "
-                "Edo-period Japanese garments — kimono with obi, geta or zori "
-                "footwear, oiled chignon hair. Every location uses shoji screens, "
-                "tatami, paper lanterns. Do NOT mix in Chinese or Korean elements.' "
-                "This is the rule the per-entity enrichment will be held to."
-            ),
-        },
-    },
-}
-
-
-_WORLD_INFERENCE_SYSTEM_PROMPT = """You are a story-world historian. Given a story brief that may carry mixed or ambiguous cultural cues, you LOCK IN one canonical era and one cultural envelope that the entire project will be rendered against.
-
-Many briefs accidentally mix cultures (e.g. Chinese names alongside the word "kimono"; "Madame" alongside Asian titles; characters described with Western terms living in an Eastern setting). Your job is to read past those slips, identify the period and culture that most strongly anchors the story, and pick that one.
-
-Return:
-- era: 6-12 words pinning the period and place. Pick ONE.
-- cultural_envelope: 2-3 sentences on the dress codes, social hierarchy, ritual frame, and material palette of that world.
-- consistency_directive: 1-2 sentences in imperative voice, telling a downstream visual artist what every character / location / prop in this project MUST share to belong to one coherent world. Be explicit about what to include AND what to exclude (e.g. "do not mix in Korean elements").
-
-Be decisive. The downstream pipeline will follow your call exactly — every cast member, every set, every prop will be enriched against this single envelope. Do not hedge."""
-
-
-# ════════════════════════════════════════════════════════════════════════
-# STORY-WORLD CONTEXT BRIEF
-# ════════════════════════════════════════════════════════════════════════
-
-def _read_text_safe(path: Path, max_bytes: int = 200_000) -> str:
-    try:
-        if path.exists() and path.is_file():
-            return path.read_text(encoding="utf-8", errors="replace")[:max_bytes]
-    except Exception:
-        return ""
-    return ""
-
-
-def _gather_story_world_brief(project_dir: Path) -> str:
-    """Build a short story-world brief from pitch + scene drafts.
-
-    The brief gives Grok enough context to infer era/setting without
-    feeding it the full screenplay (which would burn tokens and risk
-    Grok lifting wardrobe verbatim from prose, which we want to grow
-    BEYOND, not transcribe). Targets ~6-10K chars total.
-    """
-
-    fragments: list[str] = []
-
-    # Web gateway uploads land in source_files/ via /api/projects/{id}/concept/upload,
-    # so source_files takes precedence — that's where production pitches actually
-    # live. Local pipeline tests sometimes use root pitch.md / seed.md / inputs/.
-    candidates = [
-        project_dir / "source_files" / "pitch.md",
-        project_dir / "source_files" / "seed.md",
-        project_dir / "source_files" / "source.md",
-        project_dir / "source_files" / "story_seed.txt",
-        project_dir / "pitch.md",
-        project_dir / "seed.md",
-        project_dir / "source.md",
-        project_dir / "inputs" / "pitch.md",
-        project_dir / "inputs" / "seed.md",
-        project_dir / "inputs" / "source.md",
-    ]
-    for cand in candidates:
-        text = _read_text_safe(cand, max_bytes=20_000)
-        if text.strip():
-            fragments.append(f"### {cand.name}\n{text.strip()}\n")
-            break
-
-    # Catch-all for source_files/*.md and inputs/*.md uploads with arbitrary
-    # filenames. The web upload preserves the user's original filename, so a
-    # pitch named "pitch-flower-courtesan.md" or "MyScript.md" would slip
-    # past the named-candidate list above. This sweep grabs every markdown
-    # in source_files / inputs / and the project root that we haven't already
-    # picked up, capped so we don't burn the entire token budget on one file.
-    sweep_dirs = [
-        project_dir / "source_files",
-        project_dir / "inputs",
-    ]
-    for sweep in sweep_dirs:
-        if not sweep.exists():
-            continue
-        for path in sorted(sweep.glob("*.md")):
-            if any(path == c for c in candidates):
-                continue
-            text = _read_text_safe(path, max_bytes=12_000)
-            if text.strip():
-                fragments.append(f"### {sweep.name}/{path.name}\n{text.strip()}\n")
-            if sum(len(f) for f in fragments) > 25_000:
-                break
-
-    onboarding_candidates = [
-        project_dir / "source_files" / "onboarding_config.json",
-        project_dir / "onboarding_config.json",
-    ]
-    onboarding = next((p for p in onboarding_candidates if p.exists()), onboarding_candidates[-1])
-    raw_onboarding = _read_text_safe(onboarding, max_bytes=12_000)
-    if raw_onboarding.strip():
-        try:
-            data = json.loads(raw_onboarding)
-            era_hints = []
-            for key in ("era", "world", "setting", "tone", "genre", "logline"):
-                val = data.get(key) if isinstance(data, dict) else None
-                if isinstance(val, str) and val.strip():
-                    era_hints.append(f"- {key}: {val.strip()}")
-            if era_hints:
-                fragments.append("### onboarding_config.json (extracted)\n" + "\n".join(era_hints) + "\n")
-        except Exception:
-            pass
-
-    scenes_dir = project_dir / "creative_output" / "scenes"
-    if scenes_dir.exists():
-        scene_files = sorted(scenes_dir.glob("scene_*_draft.md"))[:2]
-        for sf in scene_files:
-            text = _read_text_safe(sf, max_bytes=12_000)
-            if text.strip():
-                fragments.append(f"### {sf.name}\n{text.strip()}\n")
-
-    if not fragments:
-        skel = _read_text_safe(project_dir / "creative_output" / "outline_skeleton.md", max_bytes=8_000)
-        if skel.strip():
-            fragments.append("### outline_skeleton.md (excerpt)\n" + skel.strip() + "\n")
-
-    brief = "\n".join(fragments).strip()
-    if len(brief) > 30_000:
-        brief = brief[:30_000] + "\n\n[truncated]"
-    return brief
-
-
-# ════════════════════════════════════════════════════════════════════════
-# TAG PARSING (lightweight — separate from cc_parser to avoid cycles)
-# ════════════════════════════════════════════════════════════════════════
-
-def _split_fields(line_body: str) -> list[tuple[str, str]]:
-    segments = line_body.split(" | ")
-    if len(segments) == 1:
-        segments = line_body.split("|")
-    pairs: list[tuple[str, str]] = []
-    for seg in segments:
-        seg = seg.strip()
-        m = re.match(r"([\w\-]+)\s*=\s*(.*)$", seg)
-        if m:
-            pairs.append((m.group(1).strip(), m.group(2).strip()))
-    return pairs
-
-
-def _fields_to_dict(line_body: str) -> dict[str, str]:
-    return {k: v for k, v in _split_fields(line_body)}
-
-
-def _replace_field_value(line_body: str, key: str, new_value: str) -> tuple[str, bool]:
-    """Replace key=value in line_body with key=new_value. Pipe-safe.
-
-    Returns (new_line_body, replaced). If the key isn't present, returns
-    line_body unchanged with replaced=False — the caller can choose to
-    append.
-    """
-
-    sanitized = new_value.replace("|", "/").strip()
-    pattern = _field_re(key)
-    matched = False
-
-    def _sub(m: re.Match[str]) -> str:
-        nonlocal matched
-        matched = True
-        # Preserve the original trailing whitespace (group 3) so ' | '
-        # spacing stays intact across replacement.
-        return m.group(1) + sanitized + m.group(3)
-
-    new_body = pattern.sub(_sub, line_body, count=1)
-    return new_body, matched
-
-
-def _append_field(line_body: str, key: str, value: str) -> str:
-    sanitized = value.replace("|", "/").strip()
-    if not sanitized:
-        return line_body
-    sep = " | " if " | " in line_body else "|"
-    return f"{line_body.rstrip()}{sep}{key}={sanitized}"
-
-
-# ════════════════════════════════════════════════════════════════════════
-# GROK CALL
-# ════════════════════════════════════════════════════════════════════════
-
-async def _infer_world(
-    *,
-    client: XAIClient,
-    world_brief: str,
-) -> dict[str, str]:
-    """Lock in one canonical era + cultural envelope for the project.
-
-    Without this pre-pass, each per-entity enrichment call infers its
-    own era from the brief, and a brief with mixed cues (the
-    flower-courtesan pitch uses Chinese names alongside "kimono")
-    yields one cast in Edo Japan, another in Ming China, a third in
-    Qing China — all in the same project. Locking the era here and
-    threading it into every per-entity prompt keeps the world
-    coherent.
-    """
-    user_message = (
-        "STORY-WORLD BRIEF:\n"
-        f"{world_brief}\n\n"
-        "---\n\nLock the canonical era and cultural envelope for this project."
-    )
-    try:
-        result = await client.generate_json(
-            system_prompt=_WORLD_INFERENCE_SYSTEM_PROMPT,
-            prompt=user_message,
-            schema=_WORLD_INFERENCE_SCHEMA,
-            model=ENTITY_ENRICHER_MODEL,
-            temperature=0.2,
-            max_tokens=900,
-            cache_key="entity_enricher:world_inference",
-            task_hint="entity_enrichment",
-            schema_name="world_inference",
-        )
-    except Exception as exc:
-        logger.warning("entity_enricher world inference failed: %s: %s",
-                       type(exc).__name__, exc)
-        return {}
-    return {
-        "era": str(result.get("era") or "").strip(),
-        "cultural_envelope": str(result.get("cultural_envelope") or "").strip(),
-        "consistency_directive": str(result.get("consistency_directive") or "").strip(),
-    }
-
-
-async def _enrich_one(
-    *,
-    client: XAIClient,
-    api_key: str,
-    system_prompt: str,
-    entity_kind: str,
-    entity_id: str,
-    entity_payload: dict[str, Any],
-    world_brief: str,
-    world_lock: dict[str, str] | None = None,
-) -> dict[str, Any]:
-    locked_section = ""
-    if world_lock and world_lock.get("era"):
-        locked_section = (
-            "WORLD LOCK — every entity in this project must belong to this exact world. "
-            "Use this era and stay inside its cultural envelope. Do not drift to a "
-            "neighboring culture or period.\n"
-            f"  era: {world_lock['era']}\n"
-            f"  cultural_envelope: {world_lock.get('cultural_envelope','')}\n"
-            f"  consistency_directive: {world_lock.get('consistency_directive','')}\n\n"
-            "Set the response 'era' field to the locked era VERBATIM.\n\n---\n\n"
-        )
-    user_message = (
-        f"{locked_section}"
-        "STORY-WORLD BRIEF:\n"
-        f"{world_brief}\n\n"
-        f"---\n\nENTITY ({entity_kind}):\n"
-        f"{json.dumps(entity_payload, ensure_ascii=False, indent=2)}\n\n"
-        "Return the JSON object only. The 'enriched_value' must be the "
-        "rewritten target field, not a wrapper."
-    )
-    try:
-        result = await client.generate_json(
-            system_prompt=system_prompt,
-            prompt=user_message,
-            schema=_RESPONSE_SCHEMA,
-            model=ENTITY_ENRICHER_MODEL,
-            temperature=ENTITY_ENRICHER_TEMPERATURE,
-            max_tokens=ENTITY_ENRICHER_MAX_TOKENS,
-            cache_key=f"entity_enricher:{entity_kind}:{entity_id}",
-            task_hint="entity_enrichment",
-            schema_name="entity_enrichment",
-        )
-    except Exception as exc:
-        logger.warning("entity_enricher %s %s failed: %s: %s",
-                       entity_kind, entity_id, type(exc).__name__, exc)
-        return {"entity_id": entity_id, "error": f"{type(exc).__name__}: {exc}"}
-
-    result["entity_id"] = entity_id
-    enriched = str(result.get("enriched_value") or "").strip()
-    if not enriched:
-        return {"entity_id": entity_id, "error": "empty_enriched_value"}
-    if "|" in enriched:
-        enriched = enriched.replace("|", "/")
-        result["enriched_value"] = enriched
-    if len(enriched) > 600:
-        result["enriched_value"] = enriched[:600].rstrip()
-    return result
-
-
-async def _gather_results(
-    *,
-    api_key: str,
-    cast_jobs: list[dict[str, Any]],
-    location_jobs: list[dict[str, Any]],
-    prop_jobs: list[dict[str, Any]],
-    world_brief: str,
-    max_concurrent: int,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
-    client = XAIClient(api_key=api_key)
-
-    # Step 1: lock the world. Single sequential call so the per-entity
-    # fan-out below has the canonical era to enforce. If it fails we
-    # fall back to per-entity inference (legacy behavior) — better
-    # than blocking enrichment entirely.
-    world_lock = await _infer_world(client=client, world_brief=world_brief)
-
-    semaphore = asyncio.Semaphore(max_concurrent)
-
-    async def _bounded(system_prompt: str, kind: str, job: dict[str, Any]) -> dict[str, Any]:
-        async with semaphore:
-            return await _enrich_one(
-                client=client,
-                api_key=api_key,
-                system_prompt=system_prompt,
-                entity_kind=kind,
-                entity_id=job["id"],
-                entity_payload=job["fields"],
-                world_brief=world_brief,
-                world_lock=world_lock,
-            )
-
-    cast_coros = [_bounded(_CAST_SYSTEM_PROMPT, "cast", j) for j in cast_jobs]
-    loc_coros = [_bounded(_LOCATION_SYSTEM_PROMPT, "location", j) for j in location_jobs]
-    prop_coros = [_bounded(_PROP_SYSTEM_PROMPT, "prop", j) for j in prop_jobs]
-
-    cast_results = await asyncio.gather(*cast_coros) if cast_coros else []
-    loc_results = await asyncio.gather(*loc_coros) if loc_coros else []
-    prop_results = await asyncio.gather(*prop_coros) if prop_coros else []
-    return cast_results, loc_results, prop_results, world_lock
-
-
-# ════════════════════════════════════════════════════════════════════════
-# REWRITE OUTLINE SKELETON
-# ════════════════════════════════════════════════════════════════════════
-
-def _rewrite_skeleton(
-    skeleton_text: str,
-    *,
-    cast_results: list[dict[str, Any]],
-    location_results: list[dict[str, Any]],
-    prop_results: list[dict[str, Any]],
-) -> tuple[str, list[dict[str, Any]]]:
-    """Apply enrichment results back to the outline_skeleton.md text.
-
-    Returns (new_text, applied_log). The applied_log is a list of
-    {kind, id, era, target_field} dicts for manifest stamping.
-    """
-
-    cast_by_id = {r["entity_id"]: r for r in cast_results if "error" not in r}
-    loc_by_id = {r["entity_id"]: r for r in location_results if "error" not in r}
-    prop_by_id = {r["entity_id"]: r for r in prop_results if "error" not in r}
-
-    applied: list[dict[str, Any]] = []
-
-    def _apply(line_re: re.Pattern[str], lookup: dict[str, dict[str, Any]],
-               kind: str, target_field: str) -> str:
-        nonlocal skeleton_text
-
-        def _sub(m: re.Match[str]) -> str:
-            prefix = m.group(1)
-            body = m.group(2)
-            fields = _fields_to_dict(body)
-            entity_id = (fields.get("id") or "").strip()
-            if not entity_id or entity_id not in lookup:
-                return m.group(0)
-            result = lookup[entity_id]
-            new_value = str(result.get("enriched_value") or "").strip()
-            if not new_value:
-                return m.group(0)
-            new_body, replaced = _replace_field_value(body, target_field, new_value)
-            if not replaced:
-                new_body = _append_field(body, target_field, new_value)
-            era = str(result.get("era") or "").strip()
-            cultural = str(result.get("cultural_grounding") or "").strip()
-            if era and "era=" not in new_body:
-                new_body = _append_field(new_body, "era", era)
-            if cultural and "cultural_grounding=" not in new_body:
-                new_body = _append_field(new_body, "cultural_grounding", cultural)
-            applied.append({
-                "kind": kind,
-                "id": entity_id,
-                "era": era,
-                "target_field": target_field,
-            })
-            return f"{prefix}{new_body}"
-
-        return line_re.sub(_sub, skeleton_text)
-
-    skeleton_text = _apply(_RE_CAST_LINE, cast_by_id, "cast", "wardrobe")
-    skeleton_text = _apply(_RE_LOCATION_LINE, loc_by_id, "location", "description")
-    skeleton_text = _apply(_RE_PROP_LINE, prop_by_id, "prop", "description")
-
-    return skeleton_text, applied
-
-
-# ════════════════════════════════════════════════════════════════════════
-# PUBLIC ENTRY POINT
-# ════════════════════════════════════════════════════════════════════════
-
-class EntityEnrichmentResult:
-    def __init__(
-        self,
-        *,
-        applied: list[dict[str, Any]],
-        cast_count: int,
-        location_count: int,
-        prop_count: int,
-        errors: list[dict[str, Any]],
-        skipped_already_enriched: int,
-        world_lock: dict[str, str] | None = None,
-    ) -> None:
-        self.applied = applied
-        self.cast_count = cast_count
-        self.location_count = location_count
-        self.prop_count = prop_count
-        self.errors = errors
-        self.skipped_already_enriched = skipped_already_enriched
-        self.world_lock = world_lock or {}
-
-    def summary(self) -> dict[str, Any]:
-        return {
-            "applied": len(self.applied),
-            "cast": self.cast_count,
-            "location": self.location_count,
-            "prop": self.prop_count,
-            "errors": len(self.errors),
-            "skipped_already_enriched": self.skipped_already_enriched,
-            "world_lock_era": self.world_lock.get("era", ""),
-        }
-
-
-def _collect_jobs(
-    skeleton_text: str,
-    line_re: re.Pattern[str],
-    *,
-    target_field: str,
-) -> tuple[list[dict[str, Any]], int]:
-    """Return (jobs_to_run, skipped_count). A line that already carries an
-    era= field is treated as already-enriched and skipped."""
-    jobs: list[dict[str, Any]] = []
-    skipped = 0
-    for m in line_re.finditer(skeleton_text):
-        body = m.group(2)
-        fields = _fields_to_dict(body)
-        entity_id = (fields.get("id") or "").strip()
-        if not entity_id:
-            continue
-        if "era=" in body:
-            skipped += 1
-            continue
-        jobs.append({"id": entity_id, "fields": fields, "target_field": target_field})
-    return jobs, skipped
-
-
-def run_entity_enrichment(
-    project_dir: Path,
-    *,
-    api_key: Optional[str] = None,
-    max_concurrent: int = ENTITY_ENRICHER_MAX_CONCURRENT,
-    dry_run: bool = False,
-) -> EntityEnrichmentResult:
-    """Phase 2 tail: enrich CAST/LOCATION/PROP descriptions with era + cultural grounding.
-
-    Reads outline_skeleton.md, calls Grok per entity, rewrites the
-    target field in-place, writes the file back atomically. Idempotent
-    via the era= sentinel — a re-run skips entities already carrying it.
-    """
-
-    project_dir = Path(project_dir)
-    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
-    if not skeleton_path.exists():
-        raise FileNotFoundError(f"outline_skeleton.md not found at {skeleton_path}")
-
-    skeleton_text = skeleton_path.read_text(encoding="utf-8")
-
-    cast_jobs, cast_skipped = _collect_jobs(skeleton_text, _RE_CAST_LINE, target_field="wardrobe")
-    loc_jobs, loc_skipped = _collect_jobs(skeleton_text, _RE_LOCATION_LINE, target_field="description")
-    prop_jobs, prop_skipped = _collect_jobs(skeleton_text, _RE_PROP_LINE, target_field="description")
-
-    total_jobs = len(cast_jobs) + len(loc_jobs) + len(prop_jobs)
-    skipped_total = cast_skipped + loc_skipped + prop_skipped
-
-    if total_jobs == 0:
-        return EntityEnrichmentResult(
-            applied=[],
-            cast_count=0,
-            location_count=0,
-            prop_count=0,
-            errors=[],
-            skipped_already_enriched=skipped_total,
-        )
-
-    if dry_run:
-        return EntityEnrichmentResult(
-            applied=[
-                {"kind": "cast", "id": j["id"], "era": "(dry-run)", "target_field": "wardrobe"}
-                for j in cast_jobs
-            ] + [
-                {"kind": "location", "id": j["id"], "era": "(dry-run)", "target_field": "description"}
-                for j in loc_jobs
-            ] + [
-                {"kind": "prop", "id": j["id"], "era": "(dry-run)", "target_field": "description"}
-                for j in prop_jobs
-            ],
-            cast_count=len(cast_jobs),
-            location_count=len(loc_jobs),
-            prop_count=len(prop_jobs),
-            errors=[],
-            skipped_already_enriched=skipped_total,
-        )
-
-    if not api_key:
-        api_key = os.environ.get("XAI_API_KEY", "") or os.environ.get("GROK_API_KEY", "")
-    if not api_key:
-        raise RuntimeError(
-            "entity_enricher requires XAI_API_KEY (or GROK_API_KEY) to be set."
-        )
-
-    world_brief = _gather_story_world_brief(project_dir)
-    if not world_brief.strip():
-        world_brief = (
-            "[no project pitch / scene drafts located — infer setting from the entity "
-            "fields themselves and the names of other entities in the brief.]"
-        )
-
-    cast_results, location_results, prop_results, world_lock = asyncio.run(
-        _gather_results(
-            api_key=api_key,
-            cast_jobs=cast_jobs,
-            location_jobs=loc_jobs,
-            prop_jobs=prop_jobs,
-            world_brief=world_brief,
-            max_concurrent=max_concurrent,
-        )
-    )
-
-    new_text, applied = _rewrite_skeleton(
-        skeleton_text,
-        cast_results=cast_results,
-        location_results=location_results,
-        prop_results=prop_results,
-    )
-
-    errors: list[dict[str, Any]] = []
-    for kind, results in (("cast", cast_results),
-                          ("location", location_results),
-                          ("prop", prop_results)):
-        for r in results:
-            if "error" in r:
-                errors.append({
-                    "kind": kind,
-                    "id": r.get("entity_id"),
-                    "error": r["error"],
-                })
-
-    if new_text != skeleton_text:
-        backup = skeleton_path.with_suffix(skeleton_path.suffix + ".pre_enrich.bak")
-        try:
-            backup.write_text(skeleton_text, encoding="utf-8")
-        except Exception:
-            pass
-        tmp = skeleton_path.with_suffix(skeleton_path.suffix + ".tmp")
-        tmp.write_text(new_text, encoding="utf-8")
-        tmp.replace(skeleton_path)
-
-    return EntityEnrichmentResult(
-        applied=applied,
-        cast_count=len(cast_jobs),
-        location_count=len(loc_jobs),
-        prop_count=len(prop_jobs),
-        errors=errors,
-        skipped_already_enriched=skipped_total,
-        world_lock=world_lock,
-    )
-
-
-# ════════════════════════════════════════════════════════════════════════
-# CLI ENTRY (for smoke-testing)
-# ════════════════════════════════════════════════════════════════════════
-
-def _cli() -> int:
-    import argparse
-
-    parser = argparse.ArgumentParser(description="Phase 2 entity enrichment (cast/location/prop).")
-    parser.add_argument("--project-dir", required=True, type=Path)
-    parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--max-concurrent", type=int, default=ENTITY_ENRICHER_MAX_CONCURRENT)
-    args = parser.parse_args()
-
-    result = run_entity_enrichment(
-        args.project_dir,
-        max_concurrent=args.max_concurrent,
-        dry_run=args.dry_run,
-    )
-    summary = result.summary()
-    summary["timestamp"] = datetime.now(timezone.utc).isoformat()
-    print(json.dumps(summary, indent=2))
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(_cli())
 ```
 
 ## `pipeline/graph/errors.py`
@@ -112766,9 +111149,7 @@ class FieldProvenance(BaseModel):
     """Writer identity. Recommended convention:
 
       cc_parser                              — Phase 3a deterministic parser
-      entity_enricher                        — Phase 2 tail Grok lift
-      prose_rep:r{n}                         — Phase 2 REP round n
-      schema_keeper                          — Phase 2 schema counterwave
+      phase2_node_rep:<agent>                — Stage 2 node-REP writer
       schema_refresh                         — workspace_api.refresh_schema
       asset_index_overlay                    — server.py overlay reconciler
       operator:<user_id_or_email>            — chat / direct-edit by operator
@@ -113341,396 +111722,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from pipeline.graph.prompt_assembler import refiner as _refiner
 
 sys.modules[__name__] = _refiner
-```
-
-## `pipeline/graph/guiding_agents.py`
-
-```python
-"""Content-aware guiding agents for the Phase 2 REP loop.
-
-Schema-keeper agents (graph/schema_keeper_sensitivities.py) broadcast
-closed-form invariants about the schema itself — "every frame needs
-movement_path", "controlled vocabulary X has exactly these tokens",
-"prop bundle requires condition+screen_position+frame_role". Their
-sensitivities are static; they don't read the graph or the seed.
-
-Guiding agents are different. They run AFTER the round-N graph
-collapse (per-scene FRAME_CONTRACT parse) and emit per-scene
-sensitivities that reflect:
-
-  - what the seed checklist EXPECTED (cast, locations, props, beats,
-    source-anchor quotes) vs what the current graph actually contains,
-  - per-frame continuity drift (cast position/posture jumps without
-    intervening movement_path narration),
-  - prop lifecycle gaps (prop referenced as `holder_cast_id` but the
-    cast bundle's `looking_at` doesn't point at the prop, or a prop
-    introduced but never `interacted` again before disappearing).
-
-Each agent is composable. The harness can run a project with any
-subset of agents to A/B different "guiding structures" against a
-fixed seed checklist and compare validity scores.
-
-Agents implement a single method:
-    emit(seed: dict, graph: dict, scene_id: str) -> str | None
-
-Returning None means "no guidance for this scene this round" so the
-REP context stays small. Return a markdown-shaped guidance block when
-the agent has something to say.
-"""
-
-from __future__ import annotations
-
-import json
-import os
-import re
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Callable, Iterable
-
-
-# ---------------------------------------------------------------------------
-# Agent registry
-# ---------------------------------------------------------------------------
-
-GuidingEmitter = Callable[[dict, dict, str], str | None]
-
-
-@dataclass(frozen=True)
-class GuidingAgent:
-    agent_id: str
-    description: str
-    emit: GuidingEmitter
-
-
-# ---------------------------------------------------------------------------
-# Agent: checklist coverage
-# ---------------------------------------------------------------------------
-
-def _emit_checklist_coverage(seed: dict, graph: dict, scene_id: str) -> str | None:
-    """Walk the seed.expected.* lists and report which items are not yet
-    represented in graph.cast / locations / props. Per-scene focused: only
-    flags items the seed says are required for THIS scene (or unscoped
-    requirements that are missing globally).
-    """
-    expected = (seed.get("expected") or {}) if isinstance(seed, dict) else {}
-    if not expected:
-        return None
-    cast_present = set((graph.get("cast") or {}).keys())
-    loc_present = set((graph.get("locations") or {}).keys())
-    prop_present = set((graph.get("props") or {}).keys())
-
-    missing_cast: list[str] = []
-    for c in expected.get("cast") or []:
-        cid = c.get("id") if isinstance(c, dict) else c
-        scenes_required = (c.get("must_appear_in_scenes") or []) if isinstance(c, dict) else []
-        if scenes_required and scene_id not in scenes_required:
-            continue
-        if cid and cid not in cast_present:
-            missing_cast.append(cid)
-
-    missing_loc: list[str] = []
-    for l in expected.get("locations") or []:
-        lid = l.get("id") if isinstance(l, dict) else l
-        scenes_required = (l.get("must_appear_in_scenes") or []) if isinstance(l, dict) else []
-        if scenes_required and scene_id not in scenes_required:
-            continue
-        if lid and lid not in loc_present:
-            missing_loc.append(lid)
-
-    missing_prop: list[str] = []
-    for p in expected.get("props") or []:
-        pid = p.get("id") if isinstance(p, dict) else p
-        scenes_required = (p.get("must_appear_in_scenes") or []) if isinstance(p, dict) else []
-        if scenes_required and scene_id not in scenes_required:
-            continue
-        if pid and pid not in prop_present:
-            missing_prop.append(pid)
-
-    if not (missing_cast or missing_loc or missing_prop):
-        return None
-    lines = [
-        "guiding.checklist_coverage:",
-        "  The seed expected these entities for this scene; they are not yet "
-        "in the graph. Re-anchor the prose so the next REP round populates them:",
-    ]
-    if missing_cast:
-        lines.append(f"  - missing cast: {', '.join(missing_cast)}")
-    if missing_loc:
-        lines.append(f"  - missing locations: {', '.join(missing_loc)}")
-    if missing_prop:
-        lines.append(f"  - missing props: {', '.join(missing_prop)}")
-    return "\n".join(lines)
-
-
-# ---------------------------------------------------------------------------
-# Agent: prop lifecycle
-# ---------------------------------------------------------------------------
-
-def _emit_prop_lifecycle(seed: dict, graph: dict, scene_id: str) -> str | None:
-    """Per-scene check that every prop with a presence in this scene's
-    frames also has a coherent lifecycle: introduced exactly once, held
-    by a known cast member when `holder_cast_id` is set, retired when
-    the story says (`scenes_used` from seed).
-    """
-    frames = graph.get("frames") or {}
-    scene_frame_ids = [
-        fid for fid, f in frames.items() if (f.get("scene_id") == scene_id)
-    ]
-    if not scene_frame_ids:
-        return None
-    issues: list[str] = []
-    for prop_id in (graph.get("props") or {}):
-        seen_in_scene = [
-            (fid, state)
-            for fid in scene_frame_ids
-            for state in ((frames.get(fid) or {}).get("prop_visible") or [])
-            if isinstance(state, dict) and state.get("prop_id") == prop_id
-        ]
-        # introduction: first scene the prop appears
-        all_scenes_for_prop = sorted({
-            frame.get("scene_id")
-            for frame in frames.values()
-            if isinstance(frame, dict)
-            and any(
-                isinstance(state, dict) and state.get("prop_id") == prop_id
-                for state in (frame.get("prop_visible") or [])
-            )
-        } - {None, ""})
-        if seen_in_scene and all_scenes_for_prop and scene_id == all_scenes_for_prop[0]:
-            roles = {
-                state.get("frame_role") for _fid, state in seen_in_scene
-            }
-            if "introduced" not in roles:
-                issues.append(
-                    f"  - prop {prop_id} first appears in this scene but no "
-                    f"frame contract sets prop.{prop_id}.frame_role=introduced"
-                )
-        # holder coherence
-        for fid, state in seen_in_scene:
-            holder = (state or {}).get("holder_cast_id")
-            if holder and holder not in (graph.get("cast") or {}):
-                issues.append(
-                    f"  - prop {prop_id} in {fid} declares "
-                    f"holder_cast_id={holder!r}, which is not a known cast id"
-                )
-    if not issues:
-        return None
-    return "\n".join(["guiding.prop_lifecycle:", *issues])
-
-
-# ---------------------------------------------------------------------------
-# Agent: continuity drift
-# ---------------------------------------------------------------------------
-
-def _emit_continuity_drift(seed: dict, graph: dict, scene_id: str) -> str | None:
-    """Flag adjacent-frame continuity breaks for the cast in this scene.
-    A frame whose cast `screen_position` or `facing_direction` differs
-    from the immediately-prior frame in the SAME scene should also carry
-    a movement-path cue in `shot_description`; otherwise the visual will
-    jump-cut. The schema-keeper agent enforces prompt presence; this agent
-    enforces semantic coherence with the actual cast deltas.
-    """
-    frames = graph.get("frames") or {}
-    scene_frame_ids = [
-        fid for fid in (graph.get("frame_order") or [])
-        if (frames.get(fid) or {}).get("scene_id") == scene_id
-    ]
-    if len(scene_frame_ids) < 2:
-        return None
-    issues: list[str] = []
-    for prev_fid, curr_fid in zip(scene_frame_ids, scene_frame_ids[1:]):
-        prev_frame = frames.get(prev_fid) or {}
-        curr_frame = frames.get(curr_fid) or {}
-        movement = ((curr_frame.get("directing") or {}).get("movement_path") or "").lower()
-        is_static = movement.startswith("static") or "static" in movement.split("—")[0]
-        for cast_id in (graph.get("cast") or {}):
-            prev = next(
-                (
-                    state for state in (prev_frame.get("cast_visible") or [])
-                    if isinstance(state, dict) and state.get("cast_id") == cast_id
-                ),
-                None,
-            )
-            curr = next(
-                (
-                    state for state in (curr_frame.get("cast_visible") or [])
-                    if isinstance(state, dict) and state.get("cast_id") == cast_id
-                ),
-                None,
-            )
-            if not prev or not curr:
-                continue
-            for field in ("screen_position", "facing_direction", "posture"):
-                pv, cv = prev.get(field), curr.get(field)
-                if pv and cv and pv != cv and is_static:
-                    issues.append(
-                        f"  - cast {cast_id}: {field} jumped {pv!r} -> {cv!r} "
-                        f"between {prev_fid} and {curr_fid} but {curr_fid}'s "
-                        "movement_path narrates a static frame. Either narrate "
-                        "the movement explicitly or carry the prior value."
-                    )
-    if not issues:
-        return None
-    return "\n".join(["guiding.continuity_drift:", *issues[:6]])
-
-
-# ---------------------------------------------------------------------------
-# Agent: source anchor recall
-# ---------------------------------------------------------------------------
-
-def _emit_source_anchor_recall(seed: dict, graph: dict, scene_id: str) -> str | None:
-    """Check that the skeleton's ### Source anchors subsection actually
-    quoted the seed.expected.source_anchors. A high-frequency cause of
-    invention drift is the LLM generating its own anchor list that
-    doesn't include the user-curated source phrases.
-    """
-    expected_anchors = (seed.get("expected") or {}).get("source_anchors") or []
-    if not expected_anchors:
-        return None
-    skeleton_text = (graph.get("_skeleton_text") or "").lower()
-    if not skeleton_text:
-        return None
-    missing = []
-    for anchor in expected_anchors:
-        a = (anchor or "").lower().strip()
-        if not a:
-            continue
-        # Tolerate partial-phrase recall: any 5+ contiguous-word substring counts.
-        words = a.split()
-        if len(words) <= 5:
-            present = a in skeleton_text
-        else:
-            present = any(
-                " ".join(words[i:i + 5]) in skeleton_text
-                for i in range(len(words) - 4)
-            )
-        if not present:
-            missing.append(anchor)
-    if not missing:
-        return None
-    lines = [
-        "guiding.source_anchor_recall:",
-        "  The seed lists these source phrases as load-bearing anchors. "
-        "The current skeleton does not quote them. Add a Source anchors "
-        "subsection that pins each entity to the corresponding quote:",
-    ]
-    for a in missing[:6]:
-        lines.append(f"  - {a!r}")
-    return "\n".join(lines)
-
-
-# ---------------------------------------------------------------------------
-# Registry
-# ---------------------------------------------------------------------------
-
-GUIDING_AGENTS: tuple[GuidingAgent, ...] = (
-    GuidingAgent(
-        agent_id="guiding.checklist_coverage",
-        description="Per-scene check that the seed's expected cast/loc/props are in the graph.",
-        emit=_emit_checklist_coverage,
-    ),
-    GuidingAgent(
-        agent_id="guiding.prop_lifecycle",
-        description="Per-scene prop introduction / holder coherence check.",
-        emit=_emit_prop_lifecycle,
-    ),
-    GuidingAgent(
-        agent_id="guiding.continuity_drift",
-        description="Per-scene cast position/facing/posture jumps without movement_path narration.",
-        emit=_emit_continuity_drift,
-    ),
-    GuidingAgent(
-        agent_id="guiding.source_anchor_recall",
-        description="Skeleton-level recall of the seed's load-bearing source quotes.",
-        emit=_emit_source_anchor_recall,
-    ),
-)
-
-GUIDING_AGENTS_BY_ID = {a.agent_id: a for a in GUIDING_AGENTS}
-
-
-def select_agents(spec: str | None) -> tuple[GuidingAgent, ...]:
-    """Resolve a comma/space-separated agent_id list (or "all"/"none") to
-    a tuple of GuidingAgent. Used by the harness and the REP wiring to
-    pick a guiding-structure variant.
-    """
-    if not spec:
-        return ()
-    spec = spec.strip().lower()
-    if spec in ("all", "*"):
-        return GUIDING_AGENTS
-    if spec in ("none", ""):
-        return ()
-    selected: list[GuidingAgent] = []
-    for piece in re.split(r"[,\s]+", spec):
-        piece = piece.strip()
-        if not piece:
-            continue
-        agent = GUIDING_AGENTS_BY_ID.get(piece)
-        if agent is None and not piece.startswith("guiding."):
-            agent = GUIDING_AGENTS_BY_ID.get(f"guiding.{piece}")
-        if agent is not None:
-            selected.append(agent)
-    return tuple(selected)
-
-
-def build_guiding_context_by_scene(
-    seed: dict,
-    graph: dict,
-    scene_numbers: Iterable[int],
-    *,
-    agents: tuple[GuidingAgent, ...] | None = None,
-) -> dict[int, str]:
-    """Return per-scene guidance blocks for the REP loop. Empty string
-    when no agent had anything to say for that scene. Agents resolve
-    their scene-id via `scene_<NN>` formatting.
-    """
-    if agents is None:
-        spec = os.getenv("MORPHEUSWIRE_GUIDING_AGENTS")
-        agents = select_agents(spec) if spec is not None else GUIDING_AGENTS
-    out: dict[int, str] = {}
-    for n in scene_numbers:
-        scene_id = f"scene_{int(n):02d}"
-        chunks: list[str] = []
-        for agent in agents:
-            try:
-                emitted = agent.emit(seed, graph, scene_id)
-            except Exception as exc:
-                emitted = f"{agent.agent_id}: (skipped, agent raised {type(exc).__name__})"
-            if emitted:
-                chunks.append(emitted)
-        if chunks:
-            header = (
-                "GUIDING AGENT SENSITIVITIES (content-aware, derived from seed + current graph):"
-            )
-            out[int(n)] = "\n\n".join([header, *chunks])
-    return out
-
-
-def load_seed(seed_path: str | Path) -> dict:
-    """Load a seed checklist from JSON or YAML. Used by the harness."""
-    p = Path(seed_path)
-    text = p.read_text(encoding="utf-8")
-    if p.suffix.lower() in {".yaml", ".yml"}:
-        try:
-            import yaml  # type: ignore[import-untyped]
-        except ImportError as exc:
-            raise RuntimeError(
-                f"PyYAML required to load seed {p.name}; install with `pip install pyyaml` "
-                "or use a .json seed instead."
-            ) from exc
-        return yaml.safe_load(text) or {}
-    return json.loads(text)
-
-
-__all__ = [
-    "GUIDING_AGENTS",
-    "GUIDING_AGENTS_BY_ID",
-    "GuidingAgent",
-    "build_guiding_context_by_scene",
-    "load_seed",
-    "select_agents",
-]
 ```
 
 ## `pipeline/graph/manifest_parser_v3.py`
@@ -115031,7 +113022,7 @@ def _stamp_initial_fields(node: Any, raw_tag: str, fields_map: dict[str, Any]) -
     pointer back to the originating ///TAG line. Forensics-only —
     has no effect on graph semantics, but means a future audit can
     see exactly which writer set each individual value (parser vs
-    entity_enricher vs schema_refresh vs operator).
+    Stage 2 node-REP projection vs schema_refresh vs operator).
 
     Wraps the helper in try/except so a malformed node never crashes
     the parser; missing provenance is recoverable, missing nodes is
@@ -115063,9 +113054,9 @@ def _stamp_initial_fields(node: Any, raw_tag: str, fields_map: dict[str, Any]) -
     # PROP tag uniquely. Including the full ~200-char tag string for
     # every one of the 30+ fields on a single cast node bloated each
     # cast node by ~87% in observed live data (power-rangers,
-    # 2026-05-03). Writers whose value DOESN'T live in a tag (mid-
-    # prose REP rewrites, operator chat edits) should still pass
-    # source_chunk — that's where it earns its keep.
+    # 2026-05-03). Writers whose value DOESN'T live in a tag (Stage 2
+    # node-REP projections, operator chat edits) should still pass
+    # source_chunk -- that's where it earns its keep.
 
     # Walk the model_fields and stamp every non-default scalar/list/dict.
     # `field_provenance` itself is excluded via the helper's path check.
@@ -121062,8 +119053,8 @@ def parse_cc_output(
 
 ```python
 """
-Phase 2 Node-REP — per-node agent fan-out replacement for the
-single-prose-worker-per-scene pattern.
+Phase 2 Node-REP — per-node agent fan-out for mandatory Stage 2
+frame-contract authoring.
 
 Phase 1's outline declares the node graph (scenes, cast, props,
 frame budget per scene). This module spawns one agent per declared
@@ -121112,7 +119103,7 @@ Why this is structurally robust:
     INPUTS to the agent, not values it generates; the schema enum
     rejects non-canonical ids
 
-The class of failures that consumed Phase 2 prose REP rounds today
+The class of failures that consumed the retired Phase 2 prose fallback
 (count drift, vocab violations, missing fields, hallucinated ids)
 becomes structurally impossible. Node-REP is the mandatory Phase 2
 authoring path.
@@ -131231,2299 +129222,6 @@ else:
     sys.modules[__name__] = _prompt_pair
 ```
 
-## `pipeline/graph/prose_schema_counterwave.py`
-
-```python
-"""Deterministic graph-schema counter-signals for Phase 2 prose REP.
-
-Phase 2 owns LLM interpretation. This module turns the graph schema's known
-needs into parser-facing repair signals before Phase 3 rehydrates the graph.
-"""
-
-from __future__ import annotations
-
-import json
-import math
-import os
-import re
-from dataclasses import dataclass
-from pathlib import Path
-
-
-REQUIRED_FRAME_CONTRACT_KEYS = [REDACTED]
-    "action_summary",
-    "video_optimized_prompt_block",
-    "suggested_duration",
-    "visual_flow_element",
-    "emotional_arc",
-    "shot_description",
-    "background_visual_description",
-    "sfx_description",
-    "atmospheric_sound_description",
-    "dialogue.coverage",
-}
-
-REQUIRED_CAST_CONTRACT_KEYS = [REDACTED]
-    "screen_position",
-    "looking_at",
-    "facing_direction",
-    "eye_direction",
-    "frame_role",
-    "emotion",
-    "emotion_intensity",
-    "posture",
-    "action",
-    "movement",
-    "acting_cue",
-    "voice_quality",
-}
-
-REQUIRED_PROP_CONTRACT_KEYS = [REDACTED]
-
-CONTROLLED_VALUES: dict[str, set[str]] = {
-    "emotional_arc": {"rising", "falling", "static", "peak", "release"},
-    "visual_flow_element": {"establishment", "motion", "dialogue", "reaction", "action", "weight"},
-    "dialogue.coverage": {"none", "primary", "reaction", "listener", "under_dialogue"},
-}
-
-POSTURE_VALUES = {
-    "standing", "sitting", "crouching", "kneeling", "lying",
-    "walking", "running", "leaning", "hunched",
-    # Action-oriented postures (mirrors graph.schema.Posture enum).
-    "falling", "striking", "lunging",
-}
-CAST_FRAME_ROLE_VALUES = {"subject", "object", "background", "partial", "referenced"}
-PROP_FRAME_ROLE_VALUES = {"active_held", "active_focal", "passive_present", "transferred", "introduced"}
-DIALOGUE_COVERAGE_TARGET_RATIO = 0.45
-MIN_SUGGESTED_DURATION = 1
-MAX_SUGGESTED_DURATION = 10
-HIGH_TENSION_MAX_POSE_RATIO = 0.40
-
-
-@dataclass(frozen=True)
-class GraphCounterSignal:
-    scene_number: int
-    scene_id: str
-    local_frame: int | None
-    severity: str
-    issue_type: str
-    schema_path: str
-    current_value: str
-    required_value_hint: str
-    repair_instruction: str
-
-    def to_issue(self) -> str:
-        frame = f" frame {self.local_frame}" if self.local_frame is not None else ""
-        return (
-            f"{self.severity.upper()} {self.scene_id}{frame} {self.issue_type} "
-            f"at {self.schema_path}: {self.repair_instruction}"
-        )
-
-
-@dataclass
-class _FrameContractBlock:
-    scene_id: str
-    scene_number: int
-    local_frame: int | None
-    header: str
-    frame_marker: str
-    frame_text: str
-    key_values: dict[str, str]
-
-
-@dataclass
-class _SceneContractBlock:
-    scene_number: int
-    scene_id: str
-    key_values: dict[str, str]
-
-
-def _scene_number(scene_id: str) -> int:
-    match = re.search(r"scene_?0*(\d+)", scene_id or "", flags=re.IGNORECASE)
-    return int(match.group(1)) if match else 0
-
-
-def _canonical_ids(skeleton_text: str, tag: str) -> set[str]:
-    return {
-        match.group(1).strip()
-        for match in re.finditer(rf"^///{tag}:\s*.*?\bid\s*=\s*([A-Za-z0-9_-]+)", skeleton_text, flags=re.MULTILINE)
-    }
-
-
-def _normalize_alias(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", (value or "").lower())
-
-
-def _canonical_cast_aliases(skeleton_text: str) -> dict[str, str]:
-    aliases: dict[str, str] = {}
-    for line in skeleton_text.splitlines():
-        if not line.startswith("///CAST:"):
-            continue
-        id_match = re.search(r"\bid\s*=\s*([A-Za-z0-9_-]+)", line)
-        if not id_match:
-            continue
-        cast_id = id_match.group(1).strip()
-        aliases[cast_id] = cast_id
-        aliases[_normalize_alias(cast_id)] = cast_id
-        name_match = re.search(r"\bname\s*=\s*([^|]+)", line)
-        if name_match:
-            name = name_match.group(1).strip()
-            aliases[name] = cast_id
-            aliases[_normalize_alias(name)] = cast_id
-    return aliases
-
-
-# Trigger phrases that imply a wardrobe shift in narrated prose. Used by
-# the wardrobe_shift_unanchored detector — if the prose names one of
-# these and no state_tag declared on the cast covers the shift, the
-# skeleton missed minting the variant. Closed list keeps false
-# positives bounded; expand only when a real seed surfaces a miss.
-_WARDROBE_SHIFT_TRIGGERS = (
-    "closes shop",
-    "closes the shop",
-    "ends his shift",
-    "ends her shift",
-    "off duty",
-    "off the clock",
-    "puts on the coat",
-    "puts on a coat",
-    "puts on his coat",
-    "puts on her coat",
-    "drying off",
-    "wraps a towel",
-    "changes into",
-    "changes out of",
-    "takes off the apron",
-    "takes off his apron",
-    "takes off her apron",
-    "removes the apron",
-    "buttons a clean",
-    "into the formal",
-    "into civilian",
-    "into street clothes",
-)
-
-
-def _normalize_garment(value: str) -> str:
-    """Normalize a garment string for set-membership checks: lower, alnum-only tokens, sorted."""
-    tokens = re.findall(r"[a-z0-9]+", (value or "").lower())
-    return " ".join(sorted(tokens))
-
-
-def _parse_skeleton_cast_wardrobes(skeleton_text: str) -> dict[str, dict[str, set[str]]]:
-    """Return {cast_id: {state_tag: set_of_normalized_garment_tokens}} for every CAST in skeleton.
-
-    The base wardrobe combines the `wardrobe=`, `clothing=`, and `accessories=`
-    fields. Variant tags are listed in `state_tags=base,tagA,tagB,...`. Every
-    variant inherits the base wardrobe set (so checking a variant frame's
-    clothing_current against the variant set is equivalent to checking
-    "is this garment in the cast's overall declared garment universe?"),
-    which is the right check for the
-    `clothing_current_outside_declared_wardrobe` signal.
-    """
-    out: dict[str, dict[str, set[str]]] = {}
-    for line in skeleton_text.splitlines():
-        if not line.startswith("///CAST:"):
-            continue
-        id_match = re.search(r"\bid\s*=\s*([A-Za-z0-9_-]+)", line)
-        if not id_match:
-            continue
-        cast_id = id_match.group(1).strip()
-        wardrobe_field = re.search(r"\bwardrobe\s*=\s*([^|]+)", line)
-        clothing_field = re.search(r"\bclothing\s*=\s*([^|]+)", line)
-        accessories_field = re.search(r"\baccessories\s*=\s*([^|]+)", line)
-        base_tokens: set[str] = set()
-        for field in (wardrobe_field, clothing_field, accessories_field):
-            if not field:
-                continue
-            for piece in re.split(r"[,/]", field.group(1)):
-                norm = _normalize_garment(piece)
-                if norm:
-                    base_tokens.update(norm.split())
-        state_tags_field = re.search(r"\bstate_tags\s*=\s*([^|]+)", line)
-        tags = ["base"]
-        if state_tags_field:
-            tags = [
-                tok.strip().lower()
-                for tok in state_tags_field.group(1).split(",")
-                if tok.strip()
-            ] or ["base"]
-        out[cast_id] = {tag: set(base_tokens) for tag in tags}
-    return out
-
-
-def _garment_in_wardrobe(garment: str, allowed_token_set: set[str]) -> bool:
-    """Return True if every alnum token of `garment` appears in the allowed set.
-
-    Forgiving by design: 'measuring tape' matches a wardrobe set containing
-    {'measuring', 'tape'} even if the cast declared 'tape, measuring kit'.
-    A garment is rejected only if at least one of its tokens is unknown.
-    """
-    tokens = re.findall(r"[a-z0-9]+", (garment or "").lower())
-    if not tokens:
-        return True  # empty / unparseable → don't false-positive
-    return all(token in allowed_token_set for token in tokens)
-
-
-def _is_parser_frame_marker(line: str) -> bool:
-    return bool(
-        re.match(
-            r"^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SCENE:|SCENE_STAGING:|DLG:|"
-            r"FRAME_CONTRACT:|CONTRACT:|SENSITIVITY:|ADDITION_JUSTIFICATION:)",
-            line,
-        )
-    )
-
-
-def _visible_cast_ids_from_marker(marker: str, aliases: dict[str, str]) -> tuple[set[str], list[str]]:
-    ordered, unknown = _visible_cast_ids_ordered_from_marker(marker, aliases)
-    return set(ordered), unknown
-
-
-def _visible_cast_ids_ordered_from_marker(marker: str, aliases: dict[str, str]) -> tuple[list[str], list[str]]:
-    match = re.match(r"^///\s+cast\s*:\s*([^|]+)", marker or "", flags=re.IGNORECASE)
-    if not match:
-        return [], []
-    visible: list[str] = []
-    seen: set[str] = set()
-    unknown: list[str] = []
-    for token in match.group(1).split(","):
-        raw = token.strip()
-        if not raw:
-            continue
-        resolved = aliases.get(raw) or aliases.get(_normalize_alias(raw))
-        if resolved:
-            if resolved not in seen:
-                seen.add(resolved)
-                visible.append(resolved)
-        else:
-            unknown.append(raw)
-    return visible, unknown
-
-
-def _parse_pipe_fields(raw: str) -> dict[str, str]:
-    fields: dict[str, str] = {}
-    for part in (raw or "").split("|"):
-        item = part.strip()
-        if not item or "=" not in item:
-            continue
-        key, _, value = item.partition("=")
-        fields[key.strip()] = value.strip()
-    return fields
-
-
-def _parse_scene_tag_metadata(creative_text: str) -> dict[str, dict[str, str]]:
-    scenes: dict[str, dict[str, str]] = {}
-    for line in creative_text.splitlines():
-        if not line.startswith("///SCENE:"):
-            continue
-        payload = line[len("///SCENE:"):].strip()
-        fields = _parse_pipe_fields(payload)
-        scene_id = fields.get("id", "")
-        if scene_id:
-            scenes[scene_id] = fields
-    return scenes
-
-
-def _is_high_tension_scene(fields: dict[str, str]) -> bool:
-    combined = " ".join(
-        str(fields.get(key, ""))
-        for key in ("title", "mood", "pacing", "emotional_arc")
-    ).lower()
-    return any(
-        token in combined
-        for token in ("climax", "reveal", "ritual", "panic", "fight", "confront", "upgrade", "tense")
-    )
-
-
-def _enforce_high_tension_pose_variation() -> bool:
-    # Deprecated: Stage 1 now owns per-frame blocking/facing as canonical
-    # authored state. Phase 2 may fill blanks, but it must not reject repeated
-    # occupied pose/facing signatures and force continuity-breaking rewrites.
-    return False
-
-
-def _primary_pose_signature_for_block(block: _FrameContractBlock, aliases: dict[str, str]) -> str:
-    visible_cast_ids, _unknown = _visible_cast_ids_ordered_from_marker(block.frame_marker, aliases)
-    if not visible_cast_ids:
-        contract_cast_ids: list[str] = []
-        for key in block.key_values:
-            if not key.startswith("cast."):
-                continue
-            parts = key.split(".")
-            if len(parts) >= 3 and parts[1] not in contract_cast_ids:
-                contract_cast_ids.append(parts[1])
-        visible_cast_ids = contract_cast_ids
-    if not visible_cast_ids:
-        return "no_subject"
-
-    primary = ""
-    for cast_id in visible_cast_ids:
-        role = (block.key_values.get(f"cast.{cast_id}.frame_role") or "subject").strip()
-        if role != "referenced":
-            primary = cast_id
-            break
-    if not primary:
-        return "no_subject"
-    posture = (block.key_values.get(f"cast.{primary}.posture") or "unset_posture").strip()
-    facing = (block.key_values.get(f"cast.{primary}.facing_direction") or "unset_facing").strip()
-    if posture == "unset_posture" and facing == "unset_facing":
-        return "unset_posture|unset_facing"
-    return f"{primary}|{posture}|{facing}"
-
-
-def _resolve_dialogue_anchor_index(
-    blocks: list[_FrameContractBlock],
-    current_index: int,
-    anchor: str,
-    dialogue_timing_by_index: dict[int, dict[str, float | int | bool]],
-) -> int | None:
-    current = blocks[current_index]
-    candidates = [
-        idx for idx, block in enumerate(blocks)
-        if block.scene_id == current.scene_id and idx in dialogue_timing_by_index
-    ]
-    if not candidates:
-        return None
-    normalized = (anchor or "nearest").strip().lower()
-    local_match = re.search(r"(?:frame|local_frame)?\s*0*(\d+)$", normalized)
-    if local_match:
-        wanted = int(local_match.group(1))
-        for idx in candidates:
-            if blocks[idx].local_frame == wanted:
-                return idx
-    if normalized == "previous":
-        previous = [idx for idx in candidates if idx < current_index]
-        return previous[-1] if previous else min(candidates, key=lambda idx: abs(idx - current_index))
-    if normalized == "next":
-        following = [idx for idx in candidates if idx > current_index]
-        return following[0] if following else min(candidates, key=lambda idx: abs(idx - current_index))
-    return min(candidates, key=lambda idx: abs(idx - current_index))
-
-
-def _parse_frame_contract_blocks(creative_text: str) -> list[_FrameContractBlock]:
-    lines = creative_text.splitlines()
-    blocks: list[_FrameContractBlock] = []
-    header = ""
-    frame_marker = ""
-    frame_text = ""
-    last_frame_marker = ""
-    last_frame_text_lines: list[str] = []
-    payload: list[str] = []
-    for line in lines:
-        if line.startswith("///FRAME_CONTRACT:"):
-            if header:
-                blocks.append(_build_block(header, frame_marker, frame_text, payload))
-            header = line
-            frame_marker = last_frame_marker
-            frame_text = "\n".join(last_frame_text_lines).strip()
-            payload = []
-            continue
-        if header and line.startswith("///"):
-            blocks.append(_build_block(header, frame_marker, frame_text, payload))
-            header = ""
-            frame_marker = ""
-            frame_text = ""
-            payload = []
-        if header:
-            payload.append(line)
-            continue
-        if _is_parser_frame_marker(line):
-            last_frame_marker = line
-            last_frame_text_lines = []
-            continue
-        if last_frame_marker and not line.startswith("///"):
-            last_frame_text_lines.append(line)
-    if header:
-        blocks.append(_build_block(header, frame_marker, frame_text, payload))
-    return blocks
-
-
-def _parse_scene_contract_blocks(creative_text: str) -> list[_SceneContractBlock]:
-    lines = creative_text.splitlines()
-    blocks: list[_SceneContractBlock] = []
-    header = ""
-    payload: list[str] = []
-    for line in lines:
-        if line.startswith("///CONTRACT:"):
-            if header:
-                blocks.append(_build_scene_contract_block(header, payload))
-            header = line
-            payload = []
-            continue
-        if header and line.startswith("///"):
-            blocks.append(_build_scene_contract_block(header, payload))
-            header = ""
-            payload = []
-        if header:
-            payload.append(line)
-    if header:
-        blocks.append(_build_scene_contract_block(header, payload))
-    return blocks
-
-
-def _build_scene_contract_block(header: str, payload: list[str]) -> _SceneContractBlock:
-    number_match = re.search(r"scene_(?:number|id)\s*=\s*(?:scene_)?0*(\d+)", header, flags=re.IGNORECASE)
-    scene_number = int(number_match.group(1)) if number_match else 0
-    key_values: dict[str, str] = {}
-    for line in payload:
-        match = re.match(r"^\|\s*([^:]+):\s*(.*?)\s*$", line)
-        if match:
-            key_values[match.group(1).strip()] = match.group(2).strip()
-    return _SceneContractBlock(
-        scene_number=scene_number,
-        scene_id=f"scene_{scene_number:02d}" if scene_number else "scene_unknown",
-        key_values=key_values,
-    )
-
-
-def _build_block(header: str, frame_marker: str, frame_text: str, payload: list[str]) -> _FrameContractBlock:
-    scene_match = re.search(r"scene_id\s*=\s*([A-Za-z0-9_-]+)", header)
-    local_match = re.search(r"local_frame\s*=\s*(\d+)", header)
-    scene_id = scene_match.group(1) if scene_match else ""
-    key_values: dict[str, str] = {}
-    for line in payload:
-        match = re.match(r"^\|\s*([^:]+):\s*(.*?)\s*$", line)
-        if match:
-            key_values[match.group(1).strip()] = match.group(2).strip()
-    return _FrameContractBlock(
-        scene_id=scene_id,
-        scene_number=_scene_number(scene_id),
-        local_frame=int(local_match.group(1)) if local_match else None,
-        header=header,
-        frame_marker=frame_marker,
-        frame_text=frame_text,
-        key_values=key_values,
-    )
-
-
-def _allowed_for_key(key: str) -> set[str] | None:
-    if key in CONTROLLED_VALUES:
-        return CONTROLLED_VALUES[key]
-    if key.startswith("cast.") and key.endswith(".posture"):
-        return POSTURE_VALUES
-    if key.startswith("cast.") and key.endswith(".frame_role"):
-        return CAST_FRAME_ROLE_VALUES
-    if key.startswith("prop.") and key.endswith(".frame_role"):
-        return PROP_FRAME_ROLE_VALUES
-    return None
-
-
-def _parse_state_map(raw: str) -> dict[str, str]:
-    result: dict[str, str] = {}
-    for item in re.split(r",|;", raw or ""):
-        item = item.strip()
-        if not item or "=" not in item:
-            continue
-        key, _, value = item.partition("=")
-        key = key.strip()
-        value = value.strip()
-        if key:
-            result[key] = value
-    return result
-
-
-def _has_dialogue_marker(marker: str) -> bool:
-    return bool(re.search(r"(?:^|\|)\s*dlg(?:\s*|$|\|)", marker or "", flags=re.IGNORECASE))
-
-
-def _dialogue_coverage_value(block: _FrameContractBlock) -> str:
-    return (block.key_values.get("dialogue.coverage") or "").strip().lower()
-
-
-def _frame_counts_as_dialogue_covered(block: _FrameContractBlock) -> bool:
-    if _has_dialogue_marker(block.frame_marker):
-        return True
-    return _dialogue_coverage_value(block) in {"primary", "reaction", "listener", "under_dialogue"}
-
-
-def _extract_primary_dialogue_lines(frame_text: str) -> list[str]:
-    """Extract screenplay dialogue lines authored under a single parser frame."""
-    if not frame_text:
-        return []
-    lines: list[str] = []
-    speaker_re = re.compile(r"^[A-Z][A-Z0-9 _'’.-]{1,48}$")
-    raw_lines = frame_text.splitlines()
-    idx = 0
-    while idx < len(raw_lines):
-        stripped = raw_lines[idx].strip()
-        if not speaker_re.match(stripped):
-            idx += 1
-            continue
-        idx += 1
-        if idx < len(raw_lines) and re.match(r"^\s*\([^)]+\)\s*$", raw_lines[idx]):
-            idx += 1
-        turn_lines: list[str] = []
-        while idx < len(raw_lines):
-            raw = raw_lines[idx]
-            text = raw.strip()
-            if not text:
-                idx += 1
-                if turn_lines:
-                    break
-                continue
-            if speaker_re.match(text):
-                break
-            if raw.startswith((" ", "\t")):
-                turn_lines.append(text)
-                idx += 1
-                continue
-            break
-        if turn_lines:
-            lines.append(" ".join(turn_lines))
-    return lines
-
-
-def _estimate_dialogue_timing(lines: list[str]) -> dict[str, float | int | bool]:
-    try:
-        from pipeline.graph.prompt_assembler import _estimate_dialogue_timing as _prompt_estimate_dialogue_timing
-
-        return _prompt_estimate_dialogue_timing(lines)
-    except Exception:
-        combined = " ".join(line.strip() for line in lines if line.strip())
-        word_count = len(re.findall(r"\b[\w']+\b", combined))
-        sentence_breaks = len(re.findall(r"[.!?]+", combined))
-        clause_breaks = len(re.findall(r"[,;:—-]", combined))
-        speech_seconds = max(word_count, 1) / 2.15
-        recommended_duration = max(
-            MIN_SUGGESTED_DURATION,
-            math.ceil(speech_seconds + sentence_breaks * 0.55 + clause_breaks * 0.2 + 0.9),
-        )
-        return {
-            "recommended_duration": recommended_duration,
-            "word_count": word_count,
-            "exceeds_model_max": recommended_duration > MAX_SUGGESTED_DURATION,
-        }
-
-
-def _signal(
-    block: _FrameContractBlock,
-    *,
-    issue_type: str,
-    schema_path: str,
-    current_value: str = "",
-    required_value_hint: str = "",
-    repair_instruction: str,
-    severity: str = "hard",
-) -> GraphCounterSignal:
-    return GraphCounterSignal(
-        scene_number=block.scene_number,
-        scene_id=block.scene_id or "scene_unknown",
-        local_frame=block.local_frame,
-        severity=severity,
-        issue_type=issue_type,
-        schema_path=schema_path,
-        current_value=current_value,
-        required_value_hint=required_value_hint,
-        repair_instruction=repair_instruction,
-    )
-
-
-def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[GraphCounterSignal]:
-    """Return graph-schema repair signals for the assembled Phase 2 text."""
-    base = Path(project_dir)
-    creative_path = base / "creative_output" / "creative_output.md"
-    skeleton_path = base / "creative_output" / "outline_skeleton.md"
-    if not creative_path.exists():
-        return [
-            GraphCounterSignal(
-                scene_number=0,
-                scene_id="all_scenes",
-                local_frame=None,
-                severity="hard",
-                issue_type="missing_assembled_output",
-                schema_path="creative_output/creative_output.md",
-                current_value="missing",
-                required_value_hint="assembled scene drafts",
-                repair_instruction="Assemble all scene_NN_draft.md files before graph validation.",
-            )
-        ]
-
-    creative_text = creative_path.read_text(encoding="utf-8", errors="replace")
-    skeleton_text = skeleton_path.read_text(encoding="utf-8", errors="replace") if skeleton_path.exists() else ""
-    cast_ids = _canonical_ids(skeleton_text, "CAST")
-    cast_aliases = _canonical_cast_aliases(skeleton_text)
-    prop_ids = _canonical_ids(skeleton_text, "PROP")
-    location_ids = _canonical_ids(skeleton_text, "LOCATION")
-    signals: list[GraphCounterSignal] = []
-
-    frame_marker_count = len(
-        re.findall(
-            r"^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SCENE:|SCENE_STAGING:|DLG:|FRAME_CONTRACT:|CONTRACT:|SENSITIVITY:|ADDITION_JUSTIFICATION:)",
-            creative_text,
-            flags=re.MULTILINE,
-        )
-    )
-    blocks = _parse_frame_contract_blocks(creative_text)
-    dialogue_timing_by_index: dict[int, dict[str, float | int | bool]] = {}
-    dialogue_lines_by_index: dict[int, list[str]] = {}
-    for block_index, block in enumerate(blocks):
-        if not _has_dialogue_marker(block.frame_marker):
-            continue
-        dialogue_lines = _extract_primary_dialogue_lines(block.frame_text)
-        if not dialogue_lines:
-            continue
-        dialogue_lines_by_index[block_index] = dialogue_lines
-        dialogue_timing_by_index[block_index] = _estimate_dialogue_timing(dialogue_lines)
-
-    if frame_marker_count != len(blocks):
-        signals.append(
-            GraphCounterSignal(
-                scene_number=0,
-                scene_id="all_scenes",
-                local_frame=None,
-                severity="hard",
-                issue_type="frame_contract_count_mismatch",
-                schema_path="///FRAME_CONTRACT",
-                current_value=f"{len(blocks)} contracts for {frame_marker_count} frame markers",
-                required_value_hint="one contract per frame marker",
-                repair_instruction="Add exactly one ///FRAME_CONTRACT block after every parser frame paragraph.",
-            )
-        )
-
-    for block_index, block in enumerate(blocks):
-        missing_header_fields = []
-        if not block.scene_id:
-            missing_header_fields.append("scene_id")
-        if block.local_frame is None:
-            missing_header_fields.append("local_frame")
-        if missing_header_fields:
-            signals.append(
-                _signal(
-                    block,
-                    issue_type="missing_frame_contract_header_fields",
-                    schema_path="///FRAME_CONTRACT",
-                    current_value=", ".join(missing_header_fields),
-                    required_value_hint="///FRAME_CONTRACT: scene_id=scene_NN | local_frame=N",
-                    repair_instruction="Add missing ///FRAME_CONTRACT header field(s): "
-                    + ", ".join(missing_header_fields),
-                )
-            )
-
-        missing_frame_keys = sorted(REQUIRED_FRAME_CONTRACT_KEYS - set(block.key_values))
-        if missing_frame_keys:
-            signals.append(
-                _signal(
-                    block,
-                    issue_type="missing_frame_contract_keys",
-                    schema_path="///FRAME_CONTRACT",
-                    current_value=", ".join(missing_frame_keys),
-                    required_value_hint=", ".join(sorted(REQUIRED_FRAME_CONTRACT_KEYS)),
-                    repair_instruction="Add missing frame contract key(s): " + ", ".join(missing_frame_keys),
-                )
-            )
-        blank_required_keys = sorted(
-            key for key in REQUIRED_FRAME_CONTRACT_KEYS if key in block.key_values and not block.key_values.get(key, "").strip()
-        )
-        if blank_required_keys:
-            signals.append(
-                _signal(
-                    block,
-                    issue_type="blank_frame_contract_values",
-                    schema_path="///FRAME_CONTRACT",
-                    current_value=", ".join(blank_required_keys),
-                    required_value_hint="non-empty values authored in Phase 2",
-                    repair_instruction="Fill non-empty value(s) for required frame contract key(s): "
-                    + ", ".join(blank_required_keys),
-                )
-            )
-
-        for key, value in block.key_values.items():
-            allowed = _allowed_for_key(key)
-            if allowed is not None and value and value not in allowed:
-                signals.append(
-                    _signal(
-                        block,
-                        issue_type="invalid_controlled_value",
-                        schema_path=key,
-                        current_value=value,
-                        required_value_hint="|".join(sorted(allowed)),
-                        repair_instruction=f"Replace {key}={value!r} with one canonical token from: {', '.join(sorted(allowed))}.",
-                    )
-                )
-        duration_value = block.key_values.get("suggested_duration", "").strip()
-        duration: int | None = None
-        if duration_value:
-            try:
-                duration = int(duration_value)
-            except ValueError:
-                duration = -1
-            if duration < MIN_SUGGESTED_DURATION or duration > MAX_SUGGESTED_DURATION:
-                signals.append(
-                    _signal(
-                        block,
-                        issue_type="invalid_suggested_duration",
-                        schema_path="suggested_duration",
-                        current_value=duration_value,
-                        required_value_hint=f"{MIN_SUGGESTED_DURATION}-{MAX_SUGGESTED_DURATION} integer seconds",
-                        repair_instruction=(
-                            f"Replace suggested_duration={duration_value!r} with an integer from "
-                            f"{MIN_SUGGESTED_DURATION} to {MAX_SUGGESTED_DURATION} seconds."
-                        ),
-                    )
-                )
-        dialogue_lines = dialogue_lines_by_index.get(block_index, [])
-        if dialogue_lines:
-            if len(dialogue_lines) > 1:
-                signals.append(
-                    _signal(
-                        block,
-                        issue_type="multiple_primary_dialogue_turns_in_frame",
-                        schema_path="screenplay_dialogue",
-                        current_value=f"{len(dialogue_lines)} dialogue turns in one parser frame",
-                        required_value_hint="one primary dialogue turn per | dlg parser frame",
-                        repair_instruction=(
-                            "Split this frame into adjacent | dlg parser frames so each screenplay speaker turn "
-                            "has its own visual paragraph and its own ///FRAME_CONTRACT. Preserve scene continuity, "
-                            "renumber local_frame values, update ///CONTRACT frame_count/dialogue_count, and make "
-                            "the second frame a reaction/listening continuation if needed."
-                        ),
-                    )
-                )
-            dialogue_timing = dialogue_timing_by_index.get(block_index) or _estimate_dialogue_timing(dialogue_lines)
-            recommended_duration = int(dialogue_timing.get("recommended_duration") or MIN_SUGGESTED_DURATION)
-            minimum_dialogue_duration = min(recommended_duration, MAX_SUGGESTED_DURATION)
-            if duration is not None and duration > 0 and duration < minimum_dialogue_duration:
-                signals.append(
-                    _signal(
-                        block,
-                        issue_type="suggested_duration_too_short_for_dialogue",
-                        schema_path="suggested_duration",
-                        current_value=str(duration),
-                        required_value_hint=f">= {minimum_dialogue_duration}s for authored dialogue",
-                        repair_instruction=(
-                            f"Set suggested_duration to at least {minimum_dialogue_duration}s for this dialogue frame, "
-                            "or shorten/split the dialogue so the authored duration fits before Phase 3."
-                        ),
-                    )
-                )
-            if bool(dialogue_timing.get("exceeds_model_max")):
-                # SOFT severity: this is a Phase 6 (video generation)
-                # concern, not a Phase 2 schema concern. The prose IS
-                # parse-valid; the issue is that the dialogue takes
-                # longer to read aloud than the video model's per-clip
-                # max. Phase 6 handles clip-boundary splitting at
-                # video generation time. Forcing the LLM to restructure
-                # frames in Phase 2 to satisfy a clip-time constraint
-                # was the single most common cause of "REP did not
-                # converge" failures (e.g. InterKnotted-REP-TEST sat on
-                # exactly this issue at round 7 with all other schema
-                # signals already resolved). Demoting to SOFT keeps the
-                # warning visible to operators (counterwave context still
-                # surfaces it) but stops the convergence gate from
-                # blocking on it. counter_signals_to_issues filters soft
-                # signals out of the issue list that gates Phase 2 → 3.
-                signals.append(
-                    _signal(
-                        block,
-                        issue_type="dialogue_line_exceeds_video_model_max",
-                        schema_path="screenplay_dialogue",
-                        current_value=f"{recommended_duration}s estimated",
-                        required_value_hint=f"each dialogue node <= {MAX_SUGGESTED_DURATION}s",
-                        severity="soft",
-                        repair_instruction=(
-                            "Split the overlong screenplay dialogue in this frame into shorter dialogue turns or move part "
-                            "of it to an adjacent | dlg frame so no single dialogue node exceeds the 10s video model limit. "
-                            "Then set suggested_duration to the required dialogue duration, capped at 10s. "
-                            "(SOFT: Phase 6 also handles clip-boundary splits, so this will not block Phase 2 convergence.)"
-                        ),
-                    )
-                )
-
-        coverage = _dialogue_coverage_value(block)
-        if coverage in {"reaction", "listener", "under_dialogue"} and block_index not in dialogue_timing_by_index:
-            anchor = block.key_values.get("dialogue.coverage_anchor", "nearest")
-            anchor_index = _resolve_dialogue_anchor_index(blocks, block_index, anchor, dialogue_timing_by_index)
-            if anchor_index is None:
-                signals.append(
-                    _signal(
-                        block,
-                        issue_type="dialogue_coverage_anchor_missing",
-                        schema_path="dialogue.coverage_anchor",
-                        current_value=anchor or "nearest",
-                        required_value_hint="previous, next, nearest, or a same-scene local_frame number with dialogue",
-                        repair_instruction=(
-                            "Point dialogue.coverage_anchor at an existing same-scene dialogue frame, or change "
-                            "dialogue.coverage to none if this frame should not inherit dialogue."
-                        ),
-                    )
-                )
-            elif duration is not None and duration > 0:
-                anchored_timing = dialogue_timing_by_index.get(anchor_index) or {}
-                anchored_duration = int(anchored_timing.get("recommended_duration") or MIN_SUGGESTED_DURATION)
-                minimum_anchored_duration = min(anchored_duration, MAX_SUGGESTED_DURATION)
-                if duration < minimum_anchored_duration:
-                    signals.append(
-                        _signal(
-                            block,
-                            issue_type="dialogue_coverage_duration_too_short",
-                            schema_path="suggested_duration",
-                            current_value=str(duration),
-                            required_value_hint=(
-                                f">= {minimum_anchored_duration}s because dialogue.coverage={coverage} "
-                                f"inherits local_frame={blocks[anchor_index].local_frame} dialogue"
-                            ),
-                            repair_instruction=(
-                                f"Either set suggested_duration to at least {minimum_anchored_duration}s, "
-                                "or change dialogue.coverage to none so this reaction/listener frame does not "
-                                "carry the adjacent dialogue node into Phase 3."
-                            ),
-                        )
-                    )
-
-        cast_fields: dict[str, set[str]] = {}
-        prop_fields: dict[str, set[str]] = {}
-        location_fields: dict[str, set[str]] = {}
-        for key in block.key_values:
-            parts = key.split(".")
-            if len(parts) < 3:
-                continue
-            if parts[0] == "cast":
-                cast_fields.setdefault(parts[1], set()).add(".".join(parts[2:]))
-            elif parts[0] == "prop":
-                prop_fields.setdefault(parts[1], set()).add(".".join(parts[2:]))
-            elif parts[0] == "location":
-                location_fields.setdefault(parts[1], set()).add(".".join(parts[2:]))
-
-        # Bare-name coercion (added 2026-05-03 power-rangers audit run):
-        # the prose REP repeatedly emitted `cast.marvin_crane.posture`
-        # instead of the canonical `cast.cast_marvin_crane.posture`,
-        # creating a convergence-killer where the validator flagged
-        # unknown_cast_id, the LLM "fixed" it but re-emitted the same
-        # bare-prefix pattern, and the issue set never changed →
-        # rep_did_not_converge after 2 unchanged rounds. Resolving
-        # bare names deterministically against the canonical roster
-        # closes the loop: if `marvin_crane` is the unique suffix
-        # match for `cast_marvin_crane`, we re-key to canonical and
-        # the validator no longer raises unknown_cast_id.
-        def _coerce_bare_keys(
-            fields_map: dict[str, set[str]],
-            roster: set[str],
-            prefix: str,
-        ) -> None:
-            if not roster:
-                return
-            # roster ids look like "cast_marvin_crane"; build a
-            # bare→canonical lookup keyed by the suffix-after-prefix.
-            bare_to_canon: dict[str, str] = {}
-            for canon in roster:
-                if canon.startswith(prefix):
-                    bare = canon[len(prefix):]
-                    if bare:
-                        bare_to_canon[bare] = canon
-            for raw_id in list(fields_map.keys()):
-                if raw_id in roster:
-                    continue
-                canon = bare_to_canon.get(raw_id)
-                if canon is None:
-                    continue
-                # Merge into canonical bucket (in case both shapes exist).
-                fields_map.setdefault(canon, set()).update(fields_map.pop(raw_id))
-
-        _coerce_bare_keys(cast_fields, set(cast_ids or set()), "cast_")
-        if prop_ids:
-            _coerce_bare_keys(prop_fields, set(prop_ids), "prop_")
-        if location_ids:
-            _coerce_bare_keys(location_fields, set(location_ids), "loc_")
-
-        visible_cast_ids, unknown_marker_cast = _visible_cast_ids_from_marker(block.frame_marker, cast_aliases)
-        if _has_dialogue_marker(block.frame_marker) and coverage not in {"primary", "under_dialogue"}:
-            signals.append(
-                _signal(
-                    block,
-                    issue_type="dialogue_marker_coverage_mismatch",
-                    schema_path="dialogue.coverage",
-                    current_value=coverage or "missing",
-                    required_value_hint="primary or under_dialogue for | dlg frames",
-                    repair_instruction=(
-                        "Set dialogue.coverage to primary or under_dialogue on frames whose parser marker includes | dlg."
-                    ),
-                )
-            )
-        if coverage == "primary" and not _has_dialogue_marker(block.frame_marker):
-            signals.append(
-                _signal(
-                    block,
-                    issue_type="primary_dialogue_missing_marker",
-                    schema_path="parser_frame_marker",
-                    current_value="no | dlg marker",
-                    required_value_hint="| dlg marker plus screenplay dialogue",
-                    repair_instruction=(
-                        "Add | dlg to the parser frame marker and include screenplay dialogue, "
-                        "or change dialogue.coverage to reaction/listener/none."
-                    ),
-                )
-            )
-        if not block.key_values.get("background_visual_description", "").strip():
-            signals.append(
-                _signal(
-                    block,
-                    issue_type="missing_background_action",
-                    schema_path="background_visual_description",
-                    current_value="missing",
-                    required_value_hint="background_visual_description",
-                    repair_instruction=(
-                        "Add background action/life or ambient motion so Phase 3 does not invent background motion."
-                    ),
-                )
-            )
-        if cast_ids:
-            for cast_name in unknown_marker_cast:
-                signals.append(
-                    _signal(
-                        block,
-                        issue_type="unknown_visible_cast_marker",
-                        schema_path="parser_frame_marker.cast",
-                        current_value=cast_name,
-                        required_value_hint=", ".join(sorted(cast_ids)),
-                        repair_instruction=(
-                            f"Replace visible cast marker name {cast_name!r} with a skeleton ///CAST name "
-                            "that resolves to a canonical cast id."
-                        ),
-                    )
-                )
-        for cast_id in sorted(visible_cast_ids):
-            if cast_id not in cast_fields:
-                signals.append(
-                    _signal(
-                        block,
-                        issue_type="missing_visible_cast_contract",
-                        schema_path=f"cast.{cast_id}",
-                        current_value="missing",
-                        required_value_hint=", ".join(sorted(REQUIRED_CAST_CONTRACT_KEYS)),
-                        repair_instruction=(
-                            f"Add a full cast.{cast_id} frame contract bundle for the visible cast member: "
-                            + ", ".join(sorted(REQUIRED_CAST_CONTRACT_KEYS))
-                        ),
-                    )
-                )
-
-        for cast_id, fields in sorted(cast_fields.items()):
-            if cast_ids and cast_id not in cast_ids:
-                signals.append(
-                    _signal(
-                        block,
-                        issue_type="unknown_cast_id",
-                        schema_path=f"cast.{cast_id}",
-                        current_value=cast_id,
-                        required_value_hint=", ".join(sorted(cast_ids)),
-                        repair_instruction=f"Replace cast ID {cast_id!r} with a canonical ///CAST id from the skeleton.",
-                    )
-                )
-            missing = sorted(REQUIRED_CAST_CONTRACT_KEYS - fields)
-            if missing:
-                signals.append(
-                    _signal(
-                        block,
-                        issue_type="missing_cast_contract_keys",
-                        schema_path=f"cast.{cast_id}",
-                        current_value=", ".join(missing),
-                        required_value_hint=", ".join(sorted(REQUIRED_CAST_CONTRACT_KEYS)),
-                        repair_instruction=f"Add missing cast.{cast_id} field(s): " + ", ".join(missing),
-                    )
-                )
-
-        for prop_id, fields in sorted(prop_fields.items()):
-            if prop_ids and prop_id not in prop_ids:
-                signals.append(
-                    _signal(
-                        block,
-                        issue_type="unknown_prop_id",
-                        schema_path=f"prop.{prop_id}",
-                        current_value=prop_id,
-                        required_value_hint=", ".join(sorted(prop_ids)),
-                        repair_instruction=f"Replace prop ID {prop_id!r} with a canonical ///PROP id from the skeleton.",
-                    )
-                )
-            missing = sorted(REQUIRED_PROP_CONTRACT_KEYS - fields)
-            if missing:
-                signals.append(
-                    _signal(
-                        block,
-                        issue_type="missing_prop_contract_keys",
-                        schema_path=f"prop.{prop_id}",
-                        current_value=", ".join(missing),
-                        required_value_hint=", ".join(sorted(REQUIRED_PROP_CONTRACT_KEYS)),
-                        repair_instruction=f"Add missing prop.{prop_id} field(s): " + ", ".join(missing),
-                    )
-                )
-
-        for location_id in sorted(location_fields):
-            if location_ids and location_id not in location_ids:
-                signals.append(
-                    _signal(
-                        block,
-                        issue_type="unknown_location_id",
-                        schema_path=f"location.{location_id}",
-                        current_value=location_id,
-                        required_value_hint=", ".join(sorted(location_ids)),
-                        repair_instruction=f"Replace location ID {location_id!r} with a canonical ///LOCATION id from the skeleton.",
-                    )
-                )
-
-    scene_metadata = _parse_scene_tag_metadata(creative_text)
-    scene_frame_blocks: dict[int, list[_FrameContractBlock]] = {}
-    for block in blocks:
-        scene_frame_blocks.setdefault(block.scene_number, []).append(block)
-    if _enforce_high_tension_pose_variation():
-        for scene_number, scene_scene_blocks in sorted(scene_frame_blocks.items()):
-            if not scene_number or len(scene_scene_blocks) < 2:
-                continue
-            scene_id = f"scene_{scene_number:02d}"
-            if not _is_high_tension_scene(scene_metadata.get(scene_id, {})):
-                continue
-            pose_counts: dict[str, int] = {}
-            pose_frames: dict[str, list[int]] = {}
-            for block in scene_scene_blocks:
-                signature = _primary_pose_signature_for_block(block, cast_aliases)
-                if signature in {"no_subject", "unset_posture|unset_facing"}:
-                    continue
-                pose_counts[signature] = pose_counts.get(signature, 0) + 1
-                pose_frames.setdefault(signature, []).append(block.local_frame or 0)
-            if not pose_counts:
-                continue
-            dominant_pose, dominant_count = max(pose_counts.items(), key=lambda item: item[1])
-            pose_ratio = dominant_count / len(scene_scene_blocks)
-            if dominant_count > 1 and pose_ratio > HIGH_TENSION_MAX_POSE_RATIO:
-                signals.append(
-                    GraphCounterSignal(
-                        scene_number=scene_number,
-                        scene_id=scene_id,
-                        local_frame=None,
-                        severity="hard",
-                        issue_type="high_tension_pose_repetition",
-                        schema_path="cast.*.posture/cast.*.facing_direction",
-                        current_value=(
-                            f"{dominant_pose} reused in {dominant_count}/{len(scene_scene_blocks)} "
-                            f"frames ({pose_ratio:.0%}); local_frames={pose_frames.get(dominant_pose, [])}"
-                        ),
-                        required_value_hint=f"dominant primary pose ratio <= {HIGH_TENSION_MAX_POSE_RATIO:.0%}",
-                        repair_instruction=(
-                            "For this high-tension scene, vary the primary visible cast posture/facing signature "
-                            "across at least one repeated frame before Phase 3. Change the authored frame marker "
-                            "and matching cast.*.posture or cast.*.facing_direction contract field; if the pose "
-                            "must stay physically similar, vary the shot_description prose too."
-                        ),
-                    )
-                )
-
-    scene_contract_blocks = _parse_scene_contract_blocks(creative_text)
-    story_has_dialogue = (
-        any(_has_dialogue_marker(block.frame_marker) for block in blocks)
-        or any(
-            (block.key_values.get("dialogue_count") or "").strip()
-            not in {"", "0", "none", "None"}
-            for block in scene_contract_blocks
-        )
-        or bool(re.search(r"^///DLG:\s", skeleton_text, flags=re.MULTILINE))
-    )
-    total_frames = len(blocks)
-    covered_frames = sum(1 for block in blocks if _frame_counts_as_dialogue_covered(block))
-    required_coverage = math.ceil(total_frames * DIALOGUE_COVERAGE_TARGET_RATIO) if total_frames else 0
-    if story_has_dialogue and total_frames and covered_frames < required_coverage:
-        deficit = required_coverage - covered_frames
-        scene_blocks: dict[int, list[_FrameContractBlock]] = scene_frame_blocks
-        candidate_scenes = [
-            scene_number
-            for scene_number, scene_scene_blocks in sorted(scene_blocks.items())
-            if any(_frame_counts_as_dialogue_covered(block) for block in scene_scene_blocks)
-            and any(_dialogue_coverage_value(block) in {"", "none"} for block in scene_scene_blocks)
-        ]
-        if not candidate_scenes:
-            candidate_scenes = [
-                scene_number
-                for scene_number, scene_scene_blocks in sorted(scene_blocks.items())
-                if any(_dialogue_coverage_value(block) in {"", "none"} for block in scene_scene_blocks)
-            ]
-        per_scene_hint = max(1, math.ceil(deficit / max(len(candidate_scenes), 1)))
-        for scene_number in candidate_scenes:
-            signals.append(
-                GraphCounterSignal(
-                    scene_number=scene_number,
-                    scene_id=f"scene_{scene_number:02d}" if scene_number else "all_scenes",
-                    local_frame=None,
-                    severity="hard",
-                    issue_type="dialogue_coverage_below_target",
-                    schema_path="dialogue.coverage",
-                    current_value=f"{covered_frames}/{total_frames} covered ({covered_frames / total_frames:.0%})",
-                    required_value_hint=(
-                        f"at least {required_coverage}/{total_frames} covered "
-                        f"({DIALOGUE_COVERAGE_TARGET_RATIO:.0%})"
-                    ),
-                    repair_instruction=(
-                        f"Add dialogue coverage to at least {per_scene_hint} suitable silent/reaction frame(s) in this scene. "
-                        "Either mark the parser frame with | dlg and include screenplay dialogue, or add "
-                        "dialogue.coverage: reaction/listener plus dialogue.coverage_anchor: nearest/previous/next "
-                        "to a listener or reaction frame."
-                    ),
-                )
-            )
-
-    # ── Wardrobe continuity (closes the schema_keeper.wardrobe_continuity loop) ──
-    # Three signals:
-    #   clothing_current_outside_declared_wardrobe — per-frame: cast.<id>.clothing_current
-    #     names a garment whose tokens aren't in the cast's declared wardrobe set
-    #     (base + variant aggregate).
-    #   wardrobe_drift_in_scene — within one scene, two frames have different
-    #     clothing_current for the same cast member without a state_tag change between them.
-    #   wardrobe_shift_unanchored — prose narrates a wardrobe-shift trigger phrase but
-    #     no state_tag covers it (and the only declared tags are 'base').
-    cast_wardrobes = _parse_skeleton_cast_wardrobes(skeleton_text)
-    if cast_wardrobes:
-        for scene_number, scene_blocks in sorted(scene_frame_blocks.items()):
-            # Track per-cast (clothing_current, active_state_tag) across the scene's frames.
-            seen: dict[str, tuple[str, str, _FrameContractBlock]] = {}
-            scene_prose = "\n".join(b.frame_text for b in scene_blocks).lower()
-            for block in scene_blocks:
-                for key, raw_value in block.key_values.items():
-                    if not key.startswith("cast.") or not key.endswith(".clothing_current"):
-                        continue
-                    cast_id_segment = key[len("cast."):-len(".clothing_current")]
-                    cast_id = cast_aliases.get(cast_id_segment) or cast_id_segment
-                    declared_tags = cast_wardrobes.get(cast_id)
-                    if not declared_tags:
-                        continue
-                    clothing_value = (raw_value or "").strip()
-                    if not clothing_value:
-                        continue
-                    active_tag_raw = block.key_values.get(
-                        f"cast.{cast_id_segment}.active_state_tag",
-                        "base",
-                    ).strip().lower() or "base"
-                    # Detector #1: garment outside declared wardrobe set.
-                    allowed_tokens: set[str] = set()
-                    for tok_set in declared_tags.values():
-                        allowed_tokens.update(tok_set)
-                    for garment in re.split(r"[,/]", clothing_value):
-                        if not garment.strip():
-                            continue
-                        if not _garment_in_wardrobe(garment, allowed_tokens):
-                            signals.append(
-                                _signal(
-                                    block,
-                                    issue_type="clothing_current_outside_declared_wardrobe",
-                                    schema_path=f"cast.{cast_id_segment}.clothing_current",
-                                    current_value=garment.strip(),
-                                    required_value_hint=(
-                                        f"any garment from cast {cast_id}'s declared "
-                                        f"wardrobe (base + variants: {sorted(declared_tags)})"
-                                    ),
-                                    repair_instruction=(
-                                        f"Either replace {garment.strip()!r} with a garment from "
-                                        f"cast {cast_id}'s declared wardrobe, or update the skeleton "
-                                        f"///CAST line to add this garment under the correct state_tag."
-                                    ),
-                                )
-                            )
-                    # Detector #2: drift within scene (different clothing_current under same active_tag).
-                    prior = seen.get(cast_id)
-                    if prior is not None:
-                        prior_clothing, prior_tag, prior_block = prior
-                        if (
-                            prior_tag == active_tag_raw
-                            and _normalize_garment(prior_clothing)
-                            != _normalize_garment(clothing_value)
-                        ):
-                            signals.append(
-                                _signal(
-                                    block,
-                                    issue_type="wardrobe_drift_in_scene",
-                                    schema_path=f"cast.{cast_id_segment}.clothing_current",
-                                    current_value=(
-                                        f"frame {block.local_frame}: {clothing_value!r} "
-                                        f"(prior frame {prior_block.local_frame}: {prior_clothing!r}) "
-                                        f"under same active_state_tag={active_tag_raw}"
-                                    ),
-                                    required_value_hint=(
-                                        "identical clothing_current across same-scene frames unless "
-                                        "active_state_tag changes or prose narrates a wardrobe change"
-                                    ),
-                                    repair_instruction=(
-                                        f"Pin cast {cast_id}'s clothing_current to a single value across "
-                                        "this scene's frames, OR change active_state_tag where the prose "
-                                        "narrates the wardrobe shift, OR mint a new state_tag in the skeleton."
-                                    ),
-                                )
-                            )
-                    seen[cast_id] = (clothing_value, active_tag_raw, block)
-            # Detector #3: prose names a wardrobe-shift trigger but no non-base state_tag covers it.
-            triggered = next(
-                (phrase for phrase in _WARDROBE_SHIFT_TRIGGERS if phrase in scene_prose),
-                None,
-            )
-            if triggered:
-                # Identify the casts visible in this scene with declared variants beyond 'base'.
-                visible_casts_in_scene: set[str] = set()
-                for block in scene_blocks:
-                    for key in block.key_values:
-                        if key.startswith("cast.") and key.count(".") >= 2:
-                            visible_casts_in_scene.add(
-                                cast_aliases.get(key.split(".", 2)[1])
-                                or key.split(".", 2)[1]
-                            )
-                base_only_casts = sorted(
-                    cast_id
-                    for cast_id in visible_casts_in_scene
-                    if cast_id in cast_wardrobes
-                    and set(cast_wardrobes[cast_id]) == {"base"}
-                )
-                if base_only_casts:
-                    signals.append(
-                        GraphCounterSignal(
-                            scene_number=scene_number,
-                            scene_id=f"scene_{scene_number:02d}",
-                            local_frame=None,
-                            severity="soft",
-                            issue_type="wardrobe_shift_unanchored",
-                            schema_path="///CAST.state_tags",
-                            current_value=(
-                                f"prose triggers {triggered!r} but visible cast(s) "
-                                f"{base_only_casts} only declare state_tags=base"
-                            ),
-                            required_value_hint=(
-                                "mint a non-base state_tag (e.g. off_duty, street_clothes, "
-                                "coat_over_uniform) on the affected ///CAST line and assign it via "
-                                "the scene's cast_states field"
-                            ),
-                            repair_instruction=(
-                                f"Edit the ///CAST line(s) for {base_only_casts} to add a state_tag "
-                                f"that matches the narrated shift ({triggered!r}), then set "
-                                f"cast_states={{cast_id}}={{new_tag}} on this scene's ///SCENE block."
-                            ),
-                        )
-                    )
-
-    scene_contracts = {block.scene_number: block for block in scene_contract_blocks if block.scene_number}
-    for left_number, right_number in zip(sorted(scene_contracts), sorted(scene_contracts)[1:]):
-        left = scene_contracts[left_number]
-        right = scene_contracts[right_number]
-        left_exit = _parse_state_map(left.key_values.get("exit_state", ""))
-        right_entry = _parse_state_map(right.key_values.get("entry_state", ""))
-        mismatches = [
-            f"{cast_id}: {left_exit.get(cast_id)} -> {right_entry.get(cast_id)}"
-            for cast_id in sorted(set(left_exit) & set(right_entry))
-            if left_exit.get(cast_id) != right_entry.get(cast_id)
-        ]
-        if mismatches and not right.key_values.get("continuity_bridge_from_previous", "").strip():
-            signals.append(
-                GraphCounterSignal(
-                    scene_number=right.scene_number,
-                    scene_id=right.scene_id,
-                    local_frame=None,
-                    severity="hard",
-                    issue_type="missing_scene_continuity_bridge",
-                    schema_path="///CONTRACT.continuity_bridge_from_previous",
-                    current_value=", ".join(mismatches),
-                    required_value_hint="explicit bridge explaining changed cast entry state",
-                    repair_instruction=(
-                        "Add | continuity_bridge_from_previous: ... to the scene ///CONTRACT explaining "
-                        "why shared cast state changed from the previous scene, and align opening prose/frame contracts."
-                    ),
-                )
-            )
-
-    return signals
-
-
-def group_counter_signals_by_scene(signals: list[GraphCounterSignal]) -> dict[int, list[GraphCounterSignal]]:
-    grouped: dict[int, list[GraphCounterSignal]] = {}
-    for signal in signals:
-        grouped.setdefault(signal.scene_number, []).append(signal)
-    return grouped
-
-
-def counter_signals_to_issues(
-    signals: list[GraphCounterSignal],
-    *,
-    include_soft: bool = False,
-) -> list[str]:
-    """Render counter signals as the issue strings the convergence gate
-    consumes. Soft signals are filtered out by default — they are visible
-    to operators via the counterwave context (the LLM still sees them in
-    the per-scene prompt) but they do not block Phase 2 → 3 advancement.
-    Pass include_soft=True to render every signal regardless of severity
-    (useful for diagnostic snapshots).
-    """
-    if include_soft:
-        return [signal.to_issue() for signal in signals]
-    return [
-        signal.to_issue()
-        for signal in signals
-        if (signal.severity or "hard").lower() != "soft"
-    ]
-
-
-def build_counterwave_context_by_scene(
-    signals: list[GraphCounterSignal],
-    scene_numbers: list[int],
-) -> dict[int, str]:
-    grouped = group_counter_signals_by_scene(signals)
-    global_signals = grouped.get(0, [])
-    contexts: dict[int, str] = {}
-    for scene_number in scene_numbers:
-        scene_signals = [*global_signals, *grouped.get(scene_number, [])]
-        if not scene_signals:
-            continue
-        lines = [
-            "PHASE 2 GRAPH-RULE REP COUNTERWAVE:",
-            "These deterministic schema signals are hard coordination variables.",
-            "Rewrite only your assigned scene draft so the final Phase 2 text is graph-ready before Phase 3.",
-            "Use your ///SENSITIVITY block as the repair policy, but the schema signal wins if there is conflict.",
-            "Do not wait for Phase 3 to infer or enrich missing fields.",
-            "Every contract field must be one physical line shaped exactly as '| key: value'.",
-            "Do not compress multiple '| key: value' fields onto one line; the deterministic parser will only read the first key.",
-            "",
-            "Schema repair signals:",
-        ]
-        for index, signal in enumerate(scene_signals, start=1):
-            frame = f" local_frame={signal.local_frame}" if signal.local_frame is not None else ""
-            lines.extend(
-                [
-                    f"{index}. severity={signal.severity} scene={signal.scene_id}{frame}",
-                    f"   issue_type: {signal.issue_type}",
-                    f"   schema_path: {signal.schema_path}",
-                    f"   current_value: {signal.current_value}",
-                    f"   required_value_hint: {signal.required_value_hint}",
-                    f"   repair_instruction: {signal.repair_instruction}",
-                ]
-            )
-        contexts[scene_number] = "\n".join(lines)
-    return contexts
-
-
-def _load_scene_pack_contract(project_dir: Path, scene_number: int) -> dict[str, object]:
-    path = project_dir / "scene_packs" / f"scene_{scene_number:02d}" / "scene_contract.json"
-    if not path.exists():
-        return {}
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-    return payload if isinstance(payload, dict) else {}
-
-
-def build_schema_template_context_by_scene(
-    project_dir: str | Path,
-    scene_numbers: list[int],
-) -> dict[int, str]:
-    """Return per-scene graph-schema pressure to inject into every REP chunk.
-
-    These are not late repair findings. They are the known mechanical needs of
-    Phase 3, split by the same scene chunks as the prose workers so creative
-    continuity and parser readiness are solved in the same REP rounds.
-    """
-    base = Path(project_dir)
-    contexts: dict[int, str] = {}
-    frame_keys = ", ".join(sorted(REQUIRED_FRAME_CONTRACT_KEYS))
-    cast_keys = ", ".join(sorted(REQUIRED_CAST_CONTRACT_KEYS))
-    prop_keys = ", ".join(sorted(REQUIRED_PROP_CONTRACT_KEYS))
-    controlled = [
-        f"{key}={{{'|'.join(sorted(values))}}}"
-        for key, values in sorted(CONTROLLED_VALUES.items())
-    ]
-    controlled.append(f"cast.*.posture={{{'|'.join(sorted(POSTURE_VALUES))}}}")
-    controlled.append(f"cast.*.frame_role={{{'|'.join(sorted(CAST_FRAME_ROLE_VALUES))}}}")
-    controlled.append(f"prop.*.frame_role={{{'|'.join(sorted(PROP_FRAME_ROLE_VALUES))}}}")
-
-    for scene_number in scene_numbers:
-        contract = _load_scene_pack_contract(base, scene_number)
-        scene_hints: list[str] = []
-        for key in ("scene_id", "location", "time_of_day", "frame_budget", "cast", "props"):
-            value = contract.get(key)
-            if value in (None, "", []):
-                continue
-            scene_hints.append(f"- {key}: {value}")
-        lines = [
-            "PHASE 2 INTEGRATED GRAPH-SCHEMA REP CHUNK:",
-            "Handle these mechanical graph needs in this same scene-writing chunk; Phase 3 will only parse and validate.",
-            "Scene pack hints:",
-            *(scene_hints or ["- no scene_pack/scene_contract.json hints found; use outline_skeleton.md for scene scope"]),
-            "",
-            "Every parser frame must have exactly one ///FRAME_CONTRACT directly after its visual/dialogue paragraph.",
-            f"Required frame keys: {frame_keys}",
-            f"Required visible-cast keys per visible cast: {cast_keys}",
-            f"Required prop keys per referenced prop: {prop_keys}",
-            "Controlled vocabulary:",
-            *[f"- {item}" for item in controlled],
-            "",
-            "Conditional graph rules to satisfy before Phase 3:",
-            "- Multi-character, motion, reaction, POV, and camera-motivation details belong in shot_description prose.",
-            "- Every frame needs authored background action/life through background_visual_description, plus a concrete sfx_description bed.",
-            "- | dlg frames require dialogue.coverage=primary or under_dialogue and suggested_duration long enough for spoken text, capped at 10s.",
-            "- Each | dlg parser frame may contain only one primary screenplay speaker turn. If two speakers talk, split them into adjacent | dlg frames, one ///FRAME_CONTRACT per turn.",
-            "- reaction/listener/under_dialogue coverage inherits the anchored dialogue node; either set suggested_duration long enough for that dialogue or set coverage=none.",
-            "- If a single spoken line estimates above 10s, split it into shorter dialogue turns before graphing.",
-            *(
-                [f"- In high-tension scenes, keep dominant primary pose signatures at or below {HIGH_TENSION_MAX_POSE_RATIO:.0%}; vary posture/facing plus angle/movement where needed."]
-                if _enforce_high_tension_pose_variation()
-                else []
-            ),
-            "- If scene entry_state differs from previous scene exit_state for shared cast, add continuity_bridge_from_previous to ///CONTRACT.",
-        ]
-        contexts[int(scene_number)] = "\n".join(lines)
-    return contexts
-
-
-def _required_duration_from_signal(signal: GraphCounterSignal) -> int | None:
-    match = re.search(r">=\s*(\d+)s", signal.required_value_hint or "")
-    if not match:
-        return None
-    value = int(match.group(1))
-    return max(MIN_SUGGESTED_DURATION, min(MAX_SUGGESTED_DURATION, value))
-
-
-def _frame_header_matches(line: str, signal: GraphCounterSignal) -> bool:
-    if not line.startswith("///FRAME_CONTRACT:"):
-        return False
-    scene_match = re.search(r"scene_id\s*=\s*([A-Za-z0-9_-]+)", line)
-    local_match = re.search(r"local_frame\s*=\s*(\d+)", line)
-    if signal.scene_id and scene_match and scene_match.group(1) != signal.scene_id:
-        return False
-    if signal.local_frame is not None:
-        return bool(local_match and int(local_match.group(1)) == signal.local_frame)
-    return True
-
-
-def _replace_frame_contract_value(
-    text: str,
-    signal: GraphCounterSignal,
-    key: str,
-    value: str,
-) -> tuple[str, bool]:
-    lines = text.splitlines()
-    target_index: int | None = None
-    for index, line in enumerate(lines):
-        if _frame_header_matches(line, signal):
-            target_index = index
-            break
-    if target_index is None:
-        return text, False
-
-    insert_at = target_index + 1
-    index = target_index + 1
-    key_re = re.compile(rf"^\|\s*{re.escape(key)}\s*:")
-    while index < len(lines):
-        line = lines[index]
-        if line.startswith("///"):
-            break
-        if key_re.match(line):
-            replacement = f"| {key}: {value}"
-            if line == replacement:
-                return text, False
-            lines[index] = replacement
-            return "\n".join(lines) + ("\n" if text.endswith("\n") else ""), True
-        if line.startswith("|"):
-            insert_at = index + 1
-        index += 1
-    lines.insert(insert_at, f"| {key}: {value}")
-    return "\n".join(lines) + ("\n" if text.endswith("\n") else ""), True
-
-
-def _remove_frame_contract_prefix(
-    text: str,
-    signal: GraphCounterSignal,
-    key_prefix: str,
-) -> tuple[str, bool]:
-    lines = text.splitlines()
-    changed = False
-    output: list[str] = []
-    in_target = False
-    for line in lines:
-        if line.startswith("///FRAME_CONTRACT:"):
-            in_target = _frame_header_matches(line, signal)
-            output.append(line)
-            continue
-        if in_target and line.startswith("///"):
-            in_target = False
-        if in_target and re.match(rf"^\|\s*{re.escape(key_prefix)}\.", line):
-            changed = True
-            continue
-        output.append(line)
-    if not changed:
-        return text, False
-    return "\n".join(output) + ("\n" if text.endswith("\n") else ""), True
-
-
-def _canonical_token_for(schema_path: str, current_value: str | None) -> str | None:
-    """Pick a sensible canonical token to replace an out-of-vocab value.
-
-    The default for each controlled-vocabulary path errs on the side of
-    "least intervention": pick the token that most closely preserves
-    the LLM's intent when its emitted token is close to a synonym, and
-    fall back to the most-neutral entry in the vocabulary otherwise.
-    Returns None if the path isn't in CONTROLLED_VALUES, leaving the
-    issue for the LLM to fix in the next REP round.
-    """
-    allowed = CONTROLLED_VALUES.get(schema_path)
-    if not allowed:
-        return None
-    raw = (current_value or "").strip().lower()
-    # Direct synonym map for the common LLM near-misses we've observed.
-    synonyms: dict[str, dict[str, str]] = {
-        "visual_flow_element": {
-            "transition": "motion",
-            "transitional": "motion",
-            "movement": "motion",
-            "establishing": "establishment",
-            "intro": "establishment",
-            "respond": "reaction",
-            "response": "reaction",
-            "dialog": "dialogue",
-            "speak": "dialogue",
-            "speaking": "dialogue",
-            "act": "action",
-            "acting": "action",
-            "weighty": "weight",
-            "emphasis": "weight",
-        },
-        "emotional_arc": {
-            "rise": "rising",
-            "fall": "falling",
-            "flat": "static",
-            "climax": "peak",
-            "denouement": "release",
-        },
-        "dialogue.coverage": {
-            "speaking": "primary",
-            "speaker": "primary",
-            "listening": "listener",
-            "react": "reaction",
-            "off": "none",
-            "silent": "none",
-        },
-    }
-    mapped = synonyms.get(schema_path, {}).get(raw)
-    if mapped and mapped in allowed:
-        return mapped
-    # Otherwise pick the path's neutral default.
-    neutral_defaults: dict[str, str] = {
-        "visual_flow_element": "motion",
-        "emotional_arc": "static",
-        "dialogue.coverage": "none",
-    }
-    fallback = neutral_defaults.get(schema_path)
-    if fallback and fallback in allowed:
-        return fallback
-    # Last resort: any token from the allowed set, deterministically chosen.
-    return sorted(allowed)[0] if allowed else None
-
-
-def apply_phase2_schema_counter_repairs(
-    project_dir: str | Path,
-    signals: list[GraphCounterSignal],
-) -> list[str]:
-    """Apply deterministic Phase 2 repairs for purely mechanical contract edits.
-
-    Creative rewrites still belong to the REP workers. This function only handles
-    corrections where the rule layer already knows the exact target value, such
-    as increasing a suggested_duration to the computed dialogue minimum or
-    removing placeholder prop groups that do not map to the skeleton.
-    """
-    base = Path(project_dir)
-    changed_paths: list[str] = []
-    by_scene: dict[int, list[GraphCounterSignal]] = {}
-    for signal in signals:
-        if signal.scene_number:
-            by_scene.setdefault(signal.scene_number, []).append(signal)
-
-    for scene_number, scene_signals in sorted(by_scene.items()):
-        draft_path = base / "creative_output" / "scenes" / f"scene_{scene_number:02d}_draft.md"
-        if not draft_path.exists():
-            continue
-        text = draft_path.read_text(encoding="utf-8", errors="replace")
-        changed = False
-        for signal in scene_signals:
-            updated = text
-            did_change = False
-            if signal.issue_type in {
-                "dialogue_coverage_duration_too_short",
-                "suggested_duration_too_short_for_dialogue",
-            }:
-                duration = _required_duration_from_signal(signal)
-                if duration is not None:
-                    updated, did_change = _replace_frame_contract_value(
-                        text,
-                        signal,
-                        "suggested_duration",
-                        str(duration),
-                    )
-            elif signal.issue_type == "invalid_controlled_value" and signal.schema_path in CONTROLLED_VALUES:
-                # Generalized canonical-token snap-back for the remaining
-                # controlled frame fields.
-                replacement = _canonical_token_for(
-                    signal.schema_path, signal.current_value
-                )
-                if replacement:
-                    updated, did_change = _replace_frame_contract_value(
-                        text,
-                        signal,
-                        signal.schema_path,
-                        replacement,
-                    )
-            elif (
-                signal.issue_type == "dialogue_coverage_anchor_missing"
-                and signal.schema_path == "dialogue.coverage_anchor"
-            ):
-                # An unresolvable anchor on a non-dialogue frame is
-                # almost always the LLM mis-tagging a frame whose true
-                # coverage is "none". Snap coverage to none and drop
-                # the orphan anchor so Phase 3 doesn't try to wire the
-                # frame to a dialogue partner that doesn't exist.
-                updated, did_change = _replace_frame_contract_value(
-                    text,
-                    signal,
-                    "dialogue.coverage",
-                    "none",
-                )
-                if did_change:
-                    text = updated
-                    updated, _ = _remove_frame_contract_prefix(
-                        text,
-                        signal,
-                        "dialogue.coverage_anchor",
-                    )
-            elif (
-                signal.issue_type == "missing_prop_contract_keys"
-                and signal.schema_path.startswith("prop.")
-            ):
-                # The Phase 2 LLM frequently emits a prop reference like
-                # `| prop.prop_fabric_bolt.holder_cast_id: cast_petey`
-                # without the REQUIRED_PROP_CONTRACT_KEYS bundle
-                # (condition / screen_position / frame_role). Per-prop
-                # defaults are deterministic and harmless: an unspecified
-                # prop is `intact` (its base bible state), `frame_center`
-                # screen position, and `passive_present` role. The LLM
-                # is free to overwrite these on the next round if it has
-                # a richer story-driven value to offer.
-                prop_id = signal.schema_path.split(".", 1)[1]
-                missing_keys = [
-                    k.strip()
-                    for k in (signal.current_value or "").split(",")
-                    if k.strip()
-                ]
-                _PROP_DEFAULTS = {
-                    "condition": "intact",
-                    "screen_position": "frame_center",
-                    "frame_role": "passive_present",
-                }
-                cumulative_text = text
-                cumulative_change = False
-                for key in missing_keys:
-                    default = _PROP_DEFAULTS.get(key)
-                    if default is None:
-                        continue
-                    cumulative_text, key_changed = _replace_frame_contract_value(
-                        cumulative_text,
-                        signal,
-                        f"prop.{prop_id}.{key}",
-                        default,
-                    )
-                    cumulative_change = cumulative_change or key_changed
-                if cumulative_change:
-                    updated, did_change = cumulative_text, True
-            elif (
-                signal.issue_type
-                in {"missing_cast_contract_keys", "missing_visible_cast_contract"}
-                and signal.schema_path.startswith("cast.")
-            ):
-                # Same pattern as props: a visible cast member needs the
-                # REQUIRED_CAST_CONTRACT_KEYS bundle (screen_position,
-                # looking_at, facing_direction, eye_direction, emotion,
-                # posture). The neutral defaults below describe a cast
-                # member who is present and visible but not actively
-                # framed — a starting position the LLM can refine on
-                # the next round. Without these defaults, a multi-cast
-                # frame with one fully-described character and another
-                # who only appears in dialogue as a name dead-ends the
-                # REP loop.
-                cast_id = signal.schema_path.split(".", 1)[1]
-                missing_keys = [
-                    k.strip()
-                    for k in (signal.current_value or "").split(",")
-                    if k.strip()
-                ]
-                _CAST_DEFAULTS = {
-                    "screen_position": "frame_center",
-                    "looking_at": "camera",
-                    "facing_direction": "toward_camera",
-                    "eye_direction": "forward",
-                    "emotion": "neutral",
-                    "posture": "standing",
-                }
-                cumulative_text = text
-                cumulative_change = False
-                for key in missing_keys:
-                    default = _CAST_DEFAULTS.get(key)
-                    if default is None:
-                        continue
-                    cumulative_text, key_changed = _replace_frame_contract_value(
-                        cumulative_text,
-                        signal,
-                        f"cast.{cast_id}.{key}",
-                        default,
-                    )
-                    cumulative_change = cumulative_change or key_changed
-                if cumulative_change:
-                    updated, did_change = cumulative_text, True
-            elif (
-                signal.issue_type == "missing_background_action"
-                and signal.schema_path
-                in {
-                    "background_visual_description",
-                }
-            ):
-                # Missing background motion narration. Inject a generic
-                # ambient placeholder; Phase 3 reads this and uses it
-                # only when no scene-specific environmental life is
-                # available. Specific details still come from the LLM
-                # on the next round if it has them.
-                updated, did_change = _replace_frame_contract_value(
-                    text,
-                    signal,
-                    "background_visual_description",
-                    "ambient environmental motion (rule-layer default)",
-                )
-            elif signal.issue_type == "unknown_prop_id" and signal.current_value:
-                updated, did_change = _remove_frame_contract_prefix(
-                    text,
-                    signal,
-                    f"prop.{signal.current_value}",
-                )
-            if did_change:
-                text = updated
-                changed = True
-        if changed:
-            draft_path.write_text(text, encoding="utf-8")
-            changed_paths.append(str(draft_path))
-    return changed_paths
-
-
-__all__ = [
-    "GraphCounterSignal",
-    "apply_phase2_schema_counter_repairs",
-    "build_counterwave_context_by_scene",
-    "build_schema_template_context_by_scene",
-    "collect_phase2_schema_counter_signals",
-    "counter_signals_to_issues",
-    "group_counter_signals_by_scene",
-]
-```
-
-## `pipeline/graph/qa_agent.py`
-
-```python
-"""QA tidy-up pass — runs after Phase 2 quality gates to fill the kind of
-gap they only report as warnings.
-
-Product philosophy: phase gates stay warning-only so the pipeline doesn't
-block on soft signals. A pluggable registry of ``QATidier`` implementations
-runs at the tail of Phase 2, each one inspecting the narrative graph for a
-specific class of gap (dialogue density, missing cast profile fields,
-unsettled staging drift, etc.), optionally calling Grok with tight
-contextual prompts, and writing results back through the standard
-``graph.store.save()`` path. Every inference is logged through the
-structured event sink so the UI can show "QA filled 29 reaction beats in
-Phase 2".
-
-This module ships ``DialogueDensityTidier`` as the first concrete case —
-the one Interknotted tripped in production (19/85 frames carried dialogue,
-target 45%+). More tidiers slot in against the same protocol; add them to
-``TIDIERS`` at the bottom of this file.
-"""
-
-from __future__ import annotations
-
-import asyncio
-import logging
-import os
-from dataclasses import dataclass, field
-from functools import lru_cache
-from typing import Any, Awaitable, Callable, Protocol
-
-from pipeline.graph.frame_dialogue import (
-    dialogue_records_by_id,
-    frame_dialogue_ids,
-    iter_frame_dialogue_records,
-)
-from pipeline.graph.schema import FrameNode, NarrativeGraph
-from pipeline.llm.xai_client import XAIClient, build_prompt_cache_key
-
-logger = logging.getLogger(__name__)
-
-# ─── Tidier protocol ─────────────────────────────────────────────────────────
-
-
-@dataclass
-class QAGap:
-    """A single gap the tidier wants to fix. Free-form context via ``data``
-    so tidiers don't fight over a rigid schema."""
-
-    tidier: str
-    gap_id: str  # stable id — usually the frame_id / cast_id / etc.
-    severity: str  # "warn" | "error"
-    description: str
-    data: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class QAApplied:
-    """A single applied fix. Echoed into pipeline_events so ops can audit."""
-
-    gap_id: str
-    action: str  # tidier-defined — e.g. "link_reaction", "fill_profile"
-    rationale: str = ""
-    details: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class TidyResult:
-    name: str
-    gaps_found: int = 0
-    resolved: int = 0
-    skipped: int = 0
-    failed: int = 0
-    applied: list[QAApplied] = field(default_factory=list)
-    errors: list[str] = field(default_factory=list)
-
-    def summary(self) -> str:
-        return (
-            f"{self.name}: {self.resolved}/{self.gaps_found} resolved, "
-            f"{self.skipped} skipped, {self.failed} failed"
-        )
-
-
-class QATidier(Protocol):
-    name: str
-
-    def check(self, graph: NarrativeGraph) -> list[QAGap]: ...
-
-    async def tidy(
-        self,
-        graph: NarrativeGraph,
-        gaps: list[QAGap],
-        *,
-        api_key: str,
-        concurrency: int,
-    ) -> TidyResult: ...
-
-
-# ─── Dialogue density tidier ─────────────────────────────────────────────────
-
-# Same model used by the primary graph pipeline so QA inferences
-# follow its cost and quality envelope.
-_QA_MODEL = "grok-latest"
-_QA_TEMPERATURE = 0.2
-_QA_MAX_TOKENS = [REDACTED]
-
-_DIALOGUE_TARGET_RATIO = 0.45  # matches the Phase 2 gate's 45% floor
-_MAX_WINDOW_DIALOGUES = 8  # frames look at up to this many dialogue options
-
-_DIALOGUE_TIDY_SYSTEM_PROMPT = """You are a post-production continuity editor cleaning up a narrative graph.
-
-Your only job: for a given silent frame, decide whether it naturally plays UNDER an adjacent dialogue line as a listener / reaction beat, and if so which one.
-
-Rules:
-- Pick a dialogue only if the cast on-screen in the silent frame could plausibly be hearing the line (same beat, not the speaker).
-- Prefer dialogue whose primary_visual_frame is within ±2 frames of the silent frame.
-- If the silent frame is obviously an action beat (a cut to a prop, a transition, no cast present, a POV shot of something unrelated), return action=skip.
-- Never invent a new dialogue line. Never change what someone says. You only LINK an existing dialogue to a silent frame as reaction coverage.
-
-Return strict JSON matching the schema you receive."""
-
-_DIALOGUE_TIDY_SCHEMA = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["frame_id", "action", "rationale"],
-    "properties": {
-        "frame_id": {"type": "string"},
-        "action": {
-            "type": "string",
-            "enum": ["link_reaction", "skip"],
-        },
-        "dialogue_id": {
-            "type": ["string", "null"],
-            "description": "Required when action=link_reaction. Must match one of the candidate_dialogues dialogue_id values.",
-        },
-        "rationale": {"type": "string"},
-    },
-}
-
-_DIALOGUE_TIDY_CACHE_KEY = [REDACTED]
-    "dialogue_tidy",
-    _DIALOGUE_TIDY_SYSTEM_PROMPT,
-)
-
-
-@lru_cache(maxsize=4)
-def _xai_client(api_key: str) -> XAIClient:
-    return XAIClient(api_key=api_key or os.environ.get("XAI_API_KEY", ""))
-
-
-def _frame_carries_dialogue(frame: FrameNode) -> bool:
-    return bool(frame.is_dialogue or frame_dialogue_ids(frame))
-
-
-def _frame_window(graph: NarrativeGraph, frame_id: str, radius: int = 3) -> list[str]:
-    try:
-        idx = graph.frame_order.index(frame_id)
-    except ValueError:
-        return []
-    lo = max(0, idx - radius)
-    hi = min(len(graph.frame_order), idx + radius + 1)
-    return [fid for fid in graph.frame_order[lo:hi] if fid != frame_id]
-
-
-def _summarize_dialogue(record: dict[str, Any]) -> dict[str, Any]:
-    text = str(record.get("raw_line") or record.get("line") or "").strip()
-    if len(text) > 240:
-        text = text[:237] + "..."
-    return {
-        "dialogue_id": record.get("dialogue_id", ""),
-        "beat_id": record.get("beat_id", ""),
-        "scene_id": record.get("beat_id", ""),
-        "speaker_cast_id": record.get("cast_id", ""),
-        "primary_visual_frame": record.get("primary_visual_frame", ""),
-        "text": text,
-    }
-
-
-def _summarize_frame(graph: NarrativeGraph, frame_id: str) -> dict[str, Any]:
-    frame = graph.frames.get(frame_id)
-    if frame is None:
-        return {"frame_id": frame_id}
-    cast_ids = list(getattr(frame, "cast_ids", []) or [])
-    if not cast_ids:
-        cast_ids = [
-            record.cast_id
-            for record in getattr(frame, "cast_visible", []) or []
-            if getattr(record, "cast_id", "")
-        ]
-    return {
-        "frame_id": frame.frame_id,
-        "beat_id": frame.beat_id,
-        "scene_id": frame.beat_id,
-        "source_text": (frame.source_text or frame.narrative_beat or "")[:200],
-        "is_dialogue": frame.is_dialogue,
-        "cast_on_screen": sorted(cast_ids),
-    }
-
-
-class DialogueDensityTidier:
-    """Link silent frames to adjacent dialogue lines as reaction coverage
-    when overall density is below the Phase 2 gate's 45% target.
-
-    Never creates new dialogue text and never rewrites what someone says.
-    Only mutation is ``frame.dialogue_ids`` so the frame carries reaction
-    coverage through the frame-owned dialogue compatibility surface.
-    """
-
-    name = "dialogue_density"
-
-    def check(self, graph: NarrativeGraph) -> list[QAGap]:
-        frames = graph.frame_order
-        total = len(frames)
-        if total < 2:
-            return []
-        dialogue_frames = [
-            fid
-            for fid in frames
-            if (frame := graph.frames.get(fid)) is not None
-            and _frame_carries_dialogue(frame)
-        ]
-        ratio = len(dialogue_frames) / total
-        if ratio >= _DIALOGUE_TARGET_RATIO:
-            return []
-
-        # Only queue frames that (a) are silent, (b) belong to a beat that
-        # actually contains at least one dialogue record — a silent frame in
-        # a totally silent beat isn't a coverage gap, it's just action.
-        beats_with_dialogue: set[str] = {
-            str(record.get("beat_id") or "")
-            for record in iter_frame_dialogue_records(graph)
-            if str(record.get("beat_id") or "")
-        }
-
-        gaps: list[QAGap] = []
-        for fid in frames:
-            frame = graph.frames.get(fid)
-            if frame is None or _frame_carries_dialogue(frame):
-                continue
-            if frame.beat_id not in beats_with_dialogue:
-                continue
-            gaps.append(
-                QAGap(
-                    tidier=self.name,
-                    gap_id=fid,
-                    severity="warn",
-                    description=(
-                        f"Silent frame {fid} in beat {frame.beat_id}; "
-                        f"overall density {ratio:.0%} below {_DIALOGUE_TARGET_RATIO:.0%} target."
-                    ),
-                    data={"beat_id": frame.beat_id},
-                )
-            )
-        return gaps
-
-    async def tidy(
-        self,
-        graph: NarrativeGraph,
-        gaps: list[QAGap],
-        *,
-        api_key: str,
-        concurrency: int,
-    ) -> TidyResult:
-        result = TidyResult(name=self.name, gaps_found=len(gaps))
-        if not gaps:
-            return result
-
-        # Progress markers so the UI shows which silent frame we're
-        # currently inferring coverage for, not just a generic "QA tidy".
-        try:
-            from pipeline.graph.progress_markers import emit_activity, emit_checkpoint, emit_substage  # type: ignore
-
-            emit_substage(
-                phase=2,
-                stage="2d",
-                label=f"QA dialogue tidy ({len(gaps)} silent frames)",
-            )
-            _emit_activity = emit_activity
-            _emit_checkpoint = emit_checkpoint
-        except Exception:  # noqa: BLE001
-            def _emit_activity(**_: object) -> None:  # type: ignore[misc]
-                pass
-
-            def _emit_checkpoint(**_: object) -> None:  # type: ignore[misc]
-                pass
-
-        # Pre-index dialogues by beat so the Grok prompt can enumerate
-        # realistic candidates per gap without round-tripping the whole list.
-        dialogues_by_beat: dict[str, list[dict[str, Any]]] = {}
-        for record in iter_frame_dialogue_records(graph):
-            beat_id = str(record.get("beat_id") or "")
-            if beat_id:
-                dialogues_by_beat.setdefault(beat_id, []).append(record)
-
-        client = _xai_client(api_key)
-        semaphore = asyncio.Semaphore(max(1, concurrency))
-        total = len(gaps)
-        completed = 0
-        completed_lock = asyncio.Lock()
-
-        async def classify(gap: QAGap) -> dict[str, Any]:
-            nonlocal completed
-            frame_id = gap.gap_id
-            _emit_activity(
-                kind="frame",
-                id=frame_id,
-                action="qa_dialogue_tidy",
-                done=completed,
-                total=total,
-            )
-            beat_id = str(gap.data.get("beat_id") or gap.data.get("scene_id") or "")
-            candidates = dialogues_by_beat.get(beat_id, [])
-            # Rank candidates by proximity to the silent frame, cap to
-            # _MAX_WINDOW_DIALOGUES so the prompt stays small.
-            if candidates and frame_id in graph.frame_order:
-                frame_idx = graph.frame_order.index(frame_id)
-
-                def _distance(record: dict[str, Any]) -> int:
-                    try:
-                        primary_frame = str(record.get("primary_visual_frame") or "")
-                        return abs(graph.frame_order.index(primary_frame) - frame_idx)
-                    except ValueError:
-                        return 10_000
-
-                candidates = sorted(candidates, key=_distance)[:_MAX_WINDOW_DIALOGUES]
-
-            if not candidates:
-                _emit_checkpoint(
-                    kind="frame",
-                    id=frame_id,
-                    status="succeeded",
-                    action="qa_dialogue_tidy",
-                    resolution="skip",
-                    reason="no-candidates",
-                )
-                async with completed_lock:
-                    completed += 1
-                return {"frame_id": frame_id, "action": "skip", "rationale": "no-candidates"}
-
-            frame_summary = _summarize_frame(graph, frame_id)
-            window = [_summarize_frame(graph, fid) for fid in _frame_window(graph, frame_id)]
-            dialogues = [_summarize_dialogue(d) for d in candidates]
-
-            user_payload = {
-                "frame": frame_summary,
-                "adjacent_frames": window,
-                "candidate_dialogues": dialogues,
-            }
-
-            async with semaphore:
-                try:
-                    import json as _json
-
-                    response = await client.generate_json(
-                        system_prompt=_DIALOGUE_TIDY_SYSTEM_PROMPT,
-                        prompt=_json.dumps(user_payload, ensure_ascii=False),
-                        schema=_DIALOGUE_TIDY_SCHEMA,
-                        model=_QA_MODEL,
-                        temperature=_QA_TEMPERATURE,
-                        max_tokens=_QA_MAX_TOKENS,
-                        cache_key=_DIALOGUE_TIDY_CACHE_KEY,
-                        task_hint="qa_dialogue_tidy",
-                        schema_name="dialogue_tidy",
-                    )
-                    response["frame_id"] = frame_id
-                    _emit_checkpoint(
-                        kind="frame",
-                        id=frame_id,
-                        status="succeeded",
-                        action="qa_dialogue_tidy",
-                        resolution=str(response.get("action") or "skip"),
-                    )
-                    async with completed_lock:
-                        completed += 1
-                    return response
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("qa_dialogue_tidy frame %s failed: %s", frame_id, exc)
-                    _emit_checkpoint(
-                        kind="frame",
-                        id=frame_id,
-                        status="failed",
-                        action="qa_dialogue_tidy",
-                        error_type=type(exc).__name__,
-                    )
-                    async with completed_lock:
-                        completed += 1
-                    return {"frame_id": frame_id, "action": "skip", "rationale": f"api_error:{exc}"}
-
-        responses = await asyncio.gather(*(classify(g) for g in gaps), return_exceptions=False)
-
-        records_by_id = dialogue_records_by_id(graph)
-        valid_dialogue_ids = set(records_by_id.keys())
-        for payload in responses:
-            frame_id = str(payload.get("frame_id") or "")
-            action = str(payload.get("action") or "skip")
-            rationale = str(payload.get("rationale") or "")
-            if action == "skip":
-                result.skipped += 1
-                result.applied.append(
-                    QAApplied(
-                        gap_id=frame_id,
-                        action="skip",
-                        rationale=rationale,
-                    )
-                )
-                continue
-            if action != "link_reaction":
-                result.failed += 1
-                result.errors.append(f"{frame_id}: unknown action '{action}'")
-                continue
-            dialogue_id = payload.get("dialogue_id")
-            if not dialogue_id or dialogue_id not in valid_dialogue_ids:
-                result.failed += 1
-                result.errors.append(
-                    f"{frame_id}: link_reaction referenced unknown dialogue_id={dialogue_id}"
-                )
-                continue
-            frame = graph.frames.get(frame_id)
-            dialogue = records_by_id.get(dialogue_id)
-            if frame is None or dialogue is None:
-                result.failed += 1
-                result.errors.append(f"{frame_id}: frame or dialogue no longer present")
-                continue
-
-            # Apply the tidy: add dialogue_id to the frame. The frame-owned
-            # graph no longer mutates a separate dialogue reaction list.
-            if dialogue_id not in frame.dialogue_ids:
-                frame.dialogue_ids.append(dialogue_id)
-
-            result.resolved += 1
-            result.applied.append(
-                QAApplied(
-                    gap_id=frame_id,
-                    action="link_reaction",
-                    rationale=rationale,
-                    details={"dialogue_id": dialogue_id, "speaker": dialogue.get("cast_id", "")},
-                )
-            )
-        return result
-
-
-# ─── Registry + entry point ──────────────────────────────────────────────────
-
-TIDIERS: list[QATidier] = [DialogueDensityTidier()]
-
-
-async def run_qa_tidy(
-    graph: NarrativeGraph,
-    *,
-    api_key: str = "",
-    concurrency: int = 40,
-    event_sink: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None,
-    store: object | None = None,
-) -> list[TidyResult]:
-    """Run every registered tidier against ``graph`` in order.
-
-    ``graph`` is mutated in place. When ``store`` is passed, the graph is
-    saved after each tidier that resolved >0 gaps — so a crash between
-    tidiers doesn't lose the earlier tidiers' work. The caller can still
-    save once at the end for the final state; saves are idempotent.
-
-    ``event_sink`` (optional) receives (event_name, payload) for every
-    resolved / skipped / failed gap so the caller can route them into the
-    ``screenwire_pipeline_events`` sink without this module taking a hard
-    dependency on ``persistence.runtime``.
-    """
-    results: list[TidyResult] = []
-    for tidier in TIDIERS:
-        gaps = tidier.check(graph)
-        if not gaps:
-            results.append(TidyResult(name=tidier.name))
-            continue
-        logger.info(
-            "qa_tidy.start tidier=%s gaps=%d concurrency=%d",
-            tidier.name,
-            len(gaps),
-            concurrency,
-        )
-        result = await tidier.tidy(graph, gaps, api_key=api_key, concurrency=concurrency)
-        results.append(result)
-        logger.info("qa_tidy.done %s", result.summary())
-        # Per-tidier save: if this tidier actually resolved gaps, persist
-        # immediately so a later tidier's crash doesn't roll back its
-        # contribution. checkpoint() is fingerprint-gated and atomic,
-        # fires the Supabase snapshot sync fire-and-forget.
-        if store is not None and result.resolved > 0:
-            try:
-                store.checkpoint(graph, reason=f"qa_tidy:{tidier.name}")  # type: ignore[union-attr]
-                logger.info(
-                    "qa_tidy.persisted %s (%d frame(s) linked)",
-                    tidier.name,
-                    result.resolved,
-                )
-            except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "qa_tidy.persist_failed tidier=%s error=%s", tidier.name, exc
-                )
-        if event_sink is not None:
-            for applied in result.applied:
-                try:
-                    await event_sink(
-                        "qa_inference",
-                        {
-                            "tidier": tidier.name,
-                            "gap_id": applied.gap_id,
-                            "action": applied.action,
-                            "rationale": applied.rationale,
-                            "details": applied.details,
-                        },
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    logger.debug("qa_tidy event_sink failed: %s", exc)
-    return results
-```
-
 ## `pipeline/graph/reference_collector.py`
 
 ```python
@@ -135558,7 +131256,7 @@ def write_scene_map(project_dir: Path, scene_map: dict[str, Any], source_file_na
 ```python
 """Deterministic Scene Pack artifact builder.
 
-Scene Packs make each skeleton scene independently consumable by prose workers.
+Scene Packs make each skeleton scene independently consumable by Stage 2 writers.
 They are derived from ``creative_output/outline_skeleton.md`` without LLM calls.
 """
 
@@ -136976,13 +132674,9 @@ class Posture(str, Enum):
     RUNNING = "running"
     LEANING = "leaning"
     HUNCHED = "hunched"
-    # Action-oriented postures added 2026-05-03 — Phase 2 prose REP
-    # consistently emitted these for combat / stunt scenes (Power
-    # Rangers audit, scene 6: Marvin Crane "falling" through a
-    # warehouse skylight) and the validator's narrower set caused
-    # rep_did_not_converge fails. The reference vocab in
-    # `graph/prose_schema_counterwave.py:POSTURE_VALUES` and the
-    # prompt-instruction strings in run_pipeline.py mirror this list.
+    # Action-oriented postures added 2026-05-03 after combat / stunt
+    # scenes needed canonical falling/striking/lunging states. Stage 2
+    # node-REP schemas and prompts mirror this list.
     FALLING = "falling"
     STRIKING = "striking"
     LUNGING = "lunging"
@@ -137012,349 +132706,6 @@ class CastStateTag(str, Enum):
     DISGUISED = "disguised"
     NIGHT = "night"
     EXHAUSTED = "exhausted"
-```
-
-## `pipeline/graph/schema_keeper_sensitivities.py`
-
-```python
-"""Deterministic schema-keeper agents for the Phase 2 REP loop.
-
-In the Ripple Effect Protocol (Chopra et al. 2025), agents share not only
-their decisions but also lightweight sensitivities — signals describing
-how their decisions would change if key environmental variables shifted.
-The Phase 2 prose REP previously had only emergent agents (one prose
-worker per scene) sharing emergent, LLM-synthesized sensitivities. The
-schema invariants (controlled-vocabulary closures, required-field
-completeness, dialogue-coverage anchor resolution, etc.) were left to
-the prose workers to discover via the post-hoc counterwave validator,
-which produced reactive issue lists only AFTER a round had already
-written invalid prose.
-
-Schema-keeper agents close that gap. Each agent owns one schema
-invariant. Its "sensitivity" is a closed-form, deterministic message
-computed from the schema itself, not from an LLM call. The agents
-participate in the REP graph as authoritative neighbors of every prose
-worker every round, so the round-1 context already carries the
-convergence-critical rules. This converts schema enforcement from a
-post-hoc rejection signal into a proactive coordination primitive,
-moving most violations out of the REP loop entirely (the prose worker
-sees the rule before it writes the offending token, not after).
-
-Each agent here is small and stateless. Adding a new invariant means
-appending one entry to ``SCHEMA_KEEPER_AGENTS`` — no new wiring in the
-pipeline.
-"""
-
-from __future__ import annotations
-
-from dataclasses import dataclass
-from typing import Iterable
-
-from .prose_schema_counterwave import CONTROLLED_VALUES
-
-
-@dataclass(frozen=True)
-class SchemaKeeperSensitivity:
-    """One schema invariant, formatted as a REP-shaped sensitivity message.
-
-    The fields mirror the structure of an LLM-synthesized prose
-    sensitivity (see ``ProseSensitivity`` in ``graph/coordinator.py``)
-    so prose workers can read both
-    kinds of signals through the same parsing template.
-
-    - ``agent_id`` — stable identity (``schema_keeper.<topic>``). Used
-      in the rendered block header so the LLM can see the same agent's
-      ripple across rounds.
-    - ``schema_path`` — the field path the rule constrains
-      (``shot_description``, ``dialogue.coverage_anchor``, …).
-    - ``rule`` — natural-language directive describing the invariant
-      and what to do when it would be violated. Phrased as a
-      sensitivity ("if X, then Y") so it composes with the existing
-      neighbor-sensitivity language model.
-    - ``invariant_kind`` — short tag (``closed_set``, ``required``,
-      ``conditional``, ``parse_marker``) so the LLM can categorize
-      the constraint type at a glance.
-    - ``on_violation`` — what happens at the validator if the rule is
-      ignored. Surfacing the failure mode in the sensitivity itself
-      keeps the LLM honest about which rules are soft suggestions vs
-      hard fails.
-    """
-
-    agent_id: str
-    schema_path: str
-    rule: str
-    invariant_kind: str
-    on_violation: str
-
-
-def _vocab_block(path: str) -> str:
-    tokens = sorted(CONTROLLED_VALUES.get(path, set()))
-    return ", ".join(tokens) if tokens else "(none)"
-
-
-def _all_controlled_vocabularies_block() -> str:
-    lines = []
-    for path in sorted(CONTROLLED_VALUES.keys()):
-        lines.append(f"    {path} ∈ {{{_vocab_block(path)}}}")
-    return "\n".join(lines)
-
-
-SCHEMA_KEEPER_AGENTS: tuple[SchemaKeeperSensitivity, ...] = (
-    SchemaKeeperSensitivity(
-        agent_id="schema_keeper.scene_header",
-        schema_path="///SCENE",
-        rule=(
-            "Every scene_NN_draft.md MUST begin with `///SCENE: scene_NN` as "
-            "the first non-empty line. The Phase 2 assembler counts scene "
-            "headers via regex against the expected scene_count from "
-            "scene_map.json; a draft that writes prose without this header "
-            "is invisible to the assembler and triggers `Scene coverage "
-            "incomplete: wrote N/M ///SCENE blocks` even though the scene "
-            "content exists on disk."
-        ),
-        invariant_kind="parse_marker",
-        on_violation=(
-            "quality_gate_phase_2: Scene coverage incomplete (regex miss)"
-        ),
-    ),
-    SchemaKeeperSensitivity(
-        agent_id="schema_keeper.frame_contract_required",
-        schema_path="///FRAME_CONTRACT",
-        rule=(
-            "Every `///FRAME_CONTRACT:` block MUST emit these required "
-            "lines (one per line, in any order, exact key spelling): "
-            "shot_description, background_visual_description, "
-            "sfx_description, atmospheric_sound_description, emotional_arc, "
-            "visual_flow_element, dialogue.coverage, suggested_duration. "
-            "Missing any of these is a hard fail. The schema is "
-            "load-bearing for Phase 3 (graph composition reads each "
-            "key directly); incomplete frames cannot be inferred."
-        ),
-        invariant_kind="required",
-        on_violation=(
-            "prose_schema_counterwave: missing_<key> hard signal"
-        ),
-    ),
-    SchemaKeeperSensitivity(
-        agent_id="schema_keeper.controlled_vocab",
-        schema_path="(all closed-vocabulary paths)",
-        rule=(
-            "Closed-set tokens only. Never invent synonyms. The accepted "
-            "vocabularies are exactly:\n"
-            f"{_all_controlled_vocabularies_block()}\n"
-            "Common LLM near-misses to avoid: `transition` is NOT a "
-            "valid `visual_flow_element` — use `motion`. The "
-            "rule-layer auto-snaps the closest synonym, but every "
-            "snap counts against the round budget; emit canonical "
-            "tokens directly."
-        ),
-        invariant_kind="closed_set",
-        on_violation=(
-            "prose_schema_counterwave: invalid_controlled_value hard signal"
-        ),
-    ),
-    SchemaKeeperSensitivity(
-        agent_id="schema_keeper.dialogue_coverage",
-        schema_path="dialogue.coverage_anchor",
-        rule=(
-            "Conditional invariant on `dialogue.coverage_anchor`:\n"
-            "  IF `dialogue.coverage` ∈ {reaction, listener, "
-            "under_dialogue}, THEN `dialogue.coverage_anchor` MUST point "
-            "to a frame in THIS SAME SCENE whose `dialogue.coverage` is "
-            "`primary` (a frame where someone actually speaks).\n"
-            "  IF no `primary` coverage frame exists in this scene, "
-            "set `dialogue.coverage` to `none` and OMIT the "
-            "`coverage_anchor` line entirely.\n"
-            "  NEVER emit `coverage_anchor` on a frame whose coverage "
-            "is `none` or `primary`.\n"
-            "An orphan anchor that doesn't resolve is a hard fail; the "
-            "rule-layer will snap unresolved anchors to coverage=none "
-            "and drop the orphan line, but every snap costs a round."
-        ),
-        invariant_kind="conditional",
-        on_violation=(
-            "prose_schema_counterwave: dialogue_coverage_anchor_missing hard signal"
-        ),
-    ),
-    SchemaKeeperSensitivity(
-        agent_id="schema_keeper.frame_cast",
-        schema_path="cast.<id>.*",
-        rule=(
-            "For every cast member visible in the frame (per the "
-            "skeleton's per-scene cast manifest), emit a complete "
-            "`cast.<canonical_cast_id>.*` group with these required "
-            "keys: screen_position, looking_at, facing_direction, "
-            "eye_direction, emotion, posture. Use canonical `cast_*` "
-            "IDs verbatim from the skeleton — never aliases, never "
-            "free-form names. A frame that introduces or features a "
-            "cast member without a cast.<id>.* group is "
-            "schema-incomplete and Phase 3 cannot place them."
-        ),
-        invariant_kind="required",
-        on_violation=(
-            "prose_schema_counterwave: missing_cast_group hard signal"
-        ),
-    ),
-    SchemaKeeperSensitivity(
-        agent_id="schema_keeper.frame_prop",
-        schema_path="prop.<id>.*",
-        rule=(
-            "When you reference any prop in a frame, emit the COMPLETE "
-            "REQUIRED_PROP_CONTRACT_KEYS bundle for it: "
-            "`prop.<prop_id>.condition` (one of: intact, selected, "
-            "damaged, open), `prop.<prop_id>.screen_position` (frame_left, "
-            "frame_center, frame_right, foreground, or background), and "
-            "`prop.<prop_id>.frame_role` (one of: active_held, "
-            "active_focal, passive_present, transferred, introduced). "
-            "A partial prop bundle (e.g. emitting only `holder_cast_id` "
-            "without `condition`) is the most common Phase 2 hard fail "
-            "pattern in REP rounds — the rule-layer auto-snaps missing "
-            "keys to neutral defaults, but every snap costs a round."
-        ),
-        invariant_kind="required",
-        on_violation=(
-            "prose_schema_counterwave: missing_prop_contract_keys hard signal"
-        ),
-    ),
-    SchemaKeeperSensitivity(
-        agent_id="schema_keeper.dialogue_frame_split",
-        schema_path="| dlg / dialogue.coverage / screenplay_dialogue",
-        rule=(
-            "Dialogue handling rules at the frame level (each rule is a hard "
-            "fail when violated):\n"
-            "  (a) ONE primary dialogue turn PER frame. If a beat contains "
-            "two speakers exchanging lines, split it into adjacent `| dlg` "
-            "frames — one frame per speaker turn — each with its own "
-            "`///FRAME_CONTRACT` block.\n"
-            "  (b) Each dialogue line on a primary frame must fit the video "
-            "model's per-frame max (cap is enforced by the validator); long "
-            "monologues must be broken across multiple `| dlg` frames so no "
-            "single frame's screenplay_dialogue exceeds the cap.\n"
-            "  (c) A frame whose parser marker includes `| dlg` MUST set "
-            "`dialogue.coverage` to `primary` or `under_dialogue`.\n"
-            "  (d) Conversely, a frame whose `dialogue.coverage` is "
-            "`primary` MUST include `| dlg` in its parser marker AND emit "
-            "the screenplay dialogue in the prose. If you decide the frame "
-            "is reaction/listener instead, drop the `| dlg` marker and set "
-            "coverage accordingly. These two states must agree."
-        ),
-        invariant_kind="conditional",
-        on_violation=(
-            "prose_schema_counterwave: primary_dialogue_missing_marker / "
-            "dialogue_marker_coverage_mismatch / "
-            "multiple_primary_dialogue_turns_in_frame / "
-            "dialogue_line_exceeds_video_model_max hard signals"
-        ),
-    ),
-    SchemaKeeperSensitivity(
-        agent_id="schema_keeper.wardrobe_continuity",
-        schema_path="cast.<id>.clothing_current / cast_states / state_tag",
-        rule=(
-            "Wardrobe is sticky and source-bound. Two invariants:\n"
-            "  (a) Within a scene, every frame's `clothing_current` for a "
-            "given cast member MUST be identical UNLESS the scene's prose "
-            "explicitly narrates that character changing clothes. Do not "
-            "improvise per-frame garments (e.g. swapping a coat in and out, "
-            "adding/removing accessories) for visual variety — Phase 5 "
-            "treats `clothing_current` as authoritative and any drift "
-            "becomes a continuity break in the rendered film.\n"
-            "  (b) `clothing_current` MUST be drawn EXACTLY from the cast "
-            "member's `state_tag` wardrobe: when `active_state_tag=base` "
-            "use the base wardrobe from the skeleton's ///CAST identity "
-            "verbatim; when `active_state_tag=<variant>` use only that "
-            "variant's documented garments. Never name a garment that is "
-            "not in the cast's declared wardrobe (base + listed variants). "
-            "If the source narrates a wardrobe change without a matching "
-            "state_tag, that is a skeleton bug — flag it via the prose "
-            "instead of silently inventing the new garment.\n"
-            "  Reciprocal: if the source narrates a meaningful wardrobe "
-            "or workwear shift (closing shop, end of shift, returning home, "
-            "putting on a coat to go out, drying off after rain) and no "
-            "state_tag covers it, the prose worker must NOT smuggle that "
-            "shift into clothing_current — it must instead emit a "
-            "`wardrobe_shift_unanchored` note in the scene draft so the "
-            "skeleton can mint the missing state_tag in the next round."
-        ),
-        invariant_kind="conditional",
-        on_violation=(
-            "prose_schema_counterwave: wardrobe_drift_in_scene / "
-            "clothing_current_outside_declared_wardrobe / "
-            "wardrobe_shift_unanchored hard signals"
-        ),
-    ),
-    SchemaKeeperSensitivity(
-        agent_id="schema_keeper.background_action",
-        schema_path="background_visual_description",
-        rule=(
-            "Every frame must include some narration of background "
-            "motion or environmental life so Phase 3 doesn't invent it. "
-            "For an essentially static frame, write something like "
-            "`background_visual_description: still environment, faint "
-            "ambient drift only`. For a frame with active background, "
-            "narrate what the camera sees moving behind the subject."
-        ),
-        invariant_kind="required",
-        on_violation=(
-            "prose_schema_counterwave: missing_background_action hard signal"
-        ),
-    ),
-)
-
-
-def render_schema_keeper_sensitivities(
-    agents: Iterable[SchemaKeeperSensitivity] = SCHEMA_KEEPER_AGENTS,
-) -> str:
-    """Format the agent set as a single coordination-context block.
-
-    Mirrors the labeled-field layout of
-    ``inject_prose_coordination_context`` so prose workers can parse
-    schema-keeper messages with the same template they use for
-    neighbor sensitivities.
-    """
-    blocks: list[str] = ["SCHEMA-KEEPER SENSITIVITIES (deterministic, every round):"]
-    blocks.append(
-        "These are not soft suggestions. Each entry is a closed-form schema invariant "
-        "owned by a stateless schema-keeper agent that ripples its sensitivity into "
-        "every prose worker every round. Treat the rule as authoritative; the validator "
-        "in graph/prose_schema_counterwave.py emits the listed `on_violation` signal "
-        "when the rule is broken, and quality_gate_phase_2 hard-fails on those signals."
-    )
-    for agent in agents:
-        blocks.append(
-            "\n".join(
-                [
-                    f"- agent_id: {agent.agent_id}",
-                    f"  schema_path: {agent.schema_path}",
-                    f"  invariant_kind: {agent.invariant_kind}",
-                    f"  rule: {agent.rule}",
-                    f"  on_violation: {agent.on_violation}",
-                ]
-            )
-        )
-    return "\n\n".join(blocks)
-
-
-def build_schema_keeper_context_by_scene(
-    scene_numbers: Iterable[int],
-) -> dict[int, str]:
-    """Return the per-scene schema-keeper sensitivity block.
-
-    Currently scene-agnostic — every scene receives the same set of
-    invariants. The signature is per-scene anyway so future agents
-    that depend on scene-local state (e.g. a SceneCastManifestAgent
-    that emits the exact cast_ids visible in scene_NN per the
-    skeleton) can plug in without changing the call site.
-    """
-    rendered = render_schema_keeper_sensitivities()
-    return {scene_number: rendered for scene_number in scene_numbers}
-
-
-__all__ = [
-    "SCHEMA_KEEPER_AGENTS",
-    "SchemaKeeperSensitivity",
-    "build_schema_keeper_context_by_scene",
-    "render_schema_keeper_sensitivities",
-]
 ```
 
 ## `pipeline/graph/schema_migrations.py`
@@ -145798,7 +141149,6 @@ from pipeline import phase6_video_extension as _phase6_video_extension
 from pipeline import phase6_video_media as _phase6_video_media
 from pipeline import phase6_video_stitching as _phase6_video_stitching
 from pipeline import phase6_video_transcription as _phase6_video_transcription
-from pipeline import phase2_round_snapshot as _phase2_round_snapshot
 from pipeline import phase_reuse as _phase_reuse
 from pipeline.cast_identity_quality import (
     is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier,
@@ -145808,10 +141158,6 @@ from pipeline.frame_continuity import (
     apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
     prior_frame_ladder_references as _prior_frame_ladder_references,
-)
-from pipeline.schema_rep_rounds import (
-    schema_rep_round_budget,
-    schema_rep_round_label as _schema_rep_round_label,
 )
 from core.screenwire_contracts import (
     creative_freedom_contract,
@@ -145933,7 +141279,6 @@ PHASE_1_HEALER_MODEL = resolve_model_alias(
     os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest"),
     task_hint="phase1_graph_healer",
 )
-PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
@@ -146448,17 +141793,6 @@ def stop_server() -> None:
 # ---------------------------------------------------------------------------
 
 MANIFEST_PATH: Path | None = None  # Set in main() after --project
-
-# REP round-cap generation. Bumped each time the Phase 2 integrated
-# creative/schema REP ceiling is raised. Stamped into
-# `manifest.phases.phase_2.blockedDetails.rep_round_cap_version` whenever
-# `block_phase(2, "rep_did_not_converge", ...)` fires so the server-side
-# auto-heal in `_ensure_pipeline_catchup` can tell whether a stale block
-# was produced under an older, lower ceiling and a re-run is worth a try.
-#   1 = 7-round cap
-#   2 = 12-round cap
-#   3 = 22-round cap   ← current
-REP_ROUND_CAP_VERSION = 3
 
 
 def _manifest_runtime_context() -> _manifest_runtime.ManifestRuntimeContext:
@@ -147094,26 +142428,11 @@ def quality_gate_phase_1(base: Path) -> list[str]:
     return _dedupe_issues(issues)
 
 
-def _phase2_drop_removed_pose_issues(issues: list[str]) -> list[str]:
-    removed_fragments = (
-        "high_tension_pose_repetition",
-        "cast.*.posture/cast.*.facing_direction",
-    )
-    return [
-        issue
-        for issue in issues
-        if not any(fragment in str(issue) for fragment in removed_fragments)
-    ]
-
-
 def quality_gate_phase_2(base: Path) -> list[str]:
     """Validate mandatory Stage 2 node-REP outputs."""
-    if _single_manifest_mode_enabled():
-        issues = list(_manifest_document_issues(base))
-        issues.extend(_phase2_node_rep_json_issues(base))
-        return _dedupe_issues(issues)
-
-    return _quality_gate_phase_2_creative_output(base, require_skeleton=True)
+    issues = list(_manifest_document_issues(base))
+    issues.extend(_phase2_node_rep_json_issues(base))
+    return _dedupe_issues(issues)
 
 
 def _phase2_node_rep_json_issues(base: Path) -> list[str]:
@@ -147198,170 +142517,6 @@ def _phase2_node_rep_json_issues(base: Path) -> list[str]:
             issues.append(f"frame_contracts[{index}].shot_type_sensitivities must be a list")
             break
     return issues
-
-
-def _quality_gate_phase_2_creative_output(base: Path, *, require_skeleton: bool) -> list[str]:
-    """Validate parser-facing creative_output.md and scene drafts."""
-    issues = []
-    output_size = _project_runtime_config.project_output_size(base)
-    min_scene_drafts = 1 if output_size == "short" else 2
-    if min_scene_drafts != 2:
-        log(f"Phase 2 gate adjusted for output size {output_size}: min_scene_drafts={min_scene_drafts}")
-
-    co = base / "creative_output" / "creative_output.md"
-    creative_text = ""
-    if not co.exists():
-        issues.append("creative_output.md missing")
-    elif co.stat().st_size < 5000:
-        issues.append(f"creative_output.md too small ({co.stat().st_size} bytes) — likely incomplete")
-    else:
-        creative_text = co.read_text(encoding="utf-8")
-        frame_markers = re.findall(
-            r"^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|BEAT:|BEAT_STAGING:|SCENE:|SCENE_STAGING:|DLG:|ADDITION_JUSTIFICATION:)(.+)$",
-            creative_text,
-            flags=re.MULTILINE,
-        )
-        frame_contracts = re.findall(r"^///FRAME_CONTRACT:\s*(.+)$", creative_text, flags=re.MULTILINE)
-        contract_frame_counts = [
-            int(match)
-            for match in re.findall(r"^\|\s*frame_count:\s*(\d+)\s*$", creative_text, flags=re.MULTILINE)
-        ]
-        expected_frames = sum(contract_frame_counts)
-        if "&#10;" in creative_text or "<br>" in creative_text:
-            issues.append(
-                "creative_output.md contains escaped newline markup; scene drafts must use real line breaks"
-            )
-        if not frame_markers:
-            issues.append(
-                "creative_output.md has no parser frame markers; every visual paragraph must start with "
-                "`/// cast:... | cam:...` or `/// cam:...`"
-            )
-        elif len(frame_contracts) != len(frame_markers):
-            issues.append(
-                f"creative_output.md has {len(frame_contracts)} ///FRAME_CONTRACT block(s) for "
-                f"{len(frame_markers)} parser frame marker(s); Phase 2 must enrich every frame before graphing"
-            )
-        elif expected_frames and len(frame_markers) < max(1, int(expected_frames * 0.8)):
-            issues.append(
-                f"creative_output.md has only {len(frame_markers)} parser frame marker(s) for "
-                f"{expected_frames} contracted frame(s)"
-            )
-        if frame_contracts:
-            required_contract_keys = {
-                "action_summary",
-                "video_optimized_prompt_block",
-                "suggested_duration",
-                "visual_flow_element",
-                "emotional_arc",
-                "shot_description",
-                "lighting",
-                "background_visual_description",
-                "sfx_description",
-                "atmospheric_sound_description",
-                "dialogue.coverage",
-            }
-            blocks = re.split(r"^///FRAME_CONTRACT:\s*.*$", creative_text, flags=re.MULTILINE)[1:]
-            for index, block in enumerate(blocks, start=1):
-                keys = {
-                    match.group(1).strip()
-                    for match in re.finditer(r"^\|\s*([^:]+):", block, flags=re.MULTILINE)
-                }
-                missing_keys = sorted(required_contract_keys - keys)
-                if missing_keys:
-                    issues.append(
-                        f"FRAME_CONTRACT #{index} missing required key(s): "
-                        + ", ".join(missing_keys[:6])
-                        + ("..." if len(missing_keys) > 6 else "")
-                    )
-                    break
-                controlled_values = {
-                    "emotional_arc": {"rising", "falling", "static", "peak", "release"},
-                }
-                for key_match in re.finditer(r"^\|\s*([^:]+):\s*(.+?)\s*$", block, flags=re.MULTILINE):
-                    key = key_match.group(1).strip()
-                    value = key_match.group(2).strip()
-                    allowed = controlled_values.get(key)
-                    if allowed is None and key.startswith("cast.") and key.endswith(".posture"):
-                        # Reference the centralized canonical set so this
-                        # gate can never drift from graph.schema.Posture
-                        # / prose_schema_counterwave.POSTURE_VALUES /
-                        # frame_position_rep.POSTURE_VOCAB. The 2026-05-03
-                        # power-rangers run hit rep_did_not_converge here
-                        # because a hardcoded 9-element copy lived in
-                        # this function while the canonical set had grown
-                        # to 12 elements (added falling / striking /
-                        # lunging). Lazy import keeps the cycle clean.
-                        from pipeline.graph.prose_schema_counterwave import POSTURE_VALUES as _POSTURE_VALUES
-                        allowed = set(_POSTURE_VALUES)
-                    elif allowed is None and key.startswith("cast.") and key.endswith(".frame_role"):
-                        allowed = {"subject", "object", "background", "partial", "referenced"}
-                    elif allowed is None and key.startswith("prop.") and key.endswith(".frame_role"):
-                        allowed = {"active_held", "active_focal", "passive_present", "transferred", "introduced"}
-                    if allowed is not None and value and value not in allowed:
-                        issues.append(
-                            f"FRAME_CONTRACT #{index} has invalid controlled value for {key}: "
-                            f"{value!r}; expected one of {', '.join(sorted(allowed))}"
-                        )
-                        break
-                if issues and issues[-1].startswith(f"FRAME_CONTRACT #{index} has invalid controlled value"):
-                    break
-        if creative_text:
-            try:
-                from pipeline.graph.prose_schema_counterwave import (
-                    collect_phase2_schema_counter_signals,
-                    counter_signals_to_issues,
-                )
-
-                issues.extend(counter_signals_to_issues(collect_phase2_schema_counter_signals(base)))
-            except Exception as exc:  # noqa: bare-except-ok
-                issues.append(f"Phase 2 schema counterwave check failed: {exc}")
-
-    skeleton = base / "creative_output" / "outline_skeleton.md"
-    if require_skeleton and not skeleton.exists():
-        issues.append("outline_skeleton.md missing")
-
-    # Check scene drafts exist (written to creative_output/scenes/)
-    scenes_dir = base / "creative_output" / "scenes"
-    if scenes_dir.exists():
-        drafts = list(scenes_dir.glob("*.md"))
-        if len(drafts) < min_scene_drafts:
-            issues.append(
-                f"Only {len(drafts)} scene draft(s) in creative_output/scenes/ — "
-                f"expected at least {min_scene_drafts} for output size {output_size}"
-            )
-    else:
-        issues.append("creative_output/scenes/ directory missing — no scene drafts found")
-
-    # ── Scene-map completeness check ────────────────────────────────────
-    # If a scene_map.json exists (produced by the Phase 1 pre-pass), the
-    # coordinator's creative_output MUST cover every scene in it. Previous
-    # failure mode: coordinator wrote 3 scenes × 5 frames on a
-    # frameBudget=15 project and stopped at act 2, dropping the ending
-    # entirely. The scene map gives us a ground-truth scene count; compare.
-    scene_map_path = base / "source_files" / "scene_map.json"
-    if scene_map_path.exists() and co.exists():
-        try:
-            scene_map = json.loads(scene_map_path.read_text(encoding="utf-8"))
-            expected_scene_count = len(scene_map.get("scenes") or [])
-        except Exception as exc:
-            log_warn(f"Could not parse scene_map.json for completeness check: {exc}")
-            expected_scene_count = 0
-        if expected_scene_count > 0:
-            # Count explicit beat/scene blocks in the produced output.
-            scene_blocks = re.findall(r"^///(?:BEAT|SCENE):\s", creative_text, flags=re.MULTILINE)
-            actual_scene_count = len(scene_blocks)
-            coverage_ratio = actual_scene_count / expected_scene_count
-            if actual_scene_count < expected_scene_count:
-                issues.append(
-                    f"Scene coverage incomplete: wrote {actual_scene_count}/{expected_scene_count} "
-                    f"explicit ///BEAT/SCENE blocks from scene_map.json ({coverage_ratio:.0%})."
-                )
-            else:
-                log(
-                    f"Scene coverage check passed: {actual_scene_count}/{expected_scene_count} "
-                    f"scenes covered ({coverage_ratio:.0%})"
-                )
-    return _dedupe_issues(_phase2_drop_removed_pose_issues(issues))
 
 
 def quality_gate_phase_3(base: Path) -> list[str]:
@@ -147531,42 +142686,6 @@ def _assemble_creative_output_from_drafts(project_dir: Path, scene_numbers: list
         log_warn=log_warn,
         log_fn=log,
     )
-
-
-_parse_marker_fields = _manifest_language_assembly.parse_marker_fields
-_parse_scene_tag_fields = _manifest_language_assembly.parse_scene_tag_fields
-_parse_marker_assignment_for_cast = _manifest_language_assembly.parse_marker_assignment_for_cast
-_stub_frame_contract_for_legacy = _manifest_language_assembly.stub_frame_contract_for_legacy
-
-
-def _repair_creative_output_parity(text: str) -> str:
-    return _manifest_language_assembly.repair_creative_output_parity(text, log_fn=log)
-
-
-_backfill_missing_contract_keys = _manifest_language_assembly.backfill_missing_contract_keys
-_clean_agent_stream_line = _manifest_language_assembly.clean_agent_stream_line
-_extract_scene_draft_from_worker_output = _manifest_language_assembly.extract_scene_draft_from_worker_output
-
-
-def _recover_scene_draft_from_worker_output(
-    project_dir: Path,
-    scene_num: int,
-    result: subprocess.CompletedProcess,
-) -> Path | None:
-    return _manifest_language_assembly.recover_scene_draft_from_worker_output(
-        project_dir,
-        scene_num,
-        result,
-        log_ok=log_ok,
-    )
-
-
-
-def _schema_rep_round_budget(
-    max_rounds_raw: str | None,
-    min_rounds_raw: str | None,
-) -> tuple[int, int | None]:
-    return schema_rep_round_budget(max_rounds_raw, min_rounds_raw, warn=log_warn)
 
 
 _phase_reuse.PROJECTS_DIR = PROJECTS_DIR
@@ -148010,7 +143129,7 @@ def phase_0_verify(dry_run: bool) -> dict:
 def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
     """Phase 1 -- Creative Coordinator writes skeleton (contracts), then
     parallel Grok prose workers write prose per scene, then CC assembles."""
-    log_header("PHASE 1 -- Narrative (Contracts + Parallel Prose)")
+    log_header("PHASE 1 -- Legacy Narrative Contracts")
     emit_substage(phase=1, stage="1", label="Writing the script")
     # ^ kept short and user-facing; previously verbose label leaked Phase IDs.
     timer = Timer()
@@ -148453,127 +143572,6 @@ def phase_1_creative_outline(dry_run: bool, phase_timers: dict) -> None:
     )
 
 
-def _spawn_prose_worker(scene_num: int, *, prompt_file: str, dry_run: bool, coordination_context: str = "", round_number: int = 1) -> tuple[int, subprocess.CompletedProcess, Timer]:
-    worker_timer = Timer()
-    prose_prefix = (
-        "CRITICAL OVERRIDE — THIS SUPERSEDES ALL INSTRUCTIONS ABOVE.\n"
-        "You are a PARALLEL PROSE WORKER in the REP prose phase.\n"
-        f"Round: {round_number}\n"
-        f"Your ONLY task:\n"
-        "  1. Read creative_output/outline_skeleton.md and the matching scene_packs/scene_NN files when present.\n"
-        f"  2. Write Scene {scene_num} prose to: creative_output/scenes/scene_{scene_num:02d}_draft.md\n"
-        "  3. Include or print the required ///CONTRACT and ///SENSITIVITY blocks.\n"
-        f"  4. Print 'Scene {scene_num} complete.' and STOP.\n\n"
-        "The first non-empty line of the scene draft MUST be the exact ///BEAT tag for this assigned scene, copied from outline_skeleton.md.\n"
-        "Write plain Markdown with real newline characters. Never write escaped newlines like &#10;, literal \\n, HTML <br>, JSON string payloads, or fenced code blocks around the draft.\n"
-        "Format: screenplay/novel hybrid. One parser frame marker plus the following visual paragraph = one frame.\n"
-        "Every visual paragraph MUST be preceded by a parser frame marker line in this exact shape:\n"
-        "/// cast:Name One,Name Two | cam:north | looking_at:Name One=target,Name Two=target | "
-        "facing_towards:Name One=three_quarter_right,Name Two=profile_left | "
-        "eye_direction:Name One=forward,Name Two=downward\n"
-        "Use /// cam:north only when no cast is visible. Add | dlg to the marker when the following paragraph contains spoken dialogue.\n"
-        "Every cast marker and cast.cast_id contract group must refer to one individual persona from the skeleton, never a group/cohort. "
-        "Split shared-role people into their canonical individual ids/names (for example Reporter 1 and Reporter 2), preserve named individuals such as Zane, "
-        "and never emit aggregate cast references like cast_reporters, cast_team, cast_all, cast_all_rangers, or cast_crowd. Use background action for true crowds.\n"
-        "Do NOT use numbered list labels such as 1. or bracketed [CAMERA NORTH] text as frame boundaries; those do not parse.\n"
-        "Do NOT emit empty standalone ///DLG lines in scene drafts; keep dialogue inside a | dlg frame paragraph.\n"
-        "Dialogue inside a | dlg frame must use: SPEAKER NAME on its own line, optional (performance) on the next line, "
-        "then the exact spoken line indented by four spaces, all inside the same frame chunk. "
-        "Set suggested_duration long enough for the spoken line, capped at 10 seconds. "
-        "A | dlg parser frame may contain only one primary screenplay speaker turn. "
-        "If two speakers talk in sequence, split them into adjacent | dlg frame chunks, each with its own ///FRAME_CONTRACT. "
-        "If a single spoken line would exceed 10 seconds, split it into shorter dialogue turns or move part "
-        "to an adjacent | dlg frame before Phase 3.\n"
-        "After EVERY frame paragraph, emit a ///FRAME_CONTRACT block for that frame. "
-        "This is mandatory because Phase 3 is deterministic and will not run an LLM frame enricher. "
-        "Every ///FRAME_CONTRACT payload field MUST be one physical line shaped exactly as '| key: value'. "
-        "Never put two contract keys on the same line, even if they are both cast fields. "
-        "Each ///FRAME_CONTRACT must include action_summary, video_optimized_prompt_block, visual_flow_element, "
-        "emotional_arc, shot_description, lighting, background_visual_description, sfx_description, "
-        "atmospheric_sound_description, suggested_duration, dialogue.coverage, and cast.cast_id "
-        "screen_position/looking_at/facing_direction/eye_direction/frame_role/emotion/emotion_intensity/"
-        "posture/action/movement/acting_cue/voice_quality for every visible cast member. "
-        "Multi-character, motion, reaction, and camera-motivation details belong in shot_description prose. "
-        "Every frame must define background activity and room tone through background_visual_description and sfx_description; Phase 3 will not infer it.\n"
-        "Controlled vocabulary fields must use exactly one parser token. For posture, only use: "
-        "standing, sitting, crouching, kneeling, lying, walking, running, leaning, hunched, "
-        "falling, striking, lunging. "
-        "Map lounging/reclining/sprawling/resting to sitting or lying; pacing to walking; "
-        "standing_hunched or hunched_over to hunched; standing|walking to walking if moving, else standing. "
-        "Use falling for free-fall / dropped / launched-airborne; striking for active punch/kick/strike; "
-        "lunging for explosive forward thrust. "
-        "Never output combined enum values with |, /, commas, or invented suffixes.\n"
-        "The ///SENSITIVITY block must include parser-facing repair sensitivities: "
-        "parser_contract_sensitivity, enum_vocabulary_sensitivity, id_consistency_sensitivity, "
-        "and frame_contract_completeness_sensitivity. Each must say exactly which field or canonical value "
-        "you would change if Phase 2 graph-rule counterwave or neighbor context shifts.\n"
-        "The ///CONTRACT block must include continuity_bridge_from_previous when shared cast entry_state "
-        "differs from the previous scene exit_state; Phase 3 will not infer missing continuity bridges.\n"
-        "Do NOT write other scenes. Do NOT write creative_output.md.\n"
-        "Do NOT write the skeleton. Do NOT run assembly. Do NOT run quality checks.\n"
-        "Do NOT update state.json, context.json, project_manifest.json, or graph files.\n"
-    )
-    if coordination_context.strip():
-        prose_prefix += "\n" + coordination_context.strip() + "\n"
-    result = run_agent(
-        f"prose_worker_scene_{scene_num:02d}",
-        prompt_file,
-        dry_run=dry_run,
-        prompt_prefix=prose_prefix,
-        model=PHASE_2_PROSE_MODEL,
-        timeout=300,
-    )
-    return scene_num, result, worker_timer
-
-
-def _run_prose_batch(
-    target_scene_numbers: list[int],
-    *,
-    prompt_file: str,
-    dry_run: bool,
-    attempt_label: str,
-    coordination_context_by_scene: dict[int, str] | None = None,
-    round_number: int = 1,
-) -> dict[int, tuple[subprocess.CompletedProcess, Timer]]:
-    if not target_scene_numbers:
-        return {}
-    log(
-        f"{attempt_label}: spawning {len(target_scene_numbers)} prose worker(s): "
-        + ", ".join(f"{scene_num:02d}" for scene_num in target_scene_numbers)
-    )
-    prose_results: dict[int, tuple[subprocess.CompletedProcess, Timer]] = {}
-    with ThreadPoolExecutor(max_workers=min(len(target_scene_numbers), 10)) as executor:
-        futures = {
-            executor.submit(
-                _spawn_prose_worker,
-                scene_num,
-                prompt_file=prompt_file,
-                dry_run=dry_run,
-                coordination_context=(coordination_context_by_scene or {}).get(scene_num, ""),
-                round_number=round_number,
-            ): scene_num
-            for scene_num in target_scene_numbers
-        }
-        for future in as_completed(futures):
-            scene_num = futures[future]
-            try:
-                sn, res, wt = future.result()
-                prose_results[sn] = (res, wt)
-                log(f"Prose worker scene {sn} finished in {wt.elapsed_str()} (exit={res.returncode})")
-                if res.returncode != 0:
-                    log_err(f"Prose worker scene {sn} failed")
-                elif _recover_scene_draft_from_worker_output(PROJECT_DIR, sn, res):
-                    log_ok(f"Prose worker scene {sn} stdout recovered into draft file")
-            except Exception as exc:
-                log_err(f"Prose worker scene {scene_num} raised: {exc}")
-    ok_count = sum(1 for result, _ in prose_results.values() if result.returncode == 0)
-    log(f"{attempt_label}: {ok_count}/{len(target_scene_numbers)} worker(s) succeeded")
-    return prose_results
-
-
-_SCENE_DRAFT_RE = re.compile(r"scene_(\d+)_draft\.md$")
-
-
 def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     """Phase 2 -- creative writer driver.
 
@@ -148585,8 +143583,6 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
         Phase2WriterContext(
             project_dir=PROJECT_DIR,
             phase_timers=phase_timers,
-            single_manifest_mode_enabled=_single_manifest_mode_enabled,
-            run_legacy_prose_writer=_phase_2_creative_writer_rep_legacy,
             run_node_rep_writer=_run_phase_2_node_rep,
             timer_factory=Timer,
             manifest_doc_path=_manifest_doc_path,
@@ -148689,514 +143685,6 @@ def _run_phase_2_node_rep(dry_run: bool, phase_timers: dict) -> None:
         fail(
             f"Phase 2 node-REP failed: {type(_node_rep_exc).__name__}: {_node_rep_exc}"
         )
-
-
-def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 2 -- legacy REP prose writer path."""
-    log_header("PHASE 2 -- Legacy Creative Writer REP")
-    timer = Timer()
-    phase_timers["phase_2"] = timer
-
-    base = PROJECT_DIR
-    creative_dir = base / "creative_output"
-    scenes_dir = creative_dir / "scenes"
-    skeleton_path = creative_dir / "outline_skeleton.md"
-    creative_output_path = creative_dir / "creative_output.md"
-    prompt_file = str(PROMPTS_DIR / "creative_writer_rep.md")
-
-    if _single_manifest_mode_enabled():
-        _run_phase_2_node_rep(dry_run, phase_timers)
-        return
-
-    emit_substage(phase=2, stage="2", label="Writing scenes")
-    if dry_run:
-        log("[DRY-RUN] Would run REP-coordinated prose workers and assemble creative_output.md", YELLOW)
-        advance_phase(2, 3, dry_run)
-        return
-    if not skeleton_path.exists():
-        fail(f"Cannot run Phase 2 prose; skeleton missing: {skeleton_path}")
-
-    # ── Phase 2 node-REP fan-out ────────────────────────────────────────
-    # The per-node writer is the only automated repair-capable Stage 2
-    # writer on the active path. If it produces parse-invalid output, the
-    # phase blocks instead of falling through to legacy contract/graph
-    # healers or schema auto-coercion.
-    enrich_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
-    if not enrich_key:
-        fail("Phase 2 node-REP requires XAI_API_KEY or GROK_API_KEY")
-    try:
-        from pipeline.graph.phase2_node_rep import run_phase2_node_rep
-        from pipeline.llm.xai_client import XAIClient
-
-        log("Phase 2 node-REP fan-out — per-node agents from the start...")
-        client = XAIClient(api_key=enrich_key)
-
-        class _NodeRepAdapter:
-            async def generate_json(self, **kwargs: Any) -> dict[str, Any]:
-                return await client.generate_json(**kwargs)
-
-        adapter = _NodeRepAdapter()
-        node_rep_summary = asyncio.run(run_phase2_node_rep(base, llm=adapter))
-        errors = node_rep_summary.get("errors") or []
-        total_stubs = node_rep_summary.get("total_stubs", 0)
-        tc = node_rep_summary.get("tier_calls", {})
-        writer_id = node_rep_summary.get("writer", "phase2_node_rep")
-        log_ok(
-            f"Phase 2 node-REP complete ({writer_id}): "
-            f"{node_rep_summary.get('scenes', 0)} scenes / "
-            f"{node_rep_summary.get('frames', 0)} frames / "
-            f"{node_rep_summary.get('cast_bundles', 0)} cast bundles / "
-            f"{node_rep_summary.get('prop_bundles', 0)} prop bundles "
-            f"({len(errors)} agent errors, {total_stubs} stub backfills)"
-        )
-        if total_stubs:
-            log(
-                f"  Option-1 stub backfills: "
-                f"t1_stager={tc.get('t1_stager_stubs', 0)} "
-                f"t1_prose={tc.get('t1_prose_stubs', 0)} "
-                f"t2={tc.get('t2_stubs', 0)} "
-                f"t3_cast={tc.get('t3_cast_stubs', 0)} "
-                f"t3_prop={tc.get('t3_prop_stubs', 0)}"
-            )
-        if errors:
-            for err in errors[:6]:
-                log_warn(f"  agent error: {err}")
-        # Run quality gate against the assembled creative_output.
-        # If it fails, block here. The deprecated Phase 2 healers and
-        # schema auto-coerce layer are no longer on the core pipeline.
-        if run_quality_gate(2, base):
-            advance_phase(2, 3, dry_run)
-            log_ok(f"Phase 2 Creative Writer node-REP complete in {timer.elapsed_str()}")
-            return
-        node_rep_issues = quality_gate_phase_2(base)
-        block_phase(
-            2,
-            "phase_2_node_rep_quality_gate_failed",
-            {"issues": node_rep_issues[:20]},
-            dry_run=False,
-        )
-        fail(
-            "Phase 2 node-REP output failed the quality gate; deprecated "
-            "Phase 2 graph healers/schema auto-coerce are retired"
-        )
-    except Exception as _node_rep_exc:
-        block_phase(
-            2,
-            "phase_2_node_rep_failed",
-            {
-                "errorType": type(_node_rep_exc).__name__,
-                "message": str(_node_rep_exc)[:800],
-            },
-            dry_run=False,
-        )
-        fail(
-            f"Phase 2 node-REP failed: {type(_node_rep_exc).__name__}: {_node_rep_exc}"
-        )
-
-    state = _scan_phase_1_state(base)
-    scene_numbers = list(state["expected_scene_numbers"])
-    if not scene_numbers:
-        fail("Could not detect any scenes from outline_skeleton.md")
-    scenes_dir.mkdir(parents=True, exist_ok=True)
-
-    from pipeline.graph.coordinator import (
-        build_story_coordination_state,
-        compute_continuity_drift,
-        extract_prose_decision,
-        extract_prose_sensitivity,
-        inject_prose_coordination_context,
-    )
-    from pipeline.graph.prose_schema_counterwave import (
-        apply_phase2_schema_counter_repairs,
-        build_counterwave_context_by_scene,
-        build_schema_template_context_by_scene,
-        collect_phase2_schema_counter_signals,
-        counter_signals_to_issues,
-    )
-    from pipeline.graph.schema_keeper_sensitivities import (
-        build_schema_keeper_context_by_scene,
-    )
-    from pipeline.graph.guiding_agents import (
-        build_guiding_context_by_scene,
-        load_seed,
-        select_agents,
-    )
-
-    # Round budget. The max is repair headroom; the min is the number
-    # of clean neighbor-aware waves to run before advancing. Keep them
-    # separate so a graph-ready checkpoint does not burn the full cap.
-    schema_max_rounds_raw = os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS", "7")
-    schema_min_rounds_raw = os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MIN_ROUNDS", "1")
-    min_integrated_rounds, integrated_round_limit = _schema_rep_round_budget(
-        schema_max_rounds_raw,
-        schema_min_rounds_raw,
-    )
-    # Stalled-set early-exit budget. Default 2: if the same set of issues
-    # comes back twice in a row the LLM has plateaued and another round
-    # is unlikely to help — fail fast and surface the issues to the
-    # operator instead of burning the rest of the round budget.
-    schema_no_progress_limit = max(1, int(os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_NO_PROGRESS_LIMIT", "2")))
-    if integrated_round_limit is None:
-        log_warn(
-            "Phase 2 integrated creative/schema REP running with no fixed round cap; "
-            f"will stop only on convergence or {schema_no_progress_limit} unchanged issue round(s)"
-        )
-    schema_template_context_by_scene = build_schema_template_context_by_scene(base, scene_numbers)
-    # Schema-keeper sensitivities — deterministic schema invariants
-    # rippled into every prose worker every round. Closed-form rules
-    # (controlled vocabularies, dialogue-coverage anchor resolution,
-    # required FrameContract keys, scene-header marker) that previously
-    # had to be discovered by the counterwave validator AFTER a round
-    # produced invalid prose. By front-loading them as REP-shaped
-    # neighbor sensitivities, round 1 already carries the
-    # convergence-critical rules — most violations never reach the
-    # validator at all.
-    schema_keeper_context_by_scene = build_schema_keeper_context_by_scene(scene_numbers)
-
-    # Optional content-aware guiding agents. Loaded only when an audit
-    # seed is configured (MORPHEUSWIRE_AUDIT_SEED env var pointing at a
-    # JSON/YAML file, or `source_files/audit_seed.yaml` if present in
-    # the project). Agents resolve per-scene gaps between the seed
-    # checklist and the current graph state and emit guidance into the
-    # next-round prose-worker context. Composable: set
-    # MORPHEUSWIRE_GUIDING_AGENTS to a comma list ("none", "all", or
-    # specific agent_ids) to A/B different guiding structures via the
-    # scripts/audit_harness.py harness.
-    _audit_seed: dict[str, Any] = {}
-    _seed_path_env = os.getenv("MORPHEUSWIRE_AUDIT_SEED")
-    _candidate_seed_paths = []
-    if _seed_path_env:
-        _candidate_seed_paths.append(Path(_seed_path_env))
-    _candidate_seed_paths.extend(
-        [
-            base / "source_files" / "audit_seed.yaml",
-            base / "source_files" / "audit_seed.json",
-            base / "audit_seed.yaml",
-        ]
-    )
-    for _seed_candidate in _candidate_seed_paths:
-        if _seed_candidate.exists():
-            try:
-                _audit_seed = load_seed(_seed_candidate) or {}
-                log(
-                    f"Phase 2 guiding agents: seed loaded from {_seed_candidate}"
-                )
-                break
-            except Exception as _seed_exc:
-                log_warn(
-                    f"Phase 2 guiding agents: failed to load seed {_seed_candidate}: "
-                    f"{type(_seed_exc).__name__}: {_seed_exc}"
-                )
-    _guiding_agents = (
-        select_agents(os.getenv("MORPHEUSWIRE_GUIDING_AGENTS"))
-        if os.getenv("MORPHEUSWIRE_GUIDING_AGENTS") is not None
-        else None
-    )
-    if _audit_seed and _guiding_agents != ():
-        log(
-            "Phase 2 guiding agents enabled: "
-            + (
-                ", ".join(a.agent_id for a in _guiding_agents)
-                if _guiding_agents is not None
-                else "all"
-            )
-        )
-    decisions = {}
-    sensitivities = {}
-    prev_round_decisions = {}
-    pending_scene_numbers = list(scene_numbers)
-    counter_signals = []
-    generic_issue_context = ""
-    final_issues: list[str] = []
-    last_issue_signature: tuple[str, ...] | None = None
-    unchanged_issue_rounds = 0
-    schema_round = 1
-    existing_state = _scan_phase_1_state(base)
-    if existing_state["expected_scene_numbers"] and not existing_state["missing_scene_numbers"]:
-        _assemble_creative_output_from_drafts(base, scene_numbers)
-        counter_signals = collect_phase2_schema_counter_signals(base)
-        preflight_issues = _dedupe_issues([
-            *quality_gate_phase_2(base),
-            *counter_signals_to_issues(counter_signals),
-        ])
-        if preflight_issues:
-            affected_scene_numbers = sorted(
-                {signal.scene_number for signal in counter_signals if signal.scene_number}
-            )
-            if affected_scene_numbers:
-                pending_scene_numbers = affected_scene_numbers
-                log_warn(
-                    "Phase 2 integrated REP preflight found existing malformed scene chunk(s); "
-                    "rerunning only: " + ", ".join(f"{scene_num:02d}" for scene_num in pending_scene_numbers)
-                )
-            else:
-                generic_issue_context = (
-                    "PHASE 2 INTEGRATED CREATIVE/SCHEMA REP:\n"
-                    "Deterministic Phase 2 checks found output issues that must be resolved before Phase 3. "
-                    "Rewrite only your assigned scene draft if it contributes to these issues:\n"
-                    + "\n".join(f"- {issue}" for issue in preflight_issues[:20])
-                )
-        else:
-            log_ok("Phase 2 integrated REP preflight: existing scene chunks are graph-schema clean")
-    while True:
-        round_label = _schema_rep_round_label(schema_round, integrated_round_limit)
-        state = _scan_phase_1_state(base)
-        story_state = build_story_coordination_state(
-            decisions,
-            frame_budget=_project_runtime_config.project_frame_budget(base),
-            round_number=schema_round,
-        )
-        schema_context_by_scene = build_counterwave_context_by_scene(counter_signals, scene_numbers) if counter_signals else {}
-        if generic_issue_context:
-            for scene_num in pending_scene_numbers:
-                schema_context_by_scene.setdefault(scene_num, generic_issue_context)
-        # Build a lightweight per-round graph snapshot for the guiding
-        # agents to read. We use the bible files + last-round counter
-        # signals + frame_order/scene_order from the project files —
-        # not the full Phase 3 graph (which is only built post-Phase 2).
-        # This is a "what does Phase 2 know so far?" view, sufficient
-        # for the agents' coverage / lifecycle / drift checks.
-        guiding_context_by_scene: dict[int, str] = {}
-        if _audit_seed:
-            try:
-                _round_graph = _phase2_round_snapshot.build_round_graph_snapshot(base)
-                if schema_round == 1:
-                    skel_path = base / "creative_output" / "outline_skeleton.md"
-                    if skel_path.exists():
-                        _round_graph["_skeleton_text"] = skel_path.read_text(encoding="utf-8")
-                guiding_context_by_scene = build_guiding_context_by_scene(
-                    _audit_seed,
-                    _round_graph,
-                    pending_scene_numbers,
-                    agents=_guiding_agents,
-                )
-            except Exception as _g_exc:
-                log_warn(
-                    f"Phase 2 guiding agents: round-{schema_round} snapshot failed "
-                    f"({type(_g_exc).__name__}: {_g_exc}); skipping guidance this round"
-                )
-        context_by_scene: dict[int, str] = {}
-        for scene_num in pending_scene_numbers:
-            # Schema-keeper sensitivities first so prose workers see
-            # the closed-form invariants before the schema template
-            # (which describes shape) and before any neighbor-decision
-            # context (which describes inter-scene coordination).
-            # Order matters: the LLM's attention lands strongest on
-            # the earliest blocks of the prefix.
-            context_parts = [
-                schema_keeper_context_by_scene.get(scene_num, ""),
-                schema_template_context_by_scene.get(scene_num, ""),
-            ]
-            if schema_round > 1:
-                try:
-                    scene_index = scene_numbers.index(scene_num)
-                except ValueError:
-                    scene_index = -1
-                prev_num = scene_numbers[scene_index - 1] if scene_index > 0 else None
-                next_num = scene_numbers[scene_index + 1] if 0 <= scene_index + 1 < len(scene_numbers) else None
-                context_parts.append(
-                    inject_prose_coordination_context(
-                        "",
-                        story_state,
-                        decisions.get(prev_num or -1),
-                        decisions.get(next_num or -1),
-                        sensitivities.get(prev_num or -1),
-                        sensitivities.get(next_num or -1),
-                        schema_round,
-                    )
-                )
-            if guiding_context_by_scene.get(scene_num):
-                context_parts.append(guiding_context_by_scene[scene_num])
-            if schema_context_by_scene.get(scene_num):
-                context_parts.append(schema_context_by_scene[scene_num])
-            context_by_scene[scene_num] = "\n\n".join(
-                part.strip() for part in context_parts if part and part.strip()
-            )
-
-        _write_phase_checkpoint(
-            2,
-            {
-                "stage": f"integrated_rep_{schema_round}_scene_chunks",
-                "pendingSceneNumbers": pending_scene_numbers,
-                "counterSignalCount": len(counter_signals),
-                **state,
-            },
-        )
-        _run_prose_batch(
-            pending_scene_numbers,
-            prompt_file=prompt_file,
-            dry_run=dry_run,
-            attempt_label=f"Phase 2 integrated creative/schema REP {round_label}",
-            coordination_context_by_scene=context_by_scene,
-            round_number=schema_round,
-        )
-
-        for scene_num in pending_scene_numbers:
-            draft_path = scenes_dir / f"scene_{scene_num:02d}_draft.md"
-            decisions[scene_num] = extract_prose_decision(draft_path, f"scene_{scene_num:02d}")
-            output_text = draft_path.read_text(encoding="utf-8", errors="replace") if draft_path.exists() else ""
-            sensitivities[scene_num] = extract_prose_sensitivity(
-                output_text,
-                scene_id=f"scene_{scene_num:02d}",
-                scene_number=scene_num,
-            )
-
-        if schema_round > 1:
-            drift = compute_continuity_drift(prev_round_decisions, decisions)
-            log(f"Phase 2 integrated REP {round_label}: neighbor continuity drift={drift}")
-        prev_round_decisions = dict(decisions)
-
-        state = _scan_phase_1_state(base)
-        if state["missing_scene_numbers"]:
-            counter_signals = []
-            final_issues = [
-                "missing scene draft(s): "
-                + ", ".join(f"{scene_num:02d}" for scene_num in state["missing_scene_numbers"])
-            ]
-        else:
-            output_path = _assemble_creative_output_from_drafts(base, scene_numbers)
-            log_ok(f"Assembled creative_output.md from {len(scene_numbers)} scene draft(s) -> {output_path}")
-            _write_phase_checkpoint(2, {"stage": f"integrated_rep_{schema_round}_assembly", **_scan_phase_1_state(base)})
-            counter_signals = collect_phase2_schema_counter_signals(base)
-            final_issues = _dedupe_issues(_phase2_drop_removed_pose_issues([
-                *quality_gate_phase_2(base),
-                *counter_signals_to_issues(counter_signals),
-            ]))
-            if final_issues and counter_signals:
-                repaired_paths = apply_phase2_schema_counter_repairs(base, counter_signals)
-                if repaired_paths:
-                    log_ok(
-                        "Phase 2 rule-layer repaired mechanical frame contract fields in "
-                        f"{len(repaired_paths)} scene draft(s)"
-                    )
-                    output_path = _assemble_creative_output_from_drafts(base, scene_numbers)
-                    log_ok(
-                        f"Reassembled creative_output.md after rule-layer repairs -> {output_path}"
-                    )
-                    counter_signals = collect_phase2_schema_counter_signals(base)
-                    final_issues = _dedupe_issues(_phase2_drop_removed_pose_issues([
-                        *quality_gate_phase_2(base),
-                        *counter_signals_to_issues(counter_signals),
-                    ]))
-
-        if not final_issues:
-            if schema_round < min_integrated_rounds:
-                log_ok(
-                    f"Phase 2 integrated REP {round_label}: schema clean; running neighbor-aware scene chunks"
-                )
-                generic_issue_context = ""
-                pending_scene_numbers = list(scene_numbers)
-                schema_round += 1
-                continue
-            log_ok(f"Phase 2 integrated creative/schema REP converged in {schema_round} round(s)")
-            break
-
-        issue_signature = tuple(sorted(final_issues))
-        if issue_signature == last_issue_signature:
-            unchanged_issue_rounds += 1
-        else:
-            last_issue_signature = issue_signature
-            unchanged_issue_rounds = 0
-
-        log_warn(
-            f"Phase 2 integrated creative/schema REP {round_label}: "
-            f"{len(final_issues)} issue(s) remain"
-        )
-        if unchanged_issue_rounds:
-            log_warn(
-                "Phase 2 integrated REP issue set unchanged for "
-                f"{unchanged_issue_rounds} consecutive round(s)"
-            )
-        for issue in final_issues[:12]:
-            print(f"  - {issue}", flush=True)
-
-        # Stalled-set early-exit applies in BOTH bounded and unbounded
-        # modes. Previously this branch only triggered when
-        # integrated_round_limit was None, which meant a bounded run
-        # would happily burn 11 rounds re-emitting the identical issue
-        # set instead of failing fast. The architectural intent of
-        # MORPHEUSWIRE_PROSE_SCHEMA_REP_NO_PROGRESS_LIMIT is "don't
-        # spin on a stuck LLM", so it should apply regardless of the
-        # round cap. The hard round cap remains as the upper bound.
-        if unchanged_issue_rounds >= schema_no_progress_limit:
-            _write_phase_checkpoint(
-                2,
-                {
-                    "stage": "integrated_rep_stalled",
-                    "round": schema_round,
-                    "unchangedIssueRounds": unchanged_issue_rounds,
-                    "issueCount": len(final_issues),
-                    "roundLimit": integrated_round_limit,
-                },
-            )
-            log_warn(
-                "Phase 2 integrated creative/schema REP stalled with an unchanged issue set "
-                f"after {unchanged_issue_rounds} round(s); stopping early to avoid spinning on "
-                "the same malformed output"
-            )
-            break
-        if integrated_round_limit is not None and schema_round >= integrated_round_limit:
-            break
-
-        affected_scene_numbers = sorted(
-            {signal.scene_number for signal in counter_signals if signal.scene_number}
-        )
-        generic_issue_context = ""
-        if state["missing_scene_numbers"]:
-            affected_scene_numbers = list(state["missing_scene_numbers"])
-        if not affected_scene_numbers:
-            affected_scene_numbers = list(scene_numbers)
-            generic_issue_context = (
-                "PHASE 2 INTEGRATED CREATIVE/SCHEMA REP:\n"
-                "Deterministic Phase 2 checks found output issues that must be resolved before Phase 3. "
-                "Rewrite only your assigned scene draft if it contributes to these issues:\n"
-                + "\n".join(f"- {issue}" for issue in final_issues[:20])
-            )
-            counter_signals = []
-        pending_scene_numbers = affected_scene_numbers
-        schema_round += 1
-
-    created_files = collect_files_in(creative_dir)
-    save_phase_report(2, timer, "phase_2_creative_writer_rep", None, created_files)
-    if final_issues:
-        run_quality_gate(2, base)
-        # Mark Phase 2 blocked on the MANIFEST before exiting so the
-        # studio's status pill reflects the block (matches the job row's
-        # status=error). Deprecated Phase 2 contract/graph healers and
-        # schema auto-coerce are retired, so unresolved REP output must
-        # be fixed by another REP pass or operator action, not silent
-        # mutation.
-        block_phase(
-            2,
-            "rep_did_not_converge",
-            {
-                "final_issues_count": len(final_issues),
-                "rep_max_rounds": (
-                    None if integrated_round_limit is None else int(integrated_round_limit)
-                ),
-                "rep_round_cap_version": REP_ROUND_CAP_VERSION,
-            },
-            dry_run=False,
-        )
-        fail("Phase 2 integrated creative/schema REP did not converge; refusing to advance parse-invalid creative output")
-
-    if not run_quality_gate(2, base):
-        gate_issues = quality_gate_phase_2(base)
-        # Same manifest-block pattern for the gate-failure variant — the
-        # worker exited with status=error but the manifest must also
-        # reflect blocked so derive_pipeline_blocked surfaces the banner.
-        block_phase(
-            2,
-            "phase_2_quality_gate_failed",
-            {"issues": gate_issues[:20]},
-            dry_run=False,
-        )
-        fail("Phase 2 quality gate failed after integrated creative/schema REP convergence")
-
-    verify_files("2", [creative_output_path])
-
-    advance_phase(2, 3, dry_run)
-    log_ok(f"Phase 2 Creative Writer Parallel (REP) complete in {timer.elapsed_str()}")
 
 
 def _graph_media_snapshot(graph: Any) -> dict[str, Any]:
@@ -149514,66 +144002,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
             if not run_quality_gate(3, base):
                 log_warn("Phase 3 quality gate still failing after retry — proceeding with warnings")
 
-        # ── QA tidy pass ──────────────────────────────────────────────────
-        # Post-gate tidier that fills the kind of gap the quality gate
-        # reports but can't repair (dialogue density, etc.). Gates stay
-        # warning-only so the pipeline never blocks on a soft signal; this
-        # pass is the closer.
-        #
-        # Wrapped in try/except so a brand-new module on an older deploy
-        # doesn't take down the whole phase, and gated on XAI_API_KEY so
-        # the CLI-only path doesn't spin up HTTP calls that would fail.
-        phase3_qa_tidy_enabled = os.getenv("MORPHEUSWIRE_PHASE3_QA_TIDY_ENABLE", "0").strip().lower() in {
-            "1",
-            "true",
-            "yes",
-            "on",
-        }
-        if not phase3_qa_tidy_enabled:
-            log_ok("Phase 3 QA tidy disabled; Phase 2 node-REP owns dialogue/background/continuity inference")
-        try:
-            from pipeline.graph.qa_agent import run_qa_tidy as _run_qa_tidy
-            from pipeline.graph.store import GraphStore as _QAGraphStore
-            import asyncio as _asyncio_qa
-
-            qa_api_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
-            if not phase3_qa_tidy_enabled:
-                pass
-            elif not qa_api_key:
-                log_warn("XAI_API_KEY not set — skipping QA tidy pass")
-            else:
-                log_header("  QA TIDY — Phase 3 gap fill")
-                t_qa = Timer()
-                _qa_store = _QAGraphStore(PROJECT_DIR)
-                _qa_graph = _qa_store.load()
-                # Pass store so each tidier flushes its resolved gaps
-                # immediately — a later tidier's crash can't roll back
-                # an earlier one's work, and the UI's hydrate path sees
-                # the incremental progress even if QA doesn't finish.
-                _qa_results = _asyncio_qa.run(
-                    _run_qa_tidy(
-                        _qa_graph,
-                        api_key=qa_api_key,
-                        concurrency=GROK_BUILD_CONCURRENCY,
-                        store=_qa_store,
-                    )
-                )
-                touched = sum(r.resolved for r in _qa_results)
-                if touched:
-                    _qa_store.save(_qa_graph)
-                    log_ok(
-                        f"QA tidy complete in {t_qa.elapsed_str()}: "
-                        + ", ".join(r.summary() for r in _qa_results)
-                    )
-                else:
-                    log(
-                        f"QA tidy: no gaps needed filling "
-                        f"({', '.join(r.summary() for r in _qa_results)})"
-                    )
-        except ImportError as _qa_exc:
-            log_warn(f"qa_agent unavailable: {_qa_exc}. Skipping QA tidy pass.")
-        except Exception as _qa_exc:
-            log_warn(f"QA tidy pass failed (non-fatal): {_qa_exc}")
+        log_ok("Phase 3 QA tidy removed; Phase 2 node-REP owns dialogue/background/continuity inference")
 
     # Stop the Phase 3 auto-flush watchdog — the final advance_phase()
     # writes the manifest + graph so no work is left to flush. The stop
@@ -151923,8 +146352,8 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
     `allow_mutations` gates every write/regeneration tool. The Morpheus chat
     agent runs read-only until the user confirms a proposed change.
 
-    Pipeline agents (creative_coordinator at Phase 1, prose workers at
-    Phase 1b, etc.) NEED to create files from scratch — outline_skeleton.
+    Pipeline agents (manifest authoring at Phase 1, node-REP at
+    Phase 2, etc.) NEED to create files from scratch — outline_skeleton.
     md doesn't exist before Phase 1 runs, so the structured editors
     can't create it. They get allow_raw_writes=True. Live audit caught
     Phase 1 hanging at "outline_skeleton.md missing after skeleton pass"
@@ -160597,1058 +155026,6 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
     }
 ```
 
-## `pipeline/phase2_contract_healer.py`
-
-```python
-"""Phase 2 FRAME_CONTRACT healer utilities."""
-
-from __future__ import annotations
-
-import re
-from pathlib import Path
-from typing import Any, Callable
-
-
-PHASE2_CONTRACT_CONTROLLED_VALUES = {
-    "emotional_arc": {"rising", "falling", "static", "peak", "release"},
-    "visual_flow_element": {"establishment", "motion", "dialogue", "reaction", "action", "weight"},
-    "dialogue.coverage": {"none", "primary", "reaction", "listener", "under_dialogue"},
-}
-PHASE2_SCREEN_POSITION_VALUES = {
-    "frame_left_third",
-    "frame_left_quarter",
-    "frame_center",
-    "frame_right_quarter",
-    "frame_right_third",
-    "background",
-    "midground",
-    "foreground",
-    "off_screen",
-}
-PHASE2_FACING_VALUES = {
-    "forward",
-    "backward",
-    "profile_left",
-    "profile_right",
-    "three_quarter_left",
-    "three_quarter_right",
-    "down",
-    "up",
-}
-PHASE2_EYE_DIRECTION_VALUES = {
-    "forward",
-    "at_camera",
-    "closed",
-    "glancing_left",
-    "glancing_right",
-    "glancing_up",
-    "glancing_down",
-    "at_target",
-}
-PHASE2_POSTURE_VALUES = {
-    "standing",
-    "sitting",
-    "crouching",
-    "kneeling",
-    "lying",
-    "walking",
-    "running",
-    "leaning",
-    "hunched",
-    "falling",
-    "striking",
-    "lunging",
-}
-PHASE2_CAST_FRAME_ROLE_VALUES = {"subject", "object", "background", "partial", "referenced"}
-PHASE2_PROP_FRAME_ROLE_VALUES = {"active_held", "active_focal", "passive_present", "transferred", "introduced"}
-
-_PHASE2_CAST_FREEFORM_SUFFIXES = {
-    "looking_at",
-    "emotion",
-    "emotion_intensity",
-    "action",
-    "movement",
-    "acting_cue",
-    "voice_quality",
-    "active_state_tag",
-    "clothing_state",
-    "clothing_current",
-}
-_PHASE2_PROP_FREEFORM_SUFFIXES = {"condition", "holder_cast_id"}
-_PHASE2_FRAME_FREEFORM_FIELDS = {
-    "action_summary",
-    "video_optimized_prompt_block",
-    "suggested_duration",
-    "shot_description",
-    "lighting",
-    "background_visual_description",
-    "sfx_description",
-    "atmospheric_sound_description",
-}
-_PHASE2_HEALER_BLOCKED_FIELDS = {
-    "description",
-    "dialogue",
-    "screenplay_dialogue",
-    "frame_text",
-    "scene_text",
-    "summary",
-}
-_PHASE2_NON_FRAME_TAG_RE = re.compile(
-    r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|BEAT|BEAT_STAGING|SCENE|SCENE_STAGING|FRAME_CONTRACT|"
-    r"CONTRACT|SENSITIVITY|ADDITION_JUSTIFICATION|DLG|DIALOGUE|DIALGOUE):"
-)
-
-ScanPhase1State = Callable[[Path], dict[str, Any]]
-AssembleCreativeOutput = Callable[[Path, list[int]], Path]
-
-
-def _safe_int(value: Any, fallback: int = 0) -> int:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return fallback
-
-
-def drop_removed_pose_issues(issues: list[str]) -> list[str]:
-    return [
-        issue
-        for issue in issues
-        if "high_tension_pose_repetition" not in str(issue)
-    ]
-
-
-def normalize_scene_id(value: Any) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return ""
-    match = re.search(r"scene_?0*(\d+)", text, flags=re.IGNORECASE)
-    if match:
-        return f"scene_{int(match.group(1)):02d}"
-    if text.isdigit():
-        return f"scene_{int(text):02d}"
-    return text.lower()
-
-
-def issue_scene_ids(issues: list[str]) -> set[str]:
-    scenes: set[str] = set()
-    for issue in issues:
-        for match in re.finditer(r"\bscene_?0*(\d+)\b", str(issue), flags=re.IGNORECASE):
-            scenes.add(f"scene_{int(match.group(1)):02d}")
-    return scenes
-
-
-def normalize_issue_text(issue: Any) -> str:
-    text = str(issue or "")
-    return re.sub(
-        r"scene_?0*(\d+)",
-        lambda match: f"scene_{int(match.group(1)):02d}",
-        text,
-        flags=re.IGNORECASE,
-    )
-
-
-def high_tension_issue_scene_ids(issues: list[str]) -> set[str]:
-    return {
-        scene_id
-        for scene_id in issue_scene_ids(issues)
-        if any(scene_id in normalize_issue_text(issue) and "high_tension_pose_repetition" in str(issue) for issue in issues)
-    }
-
-
-def is_parser_frame_marker(line: str) -> bool:
-    stripped = line.strip()
-    return stripped.startswith("///") and not _PHASE2_NON_FRAME_TAG_RE.match(stripped)
-
-
-def contract_blocks_from_text(text: str) -> list[dict[str, Any]]:
-    lines = text.splitlines()
-    blocks: list[dict[str, Any]] = []
-    last_marker = ""
-    index = 0
-    while index < len(lines):
-        line = lines[index]
-        if is_parser_frame_marker(line):
-            last_marker = line
-            index += 1
-            continue
-        if not line.startswith("///FRAME_CONTRACT:"):
-            index += 1
-            continue
-        scene_match = re.search(r"scene_id\s*=\s*([A-Za-z0-9_-]+)", line)
-        local_match = re.search(r"local_frame\s*=\s*(\d+)", line)
-        end = index + 1
-        while end < len(lines) and not lines[end].startswith("///"):
-            end += 1
-        values: dict[str, str] = {}
-        for payload_line in lines[index + 1:end]:
-            match = re.match(r"^\|\s*([^:]+):\s*(.*?)\s*$", payload_line)
-            if match:
-                values[match.group(1).strip()] = match.group(2).strip()
-        scene_id = normalize_scene_id(scene_match.group(1) if scene_match else "")
-        blocks.append(
-            {
-                "scene_id": scene_id,
-                "local_frame": int(local_match.group(1)) if local_match else 0,
-                "start": index,
-                "end": end,
-                "header": line,
-                "marker": last_marker,
-                "text": "\n".join(lines[index:end]),
-                "values": values,
-            }
-        )
-        index = end
-    return blocks
-
-
-def clean_contract_value(value: Any) -> str:
-    cleaned = re.sub(r"\s+", " ", str(value or "").replace("\n", " ").strip())
-    return cleaned[:600]
-
-
-def allowed_healer_field(field: str, value: Any) -> str | None:
-    key = str(field or "").strip()
-    if not key or key in _PHASE2_HEALER_BLOCKED_FIELDS:
-        return None
-    value_text = clean_contract_value(value)
-    if not value_text:
-        return None
-
-    allowed = PHASE2_CONTRACT_CONTROLLED_VALUES.get(key)
-    if allowed is not None:
-        return value_text if value_text in allowed else None
-    if key in _PHASE2_FRAME_FREEFORM_FIELDS:
-        if key == "suggested_duration":
-            duration = _safe_int(value_text, 0)
-            return str(max(1, min(10, duration))) if duration else None
-        return value_text
-    if key.startswith("cast."):
-        parts = key.split(".")
-        if len(parts) < 3:
-            return None
-        suffix = parts[-1]
-        if suffix == "posture":
-            return value_text if value_text in PHASE2_POSTURE_VALUES else None
-        if suffix == "facing_direction":
-            return value_text if value_text in PHASE2_FACING_VALUES else None
-        if suffix == "eye_direction":
-            return value_text if value_text in PHASE2_EYE_DIRECTION_VALUES else None
-        if suffix == "screen_position":
-            return value_text if value_text in PHASE2_SCREEN_POSITION_VALUES else None
-        if suffix == "frame_role":
-            return value_text if value_text in PHASE2_CAST_FRAME_ROLE_VALUES else None
-        if suffix in _PHASE2_CAST_FREEFORM_SUFFIXES:
-            return value_text
-        return None
-    if key.startswith("prop."):
-        parts = key.split(".")
-        if len(parts) < 3:
-            return None
-        suffix = parts[-1]
-        if suffix == "screen_position":
-            return value_text if value_text in PHASE2_SCREEN_POSITION_VALUES else None
-        if suffix == "frame_role":
-            return value_text if value_text in PHASE2_PROP_FRAME_ROLE_VALUES else None
-        if suffix in _PHASE2_PROP_FREEFORM_SUFFIXES:
-            return value_text
-    return None
-
-
-def filter_healer_patches(
-    payload: dict[str, Any],
-    issues: list[str],
-) -> dict[tuple[str, int], dict[str, str]]:
-    issue_scenes = issue_scene_ids(issues)
-    raw_patches = payload.get("patches") if isinstance(payload, dict) else None
-    if not isinstance(raw_patches, list):
-        raw_patches = payload.get("frames") if isinstance(payload, dict) else None
-    if not isinstance(raw_patches, list):
-        return {}
-
-    patch_fields: dict[tuple[str, int], dict[str, str]] = {}
-    for patch in raw_patches:
-        if not isinstance(patch, dict):
-            continue
-        scene_id = normalize_scene_id(patch.get("scene") or patch.get("scene_id"))
-        local_frame = _safe_int(patch.get("local_frame") or patch.get("frame") or patch.get("frame_number"), 0)
-        if not scene_id or not local_frame:
-            continue
-        if issue_scenes and scene_id not in issue_scenes:
-            continue
-        fields = patch.get("fields") or patch.get("contract_fields") or {}
-        if not isinstance(fields, dict):
-            continue
-        for field, value in fields.items():
-            field_name = str(field or "").strip()
-            allowed_value = allowed_healer_field(field_name, value)
-            if allowed_value is None:
-                continue
-            patch_fields.setdefault((scene_id, local_frame), {})[field_name] = allowed_value
-    return patch_fields
-
-
-def apply_contract_patches_to_text(
-    text: str,
-    patch_fields: dict[tuple[str, int], dict[str, str]],
-) -> tuple[str, int]:
-    if not patch_fields or "///FRAME_CONTRACT:" not in text:
-        return text, 0
-
-    lines = text.splitlines()
-    changed = 0
-    index = 0
-    while index < len(lines):
-        line = lines[index]
-        if not line.startswith("///FRAME_CONTRACT:"):
-            index += 1
-            continue
-        scene_match = re.search(r"scene_id\s*=\s*([A-Za-z0-9_-]+)", line)
-        local_match = re.search(r"local_frame\s*=\s*(\d+)", line)
-        scene_id = normalize_scene_id(scene_match.group(1) if scene_match else "")
-        local_frame = int(local_match.group(1)) if local_match else 0
-        end = index + 1
-        while end < len(lines) and not lines[end].startswith("///"):
-            end += 1
-        fields = patch_fields.get((scene_id, local_frame))
-        if not fields:
-            index = end
-            continue
-
-        block_lines = list(lines[index:end])
-        for field_name, field_value in fields.items():
-            field_re = re.compile(rf"^\s*\|\s*{re.escape(field_name)}\s*:")
-            replacement = f"| {field_name}: {field_value}"
-            replaced = False
-            for block_index in range(1, len(block_lines)):
-                if field_re.match(block_lines[block_index]):
-                    if block_lines[block_index] != replacement:
-                        block_lines[block_index] = replacement
-                        changed += 1
-                    replaced = True
-                    break
-            if not replaced:
-                block_lines.append(replacement)
-                changed += 1
-
-        lines[index:end] = block_lines
-        index += len(block_lines)
-
-    if not changed:
-        return text, 0
-    return "\n".join(lines) + ("\n" if text.endswith("\n") else ""), changed
-
-
-def apply_contract_patches(
-    project_dir: Path,
-    patch_fields: dict[tuple[str, int], dict[str, str]],
-    *,
-    scan_phase_1_state: ScanPhase1State | None = None,
-    assemble_creative_output_from_drafts: AssembleCreativeOutput | None = None,
-) -> dict[str, Any]:
-    if not patch_fields:
-        return {"applied": False, "reason": "no_allowed_patch_fields", "patches_applied": 0}
-
-    scenes_dir = project_dir / "creative_output" / "scenes"
-    creative_output_path = project_dir / "creative_output" / "creative_output.md"
-    scenes_with_patches = sorted({scene_id for scene_id, _frame in patch_fields})
-    changed_paths: list[str] = []
-    total_changes = 0
-
-    for scene_id in scenes_with_patches:
-        scene_num = _safe_int(scene_id.split("_")[-1], 0)
-        draft_path = scenes_dir / f"scene_{scene_num:02d}_draft.md"
-        if not draft_path.exists():
-            continue
-        original = draft_path.read_text(encoding="utf-8", errors="replace")
-        scene_patch_fields = {
-            key: fields
-            for key, fields in patch_fields.items()
-            if key[0] == scene_id
-        }
-        updated, changed = apply_contract_patches_to_text(original, scene_patch_fields)
-        if changed:
-            draft_path.write_text(updated, encoding="utf-8")
-            changed_paths.append(str(draft_path.relative_to(project_dir)))
-            total_changes += changed
-
-    if changed_paths:
-        if scan_phase_1_state is not None and assemble_creative_output_from_drafts is not None:
-            state = scan_phase_1_state(project_dir)
-            scene_numbers = list(state.get("expected_scene_numbers") or [])
-            if scene_numbers and not state.get("missing_scene_numbers"):
-                output_path = assemble_creative_output_from_drafts(project_dir, scene_numbers)
-                changed_paths.append(str(output_path.relative_to(project_dir)))
-        return {
-            "applied": True,
-            "patches_applied": total_changes,
-            "files_changed": changed_paths,
-        }
-
-    if creative_output_path.exists():
-        original = creative_output_path.read_text(encoding="utf-8", errors="replace")
-        updated, changed = apply_contract_patches_to_text(original, patch_fields)
-        if changed:
-            creative_output_path.write_text(updated, encoding="utf-8")
-            return {
-                "applied": True,
-                "patches_applied": changed,
-                "files_changed": [str(creative_output_path.relative_to(project_dir))],
-            }
-
-    return {"applied": False, "reason": "target_contract_fields_not_found", "patches_applied": 0}
-
-
-def apply_graph_healer_payload(
-    project_dir: Path,
-    payload: dict[str, Any],
-    issues: list[str],
-    *,
-    scan_phase_1_state: ScanPhase1State | None = None,
-    assemble_creative_output_from_drafts: AssembleCreativeOutput | None = None,
-) -> dict[str, Any]:
-    patch_fields = filter_healer_patches(payload, issues)
-    return apply_contract_patches(
-        project_dir,
-        patch_fields,
-        scan_phase_1_state=scan_phase_1_state,
-        assemble_creative_output_from_drafts=assemble_creative_output_from_drafts,
-    )
-
-
-def primary_contract_cast_id(values: dict[str, str]) -> str:
-    cast_ids: list[str] = []
-    for key in values:
-        if not key.startswith("cast."):
-            continue
-        parts = key.split(".")
-        if len(parts) >= 3 and parts[1] not in cast_ids:
-            cast_ids.append(parts[1])
-    subject_ids = [
-        cast_id
-        for cast_id in cast_ids
-        if (values.get(f"cast.{cast_id}.frame_role") or "subject").strip() == "subject"
-    ]
-    for cast_id in subject_ids or cast_ids:
-        role = (values.get(f"cast.{cast_id}.frame_role") or "subject").strip()
-        if role != "referenced":
-            return cast_id
-    return ""
-
-
-def next_facing(value: str, seed: int = 0) -> str:
-    ladder = ["forward", "three_quarter_left", "profile_left", "three_quarter_right", "profile_right", "backward"]
-    raw = str(value or "").strip()
-    aliases = {
-        "toward_camera": "forward",
-        "towards_camera": "forward",
-        "at_camera": "forward",
-        "away": "backward",
-    }
-    normalized = aliases.get(raw, raw)
-    if normalized not in ladder:
-        return ladder[seed % len(ladder)]
-    return ladder[(ladder.index(normalized) + 1 + seed) % len(ladder)]
-
-
-def deterministic_pose_healer(
-    project_dir: Path,
-    issues: list[str],
-    *,
-    scan_phase_1_state: ScanPhase1State | None = None,
-    assemble_creative_output_from_drafts: AssembleCreativeOutput | None = None,
-) -> dict[str, Any]:
-    target_scenes = high_tension_issue_scene_ids(issues)
-    if not target_scenes:
-        return {"applied": False, "reason": "no_high_tension_pose_issue", "patches_applied": 0}
-
-    creative_output_path = project_dir / "creative_output" / "creative_output.md"
-    if not creative_output_path.exists():
-        return {"applied": False, "reason": "creative_output_missing", "patches_applied": 0}
-
-    text = creative_output_path.read_text(encoding="utf-8", errors="replace")
-    blocks = contract_blocks_from_text(text)
-    patch_payload: dict[str, Any] = {"patches": []}
-    for scene_id in sorted(target_scenes):
-        scene_blocks = [block for block in blocks if block["scene_id"] == scene_id]
-        if len(scene_blocks) < 2:
-            continue
-        signatures: dict[str, list[dict[str, Any]]] = {}
-        for block in scene_blocks:
-            values = block["values"]
-            primary = primary_contract_cast_id(values)
-            if not primary:
-                continue
-            posture = values.get(f"cast.{primary}.posture") or "unset_posture"
-            facing = values.get(f"cast.{primary}.facing_direction") or "unset_facing"
-            signature = (
-                "unset_posture|unset_facing"
-                if posture == "unset_posture" and facing == "unset_facing"
-                else f"{primary}|{posture}|{facing}"
-            )
-            signatures.setdefault(signature, []).append({**block, "primary_cast_id": primary})
-        if not signatures:
-            continue
-        dominant_signature, repeated_blocks = max(signatures.items(), key=lambda item: len(item[1]))
-        if len(repeated_blocks) <= 1:
-            continue
-        target = repeated_blocks[-1]
-        primary = target["primary_cast_id"]
-        values = target["values"]
-        old_facing = values.get(f"cast.{primary}.facing_direction") or ""
-        fields = {
-            f"cast.{primary}.facing_direction": next_facing(old_facing, seed=target["local_frame"]),
-        }
-        patch_payload["patches"].append(
-            {
-                "scene": scene_id,
-                "local_frame": target["local_frame"],
-                "fields": fields,
-                "reason": f"break repeated primary pose signature {dominant_signature}",
-            }
-        )
-
-    if not patch_payload["patches"]:
-        return {"applied": False, "reason": "no_repeated_pose_patch_candidate", "patches_applied": 0}
-    result = apply_graph_healer_payload(
-        project_dir,
-        patch_payload,
-        issues,
-        scan_phase_1_state=scan_phase_1_state,
-        assemble_creative_output_from_drafts=assemble_creative_output_from_drafts,
-    )
-    result["kind"] = "deterministic_pose_healer"
-    return result
-```
-
-## `pipeline/phase2_graph_healer.py`
-
-```python
-"""Phase 2 graph-healer prompt and model-call orchestration."""
-
-from __future__ import annotations
-
-import hashlib
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any, Callable
-
-from pipeline.llm.xai_client import resolve_model_alias
-from pipeline import phase2_contract_healer
-
-
-ParsePipeTagFields = Callable[[str], dict[str, str]]
-GenerateText = Callable[..., str]
-ParseHealerJson = Callable[[str], dict[str, Any]]
-BuildPromptCacheKey = Callable[..., str]
-ApplyGraphHealerPayload = Callable[[Path, dict[str, Any], list[str]], dict[str, Any]]
-DedupeIssues = Callable[[list[str]], list[str]]
-LogWarn = Callable[[str], None]
-RunGraphHealer = Callable[[Path, list[str]], dict[str, Any]]
-DeterministicPoseHealer = Callable[[Path, list[str]], dict[str, Any]]
-WritePhaseCheckpoint = Callable[[int, dict[str, Any]], None]
-RunQualityGate = Callable[[int, Path], bool]
-QualityGatePhase2 = Callable[[Path], list[str]]
-StampAutoResolved = Callable[[str, list[str], dict[str, Any]], None]
-ReadManifest = Callable[[], dict[str, Any]]
-WriteManifest = Callable[[dict[str, Any]], None]
-NowIso = Callable[[], str]
-
-
-def healer_context(
-    project_dir: Path,
-    issues: list[str],
-    *,
-    parse_pipe_tag_fields: ParsePipeTagFields,
-) -> str:
-    creative_output_path = project_dir / "creative_output" / "creative_output.md"
-    if not creative_output_path.exists():
-        return ""
-    issue_scenes = phase2_contract_healer.issue_scene_ids(issues)
-    text = creative_output_path.read_text(encoding="utf-8", errors="replace")
-    blocks = phase2_contract_healer.contract_blocks_from_text(text)
-
-    skeleton_context: list[str] = []
-    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
-    if skeleton_path.exists():
-        skeleton_text = skeleton_path.read_text(encoding="utf-8", errors="replace")
-        for line in skeleton_text.splitlines():
-            if line.startswith(("///CAST:", "///LOCATION:", "///PROP:")):
-                skeleton_context.append(line)
-                continue
-            if line.startswith(("///BEAT:", "///SCENE:")):
-                fields = parse_pipe_tag_fields(line.split(":", 1)[1].strip())
-                scene_id = phase2_contract_healer.normalize_scene_id(fields.get("id"))
-                if not issue_scenes or scene_id in issue_scenes:
-                    skeleton_context.append(line)
-                continue
-            if line.startswith("///FRAME:"):
-                fields = parse_pipe_tag_fields(line.removeprefix("///FRAME:").strip())
-                scene_id = phase2_contract_healer.normalize_scene_id(fields.get("scene"))
-                if not issue_scenes or scene_id in issue_scenes:
-                    skeleton_context.append(line)
-
-    excerpts: list[str] = []
-    if skeleton_context:
-        excerpts.append("SKELETON / CANONICAL ENTITY CONTEXT:\n" + "\n".join(skeleton_context[:120]))
-    for block in blocks:
-        if issue_scenes and block["scene_id"] not in issue_scenes:
-            continue
-        marker = block.get("marker") or ""
-        if marker:
-            excerpts.append(marker)
-        excerpts.append(block["text"])
-    return "\n\n".join(excerpts[:80])
-
-
-def build_graph_healer_messages(context: str, issues: list[str]) -> tuple[str, str]:
-    system_prompt = (
-        "You are the Stage 2 Graph Healer for MorpheusWire. "
-        "You only correct reported, flagged, null, or missing FRAME_CONTRACT data. "
-        "Do not rewrite story prose, dialogue, scene order, frame count, cast ids, prop ids, or location ids. "
-        "Return JSON only."
-    )
-    prompt = (
-        "Patch only the exact Phase 2 quality-gate failures below.\n\n"
-        "Allowed output schema:\n"
-        "{ \"patches\": [ { \"scene\": \"scene_02\", \"local_frame\": 3, "
-        "\"fields\": { \"cast.cast_mei.facing_direction\": \"profile_left\", "
-        "\"shot_description\": \"low-angle reaction frame on Mei\" } } ], \"notes\": [\"short optional note\"] }\n\n"
-        "General graph-healing method:\n"
-        "- Treat the skeleton tags and neighboring FRAME_CONTRACT blocks as the canonical graph shape.\n"
-        "- For missing/null/malformed fields, infer the smallest valid value from sibling fields on the same node, "
-        "the previous/next frame in the same scene, and the semantic meaning of the field.\n"
-        "- Preserve continuity: character positions, gaze, posture, prop ownership, background sound, and movement "
-        "should match surrounding frames unless the reported issue requires a small variation.\n"
-        "- Keep canonical ids exactly as authored in ///CAST, ///LOCATION, and ///PROP tags.\n"
-        "- Use controlled vocabularies for enum fields; use short natural language for freeform direction fields.\n"
-        "- If a field is reported as repeated, vary only the least disruptive state field needed to satisfy the gate.\n"
-        "- If a field is reported as null/missing, populate it with patterned data that matches the same field on "
-        "nearby nodes, then specialize it to this frame's action and emotional beat.\n\n"
-        "Hard limits:\n"
-        "- Only include fields inside ///FRAME_CONTRACT blocks for scenes named by the failures.\n"
-        "- Never include description/dialogue/screenplay_dialogue/frame_text/summary fields.\n"
-        "- Prefer the smallest patch that satisfies the reported gate.\n\n"
-        "Controlled vocabularies:\n"
-        f"- cast.*.posture: {', '.join(sorted(phase2_contract_healer.PHASE2_POSTURE_VALUES))}\n"
-        f"- cast.*.facing_direction: {', '.join(sorted(phase2_contract_healer.PHASE2_FACING_VALUES))}\n"
-        f"- cast.*.eye_direction: {', '.join(sorted(phase2_contract_healer.PHASE2_EYE_DIRECTION_VALUES))}\n"
-        f"- cast.*.screen_position: {', '.join(sorted(phase2_contract_healer.PHASE2_SCREEN_POSITION_VALUES))}\n"
-        f"- cast.*.frame_role: {', '.join(sorted(phase2_contract_healer.PHASE2_CAST_FRAME_ROLE_VALUES))}\n"
-        f"- prop.*.frame_role: {', '.join(sorted(phase2_contract_healer.PHASE2_PROP_FRAME_ROLE_VALUES))}\n"
-        f"- prop.*.screen_position: {', '.join(sorted(phase2_contract_healer.PHASE2_SCREEN_POSITION_VALUES))}\n\n"
-        "Failure report:\n"
-        + "\n".join(f"- {issue}" for issue in issues[:50])
-        + "\n\nTarget FRAME_CONTRACT context:\n"
-        + context
-    )
-    return system_prompt, prompt
-
-
-def run_graph_healer(
-    project_dir: Path,
-    issues: list[str],
-    *,
-    phase_2_healer_model: str,
-    parse_pipe_tag_fields: ParsePipeTagFields,
-    generate_text: GenerateText,
-    parse_healer_json: ParseHealerJson,
-    build_prompt_cache_key: BuildPromptCacheKey,
-    apply_graph_healer_payload: ApplyGraphHealerPayload,
-) -> dict[str, Any]:
-    context = healer_context(
-        project_dir,
-        issues,
-        parse_pipe_tag_fields=parse_pipe_tag_fields,
-    )
-    if not context:
-        return {"applied": False, "reason": "no_healer_context", "patches_applied": 0}
-
-    system_prompt, prompt = build_graph_healer_messages(context, issues)
-    model = resolve_model_alias(phase_2_healer_model, task_hint="phase2_graph_healer")
-    cache_key = build_prompt_cache_key(
-        "phase2-graph-healer",
-        project_dir.resolve().name,
-        model,
-        hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
-    )
-    try:
-        raw = generate_text(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            model=model,
-            task_hint="phase2_graph_healer",
-            cache_key=cache_key,
-        )
-    except Exception as exc:
-        return {"applied": False, "reason": f"healer_call_failed:{type(exc).__name__}:{exc}"}
-
-    payload = parse_healer_json(raw)
-    if not payload:
-        return {"applied": False, "reason": "healer_returned_non_json"}
-    result = apply_graph_healer_payload(project_dir, payload, issues)
-    result["model"] = model
-    return result
-
-
-def stamp_phase2_auto_resolved(
-    kind: str,
-    issues: list[str],
-    result: dict[str, Any],
-    *,
-    read_manifest: ReadManifest,
-    write_manifest: WriteManifest,
-    now_iso: NowIso | None = None,
-) -> None:
-    try:
-        manifest = read_manifest()
-        auto_log = manifest.setdefault("autoResolved", [])
-        auto_log.append(
-            {
-                "phase": 2,
-                "at": now_iso() if now_iso else datetime.now(timezone.utc).isoformat(),
-                "kind": kind,
-                "issues": issues[:32],
-                "result": {
-                    "patches_applied": result.get("patches_applied", 0),
-                    "files_changed": result.get("files_changed", []),
-                    "model": result.get("model"),
-                },
-            }
-        )
-        write_manifest(manifest)
-    except Exception:
-        pass
-
-
-def heal_quality_issues(
-    base: Path,
-    issues: list[str],
-    label: str,
-    *,
-    phase_2_healer_model: str,
-    dedupe_issues: DedupeIssues,
-    log_warn: LogWarn,
-    run_graph_healer: RunGraphHealer,
-    deterministic_pose_healer: DeterministicPoseHealer,
-    write_phase_checkpoint: WritePhaseCheckpoint,
-    run_quality_gate: RunQualityGate,
-    quality_gate_phase_2: QualityGatePhase2,
-    stamp_auto_resolved: StampAutoResolved,
-) -> bool:
-    issues = dedupe_issues(issues)
-    if not issues:
-        return True
-
-    log_warn(
-        f"Phase 2 {label}: running graph healer on {phase_2_healer_model} "
-        f"for {len(issues)} quality issue(s)"
-    )
-    healer_result = run_graph_healer(base, issues)
-    if not healer_result.get("applied"):
-        log_warn(
-            "Phase 2 graph healer did not apply a model patch: "
-            f"{healer_result.get('reason', 'unknown')}; trying deterministic fallback"
-        )
-        healer_result = deterministic_pose_healer(base, issues)
-
-    if not healer_result.get("applied"):
-        log_warn(
-            "Phase 2 graph healer did not apply a fallback patch: "
-            f"{healer_result.get('reason', 'unknown')}"
-        )
-        return False
-
-    log_warn(
-        "Applied Phase 2 graph healer patch "
-        f"({healer_result.get('patches_applied', 0)} field(s) changed)"
-    )
-    write_phase_checkpoint(
-        2,
-        {
-            "stage": f"{label}_graph_healer",
-            "issueCount": len(issues),
-            "patchesApplied": healer_result.get("patches_applied", 0),
-            "filesChanged": healer_result.get("files_changed", []),
-            "model": healer_result.get("model", phase_2_healer_model),
-        },
-    )
-    if run_quality_gate(2, base):
-        stamp_auto_resolved("graph_healer", issues, healer_result)
-        return True
-
-    remaining = quality_gate_phase_2(base)
-    if any("high_tension_pose_repetition" in issue for issue in remaining):
-        fallback_result = deterministic_pose_healer(base, remaining)
-        if fallback_result.get("applied"):
-            log_warn(
-                "Applied Phase 2 deterministic pose fallback "
-                f"({fallback_result.get('patches_applied', 0)} field(s) changed)"
-            )
-            if run_quality_gate(2, base):
-                stamp_auto_resolved("graph_healer_deterministic_pose", remaining, fallback_result)
-                return True
-    return False
-```
-
-## `pipeline/phase2_round_snapshot.py`
-
-```python
-"""Phase 2 round graph snapshot helpers."""
-
-from __future__ import annotations
-
-import json
-import re
-from pathlib import Path
-from typing import Any
-
-
-def build_round_graph_snapshot(project_dir: Path) -> dict[str, Any]:
-    """Return a lightweight graph-shaped dict for Phase 2 guiding agents."""
-    snapshot: dict[str, Any] = {
-        "cast": {},
-        "locations": {},
-        "props": {},
-        "frames": {},
-        "frame_order": [],
-    }
-
-    bible_dir = project_dir / "bible"
-    for kind, key in [("cast", "cast"), ("locations", "locations"), ("props", "props")]:
-        bible_path = bible_dir / f"bible_{kind}.json"
-        if not bible_path.exists():
-            continue
-        try:
-            data = json.loads(bible_path.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        if isinstance(data, list):
-            items = data
-        elif isinstance(data, dict):
-            items = data.get(key) or list(data.values())
-        else:
-            items = []
-        for item in items if isinstance(items, list) else []:
-            if not isinstance(item, dict):
-                continue
-            ident = (
-                item.get(f"{key.rstrip('s')}_id")
-                or item.get(f"{kind.rstrip('s')}_id")
-                or item.get("id")
-            )
-            if ident:
-                snapshot[key][ident] = item
-
-    creative_path = project_dir / "creative_output" / "creative_output.md"
-    if not creative_path.exists():
-        return snapshot
-    text = creative_path.read_text(encoding="utf-8", errors="replace")
-
-    contract_re = re.compile(
-        r"///FRAME_CONTRACT:\s*(?:beat_id|scene_id)=((?:scene|beat)_\w+) "
-        r"\| local_frame=(\d+)\n(.*?)(?=^///|\Z)",
-        re.MULTILINE | re.DOTALL,
-    )
-    cast_field_re = re.compile(r"\|\s*cast\.([^.]+)\.([^:]+):\s*(.*)")
-    prop_field_re = re.compile(r"\|\s*prop\.([^.]+)\.([^:]+):\s*(.*)")
-    frame_seq = 0
-    for match in contract_re.finditer(text):
-        frame_seq += 1
-        frame_id = f"f_{frame_seq:03d}"
-        scene_id = match.group(1)
-        block = match.group(3)
-        snapshot["frames"][frame_id] = {
-            "frame_id": frame_id,
-            "scene_id": scene_id,
-            "directing": {},
-            "cast_visible": [],
-            "cast_ids": [],
-            "prop_visible": [],
-            "prop_ids": [],
-        }
-        snapshot["frame_order"].append(frame_id)
-
-        movement_path_match = re.search(r"\|\s*directing\.movement_path:\s*(.+)", block)
-        if movement_path_match:
-            snapshot["frames"][frame_id]["directing"]["movement_path"] = (
-                movement_path_match.group(1).strip()
-            )
-        for cast_match in cast_field_re.finditer(block):
-            cast_id = cast_match.group(1).strip()
-            field = cast_match.group(2).strip()
-            value = cast_match.group(3).strip()
-            frame = snapshot["frames"][frame_id]
-            records = frame.setdefault("cast_visible", [])
-            record = next((item for item in records if item.get("cast_id") == cast_id), None)
-            if record is None:
-                record = {"cast_id": cast_id, "frame_id": frame_id}
-                records.append(record)
-            record[field] = value
-            if cast_id not in frame["cast_ids"]:
-                frame["cast_ids"].append(cast_id)
-        for prop_match in prop_field_re.finditer(block):
-            prop_id = prop_match.group(1).strip()
-            field = prop_match.group(2).strip()
-            value = prop_match.group(3).strip()
-            frame = snapshot["frames"][frame_id]
-            records = frame.setdefault("prop_visible", [])
-            record = next((item for item in records if item.get("prop_id") == prop_id), None)
-            if record is None:
-                record = {"prop_id": prop_id, "frame_id": frame_id}
-                records.append(record)
-            record[field] = value
-            if prop_id not in frame["prop_ids"]:
-                frame["prop_ids"].append(prop_id)
-    return snapshot
-
-
-__all__ = ["build_round_graph_snapshot"]
-```
-
-## `pipeline/phase2_schema_auto_coerce.py`
-
-```python
-"""Mechanical Phase 2 schema coercions for scene drafts."""
-
-from __future__ import annotations
-
-import re
-from pathlib import Path
-from typing import Callable
-
-
-ReassembleCreativeOutput = Callable[[Path], None]
-
-
-def flip_dialogue_coverage_for_frame(
-    text: str,
-    frame_number: str,
-    new_coverage: str,
-) -> str:
-    """Rewrite a target FRAME_CONTRACT block's dialogue coverage value."""
-    try:
-        target = int(frame_number)
-    except (TypeError, ValueError):
-        return text
-
-    lines = text.splitlines()
-    out: list[str] = []
-    in_target_block = False
-    coverage_replaced_in_block = False
-    any_replacement = False
-
-    def header_matches(header: str) -> bool:
-        frame_eq_match = re.search(
-            r"(?:\blocal_frame|\bframe)[\s=:_]+(\d+)",
-            header,
-            re.IGNORECASE,
-        )
-        if frame_eq_match:
-            try:
-                return int(frame_eq_match.group(1)) == target
-            except ValueError:
-                return False
-        frame_id_match = re.search(r"\bf_0*(\d+)\b", header, re.IGNORECASE)
-        if frame_id_match:
-            try:
-                return int(frame_id_match.group(1)) == target
-            except ValueError:
-                return False
-        return False
-
-    for line in lines:
-        stripped = line.strip()
-        if stripped.startswith("///FRAME_CONTRACT:"):
-            in_target_block = header_matches(stripped)
-            coverage_replaced_in_block = False
-            out.append(line)
-            continue
-        if stripped.startswith("///") and in_target_block:
-            in_target_block = False
-        if (
-            in_target_block
-            and not coverage_replaced_in_block
-            and stripped.startswith("|")
-            and "dialogue.coverage" in stripped
-            and ":" in stripped
-        ):
-            prefix_match = re.match(r"^(\s*\|\s*dialogue\.coverage\s*:\s*)", line)
-            if prefix_match:
-                out.append(f"{prefix_match.group(1)}{new_coverage}")
-                coverage_replaced_in_block = True
-                any_replacement = True
-                continue
-        out.append(line)
-    if not any_replacement:
-        return text
-    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
-
-
-def auto_coerce_phase_2_schema_misses(
-    project_dir: Path,
-    final_issues: list[str],
-    *,
-    reassemble_creative_output_for_path: ReassembleCreativeOutput | None = None,
-) -> list[str]:
-    """Apply mechanical schema-aligning fixes to scene drafts."""
-    notes: list[str] = []
-    scenes_dir = project_dir / "creative_output" / "scenes"
-    if not scenes_dir.is_dir():
-        return notes
-
-    pattern_a = re.compile(
-        r"(scene_(\d+))\s+frame\s+(\d+)\s+primary_dialogue_missing_marker",
-        re.IGNORECASE,
-    )
-    targets: dict[tuple[str, str], set[str]] = {}
-    for issue in final_issues:
-        match = pattern_a.search(str(issue))
-        if match:
-            scene_id = match.group(1).lower()
-            frame_num = match.group(3)
-            targets.setdefault((scene_id, frame_num), set()).add("dialogue_to_reaction")
-
-    if not targets:
-        return notes
-
-    for (scene_id, frame_num), _kinds in sorted(targets.items()):
-        draft_path = scenes_dir / f"{scene_id}_draft.md"
-        if not draft_path.exists():
-            try:
-                num = int(scene_id.split("_", 1)[-1])
-                draft_path = scenes_dir / f"scene_{num:02d}_draft.md"
-            except (ValueError, IndexError):
-                continue
-        if not draft_path.exists():
-            continue
-
-        original = draft_path.read_text(encoding="utf-8", errors="ignore")
-        updated = flip_dialogue_coverage_for_frame(original, frame_num, "reaction")
-        if updated and updated != original:
-            draft_path.write_text(updated, encoding="utf-8")
-            # Do not mark downstream dirty here; Phase 2 reassembles and
-            # Phase 3 rebuilds immediately after this in the same run.
-            notes.append(
-                f"{scene_id} frame {frame_num}: dialogue.coverage 'primary' → 'reaction' "
-                f"(no dialogue line written; auto-classified as reaction shot)"
-            )
-
-    if notes:
-        reassemble = reassemble_creative_output_for_path
-        if reassemble is None:
-            try:
-                from pipeline.llm.project_tools import _reassemble_creative_output_for_path as reassemble
-            except ImportError:
-                reassemble = None
-        if reassemble:
-            try:
-                reassemble(project_dir)
-            except Exception:
-                pass
-
-    return notes
-```
-
 ## `pipeline/phase3_graph_builder.py`
 
 ```python
@@ -166329,8 +159706,6 @@ from typing import Any, NoReturn, Optional
 class Phase2WriterContext:
     project_dir: Path
     phase_timers: dict[str, Any]
-    single_manifest_mode_enabled: Callable[[], bool]
-    run_legacy_prose_writer: Callable[[bool, dict[str, Any]], None]
     run_node_rep_writer: Callable[[bool, dict[str, Any]], None]
     timer_factory: Callable[[], Any]
     manifest_doc_path: Callable[[Path], Path]
@@ -166348,11 +159723,7 @@ class Phase2WriterContext:
 
 
 def run_phase_2_writer(context: Phase2WriterContext, *, dry_run: bool = False) -> None:
-    """Run Phase 2, using node-REP as the active single-manifest writer."""
-    if not context.single_manifest_mode_enabled():
-        context.run_legacy_prose_writer(dry_run, context.phase_timers)
-        return
-
+    """Run Phase 2 through the mandatory Stage 2 node-REP writer."""
     context.log_header("PHASE 2 -- Stage 2 node-REP Frame Contracts")
     timer = context.timer_factory()
     context.phase_timers["phase_2"] = timer
@@ -166799,28 +160170,11 @@ def _phase_5_world_lock_check(context: Phase5FramesContext) -> None:
         "true",
         "yes",
     }
-    entity_enrich_enabled = os.getenv(
-        "MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE", "0"
-    ).strip().lower() in {"1", "true", "yes", "on"}
     if not world_era and not force_skip:
-        if not entity_enrich_enabled:
-            context.log_warn(
-                "Phase 5 world-lock check soft-skipped because Phase 2 entity "
-                "enrichment is disabled; proceeding with Stage 1 entity fields."
-            )
-        else:
-            context.log_err(
-                "Phase 5 hard-gate: manifest.worldGrounding is missing or empty. "
-                "Phase 2 entity_enrichment did not establish a world lock -- frames "
-                "would render in a generic envelope. Re-run Phase 2 with the "
-                "entity enricher enabled (MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE=1 "
-                "and XAI_API_KEY set) to populate worldGrounding before Phase 5."
-            )
-            context.fail(
-                "Phase 5 blocked by missing world lock -- Phase 2 entity_enrichment "
-                "must populate manifest.worldGrounding.era. Set "
-                "MORPHEUSWIRE_PHASE5_SKIP_WORLD_LOCK_CHECK=1 to bypass for debugging."
-            )
+        context.log_warn(
+            "Phase 5 world-lock check soft-skipped because manifest.worldGrounding.era "
+            "is missing; proceeding with Stage 1 entity fields."
+        )
     if world_era:
         context.log_ok(f"Phase 5 world-lock check passed -- era: {world_era}")
 
@@ -170258,80 +163612,6 @@ def verify_files(
         log_ok(f"Phase {phase} verification passed ({len(paths)} file(s) confirmed)")
 ```
 
-## `pipeline/schema_rep_rounds.py`
-
-```python
-"""Schema REP round-budget helpers for Phase 2."""
-
-from __future__ import annotations
-
-from collections.abc import Callable
-
-
-WarnFn = Callable[[str], None]
-
-
-def _warn(warn: WarnFn | None, message: str) -> None:
-    if warn is not None:
-        warn(message)
-
-
-def parse_schema_rep_round_limit(raw_value: str | None, *, warn: WarnFn | None = None) -> int | None:
-    value = (raw_value or "7").strip().lower()
-    if value in {"0", "none", "no_limit", "unlimited", "until_clean"}:
-        return None
-    try:
-        return max(1, int(value))
-    except ValueError:
-        _warn(
-            warn,
-            "Invalid MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS="
-            f"{raw_value!r}; using default 7",
-        )
-        return 7
-
-
-def parse_schema_rep_min_rounds(raw_value: str | None, *, warn: WarnFn | None = None) -> int:
-    value = (raw_value or "1").strip()
-    try:
-        return max(1, int(value))
-    except ValueError:
-        _warn(
-            warn,
-            "Invalid MORPHEUSWIRE_PROSE_SCHEMA_REP_MIN_ROUNDS="
-            f"{raw_value!r}; using default 1",
-        )
-        return 1
-
-
-def schema_rep_round_budget(
-    max_rounds_raw: str | None,
-    min_rounds_raw: str | None,
-    *,
-    warn: WarnFn | None = None,
-) -> tuple[int, int | None]:
-    min_integrated_rounds = parse_schema_rep_min_rounds(min_rounds_raw, warn=warn)
-    schema_round_limit = parse_schema_rep_round_limit(max_rounds_raw, warn=warn)
-    integrated_round_limit = (
-        None if schema_round_limit is None else max(int(schema_round_limit), min_integrated_rounds)
-    )
-    return min_integrated_rounds, integrated_round_limit
-
-
-def schema_rep_round_label(round_number: int, round_limit: int | None) -> str:
-    if round_limit is None:
-        return f"{round_number}/unlimited"
-    return f"{round_number}/{round_limit}"
-
-
-__all__ = [
-    "parse_schema_rep_min_rounds",
-    "parse_schema_rep_round_limit",
-    "schema_rep_round_budget",
-    "schema_rep_round_label",
-]
-```
-
 ## `pipeline/video_api_audit.py`
 
 ```python
@@ -171707,470 +164987,6 @@ opentelemetry-api>=1.25,<2.0
 opentelemetry-sdk>=1.25,<2.0
 opentelemetry-exporter-otlp-proto-grpc>=1.25,<2.0
 opentelemetry-instrumentation-fastapi>=0.46b0,<1.0
-```
-
-## `scripts/audit_harness.py`
-
-```python
-"""Audit harness — score a project's graph against a seed checklist.
-
-Two modes:
-
-  1. **Score-only** (cheap, deterministic, no Replicate):
-       python -m scripts.audit_harness score \
-           --seed tests/audit_seeds/ten_frame.yaml \
-           --project ten_frame_audit_1777583729719
-
-     Loads the existing project's bibles + creative_output.md +
-     narrative_graph.json (if present) and grades it against the seed
-     checklist. Prints a per-criterion validity score and the gaps.
-
-  2. **A/B compositions** (still cheap — re-evaluates an existing graph
-     with each guiding-composition's agent set, useful for previewing
-     what guidance WOULD have fired in each composition):
-       python -m scripts.audit_harness compositions \
-           --seed tests/audit_seeds/ten_frame.yaml \
-           --project ten_frame_audit_1777583729719
-
-     Each composition's score is reported side-by-side. The agents
-     don't actually rewrite prose here — they just emit the guidance
-     they WOULD have rippled. To run a real Phase 2 with a
-     composition, set MORPHEUSWIRE_GUIDING_AGENTS=<spec> and
-     MORPHEUSWIRE_AUDIT_SEED=<path> in the worker's env, then trigger
-     a retry of the project's preproduction_build job.
-
-The harness intentionally avoids spawning workers / Replicate — those
-are runtime concerns. The harness is for grading and previewing.
-"""
-
-from __future__ import annotations
-
-import argparse
-import json
-import os
-import re
-import sys
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any
-
-# Make sibling modules importable when this file is run as a CLI.
-_THIS_DIR = Path(__file__).resolve().parent
-_REPO_ROOT = _THIS_DIR.parent
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-
-from pipeline.graph.guiding_agents import (  # noqa: E402
-    GUIDING_AGENTS,
-    GUIDING_AGENTS_BY_ID,
-    build_guiding_context_by_scene,
-    load_seed,
-    select_agents,
-)
-from core.project_paths import default_projects_root  # noqa: E402
-
-
-# ---------------------------------------------------------------------------
-# Project loader
-# ---------------------------------------------------------------------------
-
-PROJECTS_ROOT = Path(
-    os.getenv("SCREENWIRE_PROJECTS_ROOT")
-    or default_projects_root()
-).expanduser()
-
-
-def find_project_dir(project_id: str) -> Path:
-    """Resolve to either the flat or owner-namespaced layout, whichever
-    has the most-recently-modified narrative_graph.json (or any bible
-    file if no graph yet)."""
-    candidates: list[Path] = []
-    flat = PROJECTS_ROOT / project_id
-    if flat.exists():
-        candidates.append(flat)
-    if PROJECTS_ROOT.exists():
-        for owner_dir in PROJECTS_ROOT.iterdir():
-            if owner_dir.is_dir() and owner_dir.name not in {"_template"}:
-                p = owner_dir / project_id
-                if p.exists():
-                    candidates.append(p)
-    if not candidates:
-        raise FileNotFoundError(
-            f"project '{project_id}' not found under {PROJECTS_ROOT}"
-        )
-    # Pick the latest by mtime of the graph file (or dir mtime as fallback).
-    def _key(p: Path) -> float:
-        graph = p / "graph" / "narrative_graph.json"
-        if graph.exists():
-            return graph.stat().st_mtime
-        return p.stat().st_mtime
-    return max(candidates, key=_key)
-
-
-def load_graph(project_dir: Path) -> dict:
-    graph_path = project_dir / "graph" / "narrative_graph.json"
-    if graph_path.exists():
-        return json.loads(graph_path.read_text(encoding="utf-8"))
-    # Fall back to the in-progress Phase 2 snapshot.
-    try:
-        from pipeline.phase2_round_snapshot import build_round_graph_snapshot
-    except ImportError:
-        return {}
-    snap = build_round_graph_snapshot(project_dir)
-    skel = project_dir / "creative_output" / "outline_skeleton.md"
-    if skel.exists():
-        snap["_skeleton_text"] = skel.read_text(encoding="utf-8")
-    return snap
-
-
-# ---------------------------------------------------------------------------
-# Score: per-criterion grades
-# ---------------------------------------------------------------------------
-
-@dataclass
-class CriterionScore:
-    name: str
-    weight: float
-    score: float        # 0.0 - 1.0
-    detail: str
-    gaps: list[str] = field(default_factory=list)
-
-
-@dataclass
-class AuditReport:
-    project_id: str
-    seed_path: str
-    criteria: list[CriterionScore] = field(default_factory=list)
-
-    @property
-    def total(self) -> float:
-        if not self.criteria:
-            return 0.0
-        weighted = sum(c.score * c.weight for c in self.criteria)
-        weights = sum(c.weight for c in self.criteria)
-        return (weighted / weights * 100) if weights else 0.0
-
-
-def _score_cast_coverage(seed: dict, graph: dict) -> CriterionScore:
-    expected = (seed.get("expected") or {}).get("cast") or []
-    expected_ids = [c.get("id") if isinstance(c, dict) else c for c in expected]
-    expected_ids = [x for x in expected_ids if x]
-    cast_present = set((graph.get("cast") or {}).keys())
-    matched = [x for x in expected_ids if x in cast_present]
-    missing = [x for x in expected_ids if x not in cast_present]
-    score = (len(matched) / len(expected_ids)) if expected_ids else 1.0
-    return CriterionScore(
-        name="cast_coverage",
-        weight=2.0,
-        score=score,
-        detail=f"{len(matched)}/{len(expected_ids)} expected cast present",
-        gaps=[f"missing cast: {c}" for c in missing],
-    )
-
-
-def _score_state_tag_coverage(seed: dict, graph: dict) -> CriterionScore:
-    expected = (seed.get("expected") or {}).get("cast") or []
-    cast_graph = graph.get("cast") or {}
-    matched = total = 0
-    gaps: list[str] = []
-    for c in expected:
-        if not isinstance(c, dict):
-            continue
-        cid = c.get("id")
-        required_tags = set(c.get("must_have_state_tags") or [])
-        if not cid or not required_tags:
-            continue
-        present_variants = (cast_graph.get(cid) or {}).get("state_variants") or {}
-        present_tags = set(present_variants.keys()) if isinstance(present_variants, dict) else set()
-        for tag in required_tags:
-            total += 1
-            if tag in present_tags:
-                matched += 1
-            else:
-                gaps.append(f"{cid} missing state_tag={tag!r}")
-    score = matched / total if total else 1.0
-    return CriterionScore(
-        name="state_tag_coverage",
-        weight=1.5,
-        score=score,
-        detail=f"{matched}/{total} required state_tags present",
-        gaps=gaps,
-    )
-
-
-def _score_location_coverage(seed: dict, graph: dict) -> CriterionScore:
-    expected = (seed.get("expected") or {}).get("locations") or []
-    expected_ids = [l.get("id") if isinstance(l, dict) else l for l in expected]
-    expected_ids = [x for x in expected_ids if x]
-    loc_present = set((graph.get("locations") or {}).keys())
-    matched = [x for x in expected_ids if x in loc_present]
-    missing = [x for x in expected_ids if x not in loc_present]
-    score = (len(matched) / len(expected_ids)) if expected_ids else 1.0
-    return CriterionScore(
-        name="location_coverage",
-        weight=1.5,
-        score=score,
-        detail=f"{len(matched)}/{len(expected_ids)} expected locations present",
-        gaps=[f"missing location: {l}" for l in missing],
-    )
-
-
-def _score_prop_coverage(seed: dict, graph: dict) -> CriterionScore:
-    expected = (seed.get("expected") or {}).get("props") or []
-    expected_ids = [p.get("id") if isinstance(p, dict) else p for p in expected]
-    expected_ids = [x for x in expected_ids if x]
-    prop_present = set((graph.get("props") or {}).keys())
-    matched = [x for x in expected_ids if x in prop_present]
-    missing = [x for x in expected_ids if x not in prop_present]
-    score = (len(matched) / len(expected_ids)) if expected_ids else 1.0
-    return CriterionScore(
-        name="prop_coverage",
-        weight=1.0,
-        score=score,
-        detail=f"{len(matched)}/{len(expected_ids)} expected props present",
-        gaps=[f"missing prop: {p}" for p in missing],
-    )
-
-
-def _score_frames_count(seed: dict, graph: dict) -> CriterionScore:
-    expected = (seed.get("expected") or {}).get("frames_count") or {}
-    target = expected.get("exact")
-    minv = expected.get("min")
-    maxv = expected.get("max")
-    actual = len(graph.get("frames") or {})
-    if target is not None:
-        score = 1.0 if actual == target else max(0.0, 1.0 - abs(actual - target) / max(target, 1))
-        return CriterionScore(
-            name="frames_count",
-            weight=1.0,
-            score=score,
-            detail=f"actual={actual}, target={target}",
-            gaps=[] if actual == target else [f"actual={actual}, target={target}"],
-        )
-    if minv is not None and maxv is not None:
-        if minv <= actual <= maxv:
-            return CriterionScore("frames_count", 1.0, 1.0, f"actual={actual}, range=[{minv},{maxv}]")
-        return CriterionScore(
-            "frames_count", 1.0, 0.0,
-            f"actual={actual} outside [{minv},{maxv}]",
-            [f"frames_count out of range: {actual}"],
-        )
-    return CriterionScore("frames_count", 1.0, 1.0, "(no target specified)")
-
-
-def _score_scene_count(seed: dict, graph: dict) -> CriterionScore:
-    expected = (seed.get("expected") or {}).get("scenes_count") or {}
-    minv = expected.get("min")
-    maxv = expected.get("max")
-    actual = len(graph.get("scenes") or {})
-    if minv is not None and maxv is not None:
-        if minv <= actual <= maxv:
-            return CriterionScore("scenes_count", 1.0, 1.0, f"actual={actual}, range=[{minv},{maxv}]")
-        return CriterionScore(
-            "scenes_count", 1.0, 0.0,
-            f"actual={actual} outside [{minv},{maxv}]",
-            [f"scenes_count out of range: {actual}"],
-        )
-    return CriterionScore("scenes_count", 1.0, 1.0, "(no range specified)")
-
-
-def _score_source_anchor_recall(seed: dict, graph: dict) -> CriterionScore:
-    anchors = (seed.get("expected") or {}).get("source_anchors") or []
-    skel_text = (graph.get("_skeleton_text") or "").lower()
-    if not anchors or not skel_text:
-        return CriterionScore("source_anchor_recall", 1.5, 1.0, "(skipped — no anchors or no skeleton)")
-    matched = []
-    missing = []
-    for a in anchors:
-        a_lower = (a or "").lower().strip()
-        if not a_lower:
-            continue
-        words = a_lower.split()
-        if len(words) <= 5:
-            present = a_lower in skel_text
-        else:
-            present = any(
-                " ".join(words[i:i + 5]) in skel_text
-                for i in range(len(words) - 4)
-            )
-        (matched if present else missing).append(a)
-    score = len(matched) / (len(matched) + len(missing)) if (matched or missing) else 1.0
-    return CriterionScore(
-        name="source_anchor_recall",
-        weight=1.5,
-        score=score,
-        detail=f"{len(matched)}/{len(matched) + len(missing)} expected anchors recalled",
-        gaps=[f"unrecalled anchor: {a!r}" for a in missing],
-    )
-
-
-def _score_schema_field_population(seed: dict, graph: dict) -> CriterionScore:
-    """Aggregate null-rate across the populated nodes. Lower null rate
-    = higher score. Skips fields known to be Phase-6-only (video, audio).
-    """
-    deferred_fields = {
-        "video_path", "video_storage_object_path", "video_storage_bucket",
-        "video_extension_prompt", "video_extension_paths",
-        "background_sound", "background_music",
-        "framing_tier", "explicit_time", "rule",  # already-recommended deprecations
-    }
-    populations = [
-        ("frames", graph.get("frames")),
-        ("cast_frame_states", graph.get("cast_frame_states")),
-        ("prop_frame_states", graph.get("prop_frame_states")),
-        ("location_frame_states", graph.get("location_frame_states")),
-    ]
-    total = 0
-    nulls = 0
-    for name, container in populations:
-        if not container:
-            continue
-        for v in (container.values() if isinstance(container, dict) else []):
-            if not isinstance(v, dict):
-                continue
-            for k, val in v.items():
-                if k in deferred_fields:
-                    continue
-                total += 1
-                if val in (None, "", [], {}):
-                    nulls += 1
-    if total == 0:
-        return CriterionScore("schema_field_population", 1.0, 1.0, "(no records)")
-    populated = total - nulls
-    score = populated / total
-    return CriterionScore(
-        name="schema_field_population",
-        weight=1.0,
-        score=score,
-        detail=f"{populated}/{total} non-deferred fields populated ({nulls} nulls)",
-    )
-
-
-def _score_continuity_signal_count(seed: dict, graph: dict) -> CriterionScore:
-    """Run the continuity-drift guiding agent against every scene; score
-    inversely to the number of issues raised."""
-    agent = GUIDING_AGENTS_BY_ID["guiding.continuity_drift"]
-    scenes = sorted({(f.get("scene_id") or "") for f in (graph.get("frames") or {}).values()})
-    scenes = [s for s in scenes if s]
-    issue_count = 0
-    for s in scenes:
-        emitted = agent.emit(seed, graph, s) or ""
-        issue_count += emitted.count("\n  - ")
-    if not scenes:
-        return CriterionScore("continuity_drift_free", 1.0, 1.0, "(no frames)")
-    # 0 issues = 1.0, 1+ issues degrade linearly to 0 by the time we
-    # hit one issue per scene.
-    score = max(0.0, 1.0 - (issue_count / max(1, len(scenes))))
-    return CriterionScore(
-        name="continuity_drift_free",
-        weight=1.0,
-        score=score,
-        detail=f"{issue_count} drift issues across {len(scenes)} scenes",
-    )
-
-
-def grade(seed: dict, graph: dict) -> AuditReport:
-    rep = AuditReport(
-        project_id=seed.get("project_id", "(unknown)"),
-        seed_path=seed.get("_seed_path", ""),
-    )
-    rep.criteria = [
-        _score_cast_coverage(seed, graph),
-        _score_state_tag_coverage(seed, graph),
-        _score_location_coverage(seed, graph),
-        _score_prop_coverage(seed, graph),
-        _score_frames_count(seed, graph),
-        _score_scene_count(seed, graph),
-        _score_source_anchor_recall(seed, graph),
-        _score_schema_field_population(seed, graph),
-        _score_continuity_signal_count(seed, graph),
-    ]
-    return rep
-
-
-def render_report(rep: AuditReport) -> str:
-    lines = []
-    lines.append(f"Audit report — project {rep.project_id}")
-    lines.append("=" * 68)
-    for c in rep.criteria:
-        bar = "█" * int(c.score * 20)
-        bar = bar.ljust(20, "·")
-        pct = f"{c.score * 100:5.1f}%"
-        lines.append(f"  {c.name:<28} [{bar}] {pct}  weight={c.weight:.1f}  {c.detail}")
-        for g in c.gaps[:3]:
-            lines.append(f"      ↳ {g}")
-        if len(c.gaps) > 3:
-            lines.append(f"      ↳ (... +{len(c.gaps) - 3} more)")
-    lines.append("─" * 68)
-    lines.append(f"  TOTAL                       {rep.total:5.1f}% (weighted)")
-    return "\n".join(lines)
-
-
-def render_compositions(seed: dict, graph: dict) -> str:
-    """Preview which guidance each composition would emit on the
-    current graph. Doesn't run Phase 2; just shows the agent output."""
-    compositions = seed.get("guiding_compositions") or {}
-    if not compositions:
-        return "(no guiding_compositions defined in seed)"
-    lines = []
-    scenes = sorted({(f.get("scene_id") or "") for f in (graph.get("frames") or {}).values()})
-    scene_numbers = [int(s.split("_", 1)[1]) for s in scenes if s.startswith("scene_")]
-    for name, cfg in compositions.items():
-        agents = select_agents(cfg.get("agents"))
-        lines.append(f"\n=== composition: {name}  ({cfg.get('description','')}) ===")
-        lines.append(f"    agents: {', '.join(a.agent_id for a in agents) if agents else '(none — schema keepers only)'}")
-        guidance = build_guiding_context_by_scene(
-            seed, graph, scene_numbers, agents=agents,
-        ) if agents else {}
-        if not guidance:
-            lines.append("    (no guidance emitted — graph is consistent or agents=[])")
-            continue
-        for sn, block in guidance.items():
-            lines.append(f"    scene_{sn:02d}:")
-            for line in block.splitlines():
-                lines.append(f"      {line}")
-    return "\n".join(lines)
-
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
-
-def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="Morpheus Wire audit harness")
-    sub = parser.add_subparsers(dest="cmd", required=True)
-
-    score_p = sub.add_parser("score", help="Score a project's graph against a seed checklist")
-    score_p.add_argument("--seed", required=True)
-    score_p.add_argument("--project", required=True)
-
-    comp_p = sub.add_parser("compositions", help="Preview each guiding composition's output on the existing graph")
-    comp_p.add_argument("--seed", required=True)
-    comp_p.add_argument("--project", required=True)
-
-    args = parser.parse_args(argv)
-
-    seed = load_seed(args.seed)
-    seed["_seed_path"] = str(args.seed)
-    project_dir = find_project_dir(args.project)
-    graph = load_graph(project_dir)
-
-    if args.cmd == "score":
-        report = grade(seed, graph)
-        print(render_report(report))
-        return 0
-    if args.cmd == "compositions":
-        report = grade(seed, graph)
-        print(render_report(report))
-        print()
-        print(render_compositions(seed, graph))
-        return 0
-    parser.error(f"unknown cmd {args.cmd!r}")
-    return 2
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
 ```
 
 ## `scripts/audit_media.py`
@@ -181687,12 +174503,6 @@ from pipeline.llm.xai_client import (
 )
 from pipeline.llm.morpheus_agent import MorpheusAgent
 from pipeline.llm.project_tools import STORYBOARD_REP_SCHEMA, STORYBOARD_REP_MODEL
-from pipeline.graph.qa_agent import _DIALOGUE_TIDY_SCHEMA, _QA_MODEL
-from pipeline.graph.entity_enricher import (
-    _RESPONSE_SCHEMA as ENTITY_RESPONSE_SCHEMA,
-    _WORLD_INFERENCE_SCHEMA,
-    ENTITY_ENRICHER_MODEL,
-)
 from pipeline.graph.phase2_node_rep import PHASE2_NODE_MODEL, _frame_contract_schema
 from pipeline.graph.scene_map.mapper import SCENE_MAPPER_MODEL, SCENE_MAPPER_RESPONSE_SCHEMA
 from pipeline.manifest_language import (
@@ -181877,9 +174687,7 @@ def check_phase_models() -> str:
         "Phase 1 manifest": PHASE_1_MANIFEST_MODEL,
         "Phase 1 manifest cleanup": PHASE_1_MANIFEST_CLEANUP_MODEL,
         "Phase 1 outline healer": PHASE_1_HEALER_MODEL,
-        "Phase 2b entity enricher": ENTITY_ENRICHER_MODEL,
-        "Phase 2b QA dialogue tidy": _QA_MODEL,
-        "Phase 2b node REP": PHASE2_NODE_MODEL,
+        "Phase 2 node-REP": PHASE2_NODE_MODEL,
         "Phase 3 scene mapper": SCENE_MAPPER_MODEL,
         "Phase 4/5 storyboard REP": STORYBOARD_REP_MODEL,
         "Morpheus conversate tier": MorpheusAgent.CONVERSATE_MODEL,
@@ -181899,9 +174707,6 @@ def check_all_schemas_well_formed() -> str:
         "ACTION_PLAN_SCHEMA (xai_client)": ACTION_PLAN_SCHEMA,
         "MorpheusAgent.INTENT_SCHEMA": MorpheusAgent.INTENT_SCHEMA,
         "STORYBOARD_REP_SCHEMA (project_tools)": STORYBOARD_REP_SCHEMA,
-        "_DIALOGUE_TIDY_SCHEMA (qa_agent)": _DIALOGUE_TIDY_SCHEMA,
-        "entity_enricher _RESPONSE_SCHEMA": ENTITY_RESPONSE_SCHEMA,
-        "entity_enricher _WORLD_INFERENCE_SCHEMA": _WORLD_INFERENCE_SCHEMA,
         "SCENE_MAPPER_RESPONSE_SCHEMA": SCENE_MAPPER_RESPONSE_SCHEMA,
         "phase2_node_rep frame contract schema": _frame_contract_schema(),
     }
@@ -193696,6 +186501,9 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
     frame_dir = project_dir / "frames" / "composed"
     frame_dir.mkdir(parents=True)
     (frame_dir / "f_001_gen.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    video_dir = project_dir / "video" / "clips"
+    video_dir.mkdir(parents=True)
+    (video_dir / "f_001.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
     reports_dir = project_dir / "reports"
     reports_dir.mkdir()
     (reports_dir / "project_cover.png").write_bytes(b"\x89PNG\r\n\x1a\n")
@@ -193709,6 +186517,7 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
                         "frameId": "f_001",
                         "sequenceIndex": 1,
                         "generatedImagePath": "frames/composed/f_001_gen.png",
+                        "videoPath": "video/clips/f_001.mp4",
                         "narrativeBeat": "First frame.",
                         "castIds": ["cast_ava"],
                     }
@@ -193746,6 +186555,7 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
     assert payload["counts"] == {"cast": 1, "locations": 0, "props": 0, "frames": 1}
     assert payload["coverImageUrl"] == "/api/demo/featured/file/reports/project_cover.png"
     assert payload["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/composed/f_001_gen.png"
+    assert payload["timeline"][0]["videoUrl"] == "/api/demo/featured/file/video/clips/f_001.mp4"
 
 
 def test_public_featured_demo_file_only_serves_selected_project_media(tmp_path: Path) -> None:
@@ -193755,6 +186565,9 @@ def test_public_featured_demo_file_only_serves_selected_project_media(tmp_path: 
     frame_dir = project_dir / "frames"
     frame_dir.mkdir(parents=True)
     (frame_dir / "f_001.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    video_dir = project_dir / "video" / "clips"
+    video_dir.mkdir(parents=True)
+    (video_dir / "f_001.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
     (project_dir / "source_files").mkdir()
     (project_dir / "source_files" / "pitch.md").write_text("private text", encoding="utf-8")
 
@@ -193772,6 +186585,7 @@ def test_public_featured_demo_file_only_serves_selected_project_media(tmp_path: 
     )
 
     assert client.get("/api/demo/featured/file/frames/f_001.png").status_code == 200
+    assert client.get("/api/demo/featured/file/video/clips/f_001.mp4").status_code == 200
     assert client.get("/api/demo/featured/file/source_files/pitch.md").status_code == 403
 
 
@@ -193912,6 +186726,7 @@ def test_public_featured_demo_uses_signed_remote_project_media(tmp_path: Path) -
     payload = response.json()
     assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame-large.webp"
     assert payload["timeline"][0]["thumbnailUrl"] == "https://cdn.example.test/frame-thumb.webp"
+    assert payload["timeline"][0]["videoUrl"] == "https://cdn.example.test/clip.mp4"
     assert payload["entities"]["cast"][0]["imageUrl"] == "https://cdn.example.test/cast-large.webp"
     assert payload["entities"]["cast"][0]["thumbnailUrl"] == "https://cdn.example.test/cast-thumb.webp"
     assert payload["overviewVideoUrl"] == "https://cdn.example.test/clip.mp4"
@@ -200422,416 +193237,6 @@ def test_phase1_graph_healer_payload_only_updates_flagged_fields(tmp_path):
     assert "This should not be applied" not in text
 ```
 
-## `tests/test_phase2_graph_healer.py`
-
-```python
-from pathlib import Path
-
-from pipeline.phase2_contract_healer import apply_graph_healer_payload, drop_removed_pose_issues
-from pipeline.graph.prose_schema_counterwave import collect_phase2_schema_counter_signals
-
-
-def _write_phase2_project(tmp_path: Path, scene_text: str) -> None:
-    (tmp_path / "creative_output" / "scenes").mkdir(parents=True)
-    skeleton = "\n".join(
-        [
-            "///CAST: id=cast_mei | name=Mei | role=lead | age=adult | description=courtesan",
-            "///CAST: id=cast_lin | name=Lin | role=lead | age=adult | description=florist",
-            "///LOCATION: id=loc_shop | name=Flower Shop | description=lantern-lit shop",
-            "///SCENE: id=scene_01 | title=Doorway Reveal | location=loc_shop | cast=cast_mei,cast_lin | mood=tense,revealing | pacing=slow",
-        ]
-    )
-    (tmp_path / "creative_output" / "outline_skeleton.md").write_text(skeleton + "\n", encoding="utf-8")
-    (tmp_path / "creative_output" / "scenes" / "scene_01_draft.md").write_text(scene_text, encoding="utf-8")
-    (tmp_path / "creative_output" / "creative_output.md").write_text(scene_text, encoding="utf-8")
-
-
-def test_phase2_pose_repetition_requires_actual_repeated_signature(tmp_path):
-    scene_text = "\n".join(
-        [
-            "///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow",
-            "/// cast:Mei | cam:medium",
-            "Mei waits at the doorway.",
-            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
-            "| cast.cast_mei.frame_role: subject",
-            "| cast.cast_mei.posture: standing",
-            "| cast.cast_mei.facing_direction: forward",
-            "/// cast:Lin | cam:medium",
-            "Lin sees her.",
-            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2",
-            "| cast.cast_lin.frame_role: subject",
-            "| cast.cast_lin.posture: standing",
-            "| cast.cast_lin.facing_direction: forward",
-        ]
-    )
-    _write_phase2_project(tmp_path, scene_text + "\n")
-
-    issues = [
-        signal.issue_type
-        for signal in collect_phase2_schema_counter_signals(tmp_path)
-    ]
-
-    assert "high_tension_pose_repetition" not in issues
-
-
-def test_phase2_pose_repetition_gate_disabled_by_default(tmp_path, monkeypatch):
-    monkeypatch.delenv("MORPHEUSWIRE_PHASE2_ENFORCE_POSE_VARIATION", raising=False)
-    scene_text = "\n".join(
-        [
-            "///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow",
-            "/// cast:Mei | cam:medium",
-            "Mei waits at the doorway.",
-            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
-            "| cast.cast_mei.frame_role: subject",
-            "| cast.cast_mei.posture: standing",
-            "| cast.cast_mei.facing_direction: forward",
-            "/// cast:Mei | cam:medium",
-            "Mei holds her ground.",
-            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2",
-            "| cast.cast_mei.frame_role: subject",
-            "| cast.cast_mei.posture: standing",
-            "| cast.cast_mei.facing_direction: forward",
-        ]
-    )
-    _write_phase2_project(tmp_path, scene_text + "\n")
-
-    issues = [
-        signal.issue_type
-        for signal in collect_phase2_schema_counter_signals(tmp_path)
-    ]
-
-    assert "high_tension_pose_repetition" not in issues
-
-
-def test_phase2_pose_repetition_gate_stays_disabled_when_env_requests_legacy_mode(tmp_path, monkeypatch):
-    monkeypatch.setenv("MORPHEUSWIRE_PHASE2_ENFORCE_POSE_VARIATION", "1")
-    scene_text = "\n".join(
-        [
-            "///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow",
-            "/// cast:Mei | cam:medium",
-            "Mei waits at the doorway.",
-            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
-            "| cast.cast_mei.frame_role: subject",
-            "| cast.cast_mei.posture: standing",
-            "| cast.cast_mei.facing_direction: forward",
-            "/// cast:Mei | cam:medium",
-            "Mei holds her ground.",
-            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=2",
-            "| cast.cast_mei.frame_role: subject",
-            "| cast.cast_mei.posture: standing",
-            "| cast.cast_mei.facing_direction: forward",
-        ]
-    )
-    _write_phase2_project(tmp_path, scene_text + "\n")
-
-    issues = [
-        signal.issue_type
-        for signal in collect_phase2_schema_counter_signals(tmp_path)
-    ]
-
-    assert "high_tension_pose_repetition" not in issues
-
-
-def test_phase2_removed_pose_issue_filter_drops_legacy_counterwave_failures():
-    issues = drop_removed_pose_issues(
-        [
-            "HARD scene_02 high_tension_pose_repetition at cast.*.posture/cast.*.facing_direction",
-            "FRAME_CONTRACT #1 missing required key(s): sfx_description",
-        ]
-    )
-
-    assert issues == [
-        "FRAME_CONTRACT #1 missing required key(s): sfx_description",
-    ]
-
-
-def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_path):
-    scene_text = "\n".join(
-        [
-            "///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow",
-            "/// cast:Mei | cam:medium",
-            "Mei waits at the doorway.",
-            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
-            "| shot_description: eye-level frame on Mei",
-            "| cast.cast_mei.frame_role: subject",
-            "| cast.cast_mei.posture: standing",
-            "| cast.cast_mei.facing_direction: forward",
-        ]
-    )
-    _write_phase2_project(tmp_path, scene_text + "\n")
-
-    result = apply_graph_healer_payload(
-        tmp_path,
-        {
-            "patches": [
-                {
-                    "scene": "scene_01",
-                    "local_frame": 1,
-                    "fields": {
-                        "cast.cast_mei.facing_direction": "profile_left",
-                        "shot_description": "low-angle frame on Mei",
-                        "description": "do not rewrite prose",
-                    },
-                },
-                {
-                    "scene": "scene_02",
-                    "local_frame": 1,
-                    "fields": {"shot_description": "dutch angle"},
-                },
-            ]
-        },
-        ["HARD scene_01 high_tension_pose_repetition at cast.*.posture/cast.*.facing_direction"],
-    )
-
-    assert result["applied"] is True
-    text = (tmp_path / "creative_output" / "scenes" / "scene_01_draft.md").read_text(encoding="utf-8")
-    assert "| cast.cast_mei.facing_direction: profile_left" in text
-    assert "| shot_description: low-angle frame on Mei" in text
-    assert "do not rewrite prose" not in text
-    assert "dutch" not in text
-
-
-def test_phase2_graph_healer_payload_uses_reassemble_callbacks(tmp_path):
-    scene_text = "\n".join(
-        [
-            "///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow",
-            "/// cast:Mei | cam:medium",
-            "Mei waits at the doorway.",
-            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
-            "| cast.cast_mei.frame_role: subject",
-            "| cast.cast_mei.posture: standing",
-            "| cast.cast_mei.facing_direction: forward",
-        ]
-    )
-    _write_phase2_project(tmp_path, scene_text + "\n")
-
-    def scan_phase_1_state(_project_dir: Path) -> dict:
-        return {"expected_scene_numbers": [1], "missing_scene_numbers": []}
-
-    def assemble_creative_output_from_drafts(project_dir: Path, _scene_numbers: list[int]) -> Path:
-        output_path = project_dir / "creative_output" / "creative_output.md"
-        draft_path = project_dir / "creative_output" / "scenes" / "scene_01_draft.md"
-        output_path.write_text(draft_path.read_text(encoding="utf-8"), encoding="utf-8")
-        return output_path
-
-    result = apply_graph_healer_payload(
-        tmp_path,
-        {
-            "patches": [
-                {
-                    "scene": "scene_01",
-                    "local_frame": 1,
-                    "fields": {"cast.cast_mei.facing_direction": "profile_left"},
-                },
-            ]
-        },
-        ["HARD scene_01 high_tension_pose_repetition at cast.*.posture/cast.*.facing_direction"],
-        scan_phase_1_state=scan_phase_1_state,
-        assemble_creative_output_from_drafts=assemble_creative_output_from_drafts,
-    )
-
-    assert result["applied"] is True
-    assert "creative_output/creative_output.md" in result["files_changed"]
-    creative_output = (tmp_path / "creative_output" / "creative_output.md").read_text(encoding="utf-8")
-    assert "| cast.cast_mei.facing_direction: profile_left" in creative_output
-```
-
-## `tests/test_phase2_graph_healer_orchestration.py`
-
-```python
-import json
-from pathlib import Path
-
-from pipeline.phase2_graph_healer import (
-    heal_quality_issues,
-    healer_context,
-    run_graph_healer,
-    stamp_phase2_auto_resolved,
-)
-
-
-def _parse_pipe_tag_fields(body: str) -> dict[str, str]:
-    fields: dict[str, str] = {}
-    for segment in body.split("|"):
-        key, sep, value = segment.partition("=")
-        if sep:
-            fields[key.strip()] = value.strip()
-    return fields
-
-
-def _write_healer_project(tmp_path: Path) -> None:
-    creative_dir = tmp_path / "creative_output"
-    creative_dir.mkdir()
-    (creative_dir / "outline_skeleton.md").write_text(
-        "\n".join(
-            [
-                "///CAST: id=cast_mei | name=Mei",
-                "///LOCATION: id=loc_shop | name=Shop",
-                "///SCENE: id=scene_01 | title=Kept",
-                "///SCENE: id=scene_02 | title=Filtered",
-                "///FRAME: scene=scene_01 | frame=1",
-                "///FRAME: scene=scene_02 | frame=1",
-            ]
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    (creative_dir / "creative_output.md").write_text(
-        "\n".join(
-            [
-                "/// cast:Mei | cam:medium",
-                "Mei waits.",
-                "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
-                "| shot_description: kept frame",
-                "| cast.cast_mei.facing_direction: forward",
-                "/// cast:Lin | cam:medium",
-                "Lin waits.",
-                "///FRAME_CONTRACT: scene_id=scene_02 | local_frame=1",
-                "| shot_description: filtered frame",
-                "| cast.cast_lin.facing_direction: forward",
-            ]
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-
-
-def test_healer_context_filters_to_issue_scenes(tmp_path):
-    _write_healer_project(tmp_path)
-
-    context = healer_context(
-        tmp_path,
-        ["HARD scene_01 missing cast.cast_mei.eye_direction"],
-        parse_pipe_tag_fields=_parse_pipe_tag_fields,
-    )
-
-    assert "title=Kept" in context
-    assert "title=Filtered" not in context
-    assert "scene_id=scene_01" in context
-    assert "kept frame" in context
-    assert "scene_id=scene_02" not in context
-    assert "filtered frame" not in context
-
-
-def test_run_graph_healer_calls_model_and_applies_payload(tmp_path):
-    _write_healer_project(tmp_path)
-    calls: dict[str, object] = {}
-
-    def generate_text(**kwargs):
-        calls["model_kwargs"] = kwargs
-        return json.dumps(
-            {
-                "patches": [
-                    {
-                        "scene": "scene_01",
-                        "local_frame": 1,
-                        "fields": {"cast.cast_mei.eye_direction": "forward"},
-                    }
-                ]
-            }
-        )
-
-    def build_prompt_cache_key(*parts):
-        calls["cache_parts"] = parts
-        return "cache-key"
-
-    def apply_graph_healer_payload(project_dir: Path, payload: dict, issues: list[str]) -> dict:
-        calls["applied"] = (project_dir, payload, issues)
-        return {"applied": True, "patches_applied": 1}
-
-    result = run_graph_healer(
-        tmp_path,
-        ["HARD scene_01 missing cast.cast_mei.eye_direction"],
-        phase_2_healer_model="model-a",
-        parse_pipe_tag_fields=_parse_pipe_tag_fields,
-        generate_text=generate_text,
-        parse_healer_json=json.loads,
-        build_prompt_cache_key=build_prompt_cache_key,
-        apply_graph_healer_payload=apply_graph_healer_payload,
-    )
-
-    assert result == {"applied": True, "patches_applied": 1, "model": "grok-latest"}
-    assert calls["cache_parts"][0] == "phase2-graph-healer"
-    assert calls["model_kwargs"]["cache_key"] == "cache-key"
-    assert calls["model_kwargs"]["model"] == "grok-latest"
-    assert "Failure report:" in calls["model_kwargs"]["prompt"]
-    assert calls["applied"][0] == tmp_path
-
-
-def test_stamp_phase2_auto_resolved_updates_manifest():
-    manifest: dict = {}
-    written: list[dict] = []
-
-    stamp_phase2_auto_resolved(
-        "graph_healer",
-        ["issue"] * 40,
-        {"patches_applied": 2, "files_changed": ["creative_output.md"], "model": "model-a"},
-        read_manifest=lambda: manifest,
-        write_manifest=written.append,
-        now_iso=lambda: "2026-05-13T00:00:00+00:00",
-    )
-
-    assert written == [manifest]
-    entry = manifest["autoResolved"][0]
-    assert entry["phase"] == 2
-    assert entry["at"] == "2026-05-13T00:00:00+00:00"
-    assert entry["kind"] == "graph_healer"
-    assert len(entry["issues"]) == 32
-    assert entry["result"] == {
-        "patches_applied": 2,
-        "files_changed": ["creative_output.md"],
-        "model": "model-a",
-    }
-
-
-def test_heal_quality_issues_falls_back_and_stamps_success(tmp_path):
-    logs: list[str] = []
-    checkpoints: list[tuple[int, dict]] = []
-    stamps: list[tuple[str, list[str], dict]] = []
-
-    def run_graph_healer(_base: Path, _issues: list[str]) -> dict:
-        return {"applied": False, "reason": "model_empty"}
-
-    def deterministic_pose_healer(_base: Path, _issues: list[str]) -> dict:
-        return {
-            "applied": True,
-            "patches_applied": 1,
-            "files_changed": ["creative_output/scenes/scene_01_draft.md"],
-        }
-
-    healed = heal_quality_issues(
-        tmp_path,
-        ["issue", "issue"],
-        "node_rep",
-        phase_2_healer_model="model-a",
-        dedupe_issues=lambda issues: list(dict.fromkeys(issues)),
-        log_warn=logs.append,
-        run_graph_healer=run_graph_healer,
-        deterministic_pose_healer=deterministic_pose_healer,
-        write_phase_checkpoint=lambda phase, payload: checkpoints.append((phase, payload)),
-        run_quality_gate=lambda phase, base: phase == 2 and base == tmp_path,
-        quality_gate_phase_2=lambda _base: [],
-        stamp_auto_resolved=lambda kind, issues, result: stamps.append((kind, issues, result)),
-    )
-
-    assert healed is True
-    assert checkpoints == [
-        (
-            2,
-            {
-                "stage": "node_rep_graph_healer",
-                "issueCount": 1,
-                "patchesApplied": 1,
-                "filesChanged": ["creative_output/scenes/scene_01_draft.md"],
-                "model": "model-a",
-            },
-        )
-    ]
-    assert stamps[0][0] == "graph_healer"
-    assert stamps[0][1] == ["issue"]
-    assert any("deterministic fallback" in line for line in logs)
-```
-
 ## `tests/test_phase2_node_rep.py`
 
 ```python
@@ -202247,153 +194652,6 @@ def test_derive_spawn_manifest_repairs_missing_individual_cast_and_drops_aggrega
     assert spawn["cast_roster_repairs"]["added_missing_individuals"] == ["cast_zane"]
     assert {"cast_all", "cast_reporters"} <= set(spawn["cast_roster_repairs"]["ignored_aggregates"])
     assert "///CAST: id=cast_zane" in (creative_dir / "outline_skeleton.md").read_text(encoding="utf-8")
-```
-
-## `tests/test_phase2_rep_round_budget.py`
-
-```python
-from pipeline.schema_rep_rounds import schema_rep_round_budget
-
-
-def test_phase2_schema_rep_defaults_to_one_clean_wave():
-    min_rounds, round_limit = schema_rep_round_budget(None, None)
-
-    assert min_rounds == 1
-    assert round_limit == 7
-
-
-def test_phase2_schema_rep_min_rounds_are_separate_from_cap():
-    min_rounds, round_limit = schema_rep_round_budget("7", "2")
-
-    assert min_rounds == 2
-    assert round_limit == 7
-
-
-def test_phase2_schema_rep_min_rounds_raise_lower_cap():
-    min_rounds, round_limit = schema_rep_round_budget("1", "3")
-
-    assert min_rounds == 3
-    assert round_limit == 3
-
-
-def test_phase2_schema_rep_unlimited_keeps_minimum_clean_waves():
-    min_rounds, round_limit = schema_rep_round_budget("unlimited", "2")
-
-    assert min_rounds == 2
-    assert round_limit is None
-```
-
-## `tests/test_phase2_round_snapshot.py`
-
-```python
-from __future__ import annotations
-
-import json
-from pathlib import Path
-
-from pipeline.phase2_round_snapshot import build_round_graph_snapshot
-
-
-def test_build_round_graph_snapshot_reads_bibles_and_frame_contracts(tmp_path: Path) -> None:
-    bible_dir = tmp_path / "bible"
-    bible_dir.mkdir(parents=True)
-    (bible_dir / "bible_cast.json").write_text(
-        json.dumps([{"cast_id": "cast_nova", "name": "Nova"}]),
-        encoding="utf-8",
-    )
-    (bible_dir / "bible_props.json").write_text(
-        json.dumps({"props": [{"prop_id": "prop_key", "name": "Key"}]}),
-        encoding="utf-8",
-    )
-    creative_dir = tmp_path / "creative_output"
-    creative_dir.mkdir()
-    (creative_dir / "creative_output.md").write_text(
-        "\n".join(
-            [
-                "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
-                "| directing.movement_path: dolly forward",
-                "| cast.cast_nova.pose: standing",
-                "| prop.prop_key.status: held",
-            ]
-        ),
-        encoding="utf-8",
-    )
-
-    snapshot = build_round_graph_snapshot(tmp_path)
-
-    assert snapshot["cast"]["cast_nova"]["name"] == "Nova"
-    assert snapshot["props"]["prop_key"]["name"] == "Key"
-    assert snapshot["frame_order"] == ["f_001"]
-    frame = snapshot["frames"]["f_001"]
-    assert frame["scene_id"] == "scene_01"
-    assert frame["directing"]["movement_path"] == "dolly forward"
-    assert frame["cast_visible"] == [
-        {"cast_id": "cast_nova", "frame_id": "f_001", "pose": "standing"}
-    ]
-    assert frame["prop_visible"] == [
-        {"prop_id": "prop_key", "frame_id": "f_001", "status": "held"}
-    ]
-```
-
-## `tests/test_phase2_schema_auto_coerce.py`
-
-```python
-from pathlib import Path
-
-from pipeline.phase2_schema_auto_coerce import (
-    auto_coerce_phase_2_schema_misses,
-    flip_dialogue_coverage_for_frame,
-)
-
-
-def test_flip_dialogue_coverage_targets_frame_number_not_scene_number():
-    text = "\n".join(
-        [
-            "///FRAME_CONTRACT: scene_id=scene_03 | local_frame=1",
-            "| dialogue.coverage: primary",
-            "///FRAME_CONTRACT: scene_id=scene_03 | local_frame=3",
-            "| dialogue.coverage: primary",
-        ]
-    )
-
-    updated = flip_dialogue_coverage_for_frame(text, "3", "reaction")
-
-    assert "local_frame=1\n| dialogue.coverage: primary" in updated
-    assert "local_frame=3\n| dialogue.coverage: reaction" in updated
-
-
-def test_auto_coerce_phase2_schema_misses_reassembles_after_draft_patch(tmp_path):
-    scenes_dir = tmp_path / "creative_output" / "scenes"
-    scenes_dir.mkdir(parents=True)
-    draft_path = scenes_dir / "scene_03_draft.md"
-    draft_path.write_text(
-        "\n".join(
-            [
-                "///FRAME_CONTRACT: scene_id=scene_03 | local_frame=3",
-                "| dialogue.coverage: primary",
-            ]
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    reassembled: list[Path] = []
-
-    def reassemble(project_dir: Path) -> None:
-        reassembled.append(project_dir)
-        output_path = project_dir / "creative_output" / "creative_output.md"
-        output_path.write_text(draft_path.read_text(encoding="utf-8"), encoding="utf-8")
-
-    notes = auto_coerce_phase_2_schema_misses(
-        tmp_path,
-        ["HARD scene_03 frame 3 primary_dialogue_missing_marker"],
-        reassemble_creative_output_for_path=reassemble,
-    )
-
-    assert notes
-    assert reassembled == [tmp_path]
-    assert "| dialogue.coverage: reaction" in draft_path.read_text(encoding="utf-8")
-    creative_output = (tmp_path / "creative_output" / "creative_output.md").read_text(encoding="utf-8")
-    assert "| dialogue.coverage: reaction" in creative_output
 ```
 
 ## `tests/test_phase3_graph_builder.py`
@@ -206287,7 +198545,6 @@ def _context(
     tmp_path: Path,
     calls: list[Any],
     *,
-    manifest_mode: bool,
     issues: list[str] | None = None,
 ) -> Phase2WriterContext:
     manifest_path = tmp_path / "creative_output" / "manifest.md"
@@ -206295,8 +198552,6 @@ def _context(
     return Phase2WriterContext(
         project_dir=tmp_path,
         phase_timers={},
-        single_manifest_mode_enabled=lambda: manifest_mode,
-        run_legacy_prose_writer=lambda dry_run, timers: calls.append(("legacy_writer", dry_run, timers)),
         run_node_rep_writer=lambda dry_run, timers: calls.append(("node_rep_writer", dry_run, timers)),
         timer_factory=FakeTimer,
         manifest_doc_path=lambda base: manifest_path,
@@ -206314,19 +198569,10 @@ def _context(
     )
 
 
-def test_run_phase_2_writer_delegates_to_legacy_prose_writer(tmp_path: Path) -> None:
-    calls: list[Any] = []
-    context = _context(tmp_path, calls, manifest_mode=False)
-
-    run_phase_2_writer(context, dry_run=False)
-
-    assert calls == [("legacy_writer", False, context.phase_timers)]
-
-
 def test_run_phase_2_writer_manifest_dry_run_advances(tmp_path: Path) -> None:
     calls: list[Any] = []
 
-    run_phase_2_writer(_context(tmp_path, calls, manifest_mode=True), dry_run=True)
+    run_phase_2_writer(_context(tmp_path, calls), dry_run=True)
 
     assert ("advance_phase", 2, 3, True) in calls
     assert not any(call[0] == "manifest_issues" for call in calls)
@@ -206339,7 +198585,7 @@ def test_run_phase_2_writer_manifest_success_runs_node_rep(tmp_path: Path) -> No
     manifest_path.parent.mkdir(parents=True)
     manifest_path.write_text("manifest", encoding="utf-8")
 
-    context = _context(tmp_path, calls, manifest_mode=True)
+    context = _context(tmp_path, calls)
     run_phase_2_writer(context, dry_run=False)
 
     assert ("manifest_issues", tmp_path) in calls
@@ -206353,7 +198599,7 @@ def test_run_phase_2_writer_manifest_issues_block_and_fail(tmp_path: Path) -> No
 
     with pytest.raises(RuntimeError, match="Cannot advance Phase 2"):
         run_phase_2_writer(
-            _context(tmp_path, calls, manifest_mode=True, issues=["missing //:Frames"]),
+            _context(tmp_path, calls, issues=["missing //:Frames"]),
             dry_run=False,
         )
 
@@ -206710,18 +198956,13 @@ def test_run_phase_5_frames_dry_run_generates_and_advances(tmp_path: Path) -> No
     assert not any(call[0] == "stream" for call in calls)
 
 
-def test_run_phase_5_frames_blocks_missing_world_lock_when_enrichment_enabled(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_run_phase_5_frames_warns_missing_world_lock_and_continues(tmp_path: Path) -> None:
     calls: list[Any] = []
-    monkeypatch.setenv("MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE", "1")
 
-    with pytest.raises(RuntimeError, match="missing world lock"):
-        run_phase_5_frames(_context(tmp_path, calls, manifest={"worldGrounding": {}}), dry_run=False)
+    run_phase_5_frames(_context(tmp_path, calls, manifest={"worldGrounding": {}}), dry_run=False)
 
-    assert any(call[0] == "err" for call in calls)
-    assert not any(call[0] == "advance" for call in calls)
+    assert any(call[0] == "warn" and "world-lock check soft-skipped" in call[1] for call in calls)
+    assert ("advance", 5, 6, False) in calls
 
 
 def test_run_phase_5_frames_does_not_advance_when_generation_fails(tmp_path: Path) -> None:
@@ -207223,11 +199464,32 @@ def _read(rel_path: str) -> str:
 def test_retired_phase2_healers_are_not_wired_into_core_runner() -> None:
     source = _read("pipeline/legacy_runner.py")
 
+    assert not (REPO_ROOT / "pipeline" / "phase2_contract_healer.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "phase2_graph_healer.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "phase2_schema_auto_coerce.py").exists()
     assert "from pipeline import phase2_contract_healer" not in source
     assert "from pipeline import phase2_graph_healer" not in source
     assert "from pipeline import phase2_schema_auto_coerce" not in source
     assert "_phase2_heal_quality_issues(" not in source
     assert "_auto_coerce_phase_2_schema_misses(" not in source
+
+
+def test_retired_phase2_prose_rep_prompt_and_fallback_are_removed() -> None:
+    runner = _read("pipeline/legacy_runner.py")
+    phase2_driver = _read("pipeline/phases/phase_2_writer.py")
+
+    assert not (REPO_ROOT / "agent_prompts" / "creative_writer_rep.md").exists()
+    assert not (REPO_ROOT / "pipeline" / "phase2_round_snapshot.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "schema_rep_rounds.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "graph" / "coordinator.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "graph" / "guiding_agents.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "graph" / "entity_enricher.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "graph" / "qa_agent.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "graph" / "prose_schema_counterwave.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "graph" / "schema_keeper_sensitivities.py").exists()
+    assert "_phase_2_creative_writer_rep_legacy" not in runner
+    assert "creative_writer_rep.md" not in runner
+    assert "run_legacy_prose_writer" not in phase2_driver
 
 
 def test_phase3_does_not_own_project_cover_or_late_stage2_enrichment() -> None:
@@ -209738,11 +202000,9 @@ SCAN_TARGETS = (
 # deletion/migration targets from the redesign plan:
 # - schema aliases and serialized compatibility fields
 # - scene/shot payload compatibility until 3.18, 3.27, 3.35, 3.36
-# - Phase 2 prose contracts remain scene-shaped at the coordinator boundary
+# - serialized compatibility fields
 ALLOWED_DIRECT_LEGACY_PATHS = {
-    Path("pipeline/graph/coordinator.py"),
     Path("pipeline/graph/materializer.py"),
-    Path("pipeline/graph/prose_schema_counterwave.py"),
     Path("pipeline/graph/schema.py"),
 }
 
@@ -232364,6 +224624,7 @@ VIDEO_SUFFIXES = {".mp4", ".mov", ".webm"}
 IMAGE_SUFFIX_ORDER = (".webp", ".avif", ".jpg", ".jpeg", ".png", ".gif")
 VIDEO_SUFFIX_ORDER = (".webm", ".mp4", ".mov")
 DEMO_VIDEO_PREFIXES = ("reports/demo/", "video/demo/", "demo/")
+DEMO_CLIP_VIDEO_PREFIXES = ("video/clips/",)
 REMOTE_ASSET_PROFILE_SEPARATOR = "#"
 
 
@@ -232969,6 +225230,13 @@ async def _build_public_demo_manifest(
         frame_id = str(frame.get("frameId") or frame.get("id") or f"frame_{index:03d}")
         image_url = _frame_image_url(project_dir, frame, remote_asset_urls, remote_profile="frame")
         thumbnail_url = _frame_image_url(project_dir, frame, remote_asset_urls, remote_profile="thumb")
+        video_path = str(frame.get("videoPath") or "").strip()
+        video_url = _first_media_url(
+            project_dir,
+            [video_path or None],
+            allowed_suffixes=VIDEO_SUFFIXES,
+            remote_asset_urls=remote_asset_urls,
+        )
         timeline.append(
             {
                 "id": frame_id,
@@ -232983,6 +225251,8 @@ async def _build_public_demo_manifest(
                 "propIds": [str(value) for value in frame.get("propIds", []) if str(value).strip()],
                 "emotion": str(frame.get("emotion") or "").strip(),
                 "dialogue": _frame_dialogue(frame),
+                "videoPath": video_path or None,
+                "videoUrl": video_url,
             }
         )
 
@@ -233120,7 +225390,8 @@ async def public_featured_demo_file(
     if suffix not in IMAGE_SUFFIXES:
         is_demo_video = suffix in VIDEO_SUFFIXES and rel.startswith(DEMO_VIDEO_PREFIXES)
         is_silent_video = "silent" in target.name.lower()
-        if not (is_demo_video and is_silent_video):
+        is_project_clip_video = suffix in VIDEO_SUFFIXES and rel.startswith(DEMO_CLIP_VIDEO_PREFIXES)
+        if not ((is_demo_video and is_silent_video) or is_project_clip_video):
             raise HTTPException(status_code=403, detail="demo_file_type_not_allowed")
     return FileResponse(target)
 
@@ -239332,7 +231603,7 @@ class ChatContextDependencies:
 PHASE_NAMES = {
     0: "Onboard",
     1: "Creative Outline",
-    2: "Creative Writer Parallel (REP)",
+    2: "Stage 2 node-REP Frame Contracts",
     3: "Story Assembly",
     4: "Reference Image Populate",
     5: "Frame Generation",
@@ -254577,7 +246848,7 @@ def _status_from_phase_files(
 
 _PIPELINE_BLOCKED_PHASE_LABELS = {
     1: "Creative Outline",
-    2: "Creative Writer Parallel (REP)",
+    2: "Stage 2 node-REP Frame Contracts",
     3: "Graphing",
     4: "Reference Image Populate",
     5: "Frame Generation",

@@ -29,27 +29,32 @@ published through architecture artifacts.
 
 ## Local Harness Auth Rule
 
-Local smoke/probe harnesses are deployment-parity checks. They must load repo
-`.env` followed by `.env.local`, require Supabase credentials plus a real
-Supabase Auth test account, sign in through Supabase, and bootstrap through the
-gateway before any sidecar operation. Use `TEST_ACCOUNT_USER` /
+Local smoke/probe harnesses are deployment-parity checks. Bare `pytest` is
+configured by `pytest.ini` to collect the canonical `tests/` suite only; local
+experiment worktrees are not part of default check discovery. The live pipeline
+smoke is always part of the default suite. It must load repo `.env` followed by
+`.env.local`, require Supabase credentials
+plus a real Supabase Auth test account, sign in through Supabase, and bootstrap
+through the gateway before any sidecar operation. Use `TEST_ACCOUNT_USER` /
 `TEST_USER_PASSWORD` as the canonical test account variables; local defaults may
 come from `MORPHEUSWIRE_DEV_USER_EMAIL` /
-`MORPHEUSWIRE_DEV_USER_PASSWORD`. Missing auth must fail the run instead of
-skipping or falling back to local-only behavior.
+`MORPHEUSWIRE_DEV_USER_PASSWORD`. Missing auth or live-stack readiness must fail
+the live run instead of falling back to local-only behavior.
 
 ## Active Rebuild Principle
 
 Phase 1 LLM authoring uses xAI `grok-latest` structured outputs and JSON
 construction blocks as the authored contract. Any delimiter-style
 `creative_output/manifest.md` text is a deterministic compatibility projection
-for the current parser, not model-authored DSL. Phase 3 graph data must be
-stored directly in canonical nodes and used directly for prompts. Do not add
+for the current parser, not model-authored DSL. Phase 2 is mandatory Stage 2
+node-REP frame-contract authoring; the retired prose REP fallback, graph
+healers, schema auto-coercion, entity enricher, guiding agents, QA tidy agent,
+and prose counterwave stack are removed. Phase 3 graph data must be stored
+directly in canonical nodes and used directly for prompts. Do not add
 intermediate adapter objects, renamed field layers, legacy prompt packets, or
-fallback construction paths. Phase 2 contract/graph healers, schema
-auto-coercion, Phase 3 project-cover generation, Phase 3 late graph enrichment,
-and Phase 5 previous-frame continuity lookback are retired from the core
-pipeline. Cover art belongs to Phase 4 reference-pack generation.
+fallback construction paths. Phase 3 project-cover generation, Phase 3 late
+graph enrichment, and Phase 5 previous-frame continuity lookback are retired
+from the core pipeline. Cover art belongs to Phase 4 reference-pack generation.
 
 ## Team Console Reporting
 

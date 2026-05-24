@@ -4,7 +4,7 @@
 > **Date authored:** 2026-04-11
 > **Supersedes:** Morpheus Agents 1-4 (Entity Seeder, Frame Parser, Dialogue Wirer, Compositor)
 > **Depends on:** `graph/schema.py`, `pipeline/graph/prompt_assembler/core.py`, `graph/api.py`, `agent_prompts/creative_coordinator.md`
-> **Runtime note:** The active runtime uses Grok reasoning models for the Creative Coordinator and Phase 2 REP prose workers. Normal-path frame interpretation is resolved in Phase 2 through writer frame contracts plus the schema counterwave; graph-time frame enrichment is legacy repair-only.
+> **Runtime note:** The active runtime uses Grok reasoning models for Phase 1 manifest authoring and mandatory Phase 2 node-REP frame-contract agents. Normal-path frame interpretation is resolved in Phase 2 through node-REP contracts; graph-time frame enrichment is legacy repair-only.
 
 ---
 
@@ -785,12 +785,12 @@ Phase 1: Creative Outline
   Creative Coordinator skeleton
   Deterministic Bible extraction
   Deterministic Scene Pack extraction
-Phase 2: Creative Writer Parallel (REP)
-  REP scene draft fan-out
-  Scene contract and sensitivity extraction
-  Neighbor-aware refinement
-  Graph-rule/schema counterwave until frame contracts are parsable
-  Deterministic creative_output.md assembly
+Phase 2: Stage 2 node-REP Frame Contracts
+  Scene staging and frame-contract fan-out
+  Per-frame/cast/prop bundle extraction
+  Continuity, eyeline, and pacing coordination
+  Stage 2 JSON validation until frame contracts are parsable
+  Deterministic creative_output.md assembly from node-REP artifacts
 Phase 3: Graphing
   Step 3a: Python parser (cc_parser.py)             — deterministic, <5 seconds
   Step 3b: Writer frame contract application        — deterministic, LLM-free normal path
@@ -804,8 +804,8 @@ Phase 7: Video Export
 ```
 
 The old "Phase 2" graph construction section in this document now maps to
-Phase 3 Graphing. The prose REP protocol is documented in
-`docs/build_specs/rep_prose_coordination_spec.md`.
+Phase 3 Graphing. The retired prose REP protocol and coordinator inventory
+documents have been removed with the fallback implementation.
 
 ### 5.3 Step 2a — Python Parser
 

@@ -13,9 +13,8 @@ agent_prompts/
 ├── README.md                            (this file)
 ├── manifest_hermetic_skeleton.md        Active Phase 1 graph skeleton prompt
 ├── manifest_hermetic_frame.md           Active Phase 1 per-beat frame prompt
-├── manifest_agent_prompt.md             Retired monolithic manifest prompt
+├── manifest_agent_prompt.md             Retired monolithic manifest prompt; pending deletion if no compatibility validator needs it
 ├── creative_coordinator.md              Retired Phase 1 outline prompt
-├── creative_writer_rep.md               Retired Phase 2 prose REP prompt
 ├── writing_guide.md                     Cross-cutting writing-style guide
 │
 ├── shared/                              Legacy craft modules retained for compatibility
@@ -26,10 +25,16 @@ agent_prompts/
 │   ├── wardrobe_craft.md                Period-aware wardrobe-stylist craft
 │   └── physical_craft.md                Anatomy / hair / skin / build craft
 │
-└── stage2/                              Retired Stage-2 enrichment prompts
-    ├── entity_rep_filler.md             Entity-REP must-fill writer
-    ├── frame_position_rep_filler.md     Frame-Position-REP per-frame staging writer
-    └── state_variant_rep_filler.md      State-Variant-REP visual-delta writer
+└── stage2/phase2/                       Active Stage 2 node-REP prompts
+    ├── scene_stager.md                  Scene-level frame plan writer
+    ├── prose_writer.md                  Parser-facing creative output projection writer
+    ├── frame_contract_writer.md         Per-frame contract writer
+    ├── cast_state_tracker.md            Cast continuity tracker
+    ├── prop_continuity_tracker.md       Prop continuity tracker
+    ├── per_cast_bundle_writer.md        Per-cast frame bundle writer
+    ├── per_prop_bundle_writer.md        Per-prop frame bundle writer
+    ├── eyeline_coordinator.md           Eyeline and facing coordinator
+    └── pace_shaper.md                   Duration and pacing shaper
 ```
 
 ## Loading model
@@ -44,18 +49,20 @@ from validated JSON construction blocks, not the model-authored contract.
 
 The active Phase 1 pipeline loads `manifest_hermetic_skeleton.md` for
 the graph skeleton pass and `manifest_hermetic_frame.md` for per-beat
-frame waves. The retired Stage-2 modules can still load
-`stage2/<name>.md` and any `#include <shared/X.md>` craft files if a
-compatibility path is explicitly used, but they are not the normal
-runtime source of graph fields.
+frame waves. The active Phase 2 pipeline loads the Stage 2 node-REP
+prompts under `stage2/phase2/` and any `#include <shared/X.md>` craft
+files they reference. The retired prose REP prompt was removed; Phase 2
+no longer falls back to scene-draft prose workers.
 
 This means:
 - **Editing `manifest_hermetic_skeleton.md` changes node and field
   declaration behavior.**
 - **Editing `manifest_hermetic_frame.md` changes per-frame authored
   graph data.**
-- **Editing `shared/` or `stage2/` affects only retired compatibility
-  enrichment paths unless the active pipeline is intentionally changed.**
+- **Editing `stage2/phase2/` changes mandatory Stage 2 node-REP frame
+  contract authoring.**
+- **Editing `shared/` affects only prompt modules that explicitly include
+  those shared craft rules.**
 
 ## Iteration pattern
 
@@ -75,12 +82,12 @@ configuration, not a prompt. Move it to the project's
 | per-frame visible cast, dialogue, props, sound, and driving shot-description language | `manifest_hermetic_frame.md` + `pipeline/manifest_language.py` + `pipeline/graph/parser/core.py` |
 | parser canonical spelling or rejected retired fields | `run_pipeline.py` manifest gate + `pipeline/graph/parser/core.py` |
 | prompt nodes used by asset/frame generation | `pipeline/graph/prompt_assembler/core.py` and prompt-node materialization in `pipeline/graph/parser/core.py` |
-| retired Stage-2 enrichment behavior    | `stage2/<name>.md` only if compatibility enrichment is restored |
+| Stage 2 node-REP frame-contract behavior | `stage2/phase2/<name>.md` + `pipeline/graph/phase2_node_rep.py` |
 
 ## Agent prompt-load tooling
 
-The `_load_system_prompt()` helper in each Stage-2 module:
-1. Reads the stage2 .md file from disk
+The prompt-load helper in `pipeline/graph/phase2_node_rep.py`:
+1. Reads the Stage 2 .md file from disk
 2. Walks any `#include <shared/X.md>` lines
 3. Inlines the shared content (preserving section headers)
 4. Returns the assembled string for use as the LLM `system_prompt`

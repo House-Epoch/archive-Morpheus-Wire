@@ -5,14 +5,13 @@ ethnicity, build, skin, hair_length, hair_style, hair_color,
 physical_description}`. Each field has a specific shape and
 purpose; treat it as a craft slot, not a free-form blank.
 
-A common audit-class failure: the prose REP fills the `hair_*`
-fields positionally from a single `hair=a,b,c` token in the
-outline (where slot 1 is length, slot 2 is style, slot 3 is
-color), but a writer emits `hair=wild,green-streaked,...` where
-slot 1 is a *condition* word, not a length — and the parser drops
-"wild" into `hair_length`. The fix is shape-aware: each field has
-a vocabulary class, and values that don't match the class go to
-the right slot or are flagged.
+A common audit-class failure: a writer fills the `hair_*` fields
+positionally from a single `hair=a,b,c` token in the outline (where
+slot 1 is length, slot 2 is style, slot 3 is color), but emits
+`hair=wild,green-streaked,...` where slot 1 is a *condition* word,
+not a length, and the parser drops "wild" into `hair_length`. The
+fix is shape-aware: each field has a vocabulary class, and values
+that don't match the class go to the right slot or are flagged.
 
 ---
 

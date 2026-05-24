@@ -44,28 +44,11 @@ def _phase_5_world_lock_check(context: Phase5FramesContext) -> None:
         "true",
         "yes",
     }
-    entity_enrich_enabled = os.getenv(
-        "MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE", "0"
-    ).strip().lower() in {"1", "true", "yes", "on"}
     if not world_era and not force_skip:
-        if not entity_enrich_enabled:
-            context.log_warn(
-                "Phase 5 world-lock check soft-skipped because Phase 2 entity "
-                "enrichment is disabled; proceeding with Stage 1 entity fields."
-            )
-        else:
-            context.log_err(
-                "Phase 5 hard-gate: manifest.worldGrounding is missing or empty. "
-                "Phase 2 entity_enrichment did not establish a world lock -- frames "
-                "would render in a generic envelope. Re-run Phase 2 with the "
-                "entity enricher enabled (MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE=1 "
-                "and XAI_API_KEY set) to populate worldGrounding before Phase 5."
-            )
-            context.fail(
-                "Phase 5 blocked by missing world lock -- Phase 2 entity_enrichment "
-                "must populate manifest.worldGrounding.era. Set "
-                "MORPHEUSWIRE_PHASE5_SKIP_WORLD_LOCK_CHECK=1 to bypass for debugging."
-            )
+        context.log_warn(
+            "Phase 5 world-lock check soft-skipped because manifest.worldGrounding.era "
+            "is missing; proceeding with Stage 1 entity fields."
+        )
     if world_era:
         context.log_ok(f"Phase 5 world-lock check passed -- era: {world_era}")
 

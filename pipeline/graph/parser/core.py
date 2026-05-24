@@ -130,7 +130,7 @@ def _stamp_initial_fields(node: Any, raw_tag: str, fields_map: dict[str, Any]) -
     pointer back to the originating ///TAG line. Forensics-only —
     has no effect on graph semantics, but means a future audit can
     see exactly which writer set each individual value (parser vs
-    entity_enricher vs schema_refresh vs operator).
+    Stage 2 node-REP projection vs schema_refresh vs operator).
 
     Wraps the helper in try/except so a malformed node never crashes
     the parser; missing provenance is recoverable, missing nodes is
@@ -162,9 +162,9 @@ def _stamp_initial_fields(node: Any, raw_tag: str, fields_map: dict[str, Any]) -
     # PROP tag uniquely. Including the full ~200-char tag string for
     # every one of the 30+ fields on a single cast node bloated each
     # cast node by ~87% in observed live data (power-rangers,
-    # 2026-05-03). Writers whose value DOESN'T live in a tag (mid-
-    # prose REP rewrites, operator chat edits) should still pass
-    # source_chunk — that's where it earns its keep.
+    # 2026-05-03). Writers whose value DOESN'T live in a tag (Stage 2
+    # node-REP projections, operator chat edits) should still pass
+    # source_chunk -- that's where it earns its keep.
 
     # Walk the model_fields and stamp every non-default scalar/list/dict.
     # `field_provenance` itself is excluded via the helper's path check.

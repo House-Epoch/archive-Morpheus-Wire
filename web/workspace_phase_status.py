@@ -1045,7 +1045,7 @@ def _status_from_phase_files(
 
 _PIPELINE_BLOCKED_PHASE_LABELS = {
     1: "Creative Outline",
-    2: "Creative Writer Parallel (REP)",
+    2: "Stage 2 node-REP Frame Contracts",
     3: "Graphing",
     4: "Reference Image Populate",
     5: "Frame Generation",

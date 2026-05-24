@@ -11,11 +11,32 @@ def _read(rel_path: str) -> str:
 def test_retired_phase2_healers_are_not_wired_into_core_runner() -> None:
     source = _read("pipeline/legacy_runner.py")
 
+    assert not (REPO_ROOT / "pipeline" / "phase2_contract_healer.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "phase2_graph_healer.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "phase2_schema_auto_coerce.py").exists()
     assert "from pipeline import phase2_contract_healer" not in source
     assert "from pipeline import phase2_graph_healer" not in source
     assert "from pipeline import phase2_schema_auto_coerce" not in source
     assert "_phase2_heal_quality_issues(" not in source
     assert "_auto_coerce_phase_2_schema_misses(" not in source
+
+
+def test_retired_phase2_prose_rep_prompt_and_fallback_are_removed() -> None:
+    runner = _read("pipeline/legacy_runner.py")
+    phase2_driver = _read("pipeline/phases/phase_2_writer.py")
+
+    assert not (REPO_ROOT / "agent_prompts" / "creative_writer_rep.md").exists()
+    assert not (REPO_ROOT / "pipeline" / "phase2_round_snapshot.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "schema_rep_rounds.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "graph" / "coordinator.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "graph" / "guiding_agents.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "graph" / "entity_enricher.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "graph" / "qa_agent.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "graph" / "prose_schema_counterwave.py").exists()
+    assert not (REPO_ROOT / "pipeline" / "graph" / "schema_keeper_sensitivities.py").exists()
+    assert "_phase_2_creative_writer_rep_legacy" not in runner
+    assert "creative_writer_rep.md" not in runner
+    assert "run_legacy_prose_writer" not in phase2_driver
 
 
 def test_phase3_does_not_own_project_cover_or_late_stage2_enrichment() -> None:

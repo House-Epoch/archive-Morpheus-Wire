@@ -49,12 +49,6 @@ from pipeline.llm.xai_client import (
 )
 from pipeline.llm.morpheus_agent import MorpheusAgent
 from pipeline.llm.project_tools import STORYBOARD_REP_SCHEMA, STORYBOARD_REP_MODEL
-from pipeline.graph.qa_agent import _DIALOGUE_TIDY_SCHEMA, _QA_MODEL
-from pipeline.graph.entity_enricher import (
-    _RESPONSE_SCHEMA as ENTITY_RESPONSE_SCHEMA,
-    _WORLD_INFERENCE_SCHEMA,
-    ENTITY_ENRICHER_MODEL,
-)
 from pipeline.graph.phase2_node_rep import PHASE2_NODE_MODEL, _frame_contract_schema
 from pipeline.graph.scene_map.mapper import SCENE_MAPPER_MODEL, SCENE_MAPPER_RESPONSE_SCHEMA
 from pipeline.manifest_language import (
@@ -239,9 +233,7 @@ def check_phase_models() -> str:
         "Phase 1 manifest": PHASE_1_MANIFEST_MODEL,
         "Phase 1 manifest cleanup": PHASE_1_MANIFEST_CLEANUP_MODEL,
         "Phase 1 outline healer": PHASE_1_HEALER_MODEL,
-        "Phase 2b entity enricher": ENTITY_ENRICHER_MODEL,
-        "Phase 2b QA dialogue tidy": _QA_MODEL,
-        "Phase 2b node REP": PHASE2_NODE_MODEL,
+        "Phase 2 node-REP": PHASE2_NODE_MODEL,
         "Phase 3 scene mapper": SCENE_MAPPER_MODEL,
         "Phase 4/5 storyboard REP": STORYBOARD_REP_MODEL,
         "Morpheus conversate tier": MorpheusAgent.CONVERSATE_MODEL,
@@ -261,9 +253,6 @@ def check_all_schemas_well_formed() -> str:
         "ACTION_PLAN_SCHEMA (xai_client)": ACTION_PLAN_SCHEMA,
         "MorpheusAgent.INTENT_SCHEMA": MorpheusAgent.INTENT_SCHEMA,
         "STORYBOARD_REP_SCHEMA (project_tools)": STORYBOARD_REP_SCHEMA,
-        "_DIALOGUE_TIDY_SCHEMA (qa_agent)": _DIALOGUE_TIDY_SCHEMA,
-        "entity_enricher _RESPONSE_SCHEMA": ENTITY_RESPONSE_SCHEMA,
-        "entity_enricher _WORLD_INFERENCE_SCHEMA": _WORLD_INFERENCE_SCHEMA,
         "SCENE_MAPPER_RESPONSE_SCHEMA": SCENE_MAPPER_RESPONSE_SCHEMA,
         "phase2_node_rep frame contract schema": _frame_contract_schema(),
     }

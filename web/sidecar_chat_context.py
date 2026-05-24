@@ -21,7 +21,7 @@ class ChatContextDependencies:
 PHASE_NAMES = {
     0: "Onboard",
     1: "Creative Outline",
-    2: "Creative Writer Parallel (REP)",
+    2: "Stage 2 node-REP Frame Contracts",
     3: "Story Assembly",
     4: "Reference Image Populate",
     5: "Frame Generation",

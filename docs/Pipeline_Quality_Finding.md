@@ -135,7 +135,7 @@ transformed) between scenes?" Phase 2's per-scene
   morphed, transformed, betrayed, redeemed). For every match, if
   the affected character's `state_tags` doesn't carry the implied
   state, emit a `staleness` warning + auto-append the tag with
-  empty visual fields the prose REP can fill.
+  empty visual fields the Stage 2 node-REP contracts can fill.
 - Borrow Project Greenlight's `FrameContinuityNotes` shape
   (`/greenlight/core/storyboard_models.py:303–314` —
   `costume_continuity`, `prop_continuity`, `lighting_continuity`)
@@ -534,13 +534,12 @@ emotional_range=null`. The schema declares them; nothing
 populates them. Dialogue rendering (Phase 6 audio) has no per-cast
 voice signature to thread.
 
-**Why it happens.** Phase 1 / Phase 2 do not ask the LLM for
-voice fields — only physical / wardrobe. The
-`graph/entity_enricher.py` lifts era + cultural_grounding but
-not voice.
+**Why it happens.** This finding was written against the retired
+Phase 2 enrichment path; the old entity enrichment pass lifted era +
+cultural_grounding but not voice.
 
 **Pattern-level suggestion.**
-- Extend the entity_enrichment Phase 2 tail to also resolve voice
+- Extend Stage 2 node-REP cast bundle authoring to resolve voice
   fields per cast. The world-lock prompt already infers era;
   the same pass can infer accent ("Contemporary Southern
   Californian for adults; classical-trained authoritative for

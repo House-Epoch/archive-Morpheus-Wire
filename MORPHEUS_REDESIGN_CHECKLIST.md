@@ -207,14 +207,14 @@
 
 - [x] **4.1** Side-by-side diff doc: map every public function/class in `rep_coordinator.py` + `prose_rep_coordinator.py`
 - [x] **4.2** Record callers, inputs, outputs for each function
-  - Added `docs/phase4_coordinator_inventory.md`. Trace result: `graph/rep_coordinator.py` has no live external callers; `graph/prose_rep_coordinator.py` is active only through `run_pipeline.py` Phase 2 integrated REP, and the hot path imports five helper functions while leaving `rep_prose_loop` unused.
-- [x] **4.3** Design merged `graph/coordinator.py` targeting §3.3 fields directly
-  - Design captured in `docs/phase4_coordinator_inventory.md`: keep only active Phase 2 prose coordination helpers, isolate the scene-shaped writer contract at the coordinator boundary, and do not carry forward unused frame-REP or duplicate loop-wrapper APIs.
-- [x] **4.4** Build merged `graph/coordinator.py`
+  - This inventory was removed with the retired Phase 2 prose REP fallback.
+- [x] **4.3** Retire the merged prose coordinator design
+  - Superseded by mandatory Stage 2 node-REP frame-contract authoring.
+- [x] **4.4** Remove merged prose coordinator implementation
 - [x] **4.5** Swap call sites one by one
 - [x] **4.6** Delete `graph/rep_coordinator.py` and `graph/prose_rep_coordinator.py`
 - [x] **4.7** Tests green
-  - `python3 -m py_compile graph/coordinator.py graph/schema_keeper_sensitivities.py run_pipeline.py tests/test_scene_beat_compatibility_allowlist.py`
+  - Retired coordinator and schema-keeper modules were removed in the legacy cleanup slice.
   - `pytest tests/test_scene_beat_compatibility_allowlist.py tests/test_pipeline_smoke_e2e.py -q` passed: 1 passed, 3 skipped.
   - `pytest -q` passed: 287 passed, 3 skipped. The existing background Supabase 409/logging noise still appears after pytest exits, but the suite exits 0.
 - [x] **4.8** Smoke run produces mp4
@@ -282,7 +282,7 @@
 - [x] **5.6c** Extract `phase_1_outline.py`
   - Added `pipeline.phases.phase_1_outline` for the Phase 1 creative-outline driver; `run_pipeline.phase_1_creative_outline` now delegates through an explicit context while the manifest and legacy narrative helper internals remain callable during the staged split.
 - [x] **5.6d** Extract `phase_2_writer.py`
-  - Added `pipeline.phases.phase_2_writer` for the Phase 2 writer driver and manifest compatibility checkpoint; the large legacy REP prose writer remains an explicit delegated callback for the next staged split.
+  - Added `pipeline.phases.phase_2_writer` for the Phase 2 writer driver and manifest compatibility checkpoint; the legacy REP prose callback was removed in the cleanup slice.
 - [x] **5.6e** Extract `phase_3_graph.py`
   - Added `pipeline.phases.phase_3_graph` for the Phase 3 graphing driver, dry-run flow, and cached-graph fast path; full parser/validator rebuild internals remain an explicit delegated callback during staged extraction.
 - [x] **5.6f** Extract `phase_4_references.py`
@@ -299,7 +299,7 @@
   - Root `run_pipeline.py` is already gone; remaining work is draining `pipeline/legacy_runner.py`. Drained project-runtime, cast-identity, and Phase 6 quality-gate helper wrappers from the legacy runner, with tests now targeting the extracted modules directly.
   - Drained the Phase 3 simplified-contract gap wrapper; legacy runner now calls `pipeline.phase3_simplified_contract` directly, and the test targets the extracted module.
   - Drained Phase 6 dialogue-extension module-level wrappers; the driver context now injects the extracted module functions directly, and dialogue tracking tests target `pipeline.phase6_dialogue_extension`.
-  - Extracted the Phase 2 round graph snapshot helper to `pipeline.phase2_round_snapshot`; Phase 2 and `scripts/audit_harness.py` no longer import that helper from `legacy_runner.py`.
+  - Removed the retired Phase 2 round graph snapshot helper and audit harness with the prose REP fallback.
   - Removed the late Phase 4/5 reference asset-validation/regeneration path; Phase 5 no longer audits or repairs reference images before frame generation.
   - Extracted project cover summary/generation/manifest stamping to `pipeline.project_cover`; Phase 3/4 now pass explicit cover contexts, and the cover script/tests no longer import `pipeline.legacy_runner`.
   - Extracted manifest-language normalization, contract gates, cleanup, repair, and stitching helpers to `pipeline.manifest_language`; manifest tests now target the extracted module, and Phase 3 quality-gate logic lives in `pipeline.quality_gates`.

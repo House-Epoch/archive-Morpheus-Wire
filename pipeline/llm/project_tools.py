@@ -226,8 +226,8 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
     `allow_mutations` gates every write/regeneration tool. The Morpheus chat
     agent runs read-only until the user confirms a proposed change.
 
-    Pipeline agents (creative_coordinator at Phase 1, prose workers at
-    Phase 1b, etc.) NEED to create files from scratch — outline_skeleton.
+    Pipeline agents (manifest authoring at Phase 1, node-REP at
+    Phase 2, etc.) NEED to create files from scratch — outline_skeleton.
     md doesn't exist before Phase 1 runs, so the structured editors
     can't create it. They get allow_raw_writes=True. Live audit caught
     Phase 1 hanging at "outline_skeleton.md missing after skeleton pass"

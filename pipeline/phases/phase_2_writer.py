@@ -12,8 +12,6 @@ from typing import Any, NoReturn, Optional
 class Phase2WriterContext:
     project_dir: Path
     phase_timers: dict[str, Any]
-    single_manifest_mode_enabled: Callable[[], bool]
-    run_legacy_prose_writer: Callable[[bool, dict[str, Any]], None]
     run_node_rep_writer: Callable[[bool, dict[str, Any]], None]
     timer_factory: Callable[[], Any]
     manifest_doc_path: Callable[[Path], Path]
@@ -31,11 +29,7 @@ class Phase2WriterContext:
 
 
 def run_phase_2_writer(context: Phase2WriterContext, *, dry_run: bool = False) -> None:
-    """Run Phase 2, using node-REP as the active single-manifest writer."""
-    if not context.single_manifest_mode_enabled():
-        context.run_legacy_prose_writer(dry_run, context.phase_timers)
-        return
-
+    """Run Phase 2 through the mandatory Stage 2 node-REP writer."""
     context.log_header("PHASE 2 -- Stage 2 node-REP Frame Contracts")
     timer = context.timer_factory()
     context.phase_timers["phase_2"] = timer

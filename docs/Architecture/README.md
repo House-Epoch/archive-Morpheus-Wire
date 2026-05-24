@@ -30,12 +30,16 @@ Authenticated project routes must treat Supabase ownership/project rows as the
 source of truth; local project directories are cache only after cloud
 authorization succeeds. The old flat `PROJECTS_ROOT/{project_id}` layout and
 read-side local asset/media backfills are no longer supported.
-Live smoke and probe harnesses must use the same Supabase-backed auth path:
-load repo `.env` then `.env.local`, require `TEST_ACCOUNT_USER` /
-`TEST_USER_PASSWORD` or the `MORPHEUSWIRE_DEV_USER_EMAIL` /
-`MORPHEUSWIRE_DEV_USER_PASSWORD` aliases, sign in through Supabase Auth, and
-bootstrap through the gateway before any local sidecar operation. Missing auth
-is a failing test, not a skipped or local-only mode.
+Bare `pytest` is configured by `pytest.ini` to collect the canonical `tests/`
+suite only; local `experimenting/` worktrees are not default check inputs. Live
+smoke and probe harnesses must use the same Supabase-backed auth path. The live
+pipeline smoke is always active in the default suite; that run loads repo `.env`
+then `.env.local`, requires
+`TEST_ACCOUNT_USER` / `TEST_USER_PASSWORD` or the
+`MORPHEUSWIRE_DEV_USER_EMAIL` / `MORPHEUSWIRE_DEV_USER_PASSWORD` aliases, signs
+in through Supabase Auth, and bootstraps through the gateway before any local
+sidecar operation. Missing auth or live-stack readiness is a failing live test,
+not a local-only fallback.
 
 Pipeline snapshot rule: the active story-to-graph contract is the Phase 1
 hermetic manifest writer, which asks `grok-latest` for strict JSON construction
@@ -43,11 +47,13 @@ blocks in a skeleton pass plus per-beat frame waves. The runtime deterministical
 projects those blocks to `creative_output/manifest.md` for the current parser;
 model-authored delimiter/DSL output is retired. Retired outline/prose artifacts
 are compatibility data only and should not be described as the active graph
-source in refreshed architecture reports. Phase 2 contract/graph healers and
-schema auto-coercion are not core recovery paths. Phase 3 owns deterministic
-parse plus prompt assembly/materialization only; project cover art is generated
-in Phase 4 with the reference pack. Phase 5 does not inject previous-frame
-continuity ladder/lookback media into frame prompts.
+source in refreshed architecture reports. Phase 2 is mandatory Stage 2
+node-REP frame-contract authoring; the retired prose REP fallback, graph
+healers, schema auto-coercion, entity enricher, guiding agents, QA tidy agent,
+and prose counterwave stack are removed. Phase 3 owns deterministic parse plus
+prompt assembly/materialization only; project cover art is generated in Phase 4
+with the reference pack. Phase 5 does not inject previous-frame continuity
+ladder/lookback media into frame prompts.
 
 Pipeline dispatch rule: server and worker subprocesses enter through
 `pipeline/orchestrator.py`. The root `run_pipeline.py` entrypoint is deleted;
