@@ -99,6 +99,22 @@ def first_existing_path(project_dir: Path, candidates: list[str | None]) -> Path
     return None
 
 
+def manifest_project_cover_path(manifest: dict[str, Any]) -> str | None:
+    cover = manifest.get("cover")
+    cover = cover if isinstance(cover, dict) else {}
+    project = manifest.get("project")
+    project = project if isinstance(project, dict) else {}
+    for value in (
+        cover.get("imagePath"),
+        project.get("coverImagePath"),
+        manifest.get("coverImagePath"),
+    ):
+        raw = str(value or "").strip()
+        if raw:
+            return raw
+    return None
+
+
 def copy_asset(source: Path | None, output_dir: Path, rel_dir: str, name: str) -> str | None:
     if source is None:
         return None
@@ -301,6 +317,8 @@ def build_manifest(
 ) -> dict[str, Any]:
     manifest = load_json(project_dir / "project_manifest.json", {})
     graph = load_json(project_dir / "graph" / "narrative_graph.json", {})
+    cover_meta = load_json(project_dir / "reports" / "project_cover_meta.json", {})
+    cover_meta = cover_meta if isinstance(cover_meta, dict) else {}
     pitch = read_text(project_dir / "source_files" / "pitch.md")
     frames = sorted(
         [item for item in manifest.get("frames", []) if isinstance(item, dict)],
@@ -379,6 +397,15 @@ def build_manifest(
     summary = str(manifest.get("coverSummary") or "").strip()
     if not summary and pitch:
         summary = next((line.strip() for line in pitch.splitlines() if line.strip()), "")
+    cover_source = first_existing_path(
+        project_dir,
+        [
+            str(cover_meta.get("imagePath") or "").strip() or None,
+            manifest_project_cover_path(manifest),
+            "reports/project_cover.png",
+        ],
+    )
+    cover_image_url = copy_asset(cover_source, output_dir, "cover", "movie-cover")
 
     return {
         "version": 1,
@@ -401,6 +428,7 @@ def build_manifest(
         },
         "timeline": timeline,
         "overviewVideoUrl": overview_video_url,
+        "coverImageUrl": cover_image_url,
         "posterUrl": timeline[0].get("imageUrl") if timeline else None,
     }
 

@@ -163,6 +163,22 @@ def _first_remote_media_url(
     return None
 
 
+def _manifest_project_cover_path(manifest: dict[str, Any]) -> str | None:
+    cover = manifest.get("cover")
+    cover = cover if isinstance(cover, dict) else {}
+    project = manifest.get("project")
+    project = project if isinstance(project, dict) else {}
+    for value in (
+        cover.get("imagePath"),
+        project.get("coverImagePath"),
+        manifest.get("coverImagePath"),
+    ):
+        raw = str(value or "").strip()
+        if raw:
+            return raw
+    return None
+
+
 def _frame_sort_key(frame: dict[str, Any]) -> tuple[int, str]:
     sequence = frame.get("sequenceIndex") or frame.get("sequence") or 0
     try:
@@ -389,6 +405,8 @@ async def _build_public_demo_manifest(
 ) -> dict[str, Any]:
     manifest = _load_json(deps, project_dir / "project_manifest.json", {})
     graph = _load_json(deps, project_dir / "graph" / "narrative_graph.json", {})
+    cover_meta = _load_json(deps, project_dir / "reports" / "project_cover_meta.json", {})
+    cover_meta = cover_meta if isinstance(cover_meta, dict) else {}
     pitch = _read_text(project_dir / "source_files" / "pitch.md")
     remote_asset_urls: dict[str, str] = {}
     project_id = str(row.get("project_id") or project_dir.name)
@@ -482,6 +500,16 @@ async def _build_public_demo_manifest(
             allowed_suffixes=VIDEO_SUFFIXES,
             remote_asset_urls=remote_asset_urls,
         )
+    cover_image_url = _first_media_url(
+        project_dir,
+        [
+            str(cover_meta.get("imagePath") or "").strip() or None,
+            _manifest_project_cover_path(manifest),
+            "reports/project_cover.png",
+        ],
+        allowed_suffixes=IMAGE_SUFFIXES,
+        remote_asset_urls=remote_asset_urls,
+    )
 
     project_title = str(
         row.get("title")
@@ -512,6 +540,7 @@ async def _build_public_demo_manifest(
         "entities": {"cast": cast, "locations": locations, "props": props},
         "timeline": timeline,
         "overviewVideoUrl": overview_video_url,
+        "coverImageUrl": cover_image_url,
         "posterUrl": timeline[0].get("imageUrl") if timeline else None,
     }
 

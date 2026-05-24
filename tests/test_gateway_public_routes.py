@@ -106,6 +106,9 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
     frame_dir = project_dir / "frames" / "composed"
     frame_dir.mkdir(parents=True)
     (frame_dir / "f_001_gen.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    reports_dir = project_dir / "reports"
+    reports_dir.mkdir()
+    (reports_dir / "project_cover.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     (project_dir / "project_manifest.json").write_text(
         json.dumps(
             {
@@ -151,6 +154,7 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
     assert payload["title"] == "Staff Demo"
     assert payload["sourceProjectId"] == project_id
     assert payload["counts"] == {"cast": 1, "locations": 0, "props": 0, "frames": 1}
+    assert payload["coverImageUrl"] == "/api/demo/featured/file/reports/project_cover.png"
     assert payload["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/composed/f_001_gen.png"
 
 
@@ -237,6 +241,7 @@ def test_public_featured_demo_uses_signed_remote_project_media(tmp_path: Path) -
         assert selected_project_id == project_id
         return {
             "frames/composed/f_001_gen.png": "https://cdn.example.test/frame.png",
+            "reports/project_cover.png": "https://cdn.example.test/cover.png",
             "cast/composites/cast_ava_ref.png": "https://cdn.example.test/cast.png",
             "video/clips/f_001.mp4": "https://cdn.example.test/clip.mp4",
         }
@@ -263,3 +268,4 @@ def test_public_featured_demo_uses_signed_remote_project_media(tmp_path: Path) -
     assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame.png"
     assert payload["entities"]["cast"][0]["imageUrl"] == "https://cdn.example.test/cast.png"
     assert payload["overviewVideoUrl"] == "https://cdn.example.test/clip.mp4"
+    assert payload["coverImageUrl"] == "https://cdn.example.test/cover.png"

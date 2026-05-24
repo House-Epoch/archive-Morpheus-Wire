@@ -80,6 +80,7 @@ interface FeaturedDemoManifest {
   };
   timeline: FeaturedDemoFrame[];
   overviewVideoUrl?: string | null;
+  coverImageUrl?: string | null;
   posterUrl?: string | null;
 }
 
@@ -562,7 +563,7 @@ function FeaturedDemoTour({
   const selectedStoryFrame = visibleFrames.find((frame) => frame.id === activeFrame?.id) ?? visibleFrames[0] ?? null;
   const dialogue = selectedStoryFrame?.dialogue?.[0] ?? null;
   const videoPoster = demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || undefined;
-  const coverArtUrl = demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || null;
+  const coverArtUrl = demo.coverImageUrl || demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || null;
 
   return (
     <div className="featured-demo-preview featured-demo-tour" aria-label="Featured project workflow tour">
@@ -573,7 +574,7 @@ function FeaturedDemoTour({
           </div>
           <div className="featured-demo-tour-panel">
             <div className="featured-demo-media">
-              {coverArtUrl ? <img src={coverArtUrl} alt={`${demo.title} cover art`} /> : <Film size={34} />}
+              {coverArtUrl ? <img src={coverArtUrl} alt={`${demo.title} cover art`} /> : null}
             </div>
           </div>
         </section>
