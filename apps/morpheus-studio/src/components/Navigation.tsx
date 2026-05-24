@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
 import { bridgeService } from '../services';
+import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
 import {
   AtSign,
   BadgeDollarSign,
@@ -232,10 +232,11 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error(`Failed to continue ${continueGate}:`, error);
-      const message =
-        error instanceof Error ? error.message : 'Failed to continue the pipeline.';
+      const message = errorMessageFromUnknown(error, 'Failed to continue the pipeline.');
       setContinueError(message);
-      toast.error(`Could not continue from ${checkpointLabelForGate(continueGate)}`, { description: message });
+      showFullErrorToast(`Could not continue from ${checkpointLabelForGate(continueGate)}`, message, {
+        id: `continue-gate:${currentProject.id}:${continueGate}`,
+      });
     } finally {
       setIsContinuing(false);
     }

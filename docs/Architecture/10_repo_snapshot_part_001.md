@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-24T09:21:12.902761+00:00`
+- Generated at: `2026-05-24T09:48:47.395134+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `910`
 - Text files embedded: `870`
 - Binary files summarized: `40`
-- Total bytes scanned: `12607735`
+- Total bytes scanned: `12608492`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -19656,6 +19656,17 @@ if __name__ == "__main__":
   color: var(--text-primary);
 }
 
+.mw-full-error-toast {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.mw-toast-description {
+  max-height: min(40vh, 360px);
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* BrandBackdrop is now scoped to LoadingScreen only — keep the SVG
    sizing rule so the ribbon fills its container regardless of where
    the component gets reused later. No app-root mount. */
@@ -24761,49 +24772,20 @@ if __name__ == "__main__":
   transition: width 140ms linear;
 }
 
-/* CONCURRENCY_ROADMAP F7 — segmented checkpoint-aligned bar. Widths come
-   from PHASE_SEGMENTS via flex-grow on each segment. A 2px gap between
-   segments makes the phase boundaries visible without being loud.
-   Unfilled segments carry a hairline background so the segmented
-   structure is legible even at 0% progress. */
 .nav-worker-segments {
   position: relative;
-  display: flex;
-  align-items: stretch;
-  gap: 2px;
   width: 144px;
   height: 4px;
   border-radius: 999px;
-  overflow: visible;
-}
-
-.nav-worker-segment {
-  position: relative;
-  height: 100%;
-  background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
-  /* First/last segments pick up the parent's rounded corners so the
-     overall bar doesn't have visible flat edges. */
+  background: rgba(255, 255, 255, 0.08);
 }
-
-.nav-worker-segment:first-child { border-top-left-radius: 999px; border-bottom-left-radius: 999px; }
-.nav-worker-segment:last-child { border-top-right-radius: 999px; border-bottom-right-radius: 999px; }
 
 .nav-worker-segment-fill {
+  display: block;
   height: 100%;
+  border-radius: inherit;
   transition: width 180ms linear;
-}
-
-.nav-worker-checkpoint-marker {
-  position: absolute;
-  top: 50%;
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.62);
-  background: var(--bg-primary);
-  transform: translate(-50%, -50%);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.24);
 }
 
 /* F8 — stale-data banner. Subtle by default; fires only when the
@@ -46856,10 +46838,10 @@ export function MorpheusRibbonAnimation({
 
 ```tsx
 import { useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
 import { bridgeService } from '../services';
+import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
 import {
   AtSign,
   BadgeDollarSign,
@@ -47089,10 +47071,11 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error(`Failed to continue ${continueGate}:`, error);
-      const message =
-        error instanceof Error ? error.message : 'Failed to continue the pipeline.';
+      const message = errorMessageFromUnknown(error, 'Failed to continue the pipeline.');
       setContinueError(message);
-      toast.error(`Could not continue from ${checkpointLabelForGate(continueGate)}`, { description: message });
+      showFullErrorToast(`Could not continue from ${checkpointLabelForGate(continueGate)}`, message, {
+        id: `continue-gate:${currentProject.id}:${continueGate}`,
+      });
     } finally {
       setIsContinuing(false);
     }
@@ -48991,6 +48974,7 @@ import { MobileDetailView } from './MobileDetailView';
 import { workerStatusUnavailable } from './workerActivityState';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
+import { showFullErrorToast } from '../lib/errorToast';
 import type { ProjectStatus, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
 import { DEFAULT_POLLING_STRATEGY, type PollingAction } from '../hooks/useAdaptivePolling';
@@ -49335,8 +49319,12 @@ export function ProjectWorkspace() {
       }
 
       if (isInitialLoadForProject && isStillTargetProject()) {
+        const message = showFullErrorToast('Could not open workspace', lastError, {
+          fallback: 'The workspace failed to load. Check your session and try again.',
+          id: `workspace-open:${projectId}`,
+        });
         setLoadState('error');
-        setLoadError(lastError instanceof Error ? lastError.message : 'Unknown error');
+        setLoadError(message);
       }
     } finally {
       activeControllersRef.current.delete(controller);
@@ -53525,6 +53513,7 @@ import { getWorkerDisplayState, workerStatusUnavailable } from './workerActivity
 import type { WorkerStatus } from '../types';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
+import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
 import { GENERATING_PROJECT_STATUSES } from '../lib/pipelineDisplay';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
@@ -53600,6 +53589,10 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
         await bridgeService.cancelProjectJobsViaBridge(projectId);
       } catch (fallbackError) {
         console.error('Bridge cancel fallback also failed:', fallbackError);
+        showFullErrorToast('Could not stop generation', fallbackError, {
+          fallback: 'The stop request failed through both the runtime and bridge paths.',
+          id: `worker-stop:${projectId}`,
+        });
         setIsStopping(false);
         return;
       }
@@ -53613,6 +53606,10 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
       setWorkers(workerState);
     } catch (error) {
       console.warn('Workspace hydrate after cancel failed:', error, '(primary=', primaryError, ')');
+      showFullErrorToast('Could not refresh after stop', error, {
+        fallback: 'The stop request was sent, but the workspace could not refresh.',
+        id: `worker-stop-refresh:${projectId}`,
+      });
     } finally {
       setIsStopping(false);
     }
@@ -53656,10 +53653,6 @@ export function WorkerNavStrip() {
     supportingMessage,
     showAsActive,
   } = getWorkerDisplayState(currentProject, workers);
-
-  if (!currentProject || !showAsActive || !displayWorkers.length) {
-    return null;
-  }
 
   // Prefer the live activity line over the static "supportingMessage" so the
   // strip reflects what's happening *right now* (e.g. "calling replicate for
@@ -53714,8 +53707,22 @@ export function WorkerNavStrip() {
     subProgress?.kind === 'paused' ||
     primaryWorker?.status === 'paused' ||
     /paus|cancel|stopp|user[- ]?stop/i.test(primaryWorker?.message || '');
-  const isFailureSentinel = subProgress?.kind === 'failure' && !isPausedSentinel;
+  const isFailureSentinel =
+    !isPausedSentinel &&
+    (subProgress?.kind === 'failure' || primaryWorker?.status === 'error');
   const isStalledSentinel = subProgress?.kind === 'stalled';
+  const failureMessage = isFailureSentinel
+    ? errorMessageFromUnknown(
+        subProgress?.kind === 'failure'
+          ? subProgress.lastFailureMessage || primaryWorker?.message || lineCopy
+          : primaryWorker?.message || lineCopy,
+        'Project failed',
+      )
+    : null;
+  const failureToastId =
+    currentProject && primaryWorker && failureMessage
+      ? `pipeline-failure:${currentProject.id}:${primaryWorker.id}:${primaryWorker.statusAsOf ?? ''}:${failureMessage.slice(0, 240)}`
+      : null;
   const etaSeconds = primaryWorker?.etaSeconds ?? null;
   const subCounterText =
     subProgress && !isFailureSentinel && !isPausedSentinel && !isStalledSentinel
@@ -53725,6 +53732,17 @@ export function WorkerNavStrip() {
     etaSeconds != null && !isFailureSentinel && !isPausedSentinel && !isStalledSentinel
       ? formatEtaRelative(etaSeconds)
       : null;
+
+  useEffect(() => {
+    if (!failureToastId || !failureMessage) {
+      return;
+    }
+    showFullErrorToast('Pipeline failed', failureMessage, { id: failureToastId });
+  }, [failureMessage, failureToastId]);
+
+  if (!currentProject || !showAsActive || !displayWorkers.length) {
+    return null;
+  }
 
   // Paused state — user-initiated stop. Distinguished from failure by
   // backend signal (subProgress.kind === 'paused' or worker.status ===
@@ -53770,11 +53788,10 @@ export function WorkerNavStrip() {
   }
 
   // Failure state — `screenwire_pipeline_jobs.status === 'error'`. The
-  // backend sets `subProgress.kind = "failure"` and pins progress at the
-  // end of the active phase band. The UI surfaces a red failure badge
-  // in place of the progress bar plus an inline Retry CTA.
+  // backend usually sets `subProgress.kind = "failure"`, but older rows
+  // can arrive with status='error' only. Treat either shape as a hard
+  // failure and surface the full message in the inline copy + toast.
   if (isFailureSentinel) {
-    const failureMessage = subProgress?.lastFailureMessage || lineCopy;
     return (
       <div className="nav-worker-strip" data-testid="nav-worker-strip">
         <div className="nav-worker-strip-main">
@@ -53862,7 +53879,7 @@ export function WorkerNavStrip() {
           </span>
         ) : null}
         <span className="nav-worker-strip-progress">{Math.round(targetProgress)}%</span>
-        <SegmentedPhaseBar
+        <SimpleProgressBar
           totalProgress={targetProgress}
           complete={completedWorkers.length === displayWorkers.length}
         />
@@ -53899,6 +53916,10 @@ function WorkerResumeButton({
       await API.workers.retry(projectId, workerId);
     } catch (error) {
       console.error('Worker resume failed:', error);
+      showFullErrorToast('Could not resume project', error, {
+        fallback: 'The paused project could not be resumed.',
+        id: `worker-resume:${projectId}:${workerId}`,
+      });
     } finally {
       try {
         const [snapshot, workerState] = await Promise.all([
@@ -53909,6 +53930,10 @@ function WorkerResumeButton({
         setWorkers(workerState);
       } catch (refreshError) {
         console.error('Post-resume workspace refresh failed:', refreshError);
+        showFullErrorToast('Could not refresh after resume', refreshError, {
+          fallback: 'The resume request finished, but the workspace could not refresh.',
+          id: `worker-resume-refresh:${projectId}:${workerId}`,
+        });
       } finally {
         setIsResuming(false);
       }
@@ -53959,6 +53984,10 @@ function WorkerRetryButton({
       await API.workers.retry(projectId, workerId);
     } catch (error) {
       console.error('Worker retry failed:', error);
+      showFullErrorToast('Could not retry project', error, {
+        fallback: 'The failed project could not be re-queued.',
+        id: `worker-retry:${projectId}:${workerId}`,
+      });
     } finally {
       try {
         const [snapshot, workerState] = await Promise.all([
@@ -53969,6 +53998,10 @@ function WorkerRetryButton({
         setWorkers(workerState);
       } catch (refreshError) {
         console.error('Post-retry workspace refresh failed:', refreshError);
+        showFullErrorToast('Could not refresh after retry', refreshError, {
+          fallback: 'The retry request finished, but the workspace could not refresh.',
+          id: `worker-retry-refresh:${projectId}:${workerId}`,
+        });
       } finally {
         setIsRetrying(false);
       }
@@ -53992,55 +54025,24 @@ function WorkerRetryButton({
   );
 }
 
-// Keep in 1:1 parity with `PHASE_SEGMENTS` in workspace_api.py so the
-// segmented bar matches the backend's checkpoint-aligned progress bands.
-const PHASE_WEIGHTS: readonly number[] = [5, 15, 10, 12, 16, 17, 20, 5] as const;
-const CHECKPOINT_MARKERS: readonly number[] = [20, 42, 58, 75] as const;
-
-/**
- * Segmented checkpoint-aligned phase bar. Each segment's width is its backend-declared
- * progress band. Given an overall 0-100 progress number we walk the
- * weights cumulatively and paint:
- *   - earlier phases  -> fully filled (solid accent)
- *   - active phase    -> partial fill proportional to remainder
- *   - later phases    -> unfilled (outlined only)
- * Monotonic by construction — the bar never goes backwards. Follows
- * the GitHub Actions / PatternFly "segmented progress" convention.
- */
-function SegmentedPhaseBar({ totalProgress, complete }: { totalProgress: number; complete: boolean }) {
+function SimpleProgressBar({ totalProgress, complete }: { totalProgress: number; complete: boolean }) {
   const clamped = Math.max(0, Math.min(100, totalProgress));
-  const segmentFills = PHASE_WEIGHTS.map((weight, idx) => {
-    const segStart = PHASE_WEIGHTS.slice(0, idx).reduce((a, b) => a + b, 0);
-    const remaining = Math.max(0, clamped - segStart);
-    const fillFraction = Math.max(0, Math.min(1, remaining / weight));
-    return { weight, fillFraction };
-  });
   const fillColor = complete ? 'var(--success)' : 'var(--accent)';
   return (
-    <div className="nav-worker-segments" role="progressbar" aria-valuenow={Math.round(clamped)} aria-valuemin={0} aria-valuemax={100}>
-      {segmentFills.map(({ weight, fillFraction }, idx) => (
-        <div
-          key={idx}
-          className="nav-worker-segment"
-          style={{ flexGrow: weight, flexBasis: 0 }}
-        >
-          <div
-            className="nav-worker-segment-fill"
-            style={{
-              width: `${fillFraction * 100}%`,
-              background: fillColor,
-            }}
-          />
-        </div>
-      ))}
-      {CHECKPOINT_MARKERS.map((marker) => (
-        <span
-          key={marker}
-          className="nav-worker-checkpoint-marker"
-          style={{ left: `${marker}%` }}
-          aria-hidden="true"
-        />
-      ))}
+    <div
+      className="nav-worker-segments"
+      role="progressbar"
+      aria-valuenow={Math.round(clamped)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <span
+        className="nav-worker-segment-fill"
+        style={{
+          width: `${clamped}%`,
+          background: fillColor,
+        }}
+      />
     </div>
   );
 }
@@ -67952,7 +67954,12 @@ import { Toaster as Sonner, type ToasterProps } from "sonner"
 // null and the entire component crashed at render time. Inlining the
 // known-correct value drops the dead dependency and makes the toaster
 // safe to mount at the root without any provider plumbing.
-const Toaster = ({ ...props }: ToasterProps) => {
+const Toaster = ({ toastOptions, ...props }: ToasterProps) => {
+  const descriptionClassName = [
+    'mw-toast-description',
+    toastOptions?.descriptionClassName,
+  ].filter(Boolean).join(' ');
+
   return (
     <Sonner
       theme="dark"
@@ -67972,6 +67979,11 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--border-radius": "var(--radius)",
         } as React.CSSProperties
       }
+      toastOptions={{
+        duration: 8_000,
+        ...toastOptions,
+        descriptionClassName,
+      }}
       {...props}
     />
   )
@@ -68538,11 +68550,11 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   // Paused workers keep the strip rendered (so the user sees "Paused" +
   // Resume) but are not "active" forward-progress workers.
   const pausedWorkers = displayWorkers.filter((worker) => worker.status === 'paused');
-  // Prefer a running worker over a queued one when picking the primary —
-  // that way if the user has two jobs, one in flight and one waiting, the
-  // headline follows the one actually doing work. Falls back to the queued
-  // row if nothing is running yet.
+  // Error rows must win the headline: if the backend has already marked
+  // the job failed, showing an older running/queued row hides the only state
+  // that needs user action.
   const primaryWorker =
+    errorWorkers[0] ??
     activeWorkers.find((worker) => worker.status === 'running') ??
     activeWorkers.find((worker) => worker.status === 'queued') ??
     pausedWorkers[0] ??
@@ -68553,36 +68565,25 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
     primaryWorker.status === 'queued' &&
     !displayWorkers.some((worker) => worker.status === 'running');
 
-  // Queued jobs report progress=0 from the backend; including them
-  // would drag a running job's % down. Error jobs report progress=100
-  // (a worker-side "this row is finalized" sentinel set by
-  // `update_pipeline_job(status='error', progress=100)`); including
-  // them in the average makes a single-failed-job project render the
-  // bar at 100% next to a "Failed" badge — visually contradictory and
-  // the source of the user-reported "progress bar shows a failure
-  // when there isn't one" complaint (2026-04-28). Exclude both so the
-  // bar reflects only workers that can still make real forward
-  // progress. The Failed badge already communicates the error state
-  // separately via `subProgress.kind === 'failure'`.
-  const progressWorkers = displayWorkers.filter(
-    (worker) =>
-      worker.status !== 'queued' &&
-      worker.status !== 'error' &&
-      worker.status !== 'paused',
-  );
-  const derivedProgress =
-    progressWorkers.length === 0
-      ? 0
-      : progressWorkers.reduce((total, worker) => {
-          const workerProgress = worker.status === 'complete' ? 100 : clampProgress(worker.progress);
-          return total + workerProgress;
-        }, 0) / progressWorkers.length;
-  const targetProgress = clampProgress(
-    Math.max(currentProject?.progress ?? 0, derivedProgress),
-  );
+  const allComplete = displayWorkers.length > 0 && completedWorkers.length === displayWorkers.length;
+  const targetProgress = (() => {
+    if (!primaryWorker) {
+      return 0;
+    }
+    if (allComplete) {
+      return 100;
+    }
+    if (isQueuedOnly) {
+      return 0;
+    }
+    if (primaryWorker.status === 'error') {
+      return Math.min(clampProgress(primaryWorker.progress), 99);
+    }
+    return clampProgress(primaryWorker.progress);
+  })();
 
   const statusLabel =
-    completedWorkers.length === displayWorkers.length
+    allComplete
       ? 'Complete'
       : primaryWorker?.status === 'running'
         ? 'In progress'
@@ -68598,7 +68599,7 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
                 ? 'Issue'
                 : 'Standby';
   const headline =
-    completedWorkers.length === displayWorkers.length
+    allComplete
       ? 'All workers complete'
       : primaryWorker?.name || 'Worker queue';
 
@@ -68623,7 +68624,7 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   } else {
     supportingMessage =
       primaryWorker?.message ||
-      (completedWorkers.length === displayWorkers.length
+      (allComplete
         ? 'Pipeline pass finished successfully.'
         : `${activeWorkers.length} worker${activeWorkers.length === 1 ? '' : 's'} active`);
   }
@@ -161604,17 +161605,25 @@ def project_cover_generation_lock_path(project_dir: Path) -> Path:
     return project_dir / "reports" / ".project_cover_generation.lock"
 
 
-def acquire_project_cover_generation_lock(project_dir: Path, *, pipeline_run_id: str) -> Path | None:
+def acquire_project_cover_generation_lock(
+    project_dir: Path,
+    *,
+    pipeline_run_id: str,
+    force: bool = False,
+) -> Path | None:
     lock_path = project_cover_generation_lock_path(project_dir)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
-        try:
-            age = time.time() - lock_path.stat().st_mtime
-        except OSError:
-            age = 0
-        if age <= PROJECT_COVER_LOCK_STALE_SECONDS:
+        should_replace = force
+        if not should_replace:
+            try:
+                age = time.time() - lock_path.stat().st_mtime
+            except OSError:
+                age = 0
+            should_replace = age > PROJECT_COVER_LOCK_STALE_SECONDS
+        if not should_replace:
             return None
         try:
             lock_path.unlink()
@@ -161760,7 +161769,11 @@ def generate_project_cover_art(
             context.log_ok("Project cover artwork already present; skipping duplicate cover generation")
             return
 
-    lock_path = acquire_project_cover_generation_lock(project_dir, pipeline_run_id=context.pipeline_run_id)
+    lock_path = acquire_project_cover_generation_lock(
+        project_dir,
+        pipeline_run_id=context.pipeline_run_id,
+        force=force_regenerate,
+    )
     if lock_path is None:
         context.log_ok("Project cover generation already in progress; skipping duplicate cover request")
         return
@@ -161841,6 +161854,7 @@ def generate_project_cover_art(
         if ref_images:
             args.extend(["--ref-images", ",".join(ref_images)])
 
+        context.log("Starting project cover Nano Banana generation subprocess")
         try:
             result = context.stream_subprocess(args, cwd=project_dir, timeout=900, label="project_cover")
         except subprocess.TimeoutExpired as exc:
@@ -201001,6 +201015,38 @@ def test_project_cover_generation_skips_when_generation_lock_exists(tmp_path: Pa
     )
 
     assert lock_path.exists()
+
+
+def test_project_cover_force_regenerate_replaces_generation_lock_and_starts_subprocess(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    lock_path = project_cover_generation_lock_path(tmp_path)
+    lock_path.parent.mkdir(parents=True)
+    lock_path.write_text("busy\n", encoding="utf-8")
+    calls: list[list[str]] = []
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        calls.append(cmd)
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
+        with out_path.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        force_reference_refresh=True,
+        force_regenerate=True,
+        context=_cover_context(tmp_path, fake_stream_subprocess),
+    )
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert len(calls) == 1
+    assert "sw_fresh_generation" in calls[0][1]
+    assert meta["generationStatus"] == "generated"
+    assert not lock_path.exists()
 
 
 def test_project_cover_generation_preserves_user_uploaded_cover(tmp_path: Path, monkeypatch) -> None:

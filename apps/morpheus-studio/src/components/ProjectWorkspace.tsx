@@ -12,6 +12,7 @@ import { MobileDetailView } from './MobileDetailView';
 import { workerStatusUnavailable } from './workerActivityState';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
+import { showFullErrorToast } from '../lib/errorToast';
 import type { ProjectStatus, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
 import { DEFAULT_POLLING_STRATEGY, type PollingAction } from '../hooks/useAdaptivePolling';
@@ -356,8 +357,12 @@ export function ProjectWorkspace() {
       }
 
       if (isInitialLoadForProject && isStillTargetProject()) {
+        const message = showFullErrorToast('Could not open workspace', lastError, {
+          fallback: 'The workspace failed to load. Check your session and try again.',
+          id: `workspace-open:${projectId}`,
+        });
         setLoadState('error');
-        setLoadError(lastError instanceof Error ? lastError.message : 'Unknown error');
+        setLoadError(message);
       }
     } finally {
       activeControllersRef.current.delete(controller);

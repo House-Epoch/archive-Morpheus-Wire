@@ -81,11 +81,11 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   // Paused workers keep the strip rendered (so the user sees "Paused" +
   // Resume) but are not "active" forward-progress workers.
   const pausedWorkers = displayWorkers.filter((worker) => worker.status === 'paused');
-  // Prefer a running worker over a queued one when picking the primary —
-  // that way if the user has two jobs, one in flight and one waiting, the
-  // headline follows the one actually doing work. Falls back to the queued
-  // row if nothing is running yet.
+  // Error rows must win the headline: if the backend has already marked
+  // the job failed, showing an older running/queued row hides the only state
+  // that needs user action.
   const primaryWorker =
+    errorWorkers[0] ??
     activeWorkers.find((worker) => worker.status === 'running') ??
     activeWorkers.find((worker) => worker.status === 'queued') ??
     pausedWorkers[0] ??
@@ -96,36 +96,25 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
     primaryWorker.status === 'queued' &&
     !displayWorkers.some((worker) => worker.status === 'running');
 
-  // Queued jobs report progress=0 from the backend; including them
-  // would drag a running job's % down. Error jobs report progress=100
-  // (a worker-side "this row is finalized" sentinel set by
-  // `update_pipeline_job(status='error', progress=100)`); including
-  // them in the average makes a single-failed-job project render the
-  // bar at 100% next to a "Failed" badge — visually contradictory and
-  // the source of the user-reported "progress bar shows a failure
-  // when there isn't one" complaint (2026-04-28). Exclude both so the
-  // bar reflects only workers that can still make real forward
-  // progress. The Failed badge already communicates the error state
-  // separately via `subProgress.kind === 'failure'`.
-  const progressWorkers = displayWorkers.filter(
-    (worker) =>
-      worker.status !== 'queued' &&
-      worker.status !== 'error' &&
-      worker.status !== 'paused',
-  );
-  const derivedProgress =
-    progressWorkers.length === 0
-      ? 0
-      : progressWorkers.reduce((total, worker) => {
-          const workerProgress = worker.status === 'complete' ? 100 : clampProgress(worker.progress);
-          return total + workerProgress;
-        }, 0) / progressWorkers.length;
-  const targetProgress = clampProgress(
-    Math.max(currentProject?.progress ?? 0, derivedProgress),
-  );
+  const allComplete = displayWorkers.length > 0 && completedWorkers.length === displayWorkers.length;
+  const targetProgress = (() => {
+    if (!primaryWorker) {
+      return 0;
+    }
+    if (allComplete) {
+      return 100;
+    }
+    if (isQueuedOnly) {
+      return 0;
+    }
+    if (primaryWorker.status === 'error') {
+      return Math.min(clampProgress(primaryWorker.progress), 99);
+    }
+    return clampProgress(primaryWorker.progress);
+  })();
 
   const statusLabel =
-    completedWorkers.length === displayWorkers.length
+    allComplete
       ? 'Complete'
       : primaryWorker?.status === 'running'
         ? 'In progress'
@@ -141,7 +130,7 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
                 ? 'Issue'
                 : 'Standby';
   const headline =
-    completedWorkers.length === displayWorkers.length
+    allComplete
       ? 'All workers complete'
       : primaryWorker?.name || 'Worker queue';
 
@@ -166,7 +155,7 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   } else {
     supportingMessage =
       primaryWorker?.message ||
-      (completedWorkers.length === displayWorkers.length
+      (allComplete
         ? 'Pipeline pass finished successfully.'
         : `${activeWorkers.length} worker${activeWorkers.length === 1 ? '' : 's'} active`);
   }

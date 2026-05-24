@@ -1,6 +1,6 @@
 # Architecture Summary
 
-- Generated at: `2026-05-24T09:21:12.942730+00:00`
+- Generated at: `2026-05-24T09:48:47.434513+00:00`
 - Repo root: `REPO_ROOT`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
@@ -12,9 +12,9 @@
 
 ## Top-Level Directory Coverage
 
-- `apps`: `228` files, `5554612` bytes
-- `tests`: `210` files, `1206531` bytes
-- `pipeline`: `145` files, `2595853` bytes
+- `apps`: `228` files, `5553827` bytes
+- `tests`: `210` files, `1207773` bytes
+- `pipeline`: `145` files, `2596153` bytes
 - `web`: `123` files, `1251487` bytes
 - `supabase`: `66` files, `269167` bytes
 - `agent_prompts`: `25` files, `331922` bytes
@@ -36,7 +36,7 @@
 ## Largest Files
 
 - `apps/morpheus-studio/package-lock.json`: `336115` bytes
-- `apps/morpheus-studio/src/App.css`: `304663` bytes
+- `apps/morpheus-studio/src/App.css`: `303830` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
 - `pipeline/graph/parser/core.py`: `272120` bytes
 - `pipeline/graph/phase2_node_rep.py`: `235513` bytes
@@ -58,11 +58,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260524T092111Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260524T092111Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260524T092111Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260524T092111Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260524T092111Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260524T094846Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260524T094846Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260524T094846Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260524T094846Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260524T094846Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 
