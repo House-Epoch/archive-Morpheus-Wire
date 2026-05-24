@@ -165,6 +165,67 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
     assert payload["timeline"][0]["videoUrl"] == "/api/demo/featured/file/video/clips/f_001.mp4"
 
 
+def test_public_featured_demo_project_skips_generated_placeholder_cover(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_fallback_cover"
+    project_dir = tmp_path / owner_id / project_id
+    reports_dir = project_dir / "reports"
+    reports_dir.mkdir(parents=True)
+    (reports_dir / "project_cover.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (reports_dir / "project_cover_meta.json").write_text(
+        json.dumps({"generationStatus": "fallback", "model": "local/fallback-poster"}),
+        encoding="utf-8",
+    )
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Fallback Cover Demo",
+                "frames": [
+                    {
+                        "frameId": "f_001",
+                        "sequenceIndex": 1,
+                        "generatedImagePath": "frames/composed/f_001_gen.png",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def project_asset_urls(selected_project_id: str, logical_paths: list[str] | None = None) -> dict[str, str]:
+        assert selected_project_id == project_id
+        assert logical_paths is not None
+        assert "reports/project_cover.png" not in logical_paths
+        assert "frames/composed/f_001_gen.png" in logical_paths
+        return {
+            "frames/composed/f_001_gen.png#frame": "https://cdn.example.test/frame-large.webp",
+            "frames/composed/f_001_gen.png#thumb": "https://cdn.example.test/frame-thumb.webp",
+        }
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Fallback Cover Demo",
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+        project_asset_urls=project_asset_urls,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["coverImageUrl"] is None
+    assert payload["posterUrl"] == "https://cdn.example.test/frame-large.webp"
+    assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame-large.webp"
+
+
 def test_public_featured_demo_project_uses_graph_frames_when_manifest_frames_empty(tmp_path: Path) -> None:
     owner_id = "00000000-0000-0000-0000-000000000001"
     project_id = "staff_project_graph_frames"
