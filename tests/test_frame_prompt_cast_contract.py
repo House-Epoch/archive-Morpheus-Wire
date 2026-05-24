@@ -136,9 +136,19 @@ def test_frame_prompt_text_uses_declared_cast_state_tag_not_composite_id(tmp_pat
 def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     _write_image(tmp_path / "cast/composites/cast_nova_ref.png")
+    _write_image(tmp_path / "cast/variants/cast_nova_base.png")
     _write_image(tmp_path / "locations/primary/loc_rooftop.png")
+    _write_image(tmp_path / "locations/primary/loc_rooftop_antenna_bay.png")
+    graph.sublocations["loc_rooftop_antenna_bay"] = SubLocationNode(
+        location_id="loc_rooftop_antenna_bay",
+        parent_location_id="loc_rooftop",
+        name="Antenna Bay",
+        description="tight bay around the rooftop antenna mast",
+        media_path="locations/primary/loc_rooftop_antenna_bay.png",
+    )
 
     frame = graph.frames["f_001"]
+    frame.location_id = "loc_rooftop_antenna_bay"
     frame.cast_visible = [
         FrameCastVisible(
             cast_id="cast_nova",
@@ -148,7 +158,7 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
             body_facing="body_facing_toward_camera",
             state="base",
             interaction_document="listening before answering",
-            media_path="cast/composites/cast_nova_ref.png",
+            media_path="cast/variants/cast_nova_base.png",
         )
     ]
     frame.dialogue = [
@@ -174,9 +184,12 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
             "This exact spoken line must not enter the image prompt."
         ),
         visible_cast_ids=["cast_nova"],
-        location_id="loc_rooftop",
-        cast_media_paths={"cast_nova": "cast/composites/cast_nova_ref.png"},
-        location_media_paths={"loc_rooftop": "locations/primary/loc_rooftop.png"},
+        location_id="loc_rooftop_antenna_bay",
+        cast_media_paths={"cast_nova": "cast/variants/cast_nova_base.png"},
+        location_media_paths={
+            "loc_rooftop": "locations/primary/loc_rooftop.png",
+            "loc_rooftop_antenna_bay": "locations/primary/loc_rooftop.png",
+        },
         cast_state_prompts={
             "cast_nova": "frame_center foreground head_facing_forward body_facing_toward_camera base listening"
         },
@@ -186,8 +199,10 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
     prompt_data = frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=tmp_path)
 
     assert prompt_data["assembled_from"] == "frame_prompt_node"
-    assert "cast/composites/cast_nova_ref.png" in prompt_data["reference_images"]
-    assert "locations/primary/loc_rooftop.png" in prompt_data["reference_images"]
+    assert "cast/variants/cast_nova_base.png" in prompt_data["reference_images"]
+    assert "cast/composites/cast_nova_ref.png" not in prompt_data["reference_images"]
+    assert "locations/primary/loc_rooftop_antenna_bay.png" in prompt_data["reference_images"]
+    assert "locations/primary/loc_rooftop.png" not in prompt_data["reference_images"]
     assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
     assert "interaction_document: listening before answering" in prompt_data["prompt_sheet_nodes_text"]
     assert "This exact spoken line" not in prompt_data["prompt"]
@@ -362,10 +377,16 @@ def test_frame_references_prioritize_frame_owned_prop_state_and_sublocation_medi
     assert refs.location_primary == tmp_path / "locations/primary/loc_rooftop_antenna_bay.png"
 
     prompt_data = assemble_image_prompt(saved, "f_002", project_dir=tmp_path)
+    video_prompt = assemble_video_prompt(saved, "f_002", project_dir=tmp_path)
     assert "props/variants/prop_signal_pager_lit.png" in prompt_data["reference_images"]
     assert "locations/primary/loc_rooftop_antenna_bay.png" in prompt_data["reference_images"]
     assert "props/generated/prop_signal_pager.png" not in prompt_data["reference_images"]
     assert "state: lit" in prompt_data["prompt_sheet_nodes_text"]
+    assert "cast/variants/cast_nova_base.png" in video_prompt["reference_images"]
+    assert "props/variants/prop_signal_pager_lit.png" in video_prompt["reference_images"]
+    assert "locations/primary/loc_rooftop_antenna_bay.png" in video_prompt["reference_images"]
+    assert not any("cast/composites/" in path for path in video_prompt["reference_images"])
+    assert "locations/primary/loc_rooftop.png" not in video_prompt["reference_images"]
 
 
 def test_forward_cast_schema_excludes_legacy_derived_metrics(tmp_path: Path) -> None:

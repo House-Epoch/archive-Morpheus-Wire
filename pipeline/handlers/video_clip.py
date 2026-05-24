@@ -70,6 +70,23 @@ import re as _re
 _SECTION_RE = _re.compile(r"(?m)^([A-Z][A-Z /_-]+):\n")
 
 
+def _is_video_conditioning_reference(path: Path) -> bool:
+    text = path.as_posix().replace("\\", "/").lstrip("/")
+    if "cast/composites/" in text or "frames/composed/" in text:
+        return False
+    return any(
+        marker in text
+        for marker in (
+            "cast/variants/",
+            "cast/states/",
+            "props/variants/",
+            "props/generated/",
+            "locations/primary/",
+            "locations/variants/",
+        )
+    )
+
+
 def _slim_motion_prompt(prompt: str, *, drop_dialogue: bool = False) -> str:
     """Drop sections already rendered onto prompt_sheet_video.png.
 
@@ -282,31 +299,28 @@ class VideoClipHandler(BaseHandler):
                 inp.output_dir / "video" / "ref_packs" / inp.frame_id / "prompt_sheet_video.png",
             )
 
-        # R2V only needs three kinds of reference image:
+        # R2V only needs these reference image classes:
         #   1. the composed frame (slot 0) — already shows the
         #      location, props, and cast in their final blocking
-        #   2. cast composites for cast PRESENT in this frame — identity
-        #      locks so faces don't drift between clips
+        #   2. frame-owned cast state, prop state, and exact sublocation
+        #      references from the same contract used for frame generation
         #   3. the prompt-sheet PNG (final slot) — encodes location +
         #      prop + camera + blocking detail as legible text
-        # Locations and props as separate reference images were
-        # redundant (the frame already shows them) and pushed
-        # Replicate r2v into "Director: unexpected error handling
-        # prediction (E9243)" on busy frames. Filter inp.reference_images
-        # down to cast composite paths only as a defence-in-depth — the
-        # upstream collector already strips locations/props but we double-
-        # check here so a future caller can't reintroduce the regression.
+        # Identity composites, stitched cast groups, and previous composed
+        # frames are excluded as a defence-in-depth guard. The upstream
+        # collector owns exact sublocation validation because this handler
+        # only receives paths.
         reference_paths: list[Path] = [prepared_frame]
         # Normalized scratch files we'll clean up at end of the request.
         scratch_normalized: list[Path] = []
-        cast_only_refs = [
+        conditioning_refs = [
             p for p in inp.reference_images
-            if p.exists() and "cast/composites" in p.as_posix()
+            if p.exists() and _is_video_conditioning_reference(p)
         ]
         middle_limit = R2V_REFERENCE_IMAGE_LIMIT - 1 - (1 if prompt_sheet_path else 0)
-        for idx, cast_ref in enumerate(cast_only_refs[:max(0, middle_limit)]):
+        for idx, ref_path in enumerate(conditioning_refs[:max(0, middle_limit)]):
             normalized = self._normalize_reference_to_16x9(
-                cast_ref, inp.output_dir, inp.frame_id, slot=f"cast_{idx:02d}",
+                ref_path, inp.output_dir, inp.frame_id, slot=f"ref_{idx:02d}",
             )
             scratch_normalized.append(normalized)
             reference_paths.append(normalized)
@@ -387,7 +401,7 @@ class VideoClipHandler(BaseHandler):
                 },
                 "reference_counts": {
                     "requested": len(inp.reference_images),
-                    "cast_only": len(cast_only_refs),
+                    "conditioning": len(conditioning_refs),
                     "sent_to_replicate": len(reference_uris),
                     "prompt_sheet_included": bool(prompt_sheet_path),
                 },
@@ -448,7 +462,7 @@ class VideoClipHandler(BaseHandler):
                 "prompt_sheet_video_chars": len(inp.prompt_sheet_video_text or ""),
                 "reference_source_count": len(inp.reference_images),
                 "reference_payload_count": len(reference_uris),
-                "cast_reference_count": len(cast_only_refs),
+                "conditioning_reference_count": len(conditioning_refs),
                 "prompt_sheet_included": bool(prompt_sheet_path),
             },
         )

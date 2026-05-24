@@ -4404,13 +4404,11 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             cast_media_paths={item.cast_id: item.media_path for item in frame.cast_visible if item.media_path},
             prop_media_paths={item.prop_id: item.media_path for item in frame.prop_visible if item.media_path},
             location_media_paths={
-                frame.location_id: _location_media_path(
-                    (graph.locations or {}).get(frame.location_id or "")
-                    or (graph.sublocations or {}).get(frame.location_id or "")
-                )
-            } if frame.location_id and _location_media_path(
-                (graph.locations or {}).get(frame.location_id or "")
-                or (graph.sublocations or {}).get(frame.location_id or "")
+                frame.location_id: _location_media_path((graph.sublocations or {}).get(frame.location_id or ""))
+            } if (
+                frame.location_id
+                and frame.location_id in (graph.sublocations or {})
+                and _location_media_path((graph.sublocations or {}).get(frame.location_id or ""))
             ) else {},
             cast_state_prompts={
                 item.cast_id: _join_prompt_parts(

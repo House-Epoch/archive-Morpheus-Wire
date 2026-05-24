@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-24T10:35:10.563682+00:00`
+- Generated at: `2026-05-24T18:31:43.920600+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `911`
 - Text files embedded: `871`
 - Binary files summarized: `40`
-- Total bytes scanned: `12630676`
+- Total bytes scanned: `12638107`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -21804,6 +21804,13 @@ if __name__ == "__main__":
   animation-delay: var(--featured-demo-generation-delay, 0s);
 }
 
+.featured-demo-tour-reference-grid .featured-demo-card-receiving .overflow-media-slot,
+.featured-demo-tour-reference-grid .featured-demo-card-generating .overflow-media-slot {
+  opacity: 1;
+  transform: none;
+  animation: none;
+}
+
 .featured-demo-generating-state {
   position: absolute;
   inset: 0;
@@ -38635,6 +38642,7 @@ import {
   Users,
   Video,
 } from 'lucide-react';
+import { useInViewport } from '../hooks/useInViewport';
 import { MEDIA_STYLES } from '../types';
 
 type DemoTab = 'timeline' | 'cast' | 'locations' | 'props' | 'clip';
@@ -39714,7 +39722,7 @@ function DemoVideoPlaythrough({
   className?: string;
 }) {
   const [activeClipIndex, setActiveClipIndex] = useState(0);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [videoRef, shouldLoadVideo] = useInViewport<HTMLVideoElement>({ rootMargin: '520px' });
   const clipSignature = clips.map((clip) => clip.key).join('|');
   const activeClip = clips[activeClipIndex] ?? clips[0] ?? null;
 
@@ -39724,14 +39732,14 @@ function DemoVideoPlaythrough({
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !activeClip) {
+    if (!video || !activeClip || !shouldLoadVideo) {
       return;
     }
     video.currentTime = 0;
     void video.play().catch(() => {
       // Muted autoplay can still be paused by browser policy or tab state.
     });
-  }, [activeClip]);
+  }, [activeClip, shouldLoadVideo, videoRef]);
 
   const advanceClip = useCallback(() => {
     if (clips.length <= 1) {
@@ -39756,11 +39764,11 @@ function DemoVideoPlaythrough({
       onError={advanceClip}
       playsInline
       poster={activeClip.poster}
-      preload="auto"
+      preload={shouldLoadVideo ? 'metadata' : 'none'}
       ref={videoRef}
-      src={activeClip.src}
+      src={shouldLoadVideo ? activeClip.src : undefined}
       title={activeClip.label}
-      autoPlay
+      autoPlay={shouldLoadVideo}
       loop={clips.length <= 1}
     />
   );
@@ -117626,13 +117634,11 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             cast_media_paths={item.cast_id: item.media_path for item in frame.cast_visible if item.media_path},
             prop_media_paths={item.prop_id: item.media_path for item in frame.prop_visible if item.media_path},
             location_media_paths={
-                frame.location_id: _location_media_path(
-                    (graph.locations or {}).get(frame.location_id or "")
-                    or (graph.sublocations or {}).get(frame.location_id or "")
-                )
-            } if frame.location_id and _location_media_path(
-                (graph.locations or {}).get(frame.location_id or "")
-                or (graph.sublocations or {}).get(frame.location_id or "")
+                frame.location_id: _location_media_path((graph.sublocations or {}).get(frame.location_id or ""))
+            } if (
+                frame.location_id
+                and frame.location_id in (graph.sublocations or {})
+                and _location_media_path((graph.sublocations or {}).get(frame.location_id or ""))
             ) else {},
             cast_state_prompts={
                 item.cast_id: _join_prompt_parts(
@@ -127085,6 +127091,42 @@ def _direct_prompt_add_ref(
         seen.add(rel)
 
 
+def _prompt_reference_path_text(path: str | Path | None) -> str:
+    return str(path or "").replace("\\", "/").lstrip("/")
+
+
+def _prompt_path_basename_matches_id(path: str | Path | None, entity_id: str) -> bool:
+    if not entity_id:
+        return True
+    stem = Path(_prompt_reference_path_text(path)).stem
+    return stem == entity_id or stem.startswith(f"{entity_id}_")
+
+
+def _prompt_is_cast_state_reference(path: str | Path | None, cast_id: str = "") -> bool:
+    text = _prompt_reference_path_text(path)
+    return (
+        ("cast/variants/" in text or "cast/states/" in text)
+        and "cast/composites/" not in text
+        and _prompt_path_basename_matches_id(path, cast_id)
+    )
+
+
+def _prompt_is_prop_state_reference(path: str | Path | None, prop_id: str = "") -> bool:
+    text = _prompt_reference_path_text(path)
+    return (
+        ("props/variants/" in text or "props/generated/" in text)
+        and _prompt_path_basename_matches_id(path, prop_id)
+    )
+
+
+def _prompt_is_sublocation_reference(path: str | Path | None, location_id: str) -> bool:
+    text = _prompt_reference_path_text(path)
+    return (
+        ("locations/primary/" in text or "locations/variants/" in text)
+        and _prompt_path_basename_matches_id(path, location_id)
+    )
+
+
 def _direct_prompt_ref_entry(project_dir: str | Path | None, rel: str | None) -> dict:
     rel_path = _direct_prompt_rel(project_dir, rel)
     if not rel_path:
@@ -127352,12 +127394,17 @@ def _frame_reference_images(
             None,
         )
         before = len(reference_images)
+        cast_ref = (
+            ((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else "")
+            or getattr(visible_item, "media_path", "")
+        )
+        if not _prompt_is_cast_state_reference(cast_ref, cast_id):
+            continue
         _direct_prompt_add_ref(
             reference_images,
             seen,
             project_dir,
-            ((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else "")
-            or getattr(visible_item, "media_path", ""),
+            cast_ref,
         )
         if len(reference_images) > before:
             cast_refs.append(reference_images[-1])
@@ -127365,22 +127412,29 @@ def _frame_reference_images(
     location_id = _compact_text(
         str(getattr(frame, "location_id", "") or (getattr(prompt_node, "location_id", "") if prompt_node else ""))
     )
-    if prompt_node is not None:
-        for value in (prompt_node.location_media_paths or {}).values():
-            before = len(reference_images)
-            _direct_prompt_add_ref(reference_images, seen, project_dir, value)
-            if len(reference_images) > before:
-                location_refs.append(reference_images[-1])
-    if location_id:
-        location = graph.locations.get(location_id) or (getattr(graph, "sublocations", {}) or {}).get(location_id)
+    sublocations = getattr(graph, "sublocations", {}) or {}
+    if location_id and location_id in sublocations:
+        location = sublocations.get(location_id)
+        location_candidates = [
+            ((prompt_node.location_media_paths or {}).get(location_id) if prompt_node else ""),
+            getattr(location, "media_path", ""),
+            getattr(location, "primary_image_path", ""),
+            location_primary_path(location_id),
+        ]
+        location_ref = next(
+            (
+                candidate
+                for candidate in location_candidates
+                if _prompt_is_sublocation_reference(candidate, location_id)
+            ),
+            "",
+        )
         before = len(reference_images)
         _direct_prompt_add_ref(
             reference_images,
             seen,
             project_dir,
-            getattr(location, "media_path", "")
-            or getattr(location, "primary_image_path", "")
-            or location_primary_path(location_id),
+            location_ref,
         )
         if len(reference_images) > before:
             location_refs.append(reference_images[-1])
@@ -127395,14 +127449,19 @@ def _frame_reference_images(
             None,
         )
         before = len(reference_images)
+        prop_ref = (
+            ((prompt_node.prop_media_paths or {}).get(prop_id) if prompt_node else "")
+            or getattr(visible_item, "media_path", "")
+            or getattr(prop_node, "image_path", "")
+            or prop_image_path(prop_id)
+        )
+        if not _prompt_is_prop_state_reference(prop_ref, prop_id):
+            continue
         _direct_prompt_add_ref(
             reference_images,
             seen,
             project_dir,
-            ((prompt_node.prop_media_paths or {}).get(prop_id) if prompt_node else "")
-            or getattr(visible_item, "media_path", "")
-            or getattr(prop_node, "image_path", "")
-            or prop_image_path(prop_id),
+            prop_ref,
         )
         if len(reference_images) > before:
             prop_refs.append(reference_images[-1])
@@ -129572,14 +129631,10 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import math
-import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
-
-from PIL import Image, ImageOps
 
 from .api import (
     get_frame_cast_records,
@@ -129593,9 +129648,42 @@ logger = logging.getLogger("graph.reference_collector")
 
 _CAST_MAX = 5
 _PROP_MAX = 3
-_CAST_STITCH_MIN = 2
-_CAST_STITCH_CELL = (512, 768)
-_CAST_STITCH_GAP = 24
+
+
+def _reference_path_text(path: str | Path) -> str:
+    return str(path or "").replace("\\", "/").lstrip("/")
+
+
+def _path_basename_matches_id(path: str | Path, entity_id: str) -> bool:
+    if not entity_id:
+        return True
+    stem = Path(_reference_path_text(path)).stem
+    return stem == entity_id or stem.startswith(f"{entity_id}_")
+
+
+def _is_cast_state_reference_path(path: str | Path, cast_id: str = "") -> bool:
+    text = _reference_path_text(path)
+    return (
+        ("cast/variants/" in text or "cast/states/" in text)
+        and "cast/composites/" not in text
+        and _path_basename_matches_id(path, cast_id)
+    )
+
+
+def _is_prop_state_reference_path(path: str | Path, prop_id: str = "") -> bool:
+    text = _reference_path_text(path)
+    return (
+        ("props/variants/" in text or "props/generated/" in text)
+        and _path_basename_matches_id(path, prop_id)
+    )
+
+
+def _is_sublocation_reference_path(path: str | Path, location_id: str) -> bool:
+    text = _reference_path_text(path)
+    return (
+        ("locations/primary/" in text or "locations/variants/" in text)
+        and _path_basename_matches_id(path, location_id)
+    )
 
 
 def _normalize_pose_token(value: str) -> str:
@@ -129613,30 +129701,6 @@ def _sequence_number(frame_id: str) -> Optional[int]:
         return int(str(frame_id).split("_")[-1])
     except (TypeError, ValueError):
         return None
-
-
-def _screen_position_rank(value: str) -> int:
-    token = (value or "").strip().lower()
-    order = {
-        "frame_left_edge": 0,
-        "frame_left": 1,
-        "frame_left_third": 2,
-        "frame_center_left": 3,
-        "frame_center": 4,
-        "frame_center_right": 5,
-        "frame_right_third": 6,
-        "frame_right": 7,
-        "frame_right_edge": 8,
-    }
-    if token in order:
-        return order[token]
-    if "left" in token:
-        return 1
-    if "right" in token:
-        return 7
-    if "center" in token:
-        return 4
-    return 4
 
 
 def _state_token(value: object) -> str:
@@ -129892,8 +129956,11 @@ class FrameReferences:
     Provides temporal continuity for image generation."""
 
     cast_composites: list[Path] = field(default_factory=list)
-    """Cast reference images for all visible cast members, up to 5.
-    State-variant-aware — non-base active_state_tag uses variant image."""
+    """Frame-owned cast state reference images for visible cast, up to 5.
+
+    Kept under the legacy field name for manifest compatibility. Identity
+    composites and stitched group sheets are not valid frame references.
+    """
 
     location_primary: Optional[Path] = None
     """Primary location reference image for this frame's location."""
@@ -129952,7 +130019,7 @@ class ReferenceImageCollector:
 
         Only includes paths that exist on disk at call time.
 
-        Order: previous_frame → cast_composites → location_primary → props
+        Order: previous_frame → cast state refs → sublocation → prop state refs
 
         Args:
             frame_id: The frame to resolve references for.
@@ -129966,13 +130033,9 @@ class ReferenceImageCollector:
         if refs.previous_frame and refs.previous_frame.exists():
             flat.append(refs.previous_frame)
 
-        stitched_cast = self._resolve_stitched_cast_reference(frame_id)
-        if stitched_cast is not None and stitched_cast.exists():
-            flat.append(stitched_cast)
-        else:
-            for p in refs.cast_composites:
-                if p.exists():
-                    flat.append(p)
+        for p in refs.cast_composites:
+            if p.exists():
+                flat.append(p)
 
         if refs.location_primary and refs.location_primary.exists():
             flat.append(refs.location_primary)
@@ -129984,34 +130047,24 @@ class ReferenceImageCollector:
         return flat
 
     def get_video_reference_list(self, frame_id: str, *, max_refs: int = 5) -> list[Path]:
-        """Return entity references for R2V video conditioning.
+        """Return frame-owned entity references for R2V video conditioning.
 
-        R2V receives the composed frame separately as reference slot 0
-        (which already shows the location, props, and cast in their final
-        composed positions) and reserves the final slot for the
-        prompt-sheet-video PNG (which encodes location/prop text plus
-        camera/blocking detail). The middle slots therefore only need
-        CAST identity locks for the cast members PRESENT in this frame —
-        sending location + prop images here is redundant payload and was
-        pushing Replicate r2v into "Director: unexpected error handling
-        prediction (E9243)" on heavy frames.
-
-        Cast-only ordering: stitched cast group reference if available,
-        otherwise individual cast composites for cast_present.
+        The composed frame is sent separately by the video handler. These
+        middle slots carry only the same authored reference classes allowed
+        for frame generation: visible cast state images, the exact
+        sublocation image, and active prop state images. Identity composites,
+        stitched group refs, and parent/root locations are excluded.
         """
         frame_refs = self.get_frame_references(frame_id)
         refs: list[Path] = []
-        stitched_cast = self._resolve_stitched_cast_reference(frame_id)
-        if stitched_cast is not None and stitched_cast.exists():
-            refs.append(stitched_cast)
-        else:
-            for path in frame_refs.cast_composites:
-                if path.exists():
-                    refs.append(path)
-        # NOTE: location_primary and props intentionally excluded — see
-        # docstring above. The composed frame + prompt-sheet PNG already
-        # carry that information and adding them as extra reference
-        # images was the E9243 trigger.
+        for path in frame_refs.cast_composites:
+            if path.exists():
+                refs.append(path)
+        if frame_refs.location_primary and frame_refs.location_primary.exists():
+            refs.append(frame_refs.location_primary)
+        for path in frame_refs.props:
+            if path.exists():
+                refs.append(path)
         return refs[:max(0, max_refs)]
 
     def validate_references(self, frame_id: str) -> list[str]:
@@ -130331,7 +130384,15 @@ class ReferenceImageCollector:
             if not media_path and prompt_node is not None:
                 media_path = str((prompt_node.cast_media_paths or {}).get(cs.cast_id) or "").strip()
             if media_path:
-                entries.append((cs, self._to_absolute(media_path)))
+                if _is_cast_state_reference_path(media_path, cs.cast_id):
+                    entries.append((cs, self._to_absolute(media_path)))
+                else:
+                    logger.warning(
+                        "Cast '%s' in frame '%s' reference '%s' is not a cast state image; skipping",
+                        cs.cast_id,
+                        frame_id,
+                        media_path,
+                    )
                 continue
 
             logger.warning(
@@ -130346,84 +130407,26 @@ class ReferenceImageCollector:
         """Resolve cast reference images for visible cast in this frame."""
         return [path for _cast_state, path in self._resolve_cast_reference_entries(frame_id)]
 
-    def _resolve_stitched_cast_reference(self, frame_id: str) -> Optional[Path]:
-        """Build a temporary stitched cast sheet for 3+ visible cast references.
-
-        The stitched image collapses multiple cast refs into one landscape sheet,
-        ordered left-to-right using each cast state's screen position so group
-        frames arrive at the image model with clearer relative placement.
-        """
-        entries = [
-            (cast_state, path)
-            for cast_state, path in self._resolve_cast_reference_entries(frame_id)
-            if path.exists()
-        ]
-        if len(entries) < _CAST_STITCH_MIN:
-            return None
-
-        ordered = sorted(
-            entries,
-            key=lambda item: (
-                _screen_position_rank(item[0].screen_position or ""),
-                item[0].cast_id,
-            ),
-        )
-        digest = hashlib.sha1(
-            "|".join(
-                f"{cast_state.cast_id}:{cast_state.screen_position}:{cast_state.spatial_position}:{path}"
-                for cast_state, path in ordered
-            ).encode("utf-8")
-        ).hexdigest()[:10]
-        out_dir = self.project_dir / "cast" / "composites" / "group_refs"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        out_path = out_dir / f"{frame_id}_group_{digest}.png"
-        if out_path.exists():
-            return out_path
-
-        cols = min(3, len(ordered))
-        rows = math.ceil(len(ordered) / cols)
-        cell_w, cell_h = _CAST_STITCH_CELL
-        gap = _CAST_STITCH_GAP
-        canvas_w = cols * cell_w + (cols + 1) * gap
-        canvas_h = rows * cell_h + (rows + 1) * gap
-        canvas = Image.new("RGBA", (canvas_w, canvas_h), (245, 242, 236, 255))
-
-        for index, (_cast_state, path) in enumerate(ordered):
-            row = index // cols
-            col = index % cols
-            with Image.open(path) as src:
-                tile = ImageOps.contain(src.convert("RGBA"), (cell_w, cell_h), Image.Resampling.LANCZOS)
-            x = gap + col * (cell_w + gap) + max((cell_w - tile.width) // 2, 0)
-            y = gap + row * (cell_h + gap) + max((cell_h - tile.height) // 2, 0)
-            canvas.alpha_composite(tile, (x, y))
-
-        tmp_path = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")
-        try:
-            canvas.save(tmp_path, "PNG")
-            os.replace(tmp_path, out_path)
-        finally:
-            if tmp_path.exists():
-                try:
-                    tmp_path.unlink()
-                except OSError:
-                    pass
-        return out_path
-
     def _resolve_location(self, frame_id: str) -> Optional[Path]:
         """Resolve the primary location reference image for this frame."""
         frame = self.graph.frames.get(frame_id)
         if not frame or not frame.location_id:
             return None
         prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+        sublocations = getattr(self.graph, "sublocations", {}) or {}
+        if frame.location_id not in sublocations:
+            logger.warning(
+                "Frame '%s' location '%s' is not a sublocation; skipping location reference",
+                frame_id,
+                frame.location_id,
+            )
+            return None
         if prompt_node is not None:
             media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
-            if media_path:
+            if media_path and _is_sublocation_reference_path(media_path, frame.location_id):
                 return self._to_absolute(media_path)
 
-        loc = (
-            self.graph.locations.get(frame.location_id)
-            or (getattr(self.graph, "sublocations", {}) or {}).get(frame.location_id)
-        )
+        loc = sublocations.get(frame.location_id)
         if not loc:
             logger.warning(
                 "Location '%s' in frame '%s' not found in graph",
@@ -130527,7 +130530,15 @@ class ReferenceImageCollector:
                 media_path = str((prompt_node.prop_media_paths or {}).get(ps.prop_id) or "").strip()
             media_path = media_path or self._prop_media_path(prop, ps)
             if media_path:
-                paths.append(self._to_absolute(media_path))
+                if _is_prop_state_reference_path(media_path, ps.prop_id):
+                    paths.append(self._to_absolute(media_path))
+                else:
+                    logger.warning(
+                        "Prop '%s' in frame '%s' reference '%s' is not a prop state image; skipping",
+                        ps.prop_id,
+                        frame_id,
+                        media_path,
+                    )
                 continue
 
             # Convention fallback: props/generated/{prop_id}.png
@@ -130800,9 +130811,30 @@ def _state_tag_text(value: object) -> str:
     return text or "base"
 
 
+def _media_path_text(value: object) -> str:
+    return str(value or "").replace("\\", "/").lstrip("/")
+
+
+def _media_path_basename_matches_id(value: object, entity_id: str) -> bool:
+    if not entity_id:
+        return True
+    stem = Path(_media_path_text(value)).stem
+    return stem == entity_id or stem.startswith(f"{entity_id}_")
+
+
+def _is_cast_state_reference_path(value: object, cast_id: str = "") -> bool:
+    text = _media_path_text(value)
+    return (
+        ("cast/variants/" in text or "cast/states/" in text)
+        and "cast/composites/" not in text
+        and _media_path_basename_matches_id(value, cast_id)
+    )
+
+
 def _cast_state_media_path(cast: object | None, state_tag: str, *, age_tag: str = "") -> str:
     if cast is None:
         return ""
+    cast_id = str(getattr(cast, "cast_id", "") or "").strip()
     tag = _state_tag_text(state_tag)
     age = str(age_tag or "").strip()
     age_variant = None
@@ -130815,7 +130847,7 @@ def _cast_state_media_path(cast: object | None, state_tag: str, *, age_tag: str 
         getattr(variant, "image_path", None) if variant is not None else None,
     ):
         text = str(value or "").strip()
-        if text:
+        if text and _is_cast_state_reference_path(text, cast_id):
             return text
     if age_variant is not None and tag == "base":
         for value in (
@@ -130823,10 +130855,8 @@ def _cast_state_media_path(cast: object | None, state_tag: str, *, age_tag: str 
             getattr(age_variant, "image_path", None),
         ):
             text = str(value or "").strip()
-            if text:
+            if text and _is_cast_state_reference_path(text, cast_id):
                 return text
-    if tag == "base":
-        return str(getattr(cast, "composite_path", "") or "").strip()
     return ""
 
 
@@ -130902,9 +130932,14 @@ def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
             age_tag = str(getattr(visible, "active_age", "") or "").strip()
             cast = (getattr(graph, "cast", {}) or {}).get(cast_id)
             desired = _cast_state_media_path(cast, state_tag, age_tag=age_tag)
-            if not desired:
-                continue
             current = str(getattr(visible, "media_path", "") or "").strip()
+            if not desired:
+                if current.startswith("cast/composites/"):
+                    visible.media_path = None
+                    changed += 1
+                if prompt_node is not None and prompt_cast_paths.pop(cast_id, None):
+                    changed += 1
+                continue
             should_replace = (
                 not current
                 or current == str(getattr(cast, "composite_path", "") or "").strip()
@@ -130973,24 +131008,21 @@ def refresh_frame_location_media_paths(graph: NarrativeGraph) -> int:
     """Fill frame prompt location media from the exact FrameNode location id."""
     changed = 0
     prompt_nodes = getattr(graph, "frame_prompt_nodes", {}) or {}
+    sublocations = getattr(graph, "sublocations", {}) or {}
     for frame_id, frame in (getattr(graph, "frames", {}) or {}).items():
         location_id = str(getattr(frame, "location_id", "") or "").strip()
-        if not location_id:
-            continue
-        location = (
-            (getattr(graph, "locations", {}) or {}).get(location_id)
-            or (getattr(graph, "sublocations", {}) or {}).get(location_id)
-        )
-        desired = _location_media_path(location)
-        if not desired:
-            continue
         prompt_node = prompt_nodes.get(frame_id)
         if prompt_node is None:
             continue
-        paths = dict(getattr(prompt_node, "location_media_paths", {}) or {})
-        if paths.get(location_id) != desired:
-            paths[location_id] = desired
-            prompt_node.location_media_paths = paths
+        if not location_id or location_id not in sublocations:
+            if getattr(prompt_node, "location_media_paths", {}) or {}:
+                prompt_node.location_media_paths = {}
+                changed += 1
+            continue
+        desired = _location_media_path(sublocations.get(location_id))
+        next_paths = {location_id: desired} if desired else {}
+        if next_paths != (getattr(prompt_node, "location_media_paths", {}) or {}):
+            prompt_node.location_media_paths = next_paths
             changed += 1
     return changed
 
@@ -140270,6 +140302,14 @@ def _classify_ref(path: Path) -> str:
     return reference_category_for_path(path)
 
 
+def _is_cast_state_ref(path: Path) -> bool:
+    text = path.as_posix().replace("\\", "/").lstrip("/")
+    return (
+        ("cast/variants/" in text or "cast/states/" in text)
+        and "cast/composites/" not in text
+    )
+
+
 def _load_font(size: int) -> ImageFont.ImageFont:
     try:
         return ImageFont.truetype("DejaVuSansMono.ttf", size=size)
@@ -140400,7 +140440,16 @@ def build_reference_pack(
     }
     for path in reference_images:
         if path.exists():
-            buckets[_classify_ref(path)].append(path)
+            bucket = _classify_ref(path)
+            if bucket == "cast" and not _is_cast_state_ref(path):
+                log_missing_reference(
+                    "cast",
+                    path,
+                    reason="cast_reference_not_state_image",
+                    extra_meta={"pack_dir": str(pack_dir)},
+                )
+                continue
+            buckets[bucket].append(path)
         else:
             # Route every dropped reference through the universal helper.
             # Dropped (not substituted) — injecting a placeholder into a
@@ -140425,21 +140474,24 @@ def build_reference_pack(
             )
         )
 
+    packed_cast_refs: list[Path] = []
     if buckets["cast"]:
         cast_refs = buckets["cast"]
         if len(cast_refs) == 1:
-            packed_refs.append(
+            packed_cast_refs.append(
                 _resize_to_box(cast_refs[0], pack_dir / "cast.jpg", CAST_CELL, CAST_CELL)
             )
         else:
-            packed_refs.append(
-                _sheet_image(
-                    cast_refs,
-                    pack_dir / "cast_sheet.jpg",
-                    cell=CAST_CELL,
-                    columns=min(5, len(cast_refs)),
+            for idx, cast_ref in enumerate(cast_refs, start=1):
+                packed_cast_refs.append(
+                    _resize_to_box(
+                        cast_ref,
+                        pack_dir / f"cast_{idx:02d}.jpg",
+                        CAST_CELL,
+                        CAST_CELL,
+                    )
                 )
-            )
+        packed_refs.extend(packed_cast_refs)
 
     if buckets["location"]:
         packed_refs.append(
@@ -140479,13 +140531,13 @@ def build_reference_pack(
         packed_refs.append(prompt_sheet_nodes_image)
 
     # Reference-protocol preamble (operator A/B). Nano-banana flattens
-    # every `image_input` entry into one bag, so the model can't tell a
-    # cast identity ref from a wardrobe variant or a prop sheet. We
-    # don't have ip-adapter slots on this model — the next-best lever
-    # is a short prompt-text preamble that names the role of each
-    # image in the order they're passed. The order matches packed_refs
-    # construction above: previous frame → cast (identity) → location →
-    # prop → misc → prompt sheets.
+    # every `image_input` entry into one bag, so the model can't infer
+    # whether a reference is a cast state, location, prop, or prompt
+    # sheet. We don't have ip-adapter slots on this model — the
+    # next-best lever is a short prompt-text preamble that names the
+    # role of each image in the order they're passed. The order matches
+    # packed_refs construction above: previous frame → cast states →
+    # location → prop → misc → prompt sheets.
     #
     # Operators can disable the preamble by setting
     # SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
@@ -140499,9 +140551,9 @@ def build_reference_pack(
             suffix = "most recent" if previous_idx == 1 else f"{previous_idx} back"
             protocol_lines.append(f"  {idx}. previous-frame continuity guide ({suffix})")
             idx += 1
-        if buckets["cast"]:
+        for cast_ref_index, _cast_ref in enumerate(packed_cast_refs, start=1):
             protocol_lines.append(
-                f"  {idx}. cast identity reference (preserve face, age, ethnicity, wardrobe)"
+                f"  {idx}. cast state reference {cast_ref_index} (preserve exact state, face, wardrobe, hair, age, and body continuity)"
             )
             idx += 1
         if buckets["location"]:
@@ -140627,6 +140679,23 @@ _SECTIONS_ON_PROMPT_SHEET: set[str] = {
 import re as _re
 
 _SECTION_RE = _re.compile(r"(?m)^([A-Z][A-Z /_-]+):\n")
+
+
+def _is_video_conditioning_reference(path: Path) -> bool:
+    text = path.as_posix().replace("\\", "/").lstrip("/")
+    if "cast/composites/" in text or "frames/composed/" in text:
+        return False
+    return any(
+        marker in text
+        for marker in (
+            "cast/variants/",
+            "cast/states/",
+            "props/variants/",
+            "props/generated/",
+            "locations/primary/",
+            "locations/variants/",
+        )
+    )
 
 
 def _slim_motion_prompt(prompt: str, *, drop_dialogue: bool = False) -> str:
@@ -140841,31 +140910,28 @@ class VideoClipHandler(BaseHandler):
                 inp.output_dir / "video" / "ref_packs" / inp.frame_id / "prompt_sheet_video.png",
             )
 
-        # R2V only needs three kinds of reference image:
+        # R2V only needs these reference image classes:
         #   1. the composed frame (slot 0) — already shows the
         #      location, props, and cast in their final blocking
-        #   2. cast composites for cast PRESENT in this frame — identity
-        #      locks so faces don't drift between clips
+        #   2. frame-owned cast state, prop state, and exact sublocation
+        #      references from the same contract used for frame generation
         #   3. the prompt-sheet PNG (final slot) — encodes location +
         #      prop + camera + blocking detail as legible text
-        # Locations and props as separate reference images were
-        # redundant (the frame already shows them) and pushed
-        # Replicate r2v into "Director: unexpected error handling
-        # prediction (E9243)" on busy frames. Filter inp.reference_images
-        # down to cast composite paths only as a defence-in-depth — the
-        # upstream collector already strips locations/props but we double-
-        # check here so a future caller can't reintroduce the regression.
+        # Identity composites, stitched cast groups, and previous composed
+        # frames are excluded as a defence-in-depth guard. The upstream
+        # collector owns exact sublocation validation because this handler
+        # only receives paths.
         reference_paths: list[Path] = [prepared_frame]
         # Normalized scratch files we'll clean up at end of the request.
         scratch_normalized: list[Path] = []
-        cast_only_refs = [
+        conditioning_refs = [
             p for p in inp.reference_images
-            if p.exists() and "cast/composites" in p.as_posix()
+            if p.exists() and _is_video_conditioning_reference(p)
         ]
         middle_limit = R2V_REFERENCE_IMAGE_LIMIT - 1 - (1 if prompt_sheet_path else 0)
-        for idx, cast_ref in enumerate(cast_only_refs[:max(0, middle_limit)]):
+        for idx, ref_path in enumerate(conditioning_refs[:max(0, middle_limit)]):
             normalized = self._normalize_reference_to_16x9(
-                cast_ref, inp.output_dir, inp.frame_id, slot=f"cast_{idx:02d}",
+                ref_path, inp.output_dir, inp.frame_id, slot=f"ref_{idx:02d}",
             )
             scratch_normalized.append(normalized)
             reference_paths.append(normalized)
@@ -140946,7 +141012,7 @@ class VideoClipHandler(BaseHandler):
                 },
                 "reference_counts": {
                     "requested": len(inp.reference_images),
-                    "cast_only": len(cast_only_refs),
+                    "conditioning": len(conditioning_refs),
                     "sent_to_replicate": len(reference_uris),
                     "prompt_sheet_included": bool(prompt_sheet_path),
                 },
@@ -141007,7 +141073,7 @@ class VideoClipHandler(BaseHandler):
                 "prompt_sheet_video_chars": len(inp.prompt_sheet_video_text or ""),
                 "reference_source_count": len(inp.reference_images),
                 "reference_payload_count": len(reference_uris),
-                "cast_reference_count": len(cast_only_refs),
+                "conditioning_reference_count": len(conditioning_refs),
                 "prompt_sheet_included": bool(prompt_sheet_path),
             },
         )
@@ -184655,6 +184721,26 @@ def test_reference_pack_keeps_four_prior_frame_inputs_ahead_of_state_refs(tmp_pa
     assert "previous-frame continuity guide (4 back)" in packed.prompt_text
 
 
+def test_reference_pack_keeps_multiple_cast_state_refs_separate(tmp_path: Path) -> None:
+    cast_refs: list[Path] = []
+    for name in ("cast_nova_alert.png", "cast_orion_wounded.png"):
+        ref = tmp_path / "cast" / "variants" / name
+        _write_frame(ref)
+        cast_refs.append(ref)
+
+    packed = build_reference_pack(
+        pack_dir=tmp_path / "pack",
+        prompt_text="Generate one final cinematic frame.",
+        reference_images=cast_refs,
+    )
+
+    packed_names = [path.name for path in packed.reference_images]
+    assert packed_names == ["cast_01.jpg", "cast_02.jpg"]
+    assert "cast_sheet.jpg" not in packed_names
+    assert "cast state reference 1" in packed.prompt_text
+    assert "cast state reference 2" in packed.prompt_text
+
+
 def test_existing_frame_image_reuse_requires_graph_owned_current_path(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     out_rel = "frames/composed/f_001_gen.png"
@@ -185125,9 +185211,19 @@ def test_frame_prompt_text_uses_declared_cast_state_tag_not_composite_id(tmp_pat
 def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     _write_image(tmp_path / "cast/composites/cast_nova_ref.png")
+    _write_image(tmp_path / "cast/variants/cast_nova_base.png")
     _write_image(tmp_path / "locations/primary/loc_rooftop.png")
+    _write_image(tmp_path / "locations/primary/loc_rooftop_antenna_bay.png")
+    graph.sublocations["loc_rooftop_antenna_bay"] = SubLocationNode(
+        location_id="loc_rooftop_antenna_bay",
+        parent_location_id="loc_rooftop",
+        name="Antenna Bay",
+        description="tight bay around the rooftop antenna mast",
+        media_path="locations/primary/loc_rooftop_antenna_bay.png",
+    )
 
     frame = graph.frames["f_001"]
+    frame.location_id = "loc_rooftop_antenna_bay"
     frame.cast_visible = [
         FrameCastVisible(
             cast_id="cast_nova",
@@ -185137,7 +185233,7 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
             body_facing="body_facing_toward_camera",
             state="base",
             interaction_document="listening before answering",
-            media_path="cast/composites/cast_nova_ref.png",
+            media_path="cast/variants/cast_nova_base.png",
         )
     ]
     frame.dialogue = [
@@ -185163,9 +185259,12 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
             "This exact spoken line must not enter the image prompt."
         ),
         visible_cast_ids=["cast_nova"],
-        location_id="loc_rooftop",
-        cast_media_paths={"cast_nova": "cast/composites/cast_nova_ref.png"},
-        location_media_paths={"loc_rooftop": "locations/primary/loc_rooftop.png"},
+        location_id="loc_rooftop_antenna_bay",
+        cast_media_paths={"cast_nova": "cast/variants/cast_nova_base.png"},
+        location_media_paths={
+            "loc_rooftop": "locations/primary/loc_rooftop.png",
+            "loc_rooftop_antenna_bay": "locations/primary/loc_rooftop.png",
+        },
         cast_state_prompts={
             "cast_nova": "frame_center foreground head_facing_forward body_facing_toward_camera base listening"
         },
@@ -185175,8 +185274,10 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
     prompt_data = frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=tmp_path)
 
     assert prompt_data["assembled_from"] == "frame_prompt_node"
-    assert "cast/composites/cast_nova_ref.png" in prompt_data["reference_images"]
-    assert "locations/primary/loc_rooftop.png" in prompt_data["reference_images"]
+    assert "cast/variants/cast_nova_base.png" in prompt_data["reference_images"]
+    assert "cast/composites/cast_nova_ref.png" not in prompt_data["reference_images"]
+    assert "locations/primary/loc_rooftop_antenna_bay.png" in prompt_data["reference_images"]
+    assert "locations/primary/loc_rooftop.png" not in prompt_data["reference_images"]
     assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
     assert "interaction_document: listening before answering" in prompt_data["prompt_sheet_nodes_text"]
     assert "This exact spoken line" not in prompt_data["prompt"]
@@ -185351,10 +185452,16 @@ def test_frame_references_prioritize_frame_owned_prop_state_and_sublocation_medi
     assert refs.location_primary == tmp_path / "locations/primary/loc_rooftop_antenna_bay.png"
 
     prompt_data = assemble_image_prompt(saved, "f_002", project_dir=tmp_path)
+    video_prompt = assemble_video_prompt(saved, "f_002", project_dir=tmp_path)
     assert "props/variants/prop_signal_pager_lit.png" in prompt_data["reference_images"]
     assert "locations/primary/loc_rooftop_antenna_bay.png" in prompt_data["reference_images"]
     assert "props/generated/prop_signal_pager.png" not in prompt_data["reference_images"]
     assert "state: lit" in prompt_data["prompt_sheet_nodes_text"]
+    assert "cast/variants/cast_nova_base.png" in video_prompt["reference_images"]
+    assert "props/variants/prop_signal_pager_lit.png" in video_prompt["reference_images"]
+    assert "locations/primary/loc_rooftop_antenna_bay.png" in video_prompt["reference_images"]
+    assert not any("cast/composites/" in path for path in video_prompt["reference_images"])
+    assert "locations/primary/loc_rooftop.png" not in video_prompt["reference_images"]
 
 
 def test_forward_cast_schema_excludes_legacy_derived_metrics(tmp_path: Path) -> None:
@@ -213848,6 +213955,74 @@ async def test_video_clip_handler_drops_duplicate_dialogue_sections_when_prefixi
     audit_entry = json.loads(audit_log.read_text(encoding="utf-8").splitlines()[-1])
     assert "DIALOGUE AUDIT:" not in audit_entry["payload"]["request_components"]["prompt_sheet_video_text"]
     assert "DIALOGUE AUDIT:" in audit_entry["payload"]["request_components"]["original_prompt_sheet_video_text"]
+
+
+@pytest.mark.asyncio
+async def test_video_clip_handler_keeps_state_prop_and_location_refs_not_cast_composites(tmp_path: Path) -> None:
+    frame_path = tmp_path / "frames" / "f_001.png"
+    frame_path.parent.mkdir(parents=True)
+    Image.new("RGB", (32, 18), color=(10, 20, 30)).save(frame_path)
+    ref_paths = [
+        tmp_path / "cast" / "variants" / "cast_nova_alert.png",
+        tmp_path / "props" / "variants" / "prop_signal_pager_lit.png",
+        tmp_path / "locations" / "primary" / "loc_rooftop_antenna_bay.png",
+        tmp_path / "cast" / "composites" / "cast_nova_ref.png",
+    ]
+    for index, path in enumerate(ref_paths):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (32, 32), color=(20 + index, 30, 40)).save(path)
+
+    handler = VideoClipHandler(replicate_token="rep-token")
+    normalized_sources: list[str] = []
+    uploaded_paths: list[Path] = []
+
+    async def upload_many(paths: list[Path]) -> list[str]:
+        uploaded_paths.extend(paths)
+        return [f"data:image/png;base64,{path.name.encode().hex()}" for path in paths]
+
+    async def replicate_predict(model: str, pred_input: dict, *, extra_headers: dict | None = None) -> dict:
+        return {"id": "pred_1", "status": "succeeded", "output": "https://example/video.mp4"}
+
+    async def resolve_prediction(prediction: dict, *, extra_headers: dict | None = None) -> dict:
+        return prediction
+
+    async def download_output(url: str, output_path: Path) -> Path:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"video")
+        return output_path
+
+    def normalize_ref(source: Path, output_dir: Path, frame_id: str, slot: str) -> Path:
+        normalized_sources.append(source.relative_to(tmp_path).as_posix())
+        out = output_dir / "video" / "ref_packs" / frame_id / f"{slot}.jpg"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (32, 18), color=(50, 60, 70)).save(out)
+        return out
+
+    handler.upload_many = upload_many  # type: ignore[method-assign]
+    handler._replicate_predict = replicate_predict  # type: ignore[method-assign]
+    handler._resolve_prediction = resolve_prediction  # type: ignore[method-assign]
+    handler.download_output = download_output  # type: ignore[method-assign]
+    handler._normalize_reference_to_16x9 = normalize_ref  # type: ignore[method-assign]
+
+    result = await handler.generate(
+        VideoClipInput(
+            frame_id="f_001",
+            dialogue_text="",
+            motion_prompt="Camera holds steady.",
+            frame_image_path=frame_path,
+            reference_images=ref_paths,
+            suggested_duration=1,
+            output_dir=tmp_path,
+        )
+    )
+
+    assert result.success is True
+    assert len(uploaded_paths) == 4
+    assert normalized_sources == [
+        "cast/variants/cast_nova_alert.png",
+        "props/variants/prop_signal_pager_lit.png",
+        "locations/primary/loc_rooftop_antenna_bay.png",
+    ]
 ```
 
 ## `tests/test_worker_claim_hardening.py`
