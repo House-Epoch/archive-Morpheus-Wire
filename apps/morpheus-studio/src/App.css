@@ -1663,6 +1663,20 @@
   order: 1;
 }
 
+.featured-demo-tour-step.featured-demo-tour-step-video {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.featured-demo-tour-step.featured-demo-tour-step-video .featured-demo-tour-copy {
+  order: initial;
+  max-width: min(760px, 100%);
+}
+
+.featured-demo-tour-step.featured-demo-tour-step-video .featured-demo-tour-panel {
+  order: initial;
+}
+
 .featured-demo-tour-step:last-child {
   border-bottom: 0;
 }
@@ -2160,6 +2174,8 @@
 .featured-demo-video-detail.detail-content-video {
   min-height: 410px;
   padding: 16px;
+  width: min(860px, 100%);
+  margin-inline: auto;
 }
 
 .featured-demo-video-detail .video-panel-stage {
@@ -2177,6 +2193,7 @@
 
 .featured-demo-video-strip .timeline-video-segment {
   margin-top: 0;
+  width: 100%;
 }
 
 .featured-demo-video-strip .timeline-video-segment-card {
@@ -2185,6 +2202,11 @@
 
 .featured-demo-video-strip .timeline-video-segment-shell {
   grid-template-columns: minmax(0, 1fr);
+}
+
+.featured-demo-video-strip .timeline-video-segment-stills {
+  max-width: calc(100% - 64px);
+  flex-wrap: nowrap;
 }
 
 .access-manifesto {

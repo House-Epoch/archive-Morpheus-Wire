@@ -754,7 +754,7 @@ function FeaturedDemoTour({
           </div>
         </section>
 
-        <section className="featured-demo-tour-step">
+        <section className="featured-demo-tour-step featured-demo-tour-step-video">
           <TourStepCopy
             title="Preview video and clip timeline"
             body="See your story come to life with motion picture and agentic tailoring."
@@ -1222,7 +1222,7 @@ function DemoVideoClipStrip({
       </div>
       <div className="timeline-bar-content">
         <div className="timeline-rail timeline-linear-strip is-video-strip">
-          <div className="timeline-video-segment compact bundle" style={{ width: '420px' }}>
+          <div className="timeline-video-segment compact bundle">
             <div className="timeline-video-segment-shell">
               <div className="timeline-video-segment-card selected">
                 <div className="timeline-video-segment-media">
@@ -1246,7 +1246,7 @@ function DemoVideoClipStrip({
                     <Play size={14} fill="currentColor" />
                   </span>
                   <div className="timeline-video-segment-stills" aria-hidden="true">
-                    {frames.slice(0, 4).map((frame) => (
+                    {frames.map((frame) => (
                       <span className="timeline-video-segment-still" key={`still-${frame.id}`}>
                         {frame.imageUrl ? <img src={frame.imageUrl} alt="" /> : null}
                       </span>
