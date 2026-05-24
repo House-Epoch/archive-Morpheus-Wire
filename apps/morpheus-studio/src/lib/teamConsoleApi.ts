@@ -8,7 +8,7 @@ export interface TeamSummary {
   id: string;
   slug: string;
   name: string;
-  tier: 'free' | 'pro' | 'team' | 'enterprise' | string;
+  tier: 'trial' | 'payg' | 'starter' | 'creator' | 'pro' | 'team' | 'enterprise' | string;
   owner_user_id: string | null;
   billing_email: string | null;
   created_at: string;
