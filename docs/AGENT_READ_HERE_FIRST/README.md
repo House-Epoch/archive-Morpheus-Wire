@@ -23,7 +23,7 @@ After substantial code changes or architecture decisions, refresh the repo snaps
 bash docs/Architecture/run_architecture_reports.sh
 ```
 
-The generated entrypoint is `docs/Architectural_Report.md`. The snapshot must include codebase and instruction material, including this folder, while excluding secrets, generated runtime artifacts, generated media, local projects, and other non-representative outputs.
+The generated entrypoint is `docs/Architectural_Report.md`. The snapshot must include codebase and instruction material, including this folder, while excluding secrets, generated runtime artifacts such as `.local/`, generated media, local projects, and other non-representative outputs.
 
 ## Active Rebuild Principle
 

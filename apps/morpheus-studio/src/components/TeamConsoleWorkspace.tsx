@@ -94,7 +94,7 @@ export function TeamConsoleWorkspace({
             className="team-console-brand team-console-brand-button"
             type="button"
             onClick={onOpenLanding}
-            aria-label="Open Morpheus Wire Access Portal"
+            aria-label="Open Morpheus Wire landing page"
           >
             <div className="team-console-brand-mark">MW</div>
             <div>

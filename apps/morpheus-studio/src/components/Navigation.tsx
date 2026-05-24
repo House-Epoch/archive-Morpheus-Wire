@@ -56,7 +56,7 @@ interface NavigationProps {
   onStartTour?(): void;
   /** Sign out + return to landing. Wired to App.resetAccessFlow which
    *  clears the supabase session, broadcasts to other tabs, and routes
-   *  back to the access portal. */
+   *  back to the landing page. */
   onSignOut?(): void;
 }
 
@@ -197,7 +197,7 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
     }
   };
 
-  const handleOpenAccessPortal = () => {
+  const handleOpenLandingPage = () => {
     setContinueError(null);
     const shouldNotifyBackend = Boolean(currentProject) || currentView !== 'home';
     if (currentProject) {
@@ -256,8 +256,8 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
           className="nav-brand"
           type="button"
           data-testid="nav-brand-home"
-          aria-label="Open Morpheus Wire Access Portal"
-          onClick={handleOpenAccessPortal}
+          aria-label="Open Morpheus Wire landing page"
+          onClick={handleOpenLandingPage}
         >
           {showProjectChrome ? (
             <img className="nav-brand-icon-only" src="/morpheus-icon-canonical.svg" alt="" aria-hidden="true" />

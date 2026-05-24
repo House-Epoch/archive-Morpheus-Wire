@@ -61,6 +61,7 @@ EXCLUDED_DIR_NAMES = {
     ".cache",
     ".git",
     ".idea",
+    ".local",
     ".playwright-cli",
     ".pytest_cache",
     ".qodo",

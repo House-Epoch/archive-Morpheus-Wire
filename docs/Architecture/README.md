@@ -15,7 +15,7 @@ bash docs/Architecture/run_architecture_reports.sh
 The generated snapshot must include representative codebase context and
 instruction material such as `docs/AGENT_READ_HERE_FIRST/`, while excluding `.env`,
 `.env.*`, secrets, generated runtime artifacts such as `.test-artifacts/`,
-and media outputs.
+`.local/`, and media outputs.
 
 Local parity rule: local usage is deprecated as a product runtime.
 `bin/local-dev.sh` exists only to mirror the Railway web/worker split. Local

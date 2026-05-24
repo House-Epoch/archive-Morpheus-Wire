@@ -757,8 +757,11 @@ export function AgentChat() {
             </p>
           </div>
         )}
-        {messages.map((message) => (
-          message.role === 'system' && message.checkpoint ? (
+        {messages.map((message) => {
+          if (message.role === 'system' && message.checkpoint && message.id !== activeCheckpoint?.id) {
+            return null;
+          }
+          return message.role === 'system' && message.checkpoint ? (
             <div key={message.id} className="checkpoint-card">
               <div className="checkpoint-card-kicker">{checkpointLabel(message)}</div>
               <div className="checkpoint-card-copy">{message.content}</div>
@@ -794,7 +797,7 @@ export function AgentChat() {
               </span>
             </div>
           )
-        ))}
+        })}
         {isSending && !activeCheckpoint && (
           <div className="chat-thread chat-thread-agent chat-thread-pending" aria-live="polite">
             <div className="chat-bubble chat-bubble-agent chat-bubble-thinking">

@@ -854,6 +854,10 @@ def resolve_dirty_phase_status(
             return "generating_frames"
         if has_reference_assets:
             return "reference_review"
+        if phase_3_complete:
+            if not pre_assets_gate_approved:
+                return "entity_review"
+            return "generating_references"
         if skeleton_gate_approved:
             if phase_3_complete and not pre_assets_gate_approved:
                 return "entity_review"
@@ -871,6 +875,10 @@ def resolve_dirty_phase_status(
         # without referencesApprovedAt and without ready reference
         # assets means we're back at asset generation/review — not at
         # any later stage even if stale frames/clips are on disk.
+        if phase_3_complete:
+            if not pre_assets_gate_approved:
+                return "entity_review"
+            return "generating_references"
         if skeleton_gate_approved:
             if phase_3_complete and not pre_assets_gate_approved:
                 return "entity_review"
@@ -884,6 +892,8 @@ def resolve_dirty_phase_status(
             return "reference_review"
         if pre_assets_gate_approved or references_gate_approved:
             return "generating_references"
+        if phase_3_complete:
+            return "entity_review"
         if skeleton_gate_approved:
             if phase_3_complete and not pre_assets_gate_approved:
                 return "entity_review"
@@ -950,6 +960,10 @@ def resolve_clean_phase_status(
         return "generating_frames"
     if has_reference_assets:
         return "reference_review"
+    if phase_3_complete:
+        if pre_assets_gate_approved:
+            return "generating_references"
+        return "entity_review"
     if skeleton_gate_approved:
         if phase_3_complete and not pre_assets_gate_approved:
             return "entity_review"

@@ -220,6 +220,30 @@ interface MorpheusState {
 }
 
 type PersistedMorpheusState = Partial<MorpheusState>;
+type CheckpointGate = NonNullable<AgentMessage['checkpoint']>['gate'];
+
+function checkpointGateForStatus(status?: ProjectStatus | null): CheckpointGate | null {
+  switch (status) {
+    case 'skeleton_review':
+      return 'skeleton';
+    case 'entity_review':
+      return 'entity_review';
+    case 'reference_review':
+      return 'references';
+    case 'timeline_review':
+      return 'timeline';
+    default:
+      return null;
+  }
+}
+
+function isSystemCheckpointForProject(message: AgentMessage, projectId?: string): boolean {
+  return Boolean(
+    message.role === 'system' &&
+      message.checkpoint &&
+      (!projectId || !message.checkpoint.projectId || message.checkpoint.projectId === projectId)
+  );
+}
 
 export const useMorpheusStore = create<MorpheusState>()(
   persist(
@@ -427,32 +451,38 @@ export const useMorpheusStore = create<MorpheusState>()(
       setMessages: (messages) =>
         set((state) => {
           const projectId = state.currentProject?.id;
+          const activeGate = checkpointGateForStatus(state.currentProject?.status);
           const systemMessages = state.messages.filter(
-            (message) => message.role === 'system' && message.checkpoint?.projectId === projectId
+            (message) =>
+              isSystemCheckpointForProject(message, projectId) &&
+              message.checkpoint?.gate === activeGate &&
+              !message.checkpoint.resolved
           );
           return { messages: [...systemMessages, ...messages.filter((message) => message.role !== 'system')] };
         }),
       addMessage: (message) =>
-        set((state) => ({
-          messages: [
-            ...state.messages,
-            {
-              ...message,
-              id: `msg-${Date.now()}`,
-              timestamp: new Date(),
-            },
-          ],
-        })),
+        set((state) => {
+          const nextMessage: AgentMessage = {
+            ...message,
+            id: `msg-${Date.now()}`,
+            timestamp: new Date(),
+          };
+          const projectId = nextMessage.checkpoint?.projectId ?? state.currentProject?.id;
+          const messagesToKeep = nextMessage.checkpoint
+            ? state.messages.filter((existing) => !isSystemCheckpointForProject(existing, projectId))
+            : state.messages;
+          return {
+            messages: [...messagesToKeep, nextMessage],
+          };
+        }),
       updateMessage: (id, updater) =>
         set((state) => ({
           messages: state.messages.map((message) => (message.id === id ? updater(message) : message)),
         })),
       resolveCheckpoint: (messageId) =>
         set((state) => ({
-          messages: state.messages.map((message) =>
-            message.id === messageId && message.checkpoint
-              ? { ...message, checkpoint: { ...message.checkpoint, resolved: true } }
-              : message
+          messages: state.messages.filter(
+            (message) => !(message.id === messageId && message.role === 'system' && message.checkpoint)
           ),
         })),
       focusedItem: null,

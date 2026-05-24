@@ -23,14 +23,11 @@ const VideoExportWizard = lazy(() =>
 const OnboardingWizard = lazy(() =>
   import('./components/OnboardingWizard').then((m) => ({ default: m.OnboardingWizard })),
 );
-const AccessPortal = lazy(() =>
-  import('./components/AccessPortal').then((m) => ({ default: m.AccessPortal })),
+const LandingPage = lazy(() =>
+  import('./components/LandingPage').then((m) => ({ default: m.LandingPage })),
 );
 const AuthActionPage = lazy(() =>
   import('./components/AuthActionPage').then((m) => ({ default: m.AuthActionPage })),
-);
-const InvitationPage = lazy(() =>
-  import('./components/InvitationPage').then((m) => ({ default: m.InvitationPage })),
 );
 const TutorialOverlay = lazy(() =>
   import('./components/TutorialOverlay').then((m) => ({ default: m.TutorialOverlay })),
@@ -69,7 +66,7 @@ import { emitTabEvent, onTabEvent } from './lib/tabSync';
 import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState } from './types/auth';
 import './App.css';
 
-type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password' | 'invite';
+type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
 type AppSurface = 'studio' | 'team_console' | 'landing' | 'news_more';
 
 function formatAuthRedirectError() {
@@ -157,7 +154,7 @@ function buildAuthActionContinueUrl(
 
 function readSurfaceFromLocation(): AppSurface {
   if (typeof window === 'undefined') {
-    return 'studio';
+    return 'landing';
   }
   const url = new URL(window.location.href);
   const surface = url.searchParams.get('surface');
@@ -170,7 +167,10 @@ function readSurfaceFromLocation(): AppSurface {
   if (surface === 'news-more') {
     return 'news_more';
   }
-  return 'studio';
+  if (surface === 'studio') {
+    return 'studio';
+  }
+  return 'landing';
 }
 
 function writeSurfaceToLocation(surface: AppSurface, replace = false) {
@@ -180,10 +180,10 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
   const url = new URL(window.location.href);
   if (surface === 'team_console') {
     url.searchParams.set('surface', 'team-console');
-  } else if (surface === 'landing') {
-    url.searchParams.set('surface', 'landing');
   } else if (surface === 'news_more') {
     url.searchParams.set('surface', 'news-more');
+  } else if (surface === 'studio') {
+    url.searchParams.set('surface', 'studio');
   } else {
     url.searchParams.delete('surface');
   }
@@ -550,8 +550,8 @@ function App() {
         setStatusMessage(null);
         setAccessMode('lookup');
         clearRecoveryLocation();
-        setSurface('studio');
-        writeSurfaceToLocation('studio', true);
+        setSurface('landing');
+        writeSurfaceToLocation('landing', true);
       }
     });
     return off;
@@ -570,7 +570,7 @@ function App() {
         setAuthConfig(config);
 
         if (!config.authEnabled) {
-          setAccessMode('invite');
+          setAccessMode('lookup');
           setStatusMessage(`Authentication is not configured. Please contact ${config.supportEmail}.`);
           return;
         }
@@ -702,7 +702,7 @@ function App() {
       } catch (error) {
         if (!cancelled) {
           setStatusMessage(error instanceof Error ? error.message : 'Unable to initialize access control.');
-          setAccessMode('invite');
+          setAccessMode('lookup');
         }
       } finally {
         if (!cancelled) {
@@ -762,12 +762,17 @@ function App() {
         bootstrappedUserIdRef.current = resolvedUserId;
         setBootstrap(payload);
         if (!payload.viewer.allowed) {
-          setAccessMode('invite');
+          setAccessMode('lookup');
+          setStatusMessage(
+            payload.viewer.trialExpired
+              ? 'Your trial window has ended. Request BETA access below and the team will review continued access.'
+              : 'This account is not on the active whitelist yet. Request access below and the team will review it.',
+          );
         }
       } catch (error) {
         if (!cancelled) {
           setStatusMessage(error instanceof Error ? error.message : 'Unable to verify whitelist access.');
-          setAccessMode('invite');
+          setAccessMode('lookup');
         }
       } finally {
         if (!cancelled) {
@@ -812,7 +817,7 @@ function App() {
     setStatusMessage(null);
     setAccessMode('lookup');
     clearRecoveryLocation();
-    moveToSurface('studio', true);
+    moveToSurface('landing', true);
     if (broadcast) {
       emitTabEvent({ type: 'auth:signed_out' });
     }
@@ -844,23 +849,20 @@ function App() {
       if (payload.recommendedFlow === 'invite_only') {
         const trialEnded = payload.role === 'trial' && Boolean(payload.grantExpiresAt);
         // Non-whitelisted email: capture the request into beta_signups
-        // so an operator can review + invite. The previous behavior
-        // routed to InvitationPage with a "see the demo" walkthrough
-        // and a mailto link — no row was ever written, so legitimate
-        // requests vanished. Fire-and-forget; if persistence fails the
-        // mailto fallback in InvitationPage still points at support.
+        // so an operator can review + invite while the user stays on the
+        // landing access surface.
         try {
           await requestBetaAccess({ email: normalized });
           setStatusMessage(
             trialEnded
-              ? "Your trial window has ended. We’ve logged your BETA access request for review."
-              : "Thanks — we’ve logged your request. Invitations usually go out within a week.",
+              ? "Your trial window has ended. We've logged your BETA access request for review."
+              : "Thanks - we've logged your request. Invitations usually go out within a week.",
           );
         } catch {
           // Don't block the user-facing flow on a persistence error;
-          // the InvitationPage demo + mailto still cover the case.
+          // the landing page still keeps support contact visible.
         }
-        setAccessMode('invite');
+        setAccessMode('lookup');
       } else {
         setAccessMode('credentials');
         // Whitelisted but never signed up: nudge the portal to open
@@ -1151,7 +1153,7 @@ function App() {
     if (surface === 'landing') {
       return (
         <Suspense fallback={<LoadingScreen message="Loading…" />}>
-          <AccessPortal
+          <LandingPage
             mode="lookup"
             email={email}
             busy={false}
@@ -1229,23 +1231,9 @@ function App() {
     );
   }
 
-  if (accessMode === 'invite' || (session?.access_token && bootstrap && !bootstrap.viewer.allowed)) {
-    return (
-      <Suspense fallback={<LoadingScreen message="Loading…" />}>
-        <InvitationPage
-          email={email || bootstrap?.viewer.email || lookup?.email || ''}
-          supportEmail={supportEmail}
-          onBack={() => {
-            void resetAccessFlow();
-          }}
-        />
-      </Suspense>
-    );
-  }
-
   return (
     <Suspense fallback={<LoadingScreen message="Loading…" />}>
-      <AccessPortal
+      <LandingPage
         mode={accessMode}
         email={email}
         busy={busy}

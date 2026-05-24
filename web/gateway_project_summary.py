@@ -186,7 +186,7 @@ def derive_workflow_status(
 def current_gate_for_status(status: str) -> str | None:
     mapping = {
         "skeleton_review": "skeleton",
-        "entity_review": "pre_assets",
+        "entity_review": "entity_review",
         "reference_review": "references",
         "timeline_review": "timeline",
     }

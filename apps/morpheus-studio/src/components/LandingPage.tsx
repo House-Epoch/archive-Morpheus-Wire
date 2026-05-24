@@ -4,11 +4,11 @@ import { AnimatedLogo, Wordmark } from './MorpheusLogo';
 import { useTime } from '../hooks/useTime';
 import { FeaturedDemoPreview } from './FeaturedDemoPreview';
 
-type AccessPortalMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
+type LandingPageMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
 type CredentialTab = 'sign_in' | 'sign_up';
 
-interface AccessPortalProps {
-  mode: AccessPortalMode;
+interface LandingPageProps {
+  mode: LandingPageMode;
   email: string;
   busy: boolean;
   authEnabled: boolean;
@@ -21,7 +21,7 @@ interface AccessPortalProps {
   recommendedCredentialTab?: CredentialTab;
   onEmailChange(value: string): void;
   onLookupSubmit(event: FormEvent<HTMLFormElement>): void;
-  onCredentialModeChange(mode: Exclude<AccessPortalMode, 'lookup'>): void;
+  onCredentialModeChange(mode: Exclude<LandingPageMode, 'lookup'>): void;
   onReset(): void;
   onSignIn(password: string): void;
   onSignUp(password: string, confirmPassword: string): void;
@@ -31,7 +31,7 @@ interface AccessPortalProps {
   onEnterStudio?(): void;
 }
 
-export function AccessPortal({
+export function LandingPage({
   mode,
   email,
   busy,
@@ -50,7 +50,7 @@ export function AccessPortal({
   onResetPassword,
   authenticatedEmail,
   onEnterStudio,
-}: AccessPortalProps) {
+}: LandingPageProps) {
   const landingContactEmail = supportEmail || 'info@houseepoch.com';
   const isAuthenticatedLanding = Boolean(onEnterStudio);
   // rAF clock that drives the landing hero ribbon animation. Mirrors the

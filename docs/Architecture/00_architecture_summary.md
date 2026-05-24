@@ -1,10 +1,10 @@
 # Architecture Summary
 
-- Generated at: `2026-05-23T23:07:09.103835+00:00`
+- Generated at: `2026-05-24T00:40:05.049607+00:00`
 - Repo root: `REPO_ROOT`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `969`
+- Files scanned: `966`
 - Python modules indexed: `540`
 - Internal dependency edges: `1117`
 - Repo snapshot parts: `1`
@@ -12,14 +12,14 @@
 
 ## Top-Level Directory Coverage
 
-- `apps`: `233` files, `7347413` bytes
-- `tests`: `212` files, `1172896` bytes
+- `apps`: `232` files, `7341181` bytes
+- `tests`: `212` files, `1174123` bytes
 - `pipeline`: `169` files, `2950544` bytes
-- `web`: `123` files, `1229568` bytes
+- `web`: `123` files, `1231122` bytes
 - `supabase`: `65` files, `261424` bytes
 - `agent_prompts`: `41` files, `415718` bytes
-- `docs`: `31` files, `5042079` bytes
-- `scripts`: `23` files, `393268` bytes
+- `docs`: `31` files, `5042097` bytes
+- `scripts`: `23` files, `394297` bytes
 - `persistence`: `16` files, `182487` bytes
 - `core`: `15` files, `134536` bytes
 - `.`: `11` files, `45117` bytes
@@ -28,7 +28,6 @@
 - `alpha_gating`: `4` files, `11194` bytes
 - `.agents`: `3` files, `17281` bytes
 - `bin`: `3` files, `34290` bytes
-- `.local`: `2` files, `268998` bytes
 - `access`: `2` files, `3809` bytes
 - `.claude`: `1` files, `357` bytes
 - `.devin`: `1` files, `104` bytes
@@ -47,7 +46,7 @@
 - `apps/morpheus-studio/playwright-report/index.html`: `528448` bytes
 - `apps/morpheus-studio/package-lock.json`: `336115` bytes
 - `docs/e2e_prompt_capture/e2e_prompts_20260514T220448Z.jsonl`: `322230` bytes
-- `apps/morpheus-studio/src/App.css`: `300515` bytes
+- `apps/morpheus-studio/src/App.css`: `298221` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
 - `pipeline/graph/parser/core.py`: `270076` bytes
 - `apps/morpheus-studio/public/media-styles/live_soft_light.jpg`: `228708` bytes
@@ -60,11 +59,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260523T230708Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260523T230708Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260523T230708Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260523T230708Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260523T230708Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260524T004003Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260524T004003Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260524T004003Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260524T004003Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260524T004003Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 
