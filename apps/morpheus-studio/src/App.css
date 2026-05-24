@@ -455,6 +455,14 @@
   padding: 132px 40px;
 }
 
+.access-block#pipeline {
+  padding-bottom: 40px;
+}
+
+.access-block#studio {
+  padding-top: 40px;
+}
+
 .access-container {
   width: min(1240px, 100%);
   margin: 0 auto;
@@ -4111,6 +4119,14 @@
   .access-block {
     padding-top: 86px;
     padding-bottom: 86px;
+  }
+
+  .access-block#pipeline {
+    padding-bottom: 26px;
+  }
+
+  .access-block#studio {
+    padding-top: 26px;
   }
 
   .access-manifesto {

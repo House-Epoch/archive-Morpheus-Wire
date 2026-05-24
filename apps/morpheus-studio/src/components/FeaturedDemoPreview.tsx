@@ -588,7 +588,7 @@ function FeaturedDemoCoverBlock({
           <div className="featured-demo-tour-copy">
             <span className="access-section-eyebrow">Project timeline</span>
             <h2 className="access-section-title">
-              See how we built <em>{demo.title}</em>.
+              See how its built. <em>{demo.title}</em>
             </h2>
             <div className="access-section-lede">
               Follow one project from cover art into references, frames, dialogue and motion.
