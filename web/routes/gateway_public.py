@@ -10,6 +10,8 @@ from urllib.parse import quote
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 
+from web.workspace_timeline import _materialized_manifest_frames
+
 
 @dataclass(frozen=True)
 class GatewayPublicDependencies:
@@ -391,6 +393,23 @@ def _graph_registry(graph: dict[str, Any], name: str) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _public_demo_frames(manifest: dict[str, Any], graph: dict[str, Any]) -> list[dict[str, Any]]:
+    frames = _materialized_manifest_frames(manifest, graph)
+    graph_frames = _graph_registry(graph, "frames")
+    for frame in frames:
+        frame_id = str(frame.get("frameId") or frame.get("id") or "").strip()
+        graph_frame = graph_frames.get(frame_id)
+        if not isinstance(graph_frame, dict):
+            continue
+        if not frame.get("dialogue") and isinstance(graph_frame.get("dialogue"), list):
+            frame["dialogue"] = graph_frame.get("dialogue")
+        if not frame.get("emotion") and graph_frame.get("emotion"):
+            frame["emotion"] = graph_frame.get("emotion")
+        if not frame.get("videoDuration") and graph_frame.get("suggested_duration"):
+            frame["videoDuration"] = graph_frame.get("suggested_duration")
+    return frames
+
+
 def _first_frame_url_for_entity(
     timeline: list[dict[str, Any]],
     *,
@@ -621,10 +640,7 @@ async def _build_public_demo_manifest(
     cover_meta = cover_meta if isinstance(cover_meta, dict) else {}
     pitch = _read_text(project_dir / "source_files" / "pitch.md")
     project_id = str(row.get("project_id") or project_dir.name)
-    frames = sorted(
-        [item for item in manifest.get("frames", []) if isinstance(item, dict)],
-        key=_frame_sort_key,
-    )[:frame_limit]
+    frames = sorted(_public_demo_frames(manifest, graph), key=_frame_sort_key)[:frame_limit]
     remote_asset_urls = await _load_project_asset_urls(
         deps,
         project_id,

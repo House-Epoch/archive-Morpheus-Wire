@@ -165,6 +165,68 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
     assert payload["timeline"][0]["videoUrl"] == "/api/demo/featured/file/video/clips/f_001.mp4"
 
 
+def test_public_featured_demo_project_uses_graph_frames_when_manifest_frames_empty(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_graph_frames"
+    project_dir = tmp_path / owner_id / project_id
+    frame_dir = project_dir / "frames" / "composed"
+    frame_dir.mkdir(parents=True)
+    (frame_dir / "f_001_gen.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    video_dir = project_dir / "video" / "clips"
+    video_dir.mkdir(parents=True)
+    (video_dir / "f_001.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Graph Frame Demo", "frames": []}),
+        encoding="utf-8",
+    )
+    (project_dir / "graph").mkdir()
+    (project_dir / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frame_order": ["f_001"],
+                "frames": {
+                    "f_001": {
+                        "scene_id": "scene_1",
+                        "sequence_index": 1,
+                        "source_text": "Graph frame should render.",
+                        "suggested_duration": 6,
+                        "cast_visible": [{"cast_id": "cast_ava", "frame_role": "foreground"}],
+                        "composed_image_path": "frames/composed/f_001_gen.png",
+                        "video_path": "video/clips/f_001.mp4",
+                        "dialogue": [{"speaker_tag": "Ava", "text": "The graph owns this line."}],
+                    }
+                },
+                "cast": {"cast_ava": {"display_name": "Ava"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Graph Frame Demo",
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["counts"]["frames"] == 1
+    assert payload["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/composed/f_001_gen.png"
+    assert payload["timeline"][0]["videoUrl"] == "/api/demo/featured/file/video/clips/f_001.mp4"
+    assert payload["timeline"][0]["castIds"] == ["cast_ava"]
+    assert payload["timeline"][0]["dialogue"][0]["text"] == "The graph owns this line."
+
+
 def test_public_featured_demo_file_only_serves_selected_project_media(tmp_path: Path) -> None:
     owner_id = "00000000-0000-0000-0000-000000000001"
     project_id = "staff_project_01kabc"
@@ -338,3 +400,65 @@ def test_public_featured_demo_uses_signed_remote_project_media(tmp_path: Path) -
     assert payload["entities"]["cast"][0]["thumbnailUrl"] == "https://cdn.example.test/cast-thumb.webp"
     assert payload["overviewVideoUrl"] == "https://cdn.example.test/clip.mp4"
     assert payload["coverImageUrl"] == "https://cdn.example.test/cover-large.webp"
+
+
+def test_public_featured_demo_uses_signed_remote_graph_frame_media(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_remote_graph_media"
+    project_dir = tmp_path / owner_id / project_id
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Remote Graph Demo", "frames": []}),
+        encoding="utf-8",
+    )
+    (project_dir / "graph").mkdir()
+    (project_dir / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frame_order": ["f_001"],
+                "frames": {
+                    "f_001": {
+                        "sequence_index": 1,
+                        "composed_image_path": "frames/composed/f_001_gen.png",
+                        "video_path": "video/clips/f_001.mp4",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def project_asset_urls(selected_project_id: str, logical_paths: list[str] | None = None) -> dict[str, str]:
+        assert selected_project_id == project_id
+        assert logical_paths is not None
+        assert "frames/composed/f_001_gen.png" in logical_paths
+        assert "video/clips/f_001.mp4" in logical_paths
+        return {
+            "frames/composed/f_001_gen.png#frame": "https://cdn.example.test/graph-frame-large.webp",
+            "frames/composed/f_001_gen.png#thumb": "https://cdn.example.test/graph-frame-thumb.webp",
+            "video/clips/f_001.mp4": "https://cdn.example.test/graph-clip.mp4",
+        }
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Remote Graph Demo",
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+        project_asset_urls=project_asset_urls,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["counts"]["frames"] == 1
+    assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/graph-frame-large.webp"
+    assert payload["timeline"][0]["thumbnailUrl"] == "https://cdn.example.test/graph-frame-thumb.webp"
+    assert payload["timeline"][0]["videoUrl"] == "https://cdn.example.test/graph-clip.mp4"
