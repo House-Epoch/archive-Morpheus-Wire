@@ -27,6 +27,7 @@ from pipeline.graph.schema import (
     LocationNode, FramePropVisible,
     Posture, EmotionalArc,
     FramePromptNode,
+    resolve_cast_state_tag,
 )
 from pipeline.graph.frame_dialogue import (
     dialogue_records_by_id,
@@ -2304,8 +2305,10 @@ def _frame_visible_cast_lines(
         state_tag_for_prompt = ""
         if item is not None:
             state_tag_for_prompt = _compact_prompt_value(
-                getattr(item, "active_state_tag", "")
-                or getattr(item, "state", "")
+                resolve_cast_state_tag(
+                    getattr(item, "active_state_tag", ""),
+                    getattr(item, "state", ""),
+                )
             )
         if item is not None:
             for label_name, value in (

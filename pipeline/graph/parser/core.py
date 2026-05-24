@@ -4699,6 +4699,12 @@ def _apply_frame_contracts(
                             prop_id, _, relation = item.partition("=")
                             relations[prop_id.strip()] = relation.strip()
                     state.prop_relations = relations
+                elif field in {"active_state_tag", "state"}:
+                    # The contract carries the visual state only as
+                    # active_state_tag; mirror to both so the two carriers
+                    # never diverge (a bare setattr skips the model validator).
+                    state.active_state_tag = value
+                    state.state = value
                 elif hasattr(state, field):
                     setattr(state, field, value)
                 continue

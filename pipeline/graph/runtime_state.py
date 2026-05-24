@@ -9,6 +9,7 @@ from core.telemetry import iso_now
 
 from .materializer import materialize_manifest
 from .schema import NarrativeGraph, Provenance
+from .schema_support import resolve_cast_state_tag
 from .store import GraphStore
 
 logger = logging.getLogger(__name__)
@@ -296,6 +297,56 @@ def _location_media_path(location: object | None) -> str:
     return ""
 
 
+def propagate_cast_state_continuity(graph: NarrativeGraph) -> int:
+    """Forward-fill each cast member's visual state across the frames of a scene.
+
+    A non-base state (e.g. "bloodied", "soaked") is authored once on the frame
+    where it begins, but the cast stays in that state on later frames until a
+    new state is authored. Writers routinely omit the tag on those later frames,
+    which leaves them at the "base" default and silently reverts the look. This
+    pass carries the last authored non-base state forward so every frame the
+    cast appears in renders the correct state.
+
+    Scope is per-scene: state resets at each scene boundary, matching the
+    parser's `scene_cast_defaults` semantics. The schema has no distinct
+    "restore to base" token, so a mid-scene return to base is not expressible
+    and is treated as continuation of the prior state.
+    """
+    frames = getattr(graph, "frames", {}) or {}
+    order = [fid for fid in (getattr(graph, "frame_order", None) or []) if fid in frames]
+    seen = set(order)
+    order.extend(fid for fid in frames if fid not in seen)
+
+    changed = 0
+    last_state: dict[str, str] = {}
+    current_scene = object()  # sentinel: differs from any real scene_id
+    for frame_id in order:
+        frame = frames.get(frame_id)
+        if frame is None:
+            continue
+        scene_id = str(getattr(frame, "scene_id", "") or "")
+        if scene_id != current_scene:
+            current_scene = scene_id
+            last_state = {}
+        for visible in getattr(frame, "cast_visible", []) or []:
+            cast_id = str(getattr(visible, "cast_id", "") or "").strip()
+            if not cast_id:
+                continue
+            resolved = resolve_cast_state_tag(
+                getattr(visible, "active_state_tag", ""),
+                getattr(visible, "state", ""),
+            )
+            if resolved and resolved != "base":
+                last_state[cast_id] = resolved
+                continue
+            inherited = last_state.get(cast_id)
+            if inherited and inherited != "base":
+                visible.active_state_tag = inherited
+                visible.state = inherited
+                changed += 1
+    return changed
+
+
 def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
     """Fill frame-owned cast reference paths from active cast state variants.
 
@@ -315,8 +366,10 @@ def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
             if not cast_id:
                 continue
             state_tag = _state_tag_text(
-                getattr(visible, "state", "")
-                or getattr(visible, "active_state_tag", "")
+                resolve_cast_state_tag(
+                    getattr(visible, "active_state_tag", ""),
+                    getattr(visible, "state", ""),
+                )
                 or getattr(visible, "clothing_state", "")
             )
             age_tag = str(getattr(visible, "active_age", "") or "").strip()
@@ -562,6 +615,7 @@ def save_graph_projection(
     """Persist the canonical graph and refresh the manifest projection."""
     project_path = Path(project_dir)
     graph_store = store or GraphStore(project_path)
+    propagate_cast_state_continuity(graph)
     refresh_frame_cast_media_paths(graph)
     refresh_frame_prop_media_paths(graph)
     refresh_frame_location_media_paths(graph)

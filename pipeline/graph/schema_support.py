@@ -67,6 +67,25 @@ def cast_state_composite_id(cast_id: str, age_tag: str, state_tag: str) -> str:
     return f"{cast}_{age}_{state}"
 
 
+def resolve_cast_state_tag(active_state_tag: str, state: str) -> str:
+    """Pick a cast appearance's authored visual state tag.
+
+    `FrameCastVisible` carries the state twice: `active_state_tag` (set by the
+    Stage-2 frame-contract path) and `state` (set by the manifest `/:cast_visible`
+    marker path). Both default to the literal "base", so a writer that fills only
+    one leaves the other at "base", and the two can disagree. Whichever field
+    holds a non-"base" value is the authored one; prefer `active_state_tag` when
+    both are meaningful. Returns "base" when neither is set.
+    """
+    a = (active_state_tag or "").strip()
+    s = (state or "").strip()
+    if a and a != "base":
+        return a
+    if s and s != "base":
+        return s
+    return a or s or "base"
+
+
 def sublocation_composite_id(location_id: str, sublocation_tag: str) -> str:
     """Build the canonical `<location>_<sublocation>` pair identifier."""
     loc = (location_id or "").strip()
@@ -353,10 +372,13 @@ class FrameCastVisible(BaseModel):
 
     @model_validator(mode="after")
     def _sync_frame_cast_aliases(self) -> "FrameCastVisible":
-        if not self.active_state_tag:
-            self.active_state_tag = self.state or "base"
-        if not self.state:
-            self.state = self.active_state_tag or "base"
+        # Keep the two state carriers mirrored to the authored value. Because
+        # both default to "base", filling only one used to leave the other at
+        # "base"; resolve_cast_state_tag recovers the non-"base" value from
+        # whichever field holds it and writes it back to both.
+        canonical_state = resolve_cast_state_tag(self.active_state_tag, self.state)
+        self.active_state_tag = canonical_state
+        self.state = canonical_state
         if not self.screen_position:
             self.screen_position = self.position
         if not self.spatial_position:
