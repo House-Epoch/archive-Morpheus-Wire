@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ChevronLeft } from 'lucide-react';
 import { MorpheusRibbonAnimation } from './MorpheusRibbonAnimation';
 
 // Boot / access loading screen — ported from the brand Loading.html.
@@ -141,7 +142,7 @@ export function LoadingScreen({
     }
   };
 
-  return (
+  const loader = (
     <section
       className={`mw-loader ${compact ? 'mw-loader-compact' : ''}`.trim()}
       aria-label="Loading Morpheus Wire"
@@ -158,9 +159,9 @@ export function LoadingScreen({
       <div className="mw-loader-bg-noise" aria-hidden />
 
       {shouldShowBackButton ? (
-        <button type="button" className="mw-loader-back" onClick={handleBack} aria-label={backLabel}>
-          <ArrowLeft size={16} strokeWidth={1.8} aria-hidden />
-          <span>{backLabel}</span>
+        <button type="button" className="nav-back-btn mw-loader-back" onClick={handleBack} aria-label={backLabel}>
+          <ChevronLeft size={18} aria-hidden />
+          <span className="nav-back-text">{backLabel}</span>
         </button>
       ) : null}
 
@@ -202,6 +203,8 @@ export function LoadingScreen({
       </div>
     </section>
   );
+
+  return compact || typeof document === 'undefined' ? loader : createPortal(loader, document.body);
 }
 
 // `message` is formatted with <em> tags in the default data, but values that

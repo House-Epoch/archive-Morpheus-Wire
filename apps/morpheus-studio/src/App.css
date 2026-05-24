@@ -14468,7 +14468,7 @@ button.outline-section-item {
   color: #F4F6FA;
   font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   overflow: hidden;
-  z-index: 50;
+  z-index: 360;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -14549,51 +14549,11 @@ button.outline-section-item {
   padding: 18px;
 }
 
-.mw-loader-back {
-  position: absolute;
-  top: 28px;
-  left: 32px;
-  z-index: 4;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 38px;
-  padding: 0 14px;
-  border: 1px solid rgba(244,246,250,0.16);
-  border-radius: 999px;
-  background: rgba(8,12,22,0.56);
-  color: rgba(244,246,250,0.82);
-  font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0;
-  box-shadow: 0 16px 40px rgba(0,0,0,0.28);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  cursor: pointer;
-  transition:
-    border-color 160ms ease,
-    background 160ms ease,
-    color 160ms ease,
-    transform 160ms ease;
-}
-
-.mw-loader-back:hover {
-  border-color: rgba(244,246,250,0.28);
-  background: rgba(15,20,32,0.72);
-  color: #F4F6FA;
-  transform: translateX(-1px);
-}
-
-.mw-loader-back:focus-visible {
-  outline: 2px solid rgba(77,201,255,0.72);
-  outline-offset: 3px;
-}
-
-.mw-loader-compact .mw-loader-back {
-  top: 14px;
-  left: 14px;
+.mw-loader-back.nav-back-btn {
+  position: fixed;
+  top: 30px;
+  left: 88px;
+  z-index: 361;
 }
 
 .mw-loader-compact .mw-loader-stage {
@@ -14795,11 +14755,17 @@ button.outline-section-item {
   .mw-loader-hl-line { font-size: 30px; }
   .mw-loader-hl-line.is-tip { font-size: 18px; }
   .mw-loader-shell { padding: 20px; }
-  .mw-loader-back {
-    top: 18px;
-    left: 18px;
+  .mw-loader-back.nav-back-btn {
+    top: 22px;
+    left: 68px;
   }
   .mw-loader-bottom { flex-direction: column; gap: 8px; }
+}
+
+@media (max-width: 540px) {
+  .mw-loader-back.nav-back-btn {
+    left: 64px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

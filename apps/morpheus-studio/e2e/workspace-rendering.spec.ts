@@ -540,7 +540,7 @@ test.describe('@smoke home project loading', () => {
     await mountHomeScreen(page);
     await expect(page.getByTestId('home-projects-loading')).toBeVisible();
     await expect(page.locator('.mw-loader')).toBeVisible();
-    await expect(page.locator('.mw-loader-back')).toBeVisible();
+    await expect(page.locator('.mw-loader-back.nav-back-btn')).toBeVisible();
     await expect(page.locator('.mw-loader-topbar')).toHaveCount(0);
     await expect(page.locator('.home-splash-background')).toHaveCount(0);
     await expect(page.locator('img[src="/hero-lighthouse.jpg"]')).toHaveCount(0);
