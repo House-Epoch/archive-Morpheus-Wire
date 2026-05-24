@@ -1850,6 +1850,11 @@
   display: none;
 }
 
+.featured-demo-tour-reference-grid .entity-card-name-pill,
+.featured-demo-tour-reference-grid .entity-card-overlay {
+  display: none;
+}
+
 .featured-demo-cast-reference-grid .entity-card.no-image {
   border-style: dashed;
   border-color: rgba(101, 211, 255, 0.38);
@@ -1869,7 +1874,7 @@
   background:
     linear-gradient(180deg, rgba(101, 211, 255, 0.16), rgba(101, 211, 255, 0.04)),
     rgba(8, 13, 21, 0.74);
-  animation: featuredDemoReceivingState 5.8s ease-in-out infinite both;
+  animation: featuredDemoReceivingState 10s ease-in-out infinite both;
 }
 
 .featured-demo-receiving-state svg {
@@ -1879,13 +1884,13 @@
 .featured-demo-card-receiving .overflow-media-slot,
 .featured-demo-card-receiving .entity-card-name-pill {
   opacity: 0;
-  animation: featuredDemoReceiveImage 5.8s ease-in-out infinite both;
+  animation: featuredDemoReceiveImage 10s ease-in-out infinite both;
 }
 
 .featured-demo-card-generating .overflow-media-slot,
 .featured-demo-card-generating .entity-card-name-pill {
   opacity: 0;
-  animation: featuredDemoGeneratedImage 5.8s ease-in-out infinite both;
+  animation: featuredDemoGeneratedImage 10s ease-in-out infinite both;
   animation-delay: var(--featured-demo-generation-delay, 0s);
 }
 
@@ -1911,7 +1916,7 @@
   text-align: center;
   pointer-events: none;
   opacity: 0;
-  animation: featuredDemoGeneratingState 5.8s ease-in-out infinite both;
+  animation: featuredDemoGeneratingState 10s ease-in-out infinite both;
   animation-delay: var(--featured-demo-generation-delay, 0s);
 }
 
@@ -1944,7 +1949,7 @@
   background: rgba(8, 14, 22, 0.94);
   box-shadow: 0 20px 34px rgba(0, 0, 0, 0.34);
   pointer-events: none;
-  animation: featuredDemoReferenceDrag 5.8s ease-in-out infinite both;
+  animation: featuredDemoReferenceDrag 10s ease-in-out infinite both;
 }
 
 .featured-demo-reference-upload-chip img {
@@ -1975,7 +1980,7 @@
 .featured-demo-tour-cursor.is-upload-drag {
   left: 42px;
   top: 132px;
-  animation: featuredDemoCursorDrag 5.8s ease-in-out infinite both;
+  animation: featuredDemoCursorDrag 10s ease-in-out infinite both;
 }
 
 .featured-demo-storyboard-grid.storyboard-grid {
@@ -2498,11 +2503,12 @@
     opacity: 1;
     transform: translate(0, 0) scale(1);
   }
-  62%,
-  80% {
+  44%,
+  52% {
     opacity: 1;
     transform: translate(96px, 154px) scale(0.9);
   }
+  58%,
   100% {
     opacity: 0;
     transform: translate(96px, 154px) scale(0.82);
@@ -2514,8 +2520,8 @@
   52% {
     opacity: 1;
   }
-  64%,
-  88% {
+  56%,
+  98% {
     opacity: 0;
   }
   100% {
@@ -2525,12 +2531,12 @@
 
 @keyframes featuredDemoReceiveImage {
   0%,
-  56% {
+  52% {
     opacity: 0;
     transform: scale(0.96);
   }
-  68%,
-  88% {
+  56%,
+  98% {
     opacity: 1;
     transform: scale(1);
   }
@@ -2542,14 +2548,14 @@
 
 @keyframes featuredDemoGeneratingState {
   0%,
-  54% {
+  46% {
     opacity: 0;
   }
-  62%,
-  75% {
+  50%,
+  54% {
     opacity: 1;
   }
-  82%,
+  58%,
   100% {
     opacity: 0;
   }
@@ -2557,12 +2563,12 @@
 
 @keyframes featuredDemoGeneratedImage {
   0%,
-  76% {
+  52% {
     opacity: 0;
     transform: scale(0.96);
   }
-  84%,
-  96% {
+  56%,
+  98% {
     opacity: 1;
     transform: scale(1);
   }
@@ -2589,11 +2595,12 @@
     opacity: 1;
     transform: translate(0, 0);
   }
-  62%,
-  80% {
+  44%,
+  52% {
     opacity: 1;
     transform: translate(102px, 160px);
   }
+  58%,
   100% {
     opacity: 0;
     transform: translate(102px, 160px);
