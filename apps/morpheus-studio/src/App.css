@@ -878,7 +878,7 @@
   z-index: 0;
   pointer-events: none;
   border-radius: 26px;
-  opacity: calc(0.3 + var(--demo-scroll-glow-opacity));
+  opacity: 0.3;
   background:
     radial-gradient(
       ellipse at var(--demo-scroll-light-x) var(--demo-scroll-light-y),
@@ -890,12 +890,9 @@
       transparent 56%
     );
   filter:
-    blur(var(--demo-scroll-glow-blur))
-    brightness(var(--demo-scroll-glow-brightness))
-    drop-shadow(var(--demo-scroll-purple-shadow))
-    drop-shadow(var(--demo-scroll-cyan-shadow));
+    blur(18px)
+    brightness(1);
   transform:
-    translate3d(var(--demo-scroll-drift-x), var(--demo-scroll-drift-y), 0)
     scale(var(--demo-scroll-light-scale-x), var(--demo-scroll-light-scale-y));
   transform-origin: var(--demo-scroll-light-x) var(--demo-scroll-light-y);
 }
@@ -919,7 +916,7 @@
     );
   filter:
     blur(var(--demo-scroll-motion-blur))
-    brightness(var(--demo-scroll-glow-brightness))
+    brightness(1)
     drop-shadow(var(--demo-scroll-purple-shadow))
     drop-shadow(var(--demo-scroll-cyan-shadow));
   transform:
@@ -1889,7 +1886,7 @@
   z-index: 0;
   pointer-events: none;
   border-radius: 34px;
-  opacity: calc(var(--demo-brand-glow-opacity) + var(--demo-scroll-glow-opacity));
+  opacity: var(--demo-brand-glow-opacity);
   background:
     radial-gradient(
       ellipse at var(--demo-scroll-light-x) var(--demo-scroll-light-y),
@@ -1901,12 +1898,9 @@
       transparent 55%
     );
   filter:
-    blur(var(--demo-scroll-glow-blur))
-    brightness(var(--demo-scroll-glow-brightness))
-    drop-shadow(var(--demo-scroll-purple-shadow))
-    drop-shadow(var(--demo-scroll-cyan-shadow));
+    blur(18px)
+    brightness(1);
   transform:
-    translate3d(var(--demo-scroll-drift-x), var(--demo-scroll-drift-y), 0)
     scale(var(--demo-scroll-light-scale-x), var(--demo-scroll-light-scale-y))
     scale(var(--demo-brand-glow-scale-x), var(--demo-brand-glow-scale-y));
   transform-origin: var(--demo-scroll-light-x) var(--demo-scroll-light-y);
@@ -1931,7 +1925,7 @@
     );
   filter:
     blur(var(--demo-scroll-motion-blur))
-    brightness(var(--demo-scroll-glow-brightness))
+    brightness(1)
     drop-shadow(var(--demo-scroll-purple-shadow))
     drop-shadow(var(--demo-scroll-cyan-shadow));
   transform:

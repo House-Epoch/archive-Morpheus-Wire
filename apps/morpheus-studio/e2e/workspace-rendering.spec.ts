@@ -410,8 +410,9 @@ test.describe('@smoke landing brand animation', () => {
     await mountLandingPage(page);
 
     const reactiveDemo = page.locator('.featured-demo-scroll-reactive').first();
+    const staticLightLayer = page.locator('.featured-demo-tour-panel').first();
     await expect(reactiveDemo).toBeVisible();
-    await expect(page.locator('.featured-demo-tour-panel').first()).toBeVisible();
+    await expect(staticLightLayer).toBeVisible();
     await expect
       .poll(async () => {
         const shadow = await reactiveDemo.evaluate((element) =>
@@ -428,6 +429,14 @@ test.describe('@smoke landing brand animation', () => {
         return Number.parseFloat(lightY);
       })
       .toBeGreaterThan(70);
+    const staticLightBeforeScroll = await staticLightLayer.evaluate((element) => {
+      const style = getComputedStyle(element, '::before');
+      return {
+        filter: style.filter,
+        opacity: style.opacity,
+        transform: style.transform,
+      };
+    });
 
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.waitForTimeout(80);
@@ -449,6 +458,15 @@ test.describe('@smoke landing brand animation', () => {
         return Math.abs(Number.parseFloat(lightX) - 64);
       })
       .toBeLessThan(0.1);
+    const staticLightAfterScroll = await staticLightLayer.evaluate((element) => {
+      const style = getComputedStyle(element, '::before');
+      return {
+        filter: style.filter,
+        opacity: style.opacity,
+        transform: style.transform,
+      };
+    });
+    expect(staticLightAfterScroll).toEqual(staticLightBeforeScroll);
   });
 
   test('locks vertical scroll while the storyboard timeline edge-scrolls', async ({ page }) => {
