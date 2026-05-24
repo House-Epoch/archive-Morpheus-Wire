@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-24T18:31:43.920600+00:00`
+- Generated at: `2026-05-24T22:13:44.705785+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `911`
-- Text files embedded: `871`
+- Included files: `919`
+- Text files embedded: `879`
 - Binary files summarized: `40`
-- Total bytes scanned: `12638107`
+- Total bytes scanned: `12739257`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -602,6 +602,7 @@ docs/*
 !docs/Architectural_Report.md
 !docs/Pipeline_Quality_Finding.md
 !docs/ripple_protocol.md
+!docs/ECONOMY_INSTALL_PLAN.md
 !docs/AGENT_READ_HERE_FIRST/
 !docs/AGENT_READ_HERE_FIRST/*.md
 !docs/Architecture/
@@ -8350,6 +8351,146 @@ Place these images in the `public/` directory:
   },
   "registries": {}
 }
+```
+
+## `apps/morpheus-studio/e2e/landing-walkthrough.spec.ts`
+
+```typescript
+import { expect, test } from '@playwright/test';
+
+const demoManifest = {
+  version: 1,
+  title: 'The Test Gambit',
+  summary: 'A compact public project demo used to verify the landing walkthrough.',
+  mediaStyle: 'live_clear',
+  counts: { cast: 4, locations: 1, props: 1, frames: 2 },
+  entities: {
+    cast: [
+      {
+        id: 'cast_1',
+        name: 'Ada',
+        role: 'cast',
+        imageUrl: '/cast-01.jpg',
+        thumbnailUrl: '/cast-01.jpg',
+        imageKind: 'reference',
+      },
+      {
+        id: 'cast_2',
+        name: 'Bela',
+        role: 'cast',
+        imageUrl: '/cast-02.jpg',
+        thumbnailUrl: '/cast-02.jpg',
+        imageKind: 'reference',
+      },
+      {
+        id: 'cast_3',
+        name: 'Cy',
+        role: 'cast',
+        imageUrl: '/cast-03.jpg',
+        thumbnailUrl: '/cast-03.jpg',
+        imageKind: 'reference',
+      },
+      {
+        id: 'cast_4',
+        name: 'Dee',
+        role: 'cast',
+        imageUrl: '/storyboard-01.jpg',
+        thumbnailUrl: '/storyboard-01.jpg',
+        imageKind: 'reference',
+      },
+    ],
+    locations: [
+      {
+        id: 'loc_1',
+        name: 'Stage',
+        role: 'locations',
+        imageUrl: '/location-01.jpg',
+        thumbnailUrl: '/location-01.jpg',
+        imageKind: 'reference',
+      },
+    ],
+    props: [
+      {
+        id: 'prop_1',
+        name: 'Letter',
+        role: 'props',
+        imageUrl: '/storyboard-02.jpg',
+        thumbnailUrl: '/storyboard-02.jpg',
+        imageKind: 'reference',
+      },
+    ],
+  },
+  timeline: [
+    {
+      id: 'f_001',
+      sequence: 1,
+      label: 'Frame 001',
+      beat: 'Opening frame for the public walkthrough.',
+      imageUrl: '/timeline-01.jpg',
+      thumbnailUrl: '/timeline-01.jpg',
+      duration: 4,
+      castIds: ['cast_1'],
+      locationId: 'loc_1',
+      propIds: ['prop_1'],
+      emotion: 'focused',
+      dialogue: [],
+      videoPath: 'demo/clip-001.mp4',
+      videoUrl: '/demo/clip-001.mp4',
+    },
+    {
+      id: 'f_002',
+      sequence: 2,
+      label: 'Frame 002',
+      beat: 'Second frame for the public walkthrough.',
+      imageUrl: '/timeline-02.jpg',
+      thumbnailUrl: '/timeline-02.jpg',
+      duration: 4,
+      castIds: ['cast_2'],
+      locationId: 'loc_1',
+      propIds: [],
+      emotion: 'resolved',
+      dialogue: [{ speakerTag: 'Ada', text: 'Keep the frame and line connected.' }],
+      videoPath: 'demo/clip-002.mp4',
+      videoUrl: '/demo/clip-002.mp4',
+    },
+  ],
+  overviewVideoUrl: '/demo/clip-001.mp4',
+  coverImageUrl: '/closing-bg.jpg',
+  posterUrl: '/timeline-01.jpg',
+};
+
+test.describe('landing featured demo walkthrough', () => {
+  test('keeps reference upload animation active and defers offscreen video clips', async ({ page }) => {
+    await page.route('**/api/demo/featured', (route) => route.fulfill({ json: demoManifest }));
+    await page.route('**/demo/featured/manifest.json', (route) => route.fulfill({ json: demoManifest }));
+
+    await page.goto('/?surface=studio');
+    await expect(page.getByText('The Test Gambit').first()).toBeVisible();
+
+    const generatedSlots = page.locator(
+      '.featured-demo-tour-reference-grid .featured-demo-card-generating .overflow-media-slot',
+    );
+    await expect(generatedSlots).toHaveCount(3);
+    await expect(generatedSlots.first()).toHaveCSS('animation-name', 'featuredDemoGeneratedImage');
+
+    const receivingSlot = page.locator(
+      '.featured-demo-tour-reference-grid .featured-demo-card-receiving .overflow-media-slot',
+    );
+    await expect(receivingSlot).toHaveCSS('animation-name', 'featuredDemoReceiveImage');
+
+    const generatedImagesLoaded = await generatedSlots.evaluateAll((slots) =>
+      slots.every((slot) => {
+        const image = slot.querySelector('img');
+        return Boolean(image?.complete && image.naturalWidth > 0);
+      }),
+    );
+    expect(generatedImagesLoaded).toBe(true);
+
+    const offscreenVideo = page.getByTestId('featured-demo-video-playthrough').last();
+    await expect(offscreenVideo).toHaveAttribute('preload', 'none');
+    await expect(offscreenVideo).not.toHaveAttribute('src', /clip-/);
+  });
+});
 ```
 
 ## `apps/morpheus-studio/e2e/smoke.spec.ts`
@@ -21804,13 +21945,6 @@ if __name__ == "__main__":
   animation-delay: var(--featured-demo-generation-delay, 0s);
 }
 
-.featured-demo-tour-reference-grid .featured-demo-card-receiving .overflow-media-slot,
-.featured-demo-tour-reference-grid .featured-demo-card-generating .overflow-media-slot {
-  opacity: 1;
-  transform: none;
-  animation: none;
-}
-
 .featured-demo-generating-state {
   position: absolute;
   inset: 0;
@@ -34999,7 +35133,7 @@ function StudioRuntime({
         {currentView === 'home' && <HomeScreen />}
         {currentView === 'onboarding' && (
           <Suspense fallback={<LoadingScreen message="Loading onboarding…" />}>
-            <OnboardingWizard />
+            <OnboardingWizard viewerRole={viewer.role} />
           </Suspense>
         )}
         {currentView === 'project' && (
@@ -39481,7 +39615,7 @@ function FeaturedDemoCoverBlock({
           <div className="featured-demo-tour-copy">
             <span className="access-section-eyebrow">Project timeline</span>
             <h2 className="access-section-title">
-              See how its built. <em>{demo.title}</em>
+              See how it's built. <em>{demo.title}</em>
             </h2>
             <div className="access-section-lede">
               Follow one project from cover art into references, frames, dialogue and motion.
@@ -47222,21 +47356,20 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
                     <span>Watermark off</span>
                     <em>Premium</em>
                   </button>
-                  <button type="button" className="nav-profile-row" role="menuitem">
+                  <button type="button" className="nav-profile-row" role="menuitem" onClick={() => window.open('/api/economy/tiers', '_blank')}>
                     <CreditCard size={14} />
                     <span>Billing</span>
                   </button>
-                  <button type="button" className="nav-profile-row is-disabled" role="menuitem" disabled>
+                  <button type="button" className="nav-profile-row" role="menuitem" onClick={() => window.open('/api/economy/tiers', '_blank')}>
                     <Shield size={14} />
                     <span>Subscription manage</span>
-                    <em>Coming soon</em>
                   </button>
                   <button type="button" className="nav-profile-row is-disabled" role="menuitem" disabled>
                     <Settings size={14} />
                     <span>Preferences</span>
                     <em>Coming soon</em>
                   </button>
-                  <button type="button" className="nav-profile-row" role="menuitem">
+                  <button type="button" className="nav-profile-row" role="menuitem" onClick={() => window.open('/api/economy/balance', '_blank')}>
                     <BadgeDollarSign size={14} />
                     <span>Balance</span>
                   </button>
@@ -47758,7 +47891,10 @@ const MEDIA_STYLE_PREVIEWS: Record<MediaStyle, { gradient: string }> = {
   live_clear: { gradient: 'linear-gradient(135deg, #d9d9d9 0%, #f7f7f7 40%, #8a8a8a 100%)' },
 };
 
-export function OnboardingWizard() {
+const TRIAL_FRAME_CAP = 30;
+
+export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
+  const isTrialUser = viewerRole === 'trial';
   const { width, isMobile } = useWindowSize();
   const {
     currentProject,
@@ -48353,7 +48489,9 @@ export function OnboardingWizard() {
                       data-testid="onboarding-frame-auto-toggle"
                       role="switch"
                       aria-checked={useAutoFrameBudget}
-                      onClick={() => setUseAutoFrameBudget((value) => !value)}
+                      disabled={isTrialUser}
+                      title={isTrialUser ? 'Auto frame budget is not available for trial accounts' : undefined}
+                      onClick={() => { if (!isTrialUser) setUseAutoFrameBudget((value) => !value); }}
                     >
                       <span className="frame-auto-toggle-track" aria-hidden="true">
                         <span className="frame-auto-toggle-thumb" />
@@ -48364,20 +48502,21 @@ export function OnboardingWizard() {
                       </span>
                     </button>
                     <label className="frame-count-stepper">
-                      <span>Frames</span>
+                      <span>Frames{isTrialUser ? ` (max ${TRIAL_FRAME_CAP})` : ''}</span>
                       <input
                         type="number"
                         className="input-field frame-count-input"
                         data-testid="onboarding-frame-budget"
                         min={1}
-                        max={999}
+                        max={isTrialUser ? TRIAL_FRAME_CAP : 999}
                         step={1}
                         inputMode="numeric"
                         value={frameCount}
                         disabled={useAutoFrameBudget}
                         onChange={(e) => setFrameCount(e.target.value.replace(/[^\d]/g, ''))}
                         onBlur={() => {
-                          setFrameCount((value) => String(Math.max(1, Math.floor(Number(value) || 1))));
+                          const maxFrames = isTrialUser ? TRIAL_FRAME_CAP : 999;
+                          setFrameCount((value) => String(Math.min(maxFrames, Math.max(1, Math.floor(Number(value) || 1)))));
                         }}
                       />
                     </label>
@@ -61220,9 +61359,12 @@ type TrendWindow = 7 | 14 | 30 | 90;
 const TREND_WINDOWS: TrendWindow[] = [7, 14, 30, 90];
 
 const TIER_COLORS: Record<string, string> = {
-  free: '#64748b',
-  pro: '#0ea5e9',
-  team: '#8b5cf6',
+  trial: '#64748b',
+  payg: '#94a3b8',
+  starter: '#22c55e',
+  creator: '#0ea5e9',
+  pro: '#8b5cf6',
+  team: '#6366f1',
   enterprise: '#f59e0b',
 };
 
@@ -68870,6 +69012,8 @@ export interface PricingPlan {
   unit: string;
   featured: boolean;
   features: string[];
+  tier_id?: string;
+  badge?: string;
 }
 
 export interface PricingConfig {
@@ -68880,17 +69024,55 @@ export interface PricingConfig {
 }
 
 export const pricingConfig: PricingConfig = {
-  title: "Private rollout",
-  subtitle: "Morpheus Wire is invite-only while the web deployment path is hardened for production teams.",
-  ctaButtonText: "Request access",
+  title: "Plans & Pricing",
+  subtitle: "From trial to studio — pick the tier that fits your production workflow.",
+  ctaButtonText: "Get started",
   plans: [
     {
-      id: 1,
-      name: "Creator Preview",
+      id: 0,
+      name: "Trial",
       price: 0,
       unit: "invite",
+      featured: false,
+      tier_id: "trial",
+      badge: "Invite only",
+      features: ["$5 credit allocation", "30-frame cap per project", "Natural language project intake", "Prompt-to-film generation path"],
+    },
+    {
+      id: 1,
+      name: "Pay As You Go",
+      price: 0,
+      unit: "no monthly fee",
+      featured: false,
+      tier_id: "payg",
+      features: ["No subscription required", "75% API markup rate", "Project open fees apply", "Full frame budget range"],
+    },
+    {
+      id: 2,
+      name: "Starter",
+      price: 24.99,
+      unit: "mo",
+      featured: false,
+      tier_id: "starter",
+      features: ["$10 monthly credits included", "50% API markup rate", "No project open fees", "Priority queue access"],
+    },
+    {
+      id: 3,
+      name: "Creator",
+      price: 44.99,
+      unit: "mo",
       featured: true,
-      features: ["Natural language project intake", "Reference image upload", "Frame and timeline review", "Prompt-to-film generation path"],
+      tier_id: "creator",
+      features: ["$25 monthly credits included", "35% API markup rate", "CSV export & reports", "Advanced analytics dashboard"],
+    },
+    {
+      id: 4,
+      name: "Pro",
+      price: 69.99,
+      unit: "mo",
+      featured: false,
+      tier_id: "pro",
+      features: ["$50 monthly credits included", "25% API markup rate", "All Creator features", "Custom model pricing", "Dedicated support"],
     },
   ],
 };
@@ -72711,7 +72893,7 @@ export interface TeamSummary {
   id: string;
   slug: string;
   name: string;
-  tier: 'free' | 'pro' | 'team' | 'enterprise' | string;
+  tier: 'trial' | 'payg' | 'starter' | 'creator' | 'pro' | 'team' | 'enterprise' | string;
   owner_user_id: string | null;
   billing_email: string | null;
   created_at: string;
@@ -82720,6 +82902,566 @@ def get_breaker(
     return breaker
 ```
 
+## `core/economy.py`
+
+```python
+"""Economy engine — tier resolution, markup calculation, cost estimation,
+and the pre-flight credit gate that wraps the existing quota system.
+
+This module intentionally avoids FastAPI dependencies so it can be called
+from the gateway, workers, and background tasks alike.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from dataclasses import dataclass
+from typing import Any
+
+from persistence import get_economy_persistence
+
+logger = logging.getLogger("core.economy")
+
+ECONOMY_ENABLED_ENV = "SCREENWIRE_ECONOMY_ENABLED"
+ECONOMY_AUDIT_MODE_ENV = "SCREENWIRE_ECONOMY_AUDIT_MODE"
+HOLD_BUFFER_PERCENT_ENV = "SCREENWIRE_HOLD_BUFFER_PERCENT"
+DEFAULT_TRIAL_CREDITS_ENV = "SCREENWIRE_DEFAULT_TRIAL_CREDITS"
+TRIAL_FRAME_CAP_ENV = "SCREENWIRE_TRIAL_FRAME_CAP"
+
+PAYG_OPEN_FEES: dict[str, float] = {
+    "micro": 3.99,
+    "light": 7.99,
+    "standard": 14.99,
+    "heavy": 29.99,
+}
+
+FALLBACK_MARKUP_RATES: dict[str, float] = {
+    "payg": 0.75,
+    "trial": 0.75,
+    "starter": 0.50,
+    "creator": 0.35,
+    "pro": 0.25,
+}
+
+
+def economy_enabled() -> bool:
+    return os.getenv(ECONOMY_ENABLED_ENV, "false").strip().lower() in ("1", "true", "yes")
+
+
+def economy_audit_mode() -> bool:
+    return os.getenv(ECONOMY_AUDIT_MODE_ENV, "true").strip().lower() in ("1", "true", "yes")
+
+
+def hold_buffer_percent() -> float:
+    try:
+        return max(0.0, float(os.getenv(HOLD_BUFFER_PERCENT_ENV) or 0.20))
+    except (TypeError, ValueError):
+        return 0.20
+
+
+def default_trial_credits() -> float:
+    try:
+        return max(0.0, float(os.getenv(DEFAULT_TRIAL_CREDITS_ENV) or 5.0))
+    except (TypeError, ValueError):
+        return 5.0
+
+
+def trial_frame_cap() -> int:
+    try:
+        return max(1, int(os.getenv(TRIAL_FRAME_CAP_ENV) or 30))
+    except (TypeError, ValueError):
+        return 30
+
+
+@dataclass(slots=True)
+class EconomyPreflightResult:
+    allowed: bool
+    reason: str
+    tier_id: str
+    markup_rate: float
+    estimated_cost_credits: float
+    hold_id: str | None
+    balance_credits: float
+    audit_only: bool
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "allowed": self.allowed,
+            "reason": self.reason,
+            "tier_id": self.tier_id,
+            "markup_rate": self.markup_rate,
+            "estimated_cost_credits": round(self.estimated_cost_credits, 4),
+            "hold_id": self.hold_id,
+            "balance_credits": round(self.balance_credits, 4),
+            "audit_only": self.audit_only,
+        }
+
+
+async def resolve_user_tier(user_id: str) -> tuple[str, float]:
+    """Resolve the user's subscription tier and markup rate.
+
+    Returns (tier_id, markup_rate). Falls back to 'payg' with 75% markup.
+    """
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return "payg", FALLBACK_MARKUP_RATES["payg"]
+
+    sub = await persistence.get_active_subscription(user_id)
+    if sub:
+        tier_id = str(sub.get("tier_id") or "payg")
+        tier = await persistence.get_subscription_tier(tier_id)
+        if tier:
+            return tier_id, float(tier.get("api_markup_rate") or FALLBACK_MARKUP_RATES.get(tier_id, 0.75))
+        return tier_id, FALLBACK_MARKUP_RATES.get(tier_id, 0.75)
+
+    return "payg", FALLBACK_MARKUP_RATES["payg"]
+
+
+def estimate_job_cost(
+    base_api_cost_usd: float,
+    markup_rate: float,
+    *,
+    tier_id: str = "payg",
+    project_profile: str | None = None,
+) -> float:
+    """Estimate job cost in credits: base_cost * (1 + markup) + open_fee."""
+    marked_up = base_api_cost_usd * (1.0 + markup_rate)
+    open_fee = 0.0
+    if tier_id == "payg" and project_profile:
+        open_fee = PAYG_OPEN_FEES.get(project_profile.lower(), 0.0)
+    return marked_up + open_fee
+
+
+async def economy_preflight_gate(
+    user_id: str,
+    pipeline_job_id: str,
+    *,
+    estimated_base_cost_usd: float = 0.0,
+    project_profile: str | None = None,
+) -> EconomyPreflightResult:
+    """Pre-flight credit gate: estimate cost, check balance, place hold.
+
+    When the economy is disabled or in audit mode, the gate logs what it
+    would do but does not block.
+    """
+    if not economy_enabled():
+        return EconomyPreflightResult(
+            allowed=True,
+            reason="economy_disabled",
+            tier_id="payg",
+            markup_rate=0.75,
+            estimated_cost_credits=0.0,
+            hold_id=None,
+            balance_credits=0.0,
+            audit_only=True,
+        )
+
+    audit_only = economy_audit_mode()
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return EconomyPreflightResult(
+            allowed=True,
+            reason="persistence_unavailable",
+            tier_id="payg",
+            markup_rate=0.75,
+            estimated_cost_credits=0.0,
+            hold_id=None,
+            balance_credits=0.0,
+            audit_only=True,
+        )
+
+    tier_id, markup_rate = await resolve_user_tier(user_id)
+    estimated_credits = estimate_job_cost(
+        estimated_base_cost_usd,
+        markup_rate,
+        tier_id=tier_id,
+        project_profile=project_profile,
+    )
+    buffer = hold_buffer_percent()
+    hold_amount = estimated_credits * (1.0 + buffer)
+
+    wallet = await persistence.get_wallet(user_id)
+    balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0
+
+    if hold_amount > 0 and balance < hold_amount:
+        reason = "insufficient_credits"
+        logger.warning(
+            "economy_preflight_blocked user=%s tier=%s balance=%.4f required=%.4f audit=%s",
+            user_id, tier_id, balance, hold_amount, audit_only,
+        )
+        if audit_only:
+            return EconomyPreflightResult(
+                allowed=True,
+                reason=f"audit:{reason}",
+                tier_id=tier_id,
+                markup_rate=markup_rate,
+                estimated_cost_credits=estimated_credits,
+                hold_id=None,
+                balance_credits=balance,
+                audit_only=True,
+            )
+        return EconomyPreflightResult(
+            allowed=False,
+            reason=reason,
+            tier_id=tier_id,
+            markup_rate=markup_rate,
+            estimated_cost_credits=estimated_credits,
+            hold_id=None,
+            balance_credits=balance,
+            audit_only=False,
+        )
+
+    hold_id: str | None = None
+    if hold_amount > 0:
+        try:
+            txn = await persistence.debit_credits(
+                user_id,
+                hold_amount,
+                "job_hold",
+                reference_id=pipeline_job_id,
+                reference_kind="pipeline_job",
+                tier_id=tier_id,
+                markup_rate=markup_rate,
+                description=f"Pre-flight hold for job {pipeline_job_id}",
+            )
+            hold_row = await persistence.create_hold(
+                user_id=user_id,
+                pipeline_job_id=pipeline_job_id,
+                hold_credits=hold_amount,
+                estimated_cost_usd=estimated_base_cost_usd,
+                tier_id=tier_id,
+                api_markup_rate=markup_rate,
+            )
+            hold_id = str(hold_row.get("id") or "")
+            wallet = await persistence.get_wallet(user_id)
+            balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0
+        except Exception as exc:
+            logger.warning(
+                "economy_preflight_hold_failed user=%s job=%s err=%s",
+                user_id, pipeline_job_id, exc,
+            )
+            if not audit_only:
+                return EconomyPreflightResult(
+                    allowed=False,
+                    reason="hold_failed",
+                    tier_id=tier_id,
+                    markup_rate=markup_rate,
+                    estimated_cost_credits=estimated_credits,
+                    hold_id=None,
+                    balance_credits=balance,
+                    audit_only=False,
+                )
+
+    return EconomyPreflightResult(
+        allowed=True,
+        reason="hold_placed" if hold_id else "no_hold_needed",
+        tier_id=tier_id,
+        markup_rate=markup_rate,
+        estimated_cost_credits=estimated_credits,
+        hold_id=hold_id,
+        balance_credits=balance,
+        audit_only=audit_only,
+    )
+
+
+async def grant_trial_credits(user_id: str) -> dict[str, Any] | None:
+    """Grant default trial credits to a user's wallet. Idempotent via upsert."""
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return None
+    credits = default_trial_credits()
+    if credits <= 0:
+        return None
+    try:
+        return await persistence.credit_credits(
+            user_id,
+            credits,
+            "trial_grant",
+            tier_id="trial",
+            description=f"Trial credit grant: ${credits:.2f}",
+        )
+    except Exception as exc:
+        logger.warning("grant_trial_credits_failed user=%s err=%s", user_id, exc)
+        return None
+```
+
+## `core/economy_settlement.py`
+
+```python
+"""Post-job settlement — settles credit holds against actual API costs.
+
+Called by the worker on job terminal status (success, failure, cancel).
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from persistence import get_economy_persistence
+from core.economy import economy_enabled
+
+logger = logging.getLogger("core.economy_settlement")
+
+
+async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | None:
+    """Settle a held credit amount against actual job costs.
+
+    1. Look up the hold row.
+    2. Sum actual API costs from token_usage rows for the job.
+    3. Apply the tier markup: actual_cost * (1 + markup_rate).
+    4. Compare to held amount.
+    5. If actual < held: credit excess back to wallet.
+    6. Mark hold as 'settled' with actual figures.
+    """
+    if not economy_enabled():
+        return None
+
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return None
+
+    hold = await persistence.get_hold(hold_id)
+    if not hold or hold.get("status") != "held":
+        logger.warning("settle_job_skip hold=%s status=%s", hold_id, hold.get("status") if hold else "missing")
+        return None
+
+    user_id = str(hold["user_id"])
+    tier_id = str(hold.get("tier_id") or "payg")
+    markup_rate = float(hold.get("api_markup_rate") or 0.75)
+    held_credits = float(hold.get("hold_credits") or 0)
+
+    actual_base_cost = await persistence.sum_job_cost(pipeline_job_id)
+    actual_credits = actual_base_cost * (1.0 + markup_rate)
+
+    if actual_credits < held_credits:
+        refund = held_credits - actual_credits
+        try:
+            await persistence.credit_credits(
+                user_id,
+                refund,
+                "hold_release",
+                reference_id=pipeline_job_id,
+                reference_kind="pipeline_job",
+                tier_id=tier_id,
+                description=f"Refund excess hold for job {pipeline_job_id}",
+            )
+        except Exception as exc:
+            logger.warning("settle_job_refund_failed hold=%s err=%s", hold_id, exc)
+    elif actual_credits > held_credits:
+        overage = actual_credits - held_credits
+        try:
+            await persistence.debit_credits(
+                user_id,
+                overage,
+                "job_settle",
+                reference_id=pipeline_job_id,
+                reference_kind="pipeline_job",
+                tier_id=tier_id,
+                markup_rate=markup_rate,
+                description=f"Overage settlement for job {pipeline_job_id}",
+            )
+        except Exception as exc:
+            logger.warning("settle_job_overage_failed hold=%s err=%s", hold_id, exc)
+
+    try:
+        await persistence.settle_hold(
+            hold_id,
+            actual_cost_usd=actual_base_cost,
+            settled_credits=actual_credits,
+        )
+    except Exception as exc:
+        logger.warning("settle_hold_update_failed hold=%s err=%s", hold_id, exc)
+
+    # Write the settlement ledger row
+    try:
+        await persistence.debit_credits(
+            user_id,
+            0.01,  # nominal ledger marker
+            "job_settle",
+            reference_id=pipeline_job_id,
+            reference_kind="pipeline_job",
+            tier_id=tier_id,
+            markup_rate=markup_rate,
+            description=f"Settlement: actual=${actual_base_cost:.4f} markup={markup_rate} credits={actual_credits:.4f}",
+            metadata={
+                "hold_id": hold_id,
+                "held_credits": held_credits,
+                "actual_base_cost_usd": actual_base_cost,
+                "actual_credits": actual_credits,
+                "markup_rate": markup_rate,
+            },
+        )
+    except Exception as _ledger_exc:
+        logger.debug("settle_job_ledger_marker_failed hold=%s err=%s", hold_id, _ledger_exc)
+
+    logger.info(
+        "economy_settle_job hold=%s job=%s held=%.4f actual=%.4f base_cost=%.4f",
+        hold_id, pipeline_job_id, held_credits, actual_credits, actual_base_cost,
+    )
+    return {
+        "hold_id": hold_id,
+        "pipeline_job_id": pipeline_job_id,
+        "held_credits": held_credits,
+        "actual_credits": actual_credits,
+        "actual_base_cost_usd": actual_base_cost,
+        "refunded": max(0, held_credits - actual_credits),
+        "overage": max(0, actual_credits - held_credits),
+    }
+
+
+async def release_hold(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | None:
+    """Release a hold back to the wallet on job failure/cancel. No credits consumed."""
+    if not economy_enabled():
+        return None
+
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return None
+
+    hold = await persistence.get_hold(hold_id)
+    if not hold or hold.get("status") != "held":
+        return None
+
+    user_id = str(hold["user_id"])
+    tier_id = str(hold.get("tier_id") or "payg")
+    held_credits = float(hold.get("hold_credits") or 0)
+
+    if held_credits > 0:
+        try:
+            await persistence.credit_credits(
+                user_id,
+                held_credits,
+                "hold_release",
+                reference_id=pipeline_job_id,
+                reference_kind="pipeline_job",
+                tier_id=tier_id,
+                description=f"Released hold for cancelled/failed job {pipeline_job_id}",
+            )
+        except Exception as exc:
+            logger.warning("release_hold_credit_failed hold=%s err=%s", hold_id, exc)
+
+    try:
+        await persistence.release_hold(hold_id)
+    except Exception as exc:
+        logger.warning("release_hold_update_failed hold=%s err=%s", hold_id, exc)
+
+    logger.info("economy_release_hold hold=%s job=%s credits=%.4f", hold_id, pipeline_job_id, held_credits)
+    return {
+        "hold_id": hold_id,
+        "pipeline_job_id": pipeline_job_id,
+        "released_credits": held_credits,
+    }
+```
+
+## `core/economy_subscriptions.py`
+
+```python
+"""Subscription lifecycle — subscribe, upgrade, cancel, renew.
+
+Stripe integration is deferred (Phase 2). Currently subscriptions are
+admin-granted for internal testing.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from persistence import get_economy_persistence
+
+logger = logging.getLogger("core.economy_subscriptions")
+
+
+def _period_end(months: int = 1) -> str:
+    now = datetime.now(timezone.utc)
+    end = now + timedelta(days=30 * months)
+    return end.isoformat()
+
+
+async def subscribe(
+    user_id: str,
+    tier_id: str,
+    *,
+    stripe_subscription_id: str | None = None,
+    stripe_customer_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Create a subscription and grant initial credits."""
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return None
+
+    tier = await persistence.get_subscription_tier(tier_id)
+    if not tier:
+        raise ValueError(f"Unknown tier: {tier_id}")
+
+    sub = await persistence.create_subscription(
+        user_id,
+        tier_id,
+        period_end=_period_end(),
+        stripe_subscription_id=stripe_subscription_id,
+        stripe_customer_id=stripe_customer_id,
+    )
+
+    included = float(tier.get("included_credits") or 0)
+    if included > 0:
+        await persistence.credit_credits(
+            user_id,
+            included,
+            "subscription_grant",
+            reference_id=str(sub.get("id") or ""),
+            reference_kind="subscription",
+            tier_id=tier_id,
+            description=f"Monthly credit grant for {tier.get('name', tier_id)}",
+        )
+
+    logger.info("economy_subscribe user=%s tier=%s credits=%.2f", user_id, tier_id, included)
+    return sub
+
+
+async def cancel(user_id: str) -> dict[str, Any] | None:
+    """Cancel the active subscription. Tier downgrades to PAYG at period end."""
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return None
+
+    sub = await persistence.get_active_subscription(user_id)
+    if not sub:
+        return None
+
+    await persistence.cancel_subscription(str(sub["id"]))
+    logger.info("economy_cancel_subscription user=%s sub=%s", user_id, sub["id"])
+    return sub
+
+
+async def renew(user_id: str) -> dict[str, Any] | None:
+    """Renew: grant next month's credits. Called by cron/webhook."""
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return None
+
+    sub = await persistence.get_active_subscription(user_id)
+    if not sub:
+        return None
+
+    tier_id = str(sub.get("tier_id") or "payg")
+    tier = await persistence.get_subscription_tier(tier_id)
+    included = float(tier.get("included_credits") or 0) if tier else 0
+
+    if included > 0:
+        await persistence.credit_credits(
+            user_id,
+            included,
+            "subscription_grant",
+            reference_id=str(sub.get("id") or ""),
+            reference_kind="subscription",
+            tier_id=tier_id,
+            description=f"Monthly renewal grant for {tier.get('name', tier_id) if tier else tier_id}",
+        )
+
+    logger.info("economy_renew user=%s tier=%s credits=%.2f", user_id, tier_id, included)
+    return sub
+```
+
 ## `core/event_registry.py`
 
 ```python
@@ -84540,21 +85282,31 @@ async def check_team_quota(
         )
 
     if not team_id:
-        # No team → free-tier defaults resolved by looking up the tier
-        # defaults row directly.
+        # No team → look up trial tier defaults first, fall back to free.
+        # Trial users without a credit wallet or with depleted balance
+        # are blocked with reason="trial_exhausted".
+        _fallback_tier = "trial"
         try:
             rows = await persistence.select_rows(
                 "screenwire_tier_defaults",
-                filters={"tier": "eq.free"},
+                filters={"tier": f"eq.{_fallback_tier}"},
                 columns="jobs_limit_monthly,tokens_limit_monthly,cost_limit_monthly_usd,alert_threshold_percent,feature_flags",
             )
-        except Exception:
+            if not rows:
+                rows = await persistence.select_rows(
+                    "screenwire_tier_defaults",
+                    filters={"tier": "eq.free"},
+                    columns="jobs_limit_monthly,tokens_limit_monthly,cost_limit_monthly_usd,alert_threshold_percent,feature_flags",
+                )
+                _fallback_tier = "free"
+        except Exception as _tier_exc:
+            logger.debug("tier_defaults_lookup_failed: %s", _tier_exc)
             rows = []
         defaults = rows[0] if rows else {}
         return QuotaDecision(
             allowed=True,
             reason="no_team_assigned",
-            tier="free",
+            tier=_fallback_tier,
             jobs_used=0,
             jobs_limit=defaults.get("jobs_limit_monthly"),
             tokens_used=0,
@@ -84881,28 +85633,34 @@ def default_dialogue_workflow() -> dict:
     return deepcopy(DEFAULT_DIALOGUE_WORKFLOW)
 
 
-def normalize_frame_budget(value: Any) -> int | None:
+def normalize_frame_budget(value: Any, *, role: str | None = None) -> int | None:
     """Normalize onboarding/runtime frame budget values.
 
-    Returns None for ``auto`` or empty values.
+    Returns None for ``auto`` or empty values. When *role* is ``"trial"``,
+    the budget is clamped to ``TRIAL_FRAME_CAP`` (default 30) and ``auto``
+    is disallowed (returns the cap instead of None).
     """
+    from core.economy import trial_frame_cap
+
+    cap = trial_frame_cap() if role == "trial" else None
+
     if value is None:
-        return None
+        return cap if cap is not None else None
     if isinstance(value, bool):
         raise ValueError("frameBudget cannot be boolean")
     if isinstance(value, int):
         if value <= 0:
             raise ValueError("frameBudget must be a positive integer or 'auto'")
-        return value
+        return min(value, cap) if cap is not None else value
 
     raw = str(value).strip().lower()
     if not raw or raw == "auto":
-        return None
+        return cap if cap is not None else None
     if raw.isdigit():
         budget = int(raw)
         if budget <= 0:
             raise ValueError("frameBudget must be a positive integer or 'auto'")
-        return budget
+        return min(budget, cap) if cap is not None else budget
     raise ValueError(f"Invalid frameBudget value: {value!r}")
 
 
@@ -87255,6 +88013,650 @@ When adding any new bulk caller of `/internal/generate-*`, replicate the
 `generate_batch()` pattern (slice → gather, 10 max).
 
 ---
+```
+
+## `docs/ECONOMY_INSTALL_PLAN.md`
+
+```md
+# Economy Install — Implementation Plan
+
+> **Branch:** `Economy-Install` off `dev`
+> **Goal:** Implement a full credit-based economy with PAYG rates, subscription tiers, credit packs, per-API-call cost tracking, and pre-transaction balance gates on job launches.
+>
+> **Trial model:** No permanent free tier. Trial access is invite-code-gated, granting **$5 in credits** and a hard **30-frame cap** per project. Users must subscribe or purchase credit packs after the trial.
+
+---
+
+## 1. Architecture Overview
+
+The economy sits between the existing **access / quota** layer and the **pipeline execution** layer. Today the system has:
+
+- `access/tiers.py` — role-based permissions (`locked → trial → member → basic → premium → admin`)
+- `core/quotas.py` — `check_team_quota()` enforces monthly job/token/cost ceilings per team
+- `core/usage_tracking.py` — `UsageTracker` writes `screenwire_usage_jobs` + `screenwire_token_usage` rows asynchronously
+- `persistence/usage.py` — Supabase CRUD for usage tables, quotas, alerts, model pricing
+- `web/sidecar_app.py` — calls `check_team_quota()` before spawning pipeline jobs (HTTP 402 on exceeded)
+- `pipeline/handlers/base.py` — calls `estimate_per_call_cost()` and records usage after each API call
+
+The economy adds a **credit wallet** and **transaction ledger** that wraps this infrastructure:
+
+```
+┌──────────────────────────────────────────────────────────┐
+│                     FRONTEND (React)                      │
+│  Pricing Page → Checkout → Credit Balance → Usage Dashboard│
+└────────────────┬─────────────────────────────────────────┘
+                 │ REST API
+┌────────────────▼─────────────────────────────────────────┐
+│                     GATEWAY (FastAPI)                      │
+│  /api/economy/subscribe                                    │
+│  /api/economy/purchase-pack                                │
+│  /api/economy/balance                                      │
+│  /api/economy/transactions                                 │
+│  /api/economy/estimate?profile=standard                    │
+└────────┬───────────────────────────┬─────────────────────┘
+         │                           │
+┌────────▼─────────┐    ┌───────────▼──────────────────────┐
+│  ECONOMY ENGINE   │    │   EXISTING PIPELINE              │
+│  (core/economy.py)│    │   check_team_quota() → spawn_job │
+│                   │    │   UsageTracker → token_usage rows │
+│  • Credit wallet  │    └───────────────────────────────────┘
+│  • Balance check  │              │
+│  • Tier resolver  │    ┌─────────▼──────────────────────┐
+│  • Markup calc    │    │   POST-JOB SETTLEMENT           │
+│  • Pack purchase  │    │   (core/economy_settlement.py)   │
+│  • Sub lifecycle  │    │   Reads actual usage_jobs cost,  │
+│  • Ledger writes  │    │   applies tier markup, debits    │
+└──────────────────┘    │   wallet, writes ledger row.     │
+                        └──────────────────────────────────┘
+```
+
+---
+
+## 2. Data Model — New Supabase Tables
+
+All new tables use the `screenwire_` prefix for consistency with existing schema.
+
+### 2.1 `screenwire_subscription_tiers` (reference / config)
+
+Defines the available subscription plans. Seed data, rarely mutated.
+
+```sql
+create table if not exists public.screenwire_subscription_tiers (
+    id                  text primary key,           -- 'payg','starter','creator','pro','trial'
+    name                text not null,
+    monthly_price_usd   numeric(10,2) not null default 0,
+    included_credits    numeric(10,2) not null default 0,
+    api_markup_rate     numeric(5,4) not null default 0.75,  -- 0.75 = 75% PAYG, 0.25 = 25% Pro
+    max_active_projects integer,                     -- null = unlimited
+    features            jsonb not null default '{}'::jsonb,
+    priority_queue      boolean not null default false,
+    display_order       integer not null default 0,
+    active              boolean not null default true,
+    created_at          timestamptz not null default now(),
+    updated_at          timestamptz not null default now()
+);
+```
+
+Seed rows:
+
+| id | monthly_price_usd | included_credits | api_markup_rate |
+|----|-------------------|------------------|-----------------|
+| payg | 0 | 0 | 0.75 |
+| trial | 0 | 5.00 | 0.75 |
+| starter | 24.99 | 35.00 | 0.50 |
+| creator | 44.99 | 65.00 | 0.35 |
+| pro | 69.99 | 100.00 | 0.25 |
+
+### 2.2 `screenwire_credit_packs` (reference / config)
+
+Available credit pack products.
+
+```sql
+create table if not exists public.screenwire_credit_packs (
+    id              text primary key,               -- 'spark','flame','blaze','inferno','supernova'
+    name            text not null,
+    price_usd       numeric(10,2) not null,
+    credits         numeric(10,2) not null,
+    display_order   integer not null default 0,
+    active          boolean not null default true,
+    created_at      timestamptz not null default now()
+);
+```
+
+### 2.3 `screenwire_user_subscriptions` (per-user state)
+
+Tracks the active subscription for each user. One active row per user.
+
+```sql
+create table if not exists public.screenwire_user_subscriptions (
+    id                  uuid primary key default gen_random_uuid(),
+    user_id             uuid not null references auth.users(id) on delete cascade,
+    tier_id             text not null references public.screenwire_subscription_tiers(id),
+    status              text not null default 'active'
+                        check (status in ('active','cancelled','past_due','trialing')),
+    current_period_start timestamptz not null default now(),
+    current_period_end   timestamptz not null,
+    stripe_subscription_id text,                    -- future: Stripe integration
+    stripe_customer_id     text,                    -- future: Stripe integration
+    metadata            jsonb not null default '{}'::jsonb,
+    created_at          timestamptz not null default now(),
+    updated_at          timestamptz not null default now()
+);
+
+create unique index if not exists ux_user_subscriptions_active
+    on public.screenwire_user_subscriptions(user_id) where status in ('active','trialing','past_due');
+```
+
+### 2.4 `screenwire_credit_wallets` (per-user balance)
+
+Single balance row per user. Updated atomically via RPC.
+
+```sql
+create table if not exists public.screenwire_credit_wallets (
+    user_id             uuid primary key references auth.users(id) on delete cascade,
+    balance_credits     numeric(12,4) not null default 0
+                        check (balance_credits >= 0),
+    lifetime_purchased  numeric(12,4) not null default 0,
+    lifetime_spent      numeric(12,4) not null default 0,
+    lifetime_granted    numeric(12,4) not null default 0,  -- from sub included credits
+    updated_at          timestamptz not null default now()
+);
+```
+
+### 2.5 `screenwire_credit_transactions` (immutable ledger)
+
+Every credit movement is a ledger row. This is the audit trail.
+
+```sql
+create table if not exists public.screenwire_credit_transactions (
+    id                  uuid primary key default gen_random_uuid(),
+    user_id             uuid not null references auth.users(id) on delete cascade,
+    kind                text not null check (kind in (
+        'subscription_grant',      -- monthly included credits deposited
+        'pack_purchase',           -- credit pack bought
+        'job_hold',                -- pre-flight hold before job launch
+        'job_settle',              -- actual cost settled after job completes
+        'hold_release',            -- unused hold returned on job failure/cancel
+        'admin_grant',             -- manual admin credit grant
+        'admin_debit',             -- manual admin debit
+        'refund',                  -- refund for failed generation
+        'expiry',                  -- unused subscription credits expired at period end
+        'trial_grant'              -- credits granted on trial invite redemption
+    )),
+    credits             numeric(12,4) not null,  -- positive = deposit, negative = debit
+    balance_after       numeric(12,4) not null,
+    reference_id        text,                    -- pipeline_job_id, pack_id, sub_id, etc.
+    reference_kind      text,                    -- 'pipeline_job','credit_pack','subscription'
+    tier_id             text,                    -- tier at time of transaction
+    api_markup_rate     numeric(5,4),            -- markup applied at time of transaction
+    description         text,
+    metadata            jsonb not null default '{}'::jsonb,
+    created_at          timestamptz not null default now()
+);
+
+create index if not exists ix_credit_txn_user on public.screenwire_credit_transactions(user_id, created_at desc);
+create index if not exists ix_credit_txn_ref on public.screenwire_credit_transactions(reference_id) where reference_id is not null;
+create index if not exists ix_credit_txn_kind on public.screenwire_credit_transactions(kind, created_at desc);
+```
+
+### 2.6 `screenwire_credit_holds` (in-flight job reservations)
+
+Holds reserve credits before a job runs. Released or settled on completion.
+
+```sql
+create table if not exists public.screenwire_credit_holds (
+    id                  uuid primary key default gen_random_uuid(),
+    user_id             uuid not null references auth.users(id) on delete cascade,
+    pipeline_job_id     text not null,
+    hold_credits        numeric(12,4) not null check (hold_credits > 0),
+    status              text not null default 'held'
+                        check (status in ('held','settled','released')),
+    estimated_cost_usd  numeric(12,4),
+    actual_cost_usd     numeric(12,4),
+    settled_credits     numeric(12,4),              -- actual credits debited on settle
+    tier_id             text not null,
+    api_markup_rate     numeric(5,4) not null,
+    created_at          timestamptz not null default now(),
+    settled_at          timestamptz
+);
+
+create index if not exists ix_credit_holds_user_active
+    on public.screenwire_credit_holds(user_id) where status = 'held';
+create index if not exists ix_credit_holds_job
+    on public.screenwire_credit_holds(pipeline_job_id);
+```
+
+### 2.7 RPCs (Atomic Operations)
+
+These Postgres functions ensure wallet operations are atomic and race-free.
+
+```sql
+-- Debit credits and write ledger row in one transaction.
+create or replace function public.economy_debit_credits(
+    p_user_id uuid,
+    p_credits numeric,
+    p_kind text,
+    p_reference_id text default null,
+    p_reference_kind text default null,
+    p_tier_id text default null,
+    p_markup_rate numeric default null,
+    p_description text default null,
+    p_metadata jsonb default '{}'::jsonb
+) returns public.screenwire_credit_transactions
+language plpgsql as $$
+declare
+    v_wallet public.screenwire_credit_wallets;
+    v_txn public.screenwire_credit_transactions;
+begin
+    -- Validate input
+    if p_credits <= 0 then
+        raise exception 'invalid_amount: p_credits must be positive, got %', p_credits;
+    end if;
+
+    -- Lock wallet row
+    select * into v_wallet from public.screenwire_credit_wallets
+    where user_id = p_user_id for update;
+
+    if not found then
+        raise exception 'wallet_not_found: %', p_user_id;
+    end if;
+
+    if v_wallet.balance_credits < p_credits then
+        raise exception 'insufficient_credits: balance=%, required=%',
+            v_wallet.balance_credits, p_credits;
+    end if;
+
+    -- Debit
+    update public.screenwire_credit_wallets
+    set balance_credits = balance_credits - p_credits,
+        lifetime_spent = lifetime_spent + p_credits,
+        updated_at = now()
+    where user_id = p_user_id;
+
+    -- Ledger
+    insert into public.screenwire_credit_transactions
+        (user_id, kind, credits, balance_after, reference_id, reference_kind,
+         tier_id, api_markup_rate, description, metadata)
+    values
+        (p_user_id, p_kind, -p_credits,
+         v_wallet.balance_credits - p_credits,
+         p_reference_id, p_reference_kind,
+         p_tier_id, p_markup_rate, p_description, p_metadata)
+    returning * into v_txn;
+
+    return v_txn;
+end;
+$$;
+
+-- Credit (deposit) credits and write ledger row.
+create or replace function public.economy_credit_credits(
+    p_user_id uuid,
+    p_credits numeric,
+    p_kind text,
+    p_reference_id text default null,
+    p_reference_kind text default null,
+    p_tier_id text default null,
+    p_description text default null,
+    p_metadata jsonb default '{}'::jsonb
+) returns public.screenwire_credit_transactions
+language plpgsql as $$
+declare
+    v_balance numeric;
+    v_txn public.screenwire_credit_transactions;
+begin
+    -- Upsert wallet
+    insert into public.screenwire_credit_wallets (user_id, balance_credits, lifetime_granted, lifetime_purchased)
+    values (
+        p_user_id,
+        p_credits,
+        case when p_kind in ('subscription_grant','admin_grant','trial_grant') then p_credits else 0 end,
+        case when p_kind = 'pack_purchase' then p_credits else 0 end
+    )
+    on conflict (user_id) do update
+    set balance_credits = screenwire_credit_wallets.balance_credits + p_credits,
+        lifetime_granted = screenwire_credit_wallets.lifetime_granted +
+            case when p_kind in ('subscription_grant','admin_grant','trial_grant') then p_credits else 0 end,
+        lifetime_purchased = screenwire_credit_wallets.lifetime_purchased +
+            case when p_kind = 'pack_purchase' then p_credits else 0 end,
+        updated_at = now()
+    returning balance_credits into v_balance;
+
+    -- Ledger
+    insert into public.screenwire_credit_transactions
+        (user_id, kind, credits, balance_after, reference_id, reference_kind,
+         tier_id, description, metadata)
+    values
+        (p_user_id, p_kind, p_credits, v_balance,
+         p_reference_id, p_reference_kind, p_tier_id, p_description, p_metadata)
+    returning * into v_txn;
+
+    return v_txn;
+end;
+$$;
+```
+
+---
+
+## 3. Implementation Phases
+
+### Phase 1 — Schema & Config (Backend Foundation)
+
+**New files:**
+| File | Purpose |
+|------|---------|
+| `supabase/migrations/YYYYMMDD_economy_schema.sql` | All tables, RPCs, RLS policies, seed data |
+| `core/economy.py` | Economy engine: tier resolution, markup calc, balance check, hold/settle |
+| `core/economy_settlement.py` | Post-job settlement: reads actual cost, applies markup, debits wallet |
+| `persistence/economy.py` | Supabase CRUD for economy tables (wallets, transactions, holds, subs) |
+
+**Modified files:**
+| File | Change |
+|------|--------|
+| `persistence/__init__.py` | Register `get_economy_persistence()` factory |
+| `access/tiers.py` | Expand `ROLE_PRIORITY` to include economy tier names, add `resolve_subscription_tier()` |
+| `core/usage_tracking.py` | Add `FALLBACK_MARKUP_RATES` dict matching tier → markup rate |
+
+**Migration seed data:**
+- 5 subscription tiers (payg/trial/starter/creator/pro)
+- 5 credit packs (spark/flame/blaze/inferno/supernova)
+- PAYG project open fees per profile size
+- RLS policies: users read own wallet/transactions, service role writes all
+
+### Phase 2 — Pre-Transaction Gate (Job Launch Guard)
+
+The critical change: **before any pipeline job launches, the economy engine estimates the cost, places a credit hold, and blocks if insufficient balance.**
+
+**Flow:**
+```
+User clicks "Generate" in Studio
+  → POST /api/projects/{id}/pipeline/start
+    → gateway_app.py forwards to sidecar
+      → sidecar_app.py spawn_pipeline_phase()
+        → [EXISTING] check_team_quota()           ← team-level ceiling
+        → [NEW]      economy_preflight_gate()      ← user credit balance
+          1. Resolve user's active subscription tier
+          2. Look up API markup rate for that tier
+          3. Estimate project cost: base_api_cost × (1 + markup)
+          4. Add project open fee (PAYG only)
+          5. Check wallet balance ≥ estimated cost
+          6. Place credit hold (screenwire_credit_holds)
+          7. Debit hold amount from wallet
+          8. Return hold_id for settlement reference
+        → [EXISTING] queue pipeline job (with hold_id in payload metadata)
+```
+
+**Modified files:**
+| File | Change |
+|------|--------|
+| `web/sidecar_app.py` | Add `economy_preflight_gate()` call after `check_team_quota()`, pass `hold_id` into job payload |
+| `core/economy.py` | Implement `economy_preflight_gate(user_id, project_profile, tier)` |
+| `workers/supabase_pipeline_worker.py` | On job complete/fail, call `economy_settle_job()` with hold_id |
+
+**Error responses:**
+- `402 insufficient_credits` — wallet balance too low for estimated job cost
+- `402 subscription_required` — action requires a subscription (e.g., project count exceeded)
+
+### Phase 3 — Post-Job Settlement
+
+After a pipeline job completes, the worker settles the hold against actual costs.
+
+**Flow:**
+```
+Worker completes pipeline job
+  → economy_settle_job(hold_id, pipeline_job_id)
+    1. Sum actual API costs from screenwire_token_usage for this job
+    2. Apply tier markup: actual_cost × (1 + markup_rate)
+    3. Compare to hold amount
+    4. If actual < hold: release excess credits back to wallet
+    5. If actual > hold: debit additional credits (or flag overage)
+    6. Mark hold as 'settled', write ledger rows
+    7. Log settlement to screenwire_credit_transactions
+```
+
+**On job failure/cancellation:**
+- Release full hold back to wallet
+- Write `hold_release` ledger row
+- No credits consumed
+
+**Modified files:**
+| File | Change |
+|------|--------|
+| `core/economy_settlement.py` | `settle_job()`, `release_hold()` |
+| `workers/supabase_pipeline_worker.py` | Call settlement in `_mark_job_terminal()` |
+
+### Phase 4 — Subscription Lifecycle & Credit Grants
+
+**Monthly credit grant flow:**
+```
+Subscription period starts (or renews)
+  → economy_grant_subscription_credits(user_id, tier_id)
+    1. Credit included_credits to wallet
+    2. Write 'subscription_grant' ledger row
+    3. If prior period had unused sub credits, write 'expiry' ledger row
+```
+
+**Subscription state changes:**
+- `subscribe(user_id, tier_id)` — create subscription row, grant initial credits
+- `upgrade(user_id, new_tier_id)` — prorate remaining period, apply new tier
+- `cancel(user_id)` — mark status='cancelled', tier downgrades to free at period end
+- `renew(user_id)` — called by cron/webhook, grants next month's credits
+
+**New files:**
+| File | Purpose |
+|------|---------|
+| `core/economy_subscriptions.py` | Subscription lifecycle: subscribe, upgrade, cancel, renew |
+
+**Modified files:**
+| File | Change |
+|------|--------|
+| `web/team_console_api.py` | Add subscription management endpoints |
+
+### Phase 5 — Credit Pack Purchasing
+
+**Flow:**
+```
+User selects pack in Studio
+  → POST /api/economy/purchase-pack {pack_id: "blaze"}
+    1. Validate pack exists and is active
+    2. [Future: charge via Stripe]
+    3. Credit pack credits to wallet via economy_credit_credits()
+    4. Write 'pack_purchase' ledger row
+    5. Return updated balance
+```
+
+**API endpoints (all on gateway):**
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/api/economy/tiers` | List subscription tiers with features |
+| GET | `/api/economy/packs` | List credit packs with prices |
+| GET | `/api/economy/balance` | Current wallet balance + tier |
+| GET | `/api/economy/transactions` | Paginated ledger history |
+| GET | `/api/economy/estimate?profile=standard` | Cost estimate for a project at user's tier |
+| POST | `/api/economy/subscribe` | Start/change subscription |
+| POST | `/api/economy/cancel-subscription` | Cancel subscription |
+| POST | `/api/economy/purchase-pack` | Buy a credit pack |
+
+**New files:**
+| File | Purpose |
+|------|---------|
+| `web/economy_api.py` | FastAPI router for all economy endpoints |
+
+**Modified files:**
+| File | Change |
+|------|--------|
+| `web/gateway_app.py` | Mount economy router |
+
+### Phase 6 — Frontend Integration
+
+**New React components:**
+| Component | Purpose |
+|-----------|---------|
+| `src/components/economy/CreditBalance.tsx` | Header badge showing current credit balance |
+| `src/components/economy/SubscriptionManager.tsx` | Tier comparison + subscribe/upgrade/cancel |
+| `src/components/economy/CreditPackStore.tsx` | Pack purchase cards |
+| `src/components/economy/TransactionHistory.tsx` | Ledger table with filters |
+| `src/components/economy/CostEstimator.tsx` | Pre-launch cost preview before "Generate" |
+| `src/components/economy/InsufficientCreditsModal.tsx` | Shown on 402, links to pack store |
+
+**Modified React files:**
+| File | Change |
+|------|--------|
+| `src/config.ts` | Replace placeholder `pricingConfig` with real tier/pack data |
+| `src/sections/Pricing.tsx` | Render actual subscription tiers + credit packs |
+| `src/store/` | Add `economyStore.ts` (Zustand) for balance, tier, transactions |
+| `src/services/` | Add `economyService.ts` for API calls |
+| Project workspace header | Show credit balance badge |
+| Generate button | Pre-flight cost estimate + confirmation |
+
+### Phase 7 — API Cost Tracking Enhancement
+
+The existing `UsageTracker` already records per-call costs. The economy layer needs:
+
+1. **Markup-aware cost display**: Every `screenwire_token_usage` row gets a new column `user_cost_usd` = `estimated_cost_usd × (1 + markup_rate)` so the ledger can show what the user was charged vs. what the platform paid.
+
+2. **Per-phase cost rollups**: The settlement engine sums costs per pipeline job, not per API call. This uses the existing `usage_job_id` foreign key chain.
+
+**Modified files:**
+| File | Change |
+|------|--------|
+| `core/usage_tracking.py` | Add `user_cost_usd` calculation using tier markup |
+| `persistence/usage.py` | Add `sum_job_cost(pipeline_job_id)` method |
+
+---
+
+## 4. PAYG Project Open Fees
+
+PAYG users (no subscription) pay a flat fee per project launch, tiered by project profile:
+
+| Profile | Open Fee |
+|---------|----------|
+| Micro (1 scene) | $3.99 |
+| Light (3 scenes) | $7.99 |
+| Standard (10 scenes) | $14.99 |
+| Heavy (25 scenes) | $29.99 |
+
+These are stored in `screenwire_subscription_tiers.features` JSONB for the `free` tier, or in a dedicated `screenwire_project_open_fees` config table. The pre-flight gate adds this to the hold amount for PAYG users.
+
+Subscribers pay **no** project open fees — this is a key incentive to subscribe.
+
+---
+
+## 5. API Markup Rate Ladder
+
+The markup rate determines how much credits each API call costs relative to the platform's actual cost:
+
+| Tier | Markup | $1 of API costs user... | Platform margin |
+|------|--------|------------------------|-----------------|
+| PAYG (free) | 75% | $1.75 in credits | 43% |
+| Starter | 50% | $1.50 in credits | 33% |
+| Creator | 35% | $1.35 in credits | 26% |
+| Pro | 25% | $1.25 in credits | 20% |
+
+The markup is applied during settlement: `user_cost = actual_api_cost × (1 + markup_rate)`.
+
+---
+
+## 6. Integration Points Summary
+
+### Existing code that needs modification:
+
+```
+web/sidecar_app.py           — Add economy_preflight_gate() in spawn_pipeline_phase()
+web/gateway_app.py           — Mount economy_api router
+workers/supabase_pipeline_worker.py — Call economy_settle_job() on terminal status
+core/usage_tracking.py       — Add user_cost_usd with markup
+persistence/__init__.py      — Register economy persistence
+access/tiers.py              — Map subscription tiers to role capabilities
+apps/morpheus-studio/src/config.ts — Real pricing data
+apps/morpheus-studio/src/sections/Pricing.tsx — Live tier cards
+```
+
+### New code:
+
+```
+supabase/migrations/YYYYMMDD_economy_schema.sql
+core/economy.py
+core/economy_settlement.py
+core/economy_subscriptions.py
+persistence/economy.py
+web/economy_api.py
+apps/morpheus-studio/src/components/economy/    (6 components)
+apps/morpheus-studio/src/store/economyStore.ts
+apps/morpheus-studio/src/services/economyService.ts
+```
+
+---
+
+## 7. Rollout Strategy
+
+1. **Migration first** — Deploy schema migration. All new tables are additive; no existing tables are altered destructively. The `economy_preflight_gate()` auto-creates a wallet for trial users on first encounter (via `economy_credit_credits()` upsert) and defaults to allowing all requests when the economy is disabled via env var (graceful degradation).
+
+2. **Backend second** — Deploy `core/economy.py`, settlement, persistence, and API routes. The gate is initially in **audit mode**: logs what it would block but doesn't actually block. This lets us verify cost estimates match reality.
+
+3. **Enable gate** — Flip `SCREENWIRE_ECONOMY_ENABLED=true` env var to activate hard blocking. Before this, all users run as-if PAYG with unlimited credits.
+
+4. **Frontend third** — Deploy pricing page, credit balance, pack store, and the pre-launch cost estimator. Users can now see and manage their economy.
+
+5. **Stripe integration** — Phase 2 follow-up. Initially, subscriptions and pack purchases are admin-granted (internal testing). Stripe Checkout + webhooks added as a separate PR.
+
+---
+
+## 8. Environment Variables
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `SCREENWIRE_ECONOMY_ENABLED` | `false` | Master switch for credit gate enforcement |
+| `SCREENWIRE_ECONOMY_AUDIT_MODE` | `true` | Log blocks but don't enforce (for testing) |
+| `SCREENWIRE_DEFAULT_TRIAL_CREDITS` | `5.00` | Credits granted on trial invite redemption |
+| `SCREENWIRE_TRIAL_FRAME_CAP` | `30` | Max frame budget for trial-role users |
+| `SCREENWIRE_HOLD_BUFFER_PERCENT` | `0.20` | Hold 20% more than estimate to absorb variance |
+| `SCREENWIRE_STRIPE_SECRET_KEY` | — | Stripe API key (Phase 2) |
+| `SCREENWIRE_STRIPE_WEBHOOK_SECRET` | — | Stripe webhook signing secret (Phase 2) |
+
+---
+
+## 9. Testing Plan
+
+| Test | Type | Coverage |
+|------|------|----------|
+| Wallet debit/credit RPCs | Unit (SQL) | Atomic balance updates, insufficient balance rejection |
+| `economy_preflight_gate()` | Unit (Python) | Tier resolution, cost estimation, hold creation, 402 on low balance |
+| `economy_settle_job()` | Unit (Python) | Hold settlement, excess release, overage handling |
+| Subscription lifecycle | Integration | Subscribe → grant → usage → renew → cancel → expiry |
+| Pack purchase flow | Integration | Purchase → credit → balance update → ledger row |
+| End-to-end pipeline with gate | E2E | Generate project → hold → execute → settle → ledger |
+| Concurrent wallet operations | Stress | Multiple simultaneous holds on same wallet (row locking) |
+
+---
+
+## 10. File Manifest
+
+Files planned for creation or modification during implementation:
+
+### New Files
+- `docs/ECONOMY_INSTALL_PLAN.md` — This document
+- `supabase/migrations/YYYYMMDD_economy_schema.sql` — Database schema
+- `core/economy.py` — Economy engine
+- `core/economy_settlement.py` — Post-job settlement
+- `core/economy_subscriptions.py` — Subscription lifecycle
+- `persistence/economy.py` — Economy persistence layer
+- `web/economy_api.py` — Economy REST API router
+- `apps/morpheus-studio/src/components/economy/` — React components (6 files)
+- `apps/morpheus-studio/src/store/economyStore.ts` — Zustand store
+- `apps/morpheus-studio/src/services/economyService.ts` — API service
+- `tests/test_economy.py` — Economy unit tests
+- `tests/test_economy_settlement.py` — Settlement unit tests
+
+### Modified Files
+- `web/sidecar_app.py` — Add `economy_preflight_gate()` call
+- `web/gateway_app.py` — Mount economy router
+- `workers/supabase_pipeline_worker.py` — Call settlement on job terminal
+- `core/usage_tracking.py` — Add `user_cost_usd` with markup
+- `persistence/__init__.py` — Register economy persistence
+- `access/tiers.py` — Map subscription tiers
+- `apps/morpheus-studio/src/config.ts` — Real pricing config
+- `apps/morpheus-studio/src/sections/Pricing.tsx` — Live tier rendering
+- `.env.example` — Add economy env vars
 ```
 
 ## `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md`
@@ -95401,6 +96803,7 @@ from persistence.runtime import SupabasePersistence
 from persistence.runtime import get_persistence_client as _get_runtime_persistence_client
 from persistence.teams import Teams
 from persistence.usage import Usage
+from persistence.economy import Economy
 
 
 @dataclass(frozen=True, slots=True)
@@ -95416,6 +96819,7 @@ class PersistenceBundle:
     grants: Grants
     teams: Teams
     usage: Usage
+    economy: Economy
     assets: Assets
     whitelist: Whitelist
     contact_requests: ContactRequests
@@ -95434,6 +96838,7 @@ class PersistenceBundle:
             grants=_as_domain(client, Grants, "grants"),
             teams=_as_domain(client, Teams, "teams"),
             usage=_as_domain(client, Usage, "usage"),
+            economy=_as_domain(client, Economy, "economy"),
             assets=_as_domain(client, Assets, "assets"),
             whitelist=_as_domain(client, Whitelist, "whitelist"),
             contact_requests=_as_domain(client, ContactRequests, "contact_requests"),
@@ -95518,6 +96923,10 @@ def get_beta_signups_persistence(http_client: Any | None = None) -> BetaSignups 
     return _get_domain("beta_signups", http_client)
 
 
+def get_economy_persistence(http_client: Any | None = None) -> Economy | None:
+    return _get_domain("economy", http_client)
+
+
 def get_alpha_persistence(http_client: Any | None = None) -> Alpha | None:
     return _get_domain("alpha", http_client)
 
@@ -95538,9 +96947,11 @@ __all__ = [
     "SupabasePersistence",
     "SupabaseSettings",
     "Teams",
+    "Economy",
     "Usage",
     "Whitelist",
     "bundle_from_client",
+    "get_economy_persistence",
     "get_alpha_persistence",
     "get_assets_persistence",
     "get_beta_signups_persistence",
@@ -95979,7 +97390,7 @@ from media.paths import (
     video_clips_dir,
 )
 from persistence.graph_snapshots import _lift_world_lock_pre_persist
-from persistence.usage import Usage
+from persistence.economy import Economy
 from core.logging import configure_logging, log_event
 
 LOGGER = configure_logging("screenwire-runtime")
@@ -96184,7 +97595,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     return True
 
 
-class Assets(Usage):
+class Assets(Economy):
     async def get_asset_by_rel_path(self, project_id: str, rel_path: str) -> dict[str, Any] | None:
         rows = await self.select_rows(
             SCREENWIRE_PROJECT_ASSETS_TABLE,
@@ -97916,6 +99327,317 @@ class SupabaseClient:
 
 
 __all__ = ["SupabaseClient", "SupabaseSettings"]
+```
+
+## `persistence/economy.py`
+
+```python
+"""Economy persistence — Supabase CRUD for credit wallets, transactions,
+holds, subscriptions, tiers, and packs.
+
+Follows the same mixin pattern as ``persistence/usage.py``.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from persistence.usage import Usage
+
+SUBSCRIPTION_TIERS_TABLE = "screenwire_subscription_tiers"
+CREDIT_PACKS_TABLE = "screenwire_credit_packs"
+USER_SUBSCRIPTIONS_TABLE = "screenwire_user_subscriptions"
+CREDIT_WALLETS_TABLE = "screenwire_credit_wallets"
+CREDIT_TRANSACTIONS_TABLE = "screenwire_credit_transactions"
+CREDIT_HOLDS_TABLE = "screenwire_credit_holds"
+
+WALLET_COLUMNS = "user_id,balance_credits,lifetime_purchased,lifetime_spent,lifetime_granted,updated_at"
+TRANSACTION_COLUMNS = (
+    "id,user_id,kind,credits,balance_after,reference_id,reference_kind,"
+    "tier_id,api_markup_rate,description,metadata,created_at"
+)
+HOLD_COLUMNS = (
+    "id,user_id,pipeline_job_id,hold_credits,status,estimated_cost_usd,"
+    "actual_cost_usd,settled_credits,tier_id,api_markup_rate,created_at,settled_at"
+)
+SUBSCRIPTION_COLUMNS = (
+    "id,user_id,tier_id,status,current_period_start,current_period_end,"
+    "stripe_subscription_id,stripe_customer_id,metadata,created_at,updated_at"
+)
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class Economy(Usage):
+    """Economy persistence mixin — adds credit/wallet CRUD on top of Usage."""
+
+    # -- Tiers & Packs (read-only reference) ----------------------------------
+
+    async def list_subscription_tiers(self, *, active_only: bool = True) -> list[dict[str, Any]]:
+        filters: dict[str, str] = {"order": "display_order.asc"}
+        if active_only:
+            filters["active"] = "eq.true"
+        return await self.select_rows(SUBSCRIPTION_TIERS_TABLE, filters=filters)
+
+    async def get_subscription_tier(self, tier_id: str) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            SUBSCRIPTION_TIERS_TABLE,
+            filters={"id": f"eq.{tier_id}", "limit": "1"},
+        )
+        return rows[0] if rows else None
+
+    async def list_credit_packs(self, *, active_only: bool = True) -> list[dict[str, Any]]:
+        filters: dict[str, str] = {"order": "display_order.asc"}
+        if active_only:
+            filters["active"] = "eq.true"
+        return await self.select_rows(CREDIT_PACKS_TABLE, filters=filters)
+
+    async def get_credit_pack(self, pack_id: str) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            CREDIT_PACKS_TABLE,
+            filters={"id": f"eq.{pack_id}", "limit": "1"},
+        )
+        return rows[0] if rows else None
+
+    # -- Wallet ----------------------------------------------------------------
+
+    async def get_wallet(self, user_id: str) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            CREDIT_WALLETS_TABLE,
+            filters={"user_id": f"eq.{user_id}", "limit": "1"},
+            columns=WALLET_COLUMNS,
+        )
+        return rows[0] if rows else None
+
+    async def credit_credits(
+        self,
+        user_id: str,
+        credits: float,
+        kind: str,
+        *,
+        reference_id: str | None = None,
+        reference_kind: str | None = None,
+        tier_id: str | None = None,
+        description: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.rpc(
+            "economy_credit_credits",
+            payload={
+                "p_user_id": user_id,
+                "p_credits": credits,
+                "p_kind": kind,
+                "p_reference_id": reference_id,
+                "p_reference_kind": reference_kind,
+                "p_tier_id": tier_id,
+                "p_description": description,
+                "p_metadata": metadata or {},
+            },
+        )
+
+    async def debit_credits(
+        self,
+        user_id: str,
+        credits: float,
+        kind: str,
+        *,
+        reference_id: str | None = None,
+        reference_kind: str | None = None,
+        tier_id: str | None = None,
+        markup_rate: float | None = None,
+        description: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.rpc(
+            "economy_debit_credits",
+            payload={
+                "p_user_id": user_id,
+                "p_credits": credits,
+                "p_kind": kind,
+                "p_reference_id": reference_id,
+                "p_reference_kind": reference_kind,
+                "p_tier_id": tier_id,
+                "p_markup_rate": markup_rate,
+                "p_description": description,
+                "p_metadata": metadata or {},
+            },
+        )
+
+    # -- Transactions (ledger reads) -------------------------------------------
+
+    async def list_transactions(
+        self,
+        user_id: str,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        kind: str | None = None,
+    ) -> list[dict[str, Any]]:
+        filters: dict[str, str] = {
+            "user_id": f"eq.{user_id}",
+            "order": "created_at.desc",
+            "limit": str(min(max(1, limit), 500)),
+            "offset": str(max(0, offset)),
+        }
+        if kind:
+            filters["kind"] = f"eq.{kind}"
+        return await self.select_rows(
+            CREDIT_TRANSACTIONS_TABLE,
+            filters=filters,
+            columns=TRANSACTION_COLUMNS,
+        )
+
+    # -- Holds -----------------------------------------------------------------
+
+    async def create_hold(
+        self,
+        user_id: str,
+        pipeline_job_id: str,
+        hold_credits: float,
+        estimated_cost_usd: float,
+        tier_id: str,
+        api_markup_rate: float,
+    ) -> dict[str, Any]:
+        rows = await self.upsert_rows(
+            CREDIT_HOLDS_TABLE,
+            {
+                "user_id": user_id,
+                "pipeline_job_id": pipeline_job_id,
+                "hold_credits": hold_credits,
+                "estimated_cost_usd": estimated_cost_usd,
+                "tier_id": tier_id,
+                "api_markup_rate": api_markup_rate,
+                "status": "held",
+            },
+            on_conflict="id",
+        )
+        return rows[0]
+
+    async def get_hold(self, hold_id: str) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            CREDIT_HOLDS_TABLE,
+            filters={"id": f"eq.{hold_id}", "limit": "1"},
+            columns=HOLD_COLUMNS,
+        )
+        return rows[0] if rows else None
+
+    async def get_active_hold_for_job(self, pipeline_job_id: str) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            CREDIT_HOLDS_TABLE,
+            filters={
+                "pipeline_job_id": f"eq.{pipeline_job_id}",
+                "status": "eq.held",
+                "limit": "1",
+            },
+            columns=HOLD_COLUMNS,
+        )
+        return rows[0] if rows else None
+
+    async def settle_hold(
+        self,
+        hold_id: str,
+        actual_cost_usd: float,
+        settled_credits: float,
+    ) -> list[dict[str, Any]]:
+        return await self.upsert_rows(
+            CREDIT_HOLDS_TABLE,
+            {
+                "id": hold_id,
+                "status": "settled",
+                "actual_cost_usd": actual_cost_usd,
+                "settled_credits": settled_credits,
+                "settled_at": _utc_now(),
+            },
+            on_conflict="id",
+        )
+
+    async def release_hold(self, hold_id: str) -> list[dict[str, Any]]:
+        return await self.upsert_rows(
+            CREDIT_HOLDS_TABLE,
+            {
+                "id": hold_id,
+                "status": "released",
+                "actual_cost_usd": 0,
+                "settled_credits": 0,
+                "settled_at": _utc_now(),
+            },
+            on_conflict="id",
+        )
+
+    # -- Subscriptions ---------------------------------------------------------
+
+    async def get_active_subscription(self, user_id: str) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            USER_SUBSCRIPTIONS_TABLE,
+            filters={
+                "user_id": f"eq.{user_id}",
+                "status": "in.(active,trialing,past_due)",
+                "order": "created_at.desc",
+                "limit": "1",
+            },
+            columns=SUBSCRIPTION_COLUMNS,
+        )
+        return rows[0] if rows else None
+
+    async def create_subscription(
+        self,
+        user_id: str,
+        tier_id: str,
+        *,
+        period_end: str,
+        status: str = "active",
+        stripe_subscription_id: str | None = None,
+        stripe_customer_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        rows = await self.upsert_rows(
+            USER_SUBSCRIPTIONS_TABLE,
+            {
+                "user_id": user_id,
+                "tier_id": tier_id,
+                "status": status,
+                "current_period_start": _utc_now(),
+                "current_period_end": period_end,
+                "stripe_subscription_id": stripe_subscription_id,
+                "stripe_customer_id": stripe_customer_id,
+                "metadata": metadata or {},
+            },
+            on_conflict="id",
+        )
+        return rows[0]
+
+    async def cancel_subscription(self, subscription_id: str) -> list[dict[str, Any]]:
+        return await self.upsert_rows(
+            USER_SUBSCRIPTIONS_TABLE,
+            {
+                "id": subscription_id,
+                "status": "cancelled",
+                "updated_at": _utc_now(),
+            },
+            on_conflict="id",
+        )
+
+    # -- Sum job cost for settlement -------------------------------------------
+
+    async def sum_job_cost(self, pipeline_job_id: str) -> float:
+        """Sum estimated_cost_usd from token_usage rows for a pipeline job."""
+        rows = await self.select_rows(
+            "screenwire_token_usage",
+            filters={
+                "usage_job_id": f"eq.{pipeline_job_id}",
+                "select": "estimated_cost_usd",
+            },
+            columns="estimated_cost_usd",
+        )
+        total = 0.0
+        for row in rows:
+            try:
+                total += float(row.get("estimated_cost_usd") or 0)
+            except (TypeError, ValueError):
+                pass
+        return total
 ```
 
 ## `persistence/grants.py`
@@ -161221,9 +162943,24 @@ def _path_is_cast_identity_reference(path_value: str) -> bool:
     return path.startswith("cast/composites/") or "/cast/composites/" in path
 
 
-def _path_is_cast_state_reference(path_value: str) -> bool:
-    path = str(path_value or "").replace("\\", "/")
-    return path.startswith("cast/variants/") or "/cast/variants/" in path
+def _reference_path_text(path_value: str | Path) -> str:
+    return str(path_value or "").replace("\\", "/").lstrip("/")
+
+
+def _path_basename_matches_id(path_value: str | Path, entity_id: str) -> bool:
+    if not entity_id:
+        return True
+    stem = Path(_reference_path_text(path_value)).stem
+    return stem == entity_id or stem.startswith(f"{entity_id}_")
+
+
+def _path_is_cast_state_reference(path_value: str, cast_id: str = "") -> bool:
+    path = _reference_path_text(path_value)
+    return (
+        ("cast/variants/" in path or "cast/states/" in path)
+        and "cast/composites/" not in path
+        and _path_basename_matches_id(path, cast_id)
+    )
 
 
 def _existing_project_rel_path(project_dir: Path, path_value: str) -> str | None:
@@ -161271,7 +163008,7 @@ def _frame_cast_state_tags(graph: dict[str, Any], cast_id: str) -> set[str]:
                 continue
             if str(state.get("cast_id") or "").strip() != cast_id:
                 continue
-            for key in ("active_state_tag", "state_tag", "clothing_state"):
+            for key in ("active_state_tag", "state_tag", "state", "clothing_state"):
                 tag = str(state.get(key) or "").strip()
                 if tag:
                     tags.add(tag)
@@ -161298,7 +163035,7 @@ def _cast_state_reference_candidates(
         source: str,
     ) -> None:
         rel = _existing_project_rel_path(project_dir, path_value)
-        if not rel or not _path_is_cast_state_reference(rel) or rel in seen_paths:
+        if not rel or not _path_is_cast_state_reference(rel, cast_id) or rel in seen_paths:
             return
         seen_paths.add(rel)
         candidates.append(
@@ -161338,7 +163075,7 @@ def _cast_state_reference_candidates(
         for state_tag in sorted(_frame_cast_state_tags(graph, cast_id) or {"base"}):
             add_variant_paths(state_tag, {}, source="frame_cast_state")
 
-    if payload_image_path and _path_is_cast_state_reference(payload_image_path):
+    if payload_image_path and _path_is_cast_state_reference(payload_image_path, cast_id):
         add_candidate(payload_image_path, state_tag="payload", source="payload")
 
     return candidates
@@ -181538,6 +183275,383 @@ as $$
 $$;
 ```
 
+## `supabase/migrations/20260525000000_economy_schema.sql`
+
+```
+-- Economy Install — credit-based economy schema.
+-- Tables: subscription_tiers, credit_packs, user_subscriptions,
+--         credit_wallets, credit_transactions, credit_holds.
+-- RPCs:   economy_debit_credits(), economy_credit_credits().
+-- Also updates screenwire_tier_defaults to include 'trial'.
+
+-- ---------------------------------------------------------------------------
+-- 1. Subscription tiers (reference / config)
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_subscription_tiers (
+    id                  text primary key,
+    name                text not null,
+    monthly_price_usd   numeric(10,2) not null default 0,
+    included_credits    numeric(10,2) not null default 0,
+    api_markup_rate     numeric(5,4) not null default 0.7500,
+    max_active_projects integer,
+    features            jsonb not null default '{}'::jsonb,
+    priority_queue      boolean not null default false,
+    display_order       integer not null default 0,
+    active              boolean not null default true,
+    created_at          timestamptz not null default now(),
+    updated_at          timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 2. Credit packs (reference / config)
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_credit_packs (
+    id              text primary key,
+    name            text not null,
+    price_usd       numeric(10,2) not null,
+    credits         numeric(10,2) not null,
+    display_order   integer not null default 0,
+    active          boolean not null default true,
+    created_at      timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 3. User subscriptions (per-user state)
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_user_subscriptions (
+    id                      uuid primary key default gen_random_uuid(),
+    user_id                 uuid not null references auth.users(id) on delete cascade,
+    tier_id                 text not null references public.screenwire_subscription_tiers(id),
+    status                  text not null default 'active'
+                            check (status in ('active','cancelled','past_due','trialing')),
+    current_period_start    timestamptz not null default now(),
+    current_period_end      timestamptz not null,
+    stripe_subscription_id  text,
+    stripe_customer_id      text,
+    metadata                jsonb not null default '{}'::jsonb,
+    created_at              timestamptz not null default now(),
+    updated_at              timestamptz not null default now()
+);
+
+-- Unique constraint covers all "current" subscription states to prevent
+-- multiple concurrent subscriptions per user.
+create unique index if not exists ux_user_subscriptions_current
+    on public.screenwire_user_subscriptions(user_id)
+    where status in ('active','trialing','past_due');
+
+-- ---------------------------------------------------------------------------
+-- 4. Credit wallets (per-user balance)
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_credit_wallets (
+    user_id             uuid primary key references auth.users(id) on delete cascade,
+    balance_credits     numeric(12,4) not null default 0
+                        check (balance_credits >= 0),
+    lifetime_purchased  numeric(12,4) not null default 0,
+    lifetime_spent      numeric(12,4) not null default 0,
+    lifetime_granted    numeric(12,4) not null default 0,
+    updated_at          timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 5. Credit transactions (immutable ledger)
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_credit_transactions (
+    id                  uuid primary key default gen_random_uuid(),
+    user_id             uuid not null references auth.users(id) on delete cascade,
+    kind                text not null check (kind in (
+        'subscription_grant',
+        'pack_purchase',
+        'job_hold',
+        'job_settle',
+        'hold_release',
+        'admin_grant',
+        'admin_debit',
+        'refund',
+        'expiry',
+        'trial_grant'
+    )),
+    credits             numeric(12,4) not null,
+    balance_after       numeric(12,4) not null,
+    reference_id        text,
+    reference_kind      text,
+    tier_id             text,
+    api_markup_rate     numeric(5,4),
+    description         text,
+    metadata            jsonb not null default '{}'::jsonb,
+    created_at          timestamptz not null default now()
+);
+
+create index if not exists ix_credit_txn_user
+    on public.screenwire_credit_transactions(user_id, created_at desc);
+create index if not exists ix_credit_txn_ref
+    on public.screenwire_credit_transactions(reference_id)
+    where reference_id is not null;
+create index if not exists ix_credit_txn_kind
+    on public.screenwire_credit_transactions(kind, created_at desc);
+
+-- ---------------------------------------------------------------------------
+-- 6. Credit holds (in-flight job reservations)
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_credit_holds (
+    id                  uuid primary key default gen_random_uuid(),
+    user_id             uuid not null references auth.users(id) on delete cascade,
+    pipeline_job_id     text not null,
+    hold_credits        numeric(12,4) not null check (hold_credits > 0),
+    status              text not null default 'held'
+                        check (status in ('held','settled','released')),
+    estimated_cost_usd  numeric(12,4),
+    actual_cost_usd     numeric(12,4),
+    settled_credits     numeric(12,4),
+    tier_id             text not null,
+    api_markup_rate     numeric(5,4) not null,
+    created_at          timestamptz not null default now(),
+    settled_at          timestamptz
+);
+
+create index if not exists ix_credit_holds_user_active
+    on public.screenwire_credit_holds(user_id) where status = 'held';
+create index if not exists ix_credit_holds_job
+    on public.screenwire_credit_holds(pipeline_job_id);
+
+-- ---------------------------------------------------------------------------
+-- 7. RLS policies
+-- ---------------------------------------------------------------------------
+
+alter table public.screenwire_subscription_tiers  enable row level security;
+alter table public.screenwire_credit_packs         enable row level security;
+alter table public.screenwire_user_subscriptions   enable row level security;
+alter table public.screenwire_credit_wallets       enable row level security;
+alter table public.screenwire_credit_transactions  enable row level security;
+alter table public.screenwire_credit_holds         enable row level security;
+
+-- Tiers + packs: public read, service role writes.
+drop policy if exists "anyone can read subscription tiers" on public.screenwire_subscription_tiers;
+create policy "anyone can read subscription tiers"
+    on public.screenwire_subscription_tiers for select using (true);
+
+drop policy if exists "service role manages subscription tiers" on public.screenwire_subscription_tiers;
+create policy "service role manages subscription tiers"
+    on public.screenwire_subscription_tiers for all
+    using (auth.role() = 'service_role');
+
+drop policy if exists "anyone can read credit packs" on public.screenwire_credit_packs;
+create policy "anyone can read credit packs"
+    on public.screenwire_credit_packs for select using (true);
+
+drop policy if exists "service role manages credit packs" on public.screenwire_credit_packs;
+create policy "service role manages credit packs"
+    on public.screenwire_credit_packs for all
+    using (auth.role() = 'service_role');
+
+-- User subscriptions: own-row read, service role writes.
+drop policy if exists "users read own subscriptions" on public.screenwire_user_subscriptions;
+create policy "users read own subscriptions"
+    on public.screenwire_user_subscriptions for select
+    using (auth.uid() = user_id);
+
+drop policy if exists "service role manages user subscriptions" on public.screenwire_user_subscriptions;
+create policy "service role manages user subscriptions"
+    on public.screenwire_user_subscriptions for all
+    using (auth.role() = 'service_role');
+
+-- Wallets: own-row read, service role writes.
+drop policy if exists "users read own wallet" on public.screenwire_credit_wallets;
+create policy "users read own wallet"
+    on public.screenwire_credit_wallets for select
+    using (auth.uid() = user_id);
+
+drop policy if exists "service role manages wallets" on public.screenwire_credit_wallets;
+create policy "service role manages wallets"
+    on public.screenwire_credit_wallets for all
+    using (auth.role() = 'service_role');
+
+-- Transactions: own-row read, service role writes.
+drop policy if exists "users read own transactions" on public.screenwire_credit_transactions;
+create policy "users read own transactions"
+    on public.screenwire_credit_transactions for select
+    using (auth.uid() = user_id);
+
+drop policy if exists "service role manages transactions" on public.screenwire_credit_transactions;
+create policy "service role manages transactions"
+    on public.screenwire_credit_transactions for all
+    using (auth.role() = 'service_role');
+
+-- Holds: own-row read, service role writes.
+drop policy if exists "users read own holds" on public.screenwire_credit_holds;
+create policy "users read own holds"
+    on public.screenwire_credit_holds for select
+    using (auth.uid() = user_id);
+
+drop policy if exists "service role manages holds" on public.screenwire_credit_holds;
+create policy "service role manages holds"
+    on public.screenwire_credit_holds for all
+    using (auth.role() = 'service_role');
+
+-- ---------------------------------------------------------------------------
+-- 8. Atomic RPCs
+-- ---------------------------------------------------------------------------
+
+-- Debit credits and write ledger row in one transaction.
+create or replace function public.economy_debit_credits(
+    p_user_id uuid,
+    p_credits numeric,
+    p_kind text,
+    p_reference_id text default null,
+    p_reference_kind text default null,
+    p_tier_id text default null,
+    p_markup_rate numeric default null,
+    p_description text default null,
+    p_metadata jsonb default '{}'::jsonb
+) returns public.screenwire_credit_transactions
+language plpgsql as $$
+declare
+    v_wallet public.screenwire_credit_wallets;
+    v_txn public.screenwire_credit_transactions;
+begin
+    if p_credits <= 0 then
+        raise exception 'invalid_amount: p_credits must be positive, got %', p_credits;
+    end if;
+
+    select * into v_wallet from public.screenwire_credit_wallets
+    where user_id = p_user_id for update;
+
+    if not found then
+        raise exception 'wallet_not_found: %', p_user_id;
+    end if;
+
+    if v_wallet.balance_credits < p_credits then
+        raise exception 'insufficient_credits: balance=%, required=%',
+            v_wallet.balance_credits, p_credits;
+    end if;
+
+    update public.screenwire_credit_wallets
+    set balance_credits = balance_credits - p_credits,
+        lifetime_spent = lifetime_spent + p_credits,
+        updated_at = now()
+    where user_id = p_user_id;
+
+    insert into public.screenwire_credit_transactions
+        (user_id, kind, credits, balance_after, reference_id, reference_kind,
+         tier_id, api_markup_rate, description, metadata)
+    values
+        (p_user_id, p_kind, -p_credits,
+         v_wallet.balance_credits - p_credits,
+         p_reference_id, p_reference_kind,
+         p_tier_id, p_markup_rate, p_description, p_metadata)
+    returning * into v_txn;
+
+    return v_txn;
+end;
+$$;
+
+-- Credit (deposit) credits and write ledger row.
+create or replace function public.economy_credit_credits(
+    p_user_id uuid,
+    p_credits numeric,
+    p_kind text,
+    p_reference_id text default null,
+    p_reference_kind text default null,
+    p_tier_id text default null,
+    p_description text default null,
+    p_metadata jsonb default '{}'::jsonb
+) returns public.screenwire_credit_transactions
+language plpgsql as $$
+declare
+    v_balance numeric;
+    v_txn public.screenwire_credit_transactions;
+begin
+    insert into public.screenwire_credit_wallets (user_id, balance_credits, lifetime_granted, lifetime_purchased)
+    values (
+        p_user_id,
+        p_credits,
+        case when p_kind in ('subscription_grant','admin_grant','trial_grant') then p_credits else 0 end,
+        case when p_kind = 'pack_purchase' then p_credits else 0 end
+    )
+    on conflict (user_id) do update
+    set balance_credits = screenwire_credit_wallets.balance_credits + p_credits,
+        lifetime_granted = screenwire_credit_wallets.lifetime_granted +
+            case when p_kind in ('subscription_grant','admin_grant','trial_grant') then p_credits else 0 end,
+        lifetime_purchased = screenwire_credit_wallets.lifetime_purchased +
+            case when p_kind = 'pack_purchase' then p_credits else 0 end,
+        updated_at = now()
+    returning balance_credits into v_balance;
+
+    insert into public.screenwire_credit_transactions
+        (user_id, kind, credits, balance_after, reference_id, reference_kind,
+         tier_id, description, metadata)
+    values
+        (p_user_id, p_kind, p_credits, v_balance,
+         p_reference_id, p_reference_kind, p_tier_id, p_description, p_metadata)
+    returning * into v_txn;
+
+    return v_txn;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 9. Update existing screenwire_tier_defaults to include 'trial'
+-- ---------------------------------------------------------------------------
+
+alter table public.screenwire_tier_defaults
+    drop constraint if exists screenwire_tier_defaults_tier_check;
+alter table public.screenwire_tier_defaults
+    add constraint screenwire_tier_defaults_tier_check
+    check (tier in ('free', 'trial', 'pro', 'team', 'enterprise'));
+
+insert into public.screenwire_tier_defaults
+    (tier, jobs_limit_monthly, tokens_limit_monthly, cost_limit_monthly_usd, alert_threshold_percent, feature_flags)
+values
+    ('trial', 10, 50000, 5.00, 80, '{"can_export_csv": false, "can_forecast": false, "history_days": 7, "max_frame_budget": 30}'::jsonb)
+on conflict (tier) do update set
+    jobs_limit_monthly      = excluded.jobs_limit_monthly,
+    tokens_limit_monthly    = excluded.tokens_limit_monthly,
+    cost_limit_monthly_usd  = excluded.cost_limit_monthly_usd,
+    alert_threshold_percent = excluded.alert_threshold_percent,
+    feature_flags           = excluded.feature_flags,
+    updated_at              = timezone('utc', now());
+
+-- ---------------------------------------------------------------------------
+-- 10. Seed data — subscription tiers and credit packs
+-- ---------------------------------------------------------------------------
+
+insert into public.screenwire_subscription_tiers (id, name, monthly_price_usd, included_credits, api_markup_rate, max_active_projects, features, priority_queue, display_order)
+values
+    ('payg',    'Pay As You Go', 0,     0,      0.7500, null, '{"open_fees": {"micro": 3.99, "light": 7.99, "standard": 14.99, "heavy": 29.99}}'::jsonb, false, 0),
+    ('trial',   'Trial',         0,     5.00,   0.7500, 1,    '{"max_frame_budget": 30, "invite_only": true}'::jsonb,                                     false, 1),
+    ('starter', 'Starter',       24.99, 35.00,  0.5000, 5,    '{}'::jsonb,                                                                                 false, 2),
+    ('creator', 'Creator',       44.99, 65.00,  0.3500, 15,   '{}'::jsonb,                                                                                 true,  3),
+    ('pro',     'Pro',           69.99, 100.00, 0.2500, null, '{"priority_queue": true}'::jsonb,                                                           true,  4)
+on conflict (id) do update set
+    name                = excluded.name,
+    monthly_price_usd   = excluded.monthly_price_usd,
+    included_credits    = excluded.included_credits,
+    api_markup_rate     = excluded.api_markup_rate,
+    max_active_projects = excluded.max_active_projects,
+    features            = excluded.features,
+    priority_queue      = excluded.priority_queue,
+    display_order       = excluded.display_order,
+    updated_at          = now();
+
+insert into public.screenwire_credit_packs (id, name, price_usd, credits, display_order)
+values
+    ('spark',     'Spark',     4.99,   5.00,  0),
+    ('flame',     'Flame',     9.99,   12.00, 1),
+    ('blaze',     'Blaze',     24.99,  35.00, 2),
+    ('inferno',   'Inferno',   49.99,  75.00, 3),
+    ('supernova', 'Supernova', 99.99,  175.00, 4)
+on conflict (id) do update set
+    name          = excluded.name,
+    price_usd     = excluded.price_usd,
+    credits       = excluded.credits,
+    display_order = excluded.display_order;
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -187137,6 +189251,67 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
     assert payload["coverImageUrl"] == "/api/demo/featured/file/reports/project_cover.png"
     assert payload["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/composed/f_001_gen.png"
     assert payload["timeline"][0]["videoUrl"] == "/api/demo/featured/file/video/clips/f_001.mp4"
+
+
+def test_public_featured_demo_project_skips_generated_placeholder_cover(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_fallback_cover"
+    project_dir = tmp_path / owner_id / project_id
+    reports_dir = project_dir / "reports"
+    reports_dir.mkdir(parents=True)
+    (reports_dir / "project_cover.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (reports_dir / "project_cover_meta.json").write_text(
+        json.dumps({"generationStatus": "fallback", "model": "local/fallback-poster"}),
+        encoding="utf-8",
+    )
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Fallback Cover Demo",
+                "frames": [
+                    {
+                        "frameId": "f_001",
+                        "sequenceIndex": 1,
+                        "generatedImagePath": "frames/composed/f_001_gen.png",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def project_asset_urls(selected_project_id: str, logical_paths: list[str] | None = None) -> dict[str, str]:
+        assert selected_project_id == project_id
+        assert logical_paths is not None
+        assert "reports/project_cover.png" not in logical_paths
+        assert "frames/composed/f_001_gen.png" in logical_paths
+        return {
+            "frames/composed/f_001_gen.png#frame": "https://cdn.example.test/frame-large.webp",
+            "frames/composed/f_001_gen.png#thumb": "https://cdn.example.test/frame-thumb.webp",
+        }
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Fallback Cover Demo",
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+        project_asset_urls=project_asset_urls,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["coverImageUrl"] is None
+    assert payload["posterUrl"] == "https://cdn.example.test/frame-large.webp"
+    assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame-large.webp"
 
 
 def test_public_featured_demo_project_uses_graph_frames_when_manifest_frames_empty(tmp_path: Path) -> None:
@@ -201403,6 +203578,168 @@ def test_project_cover_entity_candidates_never_use_cast_identity_reference(tmp_p
     assert candidates[0]["entityType"] == "cast"
     assert candidates[0]["imagePath"] == "cast/variants/cast_nova_base.png"
     assert candidates[0]["imageKind"] == "cast_state"
+
+
+def test_project_cover_generation_rejects_stale_payload_state_from_other_cast(tmp_path: Path) -> None:
+    state_path = tmp_path / "cast" / "variants" / "cast_mei_ceremony.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
+    other_state_path = tmp_path / "cast" / "variants" / "cast_other_base.png"
+    other_state_path.write_bytes(b"other cast state image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {
+                    "f_001": {
+                        "cast_visible": [
+                            {
+                                "cast_id": "cast_mei",
+                                "frame_id": "f_001",
+                                "active_state_tag": "ceremony",
+                            }
+                        ]
+                    }
+                },
+                "cast": {
+                    "cast_mei": {
+                        "display_name": "Mei",
+                        "state_variants": {
+                            "ceremony": {
+                                "state_tag": "ceremony",
+                                "media_path": "cast/variants/cast_mei_ceremony.png",
+                            }
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        ref_arg = cmd[cmd.index("--ref-images") + 1]
+        assert str(state_path) in ref_arg
+        assert str(other_state_path) not in ref_arg
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
+        with out_path.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    payload = {
+        "projectName": "State Matched Cover",
+        "summary": "Mei enters the ceremony.",
+        "topEntities": [
+            {
+                "name": "Mei",
+                "entityType": "cast",
+                "entityId": "cast_mei",
+                "frameCount": 1,
+                "imagePath": "cast/variants/cast_other_base.png",
+            }
+        ],
+    }
+
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        force_reference_refresh=True,
+        context=_cover_context(tmp_path, fake_stream_subprocess, summary=payload),
+    )
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert meta["referenceImagePaths"] == ["cast/variants/cast_mei_ceremony.png"]
+    assert meta["topEntities"][0]["imageKind"] == "cast_state"
+    assert meta["topEntities"][0]["stateTag"] == "ceremony"
+
+
+def test_project_cover_generation_drops_cast_identity_when_no_state_reference_exists(tmp_path: Path) -> None:
+    identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
+    identity_path.parent.mkdir(parents=True)
+    identity_path.write_bytes(b"identity image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {
+                    "f_001": {
+                        "cast_visible": [{"cast_id": "cast_mei", "frame_id": "f_001"}],
+                    }
+                },
+                "cast": {"cast_mei": {"display_name": "Mei"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        assert "--ref-images" not in cmd
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
+        with out_path.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    payload = {
+        "projectName": "Identity Only Cover",
+        "summary": "Mei enters the ceremony.",
+        "topEntities": [
+            {
+                "name": "Mei",
+                "entityType": "cast",
+                "entityId": "cast_mei",
+                "frameCount": 1,
+                "imagePath": "cast/composites/cast_mei_ref.png",
+            }
+        ],
+    }
+
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        force_reference_refresh=True,
+        context=_cover_context(tmp_path, fake_stream_subprocess, summary=payload),
+    )
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert meta["referenceImagePaths"] == []
+    assert "imagePath" not in meta["topEntities"][0]
+    assert meta["topEntities"][0].get("imageKind") != "cast_state"
+
+
+def test_project_cover_entity_candidates_read_frame_state_key_for_cast_variants(tmp_path: Path) -> None:
+    state_path = tmp_path / "cast" / "variants" / "cast_nova_battle.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {
+                    "f_001": {
+                        "cast_visible": [
+                            {"cast_id": "cast_nova", "frame_id": "f_001", "state": "battle"}
+                        ]
+                    }
+                },
+                "cast": {
+                    "cast_nova": {
+                        "display_name": "Nova",
+                        "identity": {"hair": "black bob", "eyes": "brown"},
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    candidates = project_cover_entity_candidates(tmp_path)
+
+    assert candidates[0]["entityType"] == "cast"
+    assert candidates[0]["imagePath"] == "cast/variants/cast_nova_battle.png"
+    assert candidates[0]["imageKind"] == "cast_state"
+    assert candidates[0]["stateTag"] == "battle"
 
 
 def test_phase_four_cover_generation_skips_existing_generated_cover(tmp_path: Path, monkeypatch) -> None:
@@ -218506,6 +220843,184 @@ class _BodyTooLarge(Exception):
         super().__init__(f"Body exceeds {max_bytes} bytes")
 ```
 
+## `web/economy_api.py`
+
+```python
+"""Economy API — credit balance, tiers, packs, transactions, cost estimates.
+
+Mounted into gateway_app.py as an APIRouter at /api/economy.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+
+from persistence import get_economy_persistence
+from core.economy import (
+    economy_enabled,
+    estimate_job_cost,
+    resolve_user_tier,
+    FALLBACK_MARKUP_RATES,
+    PAYG_OPEN_FEES,
+)
+from core.economy_subscriptions import cancel, subscribe
+
+logger = logging.getLogger("web.economy_api")
+
+router = APIRouter(prefix="/api/economy", tags=["economy"])
+
+
+def _bearer_user_id(request: Request) -> str:
+    """Extract user_id from the gateway-forwarded header."""
+    user_id = request.headers.get("x-screenwire-user-id", "").strip()
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Missing user identity")
+    return user_id
+
+
+@router.get("/tiers")
+async def list_tiers() -> JSONResponse:
+    """List subscription tiers (public, no auth required)."""
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return JSONResponse(content=[])
+    tiers = await persistence.list_subscription_tiers(active_only=True)
+    return JSONResponse(content=tiers)
+
+
+@router.get("/packs")
+async def list_packs() -> JSONResponse:
+    """List credit packs (public, no auth required)."""
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return JSONResponse(content=[])
+    packs = await persistence.list_credit_packs(active_only=True)
+    return JSONResponse(content=packs)
+
+
+@router.get("/balance")
+async def get_balance(request: Request) -> JSONResponse:
+    """Get the viewer's wallet balance and current tier."""
+    user_id = _bearer_user_id(request)
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return JSONResponse(content={"balance_credits": 0, "tier_id": "payg", "markup_rate": 0.75})
+
+    wallet = await persistence.get_wallet(user_id)
+    tier_id, markup_rate = await resolve_user_tier(user_id)
+    return JSONResponse(content={
+        "balance_credits": float(wallet.get("balance_credits") or 0) if wallet else 0,
+        "lifetime_purchased": float(wallet.get("lifetime_purchased") or 0) if wallet else 0,
+        "lifetime_spent": float(wallet.get("lifetime_spent") or 0) if wallet else 0,
+        "lifetime_granted": float(wallet.get("lifetime_granted") or 0) if wallet else 0,
+        "tier_id": tier_id,
+        "markup_rate": markup_rate,
+    })
+
+
+@router.get("/transactions")
+async def list_transactions(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    kind: str | None = Query(default=None),
+) -> JSONResponse:
+    """Paginated ledger history for the viewer."""
+    user_id = _bearer_user_id(request)
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return JSONResponse(content=[])
+    rows = await persistence.list_transactions(user_id, limit=limit, offset=offset, kind=kind)
+    return JSONResponse(content=rows)
+
+
+@router.get("/estimate")
+async def cost_estimate(
+    request: Request,
+    profile: str = Query(default="standard"),
+    base_cost_usd: float = Query(default=0.50),
+) -> JSONResponse:
+    """Pre-launch cost estimate at the viewer's tier."""
+    user_id = _bearer_user_id(request)
+    tier_id, markup_rate = await resolve_user_tier(user_id)
+    estimated = estimate_job_cost(base_cost_usd, markup_rate, tier_id=tier_id, project_profile=profile)
+    return JSONResponse(content={
+        "tier_id": tier_id,
+        "markup_rate": markup_rate,
+        "base_cost_usd": base_cost_usd,
+        "estimated_credits": round(estimated, 4),
+        "open_fee": PAYG_OPEN_FEES.get(profile.lower(), 0) if tier_id == "payg" else 0,
+        "profile": profile,
+    })
+
+
+@router.post("/subscribe")
+async def subscribe_endpoint(request: Request) -> JSONResponse:
+    """Start or change a subscription (Stripe integration deferred)."""
+    user_id = _bearer_user_id(request)
+    body = await request.json()
+    tier_id = str(body.get("tier_id") or "").strip()
+    if not tier_id:
+        raise HTTPException(status_code=400, detail="tier_id is required")
+    sub = await subscribe(user_id, tier_id)
+    if sub is None:
+        raise HTTPException(status_code=503, detail="Economy service unavailable")
+    return JSONResponse(content=sub)
+
+
+@router.post("/cancel-subscription")
+async def cancel_subscription_endpoint(request: Request) -> JSONResponse:
+    """Cancel the active subscription."""
+    user_id = _bearer_user_id(request)
+    sub = await cancel(user_id)
+    if sub is None:
+        raise HTTPException(status_code=404, detail="No active subscription found")
+    return JSONResponse(content={"cancelled": True, "subscription_id": sub.get("id")})
+
+
+@router.post("/purchase-pack")
+async def purchase_pack(request: Request) -> JSONResponse:
+    """Buy a credit pack (Stripe deferred — currently admin-granted)."""
+    user_id = _bearer_user_id(request)
+    body = await request.json()
+    pack_id = str(body.get("pack_id") or "").strip()
+    if not pack_id:
+        raise HTTPException(status_code=400, detail="pack_id is required")
+
+    persistence = get_economy_persistence()
+    if persistence is None:
+        raise HTTPException(status_code=503, detail="Economy service unavailable")
+
+    pack = await persistence.get_credit_pack(pack_id)
+    if not pack or not pack.get("active"):
+        raise HTTPException(status_code=404, detail=f"Credit pack '{pack_id}' not found")
+
+    credits = float(pack.get("credits") or 0)
+    if credits <= 0:
+        raise HTTPException(status_code=400, detail="Invalid credit pack")
+
+    # TODO: Stripe charge goes here in Phase 2
+    await persistence.credit_credits(
+        user_id,
+        credits,
+        "pack_purchase",
+        reference_id=pack_id,
+        reference_kind="credit_pack",
+        description=f"Purchased {pack.get('name', pack_id)} pack",
+    )
+
+    wallet = await persistence.get_wallet(user_id)
+    return JSONResponse(content={
+        "purchased": True,
+        "pack_id": pack_id,
+        "credits_added": credits,
+        "new_balance": float(wallet.get("balance_credits") or 0) if wallet else credits,
+    })
+```
+
 ## `web/error_responses.py`
 
 ```python
@@ -220353,6 +222868,15 @@ try:
 except Exception as _tc_exc:  # pragma: no cover - defensive import guard
     logging.getLogger("gateway").warning(
         "team_console_router_import_failed: %s", _tc_exc
+    )
+
+# Economy API router (credit balance, tiers, packs, transactions, estimates).
+try:
+    from web.economy_api import router as _economy_router
+    app.include_router(_economy_router)
+except Exception as _econ_exc:  # pragma: no cover - defensive import guard
+    logging.getLogger("gateway").warning(
+        "economy_router_import_failed: %s", _econ_exc
     )
 
 # RFC 7807 Problem Details — consistent error response format across all
@@ -223473,6 +225997,7 @@ async def redeem_trial_invite(
         raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
 
     has_account = await deps.supabase_admin_has_user(normalized)
+
     deps.gateway_log(
         logging.INFO,
         "trial_invite_redeemed",
@@ -223535,6 +226060,17 @@ async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> 
         }
 
     viewer = await deps.resolve_viewer_from_email(str(user["email"]))
+
+    # Economy: ensure trial users have a credit wallet with trial credits.
+    # This is idempotent (upsert) and runs on every bootstrap for trial users,
+    # covering both fresh invite redemptions and returning trial users.
+    if viewer.get("role") == "trial" and user.get("id"):
+        try:
+            from core.economy import grant_trial_credits
+            await grant_trial_credits(str(user["id"]))
+        except Exception as _econ_exc:
+            deps.gateway_log(logging.WARNING, "trial_credit_grant_failed", user_id=str(user.get("id")), error=str(_econ_exc))
+
     return {
         "authenticated": True,
         "viewer": viewer,
@@ -225840,6 +228376,7 @@ VIDEO_SUFFIX_ORDER = (".webm", ".mp4", ".mov")
 DEMO_VIDEO_PREFIXES = ("reports/demo/", "video/demo/", "demo/")
 DEMO_CLIP_VIDEO_PREFIXES = ("video/clips/",)
 REMOTE_ASSET_PROFILE_SEPARATOR = "#"
+FALLBACK_COVER_STATUSES = {"fallback", "healed_fallback", "regenerate_fallback"}
 
 
 def remote_asset_profile_key(rel: str, profile: str | None = None) -> str:
@@ -226041,7 +228578,35 @@ def _overview_video_candidates(manifest: dict[str, Any]) -> list[str | None]:
     ]
 
 
+def _manifest_cover_status(manifest: dict[str, Any]) -> str:
+    cover = manifest.get("cover")
+    cover = cover if isinstance(cover, dict) else {}
+    project = manifest.get("project")
+    project = project if isinstance(project, dict) else {}
+    project_cover = project.get("cover")
+    project_cover = project_cover if isinstance(project_cover, dict) else {}
+    for value in (
+        cover.get("generationStatus"),
+        project_cover.get("generationStatus"),
+        manifest.get("coverGenerationStatus"),
+    ):
+        status = str(value or "").strip().lower()
+        if status:
+            return status
+    return ""
+
+
+def _cover_is_generated_placeholder(manifest: dict[str, Any], cover_meta: dict[str, Any]) -> bool:
+    status = str(cover_meta.get("generationStatus") or "").strip().lower()
+    if not status:
+        status = _manifest_cover_status(manifest)
+    model = str(cover_meta.get("model") or "").strip().lower()
+    return status in FALLBACK_COVER_STATUSES or "fallback" in status or "fallback-poster" in model
+
+
 def _cover_image_candidates(manifest: dict[str, Any], cover_meta: dict[str, Any]) -> list[str | None]:
+    if _cover_is_generated_placeholder(manifest, cover_meta):
+        return []
     return [
         str(cover_meta.get("imagePath") or "").strip() or None,
         _manifest_project_cover_path(manifest),
@@ -230909,6 +233474,33 @@ async def _spawn_pipeline_phase_job(
     except Exception as _tg_exc:  # pragma: no cover - best-effort
         log("TierGuard", f"quota_check_failed: {_tg_exc}", project_id=project_id)
 
+    # Economy credit gate: estimate cost, check wallet, place hold.
+    _economy_hold_id: str | None = None
+    try:
+        from core.economy import economy_preflight_gate
+
+        if _owner_user_id:
+            _econ_result = await economy_preflight_gate(
+                _owner_user_id,
+                f"{project_id}:{job_name}",
+                estimated_base_cost_usd=0.50,
+                project_profile=None,
+            )
+            if not _econ_result.allowed:
+                raise HTTPException(
+                    status_code=402,
+                    detail={
+                        "error": "insufficient_credits",
+                        "reason": _econ_result.reason,
+                        "economy": _econ_result.as_dict(),
+                    },
+                )
+            _economy_hold_id = _econ_result.hold_id
+    except HTTPException:
+        raise
+    except Exception as _econ_exc:  # pragma: no cover - best-effort
+        log("EconomyGate", f"preflight_check_failed: {_econ_exc}", project_id=project_id)
+
     if _queue_execution_enabled():
         persistence = get_pipeline_jobs_persistence(http_client)
         if persistence is None:
@@ -231038,6 +233630,7 @@ async def _spawn_pipeline_phase_job(
                     # queue rows (and vice versa).
                     "worker_origin": _resolve_worker_origin(),
                     "dispatch_revision": _service_build_revision(),
+                    "economy_hold_id": _economy_hold_id,
                 },
                 worker_name="",
                 owner_user_id=_owner_user_id,
@@ -231079,6 +233672,7 @@ async def _spawn_pipeline_phase_job(
                             "prelaunch_pending": False,
                             "worker_origin": _resolve_worker_origin(),
                             "dispatch_revision": _service_build_revision(),
+                            "economy_hold_id": _economy_hold_id,
                         },
                         worker_name="",
                         owner_user_id=_owner_user_id,
@@ -231109,6 +233703,7 @@ async def _spawn_pipeline_phase_job(
                             "prelaunchError": str(exc),
                             "worker_origin": _resolve_worker_origin(),
                             "dispatch_revision": _service_build_revision(),
+                            "economy_hold_id": _economy_hold_id,
                         },
                         worker_name="",
                         owner_user_id=_owner_user_id,
@@ -231165,6 +233760,7 @@ async def _spawn_pipeline_phase_job(
                     "forcePhase6Regeneration": force_phase6_regeneration,
                     "worker_origin": _resolve_worker_origin(),
                     "dispatch_revision": _service_build_revision(),
+                    "economy_hold_id": _economy_hold_id,
                 },
                 worker_name="",
                 attempt_count=0,
@@ -239768,9 +242364,9 @@ async def create_team(request: Request) -> JSONResponse:
     slug_raw = str((body or {}).get("slug") or name).strip().lower()
     import re as _re
     slug = _re.sub(r"[^a-z0-9]+", "-", slug_raw).strip("-") or f"team-{viewer['user_id'][:8]}"
-    tier = str((body or {}).get("tier") or "free").strip().lower()
-    if tier not in {"free", "pro", "team", "enterprise"}:
-        tier = "free"
+    tier = str((body or {}).get("tier") or "trial").strip().lower()
+    if tier not in {"trial", "payg", "starter", "creator", "pro", "team", "enterprise"}:
+        tier = "trial"
     billing_email = str((body or {}).get("billing_email") or "").strip() or None
 
     from persistence import get_teams_persistence
@@ -239861,7 +242457,7 @@ async def team_overview(team_id: str, request: Request) -> JSONResponse:
 
     return JSONResponse({
         "team": team,
-        "tier": quota.get("tier") or team.get("tier") or "free",
+        "tier": quota.get("tier") or team.get("tier") or "trial",
         "month_to_date": {
             "month_start": mtd.get("month_start"),
             "jobs_count": jobs_used,
@@ -253523,6 +256119,13 @@ async def _run_claimed_job_body(
                     )
                 except Exception as _exc:
                     LOGGER.debug("Usage tracker complete_job (success) failed: %s", _exc, exc_info=True)
+            _econ_hold_id = str(payload.get("economy_hold_id") or "").strip()
+            if _econ_hold_id:
+                try:
+                    from core.economy_settlement import settle_job as _economy_settle_job
+                    await _economy_settle_job(_econ_hold_id, f"{project_id}:{job_key}")
+                except Exception as _econ_exc:
+                    LOGGER.debug("Economy settle_job (success) failed: %s", _econ_exc, exc_info=True)
             log_event(
                 LOGGER,
                 logging.INFO,
@@ -253785,6 +256388,13 @@ async def _run_claimed_job_body(
                     )
                 except Exception as _exc:
                     LOGGER.debug("Usage tracker complete_job (failure) failed: %s", _exc, exc_info=True)
+            _econ_hold_id_fail = str(payload.get("economy_hold_id") or "").strip()
+            if _econ_hold_id_fail:
+                try:
+                    from core.economy_settlement import release_hold as _economy_release_hold
+                    await _economy_release_hold(_econ_hold_id_fail, f"{project_id}:{job_key}")
+                except Exception as _econ_exc:
+                    LOGGER.debug("Economy release_hold (failure) failed: %s", _econ_exc, exc_info=True)
             log_event(
                 LOGGER,
                 logging.ERROR,

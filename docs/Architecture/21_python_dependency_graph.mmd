@@ -10,6 +10,9 @@ graph TD
     core["core"]
     core_alerts["core.alerts"]
     core_circuit_breaker["core.circuit_breaker"]
+    core_economy["core.economy"]
+    core_economy_settlement["core.economy_settlement"]
+    core_economy_subscriptions["core.economy_subscriptions"]
     core_event_registry["core.event_registry"]
     core_gateway_metrics["core.gateway_metrics"]
     core_idempotency["core.idempotency"]
@@ -41,6 +44,7 @@ graph TD
     persistence_assets["persistence.assets"]
     persistence_assets_core["persistence.assets.core"]
     persistence_client["persistence.client"]
+    persistence_economy["persistence.economy"]
     persistence_grants["persistence.grants"]
     persistence_graph_snapshots["persistence.graph_snapshots"]
     persistence_pipeline_events["persistence.pipeline_events"]
@@ -405,6 +409,7 @@ graph TD
     web_admin_console_trials["web.admin_console.trials"]
     web_auth_middleware["web.auth_middleware"]
     web_body_limit["web.body_limit"]
+    web_economy_api["web.economy_api"]
     web_error_responses["web.error_responses"]
     web_gateway["web.gateway"]
     web_gateway_app["web.gateway_app"]
@@ -514,11 +519,16 @@ graph TD
     web_workspace_utils["web.workspace_utils"]
     web_ws["web.ws"]
     workers_supabase_pipeline_worker["workers.supabase_pipeline_worker"]
+    core_economy --> persistence
+    core_economy_settlement --> core_economy
+    core_economy_settlement --> persistence
+    core_economy_subscriptions --> persistence
     core_logging --> observability
     core_logging --> observability_pii_redactor
     core_quotas --> core_alerts
     core_quotas --> core_usage_tracking
     core_quotas --> persistence
+    core_screenwire_contracts --> core_economy
     core_usage_tracking --> persistence
     core_usage_tracking --> persistence_usage
     media_image_tagger --> media_paths
@@ -528,6 +538,7 @@ graph TD
     persistence --> persistence_alpha
     persistence --> persistence_assets
     persistence --> persistence_client
+    persistence --> persistence_economy
     persistence --> persistence_grants
     persistence --> persistence_graph_snapshots
     persistence --> persistence_pipeline_events
@@ -543,9 +554,10 @@ graph TD
     persistence_assets --> persistence_assets_core
     persistence_assets_core --> core_logging
     persistence_assets_core --> media_paths
+    persistence_assets_core --> persistence_economy
     persistence_assets_core --> persistence_graph_snapshots
-    persistence_assets_core --> persistence_usage
     persistence_client --> core_logging
+    persistence_economy --> persistence_usage
     persistence_grants --> persistence_pipeline_reports
     persistence_graph_snapshots --> persistence_projects
     persistence_pipeline_events --> core_logging
@@ -1273,6 +1285,9 @@ graph TD
     web_admin_console_trials --> web_admin_console_postgrest
     web_admin_console_trials --> web_admin_console_state
     web_admin_console_trials --> web_gateway_app
+    web_economy_api --> core_economy
+    web_economy_api --> core_economy_subscriptions
+    web_economy_api --> persistence
     web_error_responses --> pipeline_graph_api
     web_gateway --> web_gateway_app
     web_gateway_app --> access_tiers
@@ -1301,6 +1316,7 @@ graph TD
     web_gateway_app --> web
     web_gateway_app --> web_auth_middleware
     web_gateway_app --> web_body_limit
+    web_gateway_app --> web_economy_api
     web_gateway_app --> web_error_responses
     web_gateway_app --> web_gateway_project_summary
     web_gateway_app --> web_gateway_write_leases
@@ -1326,6 +1342,7 @@ graph TD
     web_routes_concept --> pipeline_graph_prompt_assembler
     web_routes_context_review --> core_visual_references
     web_routes_entities --> media_image_tagger
+    web_routes_gateway_auth --> core_economy
     web_routes_gateway_auth --> web_auth_middleware
     web_routes_gateway_bridge_covers --> web_sidecar_upload_helpers
     web_routes_gateway_bridge_media --> media_paths
@@ -1334,6 +1351,7 @@ graph TD
     web_routes_gateway_health --> observability_pii_redactor
     web_routes_gateway_public --> web_workspace_timeline
     web_sidecar --> web_sidecar_app
+    web_sidecar_app --> core_economy
     web_sidecar_app --> core_logging
     web_sidecar_app --> core_project_paths
     web_sidecar_app --> core_quotas
@@ -1567,6 +1585,7 @@ graph TD
     web_workspace_ui_report --> web_workspace_state
     web_workspace_ui_report --> web_workspace_utils
     workers_supabase_pipeline_worker --> core_circuit_breaker
+    workers_supabase_pipeline_worker --> core_economy_settlement
     workers_supabase_pipeline_worker --> core_logging
     workers_supabase_pipeline_worker --> core_project_paths
     workers_supabase_pipeline_worker --> core_screenwire_contracts
