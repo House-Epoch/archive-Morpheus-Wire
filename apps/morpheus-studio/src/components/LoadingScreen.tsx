@@ -14,9 +14,8 @@ import { MorpheusRibbonAnimation } from './MorpheusRibbonAnimation';
 // brand motion can be reused in loaders, heroes, and logo slots.
 
 interface LoadingScreenProps {
-  // Optional override that replaces the first rotating-headline item. Used by
-  // the access boot flow to display auth progress ("Verifying whitelist…")
-  // while the rest of the cycle continues after the first dwell.
+  // Kept for backward-compatible call sites. Loader headline copy is generic
+  // by design and does not render caller-provided status, project, or path text.
   message?: string;
   headlineItems?: HeadlineItem[];
   compact?: boolean;
@@ -39,7 +38,6 @@ export interface HeadlineItem {
 }
 
 const HEADLINE_DEFAULT: HeadlineItem[] = [
-  { kind: 'title', text: 'Dream it. <em>Prompt it.</em> See it.' },
   { kind: 'snippet', kicker: 'Start', text: 'Bring a <em>script</em>, outline, image, or clear scene.' },
   {
     kind: 'tip',
@@ -84,7 +82,6 @@ const HEADLINE_DEFAULT: HeadlineItem[] = [
 ];
 
 export function LoadingScreen({
-  message,
   headlineItems,
   compact = false,
   showProgress = true,
@@ -94,28 +91,27 @@ export function LoadingScreen({
   backLabel = 'Back',
   totalDurationSeconds = 34,
 }: LoadingScreenProps) {
-  // Build the headline cycle. If a `message` is provided, prepend it as the
-  // first title so the dwell opens with the authentication context the caller
-  // asked us to show — then fall through to the rotating tips.
+  // Keep loader copy generic: caller-provided status/project/path strings are
+  // intentionally ignored, and the remaining safe items shuffle per mount.
   const headline = useMemo<HeadlineItem[]>(() => {
     const base = headlineItems && headlineItems.length > 0 ? headlineItems : HEADLINE_DEFAULT;
-    if (!message) return base;
-    return [{ kind: 'title', text: escapeHtml(message) }, ...base];
-  }, [headlineItems, message]);
+    return shuffleHeadlineItems(base);
+  }, [headlineItems]);
 
   const [hlIdx, setHlIdx] = useState(0);
   const [progress, setProgress] = useState(0);
+  const activeHeadlineIndex = headline.length > 0 ? hlIdx % headline.length : 0;
 
   // Rotating headline — title dwell is longer, tips the longest (they need
   // reading time). Snippets flick by fastest.
   useEffect(() => {
-    const item = headline[hlIdx];
+    const item = headline[activeHeadlineIndex];
     const dwell = item.kind === 'title' ? 5200 : item.kind === 'snippet' ? 4200 : 6400;
     const timer = window.setTimeout(() => {
       setHlIdx((i) => (i + 1) % headline.length);
     }, dwell);
     return () => window.clearTimeout(timer);
-  }, [hlIdx, headline]);
+  }, [activeHeadlineIndex, headline]);
 
   // Ambient progress. The line fills over totalDurationSeconds then caps at 100 %.
   useEffect(() => {
@@ -173,7 +169,7 @@ export function LoadingScreen({
             {headline.map((item, i) => (
               <div
                 key={`${item.kind}-${i}-${item.text.slice(0, 24)}`}
-                className={`mw-loader-hl-item ${i === hlIdx ? 'is-on' : ''}`}
+                className={`mw-loader-hl-item ${i === activeHeadlineIndex ? 'is-on' : ''}`}
               >
                 {item.kicker ? <div className="mw-loader-hl-kicker">{item.kicker}</div> : null}
                 <p
@@ -207,13 +203,11 @@ export function LoadingScreen({
   return compact || typeof document === 'undefined' ? loader : createPortal(loader, document.body);
 }
 
-// `message` is formatted with <em> tags in the default data, but values that
-// come from the caller (auth state text) should be treated as plain strings.
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+function shuffleHeadlineItems(items: HeadlineItem[]): HeadlineItem[] {
+  const shuffled = [...items];
+  for (let i = shuffled.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled;
 }
