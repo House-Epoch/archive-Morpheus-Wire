@@ -225,6 +225,7 @@ WORKER_BUILD_REVISION = (
         or os.getenv("RAILWAY_GIT_COMMIT_SHA")
         or os.getenv("GIT_COMMIT_SHA")
         or os.getenv("SOURCE_COMMIT")
+        or os.getenv("RAILWAY_DEPLOYMENT_ID")
         or ""
     ).strip()[:12]
     or "dev"
@@ -2415,20 +2416,23 @@ _RESCUE_CLAIM_MIN_START_AGE_SECONDS = 28 * 60
 
 
 def _is_rescue_claim(job: dict[str, Any]) -> bool:
-    """Detect a stale-running rescue claim from the relaxed SQL branch.
+    """Detect a stale-running or stale-queued rescue claim from the claim RPC.
 
-    The SQL ``claim_screenwire_pipeline_job`` RPC has two branches: a strict
-    ``queued`` branch (revision-filtered) and a relaxed ``running`` branch
-    that fires once a running row has been idle for >30 minutes. The relaxed
-    branch ignores ``dispatch_revision`` because by then the originating
-    deploy is presumed dead, but it preserves ``started_at`` from the
-    original run. The Python release-on-revision-mismatch path
-    (:func:`_release_stale_revision_claim`) would otherwise immediately
-    bounce these rescue rows back to ``queued`` with the dead deploy's
-    ``dispatch_revision`` still pinned, creating a 60-second release loop.
-    Treat any claim whose ``started_at`` predates the relaxed-running
-    threshold as a rescue and adopt it instead of releasing.
+    The SQL ``claim_screenwire_pipeline_job`` RPC has strict queued claims plus
+    two rescue branches:
+
+    * stale queued rows whose dispatch_revision belongs to a dead deploy;
+    * stale running rows whose original owner stopped heartbeating.
+
+    The Python release-on-revision-mismatch path
+    (:func:`_release_stale_revision_claim`) would otherwise immediately bounce
+    these rescue rows back to ``queued`` with the dead deploy's
+    ``dispatch_revision`` still pinned, creating a release loop. Adopt rescue
+    rows instead and clear their stale dispatch metadata.
     """
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    if payload.get("queued_revision_rescue_claimed_at"):
+        return True
     started_at = _parse_utc_datetime(job.get("started_at"))
     if started_at is None:
         return False
@@ -2456,6 +2460,7 @@ async def _adopt_rescue_claim(persistence, job: dict) -> dict:
     payload = dict(job.get("payload") or {}) if isinstance(job.get("payload"), dict) else {}
     prior_dispatch_revision = _job_dispatch_revision(job)
     rescue_payload = _clear_dispatch_revision_metadata(dict(payload))
+    rescue_payload["_clear_dispatch_revision_metadata"] = True
     rescue_payload["rescue_claim_at"] = _utc_iso()
     rescue_payload["rescue_claim_by"] = WORKER_NAME
     rescue_payload["rescue_claim_prior_dispatch_revision"] = prior_dispatch_revision or None

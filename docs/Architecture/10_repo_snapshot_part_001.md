@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-24T00:40:05.001923+00:00`
+- Generated at: `2026-05-24T02:43:56.379319+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `966`
-- Text files embedded: `918`
+- Included files: `970`
+- Text files embedded: `922`
 - Binary files summarized: `48`
-- Total bytes scanned: `19551612`
+- Total bytes scanned: `19587461`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -22023,6 +22023,14 @@ if __name__ == "__main__":
   padding: 132px 40px;
 }
 
+.access-block#pipeline {
+  padding-bottom: 40px;
+}
+
+.access-block#studio {
+  padding-top: 40px;
+}
+
 .access-container {
   width: min(1240px, 100%);
   margin: 0 auto;
@@ -23174,6 +23182,10 @@ if __name__ == "__main__":
   overflow: visible;
 }
 
+.featured-demo-preview.featured-demo-cover-block {
+  margin-top: 0;
+}
+
 .featured-demo-tour {
   background: transparent;
 }
@@ -23225,6 +23237,43 @@ if __name__ == "__main__":
 
 .featured-demo-tour-step:nth-child(even) .featured-demo-tour-panel {
   order: 1;
+}
+
+.featured-demo-tour-step.featured-demo-tour-step-video {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.featured-demo-tour-step.featured-demo-tour-step-video .featured-demo-tour-copy {
+  order: initial;
+  justify-items: center;
+  justify-self: center;
+  max-width: min(860px, 100%);
+  margin-inline: auto;
+  text-align: center;
+}
+
+.featured-demo-tour-step.featured-demo-tour-step-video .featured-demo-tour-copy h3 {
+  max-width: 800px;
+  color: var(--access-cloud);
+  font-family: 'Instrument Serif', 'Space Grotesk', serif;
+  font-size: clamp(40px, 5vw, 64px);
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.featured-demo-tour-step.featured-demo-tour-step-video .featured-demo-tour-copy p {
+  max-width: 680px;
+  color: var(--access-cloud-soft);
+  font-size: clamp(17px, 1.45vw, 20px);
+  line-height: 1.55;
+  text-wrap: balance;
+}
+
+.featured-demo-tour-step.featured-demo-tour-step-video .featured-demo-tour-panel {
+  order: initial;
 }
 
 .featured-demo-tour-step:last-child {
@@ -23400,6 +23449,11 @@ if __name__ == "__main__":
   display: none;
 }
 
+.featured-demo-tour-reference-grid .entity-card-name-pill,
+.featured-demo-tour-reference-grid .entity-card-overlay {
+  display: none;
+}
+
 .featured-demo-cast-reference-grid .entity-card.no-image {
   border-style: dashed;
   border-color: rgba(101, 211, 255, 0.38);
@@ -23419,7 +23473,7 @@ if __name__ == "__main__":
   background:
     linear-gradient(180deg, rgba(101, 211, 255, 0.16), rgba(101, 211, 255, 0.04)),
     rgba(8, 13, 21, 0.74);
-  animation: featuredDemoReceivingState 5.8s ease-in-out infinite both;
+  animation: featuredDemoReceivingState 10s ease-in-out infinite both;
 }
 
 .featured-demo-receiving-state svg {
@@ -23429,13 +23483,13 @@ if __name__ == "__main__":
 .featured-demo-card-receiving .overflow-media-slot,
 .featured-demo-card-receiving .entity-card-name-pill {
   opacity: 0;
-  animation: featuredDemoReceiveImage 5.8s ease-in-out infinite both;
+  animation: featuredDemoReceiveImage 10s ease-in-out infinite both;
 }
 
 .featured-demo-card-generating .overflow-media-slot,
 .featured-demo-card-generating .entity-card-name-pill {
   opacity: 0;
-  animation: featuredDemoGeneratedImage 5.8s ease-in-out infinite both;
+  animation: featuredDemoGeneratedImage 10s ease-in-out infinite both;
   animation-delay: var(--featured-demo-generation-delay, 0s);
 }
 
@@ -23461,7 +23515,7 @@ if __name__ == "__main__":
   text-align: center;
   pointer-events: none;
   opacity: 0;
-  animation: featuredDemoGeneratingState 5.8s ease-in-out infinite both;
+  animation: featuredDemoGeneratingState 10s ease-in-out infinite both;
   animation-delay: var(--featured-demo-generation-delay, 0s);
 }
 
@@ -23494,7 +23548,7 @@ if __name__ == "__main__":
   background: rgba(8, 14, 22, 0.94);
   box-shadow: 0 20px 34px rgba(0, 0, 0, 0.34);
   pointer-events: none;
-  animation: featuredDemoReferenceDrag 5.8s ease-in-out infinite both;
+  animation: featuredDemoReferenceDrag 10s ease-in-out infinite both;
 }
 
 .featured-demo-reference-upload-chip img {
@@ -23525,7 +23579,7 @@ if __name__ == "__main__":
 .featured-demo-tour-cursor.is-upload-drag {
   left: 42px;
   top: 132px;
-  animation: featuredDemoCursorDrag 5.8s ease-in-out infinite both;
+  animation: featuredDemoCursorDrag 10s ease-in-out infinite both;
 }
 
 .featured-demo-storyboard-grid.storyboard-grid {
@@ -23724,6 +23778,8 @@ if __name__ == "__main__":
 .featured-demo-video-detail.detail-content-video {
   min-height: 410px;
   padding: 16px;
+  width: min(860px, 100%);
+  margin-inline: auto;
 }
 
 .featured-demo-video-detail .video-panel-stage {
@@ -23741,6 +23797,7 @@ if __name__ == "__main__":
 
 .featured-demo-video-strip .timeline-video-segment {
   margin-top: 0;
+  width: 100%;
 }
 
 .featured-demo-video-strip .timeline-video-segment-card {
@@ -23749,6 +23806,11 @@ if __name__ == "__main__":
 
 .featured-demo-video-strip .timeline-video-segment-shell {
   grid-template-columns: minmax(0, 1fr);
+}
+
+.featured-demo-video-strip .timeline-video-segment-stills {
+  max-width: calc(100% - 64px);
+  flex-wrap: nowrap;
 }
 
 .access-manifesto {
@@ -24040,11 +24102,12 @@ if __name__ == "__main__":
     opacity: 1;
     transform: translate(0, 0) scale(1);
   }
-  62%,
-  80% {
+  44%,
+  52% {
     opacity: 1;
     transform: translate(96px, 154px) scale(0.9);
   }
+  58%,
   100% {
     opacity: 0;
     transform: translate(96px, 154px) scale(0.82);
@@ -24056,8 +24119,8 @@ if __name__ == "__main__":
   52% {
     opacity: 1;
   }
-  64%,
-  88% {
+  56%,
+  98% {
     opacity: 0;
   }
   100% {
@@ -24067,12 +24130,12 @@ if __name__ == "__main__":
 
 @keyframes featuredDemoReceiveImage {
   0%,
-  56% {
+  52% {
     opacity: 0;
     transform: scale(0.96);
   }
-  68%,
-  88% {
+  56%,
+  98% {
     opacity: 1;
     transform: scale(1);
   }
@@ -24084,14 +24147,14 @@ if __name__ == "__main__":
 
 @keyframes featuredDemoGeneratingState {
   0%,
-  54% {
+  46% {
     opacity: 0;
   }
-  62%,
-  75% {
+  50%,
+  54% {
     opacity: 1;
   }
-  82%,
+  58%,
   100% {
     opacity: 0;
   }
@@ -24099,12 +24162,12 @@ if __name__ == "__main__":
 
 @keyframes featuredDemoGeneratedImage {
   0%,
-  76% {
+  52% {
     opacity: 0;
     transform: scale(0.96);
   }
-  84%,
-  96% {
+  56%,
+  98% {
     opacity: 1;
     transform: scale(1);
   }
@@ -24131,11 +24194,12 @@ if __name__ == "__main__":
     opacity: 1;
     transform: translate(0, 0);
   }
-  62%,
-  80% {
+  44%,
+  52% {
     opacity: 1;
     transform: translate(102px, 160px);
   }
+  58%,
   100% {
     opacity: 0;
     transform: translate(102px, 160px);
@@ -25623,6 +25687,14 @@ if __name__ == "__main__":
   .access-block {
     padding-top: 86px;
     padding-bottom: 86px;
+  }
+
+  .access-block#pipeline {
+    padding-bottom: 26px;
+  }
+
+  .access-block#studio {
+    padding-top: 26px;
   }
 
   .access-manifesto {
@@ -40233,6 +40305,7 @@ interface FeaturedDemoEntity {
   role?: string;
   description?: string;
   imageUrl?: string | null;
+  thumbnailUrl?: string | null;
   imageKind?: 'reference' | 'representative_frame' | string;
 }
 
@@ -40249,6 +40322,7 @@ interface FeaturedDemoFrame {
   label: string;
   beat?: string;
   imageUrl?: string | null;
+  thumbnailUrl?: string | null;
   duration?: number;
   castIds?: string[];
   locationId?: string | null;
@@ -40288,7 +40362,7 @@ interface TabItem {
 }
 
 interface FeaturedDemoPreviewProps {
-  mode?: 'timeline' | 'tabs' | 'tour';
+  mode?: 'timeline' | 'tabs' | 'tour' | 'cover';
 }
 
 const FEATURED_DEMO_MANIFEST_URLS = [
@@ -40328,6 +40402,18 @@ function isReferenceImage(entity: FeaturedDemoEntity): boolean {
   return entity.imageKind === 'reference';
 }
 
+function entityImageUrl(entity: FeaturedDemoEntity | null | undefined): string | null {
+  return entity?.imageUrl || entity?.thumbnailUrl || null;
+}
+
+function entityThumbnailUrl(entity: FeaturedDemoEntity | null | undefined): string | null {
+  return entity?.thumbnailUrl || entity?.imageUrl || null;
+}
+
+function frameThumbnailUrl(frame: FeaturedDemoFrame | null | undefined): string | null {
+  return frame?.thumbnailUrl || frame?.imageUrl || null;
+}
+
 function formatDuration(seconds: number | undefined): string {
   if (!seconds || !Number.isFinite(seconds)) {
     return '4s';
@@ -40354,9 +40440,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
         let lastError: Error | null = null;
         for (const url of FEATURED_DEMO_MANIFEST_URLS) {
           try {
-            const response = await fetch(url, {
-              cache: 'no-cache',
-            });
+            const response = await fetch(url);
             if (!response.ok) {
               throw new Error(`${url} HTTP ${response.status}`);
             }
@@ -40474,7 +40558,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
   ];
   const isTimelineMode = mode === 'timeline';
   const showcaseLabel = isTimelineMode
-    ? 'Timeline hover rail'
+    ? 'Project Tour'
     : mode === 'tour'
       ? 'Project operations tour'
       : 'Project tabs';
@@ -40509,6 +40593,16 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
     );
   }
 
+  if (mode === 'cover') {
+    return (
+      <FeaturedDemoCoverBlock
+        demo={demo}
+        frames={frames}
+        activeImageUrl={activeImageUrl}
+      />
+    );
+  }
+
   return (
     <div
       className={`featured-demo-preview featured-demo-preview-${mode}`.trim()}
@@ -40519,14 +40613,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
           <span>{showcaseLabel}</span>
           <strong>{demo.title}</strong>
         </div>
-        {isTimelineMode ? (
-          <div className="featured-demo-mode-pills" aria-label="Timeline source counts">
-            <span>{frames.length} frames</span>
-            <span>{cast.length} cast</span>
-            <span>{locations.length} locations</span>
-            <span>{props.length} props</span>
-          </div>
-        ) : (
+        {!isTimelineMode ? (
           <div className="featured-demo-tabs" role="tablist" aria-label="Featured demo sections">
             {tabItems.map((item) => {
               const Icon = item.icon;
@@ -40548,7 +40635,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
               );
             })}
           </div>
-        )}
+        ) : null}
       </div>
 
       <div className="featured-demo-grid">
@@ -40580,12 +40667,14 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
             </div>
           </div>
 
-          <div className="featured-demo-frame-meta">
-            <span>{demo.counts?.frames ?? frames.length} frames</span>
-            <span>{demo.counts?.cast ?? cast.length} cast</span>
-            <span>{demo.counts?.locations ?? locations.length} location</span>
-            <span>{demo.counts?.props ?? props.length} props</span>
-          </div>
+          {!isTimelineMode ? (
+            <div className="featured-demo-frame-meta">
+              <span>{demo.counts?.frames ?? frames.length} frames</span>
+              <span>{demo.counts?.cast ?? cast.length} cast</span>
+              <span>{demo.counts?.locations ?? locations.length} location</span>
+              <span>{demo.counts?.props ?? props.length} props</span>
+            </div>
+          ) : null}
         </div>
 
         <aside className="featured-demo-inspector">
@@ -40621,7 +40710,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
               {entityRows.map((entity) => (
                 <article className="featured-demo-entity" key={entity.id}>
                   <div className="featured-demo-entity-thumb">
-                    {entity.imageUrl ? <img src={entity.imageUrl} alt={entity.name} /> : <Film size={18} />}
+                    {entityThumbnailUrl(entity) ? <img src={entityThumbnailUrl(entity) || ''} alt={entity.name} /> : <Film size={18} />}
                   </div>
                   <div>
                     <span>{isReferenceImage(entity) ? 'Reference' : 'Frame sample'}</span>
@@ -40663,7 +40752,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
               onClick={() => setActiveFrameId(frame.id)}
               title={frame.label}
             >
-              {frame.imageUrl ? <img src={frame.imageUrl} alt="" aria-hidden="true" /> : null}
+              {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" aria-hidden="true" /> : null}
               <span>{String(frame.sequence).padStart(2, '0')}</span>
             </button>
           );
@@ -40688,7 +40777,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
               onClick={() => setActiveFrameId(frame.id)}
             >
               <span>{String(frame.sequence).padStart(2, '0')}</span>
-              {frame.imageUrl ? <img src={frame.imageUrl} alt="" aria-hidden="true" /> : <Film size={18} />}
+              {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" aria-hidden="true" /> : <Film size={18} />}
               <strong>{formatDuration(frame.duration)}</strong>
             </button>
           );
@@ -40710,7 +40799,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
                   <div className="featured-demo-reference-strip">
                     {block.items.slice(0, 4).map((item) => (
                       <div className="featured-demo-reference-thumb" key={`${block.id}-${item.id}`}>
-                        {item.imageUrl ? <img src={item.imageUrl} alt={item.name} /> : <Film size={16} />}
+                        {entityThumbnailUrl(item) ? <img src={entityThumbnailUrl(item) || ''} alt={item.name} /> : <Film size={16} />}
                         <span>{item.name}</span>
                       </div>
                     ))}
@@ -40739,7 +40828,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
                 key={`drag-${item.id}`}
                 style={{ animationDelay: `${index * 1.15}s` }}
               >
-                {item.item?.imageUrl ? <img src={item.item.imageUrl} alt="" aria-hidden="true" /> : null}
+                {entityThumbnailUrl(item.item) ? <img src={entityThumbnailUrl(item.item) || ''} alt="" aria-hidden="true" /> : null}
                 <span>{item.item?.name || item.fallback}</span>
               </div>
             ))}
@@ -40759,6 +40848,59 @@ interface FeaturedDemoTourProps {
   activeFrame: FeaturedDemoFrame | null;
   activeImageUrl: string | null;
   onFrameActivate(frameId: string): void;
+}
+
+function FeaturedDemoCoverBlock({
+  demo,
+  frames,
+  activeImageUrl,
+}: {
+  demo: FeaturedDemoManifest;
+  frames: FeaturedDemoFrame[];
+  activeImageUrl: string | null;
+}) {
+  const [coverImageFailed, setCoverImageFailed] = useState(false);
+  useEffect(() => {
+    setCoverImageFailed(false);
+  }, [demo.coverImageUrl]);
+  const preferredCoverArtUrl = !coverImageFailed ? demo.coverImageUrl : null;
+  const coverArtUrl = preferredCoverArtUrl || demo.posterUrl || activeImageUrl || frames[0]?.imageUrl || null;
+
+  return (
+    <div className="featured-demo-preview featured-demo-tour featured-demo-cover-block" aria-label="Featured project cover walkthrough">
+      <div className="featured-demo-tour-stack">
+        <section className="featured-demo-tour-step">
+          <div className="featured-demo-tour-copy">
+            <span className="access-section-eyebrow">Project timeline</span>
+            <h2 className="access-section-title">
+              See how its built. <em>{demo.title}</em>
+            </h2>
+            <div className="access-section-lede">
+              Follow one project from cover art into references, frames, dialogue and motion.
+            </div>
+          </div>
+          <div className="featured-demo-tour-panel">
+            <div className="featured-demo-media" style={COVER_ART_MEDIA_STYLE}>
+              {coverArtUrl ? (
+                <img
+                  src={coverArtUrl}
+                  alt={`${demo.title} cover art`}
+                  style={COVER_ART_IMAGE_STYLE}
+                  loading="eager"
+                  decoding="async"
+                  onError={() => {
+                    if (!coverImageFailed && coverArtUrl === demo.coverImageUrl) {
+                      setCoverImageFailed(true);
+                    }
+                  }}
+                />
+              ) : null}
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
 }
 
 function FeaturedDemoTour({
@@ -40783,30 +40925,10 @@ function FeaturedDemoTour({
   const selectedStoryFrame = visibleFrames.find((frame) => frame.id === activeFrame?.id) ?? visibleFrames[0] ?? null;
   const dialogue = selectedStoryFrame?.dialogue?.[0] ?? null;
   const videoPoster = demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || undefined;
-  const coverArtUrl = demo.coverImageUrl || demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || null;
 
   return (
     <div className="featured-demo-preview featured-demo-tour" aria-label="Featured project workflow tour">
       <div className="featured-demo-tour-stack">
-        <section className="featured-demo-tour-step">
-          <div className="featured-demo-tour-copy">
-            <span className="access-section-eyebrow">Project timeline</span>
-            <h2 className="access-section-title">
-              See how we built <em>{demo.title}</em>.
-            </h2>
-            <div className="access-section-lede">
-              Follow one project from cover art into references, frames, dialogue and motion.
-            </div>
-          </div>
-          <div className="featured-demo-tour-panel">
-            <div className="featured-demo-media" style={COVER_ART_MEDIA_STYLE}>
-              {coverArtUrl ? (
-                <img src={coverArtUrl} alt={`${demo.title} cover art`} style={COVER_ART_IMAGE_STYLE} />
-              ) : null}
-            </div>
-          </div>
-        </section>
-
         <section className="featured-demo-tour-step">
           <TourStepCopy
             title="Onboard the project"
@@ -40897,7 +41019,7 @@ function FeaturedDemoTour({
               </div>
             </div>
             <div className="featured-demo-reference-upload-chip">
-              {incomingCast?.imageUrl ? <img src={incomingCast.imageUrl} alt="" aria-hidden="true" /> : <Image size={16} />}
+              {entityThumbnailUrl(incomingCast) ? <img src={entityThumbnailUrl(incomingCast) || ''} alt="" aria-hidden="true" /> : <Image size={16} />}
               <span>{incomingCast?.name || 'Cast portrait'}</span>
             </div>
             <MousePointer2 className="featured-demo-tour-cursor is-upload-drag" size={22} />
@@ -40923,7 +41045,7 @@ function FeaturedDemoTour({
           </div>
         </section>
 
-        <section className="featured-demo-tour-step">
+        <section className="featured-demo-tour-step featured-demo-tour-step-video">
           <TourStepCopy
             title="Preview video and clip timeline"
             body="See your story come to life with motion picture and agentic tailoring."
@@ -40959,7 +41081,6 @@ function FeaturedDemoTour({
                 </div>
               </div>
             </div>
-            <DemoVideoClipStrip frames={visibleFrames} videoUrl={demo.overviewVideoUrl || null} posterUrl={videoPoster} />
           </div>
         </section>
       </div>
@@ -41002,7 +41123,8 @@ function DemoEntityProjectCard({
   isGenerating?: boolean;
   generationIndex?: number;
 }) {
-  const hasImage = Boolean(entity?.imageUrl);
+  const displayImageUrl = entityImageUrl(entity);
+  const hasImage = Boolean(displayImageUrl);
   const shouldShowImage = hasImage || isReceivingUpload;
   const isCast = kind === 'cast';
   const isWide = kind === 'location';
@@ -41026,8 +41148,8 @@ function DemoEntityProjectCard({
         {shouldShowImage ? (
           <>
             <div className="overflow-media-slot">
-              {entity?.imageUrl ? (
-                <img className={isCast ? 'entity-card-img-cast' : undefined} src={entity.imageUrl} alt={name} />
+              {displayImageUrl ? (
+                <img className={isCast ? 'entity-card-img-cast' : undefined} src={displayImageUrl} alt={name} />
               ) : null}
             </div>
             {isReceivingUpload ? (
@@ -41228,8 +41350,9 @@ function DemoTimelineStrip({
         </div>
       );
     }
-    return frame.imageUrl ? (
-      <img src={frame.imageUrl} alt={frame.label} />
+    const thumbUrl = frameThumbnailUrl(frame);
+    return thumbUrl ? (
+      <img src={thumbUrl} alt={frame.label} />
     ) : (
       <div className="timeline-media-window-placeholder">
         <Image size={18} />
@@ -41288,7 +41411,7 @@ function DemoTimelineStrip({
             <div className="timeline-video-segment-stills" aria-hidden="true">
               {frames.slice(0, 4).map((frame) => (
                 <span className="timeline-video-segment-still" key={`tour-still-${frame.id}`}>
-                  {frame.imageUrl ? <img src={frame.imageUrl} alt="" /> : null}
+                  {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" /> : null}
                 </span>
               ))}
             </div>
@@ -41357,83 +41480,6 @@ function DemoTimelineStrip({
       >
         <div className={`timeline-rail timeline-linear-strip ${mediaView === 'video' ? 'is-video-strip' : 'is-frame-strip'}`}>
           {mediaView === 'video' ? renderVideoSegment() : frames.map((frame, index) => renderFrame(frame, index))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function DemoVideoClipStrip({
-  frames,
-  videoUrl,
-  posterUrl,
-}: {
-  frames: FeaturedDemoFrame[];
-  videoUrl: string | null;
-  posterUrl?: string;
-}) {
-  const duration = frames.reduce((total, frame) => total + (frame.duration || 4), 0);
-  return (
-    <div className="timeline-bar featured-demo-video-strip">
-      <div className="timeline-bar-header">
-        <div className="timeline-bar-side">
-          <span className="timeline-bar-title">Clip timeline</span>
-          <span className="timeline-bar-meta">1 clip · {duration.toFixed(1)}s</span>
-        </div>
-        <div className="timeline-bar-side timeline-bar-side-right">
-          <div className="timeline-media-toggle">
-            <button className="timeline-media-pill active" type="button">
-              <Video size={12} />
-              Video
-            </button>
-          </div>
-        </div>
-      </div>
-      <div className="timeline-bar-content">
-        <div className="timeline-rail timeline-linear-strip is-video-strip">
-          <div className="timeline-video-segment compact bundle" style={{ width: '420px' }}>
-            <div className="timeline-video-segment-shell">
-              <div className="timeline-video-segment-card selected">
-                <div className="timeline-video-segment-media">
-                  {videoUrl ? (
-                    <video
-                      className="timeline-video-segment-preview"
-                      src={videoUrl}
-                      poster={posterUrl}
-                      muted
-                      playsInline
-                      preload="metadata"
-                    />
-                  ) : (
-                    <div className="timeline-media-window-placeholder">
-                      <Play size={16} />
-                      <span>Clip pending</span>
-                    </div>
-                  )}
-                  <div className="timeline-video-sheen" />
-                  <span className="timeline-video-segment-play">
-                    <Play size={14} fill="currentColor" />
-                  </span>
-                  <div className="timeline-video-segment-stills" aria-hidden="true">
-                    {frames.slice(0, 4).map((frame) => (
-                      <span className="timeline-video-segment-still" key={`still-${frame.id}`}>
-                        {frame.imageUrl ? <img src={frame.imageUrl} alt="" /> : null}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="timeline-video-segment-meta">
-                  <span className="timeline-video-segment-kicker">Video Bundle</span>
-                  <span className="timeline-video-segment-range">
-                    #{frames[0]?.sequence ?? 1}-{frames[frames.length - 1]?.sequence ?? frames.length}
-                  </span>
-                  <span className="timeline-video-segment-detail">
-                    {frames.length} frames · {duration.toFixed(1)}s
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
     </div>
@@ -43614,7 +43660,7 @@ export function IdeaContextReview() {
 ## `apps/morpheus-studio/src/components/LandingPage.tsx`
 
 ```tsx
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { getPasswordPolicyState } from '../lib/authSecurity';
 import { AnimatedLogo, Wordmark } from './MorpheusLogo';
 import { useTime } from '../hooks/useTime';
@@ -43700,6 +43746,38 @@ export function LandingPage({
     setPassword('');
     setConfirmPassword('');
   }
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return undefined;
+    }
+
+    let frame = 0;
+    const scrollToHashTarget = () => {
+      const rawHash = window.location.hash.slice(1);
+      if (!rawHash) {
+        return;
+      }
+      let targetId = rawHash;
+      try {
+        targetId = decodeURIComponent(rawHash);
+      } catch {
+        targetId = rawHash;
+      }
+      document.getElementById(targetId)?.scrollIntoView({ block: 'start' });
+    };
+    const scheduleHashScroll = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(scrollToHashTarget);
+    };
+
+    scheduleHashScroll();
+    window.addEventListener('hashchange', scheduleHashScroll);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('hashchange', scheduleHashScroll);
+    };
+  }, []);
 
   const title = useMemo(() => {
     if (isAuthenticatedLanding) {
@@ -43823,22 +43901,23 @@ export function LandingPage({
 
         <section className="access-block" id="pipeline">
           <div className="access-container">
-            <p className="access-section-eyebrow">Project timeline</p>
-            <h2 className="access-section-title">
-              Bring a <em>dream</em>.
-            </h2>
-            <p className="access-section-lede">
-              <strong>Morpheus Wire</strong> gives directors a language-native way to make images,
-              scenes and timelines move together. <em>Dream, prompt, see.</em>
-            </p>
-
-            <FeaturedDemoPreview mode="timeline" />
+            <FeaturedDemoPreview mode="cover" />
           </div>
         </section>
 
         <section className="access-block" id="studio">
           <div className="access-container">
             <div id="onboarding-walkthrough">
+              <p className="access-section-eyebrow">Project timeline</p>
+              <h2 className="access-section-title">
+                Bring a <em>dream</em>.
+              </h2>
+              <p className="access-section-lede">
+                <strong>Morpheus Wire</strong> gives directors a language-native way to make images,
+                scenes and timelines move together. <em>Dream, prompt, see.</em>
+              </p>
+
+              <FeaturedDemoPreview mode="timeline" />
               <FeaturedDemoPreview mode="tour" />
             </div>
           </div>
@@ -82883,6 +82962,9 @@ export PYTHONDONTWRITEBYTECODE=1
 # Do NOT assume /data persists across container restarts.
 export SCREENWIRE_PROJECTS_ROOT="${SCREENWIRE_PROJECTS_ROOT:-/data/projects}"
 export SCREENWIRE_LOG_DIR="${SCREENWIRE_LOG_DIR:-/data/logs}"
+export SCREENWIRE_BUILD_REVISION="${SCREENWIRE_BUILD_REVISION:-${RAILWAY_GIT_COMMIT_SHA:-${GIT_COMMIT_SHA:-${SOURCE_COMMIT:-${RAILWAY_DEPLOYMENT_ID:-dev}}}}}"
+export SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY="${SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY:-4}"
+export SUPABASE_HYDRATE_CONCURRENCY="${SUPABASE_HYDRATE_CONCURRENCY:-8}"
 mkdir -p "${SCREENWIRE_PROJECTS_ROOT}" "${SCREENWIRE_LOG_DIR}" /data/tmp
 export TMPDIR="${TMPDIR:-/data/tmp}"
 export TMP="${TMP:-/data/tmp}"
@@ -97161,10 +97243,26 @@ ASSET_SCAFFOLD_KINDS = (
     "log_artifact",
     "project_file",
 )
+_TRANSFORMABLE_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+_TRANSFORM_RESIZE_MODES = {"cover", "contain", "fill"}
 
 
 def _env_truthy(name: str) -> bool:
     return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _positive_int_env(*names: str, default: int) -> int:
+    for name in names:
+        raw = str(os.getenv(name) or "").strip()
+        if not raw:
+            continue
+        try:
+            value = int(raw)
+        except ValueError:
+            continue
+        if value > 0:
+            return value
+    return default
 
 
 def _utc_now() -> str:
@@ -97239,6 +97337,32 @@ def _storage_safe_component(value: str) -> str:
 def _storage_safe_object_path(value: str | Path) -> str:
     normalized = _normalize_rel_path(value)
     return "/".join(_storage_safe_component(part) for part in normalized.split("/") if part)
+
+
+def _supports_image_transform(object_path: str) -> bool:
+    return Path(object_path).suffix.lower() in _TRANSFORMABLE_IMAGE_SUFFIXES
+
+
+def _build_transform_payload(
+    *,
+    width: int | None,
+    height: int | None,
+    resize: str | None,
+    quality: int | None,
+    output_format: str | None,
+) -> dict[str, Any]:
+    transform: dict[str, Any] = {}
+    if isinstance(width, int) and width > 0:
+        transform["width"] = max(16, min(width, 2048))
+    if isinstance(height, int) and height > 0:
+        transform["height"] = max(16, min(height, 2048))
+    if isinstance(resize, str) and resize.lower() in _TRANSFORM_RESIZE_MODES:
+        transform["resize"] = resize.lower()
+    if isinstance(quality, int) and 1 <= quality <= 100:
+        transform["quality"] = quality
+    if isinstance(output_format, str) and output_format.lower() in {"jpeg", "png", "webp"}:
+        transform["format"] = output_format.lower()
+    return transform
 
 
 def guess_asset_kind(rel_path: str | Path) -> str:
@@ -97530,6 +97654,18 @@ class Assets(Usage):
         joined_query = f"{parsed.query}&{query}" if parsed.query else query
         return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, joined_query, parsed.fragment))
 
+    def _signed_response_url(self, signed: str, response_content_type: str | None) -> str:
+        if signed.startswith("http://") or signed.startswith("https://"):
+            return self._with_response_content_type(signed, response_content_type)
+        if signed.startswith("/storage/"):
+            return self._with_response_content_type(f"{self.settings.url}{signed}", response_content_type)
+        if signed.startswith("/object/"):
+            return self._with_response_content_type(f"{self.settings.url}/storage/v1{signed}", response_content_type)
+        return self._with_response_content_type(
+            f"{self.settings.url}/storage/v1/{signed.lstrip('/')}",
+            response_content_type,
+        )
+
     async def create_signed_url(
         self,
         bucket: str,
@@ -97537,11 +97673,51 @@ class Assets(Usage):
         *,
         expires_in: int | None = None,
         response_content_type: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        resize: str | None = None,
+        quality: int | None = None,
+        output_format: str | None = None,
     ) -> str:
         encoded = quote(object_path, safe="/")
-        payload: dict[str, Any] = {"expiresIn": expires_in or self.settings.signed_url_ttl_seconds}
+        ttl = expires_in or self.settings.signed_url_ttl_seconds
+        payload: dict[str, Any] = {"expiresIn": ttl}
         if response_content_type:
             payload["options"] = {"response-content-type": response_content_type}
+        transform = _build_transform_payload(
+            width=width,
+            height=height,
+            resize=resize,
+            quality=quality,
+            output_format=output_format,
+        )
+        if transform and _supports_image_transform(object_path):
+            try:
+                response = await self._request(
+                    "POST",
+                    f"/storage/v1/render/image/sign/{bucket}/{encoded}",
+                    headers=self._headers({"content-type": "application/json"}),
+                    json={"expiresIn": ttl, "transform": transform},
+                    suppress_error_log=True,
+                )
+                data = response.json()
+                signed = (
+                    data.get("signedURL")
+                    or data.get("signedUrl")
+                    or data.get("signed_url")
+                    or (data.get("data") or {}).get("signedURL")
+                    or (data.get("data") or {}).get("signedUrl")
+                )
+                if signed:
+                    return self._signed_response_url(str(signed), None)
+            except Exception as _exc:
+                LOGGER.debug(
+                    "Supabase image transform sign failed for %s/%s; falling back to object sign: %s",
+                    bucket,
+                    object_path,
+                    _exc,
+                )
+
         response = await self._request(
             "POST",
             f"/storage/v1/object/sign/{bucket}/{encoded}",
@@ -97558,16 +97734,7 @@ class Assets(Usage):
         )
         if not signed:
             raise RuntimeError(f"Supabase sign URL response missing signed URL for {bucket}/{object_path}")
-        if str(signed).startswith("http://") or str(signed).startswith("https://"):
-            return self._with_response_content_type(str(signed), response_content_type)
-        if str(signed).startswith("/storage/"):
-            return self._with_response_content_type(f"{self.settings.url}{signed}", response_content_type)
-        if str(signed).startswith("/object/"):
-            return self._with_response_content_type(f"{self.settings.url}/storage/v1{signed}", response_content_type)
-        return self._with_response_content_type(
-            f"{self.settings.url}/storage/v1/{str(signed).lstrip('/')}",
-            response_content_type,
-        )
+        return self._signed_response_url(str(signed), response_content_type)
 
     async def download_storage_object(self, bucket: str, object_path: str) -> bytes:
         encoded = quote(object_path, safe="/")
@@ -98403,7 +98570,7 @@ class Assets(Usage):
             # Parallelize the downloads. Scaffold hydrate for an in-flight
             # project touches 60-80 small JSON coordination files; doing
             # them serially at ~300ms/RTT used to burn 18-24s of cold-start.
-            # Bounded by a 16-wide semaphore to stay polite to Supabase's
+            # Bounded by a small semaphore to stay polite to Supabase's
             # Storage tier and avoid exhausting the httpx connection pool.
             pending: list[tuple[Path, str, str, str]] = []
             for asset in assets:
@@ -98450,7 +98617,16 @@ class Assets(Usage):
                 pending.append((target, bucket, object_path, updated_at_raw))
 
             if pending:
-                sem = asyncio.Semaphore(16)
+                hydrate_env_names = (
+                    ("SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY", "SUPABASE_HYDRATE_CONCURRENCY")
+                    if scaffold_only
+                    else ("SUPABASE_HYDRATE_CONCURRENCY",)
+                )
+                hydrate_concurrency = _positive_int_env(
+                    *hydrate_env_names,
+                    default=4 if scaffold_only else 8,
+                )
+                sem = asyncio.Semaphore(hydrate_concurrency)
 
                 async def _fetch(
                     target: Path,
@@ -98771,6 +98947,7 @@ class SupabaseClient:
         '"statusCode": "503"',
         "PoolTimeout",
         "too many connections",
+        "too_many_connections",
         "remaining connection slots are reserved",
     )
     _BODY_RETRY_STATUS = (400, 429)
@@ -98829,9 +99006,16 @@ class SupabaseClient:
                     body_preview = response.text[:1024]
                 except Exception:  # noqa: bare-except-ok
                     body_preview = ""
-                if body_preview and any(
-                    marker in body_preview for marker in self._BODY_RETRY_MARKERS
-                ):
+                body_preview_lc = body_preview.lower()
+                matched_body_marker = next(
+                    (
+                        marker
+                        for marker in self._BODY_RETRY_MARKERS
+                        if marker.lower() in body_preview_lc
+                    ),
+                    "",
+                )
+                if matched_body_marker:
                     wrapped_transient = True
                     log_event(
                         LOGGER,
@@ -98840,14 +99024,7 @@ class SupabaseClient:
                         method=method,
                         path=path,
                         outer_status_code=response.status_code,
-                        inner_signature=next(
-                            (
-                                m
-                                for m in self._BODY_RETRY_MARKERS
-                                if m in body_preview
-                            ),
-                            "",
-                        ),
+                        inner_signature=matched_body_marker,
                         attempt=attempt,
                         next_attempt_in_seconds=round(
                             self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1)),
@@ -99497,6 +99674,7 @@ def _current_service_build_revision() -> str:
             or os.getenv("RAILWAY_GIT_COMMIT_SHA")
             or os.getenv("GIT_COMMIT_SHA")
             or os.getenv("SOURCE_COMMIT")
+            or os.getenv("RAILWAY_DEPLOYMENT_ID")
             or ""
         ).strip()[:12]
         or "dev"
@@ -99526,11 +99704,25 @@ _PIPELINE_PAYLOAD_PRESERVED_KEYS = [REDACTED]
     "force_phase6_regeneration",
 )
 
+_PIPELINE_DISPATCH_REVISION_KEYS = [REDACTED]
+    "dispatch_revision",
+    "dispatchRevision",
+    "required_worker_revision",
+    "requiredWorkerRevision",
+}
+
+_CLEAR_DISPATCH_REVISION_METADATA_KEY = [REDACTED]
+
 
 def _preserve_pipeline_payload_metadata(existing: Any, payload_out: dict[str, Any]) -> None:
     if not isinstance(existing, dict):
         return
+    clear_dispatch_revision_metadata = bool(
+        payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, False)
+    )
     for key in _PIPELINE_PAYLOAD_PRESERVED_KEYS:
+        if clear_dispatch_revision_metadata and key in _PIPELINE_DISPATCH_REVISION_KEYS:
+            continue
         if key in payload_out:
             continue
         value = existing.get(key)
@@ -108133,6 +108325,7 @@ __all__ = [
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -108143,6 +108336,8 @@ REUSABLE_FRAME_IMAGE_STATUSES = {
     "complete",
     "video_complete",
 }
+
+FRAME_CONTINUITY_LOOKBACK = 4
 
 
 def frame_primary_location_id(graph: Any, frame_id: str) -> str:
@@ -108183,86 +108378,49 @@ def field_text(obj: Any, field: str) -> str:
     return str(getattr(obj, field, "") or "").strip()
 
 
-def frame_ladder_score(graph: Any, frame_id: str, candidate_id: str, distance: int, *, lookback: int) -> int:
-    frame = graph.frames.get(frame_id)
-    candidate = graph.frames.get(candidate_id)
-    if frame is None or candidate is None:
-        return -10_000
-    score = 0
-    if field_text(frame, "previous_frame_id") == candidate_id:
-        score += 120
-    if bool(getattr(frame, "continuity_chain", False)) and distance == 1:
-        score += 80
-    if field_text(frame, "beat_id") and field_text(frame, "beat_id") == field_text(candidate, "beat_id"):
-        score += 50
-    current_cast = frame_visible_cast_ids(graph, frame_id)
-    candidate_cast = frame_visible_cast_ids(graph, candidate_id)
-    if current_cast and candidate_cast:
-        overlap = current_cast.intersection(candidate_cast)
-        score += len(overlap) * 18
-        if current_cast == candidate_cast:
-            score += 14
-    if field_text(frame, "time_of_day") and field_text(frame, "time_of_day") == field_text(candidate, "time_of_day"):
-        score += 8
-
-    frame_comp = getattr(frame, "composition", None)
-    candidate_comp = getattr(candidate, "composition", None)
-    for field, weight in (("shot", 8), ("angle", 5), ("focus", 5), ("movement", 3)):
-        if field_text(frame_comp, field) and field_text(frame_comp, field) == field_text(candidate_comp, field):
-            score += weight
-
-    frame_bg = getattr(frame, "background", None)
-    candidate_bg = getattr(candidate, "background", None)
-    if field_text(frame_bg, "camera_facing") and field_text(frame_bg, "camera_facing") == field_text(
-        candidate_bg, "camera_facing"
-    ):
-        score += 10
-
-    score -= min(distance, lookback) * 2
-    return score
-
-
-def select_frame_ladder_reference(
+def prior_frame_ladder_references(
     graph: Any,
     frame_id: str,
-    available_refs: dict[str, str],
     *,
     project_dir: Path,
-    lookback: int,
-) -> tuple[str, str] | None:
-    location_id = frame_primary_location_id(graph, frame_id)
-    if not location_id or not available_refs:
-        return None
+    lookback: int = FRAME_CONTINUITY_LOOKBACK,
+    frame_image_path_fn: Callable[[str], str] | None = None,
+) -> list[tuple[str, str]]:
+    """Return up to four immediately prior composed frame refs.
+
+    Phase 5 uses this as the single continuity route. The returned order is
+    most-recent first: previous frame, two-back, three-back, four-back. The
+    current frame's cast-visible state and state-level entity references remain
+    authoritative; these prior frames are visual continuity locks.
+    """
     order = list(getattr(graph, "frame_order", []) or [])
     try:
         current_idx = order.index(frame_id)
     except ValueError:
-        return None
-    candidates: list[tuple[int, int, str, str]] = []
-    for distance, candidate_id in enumerate(reversed(order[:current_idx]), start=1):
-        if distance > lookback:
-            break
-        candidate_rel = available_refs.get(candidate_id)
+        return []
+    if frame_image_path_fn is None:
+        from media.paths import frame_image_path as _frame_image_path
+
+        frame_image_path_fn = _frame_image_path
+    refs: list[tuple[str, str]] = []
+    for candidate_id in reversed(order[max(0, current_idx - max(0, lookback)):current_idx]):
+        candidate = getattr(graph, "frames", {}).get(candidate_id)
+        candidate_rel = str(getattr(candidate, "composed_image_path", "") or "").strip()
         if not candidate_rel:
-            continue
-        if frame_primary_location_id(graph, candidate_id) != location_id:
-            continue
+            candidate_rel = frame_image_path_fn(candidate_id)
+        candidate_rel = Path(candidate_rel).as_posix().lstrip("./")
         candidate_path = project_dir / candidate_rel
-        if not candidate_path.exists() or candidate_path.stat().st_size <= 1000:
-            continue
-        score = frame_ladder_score(graph, frame_id, candidate_id, distance, lookback=lookback)
-        candidates.append((score, -distance, candidate_id, candidate_rel))
-    if not candidates:
-        return None
-    _score, _neg_distance, selected_id, selected_rel = max(candidates)
-    return selected_id, selected_rel
+        if candidate_path.exists() and candidate_path.stat().st_size > 1000:
+            refs.append((candidate_id, candidate_rel))
+        if len(refs) >= FRAME_CONTINUITY_LOOKBACK:
+            break
+    return refs
 
 
 def apply_frame_continuity_ladder(
     prompt_data: dict,
     *,
-    previous_frame_id: str,
-    previous_rel: str,
+    prior_frames: list[tuple[str, str]],
 ) -> dict:
     updated = dict(prompt_data)
     refs: list[str] = []
@@ -108274,20 +108432,23 @@ def apply_frame_continuity_ladder(
             refs.append(normalized)
             seen.add(normalized)
 
-    add_ref(previous_rel)
+    for _frame_id, previous_rel in prior_frames[:FRAME_CONTINUITY_LOOKBACK]:
+        add_ref(previous_rel)
     for rel in list(updated.get("reference_images") or []):
         add_ref(str(rel))
 
     updated["reference_images"] = refs
-    updated["continuity_ladder_reference"] = {
-        "frame_id": previous_frame_id,
-        "path": previous_rel,
-    }
+    updated["continuity_ladder_references"] = [
+        {"frame_id": previous_frame_id, "path": previous_rel}
+        for previous_frame_id, previous_rel in prior_frames[:FRAME_CONTINUITY_LOOKBACK]
+    ]
+    frame_list = ", ".join(previous_frame_id for previous_frame_id, _rel in prior_frames[:FRAME_CONTINUITY_LOOKBACK])
     ladder_lines = [
         "",
         "CONTINUITY LADDER:",
-        f"Use the primary image input from {previous_frame_id} as the closest same-location continuity lock.",
-        "Preserve the established architecture, lighting direction, background geography, character identities, wardrobe, seating or standing positions, scale, and relative blocking unless this frame explicitly changes them.",
+        f"Use the first image inputs from prior frames {frame_list} as temporal continuity locks, ordered most recent to older.",
+        "Preserve established architecture, lighting direction, background geography, character identities, wardrobe continuity, positions, scale, and relative blocking unless this current frame explicitly changes them.",
+        "The current frame's cast_visible state, active state ids, location/sub-location, prop state ids, shot description, and state-level reference images remain authoritative.",
         "Change only the action, expression, camera move, or framing required by the current frame packet.",
     ]
     updated["prompt"] = str(updated.get("prompt") or "").rstrip() + "\n".join(ladder_lines)
@@ -108324,13 +108485,13 @@ def existing_frame_image_reuse_reason(
 
 __all__ = [
     "REUSABLE_FRAME_IMAGE_STATUSES",
+    "FRAME_CONTINUITY_LOOKBACK",
     "apply_frame_continuity_ladder",
     "existing_frame_image_reuse_reason",
     "field_text",
-    "frame_ladder_score",
     "frame_primary_location_id",
     "frame_visible_cast_ids",
-    "select_frame_ladder_reference",
+    "prior_frame_ladder_references",
 ]
 ```
 
@@ -143876,8 +144037,8 @@ class FrameInput(HandlerInput):
 
     Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
     Aspect: 16:9 | Resolution: 4K.
-    Reference images: ALL cast/prop/location reference images relevant
-    to the frame.
+    Reference images: prior-frame continuity images plus all cast/prop/location
+    reference images relevant to the frame.
     """
 
     frame_id: str
@@ -144158,11 +144319,12 @@ def build_reference_pack(
 
     packed_refs: list[Path] = []
 
-    if buckets["previous"]:
+    previous_refs = buckets["previous"][:4]
+    for idx, previous_ref in enumerate(previous_refs, start=1):
         packed_refs.append(
             _resize_to_box(
-                buckets["previous"][0],
-                pack_dir / "previous.jpg",
+                previous_ref,
+                pack_dir / f"previous_{idx}.jpg",
                 PREVIOUS_MAX,
                 PREVIOUS_MAX,
             )
@@ -144238,8 +144400,9 @@ def build_reference_pack(
     if preamble_enabled and packed_refs:
         protocol_lines: list[str] = ["Reference protocol (in order):"]
         idx = 1
-        if buckets["previous"]:
-            protocol_lines.append(f"  {idx}. previous-frame composition guide")
+        for previous_idx, _previous_ref in enumerate(previous_refs, start=1):
+            suffix = "most recent" if previous_idx == 1 else f"{previous_idx} back"
+            protocol_lines.append(f"  {idx}. previous-frame continuity guide ({suffix})")
             idx += 1
         if buckets["cast"]:
             protocol_lines.append(
@@ -145152,7 +145315,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -145220,7 +145383,10 @@ from pipeline.cast_identity_quality import (
     is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier,
 )
 from pipeline.frame_continuity import (
+    FRAME_CONTINUITY_LOOKBACK,
+    apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
+    prior_frame_ladder_references as _prior_frame_ladder_references,
 )
 from pipeline.schema_rep_rounds import (
     schema_rep_round_budget,
@@ -145353,7 +145519,6 @@ MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
 _manifest_agent_generate = _manifest_language._manifest_agent_generate
 
-FRAME_GEN_CONCURRENCY = 10
 VIDEO_GEN_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_CONCURRENCY", "2")))
 VIDEO_REFINE_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_REFINE_CONCURRENCY", "5")))
 VIDEO_GEN_RETRIES = max(1, int(os.getenv("SCREENWIRE_VIDEO_RETRIES", "3")))
@@ -149144,8 +149309,6 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     graph_dirty = False
     legacy_image_prompt_warned = False
 
-    pending_jobs: list[tuple[int, str, str, dict]] = []
-
     def _handle_worker_completion(job_idx: int, job_frame_id: str, worker_result: dict | None, exc: Exception | None) -> None:
         nonlocal failed, generated, graph_dirty
         if exc is not None:
@@ -149244,48 +149407,42 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             generated += 1
             continue
 
+        prior_refs = _prior_frame_ladder_references(
+            graph,
+            frame_id,
+            project_dir=PROJECT_DIR,
+            lookback=FRAME_CONTINUITY_LOOKBACK,
+            frame_image_path_fn=frame_image_path,
+        )
+        if prior_refs:
+            prompt_data = _apply_frame_continuity_ladder(prompt_data, prior_frames=prior_refs)
+            log(
+                f"  [{i}/{total}] {frame_id}: continuity ladder includes "
+                f"{len(prior_refs)} prior frame(s): {', '.join(fid for fid, _rel in prior_refs)}"
+            )
+
         log(
             f"  [{i}/{total}] {frame_id}: generating final frame "
             f"with {len(list(prompt_data.get('reference_images') or []))} refs"
         )
-        pending_jobs.append((i, frame_id, out_rel, prompt_data))
 
-    if not dry_run and pending_jobs:
-        with ThreadPoolExecutor(max_workers=min(FRAME_GEN_CONCURRENCY, len(pending_jobs))) as executor:
-            pending_iter = iter(pending_jobs)
-            active_futures: dict = {}
+        before_failed = failed
+        try:
+            worker_result = _run_final_frame_worker(frame_id, prompt_data, out_rel)
+            _handle_worker_completion(i, frame_id, worker_result, None)
+        except Exception as exc:  # noqa: bare-except-ok
+            _handle_worker_completion(i, frame_id, None, exc)
 
-            def _submit_next() -> bool:
-                try:
-                    job_idx, job_frame_id, job_out_rel, job_prompt = next(pending_iter)
-                except StopIteration:
-                    return False
-                future = executor.submit(
-                    _run_final_frame_worker,
-                    job_frame_id,
-                    job_prompt,
-                    job_out_rel,
-                )
-                active_futures[future] = (job_idx, job_frame_id)
-                return True
+        if graph_dirty:
+            save_graph_projection(graph, PROJECT_DIR, store=store)
+            graph_dirty = False
 
-            for _ in range(min(FRAME_GEN_CONCURRENCY, len(pending_jobs))):
-                _submit_next()
-
-            while active_futures:
-                done, _ = wait(active_futures.keys(), return_when=FIRST_COMPLETED)
-                for future in done:
-                    job_idx, job_frame_id = active_futures.pop(future)
-                    try:
-                        worker_result = future.result()
-                        _handle_worker_completion(job_idx, job_frame_id, worker_result, None)
-                    except Exception as exc:  # noqa: bare-except-ok
-                        _handle_worker_completion(job_idx, job_frame_id, None, exc)
-                    _submit_next()
-
-                if graph_dirty:
-                    save_graph_projection(graph, PROJECT_DIR, store=store)
-                    graph_dirty = False
+        if failed > before_failed:
+            log_err(
+                f"  [{i}/{total}] {frame_id}: stopping Phase 5 sequence after failure; "
+                "downstream frames require the previous composed frame as continuity input"
+            )
+            break
 
     if graph_dirty and not dry_run:
         save_graph_projection(graph, PROJECT_DIR, store=store)
@@ -149301,7 +149458,7 @@ def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
             project_dir=PROJECT_DIR,
             skills_dir=SKILLS_DIR,
             phase_timers=phase_timers,
-            frame_gen_concurrency=FRAME_GEN_CONCURRENCY,
+            frame_continuity_lookback=FRAME_CONTINUITY_LOOKBACK,
             timer_factory=Timer,
             read_manifest=read_manifest,
             generate_final_frames=_generate_final_frames,
@@ -166195,7 +166352,7 @@ class Phase5FramesContext:
     project_dir: Path
     skills_dir: Path
     phase_timers: dict[str, Any]
-    frame_gen_concurrency: int
+    frame_continuity_lookback: int
     timer_factory: Callable[[], Any]
     read_manifest: Callable[[], dict[str, Any]]
     generate_final_frames: Callable[[bool], tuple[int, int, int]]
@@ -166262,8 +166419,8 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
         _phase_5_world_lock_check(context)
 
     context.log(
-        "Generating final frames from FramePromptNode packets with a continuously "
-        f"topped-up pool ({context.frame_gen_concurrency} concurrent workers)..."
+        "Generating final frames from FramePromptNode packets in strict sequence "
+        f"with up to {context.frame_continuity_lookback} prior-frame continuity inputs..."
     )
     generated, skipped, failed = context.generate_final_frames(dry_run)
     context.log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
@@ -169041,6 +169198,7 @@ def quality_gate_phase_6(base: Path) -> list[str]:
 from __future__ import annotations
 
 import os
+import socket
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -169092,6 +169250,33 @@ def _breaker_state(breaker: Any) -> str:
     return str(getattr(breaker, "state", "closed") or "closed")
 
 
+def _service_build_revision() -> str:
+    return (
+        str(
+            os.getenv("SCREENWIRE_BUILD_REVISION")
+            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
+            or os.getenv("GIT_COMMIT_SHA")
+            or os.getenv("SOURCE_COMMIT")
+            or os.getenv("RAILWAY_DEPLOYMENT_ID")
+            or ""
+        ).strip()[:12]
+        or "dev"
+    )
+
+
+def _worker_host_id() -> str:
+    return (
+        str(
+            os.getenv("RAILWAY_REPLICA_ID")
+            or os.getenv("RAILWAY_DEPLOYMENT_ID")
+            or os.getenv("HOSTNAME")
+            or socket.gethostname()
+            or ""
+        ).strip()
+        or "unknown"
+    )
+
+
 def _sensitivity_text(service_name: str, stats: dict[str, Any], breaker: Any) -> str:
     p99 = _float(stats.get("p99_latency_ms"))
     error_rate = _float(stats.get("error_rate_60s"))
@@ -169129,6 +169314,8 @@ async def publish_health_signal(
         "avg_latency_ms": _float(stats.get("avg_latency_ms")),
         "p99_latency_ms": _float(stats.get("p99_latency_ms")),
         "concurrency_level": concurrency,
+        "host_id": _worker_host_id(),
+        "version": _service_build_revision(),
         "sensitivity_text": _sensitivity_text(service_name, stats, breaker),
         "updated_at": _utc_now_iso(),
     }
@@ -191142,6 +191329,197 @@ create policy "admins can delete featured demo project"
   using (public.current_app_role() in ('super_admin', 'admin'));
 ```
 
+## `supabase/migrations/20260524020515_claim_rpc_rescue_stale_queued_revision.sql`
+
+```
+-- Migration: rescue stale queued jobs pinned to dead deploy revisions (2026-05-24)
+--
+-- Jobs queued by the web service carry payload.dispatch_revision so stale
+-- workers from an older rolling deploy cannot claim newer work. The existing
+-- claim RPC only relaxed that pin for stale *running* jobs. If a deploy
+-- happened after a job was queued but before any worker claimed it, the row
+-- stayed queued forever: current workers filtered it out by revision, and old
+-- workers no longer existed.
+--
+-- Fix: after a short grace window, a same-origin worker with a concrete build
+-- revision can rescue a queued row whose concrete dispatch_revision does not
+-- match the current worker. The RPC clears the dead dispatch pin before
+-- returning the row, stamps audit metadata, and keeps the legacy dev overloads
+-- from mutating concrete deploy-pinned rows.
+
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text);
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text, p_worker_origin text);
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text, p_worker_origin text, p_worker_revision text);
+
+create or replace function public.claim_screenwire_pipeline_job(
+  target_worker text,
+  p_worker_origin text default null,
+  p_worker_revision text default null
+)
+returns setof public.screenwire_pipeline_jobs
+language plpgsql
+security definer
+as $$
+declare
+  claimed_id uuid;
+  normalized_worker_revision text := left(coalesce(nullif(p_worker_revision, ''), 'dev'), 12);
+begin
+  with next_job as (
+    select
+      job.id,
+      left(coalesce(job.payload->>'dispatch_revision', job.payload->>'dispatchRevision', ''), 12) as prior_dispatch_revision,
+      case
+        when job.status = 'queued'
+          and (
+            coalesce(nullif(left(coalesce(job.payload->>'dispatch_revision', job.payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev'
+            or (
+              normalized_worker_revision <> 'dev'
+              and left(coalesce(job.payload->>'dispatch_revision', job.payload->>'dispatchRevision', ''), 12) = normalized_worker_revision
+            )
+          )
+          then 'strict_queued'
+        when job.status = 'queued'
+          and normalized_worker_revision <> 'dev'
+          and coalesce(nullif(left(coalesce(job.payload->>'dispatch_revision', job.payload->>'dispatchRevision', ''), 12), ''), 'dev') <> 'dev'
+          and left(coalesce(job.payload->>'dispatch_revision', job.payload->>'dispatchRevision', ''), 12) <> normalized_worker_revision
+          and coalesce(job.updated_at, job.created_at) < timezone('utc', now()) - interval '10 minutes'
+          then 'stale_queued_revision'
+        else 'stale_running'
+      end as claim_kind,
+      job.created_at
+    from public.screenwire_pipeline_jobs job
+    where job.cancel_requested = false
+      and coalesce(
+        nullif((job.payload->>'dead_lettered')::text, '')::boolean,
+        false
+      ) = false
+      -- Origin lane filter (deploy vs local-dev).
+      and (
+        p_worker_origin is null
+        or coalesce(job.payload->>'worker_origin', job.payload->>'workerOrigin', 'deploy-hermetic-v2') = p_worker_origin
+        or (
+          p_worker_origin in ('deploy', 'deploy-hermetic-v2')
+          and coalesce(job.payload->>'worker_origin', job.payload->>'workerOrigin', 'deploy-hermetic-v2') in ('deploy', 'deploy-hermetic-v2')
+        )
+      )
+      and (
+        job.attempt_count is null
+        or job.attempt_count < 5
+      )
+      and (
+        job.next_eligible_at is null
+        or job.next_eligible_at <= timezone('utc', now())
+      )
+      and (
+        (
+          job.status = 'queued'
+          and (
+            coalesce(nullif(left(coalesce(job.payload->>'dispatch_revision', job.payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev'
+            or (
+              normalized_worker_revision <> 'dev'
+              and left(coalesce(job.payload->>'dispatch_revision', job.payload->>'dispatchRevision', ''), 12) = normalized_worker_revision
+            )
+          )
+        )
+        or
+        (
+          job.status = 'queued'
+          and normalized_worker_revision <> 'dev'
+          and coalesce(nullif(left(coalesce(job.payload->>'dispatch_revision', job.payload->>'dispatchRevision', ''), 12), ''), 'dev') <> 'dev'
+          and left(coalesce(job.payload->>'dispatch_revision', job.payload->>'dispatchRevision', ''), 12) <> normalized_worker_revision
+          and coalesce(job.updated_at, job.created_at) < timezone('utc', now()) - interval '10 minutes'
+        )
+        or
+        (
+          job.status = 'running'
+          and normalized_worker_revision <> 'dev'
+          and job.updated_at < timezone('utc', now()) - interval '30 minutes'
+        )
+      )
+    order by
+      case
+        when job.status = 'queued'
+          and (
+            coalesce(nullif(left(coalesce(job.payload->>'dispatch_revision', job.payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev'
+            or (
+              normalized_worker_revision <> 'dev'
+              and left(coalesce(job.payload->>'dispatch_revision', job.payload->>'dispatchRevision', ''), 12) = normalized_worker_revision
+            )
+          )
+          then 0
+        when job.status = 'queued' then 1
+        else 2
+      end,
+      job.created_at asc
+    for update skip locked
+    limit 1
+  )
+  update public.screenwire_pipeline_jobs job
+  set status = 'running',
+      claimed_by = target_worker,
+      worker_name = target_worker,
+      started_at = coalesce(job.started_at, timezone('utc', now())),
+      updated_at = timezone('utc', now()),
+      attempt_count = coalesce(job.attempt_count, 0) + 1,
+      next_eligible_at = timezone('utc', now()) + interval '1 second' * least(300, 30 * power(2, coalesce(job.attempt_count, 0))),
+      payload = case
+        when next_job.claim_kind = 'stale_queued_revision' then
+          (
+            coalesce(job.payload, '{}'::jsonb)
+            - 'dispatch_revision'
+            - 'dispatchRevision'
+            - 'required_worker_revision'
+            - 'requiredWorkerRevision'
+          ) || jsonb_build_object(
+            'queued_revision_rescue_claimed_at', timezone('utc', now())::text,
+            'queued_revision_rescue_claimed_by', target_worker,
+            'queued_revision_rescue_prior_dispatch_revision', nullif(next_job.prior_dispatch_revision, ''),
+            'queued_revision_rescue_worker_revision', normalized_worker_revision
+          )
+        else job.payload
+      end
+  from next_job
+  where job.id = next_job.id
+  returning job.id into claimed_id;
+
+  if claimed_id is null then
+    return;
+  end if;
+
+  return query
+  select *
+  from public.screenwire_pipeline_jobs
+  where id = claimed_id;
+end;
+$$;
+
+-- Legacy two-argument overload: stale workers without revision awareness
+-- can only claim rows with no concrete dispatch_revision (dev/empty).
+create or replace function public.claim_screenwire_pipeline_job(
+  target_worker text,
+  p_worker_origin text
+)
+returns setof public.screenwire_pipeline_jobs
+language sql
+security definer
+as $$
+  select *
+  from public.claim_screenwire_pipeline_job(target_worker, p_worker_origin, 'dev')
+  where coalesce(nullif(left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev';
+$$;
+
+-- Legacy one-argument overload.
+create or replace function public.claim_screenwire_pipeline_job(target_worker text)
+returns setof public.screenwire_pipeline_jobs
+language sql
+security definer
+as $$
+  select *
+  from public.claim_screenwire_pipeline_job(target_worker, null, 'dev')
+  where coalesce(nullif(left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev';
+$$;
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -194194,10 +194572,11 @@ from pathlib import Path
 
 from PIL import Image
 
+from pipeline.handlers.reference_pack import build_reference_pack
 from pipeline.frame_continuity import (
     apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason,
-    select_frame_ladder_reference,
+    prior_frame_ladder_references,
 )
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 from workers.supabase_pipeline_worker import JobProgressState
@@ -194213,21 +194592,43 @@ def _write_frame(path: Path) -> None:
     image.save(path, format="PNG")
 
 
-def test_selects_previous_same_location_frame_as_ladder_reference(tmp_path: Path) -> None:
+def test_selects_up_to_four_immediate_prior_frames_as_ladder_references(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
+    graph.frames["f_001"].status = "image_composed"
+    graph.frames["f_001"].composed_image_path = "frames/composed/f_001_gen.png"
+    graph.frames["f_002"].status = "image_composed"
+    graph.frames["f_002"].composed_image_path = "frames/composed/f_002_gen.png"
 
-    f001_rel = "frames/composed/f_001_gen.png"
-    _write_frame(tmp_path / f001_rel)
+    for idx in range(3, 7):
+        frame_id = f"f_{idx:03d}"
+        previous_id = f"f_{idx - 1:03d}"
+        graph.frames[frame_id] = graph.frames[previous_id].model_copy(
+            update={
+                "frame_id": frame_id,
+                "sequence_index": idx,
+                "previous_frame_id": previous_id,
+                "next_frame_id": f"f_{idx + 1:03d}" if idx < 6 else None,
+                "composed_image_path": f"frames/composed/{frame_id}_gen.png",
+                "status": "pending" if idx == 6 else "image_composed",
+            }
+        )
+    graph.frame_order = [f"f_{idx:03d}" for idx in range(1, 7)]
 
-    selected = select_frame_ladder_reference(
+    for idx in range(1, 6):
+        _write_frame(tmp_path / f"frames/composed/f_{idx:03d}_gen.png")
+
+    selected = prior_frame_ladder_references(
         graph,
-        "f_002",
-        {"f_001": f001_rel},
+        "f_006",
         project_dir=tmp_path,
-        lookback=12,
     )
 
-    assert selected == ("f_001", f001_rel)
+    assert selected == [
+        ("f_005", "frames/composed/f_005_gen.png"),
+        ("f_004", "frames/composed/f_004_gen.png"),
+        ("f_003", "frames/composed/f_003_gen.png"),
+        ("f_002", "frames/composed/f_002_gen.png"),
+    ]
 
 
 def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input() -> None:
@@ -194241,16 +194642,55 @@ def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input(
 
     updated = apply_frame_continuity_ladder(
         prompt_data,
-        previous_frame_id="f_001",
-        previous_rel="frames/composed/f_001_gen.png",
+        prior_frames=[
+            ("f_002", "frames/composed/f_002_gen.png"),
+            ("f_001", "frames/composed/f_001_gen.png"),
+        ],
     )
 
     assert updated["reference_images"] == [
+        "frames/composed/f_002_gen.png",
         "frames/composed/f_001_gen.png",
         "cast/composites/cast_nova_ref.png",
     ]
+    assert updated["continuity_ladder_references"] == [
+        {"frame_id": "f_002", "path": "frames/composed/f_002_gen.png"},
+        {"frame_id": "f_001", "path": "frames/composed/f_001_gen.png"},
+    ]
     assert "CONTINUITY LADDER" in updated["prompt"]
+    assert "cast_visible" in updated["prompt"]
+    assert "state-level reference images remain authoritative" in updated["prompt"]
+    assert "f_002" in updated["prompt"]
     assert "f_001" in updated["prompt"]
+
+
+def test_reference_pack_keeps_four_prior_frame_inputs_ahead_of_state_refs(tmp_path: Path) -> None:
+    refs: list[Path] = []
+    for idx in range(4, 0, -1):
+        rel = Path("frames") / "composed" / f"f_{idx:03d}_gen.png"
+        _write_frame(tmp_path / rel)
+        refs.append(tmp_path / rel)
+
+    cast_ref = tmp_path / "cast" / "states" / "cast_nova_state_wet_coat.png"
+    _write_frame(cast_ref)
+    refs.append(cast_ref)
+
+    packed = build_reference_pack(
+        pack_dir=tmp_path / "pack",
+        prompt_text="Generate one final cinematic frame.",
+        reference_images=refs,
+    )
+
+    packed_names = [path.name for path in packed.reference_images]
+    assert packed_names[:4] == [
+        "previous_1.jpg",
+        "previous_2.jpg",
+        "previous_3.jpg",
+        "previous_4.jpg",
+    ]
+    assert packed_names[4] == "cast.jpg"
+    assert "previous-frame continuity guide (most recent)" in packed.prompt_text
+    assert "previous-frame continuity guide (4 back)" in packed.prompt_text
 
 
 def test_existing_frame_image_reuse_requires_graph_owned_current_path(tmp_path: Path) -> None:
@@ -196228,6 +196668,7 @@ def _client_for(
     user_project_dir=None,
     read_json_if_exists=None,
     project_asset_urls=None,
+    hydrate_project_assets_for_replica=None,
 ) -> TestClient:
     app = FastAPI()
     calls = calls if calls is not None else {"selects": [], "logs": []}
@@ -196244,6 +196685,7 @@ def _client_for(
         user_project_dir=user_project_dir,
         read_json_if_exists=read_json_if_exists,
         project_asset_urls=project_asset_urls,
+        hydrate_project_assets_for_replica=hydrate_project_assets_for_replica,
     )
     register_gateway_public_routes(app, lambda: deps)
     return TestClient(app)
@@ -196424,6 +196866,54 @@ def test_public_featured_demo_external_path_can_resolve_owner_project_prefix(tmp
     assert response.json()["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/f_001.png"
 
 
+def test_public_featured_demo_hydrates_selected_project_scaffold(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_hydrated"
+    project_dir = tmp_path / owner_id / project_id
+    calls: dict[str, Any] = {"selects": [], "logs": [], "hydrates": []}
+
+    async def hydrate_project_assets_for_replica(
+        selected_project_id: str,
+        selected_owner_id: str,
+        selected_project_dir: Path,
+        *,
+        force: bool = False,
+    ) -> None:
+        calls["hydrates"].append((selected_project_id, selected_owner_id, selected_project_dir, force))
+        assert selected_project_id == project_id
+        assert selected_owner_id == owner_id
+        assert selected_project_dir == project_dir
+        assert force is True
+        (project_dir / "frames").mkdir(parents=True)
+        (project_dir / "frames" / "f_001.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        (project_dir / "project_manifest.json").write_text(
+            json.dumps({"projectName": "Hydrated Demo", "frames": [{"frameId": "f_001", "sequenceIndex": 1}]}),
+            encoding="utf-8",
+        )
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Hydrated Demo",
+            }
+        ],
+        calls=calls,
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+        hydrate_project_assets_for_replica=hydrate_project_assets_for_replica,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    assert response.json()["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/f_001.png"
+    assert calls["hydrates"] == [(project_id, owner_id, project_dir, True)]
+
+
 def test_public_featured_demo_uses_signed_remote_project_media(tmp_path: Path) -> None:
     owner_id = "00000000-0000-0000-0000-000000000001"
     project_id = "staff_project_remote_media"
@@ -196447,12 +196937,19 @@ def test_public_featured_demo_uses_signed_remote_project_media(tmp_path: Path) -
         encoding="utf-8",
     )
 
-    async def project_asset_urls(selected_project_id: str) -> dict[str, str]:
+    async def project_asset_urls(selected_project_id: str, logical_paths: list[str] | None = None) -> dict[str, str]:
         assert selected_project_id == project_id
+        assert logical_paths is not None
+        assert "frames/composed/f_001_gen.png" in logical_paths
+        assert "reports/project_cover.png" in logical_paths
+        assert "cast/composites/cast_ava_ref.png" in logical_paths
+        assert "video/clips/f_001.mp4" in logical_paths
         return {
-            "frames/composed/f_001_gen.png": "https://cdn.example.test/frame.png",
-            "reports/project_cover.png": "https://cdn.example.test/cover.png",
-            "cast/composites/cast_ava_ref.png": "https://cdn.example.test/cast.png",
+            "frames/composed/f_001_gen.png#frame": "https://cdn.example.test/frame-large.webp",
+            "frames/composed/f_001_gen.png#thumb": "https://cdn.example.test/frame-thumb.webp",
+            "reports/project_cover.png#cover": "https://cdn.example.test/cover-large.webp",
+            "cast/composites/cast_ava_ref.png#entity": "https://cdn.example.test/cast-large.webp",
+            "cast/composites/cast_ava_ref.png#thumb": "https://cdn.example.test/cast-thumb.webp",
             "video/clips/f_001.mp4": "https://cdn.example.test/clip.mp4",
         }
 
@@ -196475,10 +196972,12 @@ def test_public_featured_demo_uses_signed_remote_project_media(tmp_path: Path) -
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame.png"
-    assert payload["entities"]["cast"][0]["imageUrl"] == "https://cdn.example.test/cast.png"
+    assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame-large.webp"
+    assert payload["timeline"][0]["thumbnailUrl"] == "https://cdn.example.test/frame-thumb.webp"
+    assert payload["entities"]["cast"][0]["imageUrl"] == "https://cdn.example.test/cast-large.webp"
+    assert payload["entities"]["cast"][0]["thumbnailUrl"] == "https://cdn.example.test/cast-thumb.webp"
     assert payload["overviewVideoUrl"] == "https://cdn.example.test/clip.mp4"
-    assert payload["coverImageUrl"] == "https://cdn.example.test/cover.png"
+    assert payload["coverImageUrl"] == "https://cdn.example.test/cover-large.webp"
 ```
 
 ## `tests/test_gateway_sidecar_launch.py`
@@ -201566,6 +202065,7 @@ from persistence.assets import (
     guess_asset_kind,
     should_persist_rel_path,
 )
+from persistence.assets.core import _positive_int_env
 from persistence import SupabasePersistence, SupabaseSettings
 
 
@@ -201610,6 +202110,17 @@ def test_runtime_persistence_inherits_assets_domain():
     assert columns == "*"
     assert filters["project_id"] == "eq.project_1"
     assert filters["asset_kind"] == "in.(graph_artifact)"
+
+
+def test_positive_int_env_uses_first_valid_positive_value(monkeypatch):
+    monkeypatch.setenv("PRIMARY_LIMIT", "0")
+    monkeypatch.setenv("SECONDARY_LIMIT", "6")
+
+    assert _positive_int_env("PRIMARY_LIMIT", "SECONDARY_LIMIT", default=4) == 6
+
+    monkeypatch.setenv("SECONDARY_LIMIT", "invalid")
+
+    assert _positive_int_env("PRIMARY_LIMIT", "SECONDARY_LIMIT", default=4) == 4
 ```
 
 ## `tests/test_persistence_bundle.py`
@@ -201681,6 +202192,52 @@ def test_runtime_domain_accessors_return_bundle_domains(monkeypatch):
     assert bundle.client is client
     assert get_usage_persistence() is client
     assert get_assets_persistence() is client
+```
+
+## `tests/test_persistence_client_retry.py`
+
+```python
+import asyncio
+
+import httpx
+
+from persistence.client import SupabaseClient, SupabaseSettings
+
+
+def test_wrapped_supabase_429_too_many_connections_retries(monkeypatch) -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(
+                429,
+                text='{"statusCode":"429","error":"too_many_connections"}',
+                request=request,
+            )
+        return httpx.Response(200, json={"ok": True}, request=request)
+
+    client = SupabaseClient(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="assets",
+            export_bucket="exports",
+            signed_url_ttl_seconds=3600,
+        ),
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+
+    async def no_sleep(_attempt: int) -> None:
+        return None
+
+    monkeypatch.setattr(client, "_sleep_with_backoff", no_sleep)
+
+    response = asyncio.run(client._request("GET", "/rest/v1/screenwire_project_assets"))
+    asyncio.run(client.aclose())
+
+    assert response.status_code == 200
+    assert len(requests) == 2
 ```
 
 ## `tests/test_persistence_grants.py`
@@ -208588,7 +209145,7 @@ def _context(
         project_dir=tmp_path,
         skills_dir=tmp_path / "skills",
         phase_timers={},
-        frame_gen_concurrency=3,
+        frame_continuity_lookback=4,
         timer_factory=FakeTimer,
         read_manifest=lambda: manifest or {"worldGrounding": {"era": "1994"}},
         generate_final_frames=lambda dry_run: calls.append(("generate", dry_run)) or generated,
@@ -209150,15 +209707,23 @@ def test_phase3_does_not_own_project_cover_or_late_rep_enrichment() -> None:
     assert "Phase 3 Ripple Protocol enrichment" not in runner
 
 
-def test_phase5_frame_path_does_not_inject_previous_frame_lookback() -> None:
+def test_phase5_frame_path_uses_single_sequential_prior_frame_route() -> None:
     phase5_driver = _read("pipeline/phases/phase_5_frames.py")
     runner = _read("pipeline/legacy_runner.py")
+    phase5_body = runner.split("def _generate_final_frames", 1)[1].split(
+        "def phase_5_frame_generation", 1
+    )[0]
 
-    assert "frame_continuity_ladder" not in phase5_driver
-    assert "frame_continuity_lookback" not in phase5_driver
-    assert "FRAME_CONTINUITY_LADDER" not in runner
-    assert "FRAME_CONTINUITY_LOOKBACK" not in runner
-    assert "apply_frame_continuity_ladder" not in runner
+    assert "frame_continuity_lookback" in phase5_driver
+    assert "strict sequence" in phase5_driver
+    assert "FRAME_CONTINUITY_LOOKBACK" in runner
+    assert "prior_frame_ladder_references as _prior_frame_ladder_references" in runner
+    assert "apply_frame_continuity_ladder as _apply_frame_continuity_ladder" in runner
+    assert "_prior_frame_ladder_references(" in phase5_body
+    assert "_apply_frame_continuity_ladder(" in phase5_body
+    assert "ThreadPoolExecutor" not in phase5_body
+    assert "as_completed" not in phase5_body
+    assert "FRAME_GEN_CONCURRENCY" not in runner
     assert "select_frame_ladder_reference" not in runner
 ```
 
@@ -210877,6 +211442,53 @@ def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None
 
     assert workers[0]["queuePosition"] == 0
     assert "worker slot is available" in workers[0]["message"]
+```
+
+## `tests/test_rep_health_coordinator.py`
+
+```python
+import asyncio
+
+from pipeline.rep_health_coordinator import WORKER_HEALTH_TABLE, publish_health_signal
+
+
+class _Breaker:
+    state = "closed"
+
+
+def test_publish_health_signal_includes_host_and_version(monkeypatch) -> None:
+    monkeypatch.setenv("SCREENWIRE_BUILD_REVISION", "abcdef1234567890")
+    monkeypatch.setenv("RAILWAY_REPLICA_ID", "replica-1")
+    monkeypatch.setenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS", "7")
+
+    class FakePersistence:
+        enabled = True
+
+        def __init__(self) -> None:
+            self.upserts = []
+
+        async def upsert_rows(self, table, row, on_conflict=None):
+            self.upserts.append((table, row, on_conflict))
+            return [row]
+
+    persistence = FakePersistence()
+
+    asyncio.run(
+        publish_health_signal(
+            persistence,
+            "worker-1",
+            "worker",
+            _Breaker(),
+            {"error_rate_60s": 0.0, "avg_latency_ms": 12, "p99_latency_ms": 34},
+        )
+    )
+
+    table, row, on_conflict = persistence.upserts[0]
+    assert table == WORKER_HEALTH_TABLE
+    assert on_conflict == "worker_name,service_name"
+    assert row["host_id"] == "replica-1"
+    assert row["version"] == "abcdef123456"
+    assert row["concurrency_level"] == 7
 ```
 
 ## `tests/test_rep_video_prompt.py`
@@ -221572,12 +222184,49 @@ def test_read_project_export_asset_blocks_path_escape(tmp_path) -> None:
     assert data is None
 ```
 
+## `tests/test_supabase_claim_rpc_sql.py`
+
+```python
+from pathlib import Path
+
+
+MIGRATION = (
+    Path(__file__).resolve().parents[1]
+    / "supabase"
+    / "migrations"
+    / "20260524020515_claim_rpc_rescue_stale_queued_revision.sql"
+)
+
+
+def test_claim_rpc_rescues_stale_queued_revision_pins() -> None:
+    sql = MIGRATION.read_text()
+
+    assert "stale_queued_revision" in sql
+    assert "interval '10 minutes'" in sql
+    assert "normalized_worker_revision <> 'dev'" in sql
+    assert "- 'dispatch_revision'" in sql
+    assert "- 'requiredWorkerRevision'" in sql
+    assert "queued_revision_rescue_prior_dispatch_revision" in sql
+    assert "queued_revision_rescue_worker_revision" in sql
+
+
+def test_claim_rpc_legacy_overloads_stay_revision_guarded() -> None:
+    sql = MIGRATION.read_text()
+
+    assert "claim_screenwire_pipeline_job(target_worker, p_worker_origin, 'dev')" in sql
+    assert "claim_screenwire_pipeline_job(target_worker, null, 'dev')" in sql
+    assert (
+        "coalesce(nullif(left(coalesce(payload->>'dispatch_revision', "
+        "payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev'"
+    ) in sql
+```
+
 ## `tests/test_supabase_pipeline_jobs.py`
 
 ```python
 import asyncio
 
-from persistence.pipeline_jobs import PipelineJobs
+from persistence.pipeline_jobs import PipelineJobs, _current_service_build_revision
 from persistence import SupabasePersistence, SupabaseSettings
 
 
@@ -221669,6 +222318,19 @@ def test_queued_job_stamps_current_dispatch_revision(monkeypatch):
     assert captured[0]["payload"]["dispatch_revision"] == "abcdef123456"
 
 
+def test_service_build_revision_falls_back_to_railway_deployment(monkeypatch):
+    for name in (
+        "SCREENWIRE_BUILD_REVISION",
+        "RAILWAY_GIT_COMMIT_SHA",
+        "GIT_COMMIT_SHA",
+        "SOURCE_COMMIT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("RAILWAY_DEPLOYMENT_ID", "deployment-abcdef123456")
+
+    assert _current_service_build_revision() == "deployment-a"
+
+
 def test_queued_job_preserves_explicit_dispatch_revision(monkeypatch):
     client, captured = _client_with_captured_upserts()
     monkeypatch.setenv("SCREENWIRE_BUILD_REVISION", "abcdef1234567890")
@@ -221734,6 +222396,49 @@ def test_running_job_payload_preserves_dispatch_metadata():
     assert payload["operator_patch"] == "orchids_manifest_first_lin_downstairs_f008_f010"
     assert payload["rebuild_source"] == "creative_output/manifest.md"
     assert payload["forcePhase6Regeneration"] is True
+
+
+def test_running_job_payload_can_explicitly_clear_dispatch_metadata():
+    client, captured = _client_with_captured_upserts()
+
+    async def fake_select(*args, **kwargs):
+        return [
+            {
+                "payload": {
+                    "correlation_id": "cid-123",
+                    "dispatch_revision": "deadbeef1234",
+                    "required_worker_revision": "deadbeef1234",
+                    "worker_origin": "deploy-hermetic-v2",
+                }
+            }
+        ]
+
+    client.select_rows = fake_select
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="reference_build",
+            status="running",
+            progress=43,
+            message="Generating references",
+            active_phase=4,
+            target_phase=4,
+            payload={
+                "_clear_dispatch_revision_metadata": True,
+                "rescue_claim_at": "2026-05-24T02:20:00+00:00",
+                "worker_origin": "deploy-hermetic-v2",
+            },
+            worker_name="worker",
+        )
+    )
+
+    payload = captured[0]["payload"]
+    assert "_clear_dispatch_revision_metadata" not in payload
+    assert "dispatch_revision" not in payload
+    assert "required_worker_revision" not in payload
+    assert payload["correlation_id"] == "cid-123"
+    assert payload["worker_origin"] == "deploy-hermetic-v2"
 ```
 
 ## `tests/test_team_console_mechanics.py`
@@ -222485,6 +223190,21 @@ def test_worker_revision_mismatch_is_detected(monkeypatch) -> None:
     assert not worker._job_matches_worker_revision({"payload": {"dispatch_revision": "fed654cba321"}})
     assert worker._job_matches_worker_revision({"payload": {}})
     assert worker._job_matches_worker_revision({"payload": {"dispatch_revision": "dev"}})
+
+
+def test_queued_revision_rescue_claim_is_detected(monkeypatch) -> None:
+    monkeypatch.setattr(worker, "WORKER_BUILD_REVISION", "new123")
+
+    job = {
+        "started_at": datetime.now(timezone.utc).isoformat(),
+        "payload": {
+            "dispatch_revision": "old123",
+            "queued_revision_rescue_claimed_at": "2026-05-24 02:18:10.282237",
+        },
+    }
+
+    assert worker._is_rescue_claim(job)
+    assert not worker._job_matches_worker_revision(job)
 
 
 def test_claim_pipeline_job_passes_worker_revision() -> None:
@@ -227196,8 +227916,10 @@ def sidecar_launch_command(port: int) -> list[str]:
 try:
     from observability.otel_setup import configure_otel as _configure_otel
     _service_version = (
-        os.getenv("RAILWAY_GIT_COMMIT_SHA")
+        os.getenv("SCREENWIRE_BUILD_REVISION")
+        or os.getenv("RAILWAY_GIT_COMMIT_SHA")
         or os.getenv("MORPHEUSWIRE_GATEWAY_VERSION")
+        or os.getenv("RAILWAY_DEPLOYMENT_ID")
         or "dev"
     )
     _configure_otel("morpheuswire-gateway", _service_version)
@@ -228955,13 +229677,41 @@ def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
     )
 
 
-async def _featured_demo_project_asset_urls(project_id: str) -> dict[str, str]:
+def _featured_demo_image_profiles(logical_path: str) -> dict[str, dict[str, Any]]:
+    normalized = str(logical_path or "").strip().lstrip("/")
+    if normalized.startswith("reports/project_cover"):
+        return {
+            "cover": {"width": 900, "height": 1200, "resize": "contain", "quality": 72, "output_format": "webp"},
+            "thumb": {"width": 240, "height": 320, "resize": "cover", "quality": 58, "output_format": "webp"},
+        }
+    if normalized.startswith("frames/"):
+        return {
+            "frame": {"width": 960, "height": 540, "resize": "cover", "quality": 68, "output_format": "webp"},
+            "thumb": {"width": 180, "height": 102, "resize": "cover", "quality": 56, "output_format": "webp"},
+        }
+    return {
+        "entity": {"width": 360, "height": 480, "resize": "cover", "quality": 64, "output_format": "webp"},
+        "thumb": {"width": 180, "height": 240, "resize": "cover", "quality": 56, "output_format": "webp"},
+    }
+
+
+async def _featured_demo_project_asset_urls(
+    project_id: str,
+    logical_paths: list[str] | None = None,
+) -> dict[str, str]:
     persistence = get_assets_persistence(None)
     if persistence is None:
         return {}
     rows = await persistence.list_project_assets(project_id)
+    restrict_to_requested = logical_paths is not None
+    requested_paths = {
+        str(path or "").strip().lstrip("/")
+        for path in (logical_paths or [])
+        if str(path or "").strip()
+    }
     allowed_suffixes = _gateway_public.IMAGE_SUFFIXES | _gateway_public.VIDEO_SUFFIXES
     grouped: dict[str, list[tuple[str, str]]] = {}
+    image_sign_requests: list[tuple[str, str, str, dict[str, Any]]] = []
     for row in rows:
         logical_path = str(row.get("logical_path") or "").strip().lstrip("/")
         object_path = str(row.get("storage_object_path") or "").strip().lstrip("/")
@@ -228969,11 +229719,19 @@ async def _featured_demo_project_asset_urls(project_id: str) -> dict[str, str]:
         content_type = str(row.get("content_type") or "").strip().lower()
         if not logical_path or not object_path or not bucket:
             continue
+        if restrict_to_requested and logical_path not in requested_paths:
+            continue
         if Path(logical_path).suffix.lower() not in allowed_suffixes:
             continue
         if not (content_type.startswith("image/") or content_type.startswith("video/")):
             continue
-        grouped.setdefault(bucket, []).append((logical_path, object_path))
+        if content_type.startswith("image/"):
+            for profile, transform in _featured_demo_image_profiles(logical_path).items():
+                image_sign_requests.append(
+                    (_gateway_public.remote_asset_profile_key(logical_path, profile), bucket, object_path, transform)
+                )
+        else:
+            grouped.setdefault(bucket, []).append((logical_path, object_path))
 
     urls: dict[str, str] = {}
     for bucket, items in grouped.items():
@@ -228982,6 +229740,30 @@ async def _featured_demo_project_asset_urls(project_id: str) -> dict[str, str]:
             url = signed.get(object_path)
             if url:
                 urls[logical_path] = url
+    if image_sign_requests:
+        async def sign_image(key: str, bucket: str, object_path: str, transform: dict[str, Any]) -> tuple[str, str | None]:
+            try:
+                return key, await persistence.create_signed_url(bucket, object_path, **transform)
+            except Exception as exc:  # noqa: BLE001
+                gateway_log(
+                    logging.WARNING,
+                    "featured_demo_image_transform_sign_failed",
+                    project_id=project_id,
+                    bucket=bucket,
+                    object_path=object_path,
+                    profile_key=key,
+                    error=str(exc)[:300],
+                )
+                return key, None
+
+        for key, url in await asyncio.gather(
+            *(sign_image(key, bucket, object_path, transform) for key, bucket, object_path, transform in image_sign_requests)
+        ):
+            if not url:
+                continue
+            urls[key] = url
+            logical_path = key.split(_gateway_public.REMOTE_ASSET_PROFILE_SEPARATOR, 1)[0]
+            urls.setdefault(logical_path, url)
     return urls
 
 
@@ -228992,6 +229774,7 @@ def _gateway_public_dependencies() -> _gateway_public.GatewayPublicDependencies:
         user_project_dir=user_project_dir,
         read_json_if_exists=read_json_if_exists,
         project_asset_urls=_featured_demo_project_asset_urls,
+        hydrate_project_assets_for_replica=_hydrate_project_assets_for_replica,
     )
 
 
@@ -229141,9 +229924,11 @@ async def public_news_more_posts(limit: int = 20) -> dict[str, Any]:
 # without grepping logs. `built_at` falls back to process start time
 # if the env didn't carry it.
 _VERSION_COMMIT = (
-    os.getenv("RAILWAY_GIT_COMMIT_SHA")
+    os.getenv("SCREENWIRE_BUILD_REVISION")
+    or os.getenv("RAILWAY_GIT_COMMIT_SHA")
     or os.getenv("GIT_COMMIT_SHA")
     or os.getenv("SOURCE_COMMIT")
+    or os.getenv("RAILWAY_DEPLOYMENT_ID")
     or ""
 )[:12] or "dev"
 _VERSION_BUILT_AT = os.getenv("RAILWAY_DEPLOYMENT_ID") or isoformat_from_timestamp(time.time())
@@ -233900,7 +234685,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 
 
@@ -233910,7 +234695,8 @@ class GatewayPublicDependencies:
     gateway_log: Callable[..., None]
     user_project_dir: Callable[[str, str], Path] | None = None
     read_json_if_exists: Callable[[Path, Any], Any] | None = None
-    project_asset_urls: Callable[[str], Awaitable[dict[str, str]]] | None = None
+    project_asset_urls: Callable[..., Awaitable[dict[str, str]]] | None = None
+    hydrate_project_assets_for_replica: Callable[..., Awaitable[None]] | None = None
 
 
 FEATURED_DEMO_SELECT = (
@@ -233919,7 +234705,28 @@ FEATURED_DEMO_SELECT = (
 )
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif"}
 VIDEO_SUFFIXES = {".mp4", ".mov", ".webm"}
+IMAGE_SUFFIX_ORDER = (".webp", ".avif", ".jpg", ".jpeg", ".png", ".gif")
+VIDEO_SUFFIX_ORDER = (".webm", ".mp4", ".mov")
 DEMO_VIDEO_PREFIXES = ("reports/demo/", "video/demo/", "demo/")
+REMOTE_ASSET_PROFILE_SEPARATOR = "#"
+
+
+def remote_asset_profile_key(rel: str, profile: str | None = None) -> str:
+    rel = str(rel or "").strip().lstrip("/")
+    profile = str(profile or "").strip()
+    if not profile:
+        return rel
+    return f"{rel}{REMOTE_ASSET_PROFILE_SEPARATOR}{profile}"
+
+
+def _ordered_suffixes(allowed_suffixes: set[str]) -> tuple[str, ...]:
+    if allowed_suffixes == IMAGE_SUFFIXES:
+        return IMAGE_SUFFIX_ORDER
+    if allowed_suffixes == VIDEO_SUFFIXES:
+        return VIDEO_SUFFIX_ORDER
+    preferred = [suffix for suffix in (*IMAGE_SUFFIX_ORDER, *VIDEO_SUFFIX_ORDER) if suffix in allowed_suffixes]
+    remaining = sorted(suffix for suffix in allowed_suffixes if suffix not in preferred)
+    return (*preferred, *remaining)
 
 
 def serialize_public_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
@@ -233994,7 +234801,7 @@ def _first_existing_rel_path(
             return rel
         if suffix:
             continue
-        for extension in sorted(allowed_suffixes):
+        for extension in _ordered_suffixes(allowed_suffixes):
             variant = target.with_suffix(extension)
             if variant.exists() and variant.is_file():
                 return variant.relative_to(project_dir.resolve()).as_posix()
@@ -234007,12 +234814,26 @@ def _demo_file_url(rel: str | None) -> str | None:
     return f"/api/demo/featured/file/{quote(rel, safe='/')}"
 
 
+def _remote_asset_url(
+    remote_asset_urls: dict[str, str],
+    rel: str,
+    *,
+    profile: str | None = None,
+) -> str | None:
+    if profile:
+        profiled = remote_asset_urls.get(remote_asset_profile_key(rel, profile))
+        if profiled:
+            return profiled
+    return remote_asset_urls.get(rel)
+
+
 def _first_media_url(
     project_dir: Path,
     candidates: list[str | None],
     *,
     allowed_suffixes: set[str],
     remote_asset_urls: dict[str, str] | None = None,
+    remote_profile: str | None = None,
 ) -> str | None:
     remote_asset_urls = remote_asset_urls or {}
     for candidate in candidates:
@@ -234026,18 +234847,20 @@ def _first_media_url(
         if suffix:
             if suffix not in allowed_suffixes:
                 continue
+            remote_url = _remote_asset_url(remote_asset_urls, rel, profile=remote_profile)
+            if remote_url:
+                return remote_url
             if target.exists() and target.is_file():
                 return _demo_file_url(rel)
-            if rel in remote_asset_urls:
-                return remote_asset_urls[rel]
             continue
-        for extension in sorted(allowed_suffixes):
+        for extension in _ordered_suffixes(allowed_suffixes):
             variant = target.with_suffix(extension)
             variant_rel = variant.relative_to(project_dir.resolve()).as_posix()
+            remote_url = _remote_asset_url(remote_asset_urls, variant_rel, profile=remote_profile)
+            if remote_url:
+                return remote_url
             if variant.exists() and variant.is_file():
                 return _demo_file_url(variant_rel)
-            if variant_rel in remote_asset_urls:
-                return remote_asset_urls[variant_rel]
     return None
 
 
@@ -234051,8 +234874,9 @@ def _first_remote_media_url(
         rel = _safe_candidate_rel(candidate)
         if rel is None or Path(rel).suffix.lower() not in allowed_suffixes:
             continue
-        if rel in remote_asset_urls:
-            return remote_asset_urls[rel]
+        remote_url = _remote_asset_url(remote_asset_urls, rel)
+        if remote_url:
+            return remote_url
     return None
 
 
@@ -234070,6 +234894,91 @@ def _manifest_project_cover_path(manifest: dict[str, Any]) -> str | None:
         if raw:
             return raw
     return None
+
+
+def _overview_video_candidates(manifest: dict[str, Any]) -> list[str | None]:
+    return [
+        "reports/demo/silent-overview.webm",
+        "reports/demo/silent-overview.mp4",
+        "video/demo/silent-overview.webm",
+        "video/demo/silent-overview.mp4",
+        "demo/silent-overview.webm",
+        "demo/silent-overview.mp4",
+        str(manifest.get("overviewVideoPath") or "").strip() or None,
+        str(manifest.get("finalVideoPath") or "").strip() or None,
+        str(manifest.get("videoPath") or "").strip() or None,
+    ]
+
+
+def _cover_image_candidates(manifest: dict[str, Any], cover_meta: dict[str, Any]) -> list[str | None]:
+    return [
+        str(cover_meta.get("imagePath") or "").strip() or None,
+        _manifest_project_cover_path(manifest),
+        "reports/project_cover.png",
+    ]
+
+
+def _media_candidate_rels(
+    candidates: list[str | None],
+    *,
+    allowed_suffixes: set[str],
+) -> list[str]:
+    rels: list[str] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        rel = _safe_candidate_rel(candidate)
+        if rel is None:
+            continue
+        suffix = Path(rel).suffix.lower()
+        variants = [rel] if suffix else [
+            Path(rel).with_suffix(extension).as_posix()
+            for extension in _ordered_suffixes(allowed_suffixes)
+        ]
+        for variant in variants:
+            if Path(variant).suffix.lower() not in allowed_suffixes:
+                continue
+            if variant in seen:
+                continue
+            seen.add(variant)
+            rels.append(variant)
+    return rels
+
+
+def _collect_public_demo_asset_candidates(
+    manifest: dict[str, Any],
+    graph: dict[str, Any],
+    cover_meta: dict[str, Any],
+    frames: list[dict[str, Any]],
+) -> list[str]:
+    image_candidates: list[str | None] = []
+    video_candidates: list[str | None] = []
+    image_candidates.extend(_cover_image_candidates(manifest, cover_meta))
+    video_candidates.extend(_overview_video_candidates(manifest))
+    for frame in frames:
+        image_candidates.extend(_frame_image_candidates(frame))
+        video_candidates.append(str(frame.get("videoPath") or "").strip() or None)
+
+    entity_specs = (
+        ("cast", "cast", "compositePath", "composite_path"),
+        ("locations", "locations", "primaryImagePath", "primary_image_path"),
+        ("props", "props", "imagePath", "image_path"),
+    )
+    for manifest_key, graph_key, manifest_image_key, graph_image_key in entity_specs:
+        manifest_items = manifest.get(manifest_key)
+        if isinstance(manifest_items, list):
+            for item in manifest_items:
+                if isinstance(item, dict):
+                    image_candidates.append(str(item.get(manifest_image_key) or "").strip() or None)
+        for graph_item in _graph_registry(graph, graph_key).values():
+            if not isinstance(graph_item, dict):
+                continue
+            image_candidates.append(str(graph_item.get(graph_image_key) or "").strip() or None)
+            image_candidates.append(str(graph_item.get("storage_object_path") or "").strip() or None)
+
+    return [
+        *_media_candidate_rels(image_candidates, allowed_suffixes=IMAGE_SUFFIXES),
+        *_media_candidate_rels(video_candidates, allowed_suffixes=VIDEO_SUFFIXES),
+    ]
 
 
 def _frame_sort_key(frame: dict[str, Any]) -> tuple[int, str]:
@@ -234125,23 +235034,32 @@ def _frame_dialogue(frame: dict[str, Any]) -> list[dict[str, str]]:
     return normalized
 
 
+def _frame_image_candidates(
+    frame: dict[str, Any],
+) -> list[str | None]:
+    frame_id = str(frame.get("frameId") or frame.get("id") or "").strip()
+    declared = str(frame.get("generatedImagePath") or frame.get("imagePath") or "").strip() or None
+    return [
+        declared,
+        f"frames/composed/{frame_id}_gen.png",
+        f"frames/composed/{frame_id}.png",
+        f"frames/{frame_id}.png",
+    ]
+
+
 def _frame_image_url(
     project_dir: Path,
     frame: dict[str, Any],
     remote_asset_urls: dict[str, str],
+    *,
+    remote_profile: str | None = None,
 ) -> str | None:
-    frame_id = str(frame.get("frameId") or frame.get("id") or "").strip()
-    declared = str(frame.get("generatedImagePath") or frame.get("imagePath") or "").strip() or None
     return _first_media_url(
         project_dir,
-        [
-            declared,
-            f"frames/composed/{frame_id}_gen.png",
-            f"frames/composed/{frame_id}.png",
-            f"frames/{frame_id}.png",
-        ],
+        _frame_image_candidates(frame),
         allowed_suffixes=IMAGE_SUFFIXES,
         remote_asset_urls=remote_asset_urls,
+        remote_profile=remote_profile,
     )
 
 
@@ -234155,14 +235073,15 @@ def _first_frame_url_for_entity(
     *,
     key: str,
     entity_id: str,
+    url_key: str = "imageUrl",
 ) -> str | None:
     for frame in timeline:
         values = frame.get(key)
         if isinstance(values, list) and entity_id in values:
-            return str(frame.get("imageUrl") or "") or None
+            return str(frame.get(url_key) or frame.get("imageUrl") or "") or None
         if isinstance(values, str) and values == entity_id:
-            return str(frame.get("imageUrl") or "") or None
-    return str(timeline[0].get("imageUrl") or "") if timeline else None
+            return str(frame.get(url_key) or frame.get("imageUrl") or "") or None
+    return str(timeline[0].get(url_key) or timeline[0].get("imageUrl") or "") if timeline else None
 
 
 def _build_entity_rows(
@@ -234209,8 +235128,26 @@ def _build_entity_rows(
             ],
             allowed_suffixes=IMAGE_SUFFIXES,
             remote_asset_urls=remote_asset_urls,
+            remote_profile="entity",
+        )
+        thumbnail_url = _first_media_url(
+            project_dir,
+            [
+                str(item.get(manifest_image_key) or "").strip() or None,
+                str(graph_item.get(graph_image_key) or "").strip() or None,
+                str(graph_item.get("storage_object_path") or "").strip() or None,
+            ],
+            allowed_suffixes=IMAGE_SUFFIXES,
+            remote_asset_urls=remote_asset_urls,
+            remote_profile="thumb",
         )
         fallback_url = _first_frame_url_for_entity(timeline, key=timeline_key, entity_id=entity_id)
+        fallback_thumbnail_url = _first_frame_url_for_entity(
+            timeline,
+            key=timeline_key,
+            entity_id=entity_id,
+            url_key="thumbnailUrl",
+        )
         rows.append(
             {
                 "id": entity_id,
@@ -234224,6 +235161,7 @@ def _build_entity_rows(
                     or ""
                 ).strip(),
                 "imageUrl": image_url or fallback_url,
+                "thumbnailUrl": thumbnail_url or image_url or fallback_thumbnail_url or fallback_url,
                 "imageKind": "reference" if image_url else "representative_frame",
             }
         )
@@ -234251,12 +235189,7 @@ async def _fetch_featured_demo_setting(deps: GatewayPublicDependencies) -> dict[
     return rows[0] if rows else None
 
 
-def _selected_demo_project_dir(
-    row: dict[str, Any],
-    deps: GatewayPublicDependencies,
-) -> Path | None:
-    if deps.user_project_dir is None:
-        return None
+def _selected_demo_project_identity(row: dict[str, Any]) -> tuple[str, str] | None:
     if row.get("source_type") == "platform_project":
         owner_user_id = str(row.get("owner_user_id") or "").strip()
         project_id = str(row.get("project_id") or "").strip()
@@ -234267,7 +235200,70 @@ def _selected_demo_project_dir(
         owner_user_id, project_id = parts[-2], parts[-1]
     if not owner_user_id or not project_id:
         return None
+    return owner_user_id, project_id
+
+
+def _selected_demo_project_dir(
+    row: dict[str, Any],
+    deps: GatewayPublicDependencies,
+) -> Path | None:
+    if deps.user_project_dir is None:
+        return None
+    identity = _selected_demo_project_identity(row)
+    if identity is None:
+        return None
+    owner_user_id, project_id = identity
     return deps.user_project_dir(owner_user_id, project_id)
+
+
+async def _hydrate_selected_demo_scaffold(
+    row: dict[str, Any],
+    project_dir: Path,
+    deps: GatewayPublicDependencies,
+) -> None:
+    if deps.hydrate_project_assets_for_replica is None:
+        return
+    identity = _selected_demo_project_identity(row)
+    if identity is None:
+        return
+    owner_user_id, project_id = identity
+    try:
+        await deps.hydrate_project_assets_for_replica(
+            project_id,
+            owner_user_id,
+            project_dir,
+            force=True,
+        )
+    except Exception as exc:  # noqa: BLE001
+        deps.gateway_log(
+            logging.WARNING,
+            "featured_demo_scaffold_hydrate_failed",
+            project_id=project_id,
+            project_dir=str(project_dir),
+            error=str(exc)[:300],
+        )
+
+
+async def _load_project_asset_urls(
+    deps: GatewayPublicDependencies,
+    project_id: str,
+    logical_paths: list[str],
+) -> dict[str, str]:
+    if deps.project_asset_urls is None or not project_id:
+        return {}
+    try:
+        try:
+            return await deps.project_asset_urls(project_id, logical_paths)
+        except TypeError:
+            return await deps.project_asset_urls(project_id)
+    except Exception as exc:  # noqa: bare-except-ok
+        deps.gateway_log(
+            logging.WARNING,
+            "featured_demo_asset_urls_unavailable",
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+        return {}
 
 
 def _build_minimal_demo_manifest(row: dict[str, Any]) -> dict[str, Any]:
@@ -234301,33 +235297,30 @@ async def _build_public_demo_manifest(
     cover_meta = _load_json(deps, project_dir / "reports" / "project_cover_meta.json", {})
     cover_meta = cover_meta if isinstance(cover_meta, dict) else {}
     pitch = _read_text(project_dir / "source_files" / "pitch.md")
-    remote_asset_urls: dict[str, str] = {}
     project_id = str(row.get("project_id") or project_dir.name)
-    if deps.project_asset_urls is not None and project_id:
-        try:
-            remote_asset_urls = await deps.project_asset_urls(project_id)
-        except Exception as exc:  # noqa: bare-except-ok
-            deps.gateway_log(
-                logging.WARNING,
-                "featured_demo_asset_urls_unavailable",
-                project_id=project_id,
-                error=str(exc)[:300],
-            )
     frames = sorted(
         [item for item in manifest.get("frames", []) if isinstance(item, dict)],
         key=_frame_sort_key,
     )[:frame_limit]
+    remote_asset_urls = await _load_project_asset_urls(
+        deps,
+        project_id,
+        _collect_public_demo_asset_candidates(manifest, graph, cover_meta, frames),
+    )
 
     timeline: list[dict[str, Any]] = []
     for index, frame in enumerate(frames, start=1):
         frame_id = str(frame.get("frameId") or frame.get("id") or f"frame_{index:03d}")
+        image_url = _frame_image_url(project_dir, frame, remote_asset_urls, remote_profile="frame")
+        thumbnail_url = _frame_image_url(project_dir, frame, remote_asset_urls, remote_profile="thumb")
         timeline.append(
             {
                 "id": frame_id,
                 "sequence": index,
                 "label": _frame_label(frame),
                 "beat": str(frame.get("narrativeBeat") or frame.get("shotDescription") or "").strip(),
-                "imageUrl": _frame_image_url(project_dir, frame, remote_asset_urls),
+                "imageUrl": image_url,
+                "thumbnailUrl": thumbnail_url or image_url,
                 "duration": _frame_duration(frame),
                 "castIds": [str(value) for value in frame.get("castIds", []) if str(value).strip()],
                 "locationId": str(frame.get("locationId") or "").strip() or None,
@@ -234376,14 +235369,7 @@ async def _build_public_demo_manifest(
 
     overview_video_url = _first_media_url(
         project_dir,
-        [
-            str(manifest.get("overviewVideoPath") or "").strip() or None,
-            str(manifest.get("finalVideoPath") or "").strip() or None,
-            str(manifest.get("videoPath") or "").strip() or None,
-            "reports/demo/silent-overview.mp4",
-            "video/demo/silent-overview.mp4",
-            "demo/silent-overview.mp4",
-        ],
+        _overview_video_candidates(manifest),
         allowed_suffixes=VIDEO_SUFFIXES,
         remote_asset_urls=remote_asset_urls,
     )
@@ -234395,13 +235381,10 @@ async def _build_public_demo_manifest(
         )
     cover_image_url = _first_media_url(
         project_dir,
-        [
-            str(cover_meta.get("imagePath") or "").strip() or None,
-            _manifest_project_cover_path(manifest),
-            "reports/project_cover.png",
-        ],
+        _cover_image_candidates(manifest, cover_meta),
         allowed_suffixes=IMAGE_SUFFIXES,
         remote_asset_urls=remote_asset_urls,
+        remote_profile="cover",
     )
 
     project_title = str(
@@ -234449,6 +235432,8 @@ async def public_featured_demo_project(
     project_dir = _selected_demo_project_dir(setting, deps)
     if project_dir is None:
         return _build_minimal_demo_manifest(setting)
+    if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
+        await _hydrate_selected_demo_scaffold(setting, project_dir, deps)
     if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
         raise HTTPException(status_code=404, detail="featured_demo_project_artifacts_missing")
     return await _build_public_demo_manifest(setting, project_dir, deps)
@@ -234522,7 +235507,8 @@ def register_gateway_public_routes(
         return await public_news_more_posts(limit, deps=deps_factory())
 
     @app.get("/api/demo/featured")
-    async def public_featured_demo_project_route() -> dict[str, Any]:
+    async def public_featured_demo_project_route(response: Response) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=300"
         return await public_featured_demo_project(deps=deps_factory())
 
     @app.get("/api/demo/featured/file/{requested_path:path}")
@@ -246945,6 +247931,7 @@ def service_build_revision() -> str:
             or os.getenv("RAILWAY_GIT_COMMIT_SHA")
             or os.getenv("GIT_COMMIT_SHA")
             or os.getenv("SOURCE_COMMIT")
+            or os.getenv("RAILWAY_DEPLOYMENT_ID")
             or ""
         ).strip()[:12]
         or "dev"
@@ -257914,6 +258901,7 @@ WORKER_BUILD_REVISION = (
         or os.getenv("RAILWAY_GIT_COMMIT_SHA")
         or os.getenv("GIT_COMMIT_SHA")
         or os.getenv("SOURCE_COMMIT")
+        or os.getenv("RAILWAY_DEPLOYMENT_ID")
         or ""
     ).strip()[:12]
     or "dev"
@@ -260104,20 +261092,23 @@ _RESCUE_CLAIM_MIN_START_AGE_SECONDS = 28 * 60
 
 
 def _is_rescue_claim(job: dict[str, Any]) -> bool:
-    """Detect a stale-running rescue claim from the relaxed SQL branch.
+    """Detect a stale-running or stale-queued rescue claim from the claim RPC.
 
-    The SQL ``claim_screenwire_pipeline_job`` RPC has two branches: a strict
-    ``queued`` branch (revision-filtered) and a relaxed ``running`` branch
-    that fires once a running row has been idle for >30 minutes. The relaxed
-    branch ignores ``dispatch_revision`` because by then the originating
-    deploy is presumed dead, but it preserves ``started_at`` from the
-    original run. The Python release-on-revision-mismatch path
-    (:func:`_release_stale_revision_claim`) would otherwise immediately
-    bounce these rescue rows back to ``queued`` with the dead deploy's
-    ``dispatch_revision`` still pinned, creating a 60-second release loop.
-    Treat any claim whose ``started_at`` predates the relaxed-running
-    threshold as a rescue and adopt it instead of releasing.
+    The SQL ``claim_screenwire_pipeline_job`` RPC has strict queued claims plus
+    two rescue branches:
+
+    * stale queued rows whose dispatch_revision belongs to a dead deploy;
+    * stale running rows whose original owner stopped heartbeating.
+
+    The Python release-on-revision-mismatch path
+    (:func:`_release_stale_revision_claim`) would otherwise immediately bounce
+    these rescue rows back to ``queued`` with the dead deploy's
+    ``dispatch_revision`` still pinned, creating a release loop. Adopt rescue
+    rows instead and clear their stale dispatch metadata.
     """
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    if payload.get("queued_revision_rescue_claimed_at"):
+        return True
     started_at = _parse_utc_datetime(job.get("started_at"))
     if started_at is None:
         return False
@@ -260145,6 +261136,7 @@ async def _adopt_rescue_claim(persistence, job: dict) -> dict:
     payload = dict(job.get("payload") or {}) if isinstance(job.get("payload"), dict) else {}
     prior_dispatch_revision = _job_dispatch_revision(job)
     rescue_payload = _clear_dispatch_revision_metadata(dict(payload))
+    rescue_payload["_clear_dispatch_revision_metadata"] = True
     rescue_payload["rescue_claim_at"] = _utc_iso()
     rescue_payload["rescue_claim_by"] = WORKER_NAME
     rescue_payload["rescue_claim_prior_dispatch_revision"] = prior_dispatch_revision or None

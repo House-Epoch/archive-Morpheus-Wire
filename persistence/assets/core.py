@@ -56,10 +56,26 @@ ASSET_SCAFFOLD_KINDS = (
     "log_artifact",
     "project_file",
 )
+_TRANSFORMABLE_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+_TRANSFORM_RESIZE_MODES = {"cover", "contain", "fill"}
 
 
 def _env_truthy(name: str) -> bool:
     return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _positive_int_env(*names: str, default: int) -> int:
+    for name in names:
+        raw = str(os.getenv(name) or "").strip()
+        if not raw:
+            continue
+        try:
+            value = int(raw)
+        except ValueError:
+            continue
+        if value > 0:
+            return value
+    return default
 
 
 def _utc_now() -> str:
@@ -134,6 +150,32 @@ def _storage_safe_component(value: str) -> str:
 def _storage_safe_object_path(value: str | Path) -> str:
     normalized = _normalize_rel_path(value)
     return "/".join(_storage_safe_component(part) for part in normalized.split("/") if part)
+
+
+def _supports_image_transform(object_path: str) -> bool:
+    return Path(object_path).suffix.lower() in _TRANSFORMABLE_IMAGE_SUFFIXES
+
+
+def _build_transform_payload(
+    *,
+    width: int | None,
+    height: int | None,
+    resize: str | None,
+    quality: int | None,
+    output_format: str | None,
+) -> dict[str, Any]:
+    transform: dict[str, Any] = {}
+    if isinstance(width, int) and width > 0:
+        transform["width"] = max(16, min(width, 2048))
+    if isinstance(height, int) and height > 0:
+        transform["height"] = max(16, min(height, 2048))
+    if isinstance(resize, str) and resize.lower() in _TRANSFORM_RESIZE_MODES:
+        transform["resize"] = resize.lower()
+    if isinstance(quality, int) and 1 <= quality <= 100:
+        transform["quality"] = quality
+    if isinstance(output_format, str) and output_format.lower() in {"jpeg", "png", "webp"}:
+        transform["format"] = output_format.lower()
+    return transform
 
 
 def guess_asset_kind(rel_path: str | Path) -> str:
@@ -425,6 +467,18 @@ class Assets(Usage):
         joined_query = f"{parsed.query}&{query}" if parsed.query else query
         return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, joined_query, parsed.fragment))
 
+    def _signed_response_url(self, signed: str, response_content_type: str | None) -> str:
+        if signed.startswith("http://") or signed.startswith("https://"):
+            return self._with_response_content_type(signed, response_content_type)
+        if signed.startswith("/storage/"):
+            return self._with_response_content_type(f"{self.settings.url}{signed}", response_content_type)
+        if signed.startswith("/object/"):
+            return self._with_response_content_type(f"{self.settings.url}/storage/v1{signed}", response_content_type)
+        return self._with_response_content_type(
+            f"{self.settings.url}/storage/v1/{signed.lstrip('/')}",
+            response_content_type,
+        )
+
     async def create_signed_url(
         self,
         bucket: str,
@@ -432,11 +486,51 @@ class Assets(Usage):
         *,
         expires_in: int | None = None,
         response_content_type: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        resize: str | None = None,
+        quality: int | None = None,
+        output_format: str | None = None,
     ) -> str:
         encoded = quote(object_path, safe="/")
-        payload: dict[str, Any] = {"expiresIn": expires_in or self.settings.signed_url_ttl_seconds}
+        ttl = expires_in or self.settings.signed_url_ttl_seconds
+        payload: dict[str, Any] = {"expiresIn": ttl}
         if response_content_type:
             payload["options"] = {"response-content-type": response_content_type}
+        transform = _build_transform_payload(
+            width=width,
+            height=height,
+            resize=resize,
+            quality=quality,
+            output_format=output_format,
+        )
+        if transform and _supports_image_transform(object_path):
+            try:
+                response = await self._request(
+                    "POST",
+                    f"/storage/v1/render/image/sign/{bucket}/{encoded}",
+                    headers=self._headers({"content-type": "application/json"}),
+                    json={"expiresIn": ttl, "transform": transform},
+                    suppress_error_log=True,
+                )
+                data = response.json()
+                signed = (
+                    data.get("signedURL")
+                    or data.get("signedUrl")
+                    or data.get("signed_url")
+                    or (data.get("data") or {}).get("signedURL")
+                    or (data.get("data") or {}).get("signedUrl")
+                )
+                if signed:
+                    return self._signed_response_url(str(signed), None)
+            except Exception as _exc:
+                LOGGER.debug(
+                    "Supabase image transform sign failed for %s/%s; falling back to object sign: %s",
+                    bucket,
+                    object_path,
+                    _exc,
+                )
+
         response = await self._request(
             "POST",
             f"/storage/v1/object/sign/{bucket}/{encoded}",
@@ -453,16 +547,7 @@ class Assets(Usage):
         )
         if not signed:
             raise RuntimeError(f"Supabase sign URL response missing signed URL for {bucket}/{object_path}")
-        if str(signed).startswith("http://") or str(signed).startswith("https://"):
-            return self._with_response_content_type(str(signed), response_content_type)
-        if str(signed).startswith("/storage/"):
-            return self._with_response_content_type(f"{self.settings.url}{signed}", response_content_type)
-        if str(signed).startswith("/object/"):
-            return self._with_response_content_type(f"{self.settings.url}/storage/v1{signed}", response_content_type)
-        return self._with_response_content_type(
-            f"{self.settings.url}/storage/v1/{str(signed).lstrip('/')}",
-            response_content_type,
-        )
+        return self._signed_response_url(str(signed), response_content_type)
 
     async def download_storage_object(self, bucket: str, object_path: str) -> bytes:
         encoded = quote(object_path, safe="/")
@@ -1298,7 +1383,7 @@ class Assets(Usage):
             # Parallelize the downloads. Scaffold hydrate for an in-flight
             # project touches 60-80 small JSON coordination files; doing
             # them serially at ~300ms/RTT used to burn 18-24s of cold-start.
-            # Bounded by a 16-wide semaphore to stay polite to Supabase's
+            # Bounded by a small semaphore to stay polite to Supabase's
             # Storage tier and avoid exhausting the httpx connection pool.
             pending: list[tuple[Path, str, str, str]] = []
             for asset in assets:
@@ -1345,7 +1430,16 @@ class Assets(Usage):
                 pending.append((target, bucket, object_path, updated_at_raw))
 
             if pending:
-                sem = asyncio.Semaphore(16)
+                hydrate_env_names = (
+                    ("SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY", "SUPABASE_HYDRATE_CONCURRENCY")
+                    if scaffold_only
+                    else ("SUPABASE_HYDRATE_CONCURRENCY",)
+                )
+                hydrate_concurrency = _positive_int_env(
+                    *hydrate_env_names,
+                    default=4 if scaffold_only else 8,
+                )
+                sem = asyncio.Semaphore(hydrate_concurrency)
 
                 async def _fetch(
                     target: Path,

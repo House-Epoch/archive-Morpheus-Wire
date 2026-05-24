@@ -37,6 +37,7 @@ interface FeaturedDemoEntity {
   role?: string;
   description?: string;
   imageUrl?: string | null;
+  thumbnailUrl?: string | null;
   imageKind?: 'reference' | 'representative_frame' | string;
 }
 
@@ -53,6 +54,7 @@ interface FeaturedDemoFrame {
   label: string;
   beat?: string;
   imageUrl?: string | null;
+  thumbnailUrl?: string | null;
   duration?: number;
   castIds?: string[];
   locationId?: string | null;
@@ -132,6 +134,18 @@ function isReferenceImage(entity: FeaturedDemoEntity): boolean {
   return entity.imageKind === 'reference';
 }
 
+function entityImageUrl(entity: FeaturedDemoEntity | null | undefined): string | null {
+  return entity?.imageUrl || entity?.thumbnailUrl || null;
+}
+
+function entityThumbnailUrl(entity: FeaturedDemoEntity | null | undefined): string | null {
+  return entity?.thumbnailUrl || entity?.imageUrl || null;
+}
+
+function frameThumbnailUrl(frame: FeaturedDemoFrame | null | undefined): string | null {
+  return frame?.thumbnailUrl || frame?.imageUrl || null;
+}
+
 function formatDuration(seconds: number | undefined): string {
   if (!seconds || !Number.isFinite(seconds)) {
     return '4s';
@@ -158,9 +172,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
         let lastError: Error | null = null;
         for (const url of FEATURED_DEMO_MANIFEST_URLS) {
           try {
-            const response = await fetch(url, {
-              cache: 'no-cache',
-            });
+            const response = await fetch(url);
             if (!response.ok) {
               throw new Error(`${url} HTTP ${response.status}`);
             }
@@ -430,7 +442,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
               {entityRows.map((entity) => (
                 <article className="featured-demo-entity" key={entity.id}>
                   <div className="featured-demo-entity-thumb">
-                    {entity.imageUrl ? <img src={entity.imageUrl} alt={entity.name} /> : <Film size={18} />}
+                    {entityThumbnailUrl(entity) ? <img src={entityThumbnailUrl(entity) || ''} alt={entity.name} /> : <Film size={18} />}
                   </div>
                   <div>
                     <span>{isReferenceImage(entity) ? 'Reference' : 'Frame sample'}</span>
@@ -472,7 +484,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
               onClick={() => setActiveFrameId(frame.id)}
               title={frame.label}
             >
-              {frame.imageUrl ? <img src={frame.imageUrl} alt="" aria-hidden="true" /> : null}
+              {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" aria-hidden="true" /> : null}
               <span>{String(frame.sequence).padStart(2, '0')}</span>
             </button>
           );
@@ -497,7 +509,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
               onClick={() => setActiveFrameId(frame.id)}
             >
               <span>{String(frame.sequence).padStart(2, '0')}</span>
-              {frame.imageUrl ? <img src={frame.imageUrl} alt="" aria-hidden="true" /> : <Film size={18} />}
+              {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" aria-hidden="true" /> : <Film size={18} />}
               <strong>{formatDuration(frame.duration)}</strong>
             </button>
           );
@@ -519,7 +531,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
                   <div className="featured-demo-reference-strip">
                     {block.items.slice(0, 4).map((item) => (
                       <div className="featured-demo-reference-thumb" key={`${block.id}-${item.id}`}>
-                        {item.imageUrl ? <img src={item.imageUrl} alt={item.name} /> : <Film size={16} />}
+                        {entityThumbnailUrl(item) ? <img src={entityThumbnailUrl(item) || ''} alt={item.name} /> : <Film size={16} />}
                         <span>{item.name}</span>
                       </div>
                     ))}
@@ -548,7 +560,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
                 key={`drag-${item.id}`}
                 style={{ animationDelay: `${index * 1.15}s` }}
               >
-                {item.item?.imageUrl ? <img src={item.item.imageUrl} alt="" aria-hidden="true" /> : null}
+                {entityThumbnailUrl(item.item) ? <img src={entityThumbnailUrl(item.item) || ''} alt="" aria-hidden="true" /> : null}
                 <span>{item.item?.name || item.fallback}</span>
               </div>
             ))}
@@ -739,7 +751,7 @@ function FeaturedDemoTour({
               </div>
             </div>
             <div className="featured-demo-reference-upload-chip">
-              {incomingCast?.imageUrl ? <img src={incomingCast.imageUrl} alt="" aria-hidden="true" /> : <Image size={16} />}
+              {entityThumbnailUrl(incomingCast) ? <img src={entityThumbnailUrl(incomingCast) || ''} alt="" aria-hidden="true" /> : <Image size={16} />}
               <span>{incomingCast?.name || 'Cast portrait'}</span>
             </div>
             <MousePointer2 className="featured-demo-tour-cursor is-upload-drag" size={22} />
@@ -843,7 +855,8 @@ function DemoEntityProjectCard({
   isGenerating?: boolean;
   generationIndex?: number;
 }) {
-  const hasImage = Boolean(entity?.imageUrl);
+  const displayImageUrl = entityImageUrl(entity);
+  const hasImage = Boolean(displayImageUrl);
   const shouldShowImage = hasImage || isReceivingUpload;
   const isCast = kind === 'cast';
   const isWide = kind === 'location';
@@ -867,8 +880,8 @@ function DemoEntityProjectCard({
         {shouldShowImage ? (
           <>
             <div className="overflow-media-slot">
-              {entity?.imageUrl ? (
-                <img className={isCast ? 'entity-card-img-cast' : undefined} src={entity.imageUrl} alt={name} />
+              {displayImageUrl ? (
+                <img className={isCast ? 'entity-card-img-cast' : undefined} src={displayImageUrl} alt={name} />
               ) : null}
             </div>
             {isReceivingUpload ? (
@@ -1069,8 +1082,9 @@ function DemoTimelineStrip({
         </div>
       );
     }
-    return frame.imageUrl ? (
-      <img src={frame.imageUrl} alt={frame.label} />
+    const thumbUrl = frameThumbnailUrl(frame);
+    return thumbUrl ? (
+      <img src={thumbUrl} alt={frame.label} />
     ) : (
       <div className="timeline-media-window-placeholder">
         <Image size={18} />
@@ -1129,7 +1143,7 @@ function DemoTimelineStrip({
             <div className="timeline-video-segment-stills" aria-hidden="true">
               {frames.slice(0, 4).map((frame) => (
                 <span className="timeline-video-segment-still" key={`tour-still-${frame.id}`}>
-                  {frame.imageUrl ? <img src={frame.imageUrl} alt="" /> : null}
+                  {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" /> : null}
                 </span>
               ))}
             </div>

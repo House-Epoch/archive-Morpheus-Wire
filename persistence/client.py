@@ -116,6 +116,7 @@ class SupabaseClient:
         '"statusCode": "503"',
         "PoolTimeout",
         "too many connections",
+        "too_many_connections",
         "remaining connection slots are reserved",
     )
     _BODY_RETRY_STATUS = (400, 429)
@@ -174,9 +175,16 @@ class SupabaseClient:
                     body_preview = response.text[:1024]
                 except Exception:  # noqa: bare-except-ok
                     body_preview = ""
-                if body_preview and any(
-                    marker in body_preview for marker in self._BODY_RETRY_MARKERS
-                ):
+                body_preview_lc = body_preview.lower()
+                matched_body_marker = next(
+                    (
+                        marker
+                        for marker in self._BODY_RETRY_MARKERS
+                        if marker.lower() in body_preview_lc
+                    ),
+                    "",
+                )
+                if matched_body_marker:
                     wrapped_transient = True
                     log_event(
                         LOGGER,
@@ -185,14 +193,7 @@ class SupabaseClient:
                         method=method,
                         path=path,
                         outer_status_code=response.status_code,
-                        inner_signature=next(
-                            (
-                                m
-                                for m in self._BODY_RETRY_MARKERS
-                                if m in body_preview
-                            ),
-                            "",
-                        ),
+                        inner_signature=matched_body_marker,
                         attempt=attempt,
                         next_attempt_in_seconds=round(
                             self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1)),

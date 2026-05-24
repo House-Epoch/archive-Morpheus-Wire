@@ -184,11 +184,12 @@ def build_reference_pack(
 
     packed_refs: list[Path] = []
 
-    if buckets["previous"]:
+    previous_refs = buckets["previous"][:4]
+    for idx, previous_ref in enumerate(previous_refs, start=1):
         packed_refs.append(
             _resize_to_box(
-                buckets["previous"][0],
-                pack_dir / "previous.jpg",
+                previous_ref,
+                pack_dir / f"previous_{idx}.jpg",
                 PREVIOUS_MAX,
                 PREVIOUS_MAX,
             )
@@ -264,8 +265,9 @@ def build_reference_pack(
     if preamble_enabled and packed_refs:
         protocol_lines: list[str] = ["Reference protocol (in order):"]
         idx = 1
-        if buckets["previous"]:
-            protocol_lines.append(f"  {idx}. previous-frame composition guide")
+        for previous_idx, _previous_ref in enumerate(previous_refs, start=1):
+            suffix = "most recent" if previous_idx == 1 else f"{previous_idx} back"
+            protocol_lines.append(f"  {idx}. previous-frame continuity guide ({suffix})")
             idx += 1
         if buckets["cast"]:
             protocol_lines.append(

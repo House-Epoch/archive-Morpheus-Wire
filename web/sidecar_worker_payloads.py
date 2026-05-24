@@ -33,6 +33,7 @@ def service_build_revision() -> str:
             or os.getenv("RAILWAY_GIT_COMMIT_SHA")
             or os.getenv("GIT_COMMIT_SHA")
             or os.getenv("SOURCE_COMMIT")
+            or os.getenv("RAILWAY_DEPLOYMENT_ID")
             or ""
         ).strip()[:12]
         or "dev"

@@ -287,12 +287,19 @@ def test_public_featured_demo_uses_signed_remote_project_media(tmp_path: Path) -
         encoding="utf-8",
     )
 
-    async def project_asset_urls(selected_project_id: str) -> dict[str, str]:
+    async def project_asset_urls(selected_project_id: str, logical_paths: list[str] | None = None) -> dict[str, str]:
         assert selected_project_id == project_id
+        assert logical_paths is not None
+        assert "frames/composed/f_001_gen.png" in logical_paths
+        assert "reports/project_cover.png" in logical_paths
+        assert "cast/composites/cast_ava_ref.png" in logical_paths
+        assert "video/clips/f_001.mp4" in logical_paths
         return {
-            "frames/composed/f_001_gen.png": "https://cdn.example.test/frame.png",
-            "reports/project_cover.png": "https://cdn.example.test/cover.png",
-            "cast/composites/cast_ava_ref.png": "https://cdn.example.test/cast.png",
+            "frames/composed/f_001_gen.png#frame": "https://cdn.example.test/frame-large.webp",
+            "frames/composed/f_001_gen.png#thumb": "https://cdn.example.test/frame-thumb.webp",
+            "reports/project_cover.png#cover": "https://cdn.example.test/cover-large.webp",
+            "cast/composites/cast_ava_ref.png#entity": "https://cdn.example.test/cast-large.webp",
+            "cast/composites/cast_ava_ref.png#thumb": "https://cdn.example.test/cast-thumb.webp",
             "video/clips/f_001.mp4": "https://cdn.example.test/clip.mp4",
         }
 
@@ -315,7 +322,9 @@ def test_public_featured_demo_uses_signed_remote_project_media(tmp_path: Path) -
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame.png"
-    assert payload["entities"]["cast"][0]["imageUrl"] == "https://cdn.example.test/cast.png"
+    assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame-large.webp"
+    assert payload["timeline"][0]["thumbnailUrl"] == "https://cdn.example.test/frame-thumb.webp"
+    assert payload["entities"]["cast"][0]["imageUrl"] == "https://cdn.example.test/cast-large.webp"
+    assert payload["entities"]["cast"][0]["thumbnailUrl"] == "https://cdn.example.test/cast-thumb.webp"
     assert payload["overviewVideoUrl"] == "https://cdn.example.test/clip.mp4"
-    assert payload["coverImageUrl"] == "https://cdn.example.test/cover.png"
+    assert payload["coverImageUrl"] == "https://cdn.example.test/cover-large.webp"

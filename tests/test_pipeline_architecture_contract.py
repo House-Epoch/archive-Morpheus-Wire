@@ -28,13 +28,21 @@ def test_phase3_does_not_own_project_cover_or_late_rep_enrichment() -> None:
     assert "Phase 3 Ripple Protocol enrichment" not in runner
 
 
-def test_phase5_frame_path_does_not_inject_previous_frame_lookback() -> None:
+def test_phase5_frame_path_uses_single_sequential_prior_frame_route() -> None:
     phase5_driver = _read("pipeline/phases/phase_5_frames.py")
     runner = _read("pipeline/legacy_runner.py")
+    phase5_body = runner.split("def _generate_final_frames", 1)[1].split(
+        "def phase_5_frame_generation", 1
+    )[0]
 
-    assert "frame_continuity_ladder" not in phase5_driver
-    assert "frame_continuity_lookback" not in phase5_driver
-    assert "FRAME_CONTINUITY_LADDER" not in runner
-    assert "FRAME_CONTINUITY_LOOKBACK" not in runner
-    assert "apply_frame_continuity_ladder" not in runner
+    assert "frame_continuity_lookback" in phase5_driver
+    assert "strict sequence" in phase5_driver
+    assert "FRAME_CONTINUITY_LOOKBACK" in runner
+    assert "prior_frame_ladder_references as _prior_frame_ladder_references" in runner
+    assert "apply_frame_continuity_ladder as _apply_frame_continuity_ladder" in runner
+    assert "_prior_frame_ladder_references(" in phase5_body
+    assert "_apply_frame_continuity_ladder(" in phase5_body
+    assert "ThreadPoolExecutor" not in phase5_body
+    assert "as_completed" not in phase5_body
+    assert "FRAME_GEN_CONCURRENCY" not in runner
     assert "select_frame_ladder_reference" not in runner

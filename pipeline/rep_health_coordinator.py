@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import socket
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -54,6 +55,33 @@ def _breaker_state(breaker: Any) -> str:
     return str(getattr(breaker, "state", "closed") or "closed")
 
 
+def _service_build_revision() -> str:
+    return (
+        str(
+            os.getenv("SCREENWIRE_BUILD_REVISION")
+            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
+            or os.getenv("GIT_COMMIT_SHA")
+            or os.getenv("SOURCE_COMMIT")
+            or os.getenv("RAILWAY_DEPLOYMENT_ID")
+            or ""
+        ).strip()[:12]
+        or "dev"
+    )
+
+
+def _worker_host_id() -> str:
+    return (
+        str(
+            os.getenv("RAILWAY_REPLICA_ID")
+            or os.getenv("RAILWAY_DEPLOYMENT_ID")
+            or os.getenv("HOSTNAME")
+            or socket.gethostname()
+            or ""
+        ).strip()
+        or "unknown"
+    )
+
+
 def _sensitivity_text(service_name: str, stats: dict[str, Any], breaker: Any) -> str:
     p99 = _float(stats.get("p99_latency_ms"))
     error_rate = _float(stats.get("error_rate_60s"))
@@ -91,6 +119,8 @@ async def publish_health_signal(
         "avg_latency_ms": _float(stats.get("avg_latency_ms")),
         "p99_latency_ms": _float(stats.get("p99_latency_ms")),
         "concurrency_level": concurrency,
+        "host_id": _worker_host_id(),
+        "version": _service_build_revision(),
         "sensitivity_text": _sensitivity_text(service_name, stats, breaker),
         "updated_at": _utc_now_iso(),
     }

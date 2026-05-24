@@ -63,6 +63,21 @@ def test_worker_revision_mismatch_is_detected(monkeypatch) -> None:
     assert worker._job_matches_worker_revision({"payload": {"dispatch_revision": "dev"}})
 
 
+def test_queued_revision_rescue_claim_is_detected(monkeypatch) -> None:
+    monkeypatch.setattr(worker, "WORKER_BUILD_REVISION", "new123")
+
+    job = {
+        "started_at": datetime.now(timezone.utc).isoformat(),
+        "payload": {
+            "dispatch_revision": "old123",
+            "queued_revision_rescue_claimed_at": "2026-05-24 02:18:10.282237",
+        },
+    }
+
+    assert worker._is_rescue_claim(job)
+    assert not worker._job_matches_worker_revision(job)
+
+
 def test_claim_pipeline_job_passes_worker_revision() -> None:
     class FakePersistence(SupabasePersistence):
         def __init__(self) -> None:

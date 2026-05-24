@@ -215,8 +215,8 @@ class FrameInput(HandlerInput):
 
     Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
     Aspect: 16:9 | Resolution: 4K.
-    Reference images: ALL cast/prop/location reference images relevant
-    to the frame.
+    Reference images: prior-frame continuity images plus all cast/prop/location
+    reference images relevant to the frame.
     """
 
     frame_id: str

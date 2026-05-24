@@ -32,7 +32,7 @@ def _context(
         project_dir=tmp_path,
         skills_dir=tmp_path / "skills",
         phase_timers={},
-        frame_gen_concurrency=3,
+        frame_continuity_lookback=4,
         timer_factory=FakeTimer,
         read_manifest=lambda: manifest or {"worldGrounding": {"era": "1994"}},
         generate_final_frames=lambda dry_run: calls.append(("generate", dry_run)) or generated,

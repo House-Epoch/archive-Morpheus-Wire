@@ -158,8 +158,10 @@ def sidecar_launch_command(port: int) -> list[str]:
 try:
     from observability.otel_setup import configure_otel as _configure_otel
     _service_version = (
-        os.getenv("RAILWAY_GIT_COMMIT_SHA")
+        os.getenv("SCREENWIRE_BUILD_REVISION")
+        or os.getenv("RAILWAY_GIT_COMMIT_SHA")
         or os.getenv("MORPHEUSWIRE_GATEWAY_VERSION")
+        or os.getenv("RAILWAY_DEPLOYMENT_ID")
         or "dev"
     )
     _configure_otel("morpheuswire-gateway", _service_version)
@@ -1917,13 +1919,41 @@ def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
     )
 
 
-async def _featured_demo_project_asset_urls(project_id: str) -> dict[str, str]:
+def _featured_demo_image_profiles(logical_path: str) -> dict[str, dict[str, Any]]:
+    normalized = str(logical_path or "").strip().lstrip("/")
+    if normalized.startswith("reports/project_cover"):
+        return {
+            "cover": {"width": 900, "height": 1200, "resize": "contain", "quality": 72, "output_format": "webp"},
+            "thumb": {"width": 240, "height": 320, "resize": "cover", "quality": 58, "output_format": "webp"},
+        }
+    if normalized.startswith("frames/"):
+        return {
+            "frame": {"width": 960, "height": 540, "resize": "cover", "quality": 68, "output_format": "webp"},
+            "thumb": {"width": 180, "height": 102, "resize": "cover", "quality": 56, "output_format": "webp"},
+        }
+    return {
+        "entity": {"width": 360, "height": 480, "resize": "cover", "quality": 64, "output_format": "webp"},
+        "thumb": {"width": 180, "height": 240, "resize": "cover", "quality": 56, "output_format": "webp"},
+    }
+
+
+async def _featured_demo_project_asset_urls(
+    project_id: str,
+    logical_paths: list[str] | None = None,
+) -> dict[str, str]:
     persistence = get_assets_persistence(None)
     if persistence is None:
         return {}
     rows = await persistence.list_project_assets(project_id)
+    restrict_to_requested = logical_paths is not None
+    requested_paths = {
+        str(path or "").strip().lstrip("/")
+        for path in (logical_paths or [])
+        if str(path or "").strip()
+    }
     allowed_suffixes = _gateway_public.IMAGE_SUFFIXES | _gateway_public.VIDEO_SUFFIXES
     grouped: dict[str, list[tuple[str, str]]] = {}
+    image_sign_requests: list[tuple[str, str, str, dict[str, Any]]] = []
     for row in rows:
         logical_path = str(row.get("logical_path") or "").strip().lstrip("/")
         object_path = str(row.get("storage_object_path") or "").strip().lstrip("/")
@@ -1931,11 +1961,19 @@ async def _featured_demo_project_asset_urls(project_id: str) -> dict[str, str]:
         content_type = str(row.get("content_type") or "").strip().lower()
         if not logical_path or not object_path or not bucket:
             continue
+        if restrict_to_requested and logical_path not in requested_paths:
+            continue
         if Path(logical_path).suffix.lower() not in allowed_suffixes:
             continue
         if not (content_type.startswith("image/") or content_type.startswith("video/")):
             continue
-        grouped.setdefault(bucket, []).append((logical_path, object_path))
+        if content_type.startswith("image/"):
+            for profile, transform in _featured_demo_image_profiles(logical_path).items():
+                image_sign_requests.append(
+                    (_gateway_public.remote_asset_profile_key(logical_path, profile), bucket, object_path, transform)
+                )
+        else:
+            grouped.setdefault(bucket, []).append((logical_path, object_path))
 
     urls: dict[str, str] = {}
     for bucket, items in grouped.items():
@@ -1944,6 +1982,30 @@ async def _featured_demo_project_asset_urls(project_id: str) -> dict[str, str]:
             url = signed.get(object_path)
             if url:
                 urls[logical_path] = url
+    if image_sign_requests:
+        async def sign_image(key: str, bucket: str, object_path: str, transform: dict[str, Any]) -> tuple[str, str | None]:
+            try:
+                return key, await persistence.create_signed_url(bucket, object_path, **transform)
+            except Exception as exc:  # noqa: BLE001
+                gateway_log(
+                    logging.WARNING,
+                    "featured_demo_image_transform_sign_failed",
+                    project_id=project_id,
+                    bucket=bucket,
+                    object_path=object_path,
+                    profile_key=key,
+                    error=str(exc)[:300],
+                )
+                return key, None
+
+        for key, url in await asyncio.gather(
+            *(sign_image(key, bucket, object_path, transform) for key, bucket, object_path, transform in image_sign_requests)
+        ):
+            if not url:
+                continue
+            urls[key] = url
+            logical_path = key.split(_gateway_public.REMOTE_ASSET_PROFILE_SEPARATOR, 1)[0]
+            urls.setdefault(logical_path, url)
     return urls
 
 
@@ -2104,9 +2166,11 @@ async def public_news_more_posts(limit: int = 20) -> dict[str, Any]:
 # without grepping logs. `built_at` falls back to process start time
 # if the env didn't carry it.
 _VERSION_COMMIT = (
-    os.getenv("RAILWAY_GIT_COMMIT_SHA")
+    os.getenv("SCREENWIRE_BUILD_REVISION")
+    or os.getenv("RAILWAY_GIT_COMMIT_SHA")
     or os.getenv("GIT_COMMIT_SHA")
     or os.getenv("SOURCE_COMMIT")
+    or os.getenv("RAILWAY_DEPLOYMENT_ID")
     or ""
 )[:12] or "dev"
 _VERSION_BUILT_AT = os.getenv("RAILWAY_DEPLOYMENT_ID") or isoformat_from_timestamp(time.time())

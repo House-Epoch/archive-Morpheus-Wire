@@ -23,7 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -91,7 +91,10 @@ from pipeline.cast_identity_quality import (
     is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier,
 )
 from pipeline.frame_continuity import (
+    FRAME_CONTINUITY_LOOKBACK,
+    apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
+    prior_frame_ladder_references as _prior_frame_ladder_references,
 )
 from pipeline.schema_rep_rounds import (
     schema_rep_round_budget,
@@ -224,7 +227,6 @@ MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
 _manifest_agent_generate = _manifest_language._manifest_agent_generate
 
-FRAME_GEN_CONCURRENCY = 10
 VIDEO_GEN_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_CONCURRENCY", "2")))
 VIDEO_REFINE_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_REFINE_CONCURRENCY", "5")))
 VIDEO_GEN_RETRIES = max(1, int(os.getenv("SCREENWIRE_VIDEO_RETRIES", "3")))
@@ -4015,8 +4017,6 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     graph_dirty = False
     legacy_image_prompt_warned = False
 
-    pending_jobs: list[tuple[int, str, str, dict]] = []
-
     def _handle_worker_completion(job_idx: int, job_frame_id: str, worker_result: dict | None, exc: Exception | None) -> None:
         nonlocal failed, generated, graph_dirty
         if exc is not None:
@@ -4115,48 +4115,42 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             generated += 1
             continue
 
+        prior_refs = _prior_frame_ladder_references(
+            graph,
+            frame_id,
+            project_dir=PROJECT_DIR,
+            lookback=FRAME_CONTINUITY_LOOKBACK,
+            frame_image_path_fn=frame_image_path,
+        )
+        if prior_refs:
+            prompt_data = _apply_frame_continuity_ladder(prompt_data, prior_frames=prior_refs)
+            log(
+                f"  [{i}/{total}] {frame_id}: continuity ladder includes "
+                f"{len(prior_refs)} prior frame(s): {', '.join(fid for fid, _rel in prior_refs)}"
+            )
+
         log(
             f"  [{i}/{total}] {frame_id}: generating final frame "
             f"with {len(list(prompt_data.get('reference_images') or []))} refs"
         )
-        pending_jobs.append((i, frame_id, out_rel, prompt_data))
 
-    if not dry_run and pending_jobs:
-        with ThreadPoolExecutor(max_workers=min(FRAME_GEN_CONCURRENCY, len(pending_jobs))) as executor:
-            pending_iter = iter(pending_jobs)
-            active_futures: dict = {}
+        before_failed = failed
+        try:
+            worker_result = _run_final_frame_worker(frame_id, prompt_data, out_rel)
+            _handle_worker_completion(i, frame_id, worker_result, None)
+        except Exception as exc:  # noqa: bare-except-ok
+            _handle_worker_completion(i, frame_id, None, exc)
 
-            def _submit_next() -> bool:
-                try:
-                    job_idx, job_frame_id, job_out_rel, job_prompt = next(pending_iter)
-                except StopIteration:
-                    return False
-                future = executor.submit(
-                    _run_final_frame_worker,
-                    job_frame_id,
-                    job_prompt,
-                    job_out_rel,
-                )
-                active_futures[future] = (job_idx, job_frame_id)
-                return True
+        if graph_dirty:
+            save_graph_projection(graph, PROJECT_DIR, store=store)
+            graph_dirty = False
 
-            for _ in range(min(FRAME_GEN_CONCURRENCY, len(pending_jobs))):
-                _submit_next()
-
-            while active_futures:
-                done, _ = wait(active_futures.keys(), return_when=FIRST_COMPLETED)
-                for future in done:
-                    job_idx, job_frame_id = active_futures.pop(future)
-                    try:
-                        worker_result = future.result()
-                        _handle_worker_completion(job_idx, job_frame_id, worker_result, None)
-                    except Exception as exc:  # noqa: bare-except-ok
-                        _handle_worker_completion(job_idx, job_frame_id, None, exc)
-                    _submit_next()
-
-                if graph_dirty:
-                    save_graph_projection(graph, PROJECT_DIR, store=store)
-                    graph_dirty = False
+        if failed > before_failed:
+            log_err(
+                f"  [{i}/{total}] {frame_id}: stopping Phase 5 sequence after failure; "
+                "downstream frames require the previous composed frame as continuity input"
+            )
+            break
 
     if graph_dirty and not dry_run:
         save_graph_projection(graph, PROJECT_DIR, store=store)
@@ -4172,7 +4166,7 @@ def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
             project_dir=PROJECT_DIR,
             skills_dir=SKILLS_DIR,
             phase_timers=phase_timers,
-            frame_gen_concurrency=FRAME_GEN_CONCURRENCY,
+            frame_continuity_lookback=FRAME_CONTINUITY_LOOKBACK,
             timer_factory=Timer,
             read_manifest=read_manifest,
             generate_final_frames=_generate_final_frames,

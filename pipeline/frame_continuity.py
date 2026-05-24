@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,8 @@ REUSABLE_FRAME_IMAGE_STATUSES = {
     "complete",
     "video_complete",
 }
+
+FRAME_CONTINUITY_LOOKBACK = 4
 
 
 def frame_primary_location_id(graph: Any, frame_id: str) -> str:
@@ -52,86 +55,49 @@ def field_text(obj: Any, field: str) -> str:
     return str(getattr(obj, field, "") or "").strip()
 
 
-def frame_ladder_score(graph: Any, frame_id: str, candidate_id: str, distance: int, *, lookback: int) -> int:
-    frame = graph.frames.get(frame_id)
-    candidate = graph.frames.get(candidate_id)
-    if frame is None or candidate is None:
-        return -10_000
-    score = 0
-    if field_text(frame, "previous_frame_id") == candidate_id:
-        score += 120
-    if bool(getattr(frame, "continuity_chain", False)) and distance == 1:
-        score += 80
-    if field_text(frame, "beat_id") and field_text(frame, "beat_id") == field_text(candidate, "beat_id"):
-        score += 50
-    current_cast = frame_visible_cast_ids(graph, frame_id)
-    candidate_cast = frame_visible_cast_ids(graph, candidate_id)
-    if current_cast and candidate_cast:
-        overlap = current_cast.intersection(candidate_cast)
-        score += len(overlap) * 18
-        if current_cast == candidate_cast:
-            score += 14
-    if field_text(frame, "time_of_day") and field_text(frame, "time_of_day") == field_text(candidate, "time_of_day"):
-        score += 8
-
-    frame_comp = getattr(frame, "composition", None)
-    candidate_comp = getattr(candidate, "composition", None)
-    for field, weight in (("shot", 8), ("angle", 5), ("focus", 5), ("movement", 3)):
-        if field_text(frame_comp, field) and field_text(frame_comp, field) == field_text(candidate_comp, field):
-            score += weight
-
-    frame_bg = getattr(frame, "background", None)
-    candidate_bg = getattr(candidate, "background", None)
-    if field_text(frame_bg, "camera_facing") and field_text(frame_bg, "camera_facing") == field_text(
-        candidate_bg, "camera_facing"
-    ):
-        score += 10
-
-    score -= min(distance, lookback) * 2
-    return score
-
-
-def select_frame_ladder_reference(
+def prior_frame_ladder_references(
     graph: Any,
     frame_id: str,
-    available_refs: dict[str, str],
     *,
     project_dir: Path,
-    lookback: int,
-) -> tuple[str, str] | None:
-    location_id = frame_primary_location_id(graph, frame_id)
-    if not location_id or not available_refs:
-        return None
+    lookback: int = FRAME_CONTINUITY_LOOKBACK,
+    frame_image_path_fn: Callable[[str], str] | None = None,
+) -> list[tuple[str, str]]:
+    """Return up to four immediately prior composed frame refs.
+
+    Phase 5 uses this as the single continuity route. The returned order is
+    most-recent first: previous frame, two-back, three-back, four-back. The
+    current frame's cast-visible state and state-level entity references remain
+    authoritative; these prior frames are visual continuity locks.
+    """
     order = list(getattr(graph, "frame_order", []) or [])
     try:
         current_idx = order.index(frame_id)
     except ValueError:
-        return None
-    candidates: list[tuple[int, int, str, str]] = []
-    for distance, candidate_id in enumerate(reversed(order[:current_idx]), start=1):
-        if distance > lookback:
-            break
-        candidate_rel = available_refs.get(candidate_id)
+        return []
+    if frame_image_path_fn is None:
+        from media.paths import frame_image_path as _frame_image_path
+
+        frame_image_path_fn = _frame_image_path
+    refs: list[tuple[str, str]] = []
+    for candidate_id in reversed(order[max(0, current_idx - max(0, lookback)):current_idx]):
+        candidate = getattr(graph, "frames", {}).get(candidate_id)
+        candidate_rel = str(getattr(candidate, "composed_image_path", "") or "").strip()
         if not candidate_rel:
-            continue
-        if frame_primary_location_id(graph, candidate_id) != location_id:
-            continue
+            candidate_rel = frame_image_path_fn(candidate_id)
+        candidate_rel = Path(candidate_rel).as_posix().lstrip("./")
         candidate_path = project_dir / candidate_rel
-        if not candidate_path.exists() or candidate_path.stat().st_size <= 1000:
-            continue
-        score = frame_ladder_score(graph, frame_id, candidate_id, distance, lookback=lookback)
-        candidates.append((score, -distance, candidate_id, candidate_rel))
-    if not candidates:
-        return None
-    _score, _neg_distance, selected_id, selected_rel = max(candidates)
-    return selected_id, selected_rel
+        if candidate_path.exists() and candidate_path.stat().st_size > 1000:
+            refs.append((candidate_id, candidate_rel))
+        if len(refs) >= FRAME_CONTINUITY_LOOKBACK:
+            break
+    return refs
 
 
 def apply_frame_continuity_ladder(
     prompt_data: dict,
     *,
-    previous_frame_id: str,
-    previous_rel: str,
+    prior_frames: list[tuple[str, str]],
 ) -> dict:
     updated = dict(prompt_data)
     refs: list[str] = []
@@ -143,20 +109,23 @@ def apply_frame_continuity_ladder(
             refs.append(normalized)
             seen.add(normalized)
 
-    add_ref(previous_rel)
+    for _frame_id, previous_rel in prior_frames[:FRAME_CONTINUITY_LOOKBACK]:
+        add_ref(previous_rel)
     for rel in list(updated.get("reference_images") or []):
         add_ref(str(rel))
 
     updated["reference_images"] = refs
-    updated["continuity_ladder_reference"] = {
-        "frame_id": previous_frame_id,
-        "path": previous_rel,
-    }
+    updated["continuity_ladder_references"] = [
+        {"frame_id": previous_frame_id, "path": previous_rel}
+        for previous_frame_id, previous_rel in prior_frames[:FRAME_CONTINUITY_LOOKBACK]
+    ]
+    frame_list = ", ".join(previous_frame_id for previous_frame_id, _rel in prior_frames[:FRAME_CONTINUITY_LOOKBACK])
     ladder_lines = [
         "",
         "CONTINUITY LADDER:",
-        f"Use the primary image input from {previous_frame_id} as the closest same-location continuity lock.",
-        "Preserve the established architecture, lighting direction, background geography, character identities, wardrobe, seating or standing positions, scale, and relative blocking unless this frame explicitly changes them.",
+        f"Use the first image inputs from prior frames {frame_list} as temporal continuity locks, ordered most recent to older.",
+        "Preserve established architecture, lighting direction, background geography, character identities, wardrobe continuity, positions, scale, and relative blocking unless this current frame explicitly changes them.",
+        "The current frame's cast_visible state, active state ids, location/sub-location, prop state ids, shot description, and state-level reference images remain authoritative.",
         "Change only the action, expression, camera move, or framing required by the current frame packet.",
     ]
     updated["prompt"] = str(updated.get("prompt") or "").rstrip() + "\n".join(ladder_lines)
@@ -193,11 +162,11 @@ def existing_frame_image_reuse_reason(
 
 __all__ = [
     "REUSABLE_FRAME_IMAGE_STATUSES",
+    "FRAME_CONTINUITY_LOOKBACK",
     "apply_frame_continuity_ladder",
     "existing_frame_image_reuse_reason",
     "field_text",
-    "frame_ladder_score",
     "frame_primary_location_id",
     "frame_visible_cast_ids",
-    "select_frame_ladder_reference",
+    "prior_frame_ladder_references",
 ]

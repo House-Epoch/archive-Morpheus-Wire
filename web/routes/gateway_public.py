@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 
 
@@ -17,7 +17,7 @@ class GatewayPublicDependencies:
     gateway_log: Callable[..., None]
     user_project_dir: Callable[[str, str], Path] | None = None
     read_json_if_exists: Callable[[Path, Any], Any] | None = None
-    project_asset_urls: Callable[[str], Awaitable[dict[str, str]]] | None = None
+    project_asset_urls: Callable[..., Awaitable[dict[str, str]]] | None = None
     hydrate_project_assets_for_replica: Callable[..., Awaitable[None]] | None = None
 
 
@@ -27,7 +27,28 @@ FEATURED_DEMO_SELECT = (
 )
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif"}
 VIDEO_SUFFIXES = {".mp4", ".mov", ".webm"}
+IMAGE_SUFFIX_ORDER = (".webp", ".avif", ".jpg", ".jpeg", ".png", ".gif")
+VIDEO_SUFFIX_ORDER = (".webm", ".mp4", ".mov")
 DEMO_VIDEO_PREFIXES = ("reports/demo/", "video/demo/", "demo/")
+REMOTE_ASSET_PROFILE_SEPARATOR = "#"
+
+
+def remote_asset_profile_key(rel: str, profile: str | None = None) -> str:
+    rel = str(rel or "").strip().lstrip("/")
+    profile = str(profile or "").strip()
+    if not profile:
+        return rel
+    return f"{rel}{REMOTE_ASSET_PROFILE_SEPARATOR}{profile}"
+
+
+def _ordered_suffixes(allowed_suffixes: set[str]) -> tuple[str, ...]:
+    if allowed_suffixes == IMAGE_SUFFIXES:
+        return IMAGE_SUFFIX_ORDER
+    if allowed_suffixes == VIDEO_SUFFIXES:
+        return VIDEO_SUFFIX_ORDER
+    preferred = [suffix for suffix in (*IMAGE_SUFFIX_ORDER, *VIDEO_SUFFIX_ORDER) if suffix in allowed_suffixes]
+    remaining = sorted(suffix for suffix in allowed_suffixes if suffix not in preferred)
+    return (*preferred, *remaining)
 
 
 def serialize_public_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
@@ -102,7 +123,7 @@ def _first_existing_rel_path(
             return rel
         if suffix:
             continue
-        for extension in sorted(allowed_suffixes):
+        for extension in _ordered_suffixes(allowed_suffixes):
             variant = target.with_suffix(extension)
             if variant.exists() and variant.is_file():
                 return variant.relative_to(project_dir.resolve()).as_posix()
@@ -115,12 +136,26 @@ def _demo_file_url(rel: str | None) -> str | None:
     return f"/api/demo/featured/file/{quote(rel, safe='/')}"
 
 
+def _remote_asset_url(
+    remote_asset_urls: dict[str, str],
+    rel: str,
+    *,
+    profile: str | None = None,
+) -> str | None:
+    if profile:
+        profiled = remote_asset_urls.get(remote_asset_profile_key(rel, profile))
+        if profiled:
+            return profiled
+    return remote_asset_urls.get(rel)
+
+
 def _first_media_url(
     project_dir: Path,
     candidates: list[str | None],
     *,
     allowed_suffixes: set[str],
     remote_asset_urls: dict[str, str] | None = None,
+    remote_profile: str | None = None,
 ) -> str | None:
     remote_asset_urls = remote_asset_urls or {}
     for candidate in candidates:
@@ -134,18 +169,20 @@ def _first_media_url(
         if suffix:
             if suffix not in allowed_suffixes:
                 continue
+            remote_url = _remote_asset_url(remote_asset_urls, rel, profile=remote_profile)
+            if remote_url:
+                return remote_url
             if target.exists() and target.is_file():
                 return _demo_file_url(rel)
-            if rel in remote_asset_urls:
-                return remote_asset_urls[rel]
             continue
-        for extension in sorted(allowed_suffixes):
+        for extension in _ordered_suffixes(allowed_suffixes):
             variant = target.with_suffix(extension)
             variant_rel = variant.relative_to(project_dir.resolve()).as_posix()
+            remote_url = _remote_asset_url(remote_asset_urls, variant_rel, profile=remote_profile)
+            if remote_url:
+                return remote_url
             if variant.exists() and variant.is_file():
                 return _demo_file_url(variant_rel)
-            if variant_rel in remote_asset_urls:
-                return remote_asset_urls[variant_rel]
     return None
 
 
@@ -159,8 +196,9 @@ def _first_remote_media_url(
         rel = _safe_candidate_rel(candidate)
         if rel is None or Path(rel).suffix.lower() not in allowed_suffixes:
             continue
-        if rel in remote_asset_urls:
-            return remote_asset_urls[rel]
+        remote_url = _remote_asset_url(remote_asset_urls, rel)
+        if remote_url:
+            return remote_url
     return None
 
 
@@ -178,6 +216,91 @@ def _manifest_project_cover_path(manifest: dict[str, Any]) -> str | None:
         if raw:
             return raw
     return None
+
+
+def _overview_video_candidates(manifest: dict[str, Any]) -> list[str | None]:
+    return [
+        "reports/demo/silent-overview.webm",
+        "reports/demo/silent-overview.mp4",
+        "video/demo/silent-overview.webm",
+        "video/demo/silent-overview.mp4",
+        "demo/silent-overview.webm",
+        "demo/silent-overview.mp4",
+        str(manifest.get("overviewVideoPath") or "").strip() or None,
+        str(manifest.get("finalVideoPath") or "").strip() or None,
+        str(manifest.get("videoPath") or "").strip() or None,
+    ]
+
+
+def _cover_image_candidates(manifest: dict[str, Any], cover_meta: dict[str, Any]) -> list[str | None]:
+    return [
+        str(cover_meta.get("imagePath") or "").strip() or None,
+        _manifest_project_cover_path(manifest),
+        "reports/project_cover.png",
+    ]
+
+
+def _media_candidate_rels(
+    candidates: list[str | None],
+    *,
+    allowed_suffixes: set[str],
+) -> list[str]:
+    rels: list[str] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        rel = _safe_candidate_rel(candidate)
+        if rel is None:
+            continue
+        suffix = Path(rel).suffix.lower()
+        variants = [rel] if suffix else [
+            Path(rel).with_suffix(extension).as_posix()
+            for extension in _ordered_suffixes(allowed_suffixes)
+        ]
+        for variant in variants:
+            if Path(variant).suffix.lower() not in allowed_suffixes:
+                continue
+            if variant in seen:
+                continue
+            seen.add(variant)
+            rels.append(variant)
+    return rels
+
+
+def _collect_public_demo_asset_candidates(
+    manifest: dict[str, Any],
+    graph: dict[str, Any],
+    cover_meta: dict[str, Any],
+    frames: list[dict[str, Any]],
+) -> list[str]:
+    image_candidates: list[str | None] = []
+    video_candidates: list[str | None] = []
+    image_candidates.extend(_cover_image_candidates(manifest, cover_meta))
+    video_candidates.extend(_overview_video_candidates(manifest))
+    for frame in frames:
+        image_candidates.extend(_frame_image_candidates(frame))
+        video_candidates.append(str(frame.get("videoPath") or "").strip() or None)
+
+    entity_specs = (
+        ("cast", "cast", "compositePath", "composite_path"),
+        ("locations", "locations", "primaryImagePath", "primary_image_path"),
+        ("props", "props", "imagePath", "image_path"),
+    )
+    for manifest_key, graph_key, manifest_image_key, graph_image_key in entity_specs:
+        manifest_items = manifest.get(manifest_key)
+        if isinstance(manifest_items, list):
+            for item in manifest_items:
+                if isinstance(item, dict):
+                    image_candidates.append(str(item.get(manifest_image_key) or "").strip() or None)
+        for graph_item in _graph_registry(graph, graph_key).values():
+            if not isinstance(graph_item, dict):
+                continue
+            image_candidates.append(str(graph_item.get(graph_image_key) or "").strip() or None)
+            image_candidates.append(str(graph_item.get("storage_object_path") or "").strip() or None)
+
+    return [
+        *_media_candidate_rels(image_candidates, allowed_suffixes=IMAGE_SUFFIXES),
+        *_media_candidate_rels(video_candidates, allowed_suffixes=VIDEO_SUFFIXES),
+    ]
 
 
 def _frame_sort_key(frame: dict[str, Any]) -> tuple[int, str]:
@@ -233,23 +356,32 @@ def _frame_dialogue(frame: dict[str, Any]) -> list[dict[str, str]]:
     return normalized
 
 
+def _frame_image_candidates(
+    frame: dict[str, Any],
+) -> list[str | None]:
+    frame_id = str(frame.get("frameId") or frame.get("id") or "").strip()
+    declared = str(frame.get("generatedImagePath") or frame.get("imagePath") or "").strip() or None
+    return [
+        declared,
+        f"frames/composed/{frame_id}_gen.png",
+        f"frames/composed/{frame_id}.png",
+        f"frames/{frame_id}.png",
+    ]
+
+
 def _frame_image_url(
     project_dir: Path,
     frame: dict[str, Any],
     remote_asset_urls: dict[str, str],
+    *,
+    remote_profile: str | None = None,
 ) -> str | None:
-    frame_id = str(frame.get("frameId") or frame.get("id") or "").strip()
-    declared = str(frame.get("generatedImagePath") or frame.get("imagePath") or "").strip() or None
     return _first_media_url(
         project_dir,
-        [
-            declared,
-            f"frames/composed/{frame_id}_gen.png",
-            f"frames/composed/{frame_id}.png",
-            f"frames/{frame_id}.png",
-        ],
+        _frame_image_candidates(frame),
         allowed_suffixes=IMAGE_SUFFIXES,
         remote_asset_urls=remote_asset_urls,
+        remote_profile=remote_profile,
     )
 
 
@@ -263,14 +395,15 @@ def _first_frame_url_for_entity(
     *,
     key: str,
     entity_id: str,
+    url_key: str = "imageUrl",
 ) -> str | None:
     for frame in timeline:
         values = frame.get(key)
         if isinstance(values, list) and entity_id in values:
-            return str(frame.get("imageUrl") or "") or None
+            return str(frame.get(url_key) or frame.get("imageUrl") or "") or None
         if isinstance(values, str) and values == entity_id:
-            return str(frame.get("imageUrl") or "") or None
-    return str(timeline[0].get("imageUrl") or "") if timeline else None
+            return str(frame.get(url_key) or frame.get("imageUrl") or "") or None
+    return str(timeline[0].get(url_key) or timeline[0].get("imageUrl") or "") if timeline else None
 
 
 def _build_entity_rows(
@@ -317,8 +450,26 @@ def _build_entity_rows(
             ],
             allowed_suffixes=IMAGE_SUFFIXES,
             remote_asset_urls=remote_asset_urls,
+            remote_profile="entity",
+        )
+        thumbnail_url = _first_media_url(
+            project_dir,
+            [
+                str(item.get(manifest_image_key) or "").strip() or None,
+                str(graph_item.get(graph_image_key) or "").strip() or None,
+                str(graph_item.get("storage_object_path") or "").strip() or None,
+            ],
+            allowed_suffixes=IMAGE_SUFFIXES,
+            remote_asset_urls=remote_asset_urls,
+            remote_profile="thumb",
         )
         fallback_url = _first_frame_url_for_entity(timeline, key=timeline_key, entity_id=entity_id)
+        fallback_thumbnail_url = _first_frame_url_for_entity(
+            timeline,
+            key=timeline_key,
+            entity_id=entity_id,
+            url_key="thumbnailUrl",
+        )
         rows.append(
             {
                 "id": entity_id,
@@ -332,6 +483,7 @@ def _build_entity_rows(
                     or ""
                 ).strip(),
                 "imageUrl": image_url or fallback_url,
+                "thumbnailUrl": thumbnail_url or image_url or fallback_thumbnail_url or fallback_url,
                 "imageKind": "reference" if image_url else "representative_frame",
             }
         )
@@ -414,6 +566,28 @@ async def _hydrate_selected_demo_scaffold(
         )
 
 
+async def _load_project_asset_urls(
+    deps: GatewayPublicDependencies,
+    project_id: str,
+    logical_paths: list[str],
+) -> dict[str, str]:
+    if deps.project_asset_urls is None or not project_id:
+        return {}
+    try:
+        try:
+            return await deps.project_asset_urls(project_id, logical_paths)
+        except TypeError:
+            return await deps.project_asset_urls(project_id)
+    except Exception as exc:  # noqa: bare-except-ok
+        deps.gateway_log(
+            logging.WARNING,
+            "featured_demo_asset_urls_unavailable",
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+        return {}
+
+
 def _build_minimal_demo_manifest(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "version": 1,
@@ -445,33 +619,30 @@ async def _build_public_demo_manifest(
     cover_meta = _load_json(deps, project_dir / "reports" / "project_cover_meta.json", {})
     cover_meta = cover_meta if isinstance(cover_meta, dict) else {}
     pitch = _read_text(project_dir / "source_files" / "pitch.md")
-    remote_asset_urls: dict[str, str] = {}
     project_id = str(row.get("project_id") or project_dir.name)
-    if deps.project_asset_urls is not None and project_id:
-        try:
-            remote_asset_urls = await deps.project_asset_urls(project_id)
-        except Exception as exc:  # noqa: bare-except-ok
-            deps.gateway_log(
-                logging.WARNING,
-                "featured_demo_asset_urls_unavailable",
-                project_id=project_id,
-                error=str(exc)[:300],
-            )
     frames = sorted(
         [item for item in manifest.get("frames", []) if isinstance(item, dict)],
         key=_frame_sort_key,
     )[:frame_limit]
+    remote_asset_urls = await _load_project_asset_urls(
+        deps,
+        project_id,
+        _collect_public_demo_asset_candidates(manifest, graph, cover_meta, frames),
+    )
 
     timeline: list[dict[str, Any]] = []
     for index, frame in enumerate(frames, start=1):
         frame_id = str(frame.get("frameId") or frame.get("id") or f"frame_{index:03d}")
+        image_url = _frame_image_url(project_dir, frame, remote_asset_urls, remote_profile="frame")
+        thumbnail_url = _frame_image_url(project_dir, frame, remote_asset_urls, remote_profile="thumb")
         timeline.append(
             {
                 "id": frame_id,
                 "sequence": index,
                 "label": _frame_label(frame),
                 "beat": str(frame.get("narrativeBeat") or frame.get("shotDescription") or "").strip(),
-                "imageUrl": _frame_image_url(project_dir, frame, remote_asset_urls),
+                "imageUrl": image_url,
+                "thumbnailUrl": thumbnail_url or image_url,
                 "duration": _frame_duration(frame),
                 "castIds": [str(value) for value in frame.get("castIds", []) if str(value).strip()],
                 "locationId": str(frame.get("locationId") or "").strip() or None,
@@ -520,14 +691,7 @@ async def _build_public_demo_manifest(
 
     overview_video_url = _first_media_url(
         project_dir,
-        [
-            str(manifest.get("overviewVideoPath") or "").strip() or None,
-            str(manifest.get("finalVideoPath") or "").strip() or None,
-            str(manifest.get("videoPath") or "").strip() or None,
-            "reports/demo/silent-overview.mp4",
-            "video/demo/silent-overview.mp4",
-            "demo/silent-overview.mp4",
-        ],
+        _overview_video_candidates(manifest),
         allowed_suffixes=VIDEO_SUFFIXES,
         remote_asset_urls=remote_asset_urls,
     )
@@ -539,13 +703,10 @@ async def _build_public_demo_manifest(
         )
     cover_image_url = _first_media_url(
         project_dir,
-        [
-            str(cover_meta.get("imagePath") or "").strip() or None,
-            _manifest_project_cover_path(manifest),
-            "reports/project_cover.png",
-        ],
+        _cover_image_candidates(manifest, cover_meta),
         allowed_suffixes=IMAGE_SUFFIXES,
         remote_asset_urls=remote_asset_urls,
+        remote_profile="cover",
     )
 
     project_title = str(
@@ -668,7 +829,8 @@ def register_gateway_public_routes(
         return await public_news_more_posts(limit, deps=deps_factory())
 
     @app.get("/api/demo/featured")
-    async def public_featured_demo_project_route() -> dict[str, Any]:
+    async def public_featured_demo_project_route(response: Response) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=300"
         return await public_featured_demo_project(deps=deps_factory())
 
     @app.get("/api/demo/featured/file/{requested_path:path}")

@@ -7,6 +7,7 @@ from persistence.assets import (
     guess_asset_kind,
     should_persist_rel_path,
 )
+from persistence.assets.core import _positive_int_env
 from persistence import SupabasePersistence, SupabaseSettings
 
 
@@ -51,3 +52,14 @@ def test_runtime_persistence_inherits_assets_domain():
     assert columns == "*"
     assert filters["project_id"] == "eq.project_1"
     assert filters["asset_kind"] == "in.(graph_artifact)"
+
+
+def test_positive_int_env_uses_first_valid_positive_value(monkeypatch):
+    monkeypatch.setenv("PRIMARY_LIMIT", "0")
+    monkeypatch.setenv("SECONDARY_LIMIT", "6")
+
+    assert _positive_int_env("PRIMARY_LIMIT", "SECONDARY_LIMIT", default=4) == 6
+
+    monkeypatch.setenv("SECONDARY_LIMIT", "invalid")
+
+    assert _positive_int_env("PRIMARY_LIMIT", "SECONDARY_LIMIT", default=4) == 4
