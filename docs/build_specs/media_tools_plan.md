@@ -71,16 +71,18 @@ able to query the manifest and creative documents (briefs, concept docs,
 blueprints) to ground its decisions. That access lives in a dedicated
 **read-only context-query layer**, kept strictly separate from skills:
 
-| Layer                | Subpackage                       | Direction | Touches manifest? |
-| -------------------- | -------------------------------- | --------- | ----------------- |
-| Skills               | `pipeline/agent/skills/...`      | write     | no                |
-| Context-query tools  | `pipeline/agent/context/`        | read      | yes (read only)   |
-| Operations           | `pipeline/agent/operations/`     | both      | via orchestrator  |
+| Layer                | Subpackage                       | Direction       | Touches manifest? |
+| -------------------- | -------------------------------- | --------------- | ----------------- |
+| Skills               | `pipeline/agent/skills/...`      | write           | no                |
+| Context-query tools  | `pipeline/agent/context/`        | read            | yes (read only)   |
+| Evaluators           | `pipeline/agent/evaluators/`     | LLM-read        | no                |
+| Operations           | `pipeline/agent/operations/`     | both            | via orchestrator  |
 
-The agent's loop is: **context tools → reason → skills → orchestrator files
-artifacts and commits manifest**. Skills never read the manifest inside
-their own body — if a skill needs project state, that state arrives in the
-context packet from the operation/orchestrator that already read it.
+The agent's loop is: **context tools → evaluators (optional) → reason → skills
+→ orchestrator files artifacts and commits manifest**. Skills never read the
+manifest inside their own body — if a skill needs project state, that state
+arrives in the context packet from the operation/orchestrator that already
+read it. Evaluators receive context snapshots as input; they never fetch.
 
 ## Existing anchors (reuse, do not duplicate)
 
@@ -178,7 +180,7 @@ one backend bridge route.
 pipeline/agent/skills/media_tools/
   __init__.py                        (new — exports MEDIA_TOOL_SKILLS list for the registry)
   _schema.py                         (new — shared types: MediaRef, ProjectRef, TimelineIndex, RevertCursor)
-  edit_media.py                      (new — schema: media_ref + user_prompt + enrichment_context; calls POST /bridge/.../edit)
+  edit_media.py                      (new — schema: media_ref + user_prompt + enrichment_context + optional reference_media_refs[]; calls POST /bridge/.../edit. reference_media_refs forwarded as alignment inputs to image-edit models; ignored or 400'd for video clips at the route layer)
   regenerate_media.py                (new — schema: media_ref + reuse_seed flag; calls POST /bridge/.../regenerate)
   extend_clip.py                     (new — schema: clip_ref + extend_seconds + direction; calls POST /bridge/.../timeline/extend)
   add_frame.py                       (new — schema: timeline_index + source_frame_ref; calls POST /bridge/.../timeline/add-frame)
@@ -244,11 +246,95 @@ Operation contract (placeholder for the README):
 
 1. An operation receives an `OperationContext` containing pre-fetched
    `ContextSnapshot`s — never queries context itself
-2. An operation calls one or more skills in a fixed sequence
-3. Each skill result is appended to the trace as a typed artifact ref
-4. After the last skill, the operation requests a single **manifest commit**
-   from the orchestrator (atomic; rolls back the whole trace on failure)
+2. An operation calls one or more skills (and optionally one or more
+   evaluators) in a fixed or chunk-iterated sequence
+3. Each skill / evaluator result is appended to the trace as a typed
+   artifact ref
+4. The operation requests **one or more atomic manifest commits** from the
+   orchestrator. Single-commit operations request one at the end (full
+   rollback on failure). Chunk-iterated operations request one per chunk
+   (per-chunk rollback unit; halt-on-failure preserves earlier chunks).
+   Each commit is its own rollback boundary.
 5. Operations never call other operations (no nesting in v1)
+
+### Evaluators — `pipeline/agent/evaluators/`
+
+Read-only, LLM-driven, schema-out. An evaluator takes N typed
+`ContextSnapshot` inputs, runs one LLM call (often vision) whose output
+must form-fill a strict pydantic schema, and returns a typed
+`EvaluatorResult`. Never mutates anything. Distinct from context-query
+tools because evaluators **do call the LLM**; context tools don't.
+Distinct from skills because evaluators **never mutate**.
+
+```
+pipeline/agent/evaluators/
+  __init__.py                        (new — exports EVALUATORS list; distinct registry group)
+  _envelope.py                       (new — EvaluatorResult envelope: kind, inputs_ref, schema_version, body, evaluator_call_id, ts)
+  visual_consistency_chunk.py        (new — first evaluator; used by mass_edit operation)
+```
+
+**Hard import rule** for `pipeline/agent/evaluators/` (AST-enforced):
+
+- May import: pydantic, stdlib, vision LLM client (`pipeline/llm/xai_client.py`),
+  `pipeline/agent/context/_envelope.py` (typed input only)
+- May **not** import: skills, operations, orchestrator, manifest,
+  `pipeline/agent/context/read_*` (must receive snapshots, not fetch),
+  `persistence/*` writes
+- Output is **always** a pydantic-validated `EvaluatorResult`; no free text
+
+### Operation #1 — `mass_edit` — `pipeline/agent/operations/mass_edit/`
+
+Walks the project timeline in **sequential chunks of up to 8 frames**.
+One evaluation LLM call per chunk fills a per-frame edit form block; each
+flagged frame is then edited via the `edit_media` skill with optional
+intra-chunk reference frames. One atomic manifest commit per chunk.
+Halt-on-commit-failure preserves all earlier chunks.
+
+```
+pipeline/agent/operations/mass_edit/
+  __init__.py                        (new — exports MASS_EDIT_OPERATION)
+  README.md                          (new — process description verbatim + per-chunk flow diagram)
+  schema.py                          (new — MassEditInput, FrameEditDirective, ChunkEvaluationForm, ChunkResult, MassEditResult)
+  operation.py                       (new — chunk loop + per-chunk: evaluator call → skill fan-in → commit)
+```
+
+**Schemas** (`schema.py`):
+
+| Type                  | Fields |
+| --------------------- | ------ |
+| `MassEditInput`       | `project_id`, `scope` (`"all_frames"` or `{frame_ids: [...]}`), `chunk_size: int = 8` (1..8) |
+| `FrameEditDirective`  | `frame_id`, `needs_edit: bool`, `issues: list[{kind, description}]`, `edit_prompt: str?`, `reference_frame_ids: list[FrameRef]` |
+| `ChunkEvaluationForm` | `chunk_index`, `frame_ids` (1..8), `directives` (same length / order) |
+| `ChunkResult`         | `chunk_index`, `evaluation`, `skill_results`, `manifest_commit_id?`, `status: "committed"\|"failed"\|"skipped_no_edits"`, `failure_reason?` |
+| `MassEditResult`      | `project_id`, `chunks: list[ChunkResult]`, `total_frames_edited`, `halted_at_chunk_index?` |
+
+Issue `kind` values: `missing_structure`, `stale_composition`,
+`visual_mismatch`, `detail_error`.
+
+**Operation body** (`operation.py`) — sequence per chunk:
+
+1. Slice next ≤8 frame_ids from scope (in timeline order)
+2. Pull pre-fetched `ContextSnapshot`s from `OperationContext`:
+   `read_timeline_state` (once at op start), `read_media_metadata` per
+   chunk frame, `read_creative_brief` (once at op start)
+3. Call `visual_consistency_chunk` evaluator → `ChunkEvaluationForm`
+4. For each directive with `needs_edit=true`, call `edit_media` skill
+   with: `media_ref` = frame head media, `user_prompt` =
+   `directive.edit_prompt`, `enrichment_context` = `directive.issues`
+   (passed through `prompt_enrichment`), `reference_media_refs` =
+   resolved from `directive.reference_frame_ids`
+5. Edits within a chunk may run in parallel (independent skills)
+6. After all chunk edits resolve, request one orchestrator commit for
+   this chunk's edits
+7. On commit success: record `ChunkResult`, advance to next chunk
+8. On commit failure: record failed `ChunkResult`, **halt the operation**,
+   return `MassEditResult` with `halted_at_chunk_index` set
+
+The `visual_consistency_chunk` evaluator inlines all chunk thumbnails into
+one vision-LLM call along with the brief and the `ChunkEvaluationForm`
+JSON schema. The LLM form-fills the schema; pydantic validation runs
+before return; no retries inside the evaluator (surfaces to the operation,
+which records `status="failed"` for that chunk and halts).
 
 ### Deferred: MCP packaging
 
@@ -260,8 +346,8 @@ direct in-process registration via `build_project_tools` is sufficient.
 ### Morpheus agent integration — `pipeline/llm/`
 
 ```
-pipeline/llm/morpheus_agent.py       (modify — surface MEDIA_TOOL_SKILLS and CONTEXT_QUERY_TOOLS through existing tool registry as distinct groups; no new abstraction)
-pipeline/llm/project_tools.py        (modify — build_project_tools registers each skill/context-tool's pydantic schema as the LLM-facing tool definition; executor calls the body)
+pipeline/llm/morpheus_agent.py       (modify — surface MEDIA_TOOL_SKILLS, CONTEXT_QUERY_TOOLS, and EVALUATORS through existing tool registry as distinct groups; no new abstraction)
+pipeline/llm/project_tools.py        (modify — build_project_tools registers each skill/context-tool/evaluator's pydantic schema as the LLM-facing tool definition; executor calls the body)
 ```
 
 The LLM-facing tool definitions are generated **directly from the skill
@@ -281,6 +367,11 @@ tests/
   test_skills_media_tools_imports.py (new — AST-scans pipeline/agent/skills/media_tools/ for forbidden imports: orchestrator, manifest_*, phase3_*, agent/context/)
   test_context_query_tools.py        (new — ContextSnapshot envelopes are immutable + by-value; read tools never return live refs)
   test_context_query_no_writes.py    (new — AST-scans pipeline/agent/context/ for any persistence write call or manifest mutation)
+  test_evaluators_envelope.py        (new — EvaluatorResult immutability + schema_version validation)
+  test_evaluators_no_writes.py       (new — AST-scans pipeline/agent/evaluators/ for forbidden imports: skills, operations, persistence writes, manifest, context/read_*)
+  test_visual_consistency_chunk.py   (new — mocks vision LLM; verifies form-fill validation + reject-on-malformed-output)
+  test_mass_edit_operation.py        (new — chunked iteration, per-chunk commit boundary, halt-on-failure preserves prior chunks, skipped_no_edits path)
+  test_mass_edit_schemas.py          (new — MassEditInput / FrameEditDirective / ChunkEvaluationForm round-trip through project_tools registry)
 apps/morpheus-studio/src/components/timeline/__tests__/
   TimelineToolbar.test.tsx           (new — tool-mode toggling)
   GapContextMenu.test.tsx            (new — letter-press only when menu open; e/f/t routing)
