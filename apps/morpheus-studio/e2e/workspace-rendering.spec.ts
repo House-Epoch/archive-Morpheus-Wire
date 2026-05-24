@@ -448,7 +448,7 @@ test.describe('@smoke landing brand animation', () => {
         );
         return Math.abs(Number.parseFloat(lightX) - 64);
       })
-      .toBeGreaterThan(0.1);
+      .toBeLessThan(0.1);
   });
 
   test('locks vertical scroll while the storyboard timeline edge-scrolls', async ({ page }) => {
