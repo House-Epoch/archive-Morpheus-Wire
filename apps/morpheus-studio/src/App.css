@@ -834,7 +834,12 @@
     radial-gradient(circle at 95% 12%, rgba(243, 191, 116, 0.1), transparent 28%),
     linear-gradient(180deg, rgba(14, 18, 32, 0.96), rgba(8, 11, 18, 0.98));
   overflow: hidden;
-  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.34);
+  box-shadow:
+    0 0 0 1px rgba(123, 92, 255, 0.08),
+    0 10px 24px rgba(179, 181, 255, 0.1),
+    0 22px 46px rgba(123, 92, 255, 0.12),
+    0 30px 58px rgba(77, 201, 255, 0.07),
+    0 36px 90px rgba(0, 0, 0, 0.34);
 }
 
 .featured-demo-preview.is-loading,
@@ -1778,6 +1783,61 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  isolation: isolate;
+  --demo-brand-glow-x: 52%;
+  --demo-brand-glow-y: 52%;
+  --demo-brand-glow-opacity: 0.54;
+  --demo-brand-glow-scale-x: 1;
+  --demo-brand-glow-scale-y: 0.72;
+}
+
+.featured-demo-tour-panel::before {
+  content: '';
+  position: absolute;
+  inset: clamp(-34px, -4vw, -20px);
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 34px;
+  opacity: var(--demo-brand-glow-opacity);
+  background:
+    radial-gradient(
+      ellipse at var(--demo-brand-glow-x) var(--demo-brand-glow-y),
+      rgba(244, 246, 250, 0.18) 0%,
+      rgba(179, 181, 255, 0.3) 12%,
+      rgba(123, 92, 255, 0.24) 26%,
+      rgba(77, 201, 255, 0.12) 38%,
+      rgba(77, 201, 255, 0.04) 49%,
+      transparent 58%
+    );
+  filter: blur(18px);
+  transform: scale(var(--demo-brand-glow-scale-x), var(--demo-brand-glow-scale-y));
+  transform-origin: var(--demo-brand-glow-x) var(--demo-brand-glow-y);
+}
+
+.featured-demo-tour-panel > * {
+  position: relative;
+  z-index: 1;
+}
+
+.featured-demo-tour-step:nth-child(even) .featured-demo-tour-panel {
+  --demo-brand-glow-x: 44%;
+  --demo-brand-glow-y: 58%;
+  --demo-brand-glow-opacity: 0.48;
+}
+
+.featured-demo-tour-step:first-child .featured-demo-tour-panel {
+  --demo-brand-glow-x: 54%;
+  --demo-brand-glow-y: 43%;
+  --demo-brand-glow-opacity: 0.5;
+  --demo-brand-glow-scale-y: 0.64;
+}
+
+.featured-demo-tour-step-video .featured-demo-tour-panel {
+  --demo-brand-glow-x: 50%;
+  --demo-brand-glow-y: 55%;
+  --demo-brand-glow-opacity: 0.5;
+  --demo-brand-glow-scale-x: 1.06;
+  --demo-brand-glow-scale-y: 0.58;
 }
 
 .featured-demo-tour-onboarding-panel {
