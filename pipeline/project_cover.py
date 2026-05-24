@@ -90,9 +90,24 @@ def _path_is_cast_identity_reference(path_value: str) -> bool:
     return path.startswith("cast/composites/") or "/cast/composites/" in path
 
 
-def _path_is_cast_state_reference(path_value: str) -> bool:
-    path = str(path_value or "").replace("\\", "/")
-    return path.startswith("cast/variants/") or "/cast/variants/" in path
+def _reference_path_text(path_value: str | Path) -> str:
+    return str(path_value or "").replace("\\", "/").lstrip("/")
+
+
+def _path_basename_matches_id(path_value: str | Path, entity_id: str) -> bool:
+    if not entity_id:
+        return True
+    stem = Path(_reference_path_text(path_value)).stem
+    return stem == entity_id or stem.startswith(f"{entity_id}_")
+
+
+def _path_is_cast_state_reference(path_value: str, cast_id: str = "") -> bool:
+    path = _reference_path_text(path_value)
+    return (
+        ("cast/variants/" in path or "cast/states/" in path)
+        and "cast/composites/" not in path
+        and _path_basename_matches_id(path, cast_id)
+    )
 
 
 def _existing_project_rel_path(project_dir: Path, path_value: str) -> str | None:
@@ -140,7 +155,7 @@ def _frame_cast_state_tags(graph: dict[str, Any], cast_id: str) -> set[str]:
                 continue
             if str(state.get("cast_id") or "").strip() != cast_id:
                 continue
-            for key in ("active_state_tag", "state_tag", "clothing_state"):
+            for key in ("active_state_tag", "state_tag", "state", "clothing_state"):
                 tag = str(state.get(key) or "").strip()
                 if tag:
                     tags.add(tag)
@@ -167,7 +182,7 @@ def _cast_state_reference_candidates(
         source: str,
     ) -> None:
         rel = _existing_project_rel_path(project_dir, path_value)
-        if not rel or not _path_is_cast_state_reference(rel) or rel in seen_paths:
+        if not rel or not _path_is_cast_state_reference(rel, cast_id) or rel in seen_paths:
             return
         seen_paths.add(rel)
         candidates.append(
@@ -207,7 +222,7 @@ def _cast_state_reference_candidates(
         for state_tag in sorted(_frame_cast_state_tags(graph, cast_id) or {"base"}):
             add_variant_paths(state_tag, {}, source="frame_cast_state")
 
-    if payload_image_path and _path_is_cast_state_reference(payload_image_path):
+    if payload_image_path and _path_is_cast_state_reference(payload_image_path, cast_id):
         add_candidate(payload_image_path, state_tag="payload", source="payload")
 
     return candidates

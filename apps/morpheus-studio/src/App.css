@@ -2152,13 +2152,6 @@
   animation-delay: var(--featured-demo-generation-delay, 0s);
 }
 
-.featured-demo-tour-reference-grid .featured-demo-card-receiving .overflow-media-slot,
-.featured-demo-tour-reference-grid .featured-demo-card-generating .overflow-media-slot {
-  opacity: 1;
-  transform: none;
-  animation: none;
-}
-
 .featured-demo-generating-state {
   position: absolute;
   inset: 0;
