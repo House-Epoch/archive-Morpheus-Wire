@@ -850,6 +850,10 @@
   --demo-scroll-glow-opacity: 0;
   --demo-scroll-glow-blur: 18px;
   --demo-scroll-glow-brightness: 1;
+  --demo-scroll-light-x: 64%;
+  --demo-scroll-light-y: 78%;
+  --demo-scroll-light-scale-x: 1;
+  --demo-scroll-light-scale-y: 0.78;
   --demo-scroll-purple-shadow: 12px 28px 46px rgba(123, 92, 255, 0.11);
   --demo-scroll-cyan-shadow: 7px 24px 40px rgba(77, 201, 255, 0.062);
   --demo-scroll-component-purple-shadow: 12px 28px 46px rgba(123, 92, 255, 0.11);
@@ -877,7 +881,7 @@
   opacity: calc(0.3 + var(--demo-scroll-glow-opacity));
   background:
     radial-gradient(
-      ellipse at 52% 50%,
+      ellipse at var(--demo-scroll-light-x) var(--demo-scroll-light-y),
       rgba(244, 246, 250, 0.16) 0%,
       rgba(179, 181, 255, 0.26) 12%,
       rgba(123, 92, 255, 0.22) 25%,
@@ -890,7 +894,10 @@
     brightness(var(--demo-scroll-glow-brightness))
     drop-shadow(var(--demo-scroll-purple-shadow))
     drop-shadow(var(--demo-scroll-cyan-shadow));
-  transform: translate3d(var(--demo-scroll-drift-x), var(--demo-scroll-drift-y), 0);
+  transform:
+    translate3d(var(--demo-scroll-drift-x), var(--demo-scroll-drift-y), 0)
+    scale(var(--demo-scroll-light-scale-x), var(--demo-scroll-light-scale-y));
+  transform-origin: var(--demo-scroll-light-x) var(--demo-scroll-light-y);
 }
 
 .featured-demo-scroll-reactive.featured-demo-preview:not(.featured-demo-tour)::after {
@@ -903,7 +910,7 @@
   opacity: var(--demo-scroll-motion-opacity);
   background:
     radial-gradient(
-      ellipse at 50% var(--demo-scroll-motion-origin-y),
+      ellipse at var(--demo-scroll-light-x) var(--demo-scroll-motion-origin-y),
       rgba(244, 246, 250, 0.2) 0%,
       rgba(179, 181, 255, 0.26) 10%,
       rgba(123, 92, 255, 0.2) 23%,
@@ -918,7 +925,7 @@
   transform:
     translate3d(var(--demo-scroll-smear-x), var(--demo-scroll-smear-y), 0)
     scale(var(--demo-scroll-motion-scale-x), var(--demo-scroll-motion-scale-y));
-  transform-origin: 50% var(--demo-scroll-motion-origin-y);
+  transform-origin: var(--demo-scroll-light-x) var(--demo-scroll-motion-origin-y);
 }
 
 .featured-demo-scroll-reactive.featured-demo-preview:not(.featured-demo-tour) > * {
@@ -1885,7 +1892,7 @@
   opacity: calc(var(--demo-brand-glow-opacity) + var(--demo-scroll-glow-opacity));
   background:
     radial-gradient(
-      ellipse at var(--demo-brand-glow-x) var(--demo-brand-glow-y),
+      ellipse at var(--demo-scroll-light-x) var(--demo-scroll-light-y),
       rgba(244, 246, 250, 0.19) 0%,
       rgba(179, 181, 255, 0.31) 11%,
       rgba(123, 92, 255, 0.25) 24%,
@@ -1900,8 +1907,9 @@
     drop-shadow(var(--demo-scroll-cyan-shadow));
   transform:
     translate3d(var(--demo-scroll-drift-x), var(--demo-scroll-drift-y), 0)
+    scale(var(--demo-scroll-light-scale-x), var(--demo-scroll-light-scale-y))
     scale(var(--demo-brand-glow-scale-x), var(--demo-brand-glow-scale-y));
-  transform-origin: var(--demo-brand-glow-x) var(--demo-brand-glow-y);
+  transform-origin: var(--demo-scroll-light-x) var(--demo-scroll-light-y);
 }
 
 .featured-demo-tour-panel::after {
@@ -1914,7 +1922,7 @@
   opacity: var(--demo-scroll-motion-opacity);
   background:
     radial-gradient(
-      ellipse at 50% var(--demo-scroll-motion-origin-y),
+      ellipse at var(--demo-scroll-light-x) var(--demo-scroll-motion-origin-y),
       rgba(244, 246, 250, 0.2) 0%,
       rgba(179, 181, 255, 0.3) 10%,
       rgba(123, 92, 255, 0.22) 24%,
@@ -1929,7 +1937,7 @@
   transform:
     translate3d(var(--demo-scroll-smear-x), var(--demo-scroll-smear-y), 0)
     scale(var(--demo-scroll-motion-scale-x), var(--demo-scroll-motion-scale-y));
-  transform-origin: 50% var(--demo-scroll-motion-origin-y);
+  transform-origin: var(--demo-scroll-light-x) var(--demo-scroll-motion-origin-y);
 }
 
 .featured-demo-tour-panel > * {
@@ -1971,6 +1979,10 @@
     --demo-scroll-glow-opacity: 0;
     --demo-scroll-glow-blur: 18px;
     --demo-scroll-glow-brightness: 1;
+    --demo-scroll-light-x: 64%;
+    --demo-scroll-light-y: 78%;
+    --demo-scroll-light-scale-x: 1;
+    --demo-scroll-light-scale-y: 0.78;
     --demo-scroll-motion-opacity: 0;
     --demo-scroll-motion-blur: 24px;
     --demo-scroll-motion-scale-x: 1;

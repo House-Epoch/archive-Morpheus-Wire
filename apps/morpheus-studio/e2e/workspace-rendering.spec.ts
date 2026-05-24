@@ -420,6 +420,14 @@ test.describe('@smoke landing brand animation', () => {
         return shadow.trim();
       })
       .toMatch(/^12(\.00)?px 28(\.00)?px /);
+    await expect
+      .poll(async () => {
+        const lightY = await reactiveDemo.evaluate((element) =>
+          getComputedStyle(element).getPropertyValue('--demo-scroll-light-y'),
+        );
+        return Number.parseFloat(lightY);
+      })
+      .toBeGreaterThan(70);
 
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.waitForTimeout(80);
@@ -431,6 +439,14 @@ test.describe('@smoke landing brand animation', () => {
           getComputedStyle(element).getPropertyValue('--demo-scroll-drift-y'),
         );
         return Math.abs(Number.parseFloat(drift));
+      })
+      .toBeGreaterThan(0.1);
+    await expect
+      .poll(async () => {
+        const lightX = await reactiveDemo.evaluate((element) =>
+          getComputedStyle(element).getPropertyValue('--demo-scroll-light-x'),
+        );
+        return Math.abs(Number.parseFloat(lightX) - 64);
       })
       .toBeGreaterThan(0.1);
   });

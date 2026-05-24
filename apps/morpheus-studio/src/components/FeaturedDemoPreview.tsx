@@ -134,6 +134,12 @@ const SCROLL_GLOW_RESTING_SHADOW = {
   blur: 46,
   alpha: 0.11,
 };
+const SCROLL_GLOW_RESTING_LIGHT = {
+  x: 64,
+  y: 78,
+  scaleX: 1,
+  scaleY: 0.78,
+};
 
 function clampNumber(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -157,6 +163,10 @@ function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
       root.style.setProperty('--demo-scroll-glow-opacity', '0');
       root.style.setProperty('--demo-scroll-glow-blur', '18px');
       root.style.setProperty('--demo-scroll-glow-brightness', '1');
+      root.style.setProperty('--demo-scroll-light-x', `${SCROLL_GLOW_RESTING_LIGHT.x}%`);
+      root.style.setProperty('--demo-scroll-light-y', `${SCROLL_GLOW_RESTING_LIGHT.y}%`);
+      root.style.setProperty('--demo-scroll-light-scale-x', String(SCROLL_GLOW_RESTING_LIGHT.scaleX));
+      root.style.setProperty('--demo-scroll-light-scale-y', String(SCROLL_GLOW_RESTING_LIGHT.scaleY));
       root.style.setProperty('--demo-scroll-purple-shadow', '12px 28px 46px rgba(123, 92, 255, 0.11)');
       root.style.setProperty('--demo-scroll-cyan-shadow', '7px 24px 40px rgba(77, 201, 255, 0.062)');
       root.style.setProperty('--demo-scroll-component-purple-shadow', '12px 28px 46px rgba(123, 92, 255, 0.11)');
@@ -185,6 +195,10 @@ function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
       shadowY: SCROLL_GLOW_RESTING_SHADOW.y,
       shadowBlur: SCROLL_GLOW_RESTING_SHADOW.blur,
       shadowAlpha: SCROLL_GLOW_RESTING_SHADOW.alpha,
+      lightX: SCROLL_GLOW_RESTING_LIGHT.x,
+      lightY: SCROLL_GLOW_RESTING_LIGHT.y,
+      lightScaleX: SCROLL_GLOW_RESTING_LIGHT.scaleX,
+      lightScaleY: SCROLL_GLOW_RESTING_LIGHT.scaleY,
       smearX: 0,
       smearY: 0,
       motionOpacity: 0,
@@ -208,6 +222,10 @@ function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
       root.style.setProperty('--demo-scroll-glow-opacity', current.opacity.toFixed(3));
       root.style.setProperty('--demo-scroll-glow-blur', `${current.blur.toFixed(2)}px`);
       root.style.setProperty('--demo-scroll-glow-brightness', current.brightness.toFixed(3));
+      root.style.setProperty('--demo-scroll-light-x', `${current.lightX.toFixed(2)}%`);
+      root.style.setProperty('--demo-scroll-light-y', `${current.lightY.toFixed(2)}%`);
+      root.style.setProperty('--demo-scroll-light-scale-x', current.lightScaleX.toFixed(3));
+      root.style.setProperty('--demo-scroll-light-scale-y', current.lightScaleY.toFixed(3));
       root.style.setProperty('--demo-scroll-purple-shadow', purpleShadow);
       root.style.setProperty('--demo-scroll-cyan-shadow', cyanShadow);
       root.style.setProperty('--demo-scroll-component-purple-shadow', purpleShadow);
@@ -237,6 +255,10 @@ function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
       target.shadowY = SCROLL_GLOW_RESTING_SHADOW.y;
       target.shadowBlur = SCROLL_GLOW_RESTING_SHADOW.blur;
       target.shadowAlpha = SCROLL_GLOW_RESTING_SHADOW.alpha;
+      target.lightX = SCROLL_GLOW_RESTING_LIGHT.x;
+      target.lightY = SCROLL_GLOW_RESTING_LIGHT.y;
+      target.lightScaleX = SCROLL_GLOW_RESTING_LIGHT.scaleX;
+      target.lightScaleY = SCROLL_GLOW_RESTING_LIGHT.scaleY;
       target.smearX = 0;
       target.smearY = 0;
       target.motionOpacity = 0;
@@ -258,6 +280,10 @@ function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
       current.shadowY += (target.shadowY - current.shadowY) * 0.16;
       current.shadowBlur += (target.shadowBlur - current.shadowBlur) * 0.18;
       current.shadowAlpha += (target.shadowAlpha - current.shadowAlpha) * 0.18;
+      current.lightX += (target.lightX - current.lightX) * 0.16;
+      current.lightY += (target.lightY - current.lightY) * 0.16;
+      current.lightScaleX += (target.lightScaleX - current.lightScaleX) * 0.18;
+      current.lightScaleY += (target.lightScaleY - current.lightScaleY) * 0.18;
       current.smearX += (target.smearX - current.smearX) * 0.2;
       current.smearY += (target.smearY - current.smearY) * 0.2;
       current.motionOpacity += (target.motionOpacity - current.motionOpacity) * 0.2;
@@ -277,6 +303,10 @@ function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
         Math.abs(target.shadowY - current.shadowY) > 0.05 ||
         Math.abs(target.shadowBlur - current.shadowBlur) > 0.05 ||
         Math.abs(target.shadowAlpha - current.shadowAlpha) > 0.002 ||
+        Math.abs(target.lightX - current.lightX) > 0.05 ||
+        Math.abs(target.lightY - current.lightY) > 0.05 ||
+        Math.abs(target.lightScaleX - current.lightScaleX) > 0.002 ||
+        Math.abs(target.lightScaleY - current.lightScaleY) > 0.002 ||
         Math.abs(target.smearX - current.smearX) > 0.05 ||
         Math.abs(target.smearY - current.smearY) > 0.05 ||
         Math.abs(target.motionOpacity - current.motionOpacity) > 0.002 ||
@@ -309,6 +339,10 @@ function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
       target.shadowY = SCROLL_GLOW_RESTING_SHADOW.y + intensity * 20;
       target.shadowBlur = SCROLL_GLOW_RESTING_SHADOW.blur + intensity * 48;
       target.shadowAlpha = SCROLL_GLOW_RESTING_SHADOW.alpha + intensity * 0.14;
+      target.lightX = clampNumber(SCROLL_GLOW_RESTING_LIGHT.x + velocity * 8, 38, 88);
+      target.lightY = SCROLL_GLOW_RESTING_LIGHT.y + intensity * 7;
+      target.lightScaleX = SCROLL_GLOW_RESTING_LIGHT.scaleX + intensity * 0.36;
+      target.lightScaleY = SCROLL_GLOW_RESTING_LIGHT.scaleY + intensity * 0.24;
       target.smearX = clampNumber(velocity * 2.8, -12, 12);
       target.smearY = clampNumber(velocity * 28, -96, 96);
       target.motionOpacity = intensity * 0.42;
