@@ -3797,14 +3797,15 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--text-secondary);
+  color: #ff8ba0;
   cursor: pointer;
-  transition: color 140ms ease, transform 140ms ease;
+  transition: color 140ms ease, transform 140ms ease, filter 140ms ease;
 }
 
 .help-menu-trigger:hover {
   background: transparent;
-  color: #ff7f98;
+  color: #ff9aae;
+  filter: drop-shadow(0 0 10px rgba(255, 139, 160, 0.22));
 }
 
 .help-menu-trigger.is-open {
@@ -3812,11 +3813,9 @@
   color: #ff9aae;
 }
 
-.help-menu-question-mark {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1;
+.help-menu-icon {
+  display: block;
+  stroke-width: 2;
 }
 
 .help-menu-dropdown {
