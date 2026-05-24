@@ -151,6 +151,41 @@ web/routes/
   internal.py                        (modify — extract shared edit/extend logic into helpers reused by media_tools.py; do not break existing /internal/* surface)
 ```
 
+### Long-running operation pattern — `web/routes/media_tools.py` + `persistence/pipeline_jobs.py`
+
+Operations like `mass_edit` run for minutes (one vision LLM call per chunk + N image-edit calls per chunk). Existing bridge routes are sync; **no precedent for job-dispatch on bridge routes**. This branch introduces the pattern minimally:
+
+- `POST /bridge/projects/{project_id}/operations/{operation_name}`
+  - Validates request body against the operation's input schema
+  - Creates a pipeline_jobs row via `update_pipeline_job(..., status="queued", payload=<input>)`
+  - Dispatches the operation runner as an `asyncio.create_task` background task
+  - Returns `{job_id}` immediately (HTTP 202)
+- `GET /bridge/projects/{project_id}/operations/{job_id}`
+  - Returns current job state (status, progress, partial result, error)
+- Background task updates job progress per chunk via `update_pipeline_job(..., status="running", progress=N, result=<partial>)`
+- Terminal states: `complete` (full result attached) or `error` (failure_reason attached)
+- Client picks one of:
+  - Poll the GET endpoint every ~2s (required for v1)
+  - Listen on existing `/ws/projects/{project_id}` WebSocket for `operation_progress` events (additive; v2)
+
+Reuses `persistence/pipeline_jobs.py` API as-is — no schema changes to the jobs table.
+
+### xAI vision client extension — `pipeline/llm/xai_client.py`
+
+The existing `generate_json_with_image(image_path, schema, ...)` at line 671 accepts a single image. The `mass_edit` evaluator must inline up to 8 frame thumbnails in **one** call (the "single call forms up to 8 frames" requirement). Add a sibling method:
+
+```
+generate_json_with_images(
+    image_paths: list[str],     # 1..8 file paths (or signed URLs)
+    schema: dict,               # JSON schema for response_format.json_schema
+    prompt: str,
+    system_prompt: str | None = None,
+    schema_name: str = "...",
+) -> dict
+```
+
+Implementation mirrors `generate_json_with_image` but builds a content list of N `{"type": "image_url", "image_url": {"url": ...}}` blocks followed by the text prompt. Same `response_format.json_schema.strict=true` mode, same `_parse_json_response()` recovery path, same xAI base URL, same model. Single-image method stays for non-mass callers.
+
 ### Prompt enrichment — `pipeline/llm/`
 
 ```
@@ -180,7 +215,7 @@ one backend bridge route.
 pipeline/agent/skills/media_tools/
   __init__.py                        (new — exports MEDIA_TOOL_SKILLS list for the registry)
   _schema.py                         (new — shared types: MediaRef, ProjectRef, TimelineIndex, RevertCursor)
-  edit_media.py                      (new — schema: media_ref + user_prompt + enrichment_context + optional reference_media_refs[]; calls POST /bridge/.../edit. reference_media_refs forwarded as alignment inputs to image-edit models; ignored or 400'd for video clips at the route layer)
+  edit_media.py                      (new — schema: media_ref + user_prompt + enrichment_context + optional reference_media_refs[]; calls POST /bridge/.../edit. **v1 limitation:** reference_media_refs is accepted by the schema but NOT forwarded to the edit backend — `web/routes/internal.py:177-179` dispatches via `web/sidecar_internal_generation.py:321-378` which hardcodes Replicate `image_input` to a single source URI. Multi-input requires verifying the upstream Replicate model accepts a list and extending `EditImageRequest`; tracked as a follow-up. Route logs `reference_media_refs` when present so the data isn't lost.)
   regenerate_media.py                (new — schema: media_ref + reuse_seed flag; calls POST /bridge/.../regenerate)
   extend_clip.py                     (new — schema: clip_ref + extend_seconds + direction; calls POST /bridge/.../timeline/extend)
   add_frame.py                       (new — schema: timeline_index + source_frame_ref; calls POST /bridge/.../timeline/add-frame)
@@ -282,6 +317,23 @@ pipeline/agent/evaluators/
   `persistence/*` writes
 - Output is **always** a pydantic-validated `EvaluatorResult`; no free text
 
+### Operation invocation surface
+
+Operations are surfaced two ways:
+
+**1. UI toolbar trigger.** Each operation that's user-runnable gets a button in the studio's `TimelineToolbar` (or contextually appropriate toolbar). The button is enabled when the operation's scope precondition is met (e.g. `mass_edit` requires ≥1 frame selected). On click, the frontend POSTs to the operation's bridge route with the current selection, gets a `job_id` back, and tracks progress via the polling / WebSocket pattern.
+
+**2. Agent tool call.** The same operation is registered in the agent tool registry (`build_project_tools`). The Morpheus chat agent can invoke it as a typed tool call, with the same input schema the bridge route accepts. This is the path for natural-language driven runs ("edit all selected frames for consistency").
+
+In v1, **both surfaces go through the same mechanical operation runner** — a pure Python invocation that loops the operation body deterministically (no LLM reasoning inside the runner). The chat agent's role is to *trigger* and *report*, not to interleave reasoning with operation execution. Routing operations through the chat agent's LLM loop for in-flight recovery / skip / replan is deferred to Slice D once the mechanical path is stable.
+
+For `mass_edit` specifically:
+
+- Toolbar button: "Mass edit" in `TimelineToolbar`; enabled when ≥1 frame selected
+- Multi-frame selection: new `useTimelineSelection` hook + Shift/Cmd-click handlers on `TimelineBar` (no rubber-band yet — that's a follow-up)
+- Frontend service: `mediaTools.runMassEdit(projectId, frameIds, chunkSize?)` → `{job_id}`
+- Bridge route: `POST /bridge/projects/{project_id}/operations/mass_edit` body `{frame_ids: [...], chunk_size?: int}` returns `{job_id}` immediately (HTTP 202)
+
 ### Operation #1 — `mass_edit` — `pipeline/agent/operations/mass_edit/`
 
 Walks the project timeline in **sequential chunks of up to 8 frames**.
@@ -378,6 +430,78 @@ apps/morpheus-studio/src/components/timeline/__tests__/
   ClipContextMenu.test.tsx           (new — e/g routing)
 ```
 
+## Implementation slice plan
+
+Working tree above is the destination. This section is the order we land it. Each slice ends with a verifiable observation, not just "code compiles."
+
+### Slice A — Frontend selection + toolbar button (stubbed backend)
+
+- `useTimelineSelection` hook + Shift/Cmd-click on `TimelineBar`
+- `TimelineToolbar` with the "Mass edit" button (enabled when ≥1 frame selected)
+- `mediaTools.ts` service: `runMassEdit(projectId, frameIds, chunkSize?)` → POSTs to backend
+- Progress UI placeholder (chunk N of M, status badges)
+- Backend at this stage is a stub: accepts POST, returns fake `job_id`, doesn't run
+- Verified with REP-Box `/repbox-analyze` per the institutional rule
+
+Pure UX iteration. Locks the data contract for Slice B to fulfill.
+
+### Slice B — Backend `mass_edit` end-to-end, live, no mocks (**chosen first**, in flight)
+
+Live xAI vision + live Replicate edit + real project data. **No mocks anywhere in the production code path.** Tests come after live verification.
+
+Files in the first commit of Slice B:
+
+| Path | Purpose |
+|---|---|
+| `pipeline/llm/xai_client.py` | add `generate_json_with_images` (sibling to `generate_json_with_image`) |
+| `pipeline/agent/skills/media_tools/__init__.py` | exports `MEDIA_TOOL_SKILLS` (starts with `edit_media` only) |
+| `pipeline/agent/skills/media_tools/_schema.py` | shared types: `MediaRef`, `ProjectRef`, `FrameRef`, `EditMediaResult` |
+| `pipeline/agent/skills/media_tools/edit_media.py` | skill body; calls `/internal/edit-image`; `reference_media_refs` accepted/logged but no-op |
+| `pipeline/agent/context/__init__.py` | exports `CONTEXT_QUERY_TOOLS` |
+| `pipeline/agent/context/_envelope.py` | `ContextSnapshot` |
+| `pipeline/agent/context/read_timeline_state.py` | real read of timeline ordering + per-slot media refs |
+| `pipeline/agent/context/read_media_metadata.py` | real read via `Assets.get_asset_by_rel_path` |
+| `pipeline/agent/context/read_creative_brief.py` | real read of brief / concept / blueprint docs |
+| `pipeline/agent/evaluators/__init__.py` | exports `EVALUATORS` |
+| `pipeline/agent/evaluators/_envelope.py` | `EvaluatorResult` |
+| `pipeline/agent/evaluators/visual_consistency_chunk.py` | calls `generate_json_with_images`; pydantic-validates output |
+| `pipeline/agent/operations/__init__.py` | exports `OPERATIONS` |
+| `pipeline/agent/operations/_envelope.py` | `OperationContext` |
+| `pipeline/agent/operations/mass_edit/__init__.py` | exports `MASS_EDIT_OPERATION` |
+| `pipeline/agent/operations/mass_edit/schema.py` | 5 pydantic types |
+| `pipeline/agent/operations/mass_edit/operation.py` | sequential chunk loop, per-chunk commit |
+| `pipeline/agent/operations/mass_edit/runner.py` | background task entrypoint; drives operation against `pipeline_jobs` |
+| `web/routes/media_tools.py` | `POST /bridge/projects/{project_id}/operations/mass_edit` (creates job + dispatches background task) + `GET /bridge/projects/{project_id}/operations/{job_id}` (status) |
+| `web/sidecar_app.py` (or wherever routers register) | mount the new router |
+
+**Not in this commit (deferred to later slice B subcommits or follow-ups):**
+
+- `prompt_enrichment.py` module — for v1, `mass_edit` passes `directive.issues` directly into `edit_media`'s `enrichment_context` dict
+- Other skills (`regenerate`, `extend`, `add_frame`, `transition`, `revert`)
+- Revert history persistence + Supabase migration
+- Frontend (that's Slice A / C)
+- Tests (live verification first; tests follow once behavior is confirmed)
+
+**Slice B verification (live, local):** `curl POST /bridge/projects/{project_id}/operations/mass_edit` with a real project's `frame_ids` → poll `GET /bridge/projects/{project_id}/operations/{job_id}` → see status advance from `queued` → `running` → `complete` → confirm edited frames appear in storage and the manifest reflects them.
+
+### Slice C — Frontend wire-up
+
+- Replace stubbed backend in Slice A with the real route from Slice B
+- Real progress UI driven by the GET endpoint poll
+- REP-Box verification end-to-end
+
+### Slice D — Agent chat integration
+
+- Register `mass_edit` (and context/evaluator tools) in `build_project_tools`
+- Synthesize natural-language framing so the chat agent can trigger `mass_edit` and report back
+- (Optional later) allow LLM-driven mid-operation recovery / replan
+
+### Slice E — Remaining skills + revert history + remaining frontend
+
+- `regenerate`, `extend`, `add_frame`, `transition`, `revert` skills + their bridge routes
+- `persistence/media_revisions.py` + Supabase migration for 3-deep revert stack
+- Remaining timeline UI (gap-tool cursor, context menus, edit modal, revert history menu)
+
 ## Out of scope for this branch
 
 - Concrete operation definitions (Morpheus agent skill bundles) — user
@@ -389,9 +513,18 @@ apps/morpheus-studio/src/components/timeline/__tests__/
 - Pre-commit lint rule for the forbidden-import test (covered by unit test
   in this branch; lint promotion is a follow-up)
 
-## Verification (this commit)
+## Verification
 
-1. `git log --oneline -1` shows only this plan commit on `Media-Tools`
-2. `git diff --stat dev..Media-Tools` shows exactly one file added:
-   `docs/build_specs/media_tools_plan.md`
-3. No code, migrations, or CI changes shipped in this commit
+**Plan consolidation status (this commit):**
+
+1. `git log --oneline Media-Tools ^dev` shows five commits — working-tree plan → schema-first refactor → read/write split + context layer → mass_edit + evaluators → this consolidation
+2. `git diff --stat dev..Media-Tools` shows only `docs/build_specs/media_tools_plan.md` changed across all five commits (plan-only branch state)
+3. The spec doc now covers everything previously held only in chat:
+   - Toolbar trigger + multi-frame selection + agent-driven invocation UX (Operation invocation surface section)
+   - xAI vision client extension (`generate_json_with_images`)
+   - Long-running operation pattern (job dispatch + polling, no SSE)
+   - `edit_media` v1 limitation note (`reference_media_refs` accepted but not yet forwarded)
+   - Implementation slice plan (A through E, with Slice B as the chosen first code commit)
+4. No code, migrations, or CI changes shipped yet
+
+**Slice B verification (next phase, live, local):** see the Implementation slice plan section.
