@@ -8,6 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from pipeline.frame_contract import frame_is_ready
+from pipeline.phase6_transitions import (
+    required_transition_pair_ids,
+    transition_record_by_pair,
+    transition_record_is_tracked,
+)
 from web.workspace_entities import (
     _completed_reference_entity_count,
     _expected_reference_entity_count,
@@ -68,14 +73,31 @@ def pipeline_artifact_progress(
         if clip_rel or str(video_path_declared or "").strip():
             clip_count += 1
 
+    frame_ids = [
+        str(frame.get("frameId") or "").strip()
+        for frame in manifest_frames
+        if str(frame.get("frameId") or "").strip()
+    ]
+    transition_pair_ids = required_transition_pair_ids(frame_ids)
+    transition_records_by_pair = transition_record_by_pair(project_dir) if transition_pair_ids else {}
+    transition_count = sum(
+        1
+        for pair_id in transition_pair_ids
+        if transition_record_is_tracked(transition_records_by_pair.get(pair_id))
+    )
+    expected_transition_count = len(transition_pair_ids)
+
     return {
         "expectedFrameCount": expected_frame_count,
         "composedFrameCount": composed_frame_count,
         "clipCount": clip_count,
+        "expectedTransitionCount": expected_transition_count,
+        "transitionCount": transition_count,
         "hasAnyComposedFrames": composed_frame_count > 0,
         "hasAnyClips": clip_count > 0,
         "allComposedFramesReady": expected_frame_count > 0 and composed_frame_count >= expected_frame_count,
         "allClipsReady": expected_frame_count > 0 and clip_count >= expected_frame_count,
+        "allTransitionsTracked": expected_transition_count == 0 or transition_count >= expected_transition_count,
     }
 
 
@@ -102,7 +124,7 @@ def _safe_ratio(numerator: int, denominator: int) -> float:
 # phase 3   graphing         -> 30-42%   (graph review parks here)
 # phase 4   references       -> 42-58%   (reference image review parks here)
 # phase 5   frames           -> 58-75%   (frame review parks here)
-# phase 6   video clips      -> 75-95%
+# phase 6   video clips + transitions -> 75-95%
 # phase 7   export           -> 95-100%
 PHASE_SEGMENTS: tuple[dict[str, Any], ...] = (
     {"key": "0", "phase": 0, "weight": 5},
@@ -521,15 +543,37 @@ def _compute_active_phase_detail(
 
     if active_phase == 6:
         clip_count = _safe_int(artifact_progress.get("clipCount"), 0)
-        sub = _sub_progress(6, clip_count, expected_frame_count)
+        expected_transition_count = _safe_int(artifact_progress.get("expectedTransitionCount"), 0)
+        transition_count = _safe_int(artifact_progress.get("transitionCount"), 0)
         if expected_frame_count > 0:
-            ratio = _safe_ratio(clip_count, expected_frame_count)
+            if clip_count < expected_frame_count:
+                ratio = _safe_ratio(clip_count, expected_frame_count)
+                sub = _sub_progress(6, clip_count, expected_frame_count)
+                return (
+                    _phase_progress_value(6, ratio),
+                    f"Rendering video clips ({clip_count} of {expected_frame_count})...",
+                    sub,
+                )
+            if expected_transition_count > 0:
+                total_units = expected_frame_count + expected_transition_count
+                completed_units = expected_frame_count + transition_count
+                sub = {
+                    "kind": "clip_transitions_rendered",
+                    "done": transition_count,
+                    "expected": expected_transition_count,
+                }
+                return (
+                    _phase_progress_value(6, _safe_ratio(completed_units, total_units)),
+                    f"Rendering clip transitions ({transition_count} of {expected_transition_count})...",
+                    sub,
+                )
+            sub = _sub_progress(6, clip_count, expected_frame_count)
             return (
-                _phase_progress_value(6, ratio),
-                f"Rendering video ({clip_count} of {expected_frame_count})...",
+                _phase_progress_value(6, 1.0),
+                f"Rendering video clips ({clip_count} of {expected_frame_count})...",
                 sub,
             )
-        return _phase_progress_value(6, 0.4), "Rendering video...", None
+        return _phase_progress_value(6, 0.4), "Rendering video clips...", None
 
     final_export = _resolve_existing_rel_path(
         project_dir,

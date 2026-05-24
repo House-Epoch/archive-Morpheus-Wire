@@ -23,6 +23,7 @@ from web.sidecar_internal_generation import (
     generate_image_xai,
     generate_location_grid,
     generate_video,
+    generate_video_transition,
     refine_video_prompts,
     upload_to_replicate,
 )
@@ -283,6 +284,61 @@ def _location_deps(
         monotonic=lambda: 12.5,
         handler_factory=handler_factory,
     )
+
+
+@pytest.mark.asyncio
+async def test_generate_video_transition_posts_seedance_reference_video_payload(tmp_path: Path) -> None:
+    previous = tmp_path / "video/transitions/sources/f_001__f_002_tail.mp4"
+    next_video = tmp_path / "video/transitions/sources/f_001__f_002_head.mp4"
+    previous.parent.mkdir(parents=True)
+    previous.write_bytes(b"previous")
+    next_video.write_bytes(b"next")
+    upload_calls: list[Path] = []
+    replicate_calls: list[dict[str, Any]] = []
+    download_calls: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+
+    result = await generate_video_transition(
+        SimpleNamespace(
+            previous_video_path="video/transitions/sources/f_001__f_002_tail.mp4",
+            next_video_path="video/transitions/sources/f_001__f_002_head.mp4",
+            output_path="video/transitions/f_001__f_002.mp4",
+            transition_id="f_001__f_002",
+            prompt="no new dialogue",
+            duration=-1,
+            resolution="480p",
+            model="bytedance/seedance-2.0-fast",
+            generate_audio=True,
+            extra_params={},
+            run_id="run_1",
+            phase="phase_6",
+        ),
+        deps=_location_deps(
+            tmp_path,
+            upload_calls=upload_calls,
+            replicate_calls=replicate_calls,
+            download_calls=download_calls,
+            events=events,
+        ),
+    )
+
+    assert upload_calls == [previous, next_video]
+    assert replicate_calls[0]["model"] == "bytedance/seedance-2.0-fast"
+    assert replicate_calls[0]["pred_input"] == {
+        "prompt": "no new dialogue",
+        "reference_videos": ["data://f_001__f_002_tail.mp4", "data://f_001__f_002_head.mp4"],
+        "duration": -1,
+        "resolution": "480p",
+        "aspect_ratio": "16:9",
+        "generate_audio": True,
+    }
+    assert download_calls == [
+        {"url": "https://example/out.mp4", "output": tmp_path / "video/transitions/f_001__f_002.mp4"}
+    ]
+    assert events[0]["event"] == "video_transition_generated"
+    assert result["success"] is True
+    assert result["duration"] == -1
+    assert result["resolution"] == "480p"
 
 
 @pytest.mark.asyncio

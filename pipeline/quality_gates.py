@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from media.paths import frame_composed_dir
+from pipeline import phase6_transitions
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline.cast_identity_quality import (
     edit_distance_le_one as _cast_edit_distance_le_one,
@@ -438,6 +439,19 @@ def quality_gate_phase_6(base: Path) -> list[str]:
             f"{len(missing_clips)} frame(s) missing expected clip output "
             f"(sample: {', '.join(missing_clips[:5])})"
         )
+
+    frame_ids = [
+        str(frame.get("frameId") or "").strip()
+        for frame in frames
+        if str(frame.get("frameId") or "").strip()
+    ]
+    if len(frame_ids) > 1:
+        missing_transition_pairs = phase6_transitions.missing_untracked_transition_pair_ids(base, frame_ids)
+        if missing_transition_pairs:
+            issues.append(
+                f"{len(missing_transition_pairs)} transition pair(s) were never attempted "
+                f"(sample: {', '.join(missing_transition_pairs[:5])})"
+            )
 
     unique_clips = {
         clip.resolve()

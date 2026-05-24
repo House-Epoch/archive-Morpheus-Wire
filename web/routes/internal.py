@@ -78,6 +78,21 @@ class GenerateVideoRequest(BaseModel):
     phase: str = ""
 
 
+class GenerateVideoTransitionRequest(BaseModel):
+    prompt: str
+    previous_video_path: str
+    next_video_path: str
+    duration: float = -1
+    resolution: str = "480p"
+    output_path: str
+    model: str = "bytedance/seedance-2.0-fast"
+    generate_audio: bool = True
+    extra_params: dict[str, Any] = Field(default_factory=dict)
+    transition_id: Optional[str] = None
+    run_id: Optional[str] = None
+    phase: str = ""
+
+
 class ExtendVideoRequest(BaseModel):
     prompt: str = ""
     video_path: str
@@ -153,6 +168,7 @@ class InternalGenerationRouteDependencies:
     fresh_generation: Callable[[FreshGenerationRequest], Awaitable[Any]]
     generate_image_xai: Callable[[XAIImageRequest], Awaitable[Any]]
     generate_video: Callable[[GenerateVideoRequest], Awaitable[Any]]
+    generate_video_transition: Callable[[GenerateVideoTransitionRequest], Awaitable[Any]]
     extend_video: Callable[[ExtendVideoRequest], Awaitable[Any]]
     generate_location_grid: Callable[[GenerateLocationGridRequest], Awaitable[Any]]
     batch_generate_image: Callable[[BatchGenerateImageRequest], Awaitable[Any]]
@@ -189,6 +205,10 @@ def create_internal_generation_router(deps: InternalGenerationRouteDependencies)
     @router.post("/internal/generate-video")
     async def generate_video(req: GenerateVideoRequest) -> Any:
         return await deps.generate_video(req)
+
+    @router.post("/internal/generate-video-transition")
+    async def generate_video_transition(req: GenerateVideoTransitionRequest) -> Any:
+        return await deps.generate_video_transition(req)
 
     @router.post("/internal/extend-video")
     async def extend_video(req: ExtendVideoRequest) -> Any:

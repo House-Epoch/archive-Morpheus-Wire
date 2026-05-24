@@ -818,6 +818,7 @@ graph TD
     pipeline_phase6_video_extension --> pipeline_phase6_dialogue_extension
     pipeline_phase6_video_extension --> pipeline_phase6_video_stitching
     pipeline_phase6_video_extension --> pipeline_whisper_check
+    pipeline_phase6_video_finalize --> pipeline
     pipeline_phase6_video_generation_worker --> pipeline
     pipeline_phase6_video_generation_worker --> pipeline_phase6_video_refine
     pipeline_phase6_video_generation_worker --> pipeline_video_api_audit
@@ -835,6 +836,7 @@ graph TD
     pipeline_phase_reuse --> pipeline_quality_gates
     pipeline_phases_phase_4_references --> media_image_tagger
     pipeline_phases_phase_6_video --> pipeline_phase6_video_driver
+    pipeline_phases_phase_7_export --> pipeline
     pipeline_project_cover --> media_paths
     pipeline_project_cover --> persistence
     pipeline_project_cover --> pipeline
@@ -1527,6 +1529,7 @@ graph TD
     web_workspace_outline --> web_workspace_graph_data
     web_workspace_outline --> web_workspace_state
     web_workspace_outline --> web_workspace_utils
+    web_workspace_phase_status --> pipeline
     web_workspace_phase_status --> pipeline_frame_contract
     web_workspace_phase_status --> web_workspace_entities
     web_workspace_phase_status --> web_workspace_graph_data

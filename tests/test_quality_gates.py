@@ -113,3 +113,67 @@ def test_phase6_quality_gate_accepts_manifest_declared_clip_paths(tmp_path: Path
     )
 
     assert quality_gate_phase_6(tmp_path) == []
+
+
+def test_phase6_quality_gate_requires_transition_attempts_for_adjacent_pairs(tmp_path: Path) -> None:
+    clip_dir = tmp_path / "video" / "clips"
+    prompt_dir = tmp_path / "video" / "prompts"
+    clip_dir.mkdir(parents=True)
+    prompt_dir.mkdir(parents=True)
+    for frame_id in ("f_001", "f_002"):
+        (clip_dir / f"{frame_id}.mp4").write_bytes(b"0" * 12000)
+        (prompt_dir / f"{frame_id}_video.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {"frameId": "f_001", "videoPath": "video/clips/f_001.mp4"},
+                    {"frameId": "f_002", "videoPath": "video/clips/f_002.mp4"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    issues = quality_gate_phase_6(tmp_path)
+
+    assert any("transition pair(s) were never attempted" in issue for issue in issues)
+
+
+def test_phase6_quality_gate_allows_transition_skipped_failed_after_retries(tmp_path: Path) -> None:
+    clip_dir = tmp_path / "video" / "clips"
+    prompt_dir = tmp_path / "video" / "prompts"
+    transition_dir = tmp_path / "video" / "transitions"
+    clip_dir.mkdir(parents=True)
+    prompt_dir.mkdir(parents=True)
+    transition_dir.mkdir(parents=True)
+    for frame_id in ("f_001", "f_002"):
+        (clip_dir / f"{frame_id}.mp4").write_bytes(b"0" * 12000)
+        (prompt_dir / f"{frame_id}_video.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {"frameId": "f_001", "videoPath": "video/clips/f_001.mp4"},
+                    {"frameId": "f_002", "videoPath": "video/clips/f_002.mp4"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (transition_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {
+                        "pairId": "f_001__f_002",
+                        "status": "skipped_failed",
+                        "attemptCount": 3,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert quality_gate_phase_6(tmp_path) == []

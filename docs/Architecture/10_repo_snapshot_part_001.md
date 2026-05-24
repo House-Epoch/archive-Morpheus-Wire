@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-24T18:31:43.920600+00:00`
+- Generated at: `2026-05-24T21:16:19.905904+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `911`
-- Text files embedded: `871`
+- Included files: `912`
+- Text files embedded: `872`
 - Binary files summarized: `40`
-- Total bytes scanned: `12638107`
+- Total bytes scanned: `12684538`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -8350,6 +8350,146 @@ Place these images in the `public/` directory:
   },
   "registries": {}
 }
+```
+
+## `apps/morpheus-studio/e2e/landing-walkthrough.spec.ts`
+
+```typescript
+import { expect, test } from '@playwright/test';
+
+const demoManifest = {
+  version: 1,
+  title: 'The Test Gambit',
+  summary: 'A compact public project demo used to verify the landing walkthrough.',
+  mediaStyle: 'live_clear',
+  counts: { cast: 4, locations: 1, props: 1, frames: 2 },
+  entities: {
+    cast: [
+      {
+        id: 'cast_1',
+        name: 'Ada',
+        role: 'cast',
+        imageUrl: '/cast-01.jpg',
+        thumbnailUrl: '/cast-01.jpg',
+        imageKind: 'reference',
+      },
+      {
+        id: 'cast_2',
+        name: 'Bela',
+        role: 'cast',
+        imageUrl: '/cast-02.jpg',
+        thumbnailUrl: '/cast-02.jpg',
+        imageKind: 'reference',
+      },
+      {
+        id: 'cast_3',
+        name: 'Cy',
+        role: 'cast',
+        imageUrl: '/cast-03.jpg',
+        thumbnailUrl: '/cast-03.jpg',
+        imageKind: 'reference',
+      },
+      {
+        id: 'cast_4',
+        name: 'Dee',
+        role: 'cast',
+        imageUrl: '/storyboard-01.jpg',
+        thumbnailUrl: '/storyboard-01.jpg',
+        imageKind: 'reference',
+      },
+    ],
+    locations: [
+      {
+        id: 'loc_1',
+        name: 'Stage',
+        role: 'locations',
+        imageUrl: '/location-01.jpg',
+        thumbnailUrl: '/location-01.jpg',
+        imageKind: 'reference',
+      },
+    ],
+    props: [
+      {
+        id: 'prop_1',
+        name: 'Letter',
+        role: 'props',
+        imageUrl: '/storyboard-02.jpg',
+        thumbnailUrl: '/storyboard-02.jpg',
+        imageKind: 'reference',
+      },
+    ],
+  },
+  timeline: [
+    {
+      id: 'f_001',
+      sequence: 1,
+      label: 'Frame 001',
+      beat: 'Opening frame for the public walkthrough.',
+      imageUrl: '/timeline-01.jpg',
+      thumbnailUrl: '/timeline-01.jpg',
+      duration: 4,
+      castIds: ['cast_1'],
+      locationId: 'loc_1',
+      propIds: ['prop_1'],
+      emotion: 'focused',
+      dialogue: [],
+      videoPath: 'demo/clip-001.mp4',
+      videoUrl: '/demo/clip-001.mp4',
+    },
+    {
+      id: 'f_002',
+      sequence: 2,
+      label: 'Frame 002',
+      beat: 'Second frame for the public walkthrough.',
+      imageUrl: '/timeline-02.jpg',
+      thumbnailUrl: '/timeline-02.jpg',
+      duration: 4,
+      castIds: ['cast_2'],
+      locationId: 'loc_1',
+      propIds: [],
+      emotion: 'resolved',
+      dialogue: [{ speakerTag: 'Ada', text: 'Keep the frame and line connected.' }],
+      videoPath: 'demo/clip-002.mp4',
+      videoUrl: '/demo/clip-002.mp4',
+    },
+  ],
+  overviewVideoUrl: '/demo/clip-001.mp4',
+  coverImageUrl: '/closing-bg.jpg',
+  posterUrl: '/timeline-01.jpg',
+};
+
+test.describe('landing featured demo walkthrough', () => {
+  test('keeps reference upload animation active and defers offscreen video clips', async ({ page }) => {
+    await page.route('**/api/demo/featured', (route) => route.fulfill({ json: demoManifest }));
+    await page.route('**/demo/featured/manifest.json', (route) => route.fulfill({ json: demoManifest }));
+
+    await page.goto('/?surface=studio');
+    await expect(page.getByText('The Test Gambit').first()).toBeVisible();
+
+    const generatedSlots = page.locator(
+      '.featured-demo-tour-reference-grid .featured-demo-card-generating .overflow-media-slot',
+    );
+    await expect(generatedSlots).toHaveCount(3);
+    await expect(generatedSlots.first()).toHaveCSS('animation-name', 'featuredDemoGeneratedImage');
+
+    const receivingSlot = page.locator(
+      '.featured-demo-tour-reference-grid .featured-demo-card-receiving .overflow-media-slot',
+    );
+    await expect(receivingSlot).toHaveCSS('animation-name', 'featuredDemoReceiveImage');
+
+    const generatedImagesLoaded = await generatedSlots.evaluateAll((slots) =>
+      slots.every((slot) => {
+        const image = slot.querySelector('img');
+        return Boolean(image?.complete && image.naturalWidth > 0);
+      }),
+    );
+    expect(generatedImagesLoaded).toBe(true);
+
+    const offscreenVideo = page.getByTestId('featured-demo-video-playthrough').last();
+    await expect(offscreenVideo).toHaveAttribute('preload', 'none');
+    await expect(offscreenVideo).not.toHaveAttribute('src', /clip-/);
+  });
+});
 ```
 
 ## `apps/morpheus-studio/e2e/smoke.spec.ts`
@@ -21802,13 +21942,6 @@ if __name__ == "__main__":
 
 .featured-demo-card-generating .entity-card-overlay {
   animation-delay: var(--featured-demo-generation-delay, 0s);
-}
-
-.featured-demo-tour-reference-grid .featured-demo-card-receiving .overflow-media-slot,
-.featured-demo-tour-reference-grid .featured-demo-card-generating .overflow-media-slot {
-  opacity: 1;
-  transform: none;
-  animation: none;
 }
 
 .featured-demo-generating-state {
@@ -39481,7 +39614,7 @@ function FeaturedDemoCoverBlock({
           <div className="featured-demo-tour-copy">
             <span className="access-section-eyebrow">Project timeline</span>
             <h2 className="access-section-title">
-              See how its built. <em>{demo.title}</em>
+              See how it's built. <em>{demo.title}</em>
             </h2>
             <div className="access-section-lede">
               Follow one project from cover art into references, frames, dialogue and motion.
@@ -100808,6 +100941,26 @@ POSTs to `/internal/extend-video` using Grok video extension on Replicate.
 
 ---
 
+## `sw_generate_transition`
+
+POSTs to `/internal/generate-video-transition` using Seedance clip-to-clip
+video references.
+
+```
+./sw_generate_transition --prev-video video/transitions/sources/f_001__f_002_tail.mp4 --next-video video/transitions/sources/f_001__f_002_head.mp4 --prompt "bridge the motion without new dialogue" --out video/transitions/f_001__f_002.mp4
+```
+
+| Arg | Required | Description |
+|---|---|---|
+| `--prev-video` | yes | Previous clip tail reference |
+| `--next-video` | yes | Next clip head reference |
+| `--prompt` | yes | Transition prompt |
+| `--out` | yes | Project-relative output video artifact path |
+| `--duration` | no | Duration in seconds, or `-1` for model-chosen |
+| `--resolution` | no | Seedance output resolution |
+
+---
+
 ## `skill_extract_last_frame`
 
 Extracts the last frame of a video using `ffmpeg`.
@@ -144698,6 +144851,27 @@ def _generate_video_clip(frame_id: str, image_path: Path, prompt: str,
     )
 
 
+def _generate_transition_clip(transition_id: str, previous_video_path: Path,
+                              next_video_path: Path, prompt: str, out_path: Path,
+                              *, duration: int = -1, resolution: str = "480p",
+                              model: str = "bytedance/seedance-2.0-fast",
+                              generate_audio: bool = True,
+                              dry_run: bool = False) -> subprocess.CompletedProcess | None:
+    return _phase6_video_clips.generate_transition_clip(
+        transition_id,
+        previous_video_path,
+        next_video_path,
+        prompt,
+        out_path,
+        context=_phase6_video_clip_context(),
+        duration=duration,
+        resolution=resolution,
+        model=model,
+        generate_audio=generate_audio,
+        dry_run=dry_run,
+    )
+
+
 def _phase6_video_clip_context() -> _phase6_video_clips.VideoClipContext:
     return _phase6_video_clips.VideoClipContext(
         project_dir=PROJECT_DIR,
@@ -144826,6 +145000,18 @@ def _extract_video_tail(source_path: Path, tail_path: Path,
         tail_path,
         context=_phase6_video_media_context(),
         tail_seconds=tail_seconds,
+        dry_run=dry_run,
+    )
+
+
+def _extract_video_head(source_path: Path, head_path: Path,
+                        head_seconds: float = 3.0,
+                        *, dry_run: bool = False) -> subprocess.CompletedProcess:
+    return _phase6_video_media.extract_video_head(
+        source_path,
+        head_path,
+        context=_phase6_video_media_context(),
+        head_seconds=head_seconds,
         dry_run=dry_run,
     )
 
@@ -145062,7 +145248,10 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         build_video_request_projection=build_video_request_projection,
         refine_status_kind=_project_runtime_config.refine_status_kind,
         generate_video_clip=_generate_video_clip,
+        generate_transition_clip=_generate_transition_clip,
         generate_frame_extension_image=_generate_frame_extension_image,
+        extract_video_tail=_extract_video_tail,
+        extract_video_head=_extract_video_head,
         dialogue_transcription_can_track=_dialogue_transcription_can_track,
         build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
         extend_dialogue_clip_from_remaining_text=extend_dialogue_clip_from_remaining_text,
@@ -156937,6 +157126,7 @@ RETRYABLE_VIDEO_TOKENS = [REDACTED]
 )
 
 FRAME_EXTENSION_IMAGE_MODEL = "google/nano-banana-pro"
+TRANSITION_CLIP_MODEL = "bytedance/seedance-2.0-fast"
 
 
 @dataclass(frozen=True)
@@ -157020,6 +157210,61 @@ def generate_video_clip(
         context.sleep(backoff)
 
     return result
+
+
+def generate_transition_clip(
+    transition_id: str,
+    previous_video_path: Path,
+    next_video_path: Path,
+    prompt: str,
+    out_path: Path,
+    *,
+    context: VideoClipContext,
+    duration: int = -1,
+    resolution: str = "480p",
+    model: str = TRANSITION_CLIP_MODEL,
+    generate_audio: bool = True,
+    dry_run: bool = False,
+) -> subprocess.CompletedProcess | None:
+    """Generate a Seedance transition clip from adjacent clip excerpts."""
+    if out_path.exists() and out_path.stat().st_size > 5000:
+        context.log(f"  {transition_id}: transition exists ({out_path.stat().st_size:,}B) - skipping")
+        return None
+
+    cmd = [
+        context.python_executable,
+        str(context.skills_dir / "sw_generate_transition"),
+        "--prompt",
+        prompt,
+        "--prev-video",
+        str(previous_video_path),
+        "--next-video",
+        str(next_video_path),
+        "--out",
+        str(out_path),
+        "--transition-id",
+        transition_id,
+        "--duration",
+        str(duration),
+        "--resolution",
+        resolution,
+        "--model",
+        model,
+    ]
+    if generate_audio:
+        cmd.append("--generate-audio")
+
+    if dry_run:
+        context.log(f"  [DRY-RUN] Would generate transition {transition_id}", context.yellow)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    return context.stream_subprocess(
+        cmd,
+        cwd=context.project_dir,
+        timeout=None,
+        label=f"transition_{transition_id}",
+        env=context.env,
+    )
 
 
 def extend_video_clip(
@@ -157127,6 +157372,7 @@ from pathlib import Path
 from typing import Any, Callable, NoReturn
 
 from pipeline import phase6_frame_worklist
+from pipeline import phase6_transitions
 from pipeline import phase6_video_finalize
 from pipeline import phase6_video_planning  # noqa: F401 — accessed via module attr in legacy_runner
 from pipeline import phase6_video_queue
@@ -157164,7 +157410,10 @@ class Phase6VideoDriverContext:
     build_video_request_projection: Callable[[dict[str, Any]], dict[str, Any]]
     refine_status_kind: Callable[[str], str]
     generate_video_clip: Callable[..., Any]
+    generate_transition_clip: Callable[..., Any]
     generate_frame_extension_image: Callable[..., Any]
+    extract_video_tail: Callable[..., Any]
+    extract_video_head: Callable[..., Any]
     dialogue_transcription_can_track: Callable[..., bool]
     build_transcript_dialogue_extension_plan: Callable[..., dict[str, Any] | None]
     extend_dialogue_clip_from_remaining_text: Callable[..., Any]
@@ -157197,7 +157446,7 @@ def run_phase6_video_generation_pipeline(
 ) -> None:
     """Run the populated Phase 6 video generation path."""
     context.log_header("PHASE 6 -- Video Generation (Pipelined REP Prompt -> Generate)")
-    context.emit_substage(phase=6, stage="6", label="Rendering video")
+    context.emit_substage(phase=6, stage="6a", label="Rendering video clips")
     timer = context.timer_factory()
     context.phase_timers["phase_6"] = timer
     base = context.project_dir
@@ -157306,6 +157555,30 @@ def run_phase6_video_generation_pipeline(
         ),
     )
     video_updates.update(queue_result.video_updates)
+
+    transition_stats = phase6_transitions.run_phase6_clip_transitions(
+        frame_ids=frame_ids,
+        video_updates=video_updates,
+        force_regenerate=force_regenerate_existing_clips,
+        context=phase6_transitions.Phase6TransitionContext(
+            project_dir=base,
+            dry_run=dry_run,
+            pipeline_run_id=context.pipeline_run_id,
+            phase_env=context.phase_env,
+            extract_video_tail=context.extract_video_tail,
+            extract_video_head=context.extract_video_head,
+            generate_transition_clip=context.generate_transition_clip,
+            project_relative_path=context.project_relative_path,
+            progress_eta_suffix=context.progress_eta_suffix,
+            emit_substage=context.emit_substage,
+            log=context.log,
+            log_ok=context.log_ok,
+            log_warn=context.log_warn,
+            log_err=context.log_err,
+            live_log=context.live_log,
+        ),
+    )
+    queue_result.stats.update({f"transition_{key}": value for key, value in transition_stats.items()})
 
     context.finalize_phase6_video_generation(
         project_dir=base,
@@ -157545,6 +157818,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, NoReturn
 
+from pipeline import phase6_transitions
+
 
 @dataclass(frozen=True)
 class Phase6VideoFinalizeContext:
@@ -157614,6 +157889,7 @@ def finalize_phase6_video_generation(
         project_dir=project_dir,
         clips_dir=clips_dir,
         frame_ids=frame_ids,
+        video_updates=video_updates,
         stats=stats,
         dry_run=dry_run,
         context=context,
@@ -157630,19 +157906,52 @@ def enforce_phase6_video_clip_gate(
     stats: dict[str, int],
     dry_run: bool,
     context: Phase6VideoFinalizeContext,
+    video_updates: dict[str, str] | None = None,
 ) -> None:
     if dry_run:
         return
     try:
+        video_updates = video_updates or {}
         expected_clip_count = len(frame_ids)
-        produced_clip_count = len(list(clips_dir.rglob("*.mp4")))
-        if expected_clip_count > 0 and produced_clip_count == 0:
+
+        def _clip_exists_for_frame(frame_id: str) -> bool:
+            rel_or_abs = str(video_updates.get(frame_id) or "").strip()
+            candidates: list[Path] = []
+            if rel_or_abs:
+                path = Path(rel_or_abs)
+                candidates.append(path if path.is_absolute() else project_dir / path)
+            candidates.extend(
+                [
+                    clips_dir / f"{frame_id}.mp4",
+                    clips_dir / f"{frame_id}.mov",
+                    clips_dir / f"{frame_id}.webm",
+                ]
+            )
+            return any(path.exists() and path.is_file() for path in candidates)
+
+        missing_clip_frame_ids = [frame_id for frame_id in frame_ids if not _clip_exists_for_frame(frame_id)]
+        produced_clip_count = expected_clip_count - len(missing_clip_frame_ids)
+        missing_transition_pair_ids = (
+            phase6_transitions.missing_untracked_transition_pair_ids(project_dir, frame_ids)
+            if expected_clip_count > 1
+            else []
+        )
+        if missing_clip_frame_ids or missing_transition_pair_ids:
+            reason = (
+                "video_clips_incomplete"
+                if missing_clip_frame_ids
+                else "video_transitions_unattempted"
+            )
             blocked_details = {
                 "expected_clips": expected_clip_count,
                 "produced_clips": produced_clip_count,
+                "missing_clip_frame_ids": missing_clip_frame_ids[:20],
+                "expected_transition_pairs": max(0, expected_clip_count - 1),
+                "missing_transition_pair_ids": missing_transition_pair_ids[:20],
                 "gen_failed": int(stats.get("gen_failed", 0) or 0),
                 "refine_failed": int(stats.get("refine_failed", 0) or 0),
                 "extension_failed": int(stats.get("extension_failed", 0) or 0),
+                "transition_skipped_failed": int(stats.get("transition_skipped_failed", 0) or 0),
             }
             context.emit_event(
                 project_dir,
@@ -157651,22 +157960,30 @@ def enforce_phase6_video_clip_gate(
                 run_id=context.pipeline_run_id,
                 phase="phase_6",
                 details={
-                    "reason": "video_clips_incomplete",
+                    "reason": reason,
                     **blocked_details,
                 },
             )
             context.block_phase(
                 6,
-                "video_clips_incomplete",
+                reason,
                 blocked_details,
                 dry_run,
             )
-            context.log_warn(
-                f"Phase 6 checkpointed as blocked: "
-                f"{produced_clip_count}/{expected_clip_count} clips generated. "
-                "Operator must heal video generation and retry; "
-                "pipeline will NOT auto-advance to Phase 7."
-            )
+            if missing_clip_frame_ids:
+                context.log_warn(
+                    f"Phase 6 checkpointed as blocked: "
+                    f"{produced_clip_count}/{expected_clip_count} clips generated. "
+                    "Operator must heal video generation and retry; "
+                    "pipeline will NOT auto-advance to Phase 7."
+                )
+            else:
+                context.log_warn(
+                    f"Phase 6 checkpointed as blocked: "
+                    f"{len(missing_transition_pair_ids)} transition pair(s) were never attempted. "
+                    "Operator must heal transition generation and retry; "
+                    "pipeline will NOT auto-advance to Phase 7."
+                )
             context.exit_pipeline(43)
     except SystemExit:
         raise
@@ -158501,6 +158818,33 @@ def extract_video_tail(
             str(tail_path),
         ],
         step_label="extract video tail for extension",
+        timeout=120,
+        dry_run=dry_run,
+    )
+
+
+def extract_video_head(
+    source_path: Path,
+    head_path: Path,
+    *,
+    context: VideoMediaContext,
+    head_seconds: float,
+    dry_run: bool = False,
+) -> subprocess.CompletedProcess:
+    head_path.parent.mkdir(parents=True, exist_ok=True)
+    return context.run_ffmpeg(
+        [
+            "-y",
+            "-i",
+            str(source_path),
+            "-t",
+            f"{head_seconds:.3f}",
+            *_ACCURATE_MP4_ENCODE_ARGS,
+            "-avoid_negative_ts",
+            "make_zero",
+            str(head_path),
+        ],
+        step_label="extract video head for transition",
         timeout=120,
         dry_run=dry_run,
     )
@@ -160676,7 +161020,7 @@ def run_phase_6_video(context: Phase6VideoContext, *, dry_run: bool = False) -> 
         return
 
     context.log_header("PHASE 6 -- Video Generation (Pipelined REP Prompt -> Generate)")
-    context.emit_substage(phase=6, stage="6", label="Rendering video")
+    context.emit_substage(phase=6, stage="6a", label="Rendering video clips")
     context.phase_timers["phase_6"] = context.timer_factory()
     context.log_warn("No frames available for video generation -- nothing to generate")
     context.advance_phase(6, 7, dry_run)
@@ -160697,6 +161041,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from pipeline.phase6_transitions import exportable_transition_path_for_pair
 
 
 @dataclass(frozen=True)
@@ -160767,46 +161113,63 @@ def run_phase_7_export(context: Phase7ExportContext, *, dry_run: bool = False) -
         return float(frame.get("sequenceIndex", 0))
 
     sorted_frames = sorted(frames, key=frame_sort_key)
-    ordered_clips: list[Path] = []
+    ordered_frame_clips: list[tuple[str, list[Path]]] = []
 
-    def append_ordered_clip(path: Path) -> None:
+    def append_unique_clip(target: list[Path], path: Path) -> None:
         try:
             resolved = path.resolve()
-            if ordered_clips and ordered_clips[-1].resolve() == resolved:
+            if target and target[-1].resolve() == resolved:
                 return
         except Exception:  # noqa: BLE001
-            if ordered_clips and ordered_clips[-1] == path:
+            if target and target[-1] == path:
                 return
-        ordered_clips.append(path)
+        target.append(path)
 
     for frame in sorted_frames:
         seq = frame.get("sequenceIndex", "")
         frame_id = frame.get("frameId", "")
+        frame_clips: list[Path] = []
         video_ref = str(frame.get("videoPath") or frame.get("video_path") or "").strip()
         if video_ref:
             ref_path = Path(video_ref)
             if not ref_path.is_absolute():
                 ref_path = base / ref_path
             if ref_path.exists():
-                append_ordered_clip(ref_path)
+                append_unique_clip(frame_clips, ref_path)
+                ordered_frame_clips.append((str(frame_id), frame_clips))
                 continue
             context.log_warn(f"  Manifest videoPath missing for frame {frame_id}: {video_ref}")
 
         chunk_pattern = list(clips_dir.glob(f"{seq}_{frame_id}_c*.mp4"))
         if chunk_pattern:
             for clip in sorted(chunk_pattern):
-                append_ordered_clip(clip)
+                append_unique_clip(frame_clips, clip)
         elif seq and (clips_dir / f"{seq}_{frame_id}.mp4").exists():
-            append_ordered_clip(clips_dir / f"{seq}_{frame_id}.mp4")
+            append_unique_clip(frame_clips, clips_dir / f"{seq}_{frame_id}.mp4")
         elif (clips_dir / f"{frame_id}.mp4").exists():
-            append_ordered_clip(clips_dir / f"{frame_id}.mp4")
+            append_unique_clip(frame_clips, clips_dir / f"{frame_id}.mp4")
         else:
             fallback = sorted(clips_dir.glob(f"*{frame_id}*.mp4"))
             if fallback:
                 for clip in fallback:
-                    append_ordered_clip(clip)
+                    append_unique_clip(frame_clips, clip)
             else:
                 context.log_warn(f"  No clip found for frame {frame_id} -- skipping")
+        if frame_clips:
+            ordered_frame_clips.append((str(frame_id), frame_clips))
+
+    ordered_clips: list[Path] = []
+    for index, (frame_id, frame_clips) in enumerate(ordered_frame_clips):
+        for clip in frame_clips:
+            append_unique_clip(ordered_clips, clip)
+        if index < len(ordered_frame_clips) - 1:
+            next_frame_id = ordered_frame_clips[index + 1][0]
+            transition_path = exportable_transition_path_for_pair(
+                base,
+                f"{frame_id}__{next_frame_id}",
+            )
+            if transition_path is not None:
+                append_unique_clip(ordered_clips, transition_path)
 
     if not ordered_clips and not dry_run:
         ordered_clips = sorted(clips_dir.rglob("*.mp4"))
@@ -161221,9 +161584,24 @@ def _path_is_cast_identity_reference(path_value: str) -> bool:
     return path.startswith("cast/composites/") or "/cast/composites/" in path
 
 
-def _path_is_cast_state_reference(path_value: str) -> bool:
-    path = str(path_value or "").replace("\\", "/")
-    return path.startswith("cast/variants/") or "/cast/variants/" in path
+def _reference_path_text(path_value: str | Path) -> str:
+    return str(path_value or "").replace("\\", "/").lstrip("/")
+
+
+def _path_basename_matches_id(path_value: str | Path, entity_id: str) -> bool:
+    if not entity_id:
+        return True
+    stem = Path(_reference_path_text(path_value)).stem
+    return stem == entity_id or stem.startswith(f"{entity_id}_")
+
+
+def _path_is_cast_state_reference(path_value: str, cast_id: str = "") -> bool:
+    path = _reference_path_text(path_value)
+    return (
+        ("cast/variants/" in path or "cast/states/" in path)
+        and "cast/composites/" not in path
+        and _path_basename_matches_id(path, cast_id)
+    )
 
 
 def _existing_project_rel_path(project_dir: Path, path_value: str) -> str | None:
@@ -161271,7 +161649,7 @@ def _frame_cast_state_tags(graph: dict[str, Any], cast_id: str) -> set[str]:
                 continue
             if str(state.get("cast_id") or "").strip() != cast_id:
                 continue
-            for key in ("active_state_tag", "state_tag", "clothing_state"):
+            for key in ("active_state_tag", "state_tag", "state", "clothing_state"):
                 tag = str(state.get(key) or "").strip()
                 if tag:
                     tags.add(tag)
@@ -161298,7 +161676,7 @@ def _cast_state_reference_candidates(
         source: str,
     ) -> None:
         rel = _existing_project_rel_path(project_dir, path_value)
-        if not rel or not _path_is_cast_state_reference(rel) or rel in seen_paths:
+        if not rel or not _path_is_cast_state_reference(rel, cast_id) or rel in seen_paths:
             return
         seen_paths.add(rel)
         candidates.append(
@@ -161338,7 +161716,7 @@ def _cast_state_reference_candidates(
         for state_tag in sorted(_frame_cast_state_tags(graph, cast_id) or {"base"}):
             add_variant_paths(state_tag, {}, source="frame_cast_state")
 
-    if payload_image_path and _path_is_cast_state_reference(payload_image_path):
+    if payload_image_path and _path_is_cast_state_reference(payload_image_path, cast_id):
         add_candidate(payload_image_path, state_tag="payload", source="payload")
 
     return candidates
@@ -163121,6 +163499,7 @@ from pathlib import Path
 from typing import Any
 
 from media.paths import frame_composed_dir
+from pipeline import phase6_transitions
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline.cast_identity_quality import (
     edit_distance_le_one as _cast_edit_distance_le_one,
@@ -163553,6 +163932,19 @@ def quality_gate_phase_6(base: Path) -> list[str]:
             f"{len(missing_clips)} frame(s) missing expected clip output "
             f"(sample: {', '.join(missing_clips[:5])})"
         )
+
+    frame_ids = [
+        str(frame.get("frameId") or "").strip()
+        for frame in frames
+        if str(frame.get("frameId") or "").strip()
+    ]
+    if len(frame_ids) > 1:
+        missing_transition_pairs = phase6_transitions.missing_untracked_transition_pair_ids(base, frame_ids)
+        if missing_transition_pairs:
+            issues.append(
+                f"{len(missing_transition_pairs)} transition pair(s) were never attempted "
+                f"(sample: {', '.join(missing_transition_pairs[:5])})"
+            )
 
     unique_clips = {
         clip.resolve()
@@ -187139,6 +187531,67 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
     assert payload["timeline"][0]["videoUrl"] == "/api/demo/featured/file/video/clips/f_001.mp4"
 
 
+def test_public_featured_demo_project_skips_generated_placeholder_cover(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_fallback_cover"
+    project_dir = tmp_path / owner_id / project_id
+    reports_dir = project_dir / "reports"
+    reports_dir.mkdir(parents=True)
+    (reports_dir / "project_cover.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (reports_dir / "project_cover_meta.json").write_text(
+        json.dumps({"generationStatus": "fallback", "model": "local/fallback-poster"}),
+        encoding="utf-8",
+    )
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Fallback Cover Demo",
+                "frames": [
+                    {
+                        "frameId": "f_001",
+                        "sequenceIndex": 1,
+                        "generatedImagePath": "frames/composed/f_001_gen.png",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def project_asset_urls(selected_project_id: str, logical_paths: list[str] | None = None) -> dict[str, str]:
+        assert selected_project_id == project_id
+        assert logical_paths is not None
+        assert "reports/project_cover.png" not in logical_paths
+        assert "frames/composed/f_001_gen.png" in logical_paths
+        return {
+            "frames/composed/f_001_gen.png#frame": "https://cdn.example.test/frame-large.webp",
+            "frames/composed/f_001_gen.png#thumb": "https://cdn.example.test/frame-thumb.webp",
+        }
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Fallback Cover Demo",
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+        project_asset_urls=project_asset_urls,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["coverImageUrl"] is None
+    assert payload["posterUrl"] == "https://cdn.example.test/frame-large.webp"
+    assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame-large.webp"
+
+
 def test_public_featured_demo_project_uses_graph_frames_when_manifest_frames_empty(tmp_path: Path) -> None:
     owner_id = "00000000-0000-0000-0000-000000000001"
     project_id = "staff_project_graph_frames"
@@ -196679,6 +197132,18 @@ def test_phase6_quality_gate_accepts_declared_bundle_clip(tmp_path):
         )
     _write_bytes(tmp_path / bundle_rel)
     _write_bytes(tmp_path / "video/clips/f_003.mp4")
+    (tmp_path / "video/transitions").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "video/transitions/manifest.json").write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {"pairId": "f_001__f_002", "status": "skipped_failed", "attemptCount": 3},
+                    {"pairId": "f_002__f_003", "status": "skipped_failed", "attemptCount": 3},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
 
     assert quality_gate_phase_6(tmp_path) == []
 
@@ -197000,6 +197465,7 @@ import subprocess
 from pipeline.phase6_video_clips import (
     VideoClipContext,
     extend_video_clip,
+    generate_transition_clip,
     generate_video_clip,
 )
 
@@ -197093,6 +197559,47 @@ def test_generate_video_clip_dry_run_returns_command_without_streaming(tmp_path)
     assert result is not None
     assert result.returncode == 0
     assert "--dialogue-text" not in result.args
+
+
+def test_generate_transition_clip_builds_seedance_command(tmp_path) -> None:
+    context, calls, _sleeps = _context(tmp_path)
+
+    result = generate_transition_clip(
+        "f_001__f_002",
+        tmp_path / "video" / "transitions" / "sources" / "f_001__f_002_tail.mp4",
+        tmp_path / "video" / "transitions" / "sources" / "f_001__f_002_head.mp4",
+        "transition prompt",
+        tmp_path / "video" / "transitions" / "f_001__f_002.mp4",
+        context=context,
+        duration=-1,
+        resolution="480p",
+        generate_audio=True,
+    )
+
+    assert calls[0]["label"] == "transition_f_001__f_002"
+    assert calls[0]["cmd"] == [
+        "python",
+        str(tmp_path / "skills" / "sw_generate_transition"),
+        "--prompt",
+        "transition prompt",
+        "--prev-video",
+        str(tmp_path / "video" / "transitions" / "sources" / "f_001__f_002_tail.mp4"),
+        "--next-video",
+        str(tmp_path / "video" / "transitions" / "sources" / "f_001__f_002_head.mp4"),
+        "--out",
+        str(tmp_path / "video" / "transitions" / "f_001__f_002.mp4"),
+        "--transition-id",
+        "f_001__f_002",
+        "--duration",
+        "-1",
+        "--resolution",
+        "480p",
+        "--model",
+        "bytedance/seedance-2.0-fast",
+        "--generate-audio",
+    ]
+    assert result is not None
+    assert result.returncode == 0
 
 
 def test_extend_video_clip_clamps_duration_and_streams_command(tmp_path) -> None:
@@ -197218,7 +197725,10 @@ def _context(tmp_path: Path, calls: list[Any], **overrides) -> Phase6VideoDriver
         "build_video_request_projection": lambda payload: payload,
         "refine_status_kind": lambda refined_by: "skipped",
         "generate_video_clip": lambda *args, **kwargs: None,
+        "generate_transition_clip": lambda *args, **kwargs: None,
         "generate_frame_extension_image": lambda *args, **kwargs: None,
+        "extract_video_tail": lambda *args, **kwargs: None,
+        "extract_video_head": lambda *args, **kwargs: None,
         "dialogue_transcription_can_track": lambda *, dry_run: False,
         "build_transcript_dialogue_extension_plan": lambda **kwargs: None,
         "extend_dialogue_clip_from_remaining_text": lambda *args, **kwargs: None,
@@ -197380,6 +197890,7 @@ def test_dialogue_extension_family_count_honors_single_turn_cap_override() -> No
 ```python
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 import pytest
@@ -197440,6 +197951,22 @@ def test_finalize_applies_graph_updates_reports_and_advances(tmp_path, monkeypat
     clips_dir.mkdir(parents=True)
     clip_path = clips_dir / "f_001.mp4"
     clip_path.write_bytes(b"video")
+    transition_dir = tmp_path / "video" / "transitions"
+    transition_dir.mkdir(parents=True)
+    (transition_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {
+                        "pairId": "f_001__f_002",
+                        "status": "skipped_failed",
+                        "attemptCount": 3,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
     graph = FakeGraph()
     marked: list[dict] = []
     saved: list[tuple] = []
@@ -197516,9 +198043,13 @@ def test_enforce_clip_gate_blocks_when_no_expected_clips_land(tmp_path) -> None:
         "reason": "video_clips_incomplete",
         "expected_clips": 2,
         "produced_clips": 0,
+        "missing_clip_frame_ids": ["f_001", "f_002"],
+        "expected_transition_pairs": 1,
+        "missing_transition_pair_ids": ["f_001__f_002"],
         "gen_failed": 2,
         "refine_failed": 1,
         "extension_failed": 3,
+        "transition_skipped_failed": 0,
     }
     assert blocks == [
         (
@@ -197527,9 +198058,13 @@ def test_enforce_clip_gate_blocks_when_no_expected_clips_land(tmp_path) -> None:
             {
                 "expected_clips": 2,
                 "produced_clips": 0,
+                "missing_clip_frame_ids": ["f_001", "f_002"],
+                "expected_transition_pairs": 1,
+                "missing_transition_pair_ids": ["f_001__f_002"],
                 "gen_failed": 2,
                 "refine_failed": 1,
                 "extension_failed": 3,
+                "transition_skipped_failed": 0,
             },
             False,
         )
@@ -197537,6 +198072,39 @@ def test_enforce_clip_gate_blocks_when_no_expected_clips_land(tmp_path) -> None:
     assert warnings == [
         "Phase 6 checkpointed as blocked: 0/2 clips generated. "
         "Operator must heal video generation and retry; pipeline will NOT auto-advance to Phase 7."
+    ]
+
+
+def test_enforce_clip_gate_blocks_when_transition_pair_was_never_attempted(tmp_path) -> None:
+    clips_dir = tmp_path / "video" / "clips"
+    clips_dir.mkdir(parents=True)
+    (clips_dir / "f_001.mp4").write_bytes(b"video")
+    (clips_dir / "f_002.mp4").write_bytes(b"video")
+    events: list[dict] = []
+    blocks: list[tuple] = []
+    warnings: list[str] = []
+
+    with pytest.raises(SystemExit) as exc:
+        enforce_phase6_video_clip_gate(
+            project_dir=tmp_path,
+            clips_dir=clips_dir,
+            frame_ids=["f_001", "f_002"],
+            video_updates={},
+            stats=_stats(),
+            dry_run=False,
+            context=_context(
+                emit_event=lambda project_dir, **kwargs: events.append({"project_dir": project_dir, **kwargs}),
+                block_phase=lambda *args, **kwargs: blocks.append(args) or {},
+                log_warn=warnings.append,
+            ),
+        )
+
+    assert exc.value.code == 43
+    assert events[0]["details"]["reason"] == "video_transitions_unattempted"
+    assert blocks[0][1] == "video_transitions_unattempted"
+    assert warnings == [
+        "Phase 6 checkpointed as blocked: 1 transition pair(s) were never attempted. "
+        "Operator must heal transition generation and retry; pipeline will NOT auto-advance to Phase 7."
     ]
 
 
@@ -198031,6 +198599,7 @@ import subprocess
 from pipeline.phase6_video_media import (
     VideoMediaContext,
     extract_video_audio,
+    extract_video_head,
     extract_video_tail,
     file_to_data_uri,
     video_duration_seconds,
@@ -198105,6 +198674,50 @@ def test_extract_video_tail_uses_tail_start_and_creates_parent(tmp_path) -> None
             "dry_run": True,
         }
     ]
+
+
+def test_extract_video_head_uses_start_of_clip_and_creates_parent(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    head = tmp_path / "out" / "head.mp4"
+    calls: list[dict] = []
+
+    def run_ffmpeg(args, *, step_label, timeout, dry_run):
+        calls.append({"args": args, "step_label": step_label, "timeout": timeout, "dry_run": dry_run})
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    context = VideoMediaContext(
+        run_ffmpeg=run_ffmpeg,
+        run_ffprobe=lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
+    )
+
+    extract_video_head(source, head, context=context, head_seconds=3.0, dry_run=True)
+
+    assert head.parent.exists()
+    assert calls[0]["args"] == [
+        "-y",
+        "-i",
+        str(source),
+        "-t",
+        "3.000",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-movflags",
+        "+faststart",
+        "-avoid_negative_ts",
+        "make_zero",
+        str(head),
+    ]
+    assert calls[0]["step_label"] == "extract video head for transition"
 
 
 def test_extract_video_audio_builds_wav_command(tmp_path) -> None:
@@ -199966,6 +200579,50 @@ def test_run_phase_7_export_closes_manifest_for_valid_export(tmp_path: Path) -> 
     assert ("save_report", 7, "ffmpeg_export", 2) in calls
 
 
+def test_run_phase_7_export_interleaves_complete_transitions(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    for rel in (
+        "video/clips/f_001.mp4",
+        "video/clips/f_002.mp4",
+        "video/transitions/f_001__f_002.mp4",
+    ):
+        _write_bytes(tmp_path / rel)
+    (tmp_path / "video/transitions/manifest.json").write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {
+                        "pairId": "f_001__f_002",
+                        "status": "complete",
+                        "outputPath": "video/transitions/f_001__f_002.mp4",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    context = _context(
+        tmp_path,
+        calls,
+        manifest={
+            "slug": "demo",
+            "frames": [
+                {"sequenceIndex": 1, "frameId": "f_001", "videoPath": "video/clips/f_001.mp4"},
+                {"sequenceIndex": 2, "frameId": "f_002", "videoPath": "video/clips/f_002.mp4"},
+            ],
+        },
+    )
+
+    run_phase_7_export(context, dry_run=False)
+
+    concat_lines = (tmp_path / "video/assembled/concat_list.txt").read_text(encoding="utf-8").splitlines()
+    assert [Path(line.removeprefix("file '").removesuffix("'")).name for line in concat_lines] == [
+        "f_001.mp4",
+        "f_001__f_002.mp4",
+        "f_002.mp4",
+    ]
+
+
 def test_run_phase_7_export_blocks_immediately_when_no_clips_exist(tmp_path: Path) -> None:
     calls: list[Any] = []
     context = _context(tmp_path, calls, manifest={"slug": "demo", "frames": []})
@@ -201405,6 +202062,168 @@ def test_project_cover_entity_candidates_never_use_cast_identity_reference(tmp_p
     assert candidates[0]["imageKind"] == "cast_state"
 
 
+def test_project_cover_generation_rejects_stale_payload_state_from_other_cast(tmp_path: Path) -> None:
+    state_path = tmp_path / "cast" / "variants" / "cast_mei_ceremony.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
+    other_state_path = tmp_path / "cast" / "variants" / "cast_other_base.png"
+    other_state_path.write_bytes(b"other cast state image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {
+                    "f_001": {
+                        "cast_visible": [
+                            {
+                                "cast_id": "cast_mei",
+                                "frame_id": "f_001",
+                                "active_state_tag": "ceremony",
+                            }
+                        ]
+                    }
+                },
+                "cast": {
+                    "cast_mei": {
+                        "display_name": "Mei",
+                        "state_variants": {
+                            "ceremony": {
+                                "state_tag": "ceremony",
+                                "media_path": "cast/variants/cast_mei_ceremony.png",
+                            }
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        ref_arg = cmd[cmd.index("--ref-images") + 1]
+        assert str(state_path) in ref_arg
+        assert str(other_state_path) not in ref_arg
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
+        with out_path.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    payload = {
+        "projectName": "State Matched Cover",
+        "summary": "Mei enters the ceremony.",
+        "topEntities": [
+            {
+                "name": "Mei",
+                "entityType": "cast",
+                "entityId": "cast_mei",
+                "frameCount": 1,
+                "imagePath": "cast/variants/cast_other_base.png",
+            }
+        ],
+    }
+
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        force_reference_refresh=True,
+        context=_cover_context(tmp_path, fake_stream_subprocess, summary=payload),
+    )
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert meta["referenceImagePaths"] == ["cast/variants/cast_mei_ceremony.png"]
+    assert meta["topEntities"][0]["imageKind"] == "cast_state"
+    assert meta["topEntities"][0]["stateTag"] == "ceremony"
+
+
+def test_project_cover_generation_drops_cast_identity_when_no_state_reference_exists(tmp_path: Path) -> None:
+    identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
+    identity_path.parent.mkdir(parents=True)
+    identity_path.write_bytes(b"identity image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {
+                    "f_001": {
+                        "cast_visible": [{"cast_id": "cast_mei", "frame_id": "f_001"}],
+                    }
+                },
+                "cast": {"cast_mei": {"display_name": "Mei"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        assert "--ref-images" not in cmd
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
+        with out_path.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    payload = {
+        "projectName": "Identity Only Cover",
+        "summary": "Mei enters the ceremony.",
+        "topEntities": [
+            {
+                "name": "Mei",
+                "entityType": "cast",
+                "entityId": "cast_mei",
+                "frameCount": 1,
+                "imagePath": "cast/composites/cast_mei_ref.png",
+            }
+        ],
+    }
+
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        force_reference_refresh=True,
+        context=_cover_context(tmp_path, fake_stream_subprocess, summary=payload),
+    )
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert meta["referenceImagePaths"] == []
+    assert "imagePath" not in meta["topEntities"][0]
+    assert meta["topEntities"][0].get("imageKind") != "cast_state"
+
+
+def test_project_cover_entity_candidates_read_frame_state_key_for_cast_variants(tmp_path: Path) -> None:
+    state_path = tmp_path / "cast" / "variants" / "cast_nova_battle.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {
+                    "f_001": {
+                        "cast_visible": [
+                            {"cast_id": "cast_nova", "frame_id": "f_001", "state": "battle"}
+                        ]
+                    }
+                },
+                "cast": {
+                    "cast_nova": {
+                        "display_name": "Nova",
+                        "identity": {"hair": "black bob", "eyes": "brown"},
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    candidates = project_cover_entity_candidates(tmp_path)
+
+    assert candidates[0]["entityType"] == "cast"
+    assert candidates[0]["imagePath"] == "cast/variants/cast_nova_battle.png"
+    assert candidates[0]["imageKind"] == "cast_state"
+    assert candidates[0]["stateTag"] == "battle"
+
+
 def test_phase_four_cover_generation_skips_existing_generated_cover(tmp_path: Path, monkeypatch) -> None:
     cover_path = tmp_path / "reports" / "project_cover.png"
     cover_path.parent.mkdir(parents=True)
@@ -202031,6 +202850,70 @@ def test_phase6_quality_gate_accepts_manifest_declared_clip_paths(tmp_path: Path
     (prompt_dir / "f_001_video.json").write_text("{}", encoding="utf-8")
     (tmp_path / "project_manifest.json").write_text(
         json.dumps({"frames": [{"frameId": "f_001", "videoPath": str(clip_path)}]}),
+        encoding="utf-8",
+    )
+
+    assert quality_gate_phase_6(tmp_path) == []
+
+
+def test_phase6_quality_gate_requires_transition_attempts_for_adjacent_pairs(tmp_path: Path) -> None:
+    clip_dir = tmp_path / "video" / "clips"
+    prompt_dir = tmp_path / "video" / "prompts"
+    clip_dir.mkdir(parents=True)
+    prompt_dir.mkdir(parents=True)
+    for frame_id in ("f_001", "f_002"):
+        (clip_dir / f"{frame_id}.mp4").write_bytes(b"0" * 12000)
+        (prompt_dir / f"{frame_id}_video.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {"frameId": "f_001", "videoPath": "video/clips/f_001.mp4"},
+                    {"frameId": "f_002", "videoPath": "video/clips/f_002.mp4"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    issues = quality_gate_phase_6(tmp_path)
+
+    assert any("transition pair(s) were never attempted" in issue for issue in issues)
+
+
+def test_phase6_quality_gate_allows_transition_skipped_failed_after_retries(tmp_path: Path) -> None:
+    clip_dir = tmp_path / "video" / "clips"
+    prompt_dir = tmp_path / "video" / "prompts"
+    transition_dir = tmp_path / "video" / "transitions"
+    clip_dir.mkdir(parents=True)
+    prompt_dir.mkdir(parents=True)
+    transition_dir.mkdir(parents=True)
+    for frame_id in ("f_001", "f_002"):
+        (clip_dir / f"{frame_id}.mp4").write_bytes(b"0" * 12000)
+        (prompt_dir / f"{frame_id}_video.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {"frameId": "f_001", "videoPath": "video/clips/f_001.mp4"},
+                    {"frameId": "f_002", "videoPath": "video/clips/f_002.mp4"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (transition_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {
+                        "pairId": "f_001__f_002",
+                        "status": "skipped_failed",
+                        "attemptCount": 3,
+                    }
+                ]
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -206427,6 +207310,7 @@ from web.sidecar_internal_generation import (
     generate_image_xai,
     generate_location_grid,
     generate_video,
+    generate_video_transition,
     refine_video_prompts,
     upload_to_replicate,
 )
@@ -206687,6 +207571,61 @@ def _location_deps(
         monotonic=lambda: 12.5,
         handler_factory=handler_factory,
     )
+
+
+@pytest.mark.asyncio
+async def test_generate_video_transition_posts_seedance_reference_video_payload(tmp_path: Path) -> None:
+    previous = tmp_path / "video/transitions/sources/f_001__f_002_tail.mp4"
+    next_video = tmp_path / "video/transitions/sources/f_001__f_002_head.mp4"
+    previous.parent.mkdir(parents=True)
+    previous.write_bytes(b"previous")
+    next_video.write_bytes(b"next")
+    upload_calls: list[Path] = []
+    replicate_calls: list[dict[str, Any]] = []
+    download_calls: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+
+    result = await generate_video_transition(
+        SimpleNamespace(
+            previous_video_path="video/transitions/sources/f_001__f_002_tail.mp4",
+            next_video_path="video/transitions/sources/f_001__f_002_head.mp4",
+            output_path="video/transitions/f_001__f_002.mp4",
+            transition_id="f_001__f_002",
+            prompt="no new dialogue",
+            duration=-1,
+            resolution="480p",
+            model="bytedance/seedance-2.0-fast",
+            generate_audio=True,
+            extra_params={},
+            run_id="run_1",
+            phase="phase_6",
+        ),
+        deps=_location_deps(
+            tmp_path,
+            upload_calls=upload_calls,
+            replicate_calls=replicate_calls,
+            download_calls=download_calls,
+            events=events,
+        ),
+    )
+
+    assert upload_calls == [previous, next_video]
+    assert replicate_calls[0]["model"] == "bytedance/seedance-2.0-fast"
+    assert replicate_calls[0]["pred_input"] == {
+        "prompt": "no new dialogue",
+        "reference_videos": ["data://f_001__f_002_tail.mp4", "data://f_001__f_002_head.mp4"],
+        "duration": -1,
+        "resolution": "480p",
+        "aspect_ratio": "16:9",
+        "generate_audio": True,
+    }
+    assert download_calls == [
+        {"url": "https://example/out.mp4", "output": tmp_path / "video/transitions/f_001__f_002.mp4"}
+    ]
+    assert events[0]["event"] == "video_transition_generated"
+    assert result["success"] is True
+    assert result["duration"] == -1
+    assert result["resolution"] == "480p"
 
 
 @pytest.mark.asyncio
@@ -208048,6 +208987,7 @@ def _client_for(calls: list[tuple[str, str, dict[str, Any]]]) -> TestClient:
                 fresh_generation=handler("fresh_generation"),
                 generate_image_xai=handler("generate_image_xai"),
                 generate_video=handler("generate_video"),
+                generate_video_transition=handler("generate_video_transition"),
                 extend_video=handler("extend_video"),
                 generate_location_grid=handler("generate_location_grid"),
                 batch_generate_image=handler("batch_generate_image"),
@@ -208076,6 +209016,16 @@ def test_internal_generation_router_mounts_all_bridge_routes() -> None:
         ("/internal/fresh-generation", {"prompt": "p", "output_path": "assets/hero.png"}, "fresh_generation"),
         ("/internal/generate-image-xai", {"prompt": "p", "output_path": "frames/f_001.png"}, "generate_image_xai"),
         ("/internal/generate-video", {"prompt": "p", "output_path": "video/f_001.mp4"}, "generate_video"),
+        (
+            "/internal/generate-video-transition",
+            {
+                "prompt": "p",
+                "previous_video_path": "video/f_001_tail.mp4",
+                "next_video_path": "video/f_002_head.mp4",
+                "output_path": "video/transitions/f_001__f_002.mp4",
+            },
+            "generate_video_transition",
+        ),
         ("/internal/extend-video", {"video_path": "video/f_001.mp4", "output_path": "video/f_001_ext.mp4"}, "extend_video"),
         (
             "/internal/generate-location-grid",
@@ -215590,11 +216540,42 @@ def test_pipeline_artifact_progress_counts_local_media(tmp_path):
         "expectedFrameCount": 1,
         "composedFrameCount": 1,
         "clipCount": 1,
+        "expectedTransitionCount": 0,
+        "transitionCount": 0,
         "hasAnyComposedFrames": True,
         "hasAnyClips": True,
         "allComposedFramesReady": True,
         "allClipsReady": True,
+        "allTransitionsTracked": True,
     }
+
+
+def test_phase6_progress_counts_clips_before_transitions(tmp_path):
+    manifest = {
+        "frames": [
+            {"frameId": "f_001", "videoPath": "video/clips/f_001.mp4"},
+            {"frameId": "f_002"},
+        ]
+    }
+    _touch(tmp_path / "video/clips/f_001.mp4")
+
+    progress, message, sub = workspace_phase_status._compute_active_phase_detail(tmp_path, manifest, 6)
+
+    assert message == "Rendering video clips (1 of 2)..."
+    assert sub == {"kind": "clips_rendered", "done": 1, "expected": 2}
+
+    _touch(tmp_path / "video/clips/f_002.mp4")
+    transition_manifest = tmp_path / "video/transitions/manifest.json"
+    transition_manifest.parent.mkdir(parents=True)
+    transition_manifest.write_text(
+        '{"transitions":[{"pairId":"f_001__f_002","status":"skipped_failed","attemptCount":3}]}',
+        encoding="utf-8",
+    )
+
+    progress, message, sub = workspace_phase_status._compute_active_phase_detail(tmp_path, manifest, 6)
+
+    assert message == "Rendering clip transitions (1 of 1)..."
+    assert sub == {"kind": "clip_transitions_rendered", "done": 1, "expected": 1}
 
 
 def test_phase_status_resolvers_and_blocked_inference():
@@ -225840,6 +226821,7 @@ VIDEO_SUFFIX_ORDER = (".webm", ".mp4", ".mov")
 DEMO_VIDEO_PREFIXES = ("reports/demo/", "video/demo/", "demo/")
 DEMO_CLIP_VIDEO_PREFIXES = ("video/clips/",)
 REMOTE_ASSET_PROFILE_SEPARATOR = "#"
+FALLBACK_COVER_STATUSES = {"fallback", "healed_fallback", "regenerate_fallback"}
 
 
 def remote_asset_profile_key(rel: str, profile: str | None = None) -> str:
@@ -226041,7 +227023,35 @@ def _overview_video_candidates(manifest: dict[str, Any]) -> list[str | None]:
     ]
 
 
+def _manifest_cover_status(manifest: dict[str, Any]) -> str:
+    cover = manifest.get("cover")
+    cover = cover if isinstance(cover, dict) else {}
+    project = manifest.get("project")
+    project = project if isinstance(project, dict) else {}
+    project_cover = project.get("cover")
+    project_cover = project_cover if isinstance(project_cover, dict) else {}
+    for value in (
+        cover.get("generationStatus"),
+        project_cover.get("generationStatus"),
+        manifest.get("coverGenerationStatus"),
+    ):
+        status = str(value or "").strip().lower()
+        if status:
+            return status
+    return ""
+
+
+def _cover_is_generated_placeholder(manifest: dict[str, Any], cover_meta: dict[str, Any]) -> bool:
+    status = str(cover_meta.get("generationStatus") or "").strip().lower()
+    if not status:
+        status = _manifest_cover_status(manifest)
+    model = str(cover_meta.get("model") or "").strip().lower()
+    return status in FALLBACK_COVER_STATUSES or "fallback" in status or "fallback-poster" in model
+
+
 def _cover_image_candidates(manifest: dict[str, Any], cover_meta: dict[str, Any]) -> list[str | None]:
+    if _cover_is_generated_placeholder(manifest, cover_meta):
+        return []
     return [
         str(cover_meta.get("imagePath") or "").strip() or None,
         _manifest_project_cover_path(manifest),
@@ -226994,6 +228004,21 @@ class GenerateVideoRequest(BaseModel):
     phase: str = ""
 
 
+class GenerateVideoTransitionRequest(BaseModel):
+    prompt: str
+    previous_video_path: str
+    next_video_path: str
+    duration: float = -1
+    resolution: str = "480p"
+    output_path: str
+    model: str = "bytedance/seedance-2.0-fast"
+    generate_audio: bool = True
+    extra_params: dict[str, Any] = Field(default_factory=dict)
+    transition_id: Optional[str] = None
+    run_id: Optional[str] = None
+    phase: str = ""
+
+
 class ExtendVideoRequest(BaseModel):
     prompt: str = ""
     video_path: str
@@ -227069,6 +228094,7 @@ class InternalGenerationRouteDependencies:
     fresh_generation: Callable[[FreshGenerationRequest], Awaitable[Any]]
     generate_image_xai: Callable[[XAIImageRequest], Awaitable[Any]]
     generate_video: Callable[[GenerateVideoRequest], Awaitable[Any]]
+    generate_video_transition: Callable[[GenerateVideoTransitionRequest], Awaitable[Any]]
     extend_video: Callable[[ExtendVideoRequest], Awaitable[Any]]
     generate_location_grid: Callable[[GenerateLocationGridRequest], Awaitable[Any]]
     batch_generate_image: Callable[[BatchGenerateImageRequest], Awaitable[Any]]
@@ -227105,6 +228131,10 @@ def create_internal_generation_router(deps: InternalGenerationRouteDependencies)
     @router.post("/internal/generate-video")
     async def generate_video(req: GenerateVideoRequest) -> Any:
         return await deps.generate_video(req)
+
+    @router.post("/internal/generate-video-transition")
+    async def generate_video_transition(req: GenerateVideoTransitionRequest) -> Any:
+        return await deps.generate_video_transition(req)
 
     @router.post("/internal/extend-video")
     async def extend_video(req: ExtendVideoRequest) -> Any:
@@ -228974,6 +230004,7 @@ from web.routes.internal import (
     GenerateFrameRequest,
     GenerateImageRequest,
     GenerateLocationGridRequest,
+    GenerateVideoTransitionRequest,
     GenerateVideoRequest,
     InternalGenerationRouteDependencies,
     RefineVideoPromptsRequest,
@@ -231832,6 +232863,17 @@ async def generate_video(req: GenerateVideoRequest):
 
 
 # ---------------------------------------------------------------------------
+# Layer 1: POST /internal/generate-video-transition
+# ---------------------------------------------------------------------------
+
+async def generate_video_transition(req: GenerateVideoTransitionRequest):
+    return await _sidecar_internal_generation.generate_video_transition(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+# ---------------------------------------------------------------------------
 # Layer 1: POST /internal/extend-video
 # ---------------------------------------------------------------------------
 
@@ -231924,6 +232966,7 @@ app.include_router(
             fresh_generation=fresh_generation,
             generate_image_xai=generate_image_xai,
             generate_video=generate_video,
+            generate_video_transition=generate_video_transition,
             extend_video=extend_video,
             generate_location_grid=generate_location_grid,
             batch_generate_image=batch_generate_image,
@@ -233791,6 +234834,7 @@ ASPECT_RATIO_BY_SIZE = {
 }
 
 VIDEO_EXTENSION_MODEL = "xai/grok-imagine-video-extension"
+VIDEO_TRANSITION_MODEL = "bytedance/seedance-2.0-fast"
 
 
 def _aspect_ratio_for_size(size: str) -> str:
@@ -234398,6 +235442,179 @@ async def generate_video(req: Any, *, deps: InternalGenerationHandlerDependencie
         "prediction_id": "",
         "model": result.model_used,
         "duration": result.duration or duration,
+    }
+
+
+def _normalize_transition_duration(value: float | int | None) -> int:
+    try:
+        duration = int(value) if value is not None else -1
+    except (TypeError, ValueError):
+        return -1
+    if duration == -1:
+        return -1
+    return max(1, min(15, duration))
+
+
+async def generate_video_transition(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    transition_id = str(getattr(req, "transition_id", "") or "").strip() or output.stem
+
+    previous_video = Path(req.previous_video_path)
+    if not previous_video.is_absolute():
+        previous_video = project_dir / previous_video
+    next_video = Path(req.next_video_path)
+    if not next_video.is_absolute():
+        next_video = project_dir / next_video
+
+    duration = _normalize_transition_duration(req.duration)
+    resolution = str(getattr(req, "resolution", "") or "480p").strip() or "480p"
+    if resolution not in {"480p", "720p"}:
+        resolution = "480p"
+    model = str(getattr(req, "model", "") or VIDEO_TRANSITION_MODEL).strip() or VIDEO_TRANSITION_MODEL
+    generate_audio = bool(getattr(req, "generate_audio", True))
+
+    audit_path = write_video_api_input_audit(
+        project_dir,
+        event="sidecar_generate_video_transition_request",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=transition_id,
+        model=model,
+        payload={
+            "api": "sidecar./internal/generate-video-transition",
+            "request_body": request_model_to_dict(req),
+            "resolved": {
+                "project_dir": str(project_dir),
+                "output_path": str(output),
+                "transition_id": transition_id,
+                "previous_video": file_metadata(previous_video),
+                "next_video": file_metadata(next_video),
+                "duration_requested": req.duration,
+                "duration_normalized": duration,
+                "resolution": resolution,
+                "generate_audio": generate_audio,
+            },
+        },
+    )
+    if audit_path:
+        deps.log("VideoApiInputAudit", f"sidecar_generate_video_transition_request -> {audit_path}")
+
+    if not previous_video.exists() or not next_video.exists():
+        raise HTTPException(
+            status_code=400,
+            detail="previous_video_path and next_video_path are required and must exist for transition generation",
+        )
+
+    try:
+        previous_uri = await deps.upload_to_replicate(previous_video)
+        next_uri = await deps.upload_to_replicate(next_video)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to upload transition videos: {exc}") from exc
+
+    pred_input: dict[str, Any] = {
+        "prompt": str(req.prompt or "").strip(),
+        "reference_videos": [previous_uri, next_uri],
+        "duration": duration,
+        "resolution": resolution,
+        "aspect_ratio": "16:9",
+        "generate_audio": generate_audio,
+    }
+    extra_params = getattr(req, "extra_params", {})
+    if isinstance(extra_params, dict):
+        pred_input.update(extra_params)
+        pred_input["duration"] = duration
+        pred_input["resolution"] = resolution
+        pred_input["generate_audio"] = generate_audio
+        pred_input["reference_videos"] = [previous_uri, next_uri]
+
+    headers = {
+        "Authorization": f"Bearer {deps.replicate_api_token()}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+
+    audit_path = write_video_api_input_audit(
+        project_dir,
+        event="replicate_video_transition_prediction_input",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=transition_id,
+        model=model,
+        payload={
+            "api": "replicate.predictions.create",
+            "endpoint": f"https://api.replicate.com/v1/models/{model}/predictions",
+            "model": model,
+            "headers": headers,
+            "json_body": {"input": pred_input},
+            "input": pred_input,
+            "request_components": {
+                "prompt": req.prompt or "",
+                "duration_requested": req.duration,
+                "duration_normalized": duration,
+                "resolution": resolution,
+                "generate_audio": generate_audio,
+                "transition_id": transition_id,
+                "previous_video_path": str(previous_video),
+                "next_video_path": str(next_video),
+                "output_path": str(output),
+            },
+            "files": {
+                "previous_video": file_metadata(previous_video),
+                "next_video": file_metadata(next_video),
+            },
+        },
+    )
+    if audit_path:
+        deps.log("VideoApiInputAudit", f"replicate_video_transition_prediction_input -> {audit_path}")
+
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        try:
+            pred_data = await deps.replicate_predict(model, pred_input, headers)
+            prediction_id = pred_data.get("id")
+            if pred_data.get("status") not in ("succeeded", "failed", "canceled"):
+                pred_data = await deps.poll_replicate_prediction(prediction_id, headers)
+        except httpx.HTTPError as exc:
+            detail = exc.response.text if getattr(exc, "response", None) is not None else str(exc)
+            raise HTTPException(status_code=502, detail=detail) from exc
+
+    if pred_data.get("status") != "succeeded":
+        detail = pred_data.get("error") or pred_data
+        raise HTTPException(status_code=502, detail=detail)
+
+    out = pred_data.get("output")
+    if isinstance(out, list):
+        output_url = next((item for item in out if isinstance(item, str)), "")
+    else:
+        output_url = out if isinstance(out, str) else ""
+    if not output_url:
+        raise HTTPException(status_code=502, detail="Transition generation returned no output URL")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    await deps.download_file(output_url, output)
+
+    deps.emit_event(
+        project_dir,
+        event="video_transition_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        handler="video_transition",
+        details={
+            "path": str(output),
+            "model": model,
+            "duration": duration,
+            "resolution": resolution,
+            "source_count": 2,
+        },
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "prediction_id": pred_data.get("id", ""),
+        "model": model,
+        "duration": duration,
+        "resolution": resolution,
+        "generate_audio": generate_audio,
     }
 
 
@@ -247113,6 +248330,11 @@ from pathlib import Path
 from typing import Any
 
 from pipeline.frame_contract import frame_is_ready
+from pipeline.phase6_transitions import (
+    required_transition_pair_ids,
+    transition_record_by_pair,
+    transition_record_is_tracked,
+)
 from web.workspace_entities import (
     _completed_reference_entity_count,
     _expected_reference_entity_count,
@@ -247173,14 +248395,31 @@ def pipeline_artifact_progress(
         if clip_rel or str(video_path_declared or "").strip():
             clip_count += 1
 
+    frame_ids = [
+        str(frame.get("frameId") or "").strip()
+        for frame in manifest_frames
+        if str(frame.get("frameId") or "").strip()
+    ]
+    transition_pair_ids = required_transition_pair_ids(frame_ids)
+    transition_records_by_pair = transition_record_by_pair(project_dir) if transition_pair_ids else {}
+    transition_count = sum(
+        1
+        for pair_id in transition_pair_ids
+        if transition_record_is_tracked(transition_records_by_pair.get(pair_id))
+    )
+    expected_transition_count = len(transition_pair_ids)
+
     return {
         "expectedFrameCount": expected_frame_count,
         "composedFrameCount": composed_frame_count,
         "clipCount": clip_count,
+        "expectedTransitionCount": expected_transition_count,
+        "transitionCount": transition_count,
         "hasAnyComposedFrames": composed_frame_count > 0,
         "hasAnyClips": clip_count > 0,
         "allComposedFramesReady": expected_frame_count > 0 and composed_frame_count >= expected_frame_count,
         "allClipsReady": expected_frame_count > 0 and clip_count >= expected_frame_count,
+        "allTransitionsTracked": expected_transition_count == 0 or transition_count >= expected_transition_count,
     }
 
 
@@ -247207,7 +248446,7 @@ def _safe_ratio(numerator: int, denominator: int) -> float:
 # phase 3   graphing         -> 30-42%   (graph review parks here)
 # phase 4   references       -> 42-58%   (reference image review parks here)
 # phase 5   frames           -> 58-75%   (frame review parks here)
-# phase 6   video clips      -> 75-95%
+# phase 6   video clips + transitions -> 75-95%
 # phase 7   export           -> 95-100%
 PHASE_SEGMENTS: tuple[dict[str, Any], ...] = (
     {"key": "0", "phase": 0, "weight": 5},
@@ -247626,15 +248865,37 @@ def _compute_active_phase_detail(
 
     if active_phase == 6:
         clip_count = _safe_int(artifact_progress.get("clipCount"), 0)
-        sub = _sub_progress(6, clip_count, expected_frame_count)
+        expected_transition_count = _safe_int(artifact_progress.get("expectedTransitionCount"), 0)
+        transition_count = _safe_int(artifact_progress.get("transitionCount"), 0)
         if expected_frame_count > 0:
-            ratio = _safe_ratio(clip_count, expected_frame_count)
+            if clip_count < expected_frame_count:
+                ratio = _safe_ratio(clip_count, expected_frame_count)
+                sub = _sub_progress(6, clip_count, expected_frame_count)
+                return (
+                    _phase_progress_value(6, ratio),
+                    f"Rendering video clips ({clip_count} of {expected_frame_count})...",
+                    sub,
+                )
+            if expected_transition_count > 0:
+                total_units = expected_frame_count + expected_transition_count
+                completed_units = expected_frame_count + transition_count
+                sub = {
+                    "kind": "clip_transitions_rendered",
+                    "done": transition_count,
+                    "expected": expected_transition_count,
+                }
+                return (
+                    _phase_progress_value(6, _safe_ratio(completed_units, total_units)),
+                    f"Rendering clip transitions ({transition_count} of {expected_transition_count})...",
+                    sub,
+                )
+            sub = _sub_progress(6, clip_count, expected_frame_count)
             return (
-                _phase_progress_value(6, ratio),
-                f"Rendering video ({clip_count} of {expected_frame_count})...",
+                _phase_progress_value(6, 1.0),
+                f"Rendering video clips ({clip_count} of {expected_frame_count})...",
                 sub,
             )
-        return _phase_progress_value(6, 0.4), "Rendering video...", None
+        return _phase_progress_value(6, 0.4), "Rendering video clips...", None
 
     final_export = _resolve_existing_rel_path(
         project_dir,

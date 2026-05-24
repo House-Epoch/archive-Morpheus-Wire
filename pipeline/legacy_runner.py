@@ -3245,6 +3245,27 @@ def _generate_video_clip(frame_id: str, image_path: Path, prompt: str,
     )
 
 
+def _generate_transition_clip(transition_id: str, previous_video_path: Path,
+                              next_video_path: Path, prompt: str, out_path: Path,
+                              *, duration: int = -1, resolution: str = "480p",
+                              model: str = "bytedance/seedance-2.0-fast",
+                              generate_audio: bool = True,
+                              dry_run: bool = False) -> subprocess.CompletedProcess | None:
+    return _phase6_video_clips.generate_transition_clip(
+        transition_id,
+        previous_video_path,
+        next_video_path,
+        prompt,
+        out_path,
+        context=_phase6_video_clip_context(),
+        duration=duration,
+        resolution=resolution,
+        model=model,
+        generate_audio=generate_audio,
+        dry_run=dry_run,
+    )
+
+
 def _phase6_video_clip_context() -> _phase6_video_clips.VideoClipContext:
     return _phase6_video_clips.VideoClipContext(
         project_dir=PROJECT_DIR,
@@ -3373,6 +3394,18 @@ def _extract_video_tail(source_path: Path, tail_path: Path,
         tail_path,
         context=_phase6_video_media_context(),
         tail_seconds=tail_seconds,
+        dry_run=dry_run,
+    )
+
+
+def _extract_video_head(source_path: Path, head_path: Path,
+                        head_seconds: float = 3.0,
+                        *, dry_run: bool = False) -> subprocess.CompletedProcess:
+    return _phase6_video_media.extract_video_head(
+        source_path,
+        head_path,
+        context=_phase6_video_media_context(),
+        head_seconds=head_seconds,
         dry_run=dry_run,
     )
 
@@ -3609,7 +3642,10 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         build_video_request_projection=build_video_request_projection,
         refine_status_kind=_project_runtime_config.refine_status_kind,
         generate_video_clip=_generate_video_clip,
+        generate_transition_clip=_generate_transition_clip,
         generate_frame_extension_image=_generate_frame_extension_image,
+        extract_video_tail=_extract_video_tail,
+        extract_video_head=_extract_video_head,
         dialogue_transcription_can_track=_dialogue_transcription_can_track,
         build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
         extend_dialogue_clip_from_remaining_text=extend_dialogue_clip_from_remaining_text,
