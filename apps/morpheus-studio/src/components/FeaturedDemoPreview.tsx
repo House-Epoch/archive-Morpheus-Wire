@@ -126,6 +126,158 @@ const COVER_ART_IMAGE_STYLE: CSSProperties = {
   aspectRatio: 'auto',
 };
 
+const SCROLL_GLOW_REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function useScrollResponsiveDemoGlow<T extends HTMLElement>() {
+  const [root, setRoot] = useState<T | null>(null);
+  const rootRef = useCallback((node: T | null) => {
+    setRoot(node);
+  }, []);
+
+  useEffect(() => {
+    if (!root || typeof window === 'undefined') {
+      return undefined;
+    }
+
+    const reducedMotionQuery = window.matchMedia?.(SCROLL_GLOW_REDUCED_MOTION_QUERY);
+    if (reducedMotionQuery?.matches) {
+      root.style.setProperty('--demo-scroll-drift-x', '0px');
+      root.style.setProperty('--demo-scroll-drift-y', '0px');
+      root.style.setProperty('--demo-scroll-glow-opacity', '0');
+      root.style.setProperty('--demo-scroll-glow-blur', '18px');
+      root.style.setProperty('--demo-scroll-glow-brightness', '1');
+      return undefined;
+    }
+
+    let frameId = 0;
+    let settleTimer = 0;
+    let lastScrollY = window.scrollY;
+    let lastTimestamp = performance.now();
+    const current = {
+      x: 0,
+      y: 0,
+      opacity: 0,
+      blur: 18,
+      brightness: 1,
+      shadowX: 0,
+      shadowY: 22,
+      shadowBlur: 42,
+      shadowAlpha: 0.1,
+    };
+    const target = { ...current };
+
+    const writeScrollGlowVariables = () => {
+      const purpleShadow = `${current.shadowX.toFixed(2)}px ${current.shadowY.toFixed(2)}px ${current.shadowBlur.toFixed(
+        2,
+      )}px rgba(123, 92, 255, ${current.shadowAlpha.toFixed(3)})`;
+      const cyanShadow = `${(current.shadowX * -0.55).toFixed(2)}px ${(current.shadowY * 0.86).toFixed(2)}px ${(
+        current.shadowBlur * 0.88
+      ).toFixed(2)}px rgba(77, 201, 255, ${(current.shadowAlpha * 0.56).toFixed(3)})`;
+
+      root.style.setProperty('--demo-scroll-drift-x', `${current.x.toFixed(2)}px`);
+      root.style.setProperty('--demo-scroll-drift-y', `${current.y.toFixed(2)}px`);
+      root.style.setProperty('--demo-scroll-glow-opacity', current.opacity.toFixed(3));
+      root.style.setProperty('--demo-scroll-glow-blur', `${current.blur.toFixed(2)}px`);
+      root.style.setProperty('--demo-scroll-glow-brightness', current.brightness.toFixed(3));
+      root.style.setProperty('--demo-scroll-purple-shadow', purpleShadow);
+      root.style.setProperty('--demo-scroll-cyan-shadow', cyanShadow);
+      root.style.setProperty('--demo-scroll-component-purple-shadow', purpleShadow);
+      root.style.setProperty('--demo-scroll-component-cyan-shadow', cyanShadow);
+    };
+
+    const scheduleFrame = () => {
+      if (!frameId) {
+        frameId = requestAnimationFrame(tickScrollGlow);
+      }
+    };
+
+    const settleScrollGlow = () => {
+      target.x = 0;
+      target.y = 0;
+      target.opacity = 0;
+      target.blur = 18;
+      target.brightness = 1;
+      target.shadowX = 0;
+      target.shadowY = 22;
+      target.shadowBlur = 42;
+      target.shadowAlpha = 0.1;
+      scheduleFrame();
+    };
+
+    function tickScrollGlow() {
+      frameId = 0;
+      current.x += (target.x - current.x) * 0.16;
+      current.y += (target.y - current.y) * 0.16;
+      current.opacity += (target.opacity - current.opacity) * 0.18;
+      current.blur += (target.blur - current.blur) * 0.18;
+      current.brightness += (target.brightness - current.brightness) * 0.18;
+      current.shadowX += (target.shadowX - current.shadowX) * 0.16;
+      current.shadowY += (target.shadowY - current.shadowY) * 0.16;
+      current.shadowBlur += (target.shadowBlur - current.shadowBlur) * 0.18;
+      current.shadowAlpha += (target.shadowAlpha - current.shadowAlpha) * 0.18;
+      writeScrollGlowVariables();
+
+      const stillMoving =
+        Math.abs(target.x - current.x) > 0.04 ||
+        Math.abs(target.y - current.y) > 0.04 ||
+        Math.abs(target.opacity - current.opacity) > 0.002 ||
+        Math.abs(target.blur - current.blur) > 0.04 ||
+        Math.abs(target.brightness - current.brightness) > 0.002 ||
+        Math.abs(target.shadowAlpha - current.shadowAlpha) > 0.002;
+
+      if (stillMoving) {
+        scheduleFrame();
+      }
+    }
+
+    const handleScroll = () => {
+      const now = performance.now();
+      const scrollY = window.scrollY;
+      const deltaY = scrollY - lastScrollY;
+      const deltaTime = Math.max(16, now - lastTimestamp);
+      const velocity = deltaY / deltaTime;
+      const intensity = clampNumber(Math.abs(velocity) / 2.4, 0, 1);
+
+      lastScrollY = scrollY;
+      lastTimestamp = now;
+      target.x = clampNumber(velocity * 2.8, -11, 11);
+      target.y = clampNumber(velocity * 7.6, -30, 30);
+      target.opacity = intensity * 0.24;
+      target.blur = 18 + intensity * 22;
+      target.brightness = 1 + intensity * 0.34;
+      target.shadowX = clampNumber(velocity * 8.5, -26, 26);
+      target.shadowY = 22 + clampNumber(velocity * 9, -16, 24);
+      target.shadowBlur = 42 + intensity * 42;
+      target.shadowAlpha = 0.1 + intensity * 0.14;
+      scheduleFrame();
+
+      if (settleTimer) {
+        window.clearTimeout(settleTimer);
+      }
+      settleTimer = window.setTimeout(settleScrollGlow, 140);
+    };
+
+    writeScrollGlowVariables();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      if (frameId) {
+        cancelAnimationFrame(frameId);
+      }
+      if (settleTimer) {
+        window.clearTimeout(settleTimer);
+      }
+    };
+  }, [root]);
+
+  return rootRef;
+}
+
 function namesForIds(ids: string[] | undefined, lookup: Map<string, string>): string[] {
   return (ids || []).map((id) => lookup.get(id) || id).filter(Boolean);
 }
@@ -162,6 +314,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
   const [activeTab, setActiveTab] = useState<DemoTab>(mode === 'tabs' ? 'cast' : 'timeline');
   const [activeFrameId, setActiveFrameId] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const previewMotionRef = useScrollResponsiveDemoGlow<HTMLDivElement>();
   const timelineRailRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -337,7 +490,8 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
 
   return (
     <div
-      className={`featured-demo-preview featured-demo-preview-${mode}`.trim()}
+      className={`featured-demo-preview featured-demo-preview-${mode} featured-demo-scroll-reactive`.trim()}
+      ref={previewMotionRef}
       aria-label={`${showcaseLabel} from featured Morpheus Wire demo`}
     >
       <div className="featured-demo-toolbar">
@@ -591,6 +745,7 @@ function FeaturedDemoCoverBlock({
   frames: FeaturedDemoFrame[];
   activeImageUrl: string | null;
 }) {
+  const coverMotionRef = useScrollResponsiveDemoGlow<HTMLDivElement>();
   const [coverImageFailed, setCoverImageFailed] = useState(false);
   useEffect(() => {
     setCoverImageFailed(false);
@@ -599,7 +754,11 @@ function FeaturedDemoCoverBlock({
   const coverArtUrl = preferredCoverArtUrl || demo.posterUrl || activeImageUrl || frames[0]?.imageUrl || null;
 
   return (
-    <div className="featured-demo-preview featured-demo-tour featured-demo-cover-block" aria-label="Featured project cover walkthrough">
+    <div
+      className="featured-demo-preview featured-demo-tour featured-demo-cover-block featured-demo-scroll-reactive"
+      ref={coverMotionRef}
+      aria-label="Featured project cover walkthrough"
+    >
       <div className="featured-demo-tour-stack">
         <section className="featured-demo-tour-step">
           <div className="featured-demo-tour-copy">
@@ -643,6 +802,7 @@ function FeaturedDemoTour({
   activeImageUrl,
   onFrameActivate,
 }: FeaturedDemoTourProps) {
+  const tourMotionRef = useScrollResponsiveDemoGlow<HTMLDivElement>();
   const selectedStyle =
     MEDIA_STYLES.find((style) => style.id === demo.mediaStyle) ??
     MEDIA_STYLES.find((style) => style.name.toLowerCase() === String(demo.mediaStyle || '').toLowerCase()) ??
@@ -659,7 +819,11 @@ function FeaturedDemoTour({
   const videoPoster = demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || undefined;
 
   return (
-    <div className="featured-demo-preview featured-demo-tour" aria-label="Featured project workflow tour">
+    <div
+      className="featured-demo-preview featured-demo-tour featured-demo-scroll-reactive"
+      ref={tourMotionRef}
+      aria-label="Featured project workflow tour"
+    >
       <div className="featured-demo-tour-stack">
         <section className="featured-demo-tour-step">
           <TourStepCopy

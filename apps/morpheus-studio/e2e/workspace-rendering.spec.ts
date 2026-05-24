@@ -405,6 +405,27 @@ test.describe('@smoke landing brand animation', () => {
     await page.waitForTimeout(120);
     await expect(animatedPath).not.toHaveAttribute('d', firstPath || '');
   });
+
+  test('drifts the demo glow in response to scroll speed', async ({ page }) => {
+    await mountLandingPage(page);
+
+    const reactiveDemo = page.locator('.featured-demo-scroll-reactive').first();
+    await expect(reactiveDemo).toBeVisible();
+    await expect(page.locator('.featured-demo-tour-panel').first()).toBeVisible();
+
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(80);
+    await page.evaluate(() => window.scrollTo(0, Math.min(1400, document.body.scrollHeight)));
+
+    await expect
+      .poll(async () => {
+        const drift = await reactiveDemo.evaluate((element) =>
+          getComputedStyle(element).getPropertyValue('--demo-scroll-drift-y'),
+        );
+        return Math.abs(Number.parseFloat(drift));
+      })
+      .toBeGreaterThan(0.1);
+  });
 });
 
 test.describe('@smoke home project loading', () => {

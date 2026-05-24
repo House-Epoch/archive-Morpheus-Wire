@@ -826,6 +826,7 @@
 }
 
 .featured-demo-preview {
+  position: relative;
   margin-top: 72px;
   border: 1px solid var(--access-line-strong);
   border-radius: 16px;
@@ -840,6 +841,54 @@
     0 22px 46px rgba(123, 92, 255, 0.12),
     0 30px 58px rgba(77, 201, 255, 0.07),
     0 36px 90px rgba(0, 0, 0, 0.34);
+  isolation: isolate;
+}
+
+.featured-demo-scroll-reactive {
+  --demo-scroll-drift-x: 0px;
+  --demo-scroll-drift-y: 0px;
+  --demo-scroll-glow-opacity: 0;
+  --demo-scroll-glow-blur: 18px;
+  --demo-scroll-glow-brightness: 1;
+  --demo-scroll-purple-shadow: 0px 22px 42px rgba(123, 92, 255, 0.1);
+  --demo-scroll-cyan-shadow: 0px 18px 36px rgba(77, 201, 255, 0.056);
+  --demo-scroll-component-purple-shadow: 0px 22px 42px rgba(123, 92, 255, 0.1);
+  --demo-scroll-component-cyan-shadow: 0px 18px 36px rgba(77, 201, 255, 0.056);
+}
+
+.featured-demo-scroll-reactive.featured-demo-preview:not(.featured-demo-tour) {
+  overflow: visible;
+}
+
+.featured-demo-scroll-reactive.featured-demo-preview:not(.featured-demo-tour)::before {
+  content: '';
+  position: absolute;
+  inset: clamp(-48px, -4vw, -26px);
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 26px;
+  opacity: calc(0.3 + var(--demo-scroll-glow-opacity));
+  background:
+    radial-gradient(
+      ellipse at 52% 50%,
+      rgba(244, 246, 250, 0.16) 0%,
+      rgba(179, 181, 255, 0.26) 12%,
+      rgba(123, 92, 255, 0.22) 25%,
+      rgba(77, 201, 255, 0.1) 37%,
+      rgba(77, 201, 255, 0.025) 47%,
+      transparent 56%
+    );
+  filter:
+    blur(var(--demo-scroll-glow-blur))
+    brightness(var(--demo-scroll-glow-brightness))
+    drop-shadow(var(--demo-scroll-purple-shadow))
+    drop-shadow(var(--demo-scroll-cyan-shadow));
+  transform: translate3d(var(--demo-scroll-drift-x), var(--demo-scroll-drift-y), 0);
+}
+
+.featured-demo-scroll-reactive.featured-demo-preview:not(.featured-demo-tour) > * {
+  position: relative;
+  z-index: 1;
 }
 
 .featured-demo-preview.is-loading,
@@ -1798,25 +1847,37 @@
   z-index: 0;
   pointer-events: none;
   border-radius: 34px;
-  opacity: var(--demo-brand-glow-opacity);
+  opacity: calc(var(--demo-brand-glow-opacity) + var(--demo-scroll-glow-opacity));
   background:
     radial-gradient(
       ellipse at var(--demo-brand-glow-x) var(--demo-brand-glow-y),
-      rgba(244, 246, 250, 0.18) 0%,
-      rgba(179, 181, 255, 0.3) 12%,
-      rgba(123, 92, 255, 0.24) 26%,
-      rgba(77, 201, 255, 0.12) 38%,
-      rgba(77, 201, 255, 0.04) 49%,
-      transparent 58%
+      rgba(244, 246, 250, 0.19) 0%,
+      rgba(179, 181, 255, 0.31) 11%,
+      rgba(123, 92, 255, 0.25) 24%,
+      rgba(77, 201, 255, 0.12) 36%,
+      rgba(77, 201, 255, 0.035) 46%,
+      transparent 55%
     );
-  filter: blur(18px);
-  transform: scale(var(--demo-brand-glow-scale-x), var(--demo-brand-glow-scale-y));
+  filter:
+    blur(var(--demo-scroll-glow-blur))
+    brightness(var(--demo-scroll-glow-brightness))
+    drop-shadow(var(--demo-scroll-purple-shadow))
+    drop-shadow(var(--demo-scroll-cyan-shadow));
+  transform:
+    translate3d(var(--demo-scroll-drift-x), var(--demo-scroll-drift-y), 0)
+    scale(var(--demo-brand-glow-scale-x), var(--demo-brand-glow-scale-y));
   transform-origin: var(--demo-brand-glow-x) var(--demo-brand-glow-y);
 }
 
 .featured-demo-tour-panel > * {
   position: relative;
   z-index: 1;
+}
+
+.featured-demo-scroll-reactive .featured-demo-tour-panel > :not(.featured-demo-tour-cursor):not(.featured-demo-reference-upload-chip) {
+  filter:
+    drop-shadow(var(--demo-scroll-component-purple-shadow))
+    drop-shadow(var(--demo-scroll-component-cyan-shadow));
 }
 
 .featured-demo-tour-step:nth-child(even) .featured-demo-tour-panel {
@@ -1838,6 +1899,16 @@
   --demo-brand-glow-opacity: 0.5;
   --demo-brand-glow-scale-x: 1.06;
   --demo-brand-glow-scale-y: 0.58;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .featured-demo-scroll-reactive {
+    --demo-scroll-drift-x: 0px;
+    --demo-scroll-drift-y: 0px;
+    --demo-scroll-glow-opacity: 0;
+    --demo-scroll-glow-blur: 18px;
+    --demo-scroll-glow-brightness: 1;
+  }
 }
 
 .featured-demo-tour-onboarding-panel {
