@@ -178,6 +178,7 @@ async def redeem_trial_invite(
         raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
 
     has_account = await deps.supabase_admin_has_user(normalized)
+
     deps.gateway_log(
         logging.INFO,
         "trial_invite_redeemed",
@@ -240,6 +241,17 @@ async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> 
         }
 
     viewer = await deps.resolve_viewer_from_email(str(user["email"]))
+
+    # Economy: ensure trial users have a credit wallet with trial credits.
+    # This is idempotent (upsert) and runs on every bootstrap for trial users,
+    # covering both fresh invite redemptions and returning trial users.
+    if viewer.get("role") == "trial" and user.get("id"):
+        try:
+            from core.economy import grant_trial_credits
+            await grant_trial_credits(str(user["id"]))
+        except Exception as _econ_exc:
+            deps.gateway_log(logging.WARNING, "trial_credit_grant_failed", user_id=str(user.get("id")), error=str(_econ_exc))
+
     return {
         "authenticated": True,
         "viewer": viewer,
