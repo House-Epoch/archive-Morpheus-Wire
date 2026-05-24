@@ -102,7 +102,7 @@ const demoManifest = {
 };
 
 test.describe('landing featured demo walkthrough', () => {
-  test('renders generated reference cards and defers offscreen video clips', async ({ page }) => {
+  test('keeps reference upload animation active and defers offscreen video clips', async ({ page }) => {
     await page.route('**/api/demo/featured', (route) => route.fulfill({ json: demoManifest }));
     await page.route('**/demo/featured/manifest.json', (route) => route.fulfill({ json: demoManifest }));
 
@@ -113,7 +113,12 @@ test.describe('landing featured demo walkthrough', () => {
       '.featured-demo-tour-reference-grid .featured-demo-card-generating .overflow-media-slot',
     );
     await expect(generatedSlots).toHaveCount(3);
-    await expect(generatedSlots.first()).toHaveCSS('opacity', '1');
+    await expect(generatedSlots.first()).toHaveCSS('animation-name', 'featuredDemoGeneratedImage');
+
+    const receivingSlot = page.locator(
+      '.featured-demo-tour-reference-grid .featured-demo-card-receiving .overflow-media-slot',
+    );
+    await expect(receivingSlot).toHaveCSS('animation-name', 'featuredDemoReceiveImage');
 
     const generatedImagesLoaded = await generatedSlots.evaluateAll((slots) =>
       slots.every((slot) => {
