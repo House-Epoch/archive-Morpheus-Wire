@@ -64,17 +64,17 @@ _WRITE_ONLY_PROJECT_PREFIXES = (
     "props/",
 )
 
-STORYBOARD_REP_MODEL = "grok-4-1-fast-reasoning"
+STORYBOARD_REP_MODEL = "grok-latest"
 STORYBOARD_REP_SYSTEM_PROMPT = """\
 You are the Morpheus storyboard REP audit lead for a cinematic image pipeline.
 You receive up to 8 continuous rendered frame images, frame/manifest facts,
 existing deterministic continuity warnings, and the user's requested fix.
 
-Run a multi-agent REP internally:
-- Visual continuity agent: inspect the actual images for cast identity,
+Run one structured REP audit:
+- Visual continuity pass: inspect the actual images for cast identity,
   wardrobe, pose, location, lighting, prop state, screen geography, and
   whether adjacent frames flow logically.
-- Manifest truth agent: compare visible pixels against the frame facts and
+- Manifest truth pass: compare visible pixels against the frame facts and
   manifest excerpts. The manifest is the source of intent.
 - User-request matcher: identify which fixes are explicitly requested by the
   user and which are inferred continuity fixes.
@@ -226,8 +226,8 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
     `allow_mutations` gates every write/regeneration tool. The Morpheus chat
     agent runs read-only until the user confirms a proposed change.
 
-    Pipeline agents (creative_coordinator at Phase 1, prose workers at
-    Phase 1b, etc.) NEED to create files from scratch — outline_skeleton.
+    Pipeline agents (manifest authoring at Phase 1, node-REP at
+    Phase 2, etc.) NEED to create files from scratch — outline_skeleton.
     md doesn't exist before Phase 1 runs, so the structured editors
     can't create it. They get allow_raw_writes=True. Live audit caught
     Phase 1 hanging at "outline_skeleton.md missing after skeleton pass"

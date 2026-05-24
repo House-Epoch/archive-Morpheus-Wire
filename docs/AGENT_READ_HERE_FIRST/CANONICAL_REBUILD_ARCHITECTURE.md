@@ -7,10 +7,12 @@ Morpheus Wire is being rebuilt around direct graph nodes. The graph is not an en
 Required flow:
 
 ```text
-Phase 1/2 authored delimiter output
+Phase 1 grok-latest JSON construction blocks
+-> deterministic compatibility projection
 -> parser
 -> canonical graph nodes
 -> prompt nodes
+-> Phase 4 reference pack + project cover art
 -> frame/video generation
 ```
 
@@ -46,6 +48,17 @@ The active graph shape is the schema described in the redesign document:
 
 Anything outside this list is a deletion candidate unless it is runtime state, persistence infrastructure, or a narrow validator/helper around these nodes.
 
+## Phase Boundary Rules
+
+- Phase 2 contract/graph healers and schema auto-coercion are retired from the
+  core path. A failed REP/checkpoint blocks instead of silently mutating output.
+- Phase 3 owns deterministic parser, prompt assembly, materialization, graph
+  snapshot persistence, and no project cover or late graph-enrichment pass.
+- Phase 4 owns reference generation, reference-pack reporting, quality gate,
+  and project cover art.
+- Phase 5 consumes FrameNode/FramePromptNode prompt data directly. It does not
+  inject a previous rendered frame through a continuity ladder or lookback.
+
 ## Frame Generation Contract
 
 Phase 5 frame generation is driven by `FrameNode` plus optional `FramePromptNode` reference media.
@@ -75,19 +88,22 @@ Image prompts must not use:
 
 ## Cast Identity And State Variants
 
-`CastNode` is permanent cast identity only: face, head, eyes, hair, skin,
-build, stature, body proportions, age, gender, source name, role, and story
-summary.
+`CastNode` is permanent cast identity only: species, face, head, eyes, hair,
+skin, build, stature, body proportions, age, gender, source name, role, and
+story summary. `CastIdentity.species` is authoritative for biology; non-human
+tags must resolve to `WorldContext.species_records[]`.
 
 Outfits and appearance states belong to `CastStateVariant`, not `CastNode`.
 Every cast must have at least one state variant. If a character only appears in
 one outfit, that outfit is still a `base` state variant with full
 clothing/appearance details.
 
-Frame rendering must resolve visible cast through `FrameNode.cast_visible.state`
-and the matching `CastStateVariant` reference. The cast base/identity composite
-is an identity lock for generating state variants; it is not the frame-render
-reference image.
+Frame rendering must resolve visible cast through
+`FrameNode.cast_visible.active_age` plus `FrameNode.cast_visible.state` and the
+matching `CastStateVariant` reference. Phase 4 generates a CastIdentity image
+for each age first, then derives each CastStateVariant image from that age
+identity. The identity image is not the frame-render reference image unless no
+state image exists yet.
 
 ## Video Generation Contract
 

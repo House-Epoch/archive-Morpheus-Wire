@@ -3,7 +3,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pipeline.quality_gates import quality_gate_phase_4, quality_gate_phase_6
+from pipeline.graph.schema import CastStateVariant
+from pipeline.graph.store import GraphStore
+from pipeline.quality_gates import quality_gate_phase_3, quality_gate_phase_4, quality_gate_phase_6
+from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
 def test_phase4_quality_gate_reports_missing_reference_artifacts(tmp_path: Path) -> None:
@@ -17,6 +20,84 @@ def test_phase4_quality_gate_reports_missing_reference_artifacts(tmp_path: Path)
     assert "0 composites but 1 non-voice cast members" in issues
     assert "No location images generated" in issues
     assert "Project cover image not generated" in issues
+
+
+def test_phase3_quality_gate_requires_non_base_cast_state(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    for cast_id, cast_node in graph.cast.items():
+        cast_node.state_variants = {
+            "base": CastStateVariant(parent_node_id=cast_id, state_tag="base")
+        }
+        cast_node.age_variants = {}
+    GraphStore(tmp_path).save(graph)
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {
+                        "frameId": f"f_{idx:03d}",
+                        "castIds": ["cast_nova"],
+                        "locationId": "loc_rooftop",
+                    }
+                    for idx in range(1, 11)
+                ],
+                "cast": [{"id": "cast_nova", "role": "lead"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "dialogue.json").write_text(
+        json.dumps(
+            [
+                {"speaker": "Nova", "text": "One."},
+                {"speaker": "Nova", "text": "Two."},
+                {"speaker": "Nova", "text": "Three."},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    issues = quality_gate_phase_3(tmp_path)
+
+    assert any("declare only base/no non-base state" in issue for issue in issues)
+
+
+def test_phase3_quality_gate_requires_sublocation_per_root_location(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    graph.cast["cast_nova"].state_variants = {
+        "rain_watch": CastStateVariant(parent_node_id="cast_nova", state_tag="rain_watch")
+    }
+    GraphStore(tmp_path).save(graph)
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {
+                        "frameId": f"f_{idx:03d}",
+                        "castIds": ["cast_nova"],
+                        "locationId": "loc_rooftop",
+                    }
+                    for idx in range(1, 11)
+                ],
+                "cast": [{"id": "cast_nova", "role": "lead"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "dialogue.json").write_text(
+        json.dumps(
+            [
+                {"speaker": "Nova", "text": "One."},
+                {"speaker": "Nova", "text": "Two."},
+                {"speaker": "Nova", "text": "Three."},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    issues = quality_gate_phase_3(tmp_path)
+
+    assert any("location(s) declare no sublocations" in issue for issue in issues)
 
 
 def test_phase6_quality_gate_accepts_manifest_declared_clip_paths(tmp_path: Path) -> None:

@@ -55,15 +55,19 @@ from pipeline.graph.schema_migrations import (
     migrate_legacy_scenes_to_beats,
 )
 from pipeline.graph.schema_support import (
+    CastAgeVariant,
     CastStateVariant,
     CastVoice,
     FrameCastVisible,
     FrameDialogueEnvironment,
     FrameDialogueTurn,
     FramePropVisible,
+    FrameSensitivityHints,
     GraphEdge,
+    LandmarkRecord,
     PropStateVariant,
     Provenance,
+    SpeciesRecord,
     VideoPromptDialogueTurn,
     canonical_edge_id,
 )
@@ -92,10 +96,10 @@ GRAPH_SCHEMA_VERSION = 3
 class WorldContext(BaseModel):
     """Global world parameters. One per project.
 
-    ACTIVE FIELDS (REP-overlay tracks + agents fulfill):
-      era, culture, technology_level, world_description, architecture_style,
-      principles
-    DEPRECATED (excluded from operational schema; not tracked by REP overlay;
+    ACTIVE FIELDS (Stage 1 manifest + Stage 2 node-REP consume):
+      era, culture, technology_level, world_description, visuals,
+      architecture_style, principles
+    DEPRECATED (excluded from operational schema; not tracked by Stage 2;
     kept here for backward-compat with downstream code):
       current_period, calendar_system, clothing_norms, traditions, social_norms,
       governance, laws, social_structure, biome, regions, climate,
@@ -137,6 +141,7 @@ class WorldContext(BaseModel):
 
     # Tone
     world_description: Optional[str] = None
+    visuals: Optional[str] = None
     genre: Optional[str] = Field(default=None, exclude=True)
     mood: Optional[str] = Field(default=None, exclude=True)
     themes: Optional[str] = Field(default=None, exclude=True)
@@ -153,6 +158,13 @@ class WorldContext(BaseModel):
 
     # Principles
     principles: Optional[str] = None
+
+    # Structured species declarations. Non-human cast (CastNode.species
+    # != "human") reference one of these by tag. Renderer reads anatomy
+    # as the cast baseline before applying state-specific wardrobe.
+    # Distinct from the deprecated free-text `species`/`species_traits`
+    # fields above.
+    species_records: list[SpeciesRecord] = Field(default_factory=list)
 
     provenance: Provenance = Field(default_factory=Provenance)
 
@@ -225,8 +237,8 @@ class ProjectNode(BaseModel):
 class CastIdentity(BaseModel):
     """Static identity fields — physical appearance.
 
-    ACTIVE FIELDS (REP-overlay tracks):
-      age_descriptor, gender, ethnicity, build, skin, hair_length,
+    ACTIVE FIELDS (Stage 1 manifest + Stage 2 node-REP consume):
+      species, age_descriptor, gender, ethnicity, build, skin, hair_length,
       hair_style, hair_color, physical_description, era, cultural_grounding,
       head, eyes, hair, face, stature, upperbody, lowerbody
     DEPRECATED (excluded from operational schema):
@@ -236,6 +248,7 @@ class CastIdentity(BaseModel):
     """
 
     # Physical (from Lucid Lines EntityFields)
+    species: str = "human"
     age_descriptor: Optional[str] = None    # "30s", "early 20s", "50-year-old"
     gender: Optional[str] = None
     ethnicity: Optional[str] = None
@@ -278,7 +291,7 @@ class CastIdentity(BaseModel):
 class CastNode(BaseModel):
     """A character in the story.
 
-    ACTIVE FIELDS (REP-overlay tracks):
+    ACTIVE FIELDS (Stage 1 manifest + Stage 2 node-REP consume):
       cast_id, name, display_name, source_name, entity_type,
       identity (→ CastIdentity), state_variants (→ CastStateVariant)
     DEPRECATED (excluded from operational schema, kept for back-compat):
@@ -294,12 +307,28 @@ class CastNode(BaseModel):
     source_name: str = ""
     entity_type: EntityType = EntityType.CAST
 
+    # Top-level identity fields promoted from CastIdentity for the new
+    # plan schema. Default empty so legacy CastNode payloads without
+    # these keys keep deserializing. `identity.*` continues to carry the
+    # detailed physical fields (head/eyes/hair/face/etc.).
+    species: str = "human"          # "human" default; non-human references a SpeciesRecord by tag
+    age: str = ""                   # concrete age or band (e.g. "16", "mid_30s", "elderly")
+    summary: str = ""
+
     identity: CastIdentity = Field(default_factory=CastIdentity)
 
-    # DEPRECATED — CastVoice work no longer performed by REP overlay.
+    # Optional age variants — flashback, time-skip, or parallel-lineage
+    # presentations. Keyed by variant tag. Each variant may set `owner`
+    # to another cast's tag when the variant is authored from that cast's
+    # narrative perspective (e.g. an adult cast's recollection of a child
+    # variant); empty owner means the variant belongs to its containing
+    # cast (the default).
+    age_variants: dict[str, CastAgeVariant] = Field(default_factory=dict)
+
+    # DEPRECATED — CastVoice work no longer performed by Stage 2.
     voice: CastVoice = Field(default_factory=CastVoice, exclude=True)
 
-    # DEPRECATED — Narrative fields not tracked by REP overlay.
+    # DEPRECATED — Narrative fields not tracked by Stage 2.
     personality: str = Field(default="", exclude=True)
     role: str = Field(default="supporting", exclude=True)
     arc_summary: str = Field(default="", exclude=True)
@@ -343,6 +372,16 @@ class CastNode(BaseModel):
             self.source_name = self.name or self.display_name
         if not self.name:
             self.name = self.display_name or self.source_name
+        species = (self.species or "").strip()
+        identity_species = (getattr(self.identity, "species", "") or "").strip()
+        if species and species.lower() != "human":
+            resolved_species = species
+        elif identity_species and identity_species.lower() != "human":
+            resolved_species = identity_species
+        else:
+            resolved_species = species or identity_species or "human"
+        self.species = resolved_species
+        self.identity.species = resolved_species
         return self
 
 
@@ -352,7 +391,7 @@ class CastNode(BaseModel):
 class LocationNode(BaseModel):
     """A root location in the story.
 
-    ACTIVE FIELDS (REP-overlay tracks):
+    ACTIVE FIELDS (Stage 1 manifest + Stage 2 node-REP consume):
       location_id, name, entity_type, description, size, structures,
       appearance, northfacing, southfacing, eastfacing, westfacing,
       exterior_view, era, culture, technology_level, world_description,
@@ -370,6 +409,7 @@ class LocationNode(BaseModel):
     entity_type: EntityType = EntityType.LOCATION
 
     # Description (base state)
+    summary: str = ""
     description: str = ""
     size: str = ""
     structures: str = ""
@@ -433,6 +473,7 @@ class SubLocationNode(BaseModel):
     location_id: str
     name: str = ""
     parent_location_id: str = ""
+    summary: str = ""
     description: str = ""
     size: str = ""
     structures: str = ""
@@ -453,6 +494,13 @@ class SubLocationNode(BaseModel):
     media_path: Optional[str] = None
     storage_object_path: Optional[str] = None
     storage_bucket: Optional[str] = None
+
+    # Architectural / scenic features pinned to this sub-location. Adopted
+    # from PR-86 `LandmarkRecord` (§3.3) so cinematographers reference
+    # concrete elements ("the carved peony lattice door on the east wall")
+    # instead of inventing them per frame.
+    landmarks: list[LandmarkRecord] = Field(default_factory=list)
+
     provenance: Provenance = Field(default_factory=Provenance)
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
@@ -462,7 +510,7 @@ class SubLocationNode(BaseModel):
 class PropNode(BaseModel):
     """A narratively significant object. BASE description — pristine state.
 
-    ACTIVE FIELDS (REP-overlay tracks):
+    ACTIVE FIELDS (Stage 1 manifest + Stage 2 node-REP consume):
       prop_id, name, entity_type, description, appearance, use, states,
       story_summary, material_context, state_variants, era, culture,
       associated_cast, scenes_used, introduction_frame
@@ -477,6 +525,7 @@ class PropNode(BaseModel):
     entity_type: EntityType = EntityType.PROP
 
     description: str = ""                   # Base physical description (intact state)
+    summary: str = ""
     appearance: str = ""
     use: str = ""
     states: list[str] = Field(default_factory=list)
@@ -729,13 +778,13 @@ class FrameNode(BaseModel):
     # DEPRECATED — Narrative flow (excluded from operational schema)
     emotional_arc: Optional[EmotionalArc] = Field(default=None, exclude=True)
     tension_delta: Optional[float] = Field(default=None, exclude=True)
-    visual_flow_element: Optional[str] = Field(default=None, exclude=True)
+    visual_flow_element: Optional[str] = None
 
     # Video direction — Morpheus sets these for downstream video generation.
     # Several legacy timing/duration fields below are DEPRECATED.
-    suggested_duration: Optional[int] = Field(default=None, exclude=True)
-    action_summary: str = Field(default="", exclude=True)
-    video_optimized_prompt_block: str = Field(default="", exclude=True)
+    suggested_duration: Optional[int] = None
+    action_summary: str = ""
+    video_optimized_prompt_block: str = ""
     rep_video_prompt: str = ""
     estimated_dialogue_duration_sec: Optional[float] = Field(default=None, exclude=True)
     primary_clip_duration_sec: Optional[float] = Field(default=None, exclude=True)
@@ -763,6 +812,13 @@ class FrameNode(BaseModel):
     storage_bucket: Optional[str] = None          # e.g. "project-assets"
     video_storage_object_path: Optional[str] = None
     video_storage_bucket: Optional[str] = None
+
+    # Advisory continuity hints for inter-frame transitions. Optional graph
+    # telemetry only; frame prompt assembly does not surface prior-frame
+    # hints. The existing per-cast blocking on `cast_visible[*]` remains
+    # authoritative. See FrameSensitivityHints in `schema_support.py`.
+    # None = no hint authored this pass.
+    sensitivity_hints: Optional[FrameSensitivityHints] = None
 
     provenance: Provenance = Field(default_factory=Provenance)
 
@@ -865,8 +921,6 @@ class VideoPromptNode(BaseModel):
         "sfx_description",
         "atmospheric_sound_description",
         "shot_description",
-        "lighting",
-        "emotion",
     ])
     motion_prompt: str = ""
     prompt_text: str = ""

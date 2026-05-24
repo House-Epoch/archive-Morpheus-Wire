@@ -41,7 +41,8 @@ def _build_default_csp(supabase_origin: str) -> str:
     parts = [
         "default-src 'self'",
         "script-src 'self' 'unsafe-inline'",
-        "style-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com",
         f"img-src 'self' data: blob: {supabase_origin}".strip(),
         f"media-src 'self' blob: {supabase_origin}".strip(),
         f"connect-src 'self' {supabase_origin} wss://*.supabase.co".strip(),

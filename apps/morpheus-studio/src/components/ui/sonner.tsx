@@ -15,7 +15,12 @@ import { Toaster as Sonner, type ToasterProps } from "sonner"
 // null and the entire component crashed at render time. Inlining the
 // known-correct value drops the dead dependency and makes the toaster
 // safe to mount at the root without any provider plumbing.
-const Toaster = ({ ...props }: ToasterProps) => {
+const Toaster = ({ toastOptions, ...props }: ToasterProps) => {
+  const descriptionClassName = [
+    'mw-toast-description',
+    toastOptions?.descriptionClassName,
+  ].filter(Boolean).join(' ');
+
   return (
     <Sonner
       theme="dark"
@@ -35,6 +40,11 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--border-radius": "var(--radius)",
         } as React.CSSProperties
       }
+      toastOptions={{
+        duration: 8_000,
+        ...toastOptions,
+        descriptionClassName,
+      }}
       {...props}
     />
   )

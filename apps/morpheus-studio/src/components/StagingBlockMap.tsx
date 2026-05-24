@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Pause, Play } from 'lucide-react';
 import type { OutlineFrame } from '../types';
+import { outlineFrameHasPlacement } from './StagingBlockMap.utils';
 
 const POSITION_X: Record<string, number> = {
   frame_left: 6,
@@ -71,18 +72,6 @@ interface CastLayoutPoint extends LayoutPoint, CastFrameEntry {}
 interface PropLayoutPoint extends LayoutPoint {
   position: string;
   relationSummary?: string;
-}
-
-export function outlineFrameHasPlacement(frame: OutlineFrame | null | undefined): boolean {
-  if (!frame) {
-    return false;
-  }
-  return Boolean(
-    (Array.isArray(frame.castVisible) && frame.castVisible.length > 0) ||
-    (Array.isArray(frame.propVisible) && frame.propVisible.length > 0) ||
-    (Array.isArray(frame.cast) && frame.cast.length > 0) ||
-    (Array.isArray(frame.props) && frame.props.length > 0),
-  );
 }
 
 function labelFromId(id: string, names?: Record<string, string>): string {
@@ -436,12 +425,6 @@ export function StagingBlockMap({
   const [autoPlay, setAutoPlay] = useState(false);
   const activeSampleKey = samples.some((sample) => sample.key === activeKey) ? activeKey : samples[0]?.key;
   const activeSample = samples.find((sample) => sample.key === activeSampleKey) || samples[0];
-
-  useEffect(() => {
-    if (samples.length > 0 && !samples.some((sample) => sample.key === activeKey)) {
-      setActiveKey(samples[0].key);
-    }
-  }, [activeKey, samples]);
 
   useEffect(() => {
     if (!autoPlay || compact || samples.length < 2) {

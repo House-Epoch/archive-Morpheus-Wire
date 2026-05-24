@@ -17,11 +17,6 @@ class FakeTimer:
         return "0.5s"
 
 
-class FakeStore:
-    def load(self) -> object:
-        return object()
-
-
 def _fail(message: str) -> NoReturn:
     raise RuntimeError(message)
 
@@ -37,19 +32,9 @@ def _context(
         project_dir=tmp_path,
         skills_dir=tmp_path / "skills",
         phase_timers={},
-        frame_continuity_ladder=True,
-        frame_continuity_lookback=12,
-        frame_gen_concurrency=3,
+        frame_continuity_lookback=4,
         timer_factory=FakeTimer,
         read_manifest=lambda: manifest or {"worldGrounding": {"era": "1994"}},
-        graph_store_factory=lambda *_args, **_kwargs: FakeStore(),
-        audit_phase4_assets=lambda: {
-            "missing_cast": [],
-            "missing_locations": [],
-            "missing_props": [],
-            "total_missing": 0,
-        },
-        programmatic_asset_validation_and_regen=lambda base: calls.append(("asset_regen", base)),
         generate_final_frames=lambda dry_run: calls.append(("generate", dry_run)) or generated,
         stream_subprocess=lambda *args, **kwargs: calls.append(("stream", kwargs.get("label"))) or FakeResult(),
         run_project_report=lambda base: calls.append(("project_report", base)),
@@ -79,18 +64,13 @@ def test_run_phase_5_frames_dry_run_generates_and_advances(tmp_path: Path) -> No
     assert not any(call[0] == "stream" for call in calls)
 
 
-def test_run_phase_5_frames_blocks_missing_world_lock_when_enrichment_enabled(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_run_phase_5_frames_warns_missing_world_lock_and_continues(tmp_path: Path) -> None:
     calls: list[Any] = []
-    monkeypatch.setenv("MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE", "1")
 
-    with pytest.raises(RuntimeError, match="missing world lock"):
-        run_phase_5_frames(_context(tmp_path, calls, manifest={"worldGrounding": {}}), dry_run=False)
+    run_phase_5_frames(_context(tmp_path, calls, manifest={"worldGrounding": {}}), dry_run=False)
 
-    assert any(call[0] == "err" for call in calls)
-    assert not any(call[0] == "advance" for call in calls)
+    assert any(call[0] == "warn" and "world-lock check soft-skipped" in call[1] for call in calls)
+    assert ("advance", 5, 6, False) in calls
 
 
 def test_run_phase_5_frames_does_not_advance_when_generation_fails(tmp_path: Path) -> None:

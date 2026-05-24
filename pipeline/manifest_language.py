@@ -11,10 +11,21 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
+from core.screenwire_contracts import creative_freedom_contract
 from core.project_paths import default_projects_root
+from core.visual_references import (
+    MAX_VISUAL_REFERENCES,
+    visual_reference_fingerprint,
+    visual_reference_image_records,
+)
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import reporting as _pipeline_reporting
-from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key, is_multi_agent_model
+from pipeline.llm.xai_client import (
+    SyncXAIClient,
+    build_prompt_cache_key,
+    image_path_to_data_url,
+    resolve_model_alias,
+)
 
 APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
@@ -22,14 +33,21 @@ PROMPTS_DIR = APP_DIR / "agent_prompts"
 PROJECT_DIR: Path | None = None
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4-1-fast")
+PHASE_1_MANIFEST_MODEL = resolve_model_alias(
+    os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-latest"),
+    task_hint="manifest_agent",
+)
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_CLEANUP_ENABLED = str(
     os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_ENABLED") or "1"
 ).strip().lower() not in {"0", "false", "no", "off"}
 PHASE_1_MANIFEST_CLEANUP_MODEL = os.getenv(
     "MORPHEUSWIRE_MANIFEST_CLEANUP_MODEL",
-    os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309"),
+    os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest"),
+)
+PHASE_1_MANIFEST_CLEANUP_MODEL = resolve_model_alias(
+    PHASE_1_MANIFEST_CLEANUP_MODEL,
+    task_hint="manifest_cleanup",
 )
 PHASE_1_MANIFEST_CLEANUP_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_WORKERS", "6"))
@@ -51,36 +69,816 @@ def _expand_includes(text: str, base_dir: Path) -> str:
     return _pipeline_reporting.expand_includes(text, base_dir, warn_fn=log_warn)
 
 
+# ─── Phase 1 manifest construction blocks: JSON schema + serializer ──────────
+#
+# The skeleton and frame-layer LLM calls go through grok-latest's
+# response_format=json_schema surface. The model-authored artifact is the JSON
+# construction block; the marker manifest is a deterministic compatibility
+# projection for the current parser and review UI.
+
+_MANIFEST_CAST_STATE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "required": ["summary"],
+    "properties": {
+        "parent_cast_id": {"type": "string"},
+        "parent_age_id": {"type": "string"},
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "summary": {"type": "string"},
+        "description": {"type": "string"},
+        "clothing": {"type": "object", "additionalProperties": True},
+        "top": {"type": "string"},
+        "bottom": {"type": "string"},
+        "headwear": {"type": "string"},
+        "footwear": {"type": "string"},
+        "accessory": {"type": "string"},
+        "condition": {"type": "string"},
+    },
+}
+
+_MANIFEST_CAST_AGE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "required": ["id", "states"],
+    "properties": {
+        "parent_cast_id": {"type": "string"},
+        "id": {"type": "string"},
+        "summary": {"type": "string"},
+        "owner": {"type": "string"},
+        "height": {"type": "string"},
+        "build": {"type": "string"},
+        "hair_length": {"type": "string"},
+        "hair_color": {"type": "string"},
+        "states": {"type": "array", "minItems": 1, "items": _MANIFEST_CAST_STATE_SCHEMA},
+    },
+}
+
+_MANIFEST_LANDMARK_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "parent_location_id": {"type": "string"},
+        "parent_sublocation_id": {"type": "string"},
+        "id": {"type": "string"},
+        "visual_description": {"type": "string"},
+        "summary": {"type": "string"},
+        "wall_or_floor": {"type": "string"},
+        "fixed_or_movable": {"type": "string"},
+    },
+}
+
+_MANIFEST_SUBLOCATION_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "required": ["summary"],
+    "properties": {
+        "parent_location_id": {"type": "string"},
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "summary": {"type": "string"},
+        "description": {"type": "string"},
+        "size": {"type": "string"},
+        "structures": {"type": "string"},
+        "appearance": {"type": "string"},
+        "north_facing": {"type": "string"},
+        "south_facing": {"type": "string"},
+        "east_facing": {"type": "string"},
+        "west_facing": {"type": "string"},
+        "landmarks": {"type": "array", "items": _MANIFEST_LANDMARK_SCHEMA},
+    },
+}
+
+MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "project": {
+            "type": "object",
+            "additionalProperties": True,
+            "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "pipeline": {"type": "string"},
+                "creative_freedom": {"type": "string"},
+                "dialogue_policy": {"type": "string"},
+                "frame_budget": {"type": "string"},
+                "output_size": {"type": "string"},
+                "media_style": {"type": "string"},
+                "aspect_ratio": {"type": "string"},
+            },
+        },
+        "world": {
+            "type": "object",
+            "additionalProperties": True,
+            "properties": {
+                "era": {"type": "string"},
+                "description": {"type": "string"},
+                "culture": {"type": "string"},
+                "technology_level": {"type": "string"},
+                "architecture_style": {"type": "string"},
+                "visuals": {"type": "string"},
+                "principles": {"type": "array", "items": {
+                    "type": "object",
+                    "additionalProperties": True,
+                    "properties": {
+                        "id": {"type": "string"},
+                        "description": {"type": "string"},
+                        "visuals": {"type": "string"},
+                        "capabilities": {"type": "string"},
+                    },
+                }},
+                "species": {"type": "array", "items": {
+                    "type": "object",
+                    "additionalProperties": True,
+                    "properties": {
+                        "id": {"type": "string"},
+                        "anatomy": {"type": "string"},
+                    },
+                }},
+            },
+        },
+        "visual": {
+            "type": "object",
+            "additionalProperties": True,
+            "properties": {
+                "media_style": {"type": "string"},
+                "style_prefix": {"type": "string"},
+            },
+        },
+        "cast": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": True,
+                "required": ["summary"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "species": {"type": "string"},
+                    "age": {"type": "string"},
+                    "gender": {"type": "string"},
+                    "ethnicity": {"type": "string"},
+                    "summary": {"type": "string"},
+                    "description": {"type": "string"},
+                    "head": {"type": "object", "additionalProperties": True},
+                    "build": {"type": "object", "additionalProperties": True},
+                    "ages": {"type": "array", "minItems": 1, "items": _MANIFEST_CAST_AGE_SCHEMA},
+                    # Compatibility alias. Canonical prompt/schema examples use
+                    # `ages`; runtime still accepts older `age_variants` input
+                    # and projects it into the same cast -> age -> state graph.
+                    "age_variants": {"type": "array", "minItems": 1, "items": _MANIFEST_CAST_AGE_SCHEMA},
+                },
+            },
+        },
+        "locations": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": True,
+                "required": ["summary"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "summary": {"type": "string"},
+                    "description": {"type": "string"},
+                    "size": {"type": "string"},
+                    "structures": {"type": "string"},
+                    "appearance": {"type": "string"},
+                    "north_facing": {"type": "string"},
+                    "south_facing": {"type": "string"},
+                    "east_facing": {"type": "string"},
+                    "west_facing": {"type": "string"},
+                    "sub_locations": {"type": "array", "minItems": 1, "items": _MANIFEST_SUBLOCATION_SCHEMA},
+                },
+            },
+        },
+        "props": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": True,
+                "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "summary": {"type": "string"},
+                    "description": {"type": "string"},
+                    "appearance": {"type": "string"},
+                    "use": {"type": "string"},
+                    "states": {"type": "array", "items": {
+                        "type": "object",
+                        "additionalProperties": True,
+                        "required": ["summary"],
+                        "properties": {
+                            "parent_prop_id": {"type": "string"},
+                            "id": {"type": "string"},
+                            "name": {"type": "string"},
+                            "summary": {"type": "string"},
+                            "description": {"type": "string"},
+                            "appearance": {"type": "string"},
+                        },
+                    }},
+                },
+            },
+        },
+        "beats": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": True,
+                "properties": {
+                    "id": {"type": "string"},
+                    "title": {"type": "string"},
+                    "time_of_day": {"type": "string"},
+                    "cast_present": {"type": "array", "items": {"type": "string"}},
+                    "primary_location": {"type": "string"},
+                    "props_present": {"type": "array", "items": {"type": "string"}},
+                    "source_anchor": {"type": "string"},
+                },
+            },
+        },
+    },
+}
+
+
+def _kv(value: Any) -> str:
+    """Coerce arbitrary JSON values to the manifest-marker scalar shape."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, (list, tuple, set)):
+        return ", ".join(_kv(item) for item in value if _kv(item))
+    if isinstance(value, dict):
+        return "; ".join(f"{k}={_kv(v)}" for k, v in value.items() if _kv(v))
+    return str(value).strip()
+
+
+def _emit_field(out: list[str], key: str, value: Any) -> None:
+    rendered = _kv(value)
+    if rendered:
+        out.append(f"/:{key}={rendered}")
+
+
+def _emit_compound(out: list[str], key: str, payload: dict[str, Any]) -> None:
+    parts = [f"::{sub}={_kv(v)}" for sub, v in (payload or {}).items() if _kv(v)]
+    if parts:
+        out.append(f"/:{key}" + "".join(parts))
+
+
+def _onboarding_value(config: dict[str, Any], *keys: str, default: Any = "") -> Any:
+    for key in keys:
+        value = config.get(key)
+        if value not in (None, ""):
+            return value
+    return default
+
+
+def _apply_onboarding_runtime_fields(
+    data: dict[str, Any],
+    project_dir: Path | None,
+) -> dict[str, Any]:
+    """Overlay runtime-owned manifest fields from onboarding, not the LLM."""
+    if project_dir is None:
+        return data
+
+    config = _project_runtime_config.read_onboarding_config(project_dir)
+    frame_budget = _onboarding_value(config, "frameBudget", "frame_budget", default="auto")
+    creative_freedom = str(
+        _onboarding_value(config, "creativeFreedom", "creative_freedom", default="balanced")
+    ).strip() or "balanced"
+    dialogue_policy = _onboarding_value(config, "dialoguePolicy", "dialogue_policy", default="")
+    if not str(dialogue_policy).strip():
+        dialogue_policy = creative_freedom_contract(creative_freedom)["dialogue_policy"]
+    media_style = _onboarding_value(config, "mediaStyle", "media_style", default="live_clear")
+    style_prefix = _onboarding_value(config, "mediaStylePrefix", "media_style_prefix", "stylePrefix", default="")
+
+    normalized = dict(data)
+    normalized["project"] = {
+        "id": _onboarding_value(config, "projectId", "project_id", default=project_dir.name),
+        "title": _onboarding_value(config, "projectName", "project_name", "name", default=project_dir.name),
+        "pipeline": _onboarding_value(config, "pipeline", default="story_upload"),
+        "creative_freedom": creative_freedom,
+        "dialogue_policy": dialogue_policy,
+        "frame_budget": frame_budget,
+        "output_size": _project_runtime_config.project_output_size(project_dir),
+        "media_style": media_style,
+        "aspect_ratio": _onboarding_value(config, "aspectRatio", "aspect_ratio", default="16:9"),
+    }
+    normalized["visual"] = {
+        **({"style_prefix": style_prefix} if style_prefix else {}),
+        "media_style": media_style,
+    }
+    return normalized
+
+
+def _manifest_cast_age_items(cast: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return canonical cast age tiers for JSON skeleton projection.
+
+    Forward JSON uses `cast[].ages[]`: cast identity owns age tiers, and each
+    age tier owns its states. Older callers may still send `age_variants[]` or
+    top-level `states[]`; project them into the same age-owned shape instead of
+    emitting direct cast-owned states.
+    """
+    raw_ages = cast.get("ages")
+    if not isinstance(raw_ages, list) or not raw_ages:
+        raw_ages = cast.get("age_variants")
+    ages = [dict(item) for item in raw_ages or [] if isinstance(item, dict)]
+
+    legacy_states = [dict(item) for item in cast.get("states") or [] if isinstance(item, dict)]
+    if legacy_states:
+        default_age: dict[str, Any] | None = None
+        for age in ages:
+            age_id = str(age.get("id") or age.get("tag") or "").strip()
+            if not age_id or age_id == "default":
+                default_age = age
+                break
+        if default_age is None:
+            default_age = {
+                "id": "default",
+                "summary": cast.get("age") or cast.get("description") or "default age identity",
+                "states": [],
+            }
+            ages.insert(0, default_age)
+        existing_states = default_age.get("states") if isinstance(default_age.get("states"), list) else []
+        default_age["states"] = [*existing_states, *legacy_states]
+
+    if not ages:
+        ages.append({"id": "default", "summary": cast.get("age") or "default age", "states": []})
+
+    normalized: list[dict[str, Any]] = []
+    for index, age in enumerate(ages):
+        item = dict(age)
+        age_id = str(item.get("id") or item.get("tag") or "").strip()
+        item["id"] = age_id or ("default" if index == 0 else f"age_{index + 1}")
+        normalized.append(item)
+    return normalized
+
+
+def manifest_skeleton_json_to_marker(
+    data: dict[str, Any],
+    *,
+    project_dir: Path | None = None,
+) -> str:
+    """Convert a JSON manifest skeleton (matching MANIFEST_SKELETON_SCHEMA)
+    into the canonical on-disk marker text the rest of Phase 1 expects.
+
+    The serializer is forgiving: missing optional fields drop out, extra
+    fields the schema doesn't mention pass through under any matching
+    key. The downstream `_canonicalize_manifest_language` repairs minor
+    casing / spacing drift before the contract gate evaluates the doc.
+    """
+    data = _apply_onboarding_runtime_fields(data, project_dir)
+    out: list[str] = []
+
+    # ── Project header ──────────────────────────────────────────────
+    project = data.get("project") or {}
+    out.append("///Project")
+    for key in ("id", "title", "pipeline", "creative_freedom", "dialogue_policy",
+                "frame_budget", "output_size", "media_style", "aspect_ratio"):
+        _emit_field(out, key, project.get(key))
+
+    # ── World ──────────────────────────────────────────────────────
+    world = data.get("world") or {}
+    out.append("///World")
+    for key in ("era", "description", "culture", "technology_level",
+                "architecture_style", "visuals"):
+        _emit_field(out, key, world.get(key))
+    for principle in world.get("principles") or []:
+        out.append("//:Principles")
+        for key in ("id", "description", "visuals", "capabilities"):
+            _emit_field(out, key, principle.get(key))
+    for species in world.get("species") or []:
+        out.append("//:Species")
+        _emit_field(out, "id", species.get("id"))
+        _emit_field(out, "anatomy", species.get("anatomy"))
+
+    # ── Visual direction ───────────────────────────────────────────
+    visual = data.get("visual") or {}
+    out.append("///VisualDirection")
+    _emit_field(out, "media_style", visual.get("media_style"))
+    _emit_field(out, "style_prefix", visual.get("style_prefix"))
+
+    # ── Cast ───────────────────────────────────────────────────────
+    for cast in data.get("cast") or []:
+        out.append("///Cast")
+        for key in ("id", "name", "species", "age", "gender", "ethnicity", "summary", "description"):
+            _emit_field(out, key, cast.get(key))
+        head = cast.get("head") or {}
+        if isinstance(head, dict):
+            _emit_compound(out, "head", head)
+        else:
+            _emit_field(out, "head", head)
+        build = cast.get("build") or {}
+        if isinstance(build, dict):
+            _emit_compound(out, "build", build)
+        else:
+            _emit_field(out, "build", build)
+        for age_variant in _manifest_cast_age_items(cast):
+            out.append("//:Age")
+            _emit_field(out, "parent_cast_id", age_variant.get("parent_cast_id") or cast.get("id"))
+            for key in ("id", "summary", "owner", "height", "build", "hair_length", "hair_color"):
+                _emit_field(out, key, age_variant.get(key))
+            for nested_state in age_variant.get("states") or []:
+                out.append("//:State")
+                _emit_field(out, "parent_cast_id", nested_state.get("parent_cast_id") or cast.get("id"))
+                _emit_field(out, "parent_age_id", nested_state.get("parent_age_id") or age_variant.get("id") or "default")
+                for key in ("id", "name", "summary", "description"):
+                    _emit_field(out, key, nested_state.get(key))
+                clothing = nested_state.get("clothing") if isinstance(nested_state.get("clothing"), dict) else None
+                if clothing:
+                    _emit_compound(out, "clothing", clothing)
+                else:
+                    _emit_compound(out, "clothing", {
+                        "top": nested_state.get("top"),
+                        "bottom": nested_state.get("bottom"),
+                        "headwear": nested_state.get("headwear"),
+                        "footwear": nested_state.get("footwear"),
+                        "accessory": nested_state.get("accessory"),
+                        "condition": nested_state.get("condition"),
+                    })
+
+    # ── Locations + sub-locations + landmarks ─────────────────────
+    for loc in data.get("locations") or []:
+        out.append("///Locations")
+        for key in ("id", "name", "summary", "description", "size", "structures", "appearance"):
+            _emit_field(out, key, loc.get(key))
+        views = {
+            "north_facing": loc.get("north_facing"),
+            "south_facing": loc.get("south_facing"),
+            "east_facing": loc.get("east_facing"),
+            "west_facing": loc.get("west_facing"),
+        }
+        if any(_kv(v) for v in views.values()):
+            _emit_compound(out, "views", views)
+        for sub in loc.get("sub_locations") or []:
+            out.append("//:Sub_Locations")
+            _emit_field(out, "parent_location_id", sub.get("parent_location_id") or loc.get("id"))
+            for key in ("id", "name", "summary", "description", "size", "structures", "appearance"):
+                _emit_field(out, key, sub.get(key))
+            sub_views = {
+                "north_facing": sub.get("north_facing"),
+                "south_facing": sub.get("south_facing"),
+                "east_facing": sub.get("east_facing"),
+                "west_facing": sub.get("west_facing"),
+            }
+            if any(_kv(v) for v in sub_views.values()):
+                _emit_compound(out, "views", sub_views)
+            for landmark in sub.get("landmarks") or []:
+                out.append("//:Landmark")
+                _emit_field(out, "parent_location_id", landmark.get("parent_location_id") or loc.get("id"))
+                _emit_field(out, "parent_sublocation_id", landmark.get("parent_sublocation_id") or sub.get("id"))
+                for key in ("id", "visual_description", "summary", "wall_or_floor", "fixed_or_movable"):
+                    _emit_field(out, key, landmark.get(key))
+
+    # ── Props ──────────────────────────────────────────────────────
+    for prop in data.get("props") or []:
+        out.append("///Props")
+        for key in ("id", "name", "summary", "description", "appearance", "use"):
+            _emit_field(out, key, prop.get(key))
+        for state in prop.get("states") or []:
+            out.append("//:State")
+            _emit_field(out, "parent_prop_id", state.get("parent_prop_id") or prop.get("id"))
+            for key in ("id", "name", "summary", "description", "appearance"):
+                _emit_field(out, key, state.get(key))
+
+    # ── Beats ──────────────────────────────────────────────────────
+    for beat in data.get("beats") or []:
+        out.append("///Beats")
+        _emit_field(out, "id", beat.get("id"))
+        _emit_field(out, "title", beat.get("title"))
+        _emit_field(out, "time_of_day", beat.get("time_of_day"))
+        cast_present = beat.get("cast_present") or []
+        if isinstance(cast_present, list) and cast_present:
+            out.append("/:cast_present" + "".join(f"::{cid}" for cid in cast_present if cid))
+        else:
+            out.append("/:cast_present")
+        primary = beat.get("primary_location") or ""
+        if primary:
+            out.append(f"/:primary_location::{primary}")
+        else:
+            out.append("/:primary_location")
+        props_present = beat.get("props_present") or []
+        if isinstance(props_present, list) and props_present:
+            out.append("/:props_present" + "".join(f"::{pid}" for pid in props_present if pid))
+        else:
+            out.append("/:props_present")
+        _emit_field(out, "source_anchor", beat.get("source_anchor"))
+
+    return "\n".join(out).rstrip() + "\n"
+
+
+# ─── Phase 1 frame layer: JSON schema + serializer ───────────────────────────
+#
+# Mirrors the skeleton migration above — the per-beat frame-layer worker
+# emits a JSON batch of frames; the serializer converts to the on-disk
+# `//:Frames` marker format the rest of Phase 1 expects.
+
+_MANIFEST_CAST_VISIBLE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "cast_id": {"type": "string"},
+        "active_age": {"type": "string"},
+        "screen_position": {"type": "string"},
+        "depth": {"type": "string"},
+        "head_facing": {"type": "string"},
+        "body_facing": {"type": "string"},
+        "state": {"type": "string"},
+        "interaction": {"type": "string"},
+    },
+}
+
+_MANIFEST_PROP_VISIBLE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "prop_id": {"type": "string"},
+        "holder_cast_id": {"type": "string"},  # cast_id or literal "none"
+        "state": {"type": "string"},
+        "active_state_tag": {"type": "string"},
+        "condition_or_action": {"type": "string"},
+    },
+}
+
+_MANIFEST_DIALOGUE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "cast_id": {"type": "string"},
+        "delivery": {"type": "string"},
+        "text": {"type": "string"},
+    },
+}
+
+_MANIFEST_FRAME_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "id": {"type": "string"},  # frame_NNN
+        "location": {"type": "string"},  # loc_id or sublocation_id
+        "cast_visible": {"type": "array", "items": _MANIFEST_CAST_VISIBLE_SCHEMA},
+        "props": {"type": "array", "items": _MANIFEST_PROP_VISIBLE_SCHEMA},
+        "dialogue": {"type": "array", "items": _MANIFEST_DIALOGUE_SCHEMA},
+        "background_visual_description": {"type": "string"},
+        "sfx_description": {"type": "string"},
+        "atmospheric_sound_description": {"type": "string"},
+        "shot_description": {"type": "string"},
+    },
+}
+
+MANIFEST_FRAME_BATCH_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "frames": {"type": "array", "items": _MANIFEST_FRAME_SCHEMA},
+    },
+}
+
+
+def _emit_compound_tags(out: list[str], key: str, *segments: Any, trailing_value: Any = None) -> None:
+    """Emit a `/:key::seg1::seg2::...=trailing_value` line.
+
+    Empty trailing segments collapse cleanly. When ``trailing_value`` is
+    None, the line ends after the last `::tag` (no `=...`).
+    """
+    parts: list[str] = []
+    for segment in segments:
+        rendered = _kv(segment)
+        if rendered:
+            parts.append(rendered)
+    if not parts:
+        return
+    line = f"/:{key}" + "".join(f"::{p}" for p in parts)
+    if trailing_value is not None:
+        rendered_value = _kv(trailing_value)
+        if rendered_value:
+            line = f"{line}={rendered_value}"
+    out.append(line)
+
+
+def manifest_frame_batch_json_to_marker(data: dict[str, Any]) -> str:
+    """Convert a JSON frame batch (matching MANIFEST_FRAME_BATCH_SCHEMA)
+    into the per-beat `//:Frames` marker text the rest of Phase 1
+    expects.
+
+    Each frame becomes one `//:Frames` block. Cast / prop / dialogue
+    arrays expand to one line per entry per the wire format. Missing
+    optional fields drop out; the canonicalization layer downstream
+    repairs minor casing / spacing drift before the contract gate sees
+    the doc.
+    """
+    out: list[str] = []
+    for frame in data.get("frames") or []:
+        out.append("//:Frames")
+        _emit_field(out, "id", frame.get("id"))
+
+        for cv in frame.get("cast_visible") or []:
+            _emit_compound_tags(
+                out, "cast_visible",
+                cv.get("cast_id"),
+                cv.get("screen_position"),
+                cv.get("depth"),
+                cv.get("head_facing"),
+                cv.get("body_facing"),
+                cv.get("state") or "base",
+                trailing_value=cv.get("interaction"),
+            )
+            active_age = _kv(cv.get("active_age") or cv.get("age_id") or cv.get("age"))
+            if active_age:
+                _emit_compound_tags(out, "cast_active_age", cv.get("cast_id"), active_age)
+
+        location = (frame.get("location") or "").strip()
+        if location:
+            out.append(f"/:location::{location}")
+
+        for prop in frame.get("props") or []:
+            holder = (prop.get("holder_cast_id") or "").strip() or "none"
+            state = _kv(prop.get("state") or prop.get("active_state_tag"))
+            if state:
+                _emit_compound_tags(
+                    out, "props",
+                    prop.get("prop_id"),
+                    holder,
+                    state,
+                    trailing_value=prop.get("condition_or_action"),
+                )
+            else:
+                _emit_compound_tags(
+                    out, "props",
+                    prop.get("prop_id"),
+                    holder,
+                    prop.get("condition_or_action"),
+                )
+
+        for dlg in frame.get("dialogue") or []:
+            _emit_compound_tags(
+                out, "dialogue",
+                dlg.get("cast_id"),
+                dlg.get("delivery") or "neutral",
+                trailing_value=dlg.get("text"),
+            )
+
+        _emit_field(out, "background_visual_description", frame.get("background_visual_description"))
+        _emit_field(out, "sfx_description", frame.get("sfx_description"))
+        _emit_field(out, "atmospheric_sound_description", frame.get("atmospheric_sound_description"))
+        _emit_field(out, "shot_description", frame.get("shot_description"))
+
+    return "\n".join(out).rstrip() + ("\n" if out else "")
+
+
 def _manifest_agent_generate(
     *,
     prompt: str,
     system_prompt: str,
     cache_key: str,
     max_output_tokens: int,
+    kind: str = "skeleton",
+    project_dir: Path | None = None,
+    visual_references: list[dict[str, Any]] | None = None,
 ) -> tuple[str, str | None]:
-    """Call the configured Stage 1 manifest model without model coercion."""
-    client = SyncXAIClient()
-    if is_multi_agent_model(PHASE_1_MANIFEST_MODEL):
-        return client.generate_multi_agent(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            model=PHASE_1_MANIFEST_MODEL,
-            cache_key=cache_key,
-            max_output_tokens=max_output_tokens,
-            temperature=PHASE_1_MANIFEST_TEMPERATURE,
-        )
+    """Call the Phase 1 manifest agent.
 
-    return (
-        client.generate_text(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            model=PHASE_1_MANIFEST_MODEL,
-            cache_key=cache_key,
-            max_tokens=max_output_tokens,
-            temperature=PHASE_1_MANIFEST_TEMPERATURE,
-        ),
-        None,
+    The ``kind`` argument routes between the two Phase 1 JSON construction
+    block shapes; both ride ``response_format=json_schema`` on
+    ``grok-latest``:
+
+    * ``"skeleton"`` (default) — the model emits a JSON manifest skeleton
+      conforming to :data:`MANIFEST_SKELETON_SCHEMA`. The returned JSON is
+      authoritative and is serialized via
+      :func:`manifest_skeleton_json_to_marker` to the compatibility manifest
+      text the current parser reads.
+
+    * ``"frame_layer"`` — the per-beat frame-layer worker emits a JSON
+      frame batch conforming to :data:`MANIFEST_FRAME_BATCH_SCHEMA`.
+      The returned JSON is authoritative and is serialized via
+      :func:`manifest_frame_batch_json_to_marker` to compatibility frame text.
+
+    There is deliberately no fallback to model-authored marker text here. If
+    Grok does not return the expected schema JSON, the caller fails the attempt
+    and retries/corrects at the JSON construction-block layer.
+    """
+    client = SyncXAIClient()
+    model = resolve_model_alias(PHASE_1_MANIFEST_MODEL, task_hint="manifest_agent")
+    messages = _manifest_agent_messages_with_visual_references(
+        prompt=prompt,
+        system_prompt=system_prompt,
+        visual_references=visual_references or [],
     )
+    if kind == "skeleton":
+        request: dict[str, Any] = {
+            "schema": MANIFEST_SKELETON_SCHEMA,
+            "model": model,
+            "cache_key": cache_key,
+            "max_tokens": max_output_tokens,
+            "temperature": PHASE_1_MANIFEST_TEMPERATURE,
+            "schema_name": "manifest_skeleton",
+        }
+        if messages is not None:
+            request["messages"] = messages
+        else:
+            request["prompt"] = prompt
+            request["system_prompt"] = system_prompt
+        data = client.generate_json(
+            **request,
+        )
+        if isinstance(data, dict) and any(
+            data.get(k) for k in ("cast", "locations", "world", "beats")
+        ):
+            return manifest_skeleton_json_to_marker(data, project_dir=project_dir), None
+        raise RuntimeError("manifest_skeleton JSON construction block was empty or malformed")
+    elif kind == "frame_layer":
+        request = {
+            "schema": MANIFEST_FRAME_BATCH_SCHEMA,
+            "model": model,
+            "cache_key": cache_key,
+            "max_tokens": max_output_tokens,
+            "temperature": PHASE_1_MANIFEST_TEMPERATURE,
+            "schema_name": "manifest_frame_batch",
+        }
+        if messages is not None:
+            request["messages"] = messages
+        else:
+            request["prompt"] = prompt
+            request["system_prompt"] = system_prompt
+        data = client.generate_json(
+            **request,
+        )
+        if isinstance(data, dict) and isinstance(data.get("frames"), list):
+            return manifest_frame_batch_json_to_marker(data), None
+        raise RuntimeError("manifest_frame_batch JSON construction block was empty or malformed")
+
+    raise ValueError(f"unknown manifest agent construction block kind: {kind!r}")
+
+
+def _manifest_visual_reference_inputs(project_dir: Path) -> list[dict[str, Any]]:
+    return visual_reference_image_records(project_dir)[:MAX_VISUAL_REFERENCES]
+
+
+def _manifest_visual_reference_fingerprint(
+    project_dir: Path,
+    refs: list[dict[str, Any]] | None = None,
+) -> str:
+    return visual_reference_fingerprint(project_dir, refs)
+
+
+def _manifest_agent_messages_with_visual_references(
+    *,
+    prompt: str,
+    system_prompt: str,
+    visual_references: list[dict[str, Any]],
+) -> list[dict[str, Any]] | None:
+    records = [record for record in visual_references[:MAX_VISUAL_REFERENCES] if record.get("abs_path")]
+    if not records:
+        return None
+
+    content: list[dict[str, Any]] = [
+        {
+            "type": "text",
+            "text": (
+                "VISUAL REFERENCE IMAGE INPUTS\n"
+                "The following images are user-provided soft seed references. "
+                "Their namebox and type are hints, not forced ids. Align them "
+                "with source text and normalize into cast, location, prop, "
+                "aesthetic, world visual, or frame-detail schema only when coherent."
+            ),
+        }
+    ]
+    attached = 0
+    for idx, record in enumerate(records, start=1):
+        try:
+            data_url = image_path_to_data_url(record["abs_path"])
+        except OSError as exc:
+            log_warn(
+                "visual reference image skipped for manifest agent "
+                f"({record.get('path')}: {type(exc).__name__}: {exc})"
+            )
+            continue
+        attached += 1
+        content.extend(
+            [
+                {
+                    "type": "text",
+                    "text": (
+                        f"Visual reference {idx}: "
+                        f"id={record.get('id') or f'visual_ref_{idx:03d}'}; "
+                        f"type_hint={record.get('type') or 'none'}; "
+                        f"namebox={record.get('label') or 'unlabeled'}; "
+                        f"project_path={record.get('path') or ''}; "
+                        "use_as=soft visual seed."
+                    ),
+                },
+                {"type": "image_url", "image_url": {"url": data_url}},
+            ]
+        )
+    if not attached:
+        return None
+    content.append({"type": "text", "text": prompt})
+    messages: list[dict[str, Any]] = []
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
+    messages.append({"role": "user", "content": content})
+    return messages
 
 
 def _xai_generate_with_model(
@@ -92,23 +890,12 @@ def _xai_generate_with_model(
     max_output_tokens: int,
     temperature: float,
 ) -> str:
-    """Call a specific xAI model without letting task-hint aliasing change it."""
+    """Call xAI through the single grok-latest structured-output surface."""
     client = SyncXAIClient()
-    if is_multi_agent_model(model):
-        text, _response_id = client.generate_multi_agent(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            model=model,
-            cache_key=cache_key,
-            max_output_tokens=max_output_tokens,
-            temperature=temperature,
-        )
-        return text
-
     return client.generate_text(
         prompt=prompt,
         system_prompt=system_prompt,
-        model=model,
+        model=resolve_model_alias(model, task_hint="manifest_language"),
         cache_key=cache_key,
         max_tokens=max_output_tokens,
         temperature=temperature,
@@ -155,12 +942,17 @@ _MANIFEST_CANONICAL_MAIN_NODES = {
 _MANIFEST_CANONICAL_CHILD_NODES = {
     "state": "State",
     "states": "State",
+    "age": "Age",
+    "ages": "Age",
     "sub_location": "Sub_Locations",
     "sub_locations": "Sub_Locations",
     "sublocation": "Sub_Locations",
     "sublocations": "Sub_Locations",
+    "landmark": "Landmark",
+    "landmarks": "Landmark",
     "principle": "Principles",
     "principles": "Principles",
+    "species": "Species",
     "frame": "Frames",
     "frames": "Frames",
 }
@@ -215,6 +1007,13 @@ _MANIFEST_CANONICAL_FIELDS = {
     "primary_location": "primary_location",
     "props_present": "props_present",
     "cast_visible": "cast_visible",
+    "cast_active_age": "cast_active_age",
+    "active_age": "active_age",
+    "parent_cast_id": "parent_cast_id",
+    "parent_age_id": "parent_age_id",
+    "parent_location_id": "parent_location_id",
+    "parent_sublocation_id": "parent_sublocation_id",
+    "parent_prop_id": "parent_prop_id",
     "location": "location",
     "props": "props",
     "prop": "props",
@@ -434,9 +1233,19 @@ def _manifest_contract_issues(text: str) -> list[str]:
     """
     issues: list[str] = []
     declared_cast: set[str] = set()
+    root_locations: set[str] = set()
     declared_locations: set[str] = set()
+    location_sublocations: dict[str, set[str]] = {}
     declared_props: set[str] = set()
     cast_states: dict[str, set[str]] = {}
+    cast_ages: dict[str, set[str]] = {}
+    cast_age_states: dict[str, dict[str, set[str]]] = {}
+    cast_summaries: set[str] = set()
+    cast_state_summaries: dict[str, dict[str, set[str]]] = {}
+    location_summaries: set[str] = set()
+    sublocation_summaries: set[str] = set()
+    prop_states: dict[str, set[str]] = {}
+    prop_state_summaries: dict[str, set[str]] = {}
     removed_manifest_fields = {
         "entry",
         "exit",
@@ -460,8 +1269,14 @@ def _manifest_contract_issues(text: str) -> list[str]:
     current_main = ""
     current_child = ""
     current_cast_id = ""
+    current_cast_age_id = ""
+    current_state_parent_age_id = ""
+    current_cast_state_id = ""
     current_location_id = ""
+    current_sublocation_parent_id = ""
+    current_sublocation_id = ""
     current_prop_id = ""
+    current_prop_state_id = ""
 
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
         line = raw_line.strip()
@@ -487,12 +1302,30 @@ def _manifest_contract_issues(text: str) -> list[str]:
                 current_main = kind
             current_child = ""
             current_cast_id = ""
+            current_cast_age_id = ""
+            current_state_parent_age_id = ""
+            current_cast_state_id = ""
             current_location_id = ""
+            current_sublocation_parent_id = ""
+            current_sublocation_id = ""
             current_prop_id = ""
+            current_prop_state_id = ""
             continue
 
         if line.startswith("//:"):
             current_child = _manifest_gate_norm_key(line[3:].strip())
+            if current_main == "cast" and current_child in {"age", "ages"}:
+                current_cast_age_id = ""
+                current_state_parent_age_id = ""
+                current_cast_state_id = ""
+            elif current_main == "cast" and current_child == "state":
+                current_state_parent_age_id = current_cast_age_id or "default"
+                current_cast_state_id = ""
+            elif current_main == "location" and current_child in {"sub_locations", "sub_location", "sublocations"}:
+                current_sublocation_id = ""
+            elif current_main == "prop" and current_child == "state":
+                current_prop_state_id = ""
+            current_sublocation_parent_id = ""
             continue
 
         if not line.startswith("/:"):
@@ -503,22 +1336,68 @@ def _manifest_contract_issues(text: str) -> list[str]:
             issues.append(f"line {line_no}: /:{key} is not part of the simplified manifest contract")
         if key == "era" and current_main in {"cast", "location", "prop"}:
             issues.append(f"line {line_no}: per-entity /:era is not part of the simplified manifest contract")
+        if key == "summary" and value:
+            if current_main == "cast" and not current_child and current_cast_id:
+                cast_summaries.add(current_cast_id)
+            elif current_main == "cast" and current_child == "state" and current_cast_id and current_cast_state_id:
+                age_id = current_state_parent_age_id or current_cast_age_id or "default"
+                cast_state_summaries.setdefault(current_cast_id, {}).setdefault(age_id, set()).add(current_cast_state_id)
+            elif current_main == "location" and not current_child and current_location_id:
+                location_summaries.add(current_location_id)
+            elif current_main == "location" and current_child in {"sub_locations", "sub_location", "sublocations"} and current_sublocation_id:
+                sublocation_summaries.add(current_sublocation_id)
+            elif current_main == "prop" and current_child == "state" and current_prop_id and current_prop_state_id:
+                prop_state_summaries.setdefault(current_prop_id, set()).add(current_prop_state_id)
+        if (
+            current_main == "cast"
+            and current_child == "state"
+            and key == "parent_age_id"
+            and value
+            and current_cast_id
+        ):
+            current_state_parent_age_id = _manifest_gate_norm_key(value) or "default"
+            cast_ages.setdefault(current_cast_id, set()).add(current_state_parent_age_id)
+        if (
+            current_main == "location"
+            and current_child in {"sub_locations", "sub_location", "sublocations"}
+            and key == "parent_location_id"
+            and value
+        ):
+            current_sublocation_parent_id = _manifest_gate_entity_id(value, "loc")
         if key != "id" or not value:
             continue
         if current_main == "cast" and not current_child:
             current_cast_id = _manifest_gate_entity_id(value, "cast")
             declared_cast.add(current_cast_id)
             cast_states.setdefault(current_cast_id, set()).add("base")
+        elif current_main == "cast" and current_child in {"age", "ages"} and current_cast_id:
+            current_cast_age_id = _manifest_gate_norm_key(value) or "default"
+            cast_ages.setdefault(current_cast_id, set()).add(current_cast_age_id)
+            cast_age_states.setdefault(current_cast_id, {}).setdefault(current_cast_age_id, set())
         elif current_main == "cast" and current_child == "state" and current_cast_id:
-            cast_states.setdefault(current_cast_id, set()).add(_manifest_gate_norm_key(value))
+            state_id = _manifest_gate_norm_key(value)
+            current_cast_state_id = state_id
+            age_id = current_state_parent_age_id or current_cast_age_id or "default"
+            cast_ages.setdefault(current_cast_id, set()).add(age_id)
+            cast_age_states.setdefault(current_cast_id, {}).setdefault(age_id, set()).add(state_id)
+            cast_states.setdefault(current_cast_id, set()).add(state_id)
         elif current_main == "location" and not current_child:
             current_location_id = _manifest_gate_entity_id(value, "loc")
+            root_locations.add(current_location_id)
             declared_locations.add(current_location_id)
         elif current_main == "location" and current_child in {"sub_locations", "sub_location", "sublocations"}:
-            declared_locations.add(_manifest_gate_entity_id(value, "loc"))
+            sublocation_id = _manifest_gate_entity_id(value, "loc")
+            current_sublocation_id = sublocation_id
+            parent_id = current_sublocation_parent_id or current_location_id
+            declared_locations.add(sublocation_id)
+            if parent_id:
+                location_sublocations.setdefault(parent_id, set()).add(sublocation_id)
         elif current_main == "prop" and not current_child:
             current_prop_id = _manifest_gate_entity_id(value, "prop")
             declared_props.add(current_prop_id)
+        elif current_main == "prop" and current_child == "state" and current_prop_id:
+            current_prop_state_id = _manifest_gate_norm_key(value)
+            prop_states.setdefault(current_prop_id, set()).add(current_prop_state_id)
 
     in_frame = False
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
@@ -589,6 +1468,10 @@ def _manifest_contract_issues(text: str) -> list[str]:
                 issues.append(
                     f"line {line_no}: /:{key} references undeclared location '{location_id}'"
                 )
+            elif location_id in root_locations and location_sublocations.get(location_id):
+                issues.append(
+                    f"line {line_no}: /:{key} references root location '{location_id}'; use a declared sublocation for frame/beat placement"
+                )
 
         if key == "props_present":
             if in_frame:
@@ -604,6 +1487,57 @@ def _manifest_contract_issues(text: str) -> list[str]:
             prop_id = _manifest_gate_entity_id(tags[0], "prop")
             if prop_id not in declared_props:
                 issues.append(f"line {line_no}: /:props references undeclared prop '{prop_id}'")
+
+    for cast_id in sorted(declared_cast):
+        if cast_id not in cast_summaries:
+            issues.append(
+                f"cast '{cast_id}' declares no summary; cast identity summary is required"
+            )
+        if not cast_ages.get(cast_id):
+            issues.append(
+                f"cast '{cast_id}' declares no age tier; every cast must declare at least one age object owning its states"
+            )
+        for age_id in sorted(cast_ages.get(cast_id, set())):
+            if not cast_age_states.get(cast_id, {}).get(age_id):
+                issues.append(
+                    f"cast '{cast_id}' age '{age_id}' declares no states; every cast age must own at least one state"
+                )
+            for state_id in sorted(cast_age_states.get(cast_id, {}).get(age_id, set())):
+                if state_id not in cast_state_summaries.get(cast_id, {}).get(age_id, set()):
+                    issues.append(
+                        f"cast '{cast_id}' age '{age_id}' state '{state_id}' declares no summary; state summary is required"
+                    )
+        non_base_states = {
+            state
+            for state in cast_states.get(cast_id, set())
+            if state and state != "base"
+        }
+        if not non_base_states:
+            issues.append(
+                f"cast '{cast_id}' declares no non-base cast state; every cast must declare at least one state beyond base"
+            )
+
+    for location_id in sorted(root_locations):
+        if location_id not in location_summaries:
+            issues.append(
+                f"location '{location_id}' declares no summary; location summary is required"
+            )
+        if not location_sublocations.get(location_id):
+            issues.append(
+                f"location '{location_id}' declares no sublocations; every surfaced location must declare at least one concrete sublocation"
+            )
+        for sublocation_id in sorted(location_sublocations.get(location_id, set())):
+            if sublocation_id not in sublocation_summaries:
+                issues.append(
+                    f"sublocation '{sublocation_id}' declares no summary; sublocation summary is required"
+                )
+
+    for prop_id, states in sorted(prop_states.items()):
+        for state_id in sorted(states):
+            if state_id not in prop_state_summaries.get(prop_id, set()):
+                issues.append(
+                    f"prop '{prop_id}' state '{state_id}' declares no summary; prop state summary is required"
+                )
 
     return _dedupe_issues(issues)
 

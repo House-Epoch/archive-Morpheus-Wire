@@ -18,6 +18,7 @@ import { getWorkerDisplayState, workerStatusUnavailable } from './workerActivity
 import type { WorkerStatus } from '../types';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
+import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
 import { GENERATING_PROJECT_STATUSES } from '../lib/pipelineDisplay';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
@@ -93,6 +94,10 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
         await bridgeService.cancelProjectJobsViaBridge(projectId);
       } catch (fallbackError) {
         console.error('Bridge cancel fallback also failed:', fallbackError);
+        showFullErrorToast('Could not stop generation', fallbackError, {
+          fallback: 'The stop request failed through both the runtime and bridge paths.',
+          id: `worker-stop:${projectId}`,
+        });
         setIsStopping(false);
         return;
       }
@@ -106,6 +111,10 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
       setWorkers(workerState);
     } catch (error) {
       console.warn('Workspace hydrate after cancel failed:', error, '(primary=', primaryError, ')');
+      showFullErrorToast('Could not refresh after stop', error, {
+        fallback: 'The stop request was sent, but the workspace could not refresh.',
+        id: `worker-stop-refresh:${projectId}`,
+      });
     } finally {
       setIsStopping(false);
     }
@@ -150,20 +159,21 @@ export function WorkerNavStrip() {
     showAsActive,
   } = getWorkerDisplayState(currentProject, workers);
 
-  if (!currentProject || !showAsActive || !displayWorkers.length) {
-    return null;
-  }
-
   // Prefer the live activity line over the static "supportingMessage" so the
   // strip reflects what's happening *right now* (e.g. "calling replicate for
   // cast_lyron") instead of a stale per-phase summary. Fall back through
   // substage \u2192 message \u2192 headline so we always have something to show.
   const activity = primaryWorker?.currentActivity ?? null;
   const subStage = primaryWorker?.subStage ?? null;
-  const lineCopy = activity
-    ? `${activity.action.replace(/[_-]+/g, ' ')} ${activity.id || activity.kind || 'asset'}`.trim()
-    : subStage?.label
-      ? subStage.label
+  // Prefer the user-facing substage label over the raw per-asset
+  // activity line. The activity line used to surface here directly
+  // ("edit cast_mei:game", "generate loc_lu_xian") which leaks internal
+  // slugs. The substage already names what's happening and the
+  // sub-counter shows how far, so the activity adds noise.
+  const lineCopy = subStage?.label
+    ? subStage.label
+    : activity
+      ? `${activity.action.replace(/[_-]+/g, ' ')} ${activity.id || activity.kind || 'asset'}`.trim()
       : (supportingMessage || headline);
 
   // Stale-review-gate override — if the last worker status update is
@@ -202,8 +212,22 @@ export function WorkerNavStrip() {
     subProgress?.kind === 'paused' ||
     primaryWorker?.status === 'paused' ||
     /paus|cancel|stopp|user[- ]?stop/i.test(primaryWorker?.message || '');
-  const isFailureSentinel = subProgress?.kind === 'failure' && !isPausedSentinel;
+  const isFailureSentinel =
+    !isPausedSentinel &&
+    (subProgress?.kind === 'failure' || primaryWorker?.status === 'error');
   const isStalledSentinel = subProgress?.kind === 'stalled';
+  const failureMessage = isFailureSentinel
+    ? errorMessageFromUnknown(
+        subProgress?.kind === 'failure'
+          ? subProgress.lastFailureMessage || primaryWorker?.message || lineCopy
+          : primaryWorker?.message || lineCopy,
+        'Project failed',
+      )
+    : null;
+  const failureToastId =
+    currentProject && primaryWorker && failureMessage
+      ? `pipeline-failure:${currentProject.id}:${primaryWorker.id}:${primaryWorker.statusAsOf ?? ''}:${failureMessage.slice(0, 240)}`
+      : null;
   const etaSeconds = primaryWorker?.etaSeconds ?? null;
   const subCounterText =
     subProgress && !isFailureSentinel && !isPausedSentinel && !isStalledSentinel
@@ -213,6 +237,17 @@ export function WorkerNavStrip() {
     etaSeconds != null && !isFailureSentinel && !isPausedSentinel && !isStalledSentinel
       ? formatEtaRelative(etaSeconds)
       : null;
+
+  useEffect(() => {
+    if (!failureToastId || !failureMessage) {
+      return;
+    }
+    showFullErrorToast('Pipeline failed', failureMessage, { id: failureToastId });
+  }, [failureMessage, failureToastId]);
+
+  if (!currentProject || !showAsActive || !displayWorkers.length) {
+    return null;
+  }
 
   // Paused state — user-initiated stop. Distinguished from failure by
   // backend signal (subProgress.kind === 'paused' or worker.status ===
@@ -258,11 +293,10 @@ export function WorkerNavStrip() {
   }
 
   // Failure state — `screenwire_pipeline_jobs.status === 'error'`. The
-  // backend sets `subProgress.kind = "failure"` and pins progress at the
-  // end of the active phase band. The UI surfaces a red failure badge
-  // in place of the progress bar plus an inline Retry CTA.
+  // backend usually sets `subProgress.kind = "failure"`, but older rows
+  // can arrive with status='error' only. Treat either shape as a hard
+  // failure and surface the full message in the inline copy + toast.
   if (isFailureSentinel) {
-    const failureMessage = subProgress?.lastFailureMessage || lineCopy;
     return (
       <div className="nav-worker-strip" data-testid="nav-worker-strip">
         <div className="nav-worker-strip-main">
@@ -271,7 +305,7 @@ export function WorkerNavStrip() {
           </div>
           <div className="nav-worker-strip-copy">
             <span className="nav-worker-strip-message">
-              {primaryWorker?.message || 'Build failed'}
+              {primaryWorker?.message || 'Project failed'}
             </span>
             {failureMessage && failureMessage !== primaryWorker?.message ? (
               <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
@@ -284,7 +318,7 @@ export function WorkerNavStrip() {
           <span
             className="worker-events-badge is-error"
             data-testid="nav-worker-failure-badge"
-            title={failureMessage || 'Build failed'}
+            title={failureMessage || 'Project failed'}
           >
             Failed
           </span>
@@ -318,7 +352,7 @@ export function WorkerNavStrip() {
             {isStaleReviewGate
               ? 'Ready for review — click Continue'
               : isStalledSentinel
-                ? 'Investigating — build appears stalled'
+                ? 'Investigating — project appears stalled'
                 : lineCopy}
           </span>
           {(subCounterText || etaText) && (
@@ -336,7 +370,7 @@ export function WorkerNavStrip() {
           <span
             className="nav-worker-stale-banner nav-worker-stalled-indicator"
             data-testid="nav-worker-stalled-indicator"
-            title={`Build appears stalled (${Math.round(subProgress?.stalledForSeconds ?? 0)}s since last update)`}
+            title={`Project appears stalled (${Math.round(subProgress?.stalledForSeconds ?? 0)}s since last update)`}
           >
             Investigating
           </span>
@@ -350,7 +384,7 @@ export function WorkerNavStrip() {
           </span>
         ) : null}
         <span className="nav-worker-strip-progress">{Math.round(targetProgress)}%</span>
-        <SegmentedPhaseBar
+        <SimpleProgressBar
           totalProgress={targetProgress}
           complete={completedWorkers.length === displayWorkers.length}
         />
@@ -387,6 +421,10 @@ function WorkerResumeButton({
       await API.workers.retry(projectId, workerId);
     } catch (error) {
       console.error('Worker resume failed:', error);
+      showFullErrorToast('Could not resume project', error, {
+        fallback: 'The paused project could not be resumed.',
+        id: `worker-resume:${projectId}:${workerId}`,
+      });
     } finally {
       try {
         const [snapshot, workerState] = await Promise.all([
@@ -397,6 +435,10 @@ function WorkerResumeButton({
         setWorkers(workerState);
       } catch (refreshError) {
         console.error('Post-resume workspace refresh failed:', refreshError);
+        showFullErrorToast('Could not refresh after resume', refreshError, {
+          fallback: 'The resume request finished, but the workspace could not refresh.',
+          id: `worker-resume-refresh:${projectId}:${workerId}`,
+        });
       } finally {
         setIsResuming(false);
       }
@@ -411,8 +453,8 @@ function WorkerResumeButton({
       disabled={isResuming}
       data-testid="nav-worker-resume-btn"
       data-worker-id={workerId}
-      aria-label={pausedMessage ? `Resume paused build: ${pausedMessage}` : 'Resume paused build'}
-      title={pausedMessage ? `Resume: ${pausedMessage}` : 'Resume paused build'}
+      aria-label={pausedMessage ? `Resume paused project: ${pausedMessage}` : 'Resume paused project'}
+      title={pausedMessage ? `Resume: ${pausedMessage}` : 'Resume paused project'}
     >
       <Play size={11} />
       <span>{isResuming ? 'Resuming...' : 'Resume'}</span>
@@ -447,6 +489,10 @@ function WorkerRetryButton({
       await API.workers.retry(projectId, workerId);
     } catch (error) {
       console.error('Worker retry failed:', error);
+      showFullErrorToast('Could not retry project', error, {
+        fallback: 'The failed project could not be re-queued.',
+        id: `worker-retry:${projectId}:${workerId}`,
+      });
     } finally {
       try {
         const [snapshot, workerState] = await Promise.all([
@@ -457,6 +503,10 @@ function WorkerRetryButton({
         setWorkers(workerState);
       } catch (refreshError) {
         console.error('Post-retry workspace refresh failed:', refreshError);
+        showFullErrorToast('Could not refresh after retry', refreshError, {
+          fallback: 'The retry request finished, but the workspace could not refresh.',
+          id: `worker-retry-refresh:${projectId}:${workerId}`,
+        });
       } finally {
         setIsRetrying(false);
       }
@@ -471,8 +521,8 @@ function WorkerRetryButton({
       disabled={isRetrying}
       data-testid="nav-worker-retry-btn"
       data-worker-id={workerId}
-      aria-label={failureMessage ? `Retry failed build: ${failureMessage}` : 'Retry failed build'}
-      title={failureMessage ? `Retry: ${failureMessage}` : 'Retry failed build'}
+      aria-label={failureMessage ? `Retry failed project: ${failureMessage}` : 'Retry failed project'}
+      title={failureMessage ? `Retry: ${failureMessage}` : 'Retry failed project'}
     >
       <RefreshCw size={11} />
       <span>{isRetrying ? 'Retrying...' : 'Retry'}</span>
@@ -480,55 +530,24 @@ function WorkerRetryButton({
   );
 }
 
-// Keep in 1:1 parity with `PHASE_SEGMENTS` in workspace_api.py so the
-// segmented bar matches the backend's checkpoint-aligned progress bands.
-const PHASE_WEIGHTS: readonly number[] = [5, 15, 10, 12, 16, 17, 20, 5] as const;
-const CHECKPOINT_MARKERS: readonly number[] = [20, 42, 58, 75] as const;
-
-/**
- * Segmented checkpoint-aligned phase bar. Each segment's width is its backend-declared
- * progress band. Given an overall 0-100 progress number we walk the
- * weights cumulatively and paint:
- *   - earlier phases  -> fully filled (solid accent)
- *   - active phase    -> partial fill proportional to remainder
- *   - later phases    -> unfilled (outlined only)
- * Monotonic by construction — the bar never goes backwards. Follows
- * the GitHub Actions / PatternFly "segmented progress" convention.
- */
-function SegmentedPhaseBar({ totalProgress, complete }: { totalProgress: number; complete: boolean }) {
+function SimpleProgressBar({ totalProgress, complete }: { totalProgress: number; complete: boolean }) {
   const clamped = Math.max(0, Math.min(100, totalProgress));
-  const segmentFills = PHASE_WEIGHTS.map((weight, idx) => {
-    const segStart = PHASE_WEIGHTS.slice(0, idx).reduce((a, b) => a + b, 0);
-    const remaining = Math.max(0, clamped - segStart);
-    const fillFraction = Math.max(0, Math.min(1, remaining / weight));
-    return { weight, fillFraction };
-  });
   const fillColor = complete ? 'var(--success)' : 'var(--accent)';
   return (
-    <div className="nav-worker-segments" role="progressbar" aria-valuenow={Math.round(clamped)} aria-valuemin={0} aria-valuemax={100}>
-      {segmentFills.map(({ weight, fillFraction }, idx) => (
-        <div
-          key={idx}
-          className="nav-worker-segment"
-          style={{ flexGrow: weight, flexBasis: 0 }}
-        >
-          <div
-            className="nav-worker-segment-fill"
-            style={{
-              width: `${fillFraction * 100}%`,
-              background: fillColor,
-            }}
-          />
-        </div>
-      ))}
-      {CHECKPOINT_MARKERS.map((marker) => (
-        <span
-          key={marker}
-          className="nav-worker-checkpoint-marker"
-          style={{ left: `${marker}%` }}
-          aria-hidden="true"
-        />
-      ))}
+    <div
+      className="nav-worker-segments"
+      role="progressbar"
+      aria-valuenow={Math.round(clamped)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <span
+        className="nav-worker-segment-fill"
+        style={{
+          width: `${clamped}%`,
+          background: fillColor,
+        }}
+      />
     </div>
   );
 }

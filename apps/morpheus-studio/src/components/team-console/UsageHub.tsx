@@ -83,10 +83,10 @@ type CanonicalModel = {
 
 const CANONICAL_MODELS: CanonicalModel[] = [
   {
-    label: 'Grok 4.2 (multi-agent)',
+    label: 'Grok latest',
     family: 'grok',
     unit: 'tokens',
-    matchers: [/grok-4[._-]?2/, /grok-4-2-multi-agent/],
+    matchers: [/grok-latest/],
   },
   {
     label: 'Grok 4.1 Fast (reasoning)',

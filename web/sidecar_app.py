@@ -71,6 +71,7 @@ from pipeline.graph.api import (
     trace_fields as _trace_fields,
 )
 from core.telemetry import activate_run_context, current_phase, current_run_id, emit_event
+from core.visual_references import normalize_visual_references
 from web.workspace_api import (
     append_ui_event,
     build_frame_context,
@@ -874,6 +875,15 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
     else:
         tone = ", ".join(str(item) for item in moods if str(item).strip())
 
+    visual_references = []
+    for ref in normalize_visual_references(onboarding.get("visualReferences"), project_dir=project_dir):
+        visual_references.append(
+            {
+                **ref,
+                "imageUrl": _project_file_url(ref.get("path")),
+            }
+        )
+
     return {
         "title": project_name,
         "logline": first_line or f"{project_name} concept",
@@ -882,6 +892,7 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
         "genre": genre_text,
         "sourceText": source_summary,
         "sourceDocuments": _build_source_documents(project_dir),
+        "visualReferences": visual_references,
     }
 
 
@@ -1053,7 +1064,7 @@ def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
     if job_name == "video_generation" or target_phase == 6:
         return {
             "prelaunch": _finalize_entity_edits_before_phase5,
-            "prelaunch_message": "Refreshing video direction before clip generation...",
+            "prelaunch_message": "Rebuilding prompts before clip generation...",
         }
     return {}
 
@@ -1831,11 +1842,8 @@ _review_runtime = _sidecar_review_runtime.SidecarReviewRuntime(
     app_dir=APP_DIR,
     load_review_entity_changes=load_review_entity_changes,
     load_pipeline_invalidations=load_pipeline_invalidations,
-    graph_collection_name=graph_collection_name,
     current_run_id=current_run_id,
     clear_review_entity_changes=clear_review_entity_changes,
-    xai_api_key=lambda: os.getenv("XAI_API_KEY", ""),
-    xai_client_factory=lambda api_key: XAIClient(api_key=api_key),
     current_project_id=_current_project_id,
     current_request_id=_request_id_var.get,
     tail_text=_tail_text,
@@ -2647,6 +2655,7 @@ app.include_router(
             ensure_pipeline_catchup=_ensure_pipeline_catchup,
             log_exception=log_exception_with_context,
             read_source_document_text=_read_source_document_text,
+            project_file_url=_project_file_url,
         )
     )
 )

@@ -24,21 +24,32 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 
 from pipeline.graph.prompt_assembler import (
+    assemble_cast_identity_prompt,
     assemble_composite_prompt,
     assemble_location_prompt,
     assemble_prop_prompt,
 )
+from pipeline.handlers.location_grid import build_grid_prompt
 from pipeline.graph.runtime_state import (
+    mark_cast_age_identity_asset,
     mark_cast_asset,
     mark_cast_variant_asset,
     mark_location_asset,
     mark_prop_asset,
+    mark_prop_variant_asset,
     project_relative_path,
     save_graph_projection,
 )
-from pipeline.graph.schema import CastStateVariant
+from pipeline.graph.schema import CastAgeVariant, CastStateVariant, PropStateVariant
 from pipeline.graph.store import GraphStore
-from media.paths import cast_composite_path, cast_variant_path, entity_image_candidates
+from media.paths import (
+    cast_age_identity_path,
+    cast_composite_path,
+    cast_variant_path,
+    entity_image_candidates,
+    location_primary_path,
+    prop_image_path,
+)
 from core.telemetry import current_phase, current_run_id
 
 
@@ -76,6 +87,7 @@ def _emit_marker(marker_type: str, **fields: object) -> None:
 
 _SUBSTAGE_LABELS = {
     "cast": ("3a", "Cast composites"),
+    "cast_age_identity": ("3a", "Cast age identities"),
     "locations": ("3a", "Location grids"),
     "props": ("3a", "Prop references"),
 }
@@ -136,7 +148,11 @@ def _dedupe_generation_work_items(items: list[dict], *, include_variant: bool = 
         key = (
             str(item.get("category") or ""),
             str(item.get("entity_id") or ""),
-            str(item.get("variant_tag") or "") if include_variant else "",
+            (
+                f"{item.get('age_tag') or ''}:{item.get('variant_tag') or ''}"
+                if include_variant
+                else str(item.get("age_tag") or "")
+            ),
         )
         if key in seen:
             print(
@@ -175,7 +191,7 @@ def _entity_status(graph, category: str, entity_id: str) -> str:
         node = graph.cast.get(entity_id)
         return str(getattr(node, "composite_status", "") or "").strip() if node else ""
     if category == "locations":
-        node = graph.locations.get(entity_id)
+        node = graph.locations.get(entity_id) or (getattr(graph, "sublocations", {}) or {}).get(entity_id)
         return str(getattr(node, "image_status", "") or "").strip() if node else ""
     if category == "props":
         node = graph.props.get(entity_id)
@@ -191,8 +207,8 @@ def _set_entity_status(graph, category: str, entity_id: str, status: str) -> Non
         if node:
             node.composite_status = status
     elif category == "locations":
-        node = graph.locations.get(entity_id)
-        if node:
+        node = graph.locations.get(entity_id) or (getattr(graph, "sublocations", {}) or {}).get(entity_id)
+        if node and hasattr(node, "image_status"):
             node.image_status = status
     elif category == "props":
         node = graph.props.get(entity_id)
@@ -219,14 +235,20 @@ def _preserve_locked_entity_from_disk(project_dir: Path, graph, category: str, e
         node.composite_status = status
         node.composite_path = str(getattr(current_node, "composite_path", "") or node.composite_path or "")
     elif category == "locations":
-        current_node = current_graph.locations.get(entity_id) if current_graph is not None else None
+        current_node = (
+            current_graph.locations.get(entity_id)
+            or (getattr(current_graph, "sublocations", {}) or {}).get(entity_id)
+            if current_graph is not None
+            else None
+        )
         status = str(getattr(current_node, "image_status", "") or "").strip()
         if status not in LOCKED_ENTITY_IMAGE_STATUSES:
             return False
-        node = graph.locations.get(entity_id)
+        node = graph.locations.get(entity_id) or (getattr(graph, "sublocations", {}) or {}).get(entity_id)
         if not node:
             return False
-        node.image_status = status
+        if hasattr(node, "image_status"):
+            node.image_status = status
         node.primary_image_path = str(getattr(current_node, "primary_image_path", "") or node.primary_image_path or "")
     elif category == "props":
         current_node = current_graph.props.get(entity_id) if current_graph is not None else None
@@ -253,8 +275,12 @@ def _declared_entity_asset_rel(graph, category: str, entity_id: str) -> str:
         node = graph.cast.get(entity_id)
         return str(getattr(node, "composite_path", "") or "").strip() if node else ""
     if category == "locations":
-        node = graph.locations.get(entity_id)
-        return str(getattr(node, "primary_image_path", "") or "").strip() if node else ""
+        node = graph.locations.get(entity_id) or (getattr(graph, "sublocations", {}) or {}).get(entity_id)
+        return str(
+            getattr(node, "primary_image_path", "")
+            or getattr(node, "media_path", "")
+            or ""
+        ).strip() if node else ""
     if category == "props":
         node = graph.props.get(entity_id)
         return str(getattr(node, "image_path", "") or "").strip() if node else ""
@@ -415,6 +441,9 @@ async def generate_one(
     prompt_data = item["prompt_data"]
     category = item["category"]
     entity_id = item["entity_id"]
+    age_tag = str(item.get("age_tag") or "")
+    variant_tag = str(item.get("variant_tag") or "")
+    marker_id = f"{entity_id}:{variant_tag}" if variant_tag else entity_id
     out_abs: Path = item["out_abs"]
     out_abs.parent.mkdir(parents=True, exist_ok=True)
 
@@ -446,7 +475,7 @@ async def generate_one(
             "run_id": run_id or None,
             "phase": phase,
         }
-        if category == "cast":
+        if category in {"cast", "cast_age_identity"}:
             media_style = prompt_data.get("media_style")
             if media_style:
                 body["media_style"] = media_style
@@ -457,7 +486,7 @@ async def generate_one(
     _emit_marker(
         "ACTIVITY",
         kind=category,
-        id=entity_id,
+        id=marker_id,
         action="generate",
         endpoint=endpoint.rsplit("/", 1)[-1],
     )
@@ -481,7 +510,7 @@ async def generate_one(
             _emit_marker(
                 "CHECKPOINT",
                 kind=category,
-                id=entity_id,
+                id=marker_id,
                 status="failed",
                 error_type=error_type,
                 duration_ms=duration_ms,
@@ -490,6 +519,8 @@ async def generate_one(
                 "success": False,
                 "category": category,
                 "entity_id": entity_id,
+                "age_tag": age_tag,
+                "variant_tag": variant_tag,
                 "path": str(out_abs),
                 "error": detail,
             }
@@ -507,7 +538,7 @@ async def generate_one(
         _emit_marker(
             "CHECKPOINT",
             kind=category,
-            id=entity_id,
+            id=marker_id,
             status="succeeded",
             path=rel_path,
             model=model_used,
@@ -517,6 +548,8 @@ async def generate_one(
             "success": True,
             "category": category,
             "entity_id": entity_id,
+            "age_tag": age_tag,
+            "variant_tag": variant_tag,
             "path": str(out_abs),
             "locked_reference": bool(response_payload.get("locked_reference")),
         }
@@ -525,7 +558,7 @@ async def generate_one(
         _emit_marker(
             "CHECKPOINT",
             kind=category,
-            id=entity_id,
+            id=marker_id,
             status="failed",
             error_type=type(exc).__name__,
             duration_ms=duration_ms,
@@ -534,6 +567,8 @@ async def generate_one(
             "success": False,
             "category": category,
             "entity_id": entity_id,
+            "age_tag": age_tag,
+            "variant_tag": variant_tag,
             "path": str(out_abs),
             "error": str(exc),
         }
@@ -613,44 +648,62 @@ def _world_prompt_for_cast_reference(graph) -> str:
     return str(getattr(world, "era", "") or "").strip()
 
 
-def _variant_edit_prompt(cast, variant: CastStateVariant, *, world_prompt: str = "") -> str:
+def _variant_detail_text(variant: CastStateVariant) -> str:
+    parts = [
+        str(getattr(variant, "description", "") or "").strip(),
+        str(getattr(variant, "clothing", "") or "").strip(),
+        str(getattr(variant, "top", "") or "").strip(),
+        str(getattr(variant, "bottom", "") or "").strip(),
+        str(getattr(variant, "headwear", "") or "").strip(),
+        str(getattr(variant, "footwear", "") or "").strip(),
+        str(getattr(variant, "accessory", "") or "").strip(),
+        str(getattr(variant, "condition", "") or "").strip(),
+    ]
+    return "; ".join(part for part in parts if part)
+
+
+def _variant_edit_prompt(cast, variant: CastStateVariant, *, age_tag: str = "default", world_prompt: str = "") -> str:
     tag = str(variant.state_tag or "").strip() or "base"
-    description = str(variant.description or "").strip()
-    instruction = description or _CAST_STATE_EDIT_INSTRUCTIONS.get(
+    details = _variant_detail_text(variant)
+    instruction = details or _CAST_STATE_EDIT_INSTRUCTIONS.get(
         tag,
-        f"make the character appear in the '{_humanize_tag(tag)}' state while preserving identity, wardrobe silhouette, face, body proportions, and art style",
+        f"make the character appear in the '{_humanize_tag(tag)}' state while preserving identity, face, body proportions, and art style",
     )
     name = _cast_display_name(cast) or "this character"
+    age = str(age_tag or "").strip() or "default"
+    age_line = "" if age == "default" else f"Active age identity source: '{_humanize_tag(age)}'. Preserve this age tier exactly.\n"
     world_line = (
-        "World and period lock: "
+        "State-era grounding: "
         + world_prompt
-        + ". Apply this era as a period constraint for grooming, textile logic, hair styling, uniform logic, and social role. Do not modernize clothing, tailoring, military dress, shoes, cosmetics, or hair. Do not add shared-world props, technology, vehicles, signage, architecture, headphones, electronics, weapons, documents, or background locations unless explicitly required by this state variant.\n"
+        + ". Use this only for plausible grooming, textile, footwear, and accessory logic. Do not add shared-world props, technology, vehicles, signage, architecture, weapons, documents, or background locations unless explicitly required by this state variant.\n"
         if world_prompt
         else ""
     )
     return (
         f"Create one portrait-format full-body image of {name}: state '{_humanize_tag(tag)}'.\n"
         f"Edit instruction: {instruction}.\n"
+        + age_line
         + world_line
-        + "Use the source image as the identity lock. Preserve the same character, face, body proportions, "
-        "core wardrobe design, pose readability, background simplicity, and visual style. Only change the "
-        "appearance details required by this state variant. Output exactly one person, one centered character only, one body, one pose, "
+        + "Use the source image as the CastIdentity lock for this age. Preserve the same character, species anatomy, face, body proportions, "
+        "age tier, pose readability, background simplicity, and visual style. Apply only the wardrobe, accessory, hair, injury, condition, "
+        "or surface details required by this CastStateVariant. Output exactly one person, one centered character only, one body, one pose, "
         "plain background, no contact-sheet layout. No companions, duplicate bodies, alternate versions, team lineup, "
         "front-back turnarounds, split panels, poster layout, nameplate, caption, typography, logo, watermark, UI, "
         "annotation panel, or readable text anywhere in the image."
     )
 
 
-def _collect_frame_state_tags(graph, cast_id: str) -> dict[str, str]:
-    tags: dict[str, str] = {}
+def _collect_frame_state_tags(graph, cast_id: str) -> dict[tuple[str, str], str]:
+    tags: dict[tuple[str, str], str] = {}
     for frame in graph.frames.values():
         for state in getattr(frame, "cast_visible", []) or []:
             if state.cast_id != cast_id:
                 continue
-            tag = str(state.active_state_tag or state.state or "").strip()
-            if not tag or tag == "base":
+            tag = str(state.active_state_tag or state.state or "base").strip() or "base"
+            age = str(getattr(state, "active_age", "") or "").strip() or "default"
+            if age == "default" and tag == "base":
                 continue
-            tags.setdefault(tag, frame.frame_id)
+            tags.setdefault((age, tag), frame.frame_id)
     return tags
 
 
@@ -665,13 +718,20 @@ def _ensure_cast_state_variants_from_frames(graph) -> int:
             )
             created += 1
     for cast_id, cast in graph.cast.items():
-        for tag, frame_id in _collect_frame_state_tags(graph, cast_id).items():
-            if tag in cast.state_variants:
-                variant = cast.state_variants[tag]
+        for (age_tag, tag), frame_id in _collect_frame_state_tags(graph, cast_id).items():
+            age = age_tag or "default"
+            age_variant = cast.age_variants.get(age)
+            if age_variant is None:
+                age_variant = CastAgeVariant(tag=age)
+                cast.age_variants[age] = age_variant
+                created += 1
+            if tag in age_variant.states:
+                variant = age_variant.states[tag]
                 if not variant.trigger_frame:
                     variant.trigger_frame = frame_id
                 continue
-            cast.state_variants[tag] = CastStateVariant(
+            age_variant.states[tag] = CastStateVariant(
+                parent_node_id=cast_id,
                 state_tag=tag,
                 description="",
                 derived_from="base",
@@ -684,6 +744,17 @@ def _ensure_cast_state_variants_from_frames(graph) -> int:
 def _cast_base_reference_path(project_dir: Path, cast_id: str, cast) -> Path:
     rel = str(cast.composite_path or "").strip() or cast_composite_path(cast_id)
     return project_dir / rel
+
+
+def _cast_identity_reference_path(project_dir: Path, cast_id: str, cast, *, age_tag: str = "default") -> Path:
+    age = str(age_tag or "").strip() or "default"
+    if age == "default":
+        return _cast_base_reference_path(project_dir, cast_id, cast)
+    age_variant = (getattr(cast, "age_variants", {}) or {}).get(age)
+    rel = ""
+    if age_variant is not None:
+        rel = str(getattr(age_variant, "media_path", "") or getattr(age_variant, "image_path", "") or "").strip()
+    return project_dir / (rel or cast_age_identity_path(cast_id, age))
 
 
 def _project_base_cast_variant_assets(
@@ -753,71 +824,108 @@ def _project_base_cast_variant_assets(
     return projected
 
 
+def _build_cast_age_identity_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
+    work_items: list[dict] = []
+    projected_results: list[dict] = []
+
+    for cast_id, cast in sorted(graph.cast.items()):
+        for age_tag, age_variant in sorted((cast.age_variants or {}).items()):
+            age = str(getattr(age_variant, "tag", "") or age_tag or "").strip()
+            if not age or age == "default":
+                continue
+            prompt_data = assemble_cast_identity_prompt(graph, cast_id, age_tag=age)
+            out_rel = prompt_data["out_path"]
+            out_abs = project_dir / out_rel
+
+            existing_media_path = str(getattr(age_variant, "media_path", "") or getattr(age_variant, "image_path", "") or "").strip()
+            existing_path = project_dir / existing_media_path if existing_media_path else out_abs
+            if skip_existing and _is_decodable_entity_asset(existing_path):
+                projected_results.append(
+                    {
+                        "success": True,
+                        "existing": True,
+                        "category": "cast_age_identity",
+                        "entity_id": cast_id,
+                        "age_tag": age,
+                        "path": str(existing_path),
+                    }
+                )
+                continue
+
+            work_items.append(
+                {
+                    "project_dir": project_dir,
+                    "category": "cast_age_identity",
+                    "entity_id": cast_id,
+                    "age_tag": age,
+                    "prompt_data": prompt_data,
+                    "out_rel": out_rel,
+                    "out_abs": out_abs,
+                }
+            )
+
+    return work_items, projected_results
+
+
+def _iter_cast_state_variants(cast) -> list[tuple[str, str, CastStateVariant]]:
+    variants: list[tuple[str, str, CastStateVariant]] = []
+    seen: set[tuple[str, str]] = set()
+    for age_tag, age_variant in sorted((getattr(cast, "age_variants", {}) or {}).items()):
+        age = str(getattr(age_variant, "tag", "") or age_tag or "").strip()
+        if not age:
+            age = "default"
+        for tag, variant in sorted((getattr(age_variant, "states", {}) or {}).items()):
+            state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip() or "base"
+            seen.add((age, state_tag))
+            variants.append((age, state_tag, variant))
+    for tag, variant in sorted((getattr(cast, "state_variants", {}) or {}).items()):
+        state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip() or "base"
+        key = ("default", state_tag)
+        if key in seen:
+            continue
+        variants.append(("default", state_tag, variant))
+    return variants
+
+
 def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
     work_items: list[dict] = []
     projected_results: list[dict] = []
     world_prompt = _world_prompt_for_cast_reference(graph)
 
     for cast_id, cast in sorted(graph.cast.items()):
-        base_path = _cast_base_reference_path(project_dir, cast_id, cast)
-        if not base_path.exists():
-            # Variants depend on the base composite as the image-edit
-            # input. If the base never landed (Replicate 502, model
-            # rejection, prompt error, etc.), every variant for this
-            # cast member is silently dropped — which is the live
-            # symptom we surfaced 2026-04-28: a project's graph
-            # has `cast_X.state_variants = {wonderstruck, contemplative}`
-            # but `screenwire_project_assets` has neither the base
-            # `_ref.png` nor any `<tag>_ref.png` rows. The user sees
-            # "no variants exist" with no telemetry to explain why.
-            #
-            # Emit a CHECKPOINT marker per skipped variant so the UI's
-            # Recent Failures strip + the events table both surface
-            # the cause. Use status="skipped" so circuit-breaker /
-            # retry logic doesn't treat this as a generation failure
-            # — the variant didn't fail, it never ran.
-            skipped_tags = sorted(
-                tag for tag, variant in cast.state_variants.items()
-                if str(tag or variant.state_tag or "").strip() not in ("", "base")
-            )
-            if skipped_tags:
+        for age_tag, tag, variant in _iter_cast_state_variants(cast):
+            base_path = _cast_identity_reference_path(project_dir, cast_id, cast, age_tag=age_tag)
+            if not _is_decodable_entity_asset(base_path):
+                id_suffix = f"{age_tag}:{tag}" if age_tag != "default" else tag
                 print(
-                    f"  SKIP: {len(skipped_tags)} cast variant(s) for {cast_id} — "
-                    f"missing base composite {base_path}. Tags: {skipped_tags}"
+                    f"  SKIP: cast variant {cast_id}:{id_suffix} — "
+                    f"missing age identity reference {base_path}"
                 )
-                for tag in skipped_tags:
-                    _emit_marker(
-                        "CHECKPOINT",
-                        kind="cast_variant",
-                        id=f"{cast_id}:{tag}",
-                        status="skipped",
-                        reason="base_composite_missing",
-                        base_path=str(base_path),
-                        duration_ms=0,
-                    )
-            else:
-                # No variants requested for this cast member — nothing
-                # to skip and no need to clutter logs.
-                pass
-            continue
-
-        for tag, variant in sorted(cast.state_variants.items()):
-            tag = str(tag or variant.state_tag or "").strip()
-            if not tag or tag == "base":
+                _emit_marker(
+                    "CHECKPOINT",
+                    kind="cast_variant",
+                    id=f"{cast_id}:{id_suffix}",
+                    status="skipped",
+                    reason="age_identity_missing",
+                    base_path=str(base_path),
+                    duration_ms=0,
+                )
                 continue
             variant.state_tag = tag
-            out_rel = cast_variant_path(cast_id, tag)
+            variant.parent_node_id = variant.parent_node_id or cast_id
+            out_rel = cast_variant_path(cast_id, tag, age_tag=age_tag)
             out_abs = project_dir / out_rel
 
             existing_media_path = (variant.media_path or variant.image_path or "").strip()
             existing_path = project_dir / existing_media_path if existing_media_path else out_abs
-            if skip_existing and _is_valid_asset(existing_path):
+            if skip_existing and _is_decodable_entity_asset(existing_path):
                 projected_results.append(
                     {
                         "success": True,
                         "existing": True,
                         "category": "cast_variant",
                         "entity_id": cast_id,
+                        "age_tag": age_tag,
                         "variant_tag": tag,
                         "path": str(existing_path),
                     }
@@ -829,14 +937,303 @@ def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: b
                     "project_dir": project_dir,
                     "category": "cast_variant",
                     "entity_id": cast_id,
+                    "age_tag": age_tag,
                     "variant_tag": tag,
                     "base_abs": base_path,
                     "out_rel": out_rel,
                     "out_abs": out_abs,
-                    "prompt": _variant_edit_prompt(cast, variant, world_prompt=world_prompt),
+                    "prompt": _variant_edit_prompt(cast, variant, age_tag=age_tag, world_prompt=world_prompt),
                 }
             )
 
+    return work_items, projected_results
+
+
+def _prop_base_reference_path(project_dir: Path, prop_id: str, prop) -> Path:
+    rel = str(getattr(prop, "image_path", "") or "").strip() or prop_image_path(prop_id)
+    return project_dir / rel
+
+
+def _prop_variant_detail_text(variant: PropStateVariant) -> str:
+    parts = [
+        str(getattr(variant, "name", "") or "").strip(),
+        str(getattr(variant, "description", "") or "").strip(),
+        str(getattr(variant, "appearance", "") or "").strip(),
+        str(getattr(variant, "operation", "") or "").strip(),
+        str(getattr(variant, "use", "") or "").strip(),
+        ", ".join(str(item).strip() for item in (getattr(variant, "states", []) or []) if str(item).strip()),
+    ]
+    return "; ".join(part for part in parts if part)
+
+
+def _prop_variant_edit_prompt(prop, variant: PropStateVariant) -> str:
+    tag = str(getattr(variant, "state_tag", "") or "").strip() or "base"
+    details = _prop_variant_detail_text(variant) or (
+        f"make the object appear in the '{_humanize_tag(tag)}' state"
+    )
+    name = str(getattr(prop, "name", "") or getattr(prop, "prop_id", "") or "this prop").strip()
+    base_details = " ".join(
+        part
+        for part in [
+            str(getattr(prop, "description", "") or "").strip(),
+            str(getattr(prop, "appearance", "") or "").strip(),
+            str(getattr(prop, "use", "") or "").strip(),
+        ]
+        if part
+    )
+    base_line = f"Base object identity: {base_details}\n" if base_details else ""
+    return (
+        f"Create one object-only reference image of {name}: prop state '{_humanize_tag(tag)}'.\n"
+        f"Edit instruction: {details}.\n"
+        + base_line
+        + "Use the source image as the PropIdentity lock. Preserve the same object identity, silhouette, scale, "
+        "materials, manufacturing logic, visual style, and neutral presentation. Apply only the visible state details "
+        "required by this PropStateVariant, such as open/closed position, damage, light, wear, contents, operation, "
+        "surface condition, or held-action evidence. Do not redesign the prop into a new object and do not add story "
+        "subjects outside the prop state. Output exactly one object reference on a neutral surface: no people, no hands, "
+        "no faces, no readable text, no pseudo-writing, no labels, no logos, no watermarks, no UI, no split panels, "
+        "no before-and-after layout."
+    )
+
+
+def _build_prop_variant_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
+    work_items: list[dict] = []
+    projected_results: list[dict] = []
+    for prop_id, prop in sorted(graph.props.items()):
+        for tag, variant in sorted((getattr(prop, "state_variants", {}) or {}).items()):
+            state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip()
+            if not state_tag or state_tag == "base":
+                continue
+            base_path = _prop_base_reference_path(project_dir, prop_id, prop)
+            if not _is_decodable_entity_asset(base_path):
+                print(
+                    f"  SKIP: prop variant {prop_id}:{state_tag} — "
+                    f"missing base prop reference {base_path}"
+                )
+                _emit_marker(
+                    "CHECKPOINT",
+                    kind="prop_variant",
+                    id=f"{prop_id}:{state_tag}",
+                    status="skipped",
+                    reason="base_prop_missing",
+                    base_path=str(base_path),
+                    duration_ms=0,
+                )
+                continue
+            prompt_data = assemble_prop_prompt(graph, prop_id, state_tag=state_tag)
+            out_rel = str(prompt_data["out_path"])
+            out_abs = project_dir / out_rel
+            existing_media_path = str(getattr(variant, "media_path", "") or getattr(variant, "image_path", "") or "").strip()
+            existing_path = project_dir / existing_media_path if existing_media_path else out_abs
+            if skip_existing and _is_decodable_entity_asset(existing_path):
+                projected_results.append(
+                    {
+                        "success": True,
+                        "existing": True,
+                        "category": "prop_variant",
+                        "entity_id": prop_id,
+                        "variant_tag": state_tag,
+                        "path": str(existing_path),
+                    }
+                )
+                continue
+            work_items.append(
+                {
+                    "project_dir": project_dir,
+                    "category": "prop_variant",
+                    "entity_id": prop_id,
+                    "variant_tag": state_tag,
+                    "base_abs": base_path,
+                    "prompt": _prop_variant_edit_prompt(prop, variant),
+                    "size": prompt_data.get("size", "landscape_16_9"),
+                    "prompt_data": prompt_data,
+                    "out_rel": out_rel,
+                    "out_abs": out_abs,
+                }
+            )
+    return work_items, projected_results
+
+
+def _location_base_reference_path(project_dir: Path, location_id: str, location) -> Path:
+    rel = str(
+        getattr(location, "media_path", "")
+        or getattr(location, "primary_image_path", "")
+        or ""
+    ).strip() or location_primary_path(location_id)
+    return project_dir / rel
+
+
+_LOCATION_SINGLE_REFERENCE_DIRECTIVE = (
+    "Single coherent reference image only. No split panels, no labels, no collage, "
+    "no character presence. Environmental focus with production-design clarity."
+)
+
+
+def _location_state_edit_prompt(
+    graph,
+    sublocation,
+    prompt_data: dict,
+    *,
+    template_type: str = "exterior",
+) -> str:
+    location_id = str(getattr(sublocation, "location_id", "") or prompt_data.get("location_id") or "").strip()
+    parent_id = str(getattr(sublocation, "parent_location_id", "") or "").strip()
+    parent = (getattr(graph, "locations", {}) or {}).get(parent_id)
+    parent_name = str(getattr(parent, "name", "") or parent_id or "the parent location").strip()
+    sub_name = str(getattr(sublocation, "name", "") or location_id or "this sublocation").strip()
+    details = " ".join(
+        part
+        for part in [
+            str(getattr(sublocation, "description", "") or "").strip(),
+            str(getattr(sublocation, "size", "") or "").strip(),
+            str(getattr(sublocation, "structures", "") or "").strip(),
+            str(getattr(sublocation, "appearance", "") or "").strip(),
+            str(getattr(sublocation, "northfacing", "") or "").strip(),
+            str(getattr(sublocation, "southfacing", "") or "").strip(),
+            str(getattr(sublocation, "eastfacing", "") or "").strip(),
+            str(getattr(sublocation, "westfacing", "") or "").strip(),
+            str(getattr(sublocation, "exterior_view", "") or "").strip(),
+        ]
+        if part
+    )
+    prompt_text = str(prompt_data.get("prompt") or "").strip()
+    landmarks: list[str] = []
+    for landmark in getattr(sublocation, "landmarks", []) or []:
+        tag = str(getattr(landmark, "tag", "") or "").strip()
+        desc = str(getattr(landmark, "visual_description", "") or "").strip()
+        placement = ", ".join(
+            part
+            for part in [
+                str(getattr(landmark, "wall_or_floor", "") or "").strip(),
+                str(getattr(landmark, "fixed_or_movable", "") or "").strip(),
+            ]
+            if part
+        )
+        if tag and desc:
+            landmarks.append(f"{tag} ({placement}): {desc}" if placement else f"{tag}: {desc}")
+        elif desc:
+            landmarks.append(desc)
+    landmark_line = f" Required fixed landmarks: {'; '.join(landmarks)}." if landmarks else ""
+
+    prompt_text = prompt_text.replace(_LOCATION_SINGLE_REFERENCE_DIRECTIVE, "").strip()
+    state_details = details or prompt_text
+    base_prompt = (
+        f"location state '{location_id}' ({sub_name}) inside {parent_name}. "
+        f"Active sublocation/state details: {state_details}."
+        + landmark_line
+        + " Use this sublocation as the active environmental reference, not the broad parent overview."
+    )
+    selected_template_type = str(template_type or prompt_data.get("template_type") or "exterior").strip() or "exterior"
+    try:
+        grid_prompt = build_grid_prompt(
+            base_prompt=base_prompt,
+            template_type=selected_template_type,
+        )
+    except ValueError:
+        grid_prompt = build_grid_prompt(
+            base_prompt=base_prompt,
+            template_type="exterior",
+        )
+
+    return (
+        "Use the source image as the LocationIdentity lock for the owning location. "
+        "Preserve the same world era, technology level, architectural language, materials, scale, atmospheric logic, visual style, "
+        "and production-design continuity.\n"
+        "Generate this sublocation in the same 2x2 directional grid style as the owning location.\n"
+        + grid_prompt
+        + "\nApply only the sublocation/state details declared for this location id, including spatial orientation anchors and fixed "
+        "landmarks. Do not introduce new story subjects, new technology, new signage, new props, vehicles, weapons, documents, or "
+        "extra architecture unless explicitly required by this sublocation/state. No people, no global title, no caption, no "
+        "watermark, no UI, no readable text beyond the four small directional labels."
+    )
+
+
+def _build_location_state_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
+    work_items: list[dict] = []
+    projected_results: list[dict] = []
+    for location_id, sublocation in sorted((getattr(graph, "sublocations", {}) or {}).items()):
+        parent_id = str(getattr(sublocation, "parent_location_id", "") or "").strip()
+        parent = (getattr(graph, "locations", {}) or {}).get(parent_id)
+        if parent is None:
+            print(f"  SKIP: location state {location_id} — missing parent location {parent_id or '<none>'}")
+            _emit_marker(
+                "CHECKPOINT",
+                kind="location_state",
+                id=location_id,
+                status="skipped",
+                reason="parent_location_missing",
+                parent_location_id=parent_id,
+                duration_ms=0,
+            )
+            continue
+        base_path = _location_base_reference_path(project_dir, parent_id, parent)
+        if not _is_decodable_entity_asset(base_path):
+            print(
+                f"  SKIP: location state {location_id} — "
+                f"missing parent location reference {base_path}"
+            )
+            _emit_marker(
+                "CHECKPOINT",
+                kind="location_state",
+                id=location_id,
+                status="skipped",
+                reason="parent_location_reference_missing",
+                base_path=str(base_path),
+                duration_ms=0,
+            )
+            continue
+        prompt_data = assemble_location_prompt(graph, location_id)
+        parent_prompt_data: dict = {}
+        try:
+            parent_prompt_data = assemble_location_prompt(graph, parent_id)
+        except Exception:
+            parent_prompt_data = {}
+        parent_template_type = str(
+            parent_prompt_data.get("template_type")
+            or prompt_data.get("template_type")
+            or "exterior"
+        )
+        out_rel = str(prompt_data["out_path"])
+        out_abs = project_dir / out_rel
+        existing_media_path = str(
+            getattr(sublocation, "media_path", "")
+            or getattr(sublocation, "primary_image_path", "")
+            or ""
+        ).strip()
+        existing_path = project_dir / existing_media_path if existing_media_path else out_abs
+        if skip_existing and _is_decodable_entity_asset(existing_path):
+            projected_results.append(
+                {
+                    "success": True,
+                    "existing": True,
+                    "category": "location_state",
+                    "entity_id": location_id,
+                    "parent_location_id": parent_id,
+                    "variant_tag": location_id,
+                    "path": str(existing_path),
+                }
+            )
+            continue
+        work_items.append(
+            {
+                "project_dir": project_dir,
+                "category": "location_state",
+                "entity_id": location_id,
+                "parent_location_id": parent_id,
+                "variant_tag": location_id,
+                "base_abs": base_path,
+                "prompt": _location_state_edit_prompt(
+                    graph,
+                    sublocation,
+                    prompt_data,
+                    template_type=parent_template_type,
+                ),
+                "size": prompt_data.get("size", "landscape_16_9"),
+                "prompt_data": prompt_data,
+                "out_rel": out_rel,
+                "out_abs": out_abs,
+            }
+        )
     return work_items, projected_results
 
 
@@ -851,6 +1248,8 @@ async def generate_cast_variant_one(
 
     cast_id = item["entity_id"]
     tag = item["variant_tag"]
+    age_tag = str(item.get("age_tag") or "default")
+    marker_id = f"{cast_id}:{age_tag}:{tag}" if age_tag != "default" else f"{cast_id}:{tag}"
     out_abs: Path = item["out_abs"]
     out_abs.parent.mkdir(parents=True, exist_ok=True)
     started = _time.monotonic()
@@ -858,7 +1257,7 @@ async def generate_cast_variant_one(
     _emit_marker(
         "ACTIVITY",
         kind="cast_variant",
-        id=f"{cast_id}:{tag}",
+        id=marker_id,
         action="edit",
         endpoint="edit-image",
     )
@@ -893,7 +1292,7 @@ async def generate_cast_variant_one(
             _emit_marker(
                 "CHECKPOINT",
                 kind="cast_variant",
-                id=f"{cast_id}:{tag}",
+                id=marker_id,
                 status="failed",
                 error_type=error_type,
                 duration_ms=duration_ms,
@@ -902,6 +1301,7 @@ async def generate_cast_variant_one(
                 "success": False,
                 "category": "cast_variant",
                 "entity_id": cast_id,
+                "age_tag": age_tag,
                 "variant_tag": tag,
                 "path": str(out_abs),
                 "error": detail,
@@ -915,7 +1315,7 @@ async def generate_cast_variant_one(
         _emit_marker(
             "CHECKPOINT",
             kind="cast_variant",
-            id=f"{cast_id}:{tag}",
+            id=marker_id,
             status="succeeded",
             path=item["out_rel"],
             model=model_used,
@@ -925,6 +1325,7 @@ async def generate_cast_variant_one(
             "success": True,
             "category": "cast_variant",
             "entity_id": cast_id,
+            "age_tag": age_tag,
             "variant_tag": tag,
             "path": str(out_abs),
         }
@@ -933,7 +1334,7 @@ async def generate_cast_variant_one(
         _emit_marker(
             "CHECKPOINT",
             kind="cast_variant",
-            id=f"{cast_id}:{tag}",
+            id=marker_id,
             status="failed",
             error_type=type(exc).__name__,
             duration_ms=duration_ms,
@@ -942,6 +1343,7 @@ async def generate_cast_variant_one(
             "success": False,
             "category": "cast_variant",
             "entity_id": cast_id,
+            "age_tag": age_tag,
             "variant_tag": tag,
             "path": str(out_abs),
             "error": str(exc),
@@ -961,15 +1363,15 @@ async def generate_cast_variant_batch(
     results: list[dict] = []
     grouped: dict[str, list[dict]] = defaultdict(list)
     for item in items:
-        grouped[str(item.get("entity_id") or "")].append(item)
+        grouped[f"{item.get('entity_id') or ''}:{item.get('age_tag') or 'default'}"].append(item)
     cast_groups = list(grouped.items())
 
     async def generate_variant_group(client: httpx.AsyncClient, group_items: list[dict]) -> list[dict]:
-        # A cast may have several state variants, but identity-lock edits
-        # should not race each other for the same source composite. Running
-        # one prompt at a time per cast keeps logs, output paths, and model
-        # context deterministic while still allowing different cast members
-        # to render in parallel.
+        # A cast age may have several state variants, but identity-lock edits
+        # should not race each other for the same source identity image.
+        # Running one prompt at a time per cast-age keeps logs, output paths,
+        # and model context deterministic while still allowing different age
+        # sources to render in parallel.
         group_results: list[dict] = []
         for group_item in group_items:
             group_results.append(await generate_cast_variant_one(client, group_item, run_id=run_id, phase=phase))
@@ -983,7 +1385,7 @@ async def generate_cast_variant_batch(
             prompt_count = sum(len(group_items) for _, group_items in batch)
             print(
                 f"  Variant batch {batch_num}/{total_batches} — dispatching "
-                f"{prompt_count} item(s) across {len(batch)} cast member(s)"
+                f"{prompt_count} item(s) across {len(batch)} cast-age group(s)"
             )
             tasks = [
                 asyncio.create_task(generate_variant_group(client, group_items))
@@ -1000,7 +1402,7 @@ async def generate_cast_variant_batch(
                         batch_success += 1
                         print(
                             f"  OK: {Path(result['path']).name} "
-                            f"({completed_idx}/{len(batch)} cast group in variant batch)"
+                            f"({completed_idx}/{len(batch)} cast-age group in variant batch)"
                         )
                     else:
                         failed += 1
@@ -1011,6 +1413,186 @@ async def generate_cast_variant_batch(
                         )
             print(
                 f"  Variant batch {batch_num}/{total_batches} complete — "
+                f"{batch_success} OK, {batch_failed} failed"
+            )
+
+    return success, failed, results
+
+
+async def generate_state_edit_one(
+    client: httpx.AsyncClient,
+    item: dict,
+    *,
+    run_id: str = "",
+    phase: str = "",
+) -> dict:
+    """Generate a state-level reference by editing a base reference image."""
+    import time as _time
+
+    category = str(item.get("category") or "state_variant")
+    entity_id = str(item.get("entity_id") or "")
+    tag = str(item.get("variant_tag") or "")
+    marker_id = f"{entity_id}:{tag}" if tag and tag != entity_id else entity_id
+    out_abs: Path = item["out_abs"]
+    out_abs.parent.mkdir(parents=True, exist_ok=True)
+    started = _time.monotonic()
+
+    _emit_marker(
+        "ACTIVITY",
+        kind=category,
+        id=marker_id,
+        action="edit",
+        endpoint="edit-image",
+    )
+
+    body = {
+        "input_path": str(item["base_abs"]),
+        "prompt": item["prompt"],
+        "size": str(item.get("size") or "landscape_16_9"),
+        "output_path": str(out_abs),
+        "output_format": "png",
+        "run_id": run_id or None,
+        "phase": phase,
+    }
+
+    try:
+        resp = await client.post(f"{SERVER_URL}/internal/edit-image", json=body, timeout=300)
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        if resp.status_code == 502:
+            detail = "502 prediction failure"
+            error_type = "MODEL_ERROR"
+            try:
+                payload = resp.json()
+                detail_payload = payload.get("detail", detail)
+                if isinstance(detail_payload, dict):
+                    error_type = str(detail_payload.get("failure_type") or error_type)
+                    detail = str(detail_payload.get("error") or detail)
+                else:
+                    detail = str(detail_payload)
+            except Exception:
+                if resp.text:
+                    detail = resp.text
+            _emit_marker(
+                "CHECKPOINT",
+                kind=category,
+                id=marker_id,
+                status="failed",
+                error_type=error_type,
+                duration_ms=duration_ms,
+            )
+            return {
+                "success": False,
+                "category": category,
+                "entity_id": entity_id,
+                "variant_tag": tag,
+                "parent_location_id": item.get("parent_location_id", ""),
+                "path": str(out_abs),
+                "error": detail,
+            }
+        resp.raise_for_status()
+        try:
+            response_payload = resp.json() if resp.content else {}
+        except Exception:
+            response_payload = {}
+        model_used = str(response_payload.get("model") or "")
+        _emit_marker(
+            "CHECKPOINT",
+            kind=category,
+            id=marker_id,
+            status="succeeded",
+            path=item["out_rel"],
+            model=model_used,
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": True,
+            "category": category,
+            "entity_id": entity_id,
+            "variant_tag": tag,
+            "parent_location_id": item.get("parent_location_id", ""),
+            "path": str(out_abs),
+            "base_path": str(item["base_abs"]),
+        }
+    except Exception as exc:
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind=category,
+            id=marker_id,
+            status="failed",
+            error_type=type(exc).__name__,
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": False,
+            "category": category,
+            "entity_id": entity_id,
+            "variant_tag": tag,
+            "parent_location_id": item.get("parent_location_id", ""),
+            "path": str(out_abs),
+            "error": str(exc),
+        }
+
+
+async def generate_state_edit_batch(
+    items: list[dict],
+    *,
+    batch_size: int,
+    run_id: str = "",
+    phase: str = "",
+) -> tuple[int, int, list[dict]]:
+    batch_size = min(batch_size, 10)
+    success = 0
+    failed = 0
+    results: list[dict] = []
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for item in items:
+        group_key = str(item.get("parent_location_id") or item.get("entity_id") or "")
+        grouped[group_key].append(item)
+    groups = list(grouped.items())
+
+    async def generate_group(client: httpx.AsyncClient, group_items: list[dict]) -> list[dict]:
+        group_results: list[dict] = []
+        for group_item in group_items:
+            group_results.append(await generate_state_edit_one(client, group_item, run_id=run_id, phase=phase))
+        return group_results
+
+    async with httpx.AsyncClient() as client:
+        for i in range(0, len(groups), batch_size):
+            batch = groups[i:i + batch_size]
+            batch_num = (i // batch_size) + 1
+            total_batches = (len(groups) + batch_size - 1) // batch_size
+            prompt_count = sum(len(group_items) for _, group_items in batch)
+            print(
+                f"  State edit batch {batch_num}/{total_batches} — dispatching "
+                f"{prompt_count} item(s) across {len(batch)} source group(s)"
+            )
+            tasks = [
+                asyncio.create_task(generate_group(client, group_items))
+                for _, group_items in batch
+            ]
+            batch_success = 0
+            batch_failed = 0
+            for completed_idx, task in enumerate(asyncio.as_completed(tasks), 1):
+                group_results = await task
+                for result in group_results:
+                    results.append(result)
+                    if result.get("success"):
+                        success += 1
+                        batch_success += 1
+                        print(
+                            f"  OK: {Path(result['path']).name} "
+                            f"({completed_idx}/{len(batch)} source group in state edit batch)"
+                        )
+                    else:
+                        failed += 1
+                        batch_failed += 1
+                        print(
+                            f"  FAIL: {Path(result['path']).name} — "
+                            f"{result.get('error', 'unknown')}"
+                        )
+            print(
+                f"  State edit batch {batch_num}/{total_batches} complete — "
                 f"{batch_success} OK, {batch_failed} failed"
             )
 
@@ -1111,7 +1693,7 @@ def main() -> None:
                         )
                         continue
             elif category == "locations":
-                entity_obj = graph.locations.get(entity_id)
+                entity_obj = graph.locations.get(entity_id) or (getattr(graph, "sublocations", {}) or {}).get(entity_id)
                 if entity_obj and getattr(entity_obj, "image_status", "") in LOCKED_ENTITY_IMAGE_STATUSES:
                     if _is_decodable_entity_asset(out_abs):
                         projected_results.append(
@@ -1221,14 +1803,212 @@ def main() -> None:
             )
             graph_updates += 1
 
-        if category == "cast":
-            graph_updates += _project_base_cast_variant_assets(
+        if category == "locations":
+            location_state_work_items, location_state_projected_results = _build_location_state_work_items(
                 graph,
                 project_dir,
-                run_id=run_id,
-                phase=phase,
                 skip_existing=args.skip_existing,
             )
+            location_state_work_items = _dedupe_generation_work_items(
+                location_state_work_items,
+                include_variant=True,
+            )
+            location_state_total = len(location_state_work_items) + len(location_state_projected_results)
+            if location_state_total:
+                _emit_marker(
+                    "SUBSTAGE",
+                    phase=3,
+                    stage="3a",
+                    label="Location state variants",
+                    total=location_state_total,
+                    existing=len(location_state_projected_results),
+                    pending=len(location_state_work_items),
+                )
+                print(f"\n--- Location State Variants ({location_state_total}) ---")
+
+                for result in location_state_projected_results:
+                    print(f"  OK: {Path(result['path']).name} (existing)")
+                    _emit_marker(
+                        "CHECKPOINT",
+                        kind="location_state",
+                        id=str(result.get("entity_id") or ""),
+                        status="succeeded",
+                        path=Path(result["path"]).name,
+                        existing="true",
+                        duration_ms=0,
+                    )
+
+                location_state_success = len(location_state_projected_results)
+                location_state_failed = 0
+                generated_location_state_results: list[dict] = []
+                if location_state_work_items:
+                    batch_success, batch_failed, generated_location_state_results = asyncio.run(
+                        generate_state_edit_batch(
+                            location_state_work_items,
+                            batch_size=args.batch_size,
+                            run_id=run_id,
+                            phase=phase,
+                        )
+                    )
+                    location_state_success += batch_success
+                    location_state_failed += batch_failed
+
+                for result in location_state_projected_results + generated_location_state_results:
+                    if not result.get("success"):
+                        continue
+                    rel_path = project_relative_path(project_dir, result["path"])
+                    if not rel_path:
+                        continue
+                    mark_location_asset(
+                        graph,
+                        str(result.get("entity_id") or ""),
+                        rel_path,
+                        run_id=run_id,
+                        actor="graph_generate_assets",
+                        phase=phase,
+                    )
+                    graph_updates += 1
+                total += location_state_total
+                success += location_state_success
+                failed += location_state_failed
+
+        if category == "props":
+            prop_variant_work_items, prop_variant_projected_results = _build_prop_variant_work_items(
+                graph,
+                project_dir,
+                skip_existing=args.skip_existing,
+            )
+            prop_variant_work_items = _dedupe_generation_work_items(prop_variant_work_items, include_variant=True)
+            prop_variant_total = len(prop_variant_work_items) + len(prop_variant_projected_results)
+            if prop_variant_total:
+                _emit_marker(
+                    "SUBSTAGE",
+                    phase=3,
+                    stage="3a",
+                    label="Prop state variants",
+                    total=prop_variant_total,
+                    existing=len(prop_variant_projected_results),
+                    pending=len(prop_variant_work_items),
+                )
+                print(f"\n--- Prop State Variants ({prop_variant_total}) ---")
+
+                for result in prop_variant_projected_results:
+                    marker_id = f"{result.get('entity_id', '')}:{result.get('variant_tag', '')}"
+                    print(f"  OK: {Path(result['path']).name} (existing)")
+                    _emit_marker(
+                        "CHECKPOINT",
+                        kind="prop_variant",
+                        id=marker_id,
+                        status="succeeded",
+                        path=Path(result["path"]).name,
+                        existing="true",
+                        duration_ms=0,
+                    )
+
+                prop_variant_success = len(prop_variant_projected_results)
+                prop_variant_failed = 0
+                generated_prop_variant_results: list[dict] = []
+                if prop_variant_work_items:
+                    batch_success, batch_failed, generated_prop_variant_results = asyncio.run(
+                        generate_state_edit_batch(
+                            prop_variant_work_items,
+                            batch_size=args.batch_size,
+                            run_id=run_id,
+                            phase=phase,
+                        )
+                    )
+                    prop_variant_success += batch_success
+                    prop_variant_failed += batch_failed
+
+                for result in prop_variant_projected_results + generated_prop_variant_results:
+                    if not result.get("success"):
+                        continue
+                    rel_path = project_relative_path(project_dir, result["path"])
+                    if not rel_path:
+                        continue
+                    if mark_prop_variant_asset(
+                        graph,
+                        str(result.get("entity_id") or ""),
+                        str(result.get("variant_tag") or ""),
+                        rel_path,
+                        run_id=run_id,
+                        actor="graph_generate_assets",
+                        phase=phase,
+                    ):
+                        graph_updates += 1
+                total += prop_variant_total
+                success += prop_variant_success
+                failed += prop_variant_failed
+
+        if category == "cast":
+            age_work_items, age_projected_results = _build_cast_age_identity_work_items(
+                graph,
+                project_dir,
+                skip_existing=args.skip_existing,
+            )
+            age_work_items = _dedupe_generation_work_items(age_work_items)
+            age_total = len(age_work_items) + len(age_projected_results)
+            if age_total:
+                _emit_marker(
+                    "SUBSTAGE",
+                    phase=3,
+                    stage="3a",
+                    label="Cast age identities",
+                    total=age_total,
+                    existing=len(age_projected_results),
+                    pending=len(age_work_items),
+                )
+                print(f"\n--- Cast Age Identities ({age_total}) ---")
+
+                for result in age_projected_results:
+                    age_tag = str(result.get("age_tag") or "default")
+                    print(f"  OK: {Path(result['path']).name} (existing)")
+                    _emit_marker(
+                        "CHECKPOINT",
+                        kind="cast_age_identity",
+                        id=f"{result.get('entity_id', '')}:{age_tag}",
+                        status="succeeded",
+                        path=Path(result["path"]).name,
+                        existing="true",
+                        duration_ms=0,
+                    )
+
+                age_success = len(age_projected_results)
+                age_failed = 0
+                generated_age_results: list[dict] = []
+                if age_work_items:
+                    batch_success, batch_failed, generated_age_results = asyncio.run(
+                        generate_batch(
+                            age_work_items,
+                            batch_size=args.batch_size,
+                            run_id=run_id,
+                            phase=phase,
+                        )
+                    )
+                    age_success += batch_success
+                    age_failed += batch_failed
+
+                for result in age_projected_results + generated_age_results:
+                    if not result.get("success"):
+                        continue
+                    rel_path = project_relative_path(project_dir, result["path"])
+                    if not rel_path:
+                        continue
+                    if mark_cast_age_identity_asset(
+                        graph,
+                        str(result.get("entity_id") or ""),
+                        str(result.get("age_tag") or "default"),
+                        rel_path,
+                        run_id=run_id,
+                        actor="graph_generate_assets",
+                        phase=phase,
+                    ):
+                        graph_updates += 1
+
+                total += age_total
+                success += age_success
+                failed += age_failed
+
             variant_work_items, variant_projected_results = _build_cast_variant_work_items(
                 graph,
                 project_dir,
@@ -1249,11 +2029,17 @@ def main() -> None:
                 print(f"\n--- Cast State Variants ({variant_total}) ---")
 
                 for result in variant_projected_results:
+                    age_tag = str(result.get("age_tag") or "default")
+                    id_suffix = (
+                        f"{age_tag}:{result.get('variant_tag', '')}"
+                        if age_tag != "default"
+                        else str(result.get("variant_tag", ""))
+                    )
                     print(f"  OK: {Path(result['path']).name} (existing)")
                     _emit_marker(
                         "CHECKPOINT",
                         kind="cast_variant",
-                        id=f"{result.get('entity_id', '')}:{result.get('variant_tag', '')}",
+                        id=f"{result.get('entity_id', '')}:{id_suffix}",
                         status="succeeded",
                         path=Path(result["path"]).name,
                         existing="true",
@@ -1286,6 +2072,7 @@ def main() -> None:
                         str(result.get("entity_id") or ""),
                         str(result.get("variant_tag") or ""),
                         rel_path,
+                        age_tag=str(result.get("age_tag") or "default"),
                         run_id=run_id,
                         actor="graph_generate_assets",
                         phase=phase,

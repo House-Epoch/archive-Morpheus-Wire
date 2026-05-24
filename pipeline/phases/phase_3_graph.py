@@ -19,7 +19,6 @@ class Phase3GraphContext:
     graph_store_factory: Callable[[Path], Any]
     text_sources_newer_than_graph: Callable[[Path], tuple[bool, Path, float, float]]
     simplified_contract_gaps: Callable[[Path, Any], list[str]]
-    ensure_project_cover_art: Callable[..., Any]
     advance_phase: Callable[[int, int, bool], Any]
     emit_substage: Callable[..., None]
     log: Callable[..., None]
@@ -30,24 +29,14 @@ class Phase3GraphContext:
 
 
 def _run_phase_3_dry_run(context: Phase3GraphContext, timer: Any) -> None:
-    context.log_header("PHASE 3 -- Graphing (Parser -> Writer Contracts -> Deterministic Tags -> Validator)")
-    context.emit_substage(phase=3, stage="3", label="Building the narrative graph")
+    context.log_header("PHASE 3 -- Graphing (Parser -> Prompt Assembly -> Materialization)")
+    context.emit_substage(phase=3, stage="3", label="Building the shot list")
     context.phase_timers["phase_3"] = timer
 
     context.log_header("  STEP 3a -- CC Parser (deterministic)")
     context.log("[DRY-RUN] Would run cc_parser.parse_cc_output() -> NarrativeGraph", context.yellow)
-    context.log_header("  STEP 3b -- Writer Frame Contracts")
-    context.log("[DRY-RUN] Would hydrate graph from Phase 2 writer frame contracts", context.yellow)
-    context.log_header("  STEP 3b.5 -- Deterministic Cinematic Tags")
-    context.log("[DRY-RUN] Would assign deterministic cinematic tags from graph state", context.yellow)
-    context.log_header("  STEP 3c -- Mechanical Continuity Validation")
-    context.log("[DRY-RUN] Would run mechanical validate_continuity(fix=False)", context.yellow)
+    context.log_header("  STEP 3d -- Prompt Assembly + Materialization")
     context.log("[DRY-RUN] Would run prompt assembly + materialization (_run_phase_3_postprocessing)", context.yellow)
-    context.log_header("  PREFLIGHT GATE -- Continuity Score + Phase 4 Cost Estimate")
-    context.log(
-        "[DRY-RUN] Would run preflight gate (continuity score check + Phase 4 cost estimation)",
-        context.yellow,
-    )
     context.advance_phase(3, 4, True)
     context.log_ok(f"Phase 3 complete in {timer.elapsed_str()}")
 
@@ -90,21 +79,16 @@ def _try_phase_3_fast_path(context: Phase3GraphContext, *, dry_run: bool) -> boo
         timer = context.timer_factory()
         context.phase_timers["phase_3"] = timer
         context.log_header("PHASE 3 -- Graphing (Parser -> Writer Contracts -> Deterministic Tags -> Validator)")
-        context.emit_substage(phase=3, stage="3", label="Building the narrative graph")
+        context.emit_substage(phase=3, stage="3", label="Building the shot list")
         context.emit_substage(
             phase=3,
             stage="3_cached",
-            label=f"Phase 3 cached -- {len(frames)} frame(s)",
+            label=f"Reusing your shot list ({len(frames)} shots)",
         )
         context.log_ok(
             f"Phase 3 fast-path: graph already validated "
             f"({len(frames)} frames, {len(graph.cast)} cast, "
-            f"{len(graph.locations)} locations). Skipping parse / contract / validate."
-        )
-        context.ensure_project_cover_art(
-            context.project_dir,
-            dry_run=dry_run,
-            reason="Phase 3 fast-path",
+            f"{len(graph.locations)} locations). Skipping parse / prompt assembly."
         )
         context.advance_phase(3, 4, dry_run)
         context.log_ok(f"Phase 3 complete (fast-path) in {timer.elapsed_str()}")

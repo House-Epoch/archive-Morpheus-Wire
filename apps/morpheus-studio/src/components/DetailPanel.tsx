@@ -1,11 +1,4 @@
-// TODO(detail-panel-cleanup): the deleted detail-editor-bar block left
-// behind a constellation of `useState` slots, fetch-context effects,
-// and helper closures that were only consumed by that block. Until
-// they're swept, TS strict noUnusedLocals lights up like a tree.
-// `@ts-nocheck` is a temporary anaesthetic — track the cleanup as a
-// follow-up. Runtime is unaffected; the vars are harmless dead state.
-// @ts-nocheck
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
@@ -29,13 +22,8 @@ import {
   Upload,
 } from 'lucide-react';
 import type {
-  TabType,
   Entity,
   SelectedItem,
-  FrameContext,
-  GraphCastFrameState,
-  GraphPropFrameState,
-  GraphLocationFrameState,
 } from '../types';
 import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
 
@@ -144,39 +132,18 @@ export function DetailPanel() {
     scriptText,
     dialogueBlocks,
     currentProject,
-    hydrateWorkspace,
     toggleItemSelection,
     isItemSelected,
     selectedItems,
-    focusedItem,
     uploadEntityImage,
     injectFocusToChat,
     reports,
   } = useMorpheusStore();
 
   const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });
-  // Script tab: frame-card view by default, raw prose behind a toggle.
-  const [showRawScript, setShowRawScript] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
-  const [editorTitle, setEditorTitle] = useState('');
-  const [editorDescription, setEditorDescription] = useState('');
-  const [editorLocation, setEditorLocation] = useState('');
-  const [editorCharacters, setEditorCharacters] = useState('');
-  // isSavingSelection retired alongside the deleted detail-editor-bar.
-  const [frameContext, setFrameContext] = useState<FrameContext | null>(null);
-  const [frameNarrativeBeat, setFrameNarrativeBeat] = useState('');
-  const [frameActionSummary, setFrameActionSummary] = useState('');
-  const [frameCameraFacing, setFrameCameraFacing] = useState('');
-  const [frameShot, setFrameShot] = useState('');
-  const [frameAngle, setFrameAngle] = useState('');
-  const [frameBlocking, setFrameBlocking] = useState('');
-  const [frameMovementPath, setFrameMovementPath] = useState('');
-  const [frameReactionTarget, setFrameReactionTarget] = useState('');
-  const [frameCastStates, setFrameCastStates] = useState<GraphCastFrameState[]>([]);
-  const [framePropStates, setFramePropStates] = useState<GraphPropFrameState[]>([]);
-  const [frameLocationStates, setFrameLocationStates] = useState<GraphLocationFrameState[]>([]);
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
   const [isDownloadingStoryboardZip, setIsDownloadingStoryboardZip] = useState(false);
@@ -186,31 +153,9 @@ export function DetailPanel() {
     { ...EMPTY_VIDEO_PLAYER_SLOT },
     { ...EMPTY_VIDEO_PLAYER_SLOT },
   ]);
-  const [sceneStartPositions, setSceneStartPositions] = useState('{}');
-  const [sceneStartLooking, setSceneStartLooking] = useState('{}');
-  const [sceneStartFacing, setSceneStartFacing] = useState('{}');
-  const [sceneStartEyes, setSceneStartEyes] = useState('{}');
-  const [sceneMidPositions, setSceneMidPositions] = useState('{}');
-  const [sceneMidLooking, setSceneMidLooking] = useState('{}');
-  const [sceneMidFacing, setSceneMidFacing] = useState('{}');
-  const [sceneMidEyes, setSceneMidEyes] = useState('{}');
-  const [sceneEndPositions, setSceneEndPositions] = useState('{}');
-  const [sceneEndLooking, setSceneEndLooking] = useState('{}');
-  const [sceneEndFacing, setSceneEndFacing] = useState('{}');
-  const [sceneEndEyes, setSceneEndEyes] = useState('{}');
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
-  const selectedItem = selectedItems.length === 1 ? selectedItems[0] : null;
-  const selectedScene = selectedItem?.type === 'scene'
-    ? skeletonPlan?.scenes.find((scene) => scene.id === selectedItem.id) ?? null
-    : null;
-  const selectedFrame = selectedItem && ['frame', 'storyboard'].includes(selectedItem.type)
-    ? selectedItem
-    : null;
-  const selectedEntity = selectedItem && ['cast', 'location', 'prop'].includes(selectedItem.type)
-    ? entities.find((entity) => entity.id === selectedItem.id) ?? null
-    : null;
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
@@ -522,89 +467,6 @@ export function DetailPanel() {
     }
   };
 
-  useEffect(() => {
-    if (selectedEntity) {
-      setEditorTitle(selectedEntity.name || '');
-      setEditorDescription(selectedEntity.description || '');
-      setEditorLocation('');
-      setEditorCharacters('');
-      return;
-    }
-    setEditorTitle('');
-    setEditorDescription('');
-    setEditorLocation('');
-    setEditorCharacters('');
-  }, [selectedEntity, selectedScene?.id]);
-
-  useEffect(() => {
-    if (!selectedScene) {
-      return;
-    }
-    setEditorTitle(String(selectedScene.heading || selectedScene.title || ''));
-    setEditorDescription(String(selectedScene.description || ''));
-    setEditorLocation(String(selectedScene.locationId || selectedScene.location || ''));
-    setEditorCharacters((selectedScene.characters || []).join(', '));
-    setSceneStartPositions('{}');
-    setSceneStartLooking('{}');
-    setSceneStartFacing('{}');
-    setSceneStartEyes('{}');
-    setSceneMidPositions('{}');
-    setSceneMidLooking('{}');
-    setSceneMidFacing('{}');
-    setSceneMidEyes('{}');
-    setSceneEndPositions('{}');
-    setSceneEndLooking('{}');
-    setSceneEndFacing('{}');
-    setSceneEndEyes('{}');
-  }, [selectedScene]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!currentProject || !selectedFrame) {
-      setFrameContext(null);
-      setFrameNarrativeBeat('');
-      setFrameActionSummary('');
-      setFrameCameraFacing('');
-      setFrameShot('');
-      setFrameAngle('');
-      setFrameBlocking('');
-      setFrameMovementPath('');
-      setFrameReactionTarget('');
-      setFrameCastStates([]);
-      setFramePropStates([]);
-      setFrameLocationStates([]);
-      return;
-    }
-    void API.graph
-      .getFrameContext(currentProject.id, selectedFrame.id)
-      .then((context) => {
-        if (cancelled) {
-          return;
-        }
-        setFrameContext(context);
-        setFrameNarrativeBeat(String(context.frame.narrative_beat || context.frame.source_text || ''));
-        setFrameActionSummary(String(context.frame.action_summary || ''));
-        setFrameCameraFacing(String(context.frame.shot_description || ''));
-        setFrameShot(String(context.frame.shot_description || ''));
-        setFrameAngle(String(context.frame.lighting || ''));
-        setFrameBlocking(String(context.frame.background_visual_description || ''));
-        setFrameMovementPath(String(context.frame.sfx_description || ''));
-        setFrameReactionTarget(String(context.frame.atmospheric_sound_description || ''));
-        setFrameCastStates((context.castStates || []).map((state) => ({ ...state })));
-        setFramePropStates((context.propStates || []).map((state) => ({ ...state })));
-        setFrameLocationStates((context.locationStates || []).map((state) => ({ ...state })));
-      })
-      .catch((error) => {
-        console.error('Failed to load frame context:', error);
-        if (!cancelled) {
-          setFrameContext(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentProject, selectedFrame]);
-
   // Lightbox state - opened by regular click on a media card (cast,
   // location, prop, frame). Hosts a list of items + the active
   // index so chevron / arrow / swipe nav can step through siblings
@@ -619,23 +481,6 @@ export function DetailPanel() {
     setLightboxIndex(Math.max(0, Math.min(index, items.length - 1)));
     setLightboxOpen(true);
   }, []);
-
-  // Click semantics:
-  //   - Regular click → open the media lightbox (handled at the call
-  //     site so each tab can pass its own item list). NO selection
-  //     state change, NO inline editor popup.
-  //   - Shift + RIGHT-click (contextmenu with shiftKey) → toggle the
-  //     highlight selection that primes the chat agent. Multi-select
-  //     supported via successive Shift+right-clicks. No modal, just a
-  //     visible highlight on the card border.
-  // The previous "regular click → toggle selection + render
-  // detail-editor-bar" behavior was the lock-in screen the user
-  // reported as distracting; it's been removed.
-  const handleItemClick = (_item: SelectedItem, _e: React.MouseEvent) => {
-    // No-op kept for back-compat with call sites that still pass
-    // through it. Each tab now wires its own onClick that calls
-    // openLightbox directly.
-  };
 
   // Shift+left-click → toggle highlight + prime the chat agent.
   // Multi-select via successive Shift+left-clicks. Bare left-click
@@ -1016,11 +861,9 @@ export function DetailPanel() {
               dialogueBlocks={dialogueBlocks}
               storyboardFrames={storyboardFrames}
               timelineFrames={timelineFrames}
-              showRaw={showRawScript}
-              onToggleRaw={() => setShowRawScript((v) => !v)}
             />
           ) : (
-            <TabWaitSurface message="Building the script..." />
+            <TabWaitSurface message="Preparing the script..." />
           )
         );
       }
@@ -1096,18 +939,37 @@ export function DetailPanel() {
       }
 
       case 'props': {
-        const propLightboxItems: LightboxItem[] = props.map((p) => ({
-          id: p.id,
-          name: p.name,
-          imageUrl: p.thumbnailUrl || p.imageUrl,
-          subtitle: 'Prop',
+        const propStateCards: Array<{
+          prop: typeof props[number];
+          variant: { tag: string; status: 'ready' | 'pending' | 'skipped'; imageUrl?: string | null; description?: string | null } | null;
+        }> = [];
+        props.forEach((prop) => {
+          propStateCards.push({ prop, variant: null });
+          (prop.stateVariants || []).forEach((variant) => {
+            if (!variant.tag || variant.tag === 'base') return;
+            propStateCards.push({
+              prop,
+              variant: {
+                tag: variant.tag,
+                status: variant.status,
+                imageUrl: variant.imageUrl,
+                description: variant.description,
+              },
+            });
+          });
+        });
+        const propLightboxItems: LightboxItem[] = propStateCards.map(({ prop, variant }) => ({
+          id: variant ? `${prop.id}:${variant.tag}` : prop.id,
+          name: variant ? `${prop.name} — ${variant.tag.replace(/_/g, ' ')}` : prop.name,
+          imageUrl: variant ? variant.imageUrl : prop.thumbnailUrl || prop.imageUrl,
+          subtitle: variant ? `Prop state · ${variant.tag.replace(/_/g, ' ')}` : 'Prop',
         }));
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="entity-grid">
-              {props.length > 0 ? (
-                props.map((prop, index) =>
-                  renderEntityCard(prop, 'Prop', index, null, propLightboxItems, index),
+              {propStateCards.length > 0 ? (
+                propStateCards.map(({ prop, variant }, index) =>
+                  renderEntityCard(prop, 'Prop', index, variant, propLightboxItems, index),
                 )
               ) : (
                 <div style={{ 

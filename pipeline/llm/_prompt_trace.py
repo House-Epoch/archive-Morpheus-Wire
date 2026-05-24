@@ -104,12 +104,6 @@ def install_xai_trace(client: Any, *, is_async: bool) -> None:
         completions.create = _wrap_create(completions.create, kind="xai.chat", is_async=is_async)
         completions._mw_trace_installed = True
 
-    responses = getattr(client, "responses", None)
-    if responses is not None and not getattr(responses, "_mw_trace_installed", False):
-        responses.create = _wrap_create(responses.create, kind="xai.responses", is_async=is_async)
-        responses._mw_trace_installed = True
-
-
 def _wrap_create(orig: Any, *, kind: str, is_async: bool) -> Any:
     if is_async:
         @functools.wraps(orig)
@@ -172,6 +166,7 @@ def _record_xai_event(kind: str, request: dict[str, Any], *, response_text: str,
             for m in messages
         ],
         "response_format": request.get("response_format"),
+        "text_format": request.get("text"),
         "temperature": request.get("temperature"),
         "max_tokens": request.get("max_tokens"),
         "response_text": _truncate(response_text or ""),

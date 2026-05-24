@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Single live-operation test harness for Morpheus Wire.
 
-Requires a running local stack (sidecar + gateway) and real Supabase credentials.
-This is the only supported test path; there is no mock-auth or hermetic unit mode.
+Requires a running gateway/sidecar stack, real Supabase credentials, and a real
+Supabase Auth test account. This harness intentionally has no mock-auth,
+hermetic, fixture-reuse, local-only, or no-Supabase mode.
 """
 from __future__ import annotations
 
@@ -17,15 +18,20 @@ from pathlib import Path
 from typing import Sequence
 
 import httpx
+from dotenv import load_dotenv
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ARTIFACT_ROOT = REPO_ROOT / ".test-artifacts" / "latest"
-SERVER_URL = "http://localhost:8000"
+GATEWAY_URL = (os.getenv("MORPHEUS_TEST_GATEWAY_URL") or "http://127.0.0.1:3000").rstrip("/")
+SIDECAR_URL = (os.getenv("MORPHEUS_TEST_SIDECAR_URL") or "http://127.0.0.1:8000").rstrip("/")
+PROBE_OUT_DIR = REPO_ROOT / ".test-artifacts" / "live_pipeline_probe"
 
 REQUIRED_ENV = (
     "SUPABASE_URL",
     "SUPABASE_ANON_KEY",
     "SUPABASE_SERVICE_ROLE_KEY",
+    "TEST_ACCOUNT_USER",
+    "TEST_USER_PASSWORD",
     "REPLICATE_API_TOKEN",
     "XAI_API_KEY",
 )
@@ -40,7 +46,6 @@ class StepResult:
     duration_seconds: float
     stdout_tail: str = ""
     stderr_tail: str = ""
-    skipped_reason: str | None = None
 
 
 @dataclass
@@ -138,7 +143,6 @@ def write_report(report: HarnessReport) -> Path:
                 "duration_seconds": step.duration_seconds,
                 "stdout_tail": step.stdout_tail,
                 "stderr_tail": step.stderr_tail,
-                "skipped_reason": step.skipped_reason,
             }
             for step in report.steps
         ],
@@ -161,6 +165,25 @@ def python_executable() -> str:
     return sys.executable
 
 
+def load_env_files() -> None:
+    load_dotenv(REPO_ROOT / ".env")
+    load_dotenv(REPO_ROOT / ".env.local", override=True)
+    aliases = {
+        "SUPABASE_URL": ("MORPHEUSWIRE_SUPABASE_URL", "VITE_SUPABASE_URL"),
+        "SUPABASE_ANON_KEY": ("MORPHEUSWIRE_SUPABASE_ANON_KEY", "VITE_SUPABASE_ANON_KEY"),
+        "SUPABASE_SERVICE_ROLE_KEY": ("MORPHEUSWIRE_SUPABASE_SERVICE_ROLE_KEY",),
+        "TEST_ACCOUNT_USER": ("MORPHEUSWIRE_DEV_USER_EMAIL", "TEST_USER_EMAIL"),
+        "TEST_USER_PASSWORD": ("MORPHEUSWIRE_DEV_USER_PASSWORD", "TEST_ACCOUNT_PASSWORD"),
+    }
+    for canonical, fallbacks in aliases.items():
+        if os.getenv(canonical):
+            continue
+        for fallback in fallbacks:
+            if os.getenv(fallback):
+                os.environ[canonical] = str(os.environ[fallback])
+                break
+
+
 def check_env(report: HarnessReport) -> None:
     missing = [name for name in REQUIRED_ENV if not os.getenv(name)]
     if missing:
@@ -168,43 +191,76 @@ def check_env(report: HarnessReport) -> None:
     run_step(report, "env validation", ["echo", "all required environment variables present"])
 
 
-def check_server(report: HarnessReport) -> None:
+def check_gateway_auth(report: HarnessReport) -> None:
     try:
-        response = httpx.get(f"{SERVER_URL}/docs", timeout=5)
-        if response.status_code != 200:
-            fail_step(report, "server health", f"{SERVER_URL}/docs returned {response.status_code}")
+        ready = httpx.get(f"{GATEWAY_URL}/readyz", timeout=10)
+        if ready.status_code != 200:
+            fail_step(report, "gateway readiness", f"{GATEWAY_URL}/readyz returned {ready.status_code}: {ready.text[:500]}")
+        ready_payload = ready.json()
+        if ready_payload.get("supabaseStatus") != "ok":
+            fail_step(report, "gateway readiness", f"Supabase readiness is {ready_payload.get('supabaseStatus')!r}")
+
+        config = httpx.get(f"{GATEWAY_URL}/auth/config", timeout=10)
+        if config.status_code != 200:
+            fail_step(report, "gateway auth config", f"{GATEWAY_URL}/auth/config returned {config.status_code}: {config.text[:500]}")
+        config_payload = config.json()
+        if not config_payload.get("authEnabled"):
+            fail_step(report, "gateway auth config", "authEnabled is false")
+        if not config_payload.get("supabaseUrl") or not config_payload.get("supabaseAnonKey"):
+            fail_step(report, "gateway auth config", "Supabase URL or anon key missing from gateway auth config")
+
+        auth = httpx.post(
+            f"{os.environ['SUPABASE_URL'].rstrip('/')}/auth/v1/token?grant_type=password",
+            headers={"apikey": os.environ["SUPABASE_ANON_KEY"], "Content-Type": "application/json"},
+            json={"email": os.environ["TEST_ACCOUNT_USER"], "password": os.environ["TEST_USER_PASSWORD"]},
+            timeout=30,
+        )
+        if auth.status_code >= 400:
+            fail_step(report, "supabase auth sign-in", f"Supabase sign-in returned {auth.status_code}: {auth.text[:500]}")
+        access_token = str(auth.json().get("access_token") or "")
+        if not access_token:
+            fail_step(report, "supabase auth sign-in", "Supabase sign-in returned no access token")
+
+        bootstrap = httpx.get(
+            f"{GATEWAY_URL}/auth/bootstrap",
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=30,
+        )
+        if bootstrap.status_code != 200:
+            fail_step(report, "gateway auth bootstrap", f"{GATEWAY_URL}/auth/bootstrap returned {bootstrap.status_code}: {bootstrap.text[:500]}")
+        bootstrap_payload = bootstrap.json()
+        if not bootstrap_payload.get("authenticated"):
+            fail_step(report, "gateway auth bootstrap", "gateway did not authenticate the Supabase session")
+        if not (bootstrap_payload.get("viewer") or {}).get("allowed"):
+            fail_step(report, "gateway auth bootstrap", "authenticated test user is not allowed by access grants")
     except Exception as exc:
-        fail_step(report, "server health", f"cannot reach {SERVER_URL}: {exc}")
-    run_step(report, "server health", ["echo", f"server reachable at {SERVER_URL}"])
+        fail_step(report, "gateway/Supabase auth", f"live auth preflight failed: {exc}")
+    run_step(report, "gateway/Supabase auth", ["echo", f"gateway auth and Supabase ready at {GATEWAY_URL}"])
 
 
-def run_live_smoke(report: HarnessReport) -> None:
+def run_live_probe(report: HarnessReport) -> None:
     run_step(
         report,
-        "live pipeline smoke",
-        [python_executable(), "-m", "pytest", "tests/test_pipeline_smoke_e2e.py", "-q"],
-        env=local_runtime_env(),
+        "Supabase-fed live pipeline probe",
+        [
+            python_executable(),
+            "scripts/live_pipeline_probe.py",
+            "--gateway-url",
+            GATEWAY_URL,
+            "--sidecar-url",
+            SIDECAR_URL,
+            "--out-dir",
+            str(PROBE_OUT_DIR),
+        ],
     )
 
 
-def local_runtime_env() -> dict[str, str]:
-    data_dir = REPO_ROOT / ".test-artifacts" / "runtime"
-    for child in ("projects", "logs", "tmp"):
-        (data_dir / child).mkdir(parents=True, exist_ok=True)
-    return {
-        "SCREENWIRE_PROJECTS_ROOT": str(data_dir / "projects"),
-        "SCREENWIRE_LOG_DIR": str(data_dir / "logs"),
-        "TMPDIR": str(data_dir / "tmp"),
-        "TMP": str(data_dir / "tmp"),
-        "TEMP": str(data_dir / "tmp"),
-    }
-
-
 def main() -> int:
+    load_env_files()
     report = HarnessReport(started_at=utc_now())
     check_env(report)
-    check_server(report)
-    run_live_smoke(report)
+    check_gateway_auth(report)
+    run_live_probe(report)
     write_report(report)
     return 0 if report.status == "passed" else 1
 

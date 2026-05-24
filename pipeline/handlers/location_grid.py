@@ -28,7 +28,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from .base import BaseHandler, adapt_input_for_model, classify_replicate_error
+from .base import BaseHandler, _replicate_cost_shape, adapt_input_for_model, classify_replicate_error
 from .models import (
     MODEL_ROUTES,
     RESOLUTION_SPECS,
@@ -290,13 +290,9 @@ class LocationGridHandler(BaseHandler):
 
         # ── Call Replicate ────────────────────────────────────
         try:
-            prediction = await self._replicate_predict(
+            prediction = await self._replicate_predict_with_safety_retries(
                 model,
                 adapted,
-                extra_headers=request_headers,
-            )
-            prediction = await self._resolve_prediction(
-                prediction,
                 extra_headers=request_headers,
             )
         except Exception as exc:
@@ -310,7 +306,9 @@ class LocationGridHandler(BaseHandler):
         if prediction.get("status") != "succeeded":
             error_msg = prediction.get("error", "Generation failed")
             logs = prediction.get("logs", "") or ""
-            detail = classify_replicate_error(error_msg, logs)
+            detail = prediction.get("error_detail")
+            if not isinstance(detail, dict):
+                detail = classify_replicate_error(error_msg, logs)
             xai_rescue = await self._try_xai_image_rescue(
                 pred_input,
                 reference_paths=[],
@@ -330,6 +328,25 @@ class LocationGridHandler(BaseHandler):
                     error_detail=detail,
                     elapsed_s=time.monotonic() - t0,
                 )
+
+        if not prediction.get("local_output_path"):
+            multiplier, kind = _replicate_cost_shape(model, adapted)
+            self._track_replicate_cost(
+                model=model,
+                prediction=prediction,
+                extra_headers=request_headers,
+                per_call_multiplier=multiplier,
+                request_kind=kind,
+                billing_input=adapted,
+                generation_metadata={
+                    "asset_kind": "location_grid",
+                    "generation_stage": "base",
+                    "location_id": inp.location_id,
+                    "template_type": inp.template_type,
+                    "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                    "media_style": inp.media_style,
+                },
+            )
 
         local_output_path = prediction.get("local_output_path")
         if local_output_path:

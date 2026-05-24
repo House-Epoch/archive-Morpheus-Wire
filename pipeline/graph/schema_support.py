@@ -26,10 +26,182 @@ class Provenance(BaseModel):
     run_id: Optional[str] = None            # Pipeline run that last touched this datum
 
 
+# ─── Composite-ID helpers (cast→age→state, location→sub→landmark, prop→state) ──
+#
+# Canonical identifier convention for every nested-entity reference in the
+# pipeline. Each tier is joined with a single underscore, no quoting. The
+# helpers strip surrounding whitespace and tolerate already-prefixed inputs
+# (e.g. `cast_id="cast_mei"` keeps its `cast_` prefix verbatim — we never
+# double-prefix).
+#
+#   cast_state_composite_id(cast_id, age_tag, state_tag)
+#       → "<cast_id>_<age_tag>_<state_tag>"
+#       e.g. "cast_mei_default_base", "cast_mei_child_8_travel_robe"
+#
+#   sublocation_composite_id(location_id, sublocation_tag)
+#       → "<location_id>_<sublocation_tag>"
+#       e.g. "loc_kitchen_pass_window"
+#
+#   landmark_composite_id(location_id, sublocation_tag, landmark_tag)
+#       → "<location_id>_<sublocation_tag>_<landmark_tag>"
+#       e.g. "loc_kitchen_pass_window_warming_lamps"
+#
+#   prop_state_composite_id(prop_id, state_tag)
+#       → "<prop_id>_<state_tag>"
+#       e.g. "prop_lantern_lit", "prop_lantern_broken"
+#
+# The default age for any cast is the synthetic tag "default" — states on
+# the legacy `CastNode.state_variants` map belong to that age, so a base
+# state's canonical id is `<cast_id>_default_<state_tag>`.
+
+CAST_DEFAULT_AGE_TAG = "default"
+
+
+def cast_state_composite_id(cast_id: str, age_tag: str, state_tag: str) -> str:
+    """Build the canonical `<cast>_<age>_<state>` triple identifier."""
+    cast = (cast_id or "").strip()
+    age = (age_tag or CAST_DEFAULT_AGE_TAG).strip() or CAST_DEFAULT_AGE_TAG
+    state = (state_tag or "").strip()
+    if not cast or not state:
+        return ""
+    return f"{cast}_{age}_{state}"
+
+
+def sublocation_composite_id(location_id: str, sublocation_tag: str) -> str:
+    """Build the canonical `<location>_<sublocation>` pair identifier."""
+    loc = (location_id or "").strip()
+    sub = (sublocation_tag or "").strip()
+    if not loc or not sub:
+        return ""
+    return f"{loc}_{sub}"
+
+
+def landmark_composite_id(
+    location_id: str, sublocation_tag: str, landmark_tag: str
+) -> str:
+    """Build the canonical `<location>_<sublocation>_<landmark>` triple."""
+    base = sublocation_composite_id(location_id, sublocation_tag)
+    lm = (landmark_tag or "").strip()
+    if not base or not lm:
+        return ""
+    return f"{base}_{lm}"
+
+
+def prop_state_composite_id(prop_id: str, state_tag: str) -> str:
+    """Build the canonical `<prop>_<state>` pair identifier."""
+    prop = (prop_id or "").strip()
+    state = (state_tag or "").strip()
+    if not prop or not state:
+        return ""
+    return f"{prop}_{state}"
+
+
+class SpeciesRecord(BaseModel):
+    """A non-human species declared under `WorldContext.species_records`.
+
+    Cast members reference this by tag via `CastNode.species`. The renderer
+    reads `anatomy` as the cast's baseline before applying state-specific
+    wardrobe. Adopted from PR-86 §3.3 — kept as a structured list instead
+    of the deprecated free-text `WorldContext.species` blob.
+    """
+
+    tag: str = ""                   # e.g. "twilek", "vulcan", "dragon"
+    anatomy: str = ""               # "head tendrils", "pointed ears", "quadruped scaled"
+
+
+class LandmarkRecord(BaseModel):
+    """Architectural / scenic feature pinned to a sub-location — the
+    third tier in the location→sublocation→landmark ownership hierarchy.
+
+    **Ownership rules (mirror of cast→age→state):**
+
+      1. The LOCATION owns the SUBLOCATION (`SubLocationNode.parent_location_id`).
+      2. The SUBLOCATION owns the LANDMARK (`SubLocationNode.landmarks[]`).
+      3. The canonical addressable identifier is the triple
+         ``<location_id>_<sublocation_tag>_<landmark_tag>`` — see
+         :func:`landmark_composite_id`.
+
+    Adopted from PR-86 §3.3 (`/::LANDMARK_{TAG}`). Gives cinematographers
+    concrete answers to "what's on the north wall here" without the model
+    having to invent it each frame.
+    """
+
+    tag: str = ""
+    visual_description: str = ""    # 1 sentence: material + color + scale
+    wall_or_floor: str = ""         # north_wall | east_wall | south_wall | west_wall | floor | ceiling | counter
+    fixed_or_movable: str = ""      # fixed (architectural) | movable (furniture)
+
+
+class CastAgeVariant(BaseModel):
+    """An age period of a cast member — the second tier in the cast→age→state
+    ownership hierarchy.
+
+    **Ownership rules (canonical):**
+
+      1. The CAST owns the AGE. Every age variant lives nested under its
+         containing cast — `CastNode.age_variants[tag] = CastAgeVariant`.
+      2. The AGE owns the STATE. Every wardrobe / condition state lives
+         nested under its containing age — `CastAgeVariant.states[tag] =
+         CastStateVariant`.
+      3. The canonical addressable identifier for any cast state is the
+         triple ``<cast_id>_<age_tag>_<state_tag>``. See
+         :func:`cast_state_composite_id` for the helper.
+
+    Default-age states live under ``CastNode.age_variants["default"].states``.
+    `CastNode.state_variants` remains only as a legacy fallback for older graph
+    payloads.
+
+    `owner` is optional cross-cast metadata. By the ownership rules above
+    every variant belongs to its containing cast — leave `owner` empty in
+    that (overwhelming) case. The field stays for the narrative edge case
+    where another cast in the project authoritatively owns the age
+    period (e.g. an adult cast's authored recollection of a child variant
+    that ALSO appears under the adult cast's narrative arc).
+    """
+
+    tag: str = ""                                   # e.g. "child_8", "elder_70", "default"
+    owner: str = ""                                 # cross-cast owner; empty = the containing cast (the default)
+    summary: str = ""                               # 1-2 sentences identifying the variant
+    height: str = ""                                # short | medium | tall (or specific cm)
+    build: str = ""                                 # slim | average | stocky | muscular | gaunt | round
+    hair_length: str = ""                           # bald | short | medium | shoulder | long | floor_length
+    hair_color: str = ""                            # concrete color word
+    image_path: Optional[str] = Field(default=None, exclude=True)
+    media_path: Optional[str] = None
+    # State variants for this age — the third tier. Every state's canonical
+    # ID is `<cast_id>_<this.tag>_<state_tag>`.
+    states: dict[str, "CastStateVariant"] = Field(default_factory=dict)
+
+
+class FrameSensitivityHints(BaseModel):
+    """Advisory hints for keeping inter-frame transitions clean.
+
+    Adopted from PR-86 §3.3 (`FrameSensitivityPack`) but reduced to an
+    advisory layer — the existing blocking schema on `FrameCastVisible`
+    remains authoritative. Frame agents MAY consume these hints to ease
+    transitions; they MUST NOT override blocking decisions on their basis.
+
+    A `suggest_to_next_kind == "none"` is the common case and means "no
+    continuity nudge needed."
+    """
+
+    delta_summary: str = ""                         # how this frame differs from prior frame
+    suggest_to_next_frame: str = ""                 # e.g. "ease distance from full to mid"
+    suggest_to_next_kind: Literal[
+        "angle_change", "distance_change", "focus_shift", "coverage_break",
+        "movement_break", "cut", "none"
+    ] = "none"
+    suggest_to_prev_frame: str = ""                 # only when prior choice breaks physical reachability
+    suggest_to_prev_kind: Literal[
+        "revise_position", "revise_facing", "add_cut", "none"
+    ] = "none"
+
+
 class CastStateVariant(BaseModel):
     """A named visual state variant for a cast member."""
     parent_node_id: str = ""
     state_tag: str = ""
+    summary: str = ""
     description: str = ""
     clothing: str = ""
     top: str = ""
@@ -50,8 +222,20 @@ class CastStateVariant(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
+# Resolve the forward reference on CastAgeVariant.states now that
+# CastStateVariant is defined.
+CastAgeVariant.model_rebuild()
+
+
 class PropStateVariant(BaseModel):
-    """A named static visual state for a prop.
+    """A named static visual state for a prop — the second tier in the
+    prop→state ownership hierarchy.
+
+    **Ownership rules (mirror of cast→age→state, simpler):**
+
+      1. The PROP owns the STATE (`PropNode.state_variants[tag] = PropStateVariant`).
+      2. The canonical addressable identifier is the pair
+         ``<prop_id>_<state_tag>`` — see :func:`prop_state_composite_id`.
 
     FrameNode.prop_visible handles normal movement, holding, and visibility.
     These variants are for operator or Stage 1 declarations where the prop
@@ -62,6 +246,7 @@ class PropStateVariant(BaseModel):
     parent_node_id: str = ""
     state_tag: str = ""
     name: str = ""
+    summary: str = ""
     description: str = ""
     appearance: str = ""
     operation: str = ""
@@ -76,8 +261,8 @@ class PropStateVariant(BaseModel):
 class CastVoice(BaseModel):
     """DEPRECATED — Voice and delivery profile.
 
-    Per user directive: cast voice work is no longer performed by the REP
-    overlay or production pipeline. Class kept for backward-compat with
+    Per user directive: cast voice work is no longer performed by Stage 2
+    or the production pipeline. Class kept for backward-compat with
     downstream code that still imports it (prompt_assembler/core.py);
     no fields tracked; all fields default-empty.
     """
@@ -95,7 +280,7 @@ class CastVoice(BaseModel):
 class FrameCastVisible(BaseModel):
     """One visible cast member as authored on a `/:cast_visible` line.
 
-    ACTIVE FIELDS (REP-overlay tracks):
+    ACTIVE FIELDS (Stage 2 node-REP consumes):
       cast_id, frame_id, position, depth, head_facing, body_facing, state,
       interaction_document, action, movement, acting_cue, posture,
       eye_direction, clothing_state, clothing_current, injury, hair_state,
@@ -147,9 +332,24 @@ class FrameCastVisible(BaseModel):
     injury: str = ""
     hair_state: str = ""
     active_state_tag: str = "base"
+    # Optional age-variant pin for this appearance — frame agents set this
+    # when the frame is rendered at a non-default age (flashback, time
+    # skip). Empty value means "use the cast's default age" — which is
+    # the canonical `CAST_DEFAULT_AGE_TAG` when no `CastNode.age` is set.
+    # The composite cast-state id rendered downstream is
+    # `<cast_id>_<active_age or cast.age or "default">_<active_state_tag>`.
+    active_age: str = ""
     props_held: list[str] = Field(default_factory=list)
     props_interacted: list[str] = Field(default_factory=list)
     prop_relations: dict[str, str] = Field(default_factory=dict)
+    # Per-appearance spatial-relation prose lines — "<cast>_anchored_to_<feature>",
+    # "<cast_a>_facing_<cast_b>_across_<feature>", etc. Strictly additive;
+    # the authoritative blocking fields above (position, depth, head_facing,
+    # body_facing, posture) remain the source of truth. The context-pack
+    # assembler scans these lines for ≥2 cast tags from CAST_PRESENT to
+    # carve `NarrativeGraph.cast_to_cast_relations` keyed per beat — see
+    # `pipeline.graph.context_packs.build_frame_context_pack`.
+    relational_position: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _sync_frame_cast_aliases(self) -> "FrameCastVisible":
@@ -182,6 +382,8 @@ class FramePropVisible(BaseModel):
     prop_id: str
     frame_id: str = ""
     holder_cast_id: Optional[str] = None
+    state: str = "base"
+    active_state_tag: str = "base"
     condition_or_action: str = ""
     media_path: Optional[str] = None
 
@@ -198,6 +400,14 @@ class FramePropVisible(BaseModel):
 
     @model_validator(mode="after")
     def _sync_frame_prop_aliases(self) -> "FramePropVisible":
+        if (not self.active_state_tag or self.active_state_tag == "base") and self.state and self.state != "base":
+            self.active_state_tag = self.state
+        if (not self.state or self.state == "base") and self.active_state_tag and self.active_state_tag != "base":
+            self.state = self.active_state_tag
+        if not self.active_state_tag:
+            self.active_state_tag = self.state or "base"
+        if not self.state:
+            self.state = self.active_state_tag or "base"
         if not self.condition_or_action:
             self.condition_or_action = " ".join(
                 part

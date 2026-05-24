@@ -36,7 +36,10 @@ Copy `.env.example` to `.env` and fill in the required values:
 - `VITE_SUPABASE_URL`
 - `VITE_SUPABASE_ANON_KEY`
 - `SUPABASE_URL`
+- `SUPABASE_ANON_KEY`
 - `SUPABASE_SERVICE_ROLE_KEY`
+- `TEST_ACCOUNT_USER` or `MORPHEUSWIRE_DEV_USER_EMAIL`
+- `TEST_USER_PASSWORD` or `MORPHEUSWIRE_DEV_USER_PASSWORD`
 - `SUPABASE_PROJECT_ASSET_BUCKET`
 - `SUPER_ADMIN_EMAILS`
 - `RESEND_API_KEY` when pushing Supabase SMTP config from `supabase/config.toml`
@@ -56,6 +59,11 @@ Local usage is supported as a deployment-parity harness, not as a separate
 product runtime. Use it to exercise the same gateway, sidecar, queue, and worker
 behavior that Railway runs.
 
+Local harness scripts load the repo root `.env` and then `.env.local`.
+`TEST_ACCOUNT_USER` / `TEST_USER_PASSWORD` are the canonical Supabase Auth test
+account variables; when unset, they default from
+`MORPHEUSWIRE_DEV_USER_EMAIL` / `MORPHEUSWIRE_DEV_USER_PASSWORD`.
+
 ```bash
 cd apps/morpheus-studio
 npm install
@@ -71,6 +79,9 @@ bin/local-dev.sh
 - gateway: `http://127.0.0.1:3000`
 - sidecar API: `http://127.0.0.1:8000`
 - worker health: `http://127.0.0.1:8001`
+
+The studio must point at the gateway (`VITE_API_URL=http://localhost:3000`) so
+local requests hit Supabase-backed authenticated routes instead of the sidecar.
 
 Other modes:
 

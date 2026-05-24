@@ -161,7 +161,6 @@ export function NewsMorePage({ viewer, supportEmail, onBack, onOpenLanding }: Ne
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    setLoading(true);
     fetchPublishedNewsMorePosts(controller.signal)
       .then((nextPosts) => {
         if (active) setPosts(nextPosts);

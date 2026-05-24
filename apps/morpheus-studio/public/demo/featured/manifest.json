@@ -1,0 +1,201 @@
+{
+  "version": 1,
+  "generatedBy": "scripts/export_featured_demo.py",
+  "generatedAt": "2026-05-23T20:04:55.769608+00:00",
+  "sourceProjectId": "local_rep_video_prompt_10f_20260507T034126",
+  "title": "Local REP Video Prompt 10F",
+  "summary": "Nova holds the roofline, the pager vibrates early, and the warning pushes her into motion before the watchers can close the gap.",
+  "mediaStyle": "live_clear",
+  "counts": {
+    "cast": 1,
+    "locations": 1,
+    "props": 1,
+    "frames": 10
+  },
+  "entities": {
+    "cast": [
+      {
+        "id": "cast_nova",
+        "name": "Nova",
+        "role": "protagonist",
+        "description": "",
+        "imageUrl": "/demo/featured/frames/frame_001.png",
+        "imageKind": "representative_frame"
+      }
+    ],
+    "locations": [
+      {
+        "id": "loc_rooftop",
+        "name": "Service Rooftop",
+        "role": "locations",
+        "description": "a narrow rooftop service lane boxed by vents, antennas, and a low concrete ledge",
+        "imageUrl": "/demo/featured/frames/frame_001.png",
+        "imageKind": "representative_frame"
+      }
+    ],
+    "props": [
+      {
+        "id": "prop_signal_pager",
+        "name": "signal pager",
+        "role": "props",
+        "description": "a scratched black pager with a cracked green screen and a pulsing alert light",
+        "imageUrl": "/demo/featured/frames/frame_002.png",
+        "imageKind": "representative_frame"
+      }
+    ]
+  },
+  "timeline": [
+    {
+      "id": "f_001",
+      "sequence": 1,
+      "label": "Frame 001",
+      "beat": "Nova advances through local smoke-test beat 1.",
+      "imageUrl": "/demo/featured/frames/frame_001.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [],
+      "emotion": "watchful tension"
+    },
+    {
+      "id": "f_002",
+      "sequence": 2,
+      "label": "Frame 002",
+      "beat": "Nova advances through local smoke-test beat 2.",
+      "imageUrl": "/demo/featured/frames/frame_002.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [
+        "prop_signal_pager"
+      ],
+      "emotion": "focused urgency"
+    },
+    {
+      "id": "f_003",
+      "sequence": 3,
+      "label": "Frame 003",
+      "beat": "Nova advances through local smoke-test beat 3.",
+      "imageUrl": "/demo/featured/frames/frame_003.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [],
+      "emotion": "watchful tension"
+    },
+    {
+      "id": "f_004",
+      "sequence": 4,
+      "label": "Frame 004",
+      "beat": "Nova advances through local smoke-test beat 4.",
+      "imageUrl": "/demo/featured/frames/frame_004.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [
+        "prop_signal_pager"
+      ],
+      "emotion": "focused urgency"
+    },
+    {
+      "id": "f_005",
+      "sequence": 5,
+      "label": "Frame 005",
+      "beat": "Nova advances through local smoke-test beat 5.",
+      "imageUrl": "/demo/featured/frames/frame_005.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [],
+      "emotion": "watchful tension"
+    },
+    {
+      "id": "f_006",
+      "sequence": 6,
+      "label": "Frame 006",
+      "beat": "Nova advances through local smoke-test beat 6.",
+      "imageUrl": "/demo/featured/frames/frame_006.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [
+        "prop_signal_pager"
+      ],
+      "emotion": "focused urgency"
+    },
+    {
+      "id": "f_007",
+      "sequence": 7,
+      "label": "Frame 007",
+      "beat": "Nova advances through local smoke-test beat 7.",
+      "imageUrl": "/demo/featured/frames/frame_007.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [],
+      "emotion": "watchful tension"
+    },
+    {
+      "id": "f_008",
+      "sequence": 8,
+      "label": "Frame 008",
+      "beat": "Nova advances through local smoke-test beat 8.",
+      "imageUrl": "/demo/featured/frames/frame_008.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [
+        "prop_signal_pager"
+      ],
+      "emotion": "focused urgency"
+    },
+    {
+      "id": "f_009",
+      "sequence": 9,
+      "label": "Frame 009",
+      "beat": "Nova advances through local smoke-test beat 9.",
+      "imageUrl": "/demo/featured/frames/frame_009.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [],
+      "emotion": "watchful tension"
+    },
+    {
+      "id": "f_010",
+      "sequence": 10,
+      "label": "Frame 010",
+      "beat": "Nova advances through local smoke-test beat 10.",
+      "imageUrl": "/demo/featured/frames/frame_010.png",
+      "duration": 4.0,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [
+        "prop_signal_pager"
+      ],
+      "emotion": "focused urgency"
+    }
+  ],
+  "overviewVideoUrl": "/demo/featured/clips/silent-overview.mp4",
+  "posterUrl": "/demo/featured/frames/frame_001.png"
+}

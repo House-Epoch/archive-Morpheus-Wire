@@ -10,11 +10,9 @@ from pathlib import Path
 from typing import Any
 
 from pipeline.llm.xai_client import (
-    DEFAULT_REASONING_MODEL,
-    DEFAULT_STAGE1_REASONING_MODEL,
+    DEFAULT_MODEL,
     SyncXAIClient,
     build_prompt_cache_key,
-    is_multi_agent_model,
     resolve_model_alias,
 )
 from pipeline.llm.project_tools import build_project_tools, make_project_tool_executor
@@ -61,13 +59,6 @@ def _should_enable_project_tools(task_hint: str, system_prompt: str) -> bool:
     return any(marker in lowered_prompt for marker in project_runtime_markers)
 
 
-def _tool_reasoning_model(task_hint: str) -> str:
-    lowered_hint = (task_hint or "").lower()
-    if any(token in lowered_hint for token in ("creative_coordinator", "prose_worker", "director")):
-        return DEFAULT_STAGE1_REASONING_MODEL
-    return DEFAULT_REASONING_MODEL
-
-
 def _run_print_mode(args: argparse.Namespace) -> int:
     system_prompt = _read_system_prompt(args)
     task_hint = args.task_hint or ""
@@ -95,11 +86,6 @@ def _run_print_mode(args: argparse.Namespace) -> int:
             skills_dir=skills_dir,
             api_key=getattr(client, "api_key", None),
         )
-        if "manifest_agent" in task_hint.lower():
-            tool_model = model
-        else:
-            tool_model = model if not is_multi_agent_model(model) else _tool_reasoning_model(task_hint)
-        tool_task_hint = task_hint if tool_model == model else ""
         # Pipeline agents pass --dangerously-skip-permissions because they
         # create outputs from scratch (e.g. outline_skeleton.md before Phase 1).
         # Human CLI users default to read-only for safety.
@@ -107,20 +93,13 @@ def _run_print_mode(args: argparse.Namespace) -> int:
             tools = build_project_tools(allow_raw_writes=True, allow_mutations=True)
         else:
             tools = build_project_tools(allow_raw_writes=False, allow_mutations=False)
-        content = client.generate_text_with_tools(
+        content = client.generate_with_action_plan(
             prompt=args.prompt or "",
             system_prompt=system_prompt,
             tools=tools,
             tool_executor=tool_executor,
-            model=tool_model,
-            task_hint=tool_task_hint,
-            cache_key=cache_key,
-        )
-    elif is_multi_agent_model(model):
-        content, _ = client.generate_multi_agent(
-            prompt=args.prompt or "",
-            system_prompt=system_prompt,
             model=model,
+            task_hint=task_hint,
             cache_key=cache_key,
         )
     else:
@@ -148,37 +127,19 @@ def _run_interactive_mode(args: argparse.Namespace) -> int:
     messages: list[dict[str, Any]] = []
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
-    previous_response_id: str | None = None
-
     for raw_line in sys.stdin:
         prompt = raw_line.strip()
         if not prompt:
             continue
 
-        if is_multi_agent_model(model):
-            if previous_response_id:
-                content, previous_response_id = client.generate_multi_agent(
-                    input_messages=[{"role": "user", "content": prompt}],
-                    model=model,
-                    cache_key=cache_key,
-                    previous_response_id=previous_response_id,
-                )
-            else:
-                content, previous_response_id = client.generate_multi_agent(
-                    prompt=prompt,
-                    system_prompt=system_prompt,
-                    model=model,
-                    cache_key=cache_key,
-                )
-        else:
-            messages.append({"role": "user", "content": prompt})
-            content = client.generate_text(
-                messages=messages,
-                model=model,
-                task_hint=task_hint,
-                cache_key=cache_key,
-            )
-            messages.append({"role": "assistant", "content": content})
+        messages.append({"role": "user", "content": prompt})
+        content = client.generate_text(
+            messages=messages,
+            model=model,
+            task_hint=task_hint,
+            cache_key=cache_key,
+        )
+        messages.append({"role": "assistant", "content": content})
 
         _emit(content, args.output_format)
 
@@ -193,7 +154,7 @@ def main() -> int:
     parser.add_argument("--system-prompt-file", type=argparse.FileType("r", encoding="utf-8"))
     parser.add_argument("--dangerously-skip-permissions", action="store_true")
     parser.add_argument("--output-format", choices=("text", "stream-json"), default="text")
-    parser.add_argument("--model", default=DEFAULT_REASONING_MODEL)
+    parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--task-hint", default="")
     args = parser.parse_args()
 

@@ -98,7 +98,7 @@ _GROUP_COUNT_RE = re.compile(
     re.IGNORECASE,
 )
 _PEOPLE_COUNT_RE = re.compile(
-    rf"\b({_NUMBER_PATTERN})[-\s]?(?:person|people|subject|subjects|faces)\b",
+    rf"\b({_NUMBER_PATTERN})\s+(?:person|people|subject|subjects|faces)\b",
     re.IGNORECASE,
 )
 _COLLECTIVE_VISIBLE_TOKENS: tuple[str, ...] = (
@@ -240,6 +240,15 @@ def _extract_declared_subject_limit(prompt_text: str) -> Optional[int]:
 
 
 def _implied_subject_floor_from_text(text: str) -> int:
+    """Infer only explicit current-frame visible subject counts from prose.
+
+    Persisted graph visibility is the source of truth for ordinary cast count.
+    This text pass is deliberately narrow: it catches direct contradictions
+    such as "three people" in a one-subject prompt, but it does not count
+    hyphenated camera/transition adjectives such as "two-person supervision"
+    or "two-shot". Those phrases often describe prior staging or variation
+    intent, not the current visible cast contract.
+    """
     lowered = (text or "").lower()
     if any(token in lowered for token in _EMPTY_TRANSITION_TOKENS):
         return 0
@@ -685,7 +694,8 @@ class PromptPairValidator:
         Checks:
           - image ref_images is non-empty
           - ref_images count does not exceed documented maximum (14)
-          - If visible cast present, at least one cast composite ref is expected
+          - visible cast is validated by structured prompt evidence; base cast
+            composites are cast-bible source assets, not mandatory frame refs
           - video input_image_path filename matches image out_path filename
         """
         issues: list[PromptPairIssue] = []
@@ -702,8 +712,8 @@ class PromptPairValidator:
                 severity=IssueSeverity.WARNING,
                 description="Image prompt ref_images is empty — no reference images will be sent",
                 suggested_fix=(
-                    "resolve_ref_images should always return at least a cast composite "
-                    "or location primary image. Verify asset files exist on disk."
+                    "Prompt assembly should return at least one frame-owned cast media, "
+                    "location primary, or prop reference image when assets exist on disk."
                 ),
             ))
 
@@ -722,27 +732,6 @@ class PromptPairValidator:
                     "Verify the cap logic is applying correctly."
                 ),
             ))
-
-        # Visible cast members should have at least one cast composite in refs
-        if visible_cast and ref_images:
-            cast_refs = [
-                r for r in ref_images
-                if "cast" in r.lower() or "composite" in r.lower()
-            ]
-            if not cast_refs:
-                issues.append(PromptPairIssue(
-                    category=PromptPairCategory.REFERENCE_LIST_PARITY,
-                    frame_id=frame_id,
-                    severity=IssueSeverity.WARNING,
-                    description=(
-                        f"FrameNode has {len(visible_cast)} visible cast member(s) "
-                        "but no cast composite ref images found in ref_images"
-                    ),
-                    suggested_fix=(
-                        "resolve_ref_images should include cast composites for each visible "
-                        "cast member. Verify cast composite images exist in the project."
-                    ),
-                ))
 
         # video input_image_path filename must match image out_path filename
         img_out = (image_prompt.get("out_path") or "").strip()

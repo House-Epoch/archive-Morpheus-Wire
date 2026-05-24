@@ -36,7 +36,7 @@ export function MobileAgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  const wireMode: 'suggest' = 'suggest';
+  const wireMode = 'suggest' as const;
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const currentProjectId = currentProject?.id ?? null;
@@ -394,8 +394,11 @@ export function MobileAgentChat() {
           </div>
         )}
         
-        {messages.map((message) => (
-          message.role === 'system' && message.checkpoint ? (
+        {messages.map((message) => {
+          if (message.role === 'system' && message.checkpoint && message.id !== activeCheckpoint?.id) {
+            return null;
+          }
+          return message.role === 'system' && message.checkpoint ? (
             <div key={message.id} className="checkpoint-card checkpoint-card-mobile">
               <div className="checkpoint-card-kicker">{checkpointLabel(message)}</div>
               <div className="checkpoint-card-copy">{message.content}</div>
@@ -446,7 +449,7 @@ export function MobileAgentChat() {
               </span>
             </div>
           )
-        ))}
+        })}
         
         {isTyping && (
           <div style={{

@@ -65,6 +65,31 @@ def _prop_ids_for_frame(graph: dict[str, Any], frame_id: str) -> list[str]:
     return sorted(dict.fromkeys(ids))
 
 
+def _dialogue_ids_for_graph_frame(frame: dict[str, Any]) -> list[str]:
+    ids = [
+        str(dialogue_id).strip()
+        for dialogue_id in (frame.get("dialogue_ids") or [])
+        if str(dialogue_id).strip()
+    ]
+    turns = frame.get("dialogue") or []
+    if not isinstance(turns, list):
+        turns = [turns]
+    for index, turn in enumerate(turns, start=1):
+        if isinstance(turn, dict):
+            dialogue_id = str(
+                turn.get("text_coordinate")
+                or turn.get("dialogue_id")
+                or ""
+            ).strip()
+            line = str(turn.get("text") or turn.get("raw_line") or turn.get("line") or "").strip()
+            cast_id = str(turn.get("cast_id") or "").strip()
+            if not dialogue_id and (line or cast_id):
+                dialogue_id = f"{str(frame.get('frame_id') or '').strip()}_dialogue_{index:02d}"
+            if dialogue_id:
+                ids.append(dialogue_id)
+    return list(dict.fromkeys(ids))
+
+
 def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any]) -> list[dict[str, Any]]:
     graph_frames = _graph_registry(graph, "frames")
     manifest_frames: list[dict[str, Any]] = []
@@ -75,6 +100,17 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
         frame_id = str(frame.get("frameId") or "").strip()
         graph_frame = graph_frames.get(frame_id) or {}
         if isinstance(graph_frame, dict):
+            graph_dialogue_ids = _dialogue_ids_for_graph_frame(graph_frame)
+            materialized_dialogue_ids = [
+                str(dialogue_id).strip()
+                for dialogue_id in (materialized.get("dialogueIds") or [])
+                if str(dialogue_id).strip()
+            ]
+            dialogue_ids = list(dict.fromkeys(materialized_dialogue_ids + graph_dialogue_ids))
+            if dialogue_ids:
+                materialized["dialogueIds"] = dialogue_ids
+                if not materialized.get("dialogueRef"):
+                    materialized["dialogueRef"] = dialogue_ids[0]
             if not materialized.get("generatedImagePath") and graph_frame.get("composed_image_path"):
                 materialized["generatedImagePath"] = graph_frame.get("composed_image_path")
             if not materialized.get("videoPath") and graph_frame.get("video_path"):
@@ -104,6 +140,7 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
         scene = scene_registry.get(str(frame.get("scene_id") or ""), {})
         cast_ids = _visible_cast_ids_for_frame(graph, frame_id) or list(scene.get("cast_present") or [])
         prop_ids = _prop_ids_for_frame(graph, frame_id)
+        dialogue_ids = _dialogue_ids_for_graph_frame(frame)
         manifest_frames.append(
             {
                 "frameId": frame_id,
@@ -115,8 +152,8 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 "narrativeBeat": frame.get("narrative_beat") or frame.get("source_text") or "",
                 "actionSummary": frame.get("action_summary") or "",
                 "suggestedDuration": frame.get("suggested_duration") or 5,
-                "dialogueIds": list(frame.get("dialogue_ids") or []),
-                "dialogueRef": (frame.get("dialogue_ids") or [None])[0],
+                "dialogueIds": dialogue_ids,
+                "dialogueRef": dialogue_ids[0] if dialogue_ids else None,
                 "sourceText": frame.get("source_text") or "",
                 "shotDescription": frame.get("shot_description") or "",
                 "backgroundVisualDescription": frame.get("background_visual_description") or "",

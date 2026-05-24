@@ -145,6 +145,25 @@ def phase_3a_build_or_resume_graph(
             "Preserved uploaded/generated entity media across manifest graph rebuild "
             f"({media_restored} field(s))"
         )
+    try:
+        from pipeline.graph.runtime_state import (
+            refresh_frame_cast_media_paths,
+            refresh_frame_location_media_paths,
+            refresh_frame_prop_media_paths,
+        )
+
+        media_path_refreshed = (
+            refresh_frame_cast_media_paths(graph)
+            + refresh_frame_prop_media_paths(graph)
+            + refresh_frame_location_media_paths(graph)
+        )
+        if media_path_refreshed:
+            context.log_ok(
+                "Projected frame-owned reference media paths after graph rebuild "
+                f"({media_path_refreshed} field(s))"
+            )
+    except Exception as exc:
+        context.log_warn(f"phase_3a_frame_media_projection_skipped: {type(exc).__name__}: {exc}")
     store.save(graph)
     context.write_parser_seed_sidecar(store, graph)
 

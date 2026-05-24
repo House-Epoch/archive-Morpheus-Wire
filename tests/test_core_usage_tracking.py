@@ -23,6 +23,13 @@ def test_fallback_pricing_helpers_return_known_costs() -> None:
         input_tokens=1_000_000,
         output_tokens=1_000_000,
     ) == 18.0
+    assert estimate_token_cost(
+        provider="xai",
+        model="grok-latest",
+        input_tokens=1_000_000,
+        output_tokens=1_000_000,
+        cached_input_tokens=1_000_000,
+    ) == 3.95
 
 
 def test_extract_usage_from_response_supports_dict_and_sdk_shapes() -> None:

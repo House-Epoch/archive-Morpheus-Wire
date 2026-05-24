@@ -7,17 +7,16 @@ contract that makes Phase 4's reference renders, Phase 5's frame
 composites, and Phase 6's video clips look like they belong to one
 story instead of a scrapbook.
 
-This module is referenced by every Stage-2 writer: Entity-REP,
-Frame-Position-REP, State-Variant-REP, entity_enricher, and the
-prose REP via `creative_writer_rep.md`. When you fill a field, you
-are *also* asserting "this value is consistent with the world lock."
+This module is referenced by Stage 2 node-REP prompt modules that need
+world-lock discipline. When you fill a field, you are *also* asserting
+"this value is consistent with the world lock."
 
 ---
 
 ## The world lock
 
 `manifest.worldGrounding` carries three fields the project's Phase 1
-+ Phase 2 entity_enricher pass produces:
+manifest authoring path produces:
 
 - **`era`** — a 6–12 word period + setting anchor.
   Examples across project types:

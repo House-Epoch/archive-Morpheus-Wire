@@ -24,6 +24,7 @@ KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
     ("cast/composites/", "cast"),
     ("cast/", "cast"),
     ("locations/", "locations"),
+    ("props/variants/", "props"),
     ("props/", "props"),
     ("frames/composed/", "frames"),
     ("video/clips/", "clips"),
@@ -62,12 +63,25 @@ def cast_composite_path(cast_id: str, suffix: str = ".png") -> str:
     return f"cast/composites/{cast_id}_ref{suffix}"
 
 
+def cast_age_identity_path(cast_id: str, age_tag: str, suffix: str = ".png") -> str:
+    raw_age = str(age_tag or "").strip()
+    if not raw_age or raw_age == "default":
+        return cast_composite_path(cast_id, suffix)
+    age = safe_state_tag(raw_age)
+    return f"cast/composites/{cast_id}_{age}_ref{suffix}"
+
+
 def legacy_cast_composite_path(cast_id: str, suffix: str = ".png") -> str:
     return f"cast/composites/{cast_id}{suffix}"
 
 
-def cast_variant_path(cast_id: str, state_tag: str, suffix: str = ".png") -> str:
-    return f"cast/variants/{cast_id}_{safe_state_tag(state_tag)}{suffix}"
+def cast_variant_path(cast_id: str, state_tag: str, suffix: str = ".png", *, age_tag: str = "") -> str:
+    state = safe_state_tag(state_tag)
+    raw_age = str(age_tag or "").strip()
+    if raw_age and raw_age != "default":
+        age = safe_state_tag(raw_age)
+        return f"cast/variants/{cast_id}_{age}_{state}{suffix}"
+    return f"cast/variants/{cast_id}_{state}{suffix}"
 
 
 def location_primary_path(location_id: str, suffix: str = ".png") -> str:
@@ -76,6 +90,11 @@ def location_primary_path(location_id: str, suffix: str = ".png") -> str:
 
 def prop_image_path(prop_id: str, suffix: str = ".png") -> str:
     return f"props/generated/{prop_id}{suffix}"
+
+
+def prop_variant_path(prop_id: str, state_tag: str, suffix: str = ".png") -> str:
+    state = safe_state_tag(state_tag)
+    return f"props/variants/{prop_id}_{state}{suffix}"
 
 
 def frame_image_path(frame_id: str, suffix: str = ".png") -> str:
@@ -271,18 +290,23 @@ def canonical_graph_media_path(
     entity_id: str,
     *,
     state_tag: str = "",
+    age_tag: str = "",
     suffix: str = ".png",
 ) -> str:
     """Return the canonical graph-stored media path for a generated asset."""
     kind_norm = str(kind or "").strip().lower()
     if kind_norm == "cast":
         return cast_composite_path(entity_id, suffix)
+    if kind_norm == "cast_age_identity":
+        return cast_age_identity_path(entity_id, age_tag, suffix)
     if kind_norm == "cast_variant":
-        return cast_variant_path(entity_id, state_tag, suffix)
+        return cast_variant_path(entity_id, state_tag, suffix, age_tag=age_tag)
     if kind_norm == "location":
         return location_primary_path(entity_id, suffix)
     if kind_norm == "prop":
         return prop_image_path(entity_id, suffix)
+    if kind_norm == "prop_variant":
+        return prop_variant_path(entity_id, state_tag, suffix)
     if kind_norm == "frame_image":
         return frame_image_path(entity_id, suffix)
     if kind_norm == "frame_video":
@@ -301,6 +325,7 @@ def validate_graph_media_path(
     path_value: str | Path,
     *,
     state_tag: str = "",
+    age_tag: str = "",
 ) -> str:
     """Validate and return a graph-storable media path.
 
@@ -312,7 +337,7 @@ def validate_graph_media_path(
     if not normalized:
         raise ValueError(f"Missing {kind} media path for {entity_id}")
     suffix = Path(normalized).suffix or (".mp4" if str(kind).strip().lower() == "frame_video" else ".png")
-    expected = canonical_graph_media_path(kind, entity_id, state_tag=state_tag, suffix=suffix)
+    expected = canonical_graph_media_path(kind, entity_id, state_tag=state_tag, age_tag=age_tag, suffix=suffix)
     if normalized == expected:
         return expected
     if normalized.endswith(f"/{expected}"):

@@ -5,15 +5,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, NoReturn, Optional
 
 
 @dataclass(frozen=True)
 class Phase2WriterContext:
     project_dir: Path
     phase_timers: dict[str, Any]
-    single_manifest_mode_enabled: Callable[[], bool]
-    run_legacy_prose_writer: Callable[[bool, dict[str, Any]], None]
+    run_node_rep_writer: Callable[[bool, dict[str, Any]], None]
     timer_factory: Callable[[], Any]
     manifest_doc_path: Callable[[Path], Path]
     manifest_document_issues: Callable[[Path], list[str]]
@@ -24,26 +23,23 @@ class Phase2WriterContext:
     log: Callable[..., None]
     log_header: Callable[[str], None]
     log_ok: Callable[[str], None]
-    emit_substage: Callable[..., None]
+    log_warn: Optional[Callable[[str], None]] = None
+    emit_substage: Callable[..., None] = lambda **_: None
     yellow: str = ""
 
 
 def run_phase_2_writer(context: Phase2WriterContext, *, dry_run: bool = False) -> None:
-    """Run Phase 2, delegating legacy prose REP until that path is split further."""
-    if not context.single_manifest_mode_enabled():
-        context.run_legacy_prose_writer(dry_run, context.phase_timers)
-        return
-
-    context.log_header("PHASE 2 -- Manifest Compatibility Checkpoint")
+    """Run Phase 2 through the mandatory Stage 2 node-REP writer."""
+    context.log_header("PHASE 2 -- Stage 2 node-REP Frame Contracts")
     timer = context.timer_factory()
     context.phase_timers["phase_2"] = timer
 
     base = context.project_dir
-    context.emit_substage(phase=2, stage="2", label="Validating manifest checkpoint")
+    context.emit_substage(phase=2, stage="2", label="Preparing Stage 2 node-REP")
     manifest_path = context.manifest_doc_path(base)
 
     if dry_run:
-        context.log("[DRY-RUN] Would validate manifest and advance Phase 2 without enrichment", context.yellow)
+        context.log("[DRY-RUN] Would validate manifest and run Stage 2 node-REP frame contracts", context.yellow)
         context.advance_phase(2, 3, dry_run)
         return
 
@@ -60,13 +56,8 @@ def run_phase_2_writer(context: Phase2WriterContext, *, dry_run: bool = False) -
             + "\n".join(f"- {issue}" for issue in issues)
         )
 
-    context.log_ok(
-        "Single-manifest mode enabled; Phase 2 enrichment is skipped so Stage 1 fields remain authoritative"
-    )
-    created_files = [manifest_path] if manifest_path.exists() else []
-    context.save_phase_report(2, timer, "manifest_compatibility_checkpoint", None, created_files)
-    context.advance_phase(2, 3, dry_run)
-    context.log_ok(f"Phase 2 manifest checkpoint complete in {timer.elapsed_str()}")
+    context.log_ok(f"Manifest checkpoint valid: {manifest_path.relative_to(base)}")
+    context.run_node_rep_writer(dry_run, context.phase_timers)
 
 
 __all__ = ["Phase2WriterContext", "run_phase_2_writer"]

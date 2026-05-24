@@ -12,6 +12,7 @@ from pipeline.cast_identity_quality import (
     is_allowed_numbered_cast_name as _cast_is_allowed_numbered_cast_name,
     suspicious_cast_name_reasons as _cast_suspicious_cast_name_reasons,
 )
+from pipeline.node_declaration_checks import graph_node_declaration_gaps
 
 
 def _log(*_args: Any, **_kwargs: Any) -> None:
@@ -294,6 +295,8 @@ def quality_gate_phase_3(base: Path) -> list[str]:
                 f"{len(near_duplicate_cast_names)} near-duplicate cast name pair(s) detected "
                 f"(sample: {'; '.join(near_duplicate_cast_names[:3])})"
             )
+
+        issues.extend(graph_node_declaration_gaps(graph))
 
     except Exception as e:
         issues.append(f"graph cast integrity check failed: {e}")

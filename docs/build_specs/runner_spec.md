@@ -62,12 +62,12 @@ The scaffold agent already created onboarding_config.json and set phase_0 to com
 3. Build deterministic Bible and Scene Packs
 4. Update manifest: phase_1 complete, phase_2 ready
 
-#### Phase 2 — Creative Writer Parallel (REP)
-1. Run REP-aware scene draft workers
-2. Assemble creative_output.md from scene drafts
-3. Run graph-rule/schema counterwave against the assembled text
-4. Re-run affected scene workers until the parsable frame outcome is resolved
-5. Verify scene contract, frame contract, and sensitivity blocks
+#### Phase 2 — Stage 2 node-REP Frame Contracts
+1. Validate creative_output/manifest.md
+2. Run mandatory Stage 2 node-REP frame-contract agents
+3. Write phase2_node_rep_summary.json and phase2_node_rep_frame_contracts.json
+4. Assemble creative_output.md from node-REP artifacts
+5. Verify Stage 2 JSON contracts and assembled creative output
 6. Update manifest: phase_2 complete, phase_3 ready
 
 #### Phase 3 — Graphing

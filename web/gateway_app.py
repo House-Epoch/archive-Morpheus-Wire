@@ -53,6 +53,7 @@ from pipeline.graph.api import (
     new_correlation_id,
     reset_correlation_id,
 )
+from pipeline import project_cover as _project_cover
 from persistence import (
     get_assets_persistence,
     get_pipeline_events_persistence,
@@ -63,6 +64,7 @@ from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
 from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
 from core.logging import configure_logging, log_event
 from core.project_paths import default_projects_root, project_template_root
+from core.telemetry import generate_run_id
 from persistence.runtime import install_pipeline_event_sink
 from web.workspace_api import (
     phase_completion_state,
@@ -119,8 +121,8 @@ USER_PROJECT_APPROVAL_COLUMNS = {
     "videoApprovedAt": "video_approved_at",
 }
 USER_PROJECT_SELECT_COLUMNS = (
-    "id,owner_user_id,owner_email,name,description,status,progress,concept,"
-    "manifest_summary,cover_image_url,current_gate,skeleton_approved_at,"
+    "id,ulid,owner_user_id,owner_email,name,description,status,progress,concept,"
+    "manifest_summary,cover_image_url,storage_prefix,current_gate,skeleton_approved_at,"
     "pre_assets_approved_at,references_approved_at,timeline_approved_at,"
     "video_approved_at,created_at,updated_at,last_opened_at"
 )
@@ -158,8 +160,10 @@ def sidecar_launch_command(port: int) -> list[str]:
 try:
     from observability.otel_setup import configure_otel as _configure_otel
     _service_version = (
-        os.getenv("RAILWAY_GIT_COMMIT_SHA")
+        os.getenv("SCREENWIRE_BUILD_REVISION")
+        or os.getenv("RAILWAY_GIT_COMMIT_SHA")
         or os.getenv("MORPHEUSWIRE_GATEWAY_VERSION")
+        or os.getenv("RAILWAY_DEPLOYMENT_ID")
         or "dev"
     )
     _configure_otel("morpheuswire-gateway", _service_version)
@@ -180,6 +184,7 @@ TEMPLATE_ROOT = Path(os.getenv("SCREENWIRE_TEMPLATE_ROOT", project_template_root
 FRONTEND_DIST = APP_DIR / "apps" / "morpheus-studio" / "dist"
 SIDECAR_APP_MODULE = os.getenv("MORPHEUSWIRE_SIDECAR_APP_MODULE", "web.sidecar:app")
 CREATE_PROJECT_SCRIPT = APP_DIR / "scripts" / "create_project.py"
+SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 SUPABASE_URL = (os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL") or "").rstrip("/")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY") or os.getenv("VITE_SUPABASE_ANON_KEY") or ""
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or ""
@@ -518,6 +523,38 @@ def read_json_if_exists(path: Path, fallback: Any) -> Any:
     return _gateway_project_summary.read_json_if_exists(path, fallback)
 
 
+async def regenerate_project_cover_for_bridge(project_id: str, project_dir: Path) -> dict[str, Any]:
+    run_id = current_correlation_id() or generate_run_id()
+
+    def cover_log(level: int, event: str, message: str) -> None:
+        gateway_log(level, event, project_id=project_id, message=message[:500])
+
+    context = _project_cover.ProjectCoverContext(
+        skills_dir=SKILLS_DIR,
+        pipeline_run_id=run_id,
+        phase="cover_regenerate",
+        stream_subprocess=_project_cover.run_project_cover_subprocess,
+        log=lambda message, *_args, **_kwargs: cover_log(logging.INFO, "bridge_cover_regenerate_log", str(message)),
+        log_ok=lambda message: cover_log(logging.INFO, "bridge_cover_regenerate_ok", str(message)),
+        log_warn=lambda message: cover_log(logging.WARNING, "bridge_cover_regenerate_warn", str(message)),
+        sync_outputs=lambda cover_project_dir, status: _project_cover.sync_project_cover_outputs(
+            cover_project_dir,
+            status=status,
+            log_warn=lambda message: cover_log(logging.WARNING, "bridge_cover_regenerate_sync_warn", str(message)),
+        ),
+    )
+    await asyncio.to_thread(
+        _project_cover.generate_project_cover_art,
+        project_dir,
+        dry_run=False,
+        context=context,
+        force_reference_refresh=True,
+        force_regenerate=True,
+    )
+    meta = read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
+    return meta if isinstance(meta, dict) else {}
+
+
 def _should_force_cloud_scaffold() -> bool:
     return _gateway_project_summary.should_force_cloud_scaffold()
 
@@ -753,9 +790,12 @@ async def upsert_user_project_row(
     manifest_summary: dict[str, Any] | None = None,
     cover_image_url: str | None = None,
     current_gate: str | None = None,
+    ulid: str | None = None,
+    storage_prefix: str | None = None,
 ) -> dict[str, Any]:
     body = {
         "id": project_id,
+        "ulid": ulid,
         "owner_user_id": owner_user_id,
         "owner_email": owner_email,
         "name": name,
@@ -765,6 +805,7 @@ async def upsert_user_project_row(
         "concept": concept or {},
         "manifest_summary": manifest_summary or {},
         "cover_image_url": cover_image_url,
+        "storage_prefix": storage_prefix or f"{owner_user_id}/{project_id}",
         "current_gate": current_gate,
     }
     # on_conflict=id upserts by primary key, keeping row stable across saves.
@@ -786,6 +827,7 @@ async def upsert_user_project_row(
         await _mirror_project_to_team_console(
             owner_user_id=owner_user_id,
             project_id=project_id,
+            ulid=ulid,
             name=name,
             status=status,
         )
@@ -803,6 +845,7 @@ async def _mirror_project_to_team_console(
     *,
     owner_user_id: str,
     project_id: str,
+    ulid: str | None = None,
     name: str,
     status: str,
 ) -> None:
@@ -836,10 +879,11 @@ async def _mirror_project_to_team_console(
         "slug": project_id,
         "name": name or project_id,
         "manifest_project_id": project_id,
+        "ulid": ulid,
         "owner_user_id": owner_user_id,
         "team_id": team_id,
         "status": status or "ready",
-        "storage_prefix": project_id,
+        "storage_prefix": f"{owner_user_id}/{project_id}",
     }
     await supabase_rest_write(
         "POST",
@@ -1910,10 +1954,104 @@ def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
     )
 
 
+def _featured_demo_image_profiles(logical_path: str) -> dict[str, dict[str, Any]]:
+    normalized = str(logical_path or "").strip().lstrip("/")
+    if normalized.startswith("reports/project_cover"):
+        return {
+            "cover": {"width": 900, "height": 1200, "resize": "contain", "quality": 72, "output_format": "webp"},
+            "thumb": {"width": 240, "height": 320, "resize": "cover", "quality": 58, "output_format": "webp"},
+        }
+    if normalized.startswith("frames/"):
+        return {
+            "frame": {"width": 960, "height": 540, "resize": "cover", "quality": 68, "output_format": "webp"},
+            "thumb": {"width": 180, "height": 102, "resize": "cover", "quality": 56, "output_format": "webp"},
+        }
+    return {
+        "entity": {"width": 360, "height": 480, "resize": "cover", "quality": 64, "output_format": "webp"},
+        "thumb": {"width": 180, "height": 240, "resize": "cover", "quality": 56, "output_format": "webp"},
+    }
+
+
+async def _featured_demo_project_asset_urls(
+    project_id: str,
+    logical_paths: list[str] | None = None,
+) -> dict[str, str]:
+    persistence = get_assets_persistence(None)
+    if persistence is None:
+        return {}
+    rows = await persistence.list_project_assets(project_id)
+    restrict_to_requested = logical_paths is not None
+    requested_paths = {
+        str(path or "").strip().lstrip("/")
+        for path in (logical_paths or [])
+        if str(path or "").strip()
+    }
+    allowed_suffixes = _gateway_public.IMAGE_SUFFIXES | _gateway_public.VIDEO_SUFFIXES
+    grouped: dict[str, list[tuple[str, str]]] = {}
+    image_sign_requests: list[tuple[str, str, str, dict[str, Any]]] = []
+    for row in rows:
+        logical_path = str(row.get("logical_path") or "").strip().lstrip("/")
+        object_path = str(row.get("storage_object_path") or "").strip().lstrip("/")
+        bucket = str(row.get("storage_bucket") or "").strip()
+        content_type = str(row.get("content_type") or "").strip().lower()
+        if not logical_path or not object_path or not bucket:
+            continue
+        if restrict_to_requested and logical_path not in requested_paths:
+            continue
+        if Path(logical_path).suffix.lower() not in allowed_suffixes:
+            continue
+        if not (content_type.startswith("image/") or content_type.startswith("video/")):
+            continue
+        if content_type.startswith("image/"):
+            for profile, transform in _featured_demo_image_profiles(logical_path).items():
+                image_sign_requests.append(
+                    (_gateway_public.remote_asset_profile_key(logical_path, profile), bucket, object_path, transform)
+                )
+        else:
+            grouped.setdefault(bucket, []).append((logical_path, object_path))
+
+    urls: dict[str, str] = {}
+    for bucket, items in grouped.items():
+        signed = await persistence.create_signed_urls(bucket, [object_path for _, object_path in items])
+        for logical_path, object_path in items:
+            url = signed.get(object_path)
+            if url:
+                urls[logical_path] = url
+    if image_sign_requests:
+        async def sign_image(key: str, bucket: str, object_path: str, transform: dict[str, Any]) -> tuple[str, str | None]:
+            try:
+                return key, await persistence.create_signed_url(bucket, object_path, **transform)
+            except Exception as exc:  # noqa: BLE001
+                gateway_log(
+                    logging.WARNING,
+                    "featured_demo_image_transform_sign_failed",
+                    project_id=project_id,
+                    bucket=bucket,
+                    object_path=object_path,
+                    profile_key=key,
+                    error=str(exc)[:300],
+                )
+                return key, None
+
+        for key, url in await asyncio.gather(
+            *(sign_image(key, bucket, object_path, transform) for key, bucket, object_path, transform in image_sign_requests)
+        ):
+            if not url:
+                continue
+            urls[key] = url
+            logical_path = key.split(_gateway_public.REMOTE_ASSET_PROFILE_SEPARATOR, 1)[0]
+            urls.setdefault(logical_path, url)
+    return urls
+
+
 def _gateway_public_dependencies() -> _gateway_public.GatewayPublicDependencies:
     return _gateway_public.GatewayPublicDependencies(
         supabase_rest_select=supabase_rest_select,
         gateway_log=gateway_log,
+        user_project_dir=user_project_dir,
+        read_json_if_exists=read_json_if_exists,
+        project_asset_urls=_featured_demo_project_asset_urls,
+        hydrate_project_assets_for_replica=_hydrate_project_assets_for_replica,
     )
 
 
@@ -1951,6 +2089,7 @@ def _gateway_bridge_cover_dependencies() -> _gateway_bridge_covers.GatewayBridge
     return _gateway_bridge_covers.GatewayBridgeCoverDependencies(
         require_authenticated_user=require_authenticated_user,
         resolve_authorized_project_dir=resolve_authorized_project_dir,
+        regenerate_project_cover=regenerate_project_cover_for_bridge,
         read_json_if_exists=read_json_if_exists,
         phase_completion_state=phase_completion_state,
         get_assets_persistence=get_assets_persistence,
@@ -2063,9 +2202,11 @@ async def public_news_more_posts(limit: int = 20) -> dict[str, Any]:
 # without grepping logs. `built_at` falls back to process start time
 # if the env didn't carry it.
 _VERSION_COMMIT = (
-    os.getenv("RAILWAY_GIT_COMMIT_SHA")
+    os.getenv("SCREENWIRE_BUILD_REVISION")
+    or os.getenv("RAILWAY_GIT_COMMIT_SHA")
     or os.getenv("GIT_COMMIT_SHA")
     or os.getenv("SOURCE_COMMIT")
+    or os.getenv("RAILWAY_DEPLOYMENT_ID")
     or ""
 )[:12] or "dev"
 _VERSION_BUILT_AT = os.getenv("RAILWAY_DEPLOYMENT_ID") or isoformat_from_timestamp(time.time())

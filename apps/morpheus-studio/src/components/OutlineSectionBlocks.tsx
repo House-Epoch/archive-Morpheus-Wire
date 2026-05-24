@@ -136,6 +136,7 @@ function renderItem(
   const beatShot = beatShotTypeTag && beatShotTypeTag !== beatShotDescription
     ? beatShotTypeTag
     : textValue(item.camera);
+  const beatInlineText = beatDescription || beatShot;
   const beatLocation = textValue(item.locationId);
   const beatCast = textValue(item.cast);
   const beatBlocking = textValue(item.blocking);
@@ -149,9 +150,8 @@ function renderItem(
       <div className="outline-event-topline">
         <span>{beatScene ? `B${beatScene}` : 'Beat'}</span>
         <strong>F{beatFrame}</strong>
-        {beatShot ? <em>{beatShot}</em> : null}
+        {beatInlineText ? <em>{beatInlineText}</em> : null}
       </div>
-      {beatDescription ? <p className="outline-event-action">{beatDescription}</p> : null}
       {beatDialogue ? <p className="outline-event-dialogue">{beatDialogue}</p> : null}
       <div className="outline-event-meta">
         {beatLocation ? <span>{beatLocation}</span> : null}

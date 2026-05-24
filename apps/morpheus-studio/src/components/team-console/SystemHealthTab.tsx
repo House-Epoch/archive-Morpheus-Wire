@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle, Clock, RefreshCw, XCircle } from 'lucide-react';
 import {
   fetchSystemHealth,
@@ -16,7 +16,7 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -33,13 +33,13 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, teamId]);
 
   useEffect(() => {
     load();
     const id = setInterval(load, 10000);
     return () => clearInterval(id);
-  }, [teamId, accessToken]);
+  }, [load]);
 
   const overallStatus = health?.overall_status || 'unknown';
   const statusColor = overallStatus === 'healthy' ? '#059669' : overallStatus === 'warning' ? '#d97706' : '#dc2626';

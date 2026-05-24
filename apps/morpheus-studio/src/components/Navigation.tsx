@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
 import { bridgeService } from '../services';
+import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
 import {
   AtSign,
   BadgeDollarSign,
@@ -56,7 +56,7 @@ interface NavigationProps {
   onStartTour?(): void;
   /** Sign out + return to landing. Wired to App.resetAccessFlow which
    *  clears the supabase session, broadcasts to other tabs, and routes
-   *  back to the access portal. */
+   *  back to the landing page. */
   onSignOut?(): void;
 }
 
@@ -74,7 +74,7 @@ function formatBlockedReason(reason: string): string {
     // so a user knows the pipeline is paused waiting on a fix, not crashed.
     graph_validation: 'Validator needs your input — open chat in apply mode and ask Morpheus to fix the flagged item',
     pipeline_fail: 'Pipeline blocked — open the activity feed for the actionable detail and ask Morpheus to repair',
-    phase_4_references_blocked: 'Reference build blocked — review the failed assets and re-run, or ask Morpheus to regenerate them',
+    phase_4_references_blocked: 'Reference project blocked — review the failed assets and re-run, or ask Morpheus to regenerate them',
     phase_6_video_generation_blocked: 'Video generation blocked — every clip failed (likely Replicate outage); retry shortly',
     unknown: 'Pipeline blocked — see the activity feed for details',
   };
@@ -197,7 +197,7 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
     }
   };
 
-  const handleOpenAccessPortal = () => {
+  const handleOpenLandingPage = () => {
     setContinueError(null);
     const shouldNotifyBackend = Boolean(currentProject) || currentView !== 'home';
     if (currentProject) {
@@ -232,10 +232,11 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error(`Failed to continue ${continueGate}:`, error);
-      const message =
-        error instanceof Error ? error.message : 'Failed to continue the pipeline.';
+      const message = errorMessageFromUnknown(error, 'Failed to continue the pipeline.');
       setContinueError(message);
-      toast.error(`Could not continue from ${checkpointLabelForGate(continueGate)}`, { description: message });
+      showFullErrorToast(`Could not continue from ${checkpointLabelForGate(continueGate)}`, message, {
+        id: `continue-gate:${currentProject.id}:${continueGate}`,
+      });
     } finally {
       setIsContinuing(false);
     }
@@ -256,8 +257,8 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
           className="nav-brand"
           type="button"
           data-testid="nav-brand-home"
-          aria-label="Open Morpheus Wire Access Portal"
-          onClick={handleOpenAccessPortal}
+          aria-label="Open Morpheus Wire landing page"
+          onClick={handleOpenLandingPage}
         >
           {showProjectChrome ? (
             <img className="nav-brand-icon-only" src="/morpheus-icon-canonical.svg" alt="" aria-hidden="true" />
@@ -421,12 +422,12 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
               className="btn-accent nav-create-btn"
               type="button"
               data-testid="home-start-creating"
-              aria-label="Create new film build"
-              title="Create new film build"
+              aria-label="Create new film project"
+              title="Create new film project"
               onClick={handleStartCreating}
             >
               <Plus size={16} />
-              New Build
+              New Project
             </button>
           ) : showProjectChrome && currentProject ? (
             <>
@@ -438,7 +439,7 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
                   data-testid="workflow-continue-button"
                   disabled={continueDisabled}
                   aria-busy={isContinuing}
-                  aria-label={showExportAction ? 'Export film' : 'Continue build'}
+                  aria-label={showExportAction ? 'Export film' : 'Continue project'}
                   title={
                     showExportAction
                       ? exportUrl

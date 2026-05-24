@@ -11,7 +11,6 @@ from pipeline.llm.morpheus_agent import (
     DEFAULT_MORPHEUS_AGENT_MODEL,
     MorpheusAgent,
     MorpheusResult,
-    extract_approval_plan,
     extract_visual_references,
 )
 from pipeline.llm.project_tools import build_project_tools, make_project_tool_executor
@@ -71,10 +70,10 @@ def test_read_only_tool_list_excludes_mutations() -> None:
     assert "regenerate_frame_image" not in names
 
 
-def test_morpheus_agent_uses_same_grok43_model_for_both_modes() -> None:
-    assert DEFAULT_MORPHEUS_AGENT_MODEL == "grok-4.3"
+def test_morpheus_agent_uses_grok_latest_for_both_modes() -> None:
+    assert DEFAULT_MORPHEUS_AGENT_MODEL == "grok-latest"
     if not (os.getenv("MORPHEUSWIRE_MORPHEUS_AGENT_MODEL") or os.getenv("MORPHEUSWIRE_AGENT_MODEL")):
-        assert MorpheusAgent.CONVERSATE_MODEL == "grok-4.3"
+        assert MorpheusAgent.CONVERSATE_MODEL == "grok-latest"
     assert MorpheusAgent.EXECUTE_MODEL == MorpheusAgent.CONVERSATE_MODEL
 
 
@@ -134,7 +133,7 @@ def test_morpheus_approval_plan_researches_before_permission(tmp_path: Path) -> 
         def __init__(self) -> None:
             self.calls: list[dict[str, object]] = []
 
-        def generate_text_with_tools(self, **kwargs):
+        def generate_with_action_plan(self, **kwargs):
             self.calls.append(kwargs)
             return (
                 "I checked the focused storyboard range and found the selected shots likely break continuity: "
@@ -427,11 +426,11 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
     )
 
     rep = report["rep_storyboard_audit"]
-    assert captured["model"] == "grok-4-1-fast-reasoning"
+    assert captured["model"] == "grok-latest"
     assert captured["image_count"] == 8
     assert "Frames 4-6 should keep Lin downstairs" in captured["text"]
     assert report["frame_window"] == [f"f_{index:03d}" for index in range(2, 10)]
-    assert rep["model"] == "grok-4-1-fast-reasoning"
+    assert rep["model"] == "grok-latest"
     assert rep["anchor_frame_id"] == "f_005"
     assert rep["fixes"][0]["target_frame_id"] == "f_006"
     assert rep["fixes"][0]["image1_path"] == "frames/f_006.png"

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from web import team_console_api
 from web.admin_console import api, auth, content, infra, members, news_more, news_posts, postgrest, projects, state, trials
 
@@ -109,3 +111,68 @@ def test_team_console_import_registers_packaged_project_admin_routes() -> None:
     assert ("/api/team/{team_id}/admin/projects", frozenset({"GET"})) in routes
     assert ("/api/team/{team_id}/admin/all-projects", frozenset({"GET"})) in routes
     assert ("/api/team/{team_id}/admin/projects/{project_id}", frozenset({"PATCH"})) in routes
+
+
+def test_team_console_import_registers_demo_project_routes() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if "/admin/demo-project" in getattr(route, "path", "")
+    }
+
+    assert ("/api/team/{team_id}/admin/demo-project", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/admin/demo-project/platform", frozenset({"POST"})) in routes
+    assert ("/api/team/{team_id}/admin/demo-project/external", frozenset({"POST"})) in routes
+    assert ("/api/team/{team_id}/admin/demo-project", frozenset({"DELETE"})) in routes
+
+
+def test_platform_demo_selection_backfills_project_identity(monkeypatch) -> None:
+    writes: list[dict[str, object]] = []
+
+    async def fake_write(method, path, *, body=None, params=None, prefer="return=representation"):
+        writes.append({
+            "method": method,
+            "path": path,
+            "body": body,
+            "params": params,
+            "prefer": prefer,
+        })
+        return [{
+            "id": "orchid_project",
+            "owner_user_id": "owner-1",
+            "ulid": body["ulid"],
+            "storage_prefix": body["storage_prefix"],
+        }]
+
+    monkeypatch.setattr(projects, "new_ulid", lambda: "01K0ORCHIDDEMO00000000000")
+    monkeypatch.setattr(projects, "_pgrest_write", fake_write)
+
+    result = asyncio.run(projects._ensure_platform_project_identity({
+        "id": "orchid_project",
+        "owner_user_id": "owner-1",
+        "ulid": None,
+        "storage_prefix": None,
+    }))
+
+    assert result["ulid"] == "01K0ORCHIDDEMO00000000000"
+    assert result["storage_prefix"] == "owner-1/orchid_project"
+    assert writes == [{
+        "method": "PATCH",
+        "path": "user_projects",
+        "body": {
+            "ulid": "01K0ORCHIDDEMO00000000000",
+            "storage_prefix": "owner-1/orchid_project",
+        },
+        "params": {"id": "eq.orchid_project"},
+        "prefer": "return=representation",
+    }]
+
+
+def test_team_console_registers_mechanical_project_route() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if "/projects/mechanical" in getattr(route, "path", "")
+    }
+
+    assert ("/api/team/{team_id}/projects/mechanical", frozenset({"GET"})) in routes

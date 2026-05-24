@@ -1,9 +1,13 @@
 """
 Live pipeline smoke test.
 
-This test makes real generation calls through the running local ScreenWire
-server and writes a persistent inspection fixture to:
+This test makes real generation calls through the running ScreenWire sidecar
+only after proving the gateway is connected to Supabase. It writes a fresh
+inspection fixture to:
     tests/projects/test-<timestamp>/
+
+It intentionally has no fixture-reuse, mock API, no-Supabase mode, or local
+opt-out gate. A missing live stack is a failing smoke test.
 
 It intentionally exercises the current graph-driven path:
     graph -> materialize -> prompt assembly -> reference asset generation ->
@@ -19,6 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
+from dotenv import load_dotenv
 
 from pipeline.graph.api import get_frame_context
 from pipeline.graph.materializer import materialize_all
@@ -46,7 +51,32 @@ from pipeline.graph.schema import (
 from pipeline.graph.store import GraphStore
 
 
-SERVER_URL = "http://localhost:8000"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load_local_env_defaults() -> None:
+    load_dotenv(REPO_ROOT / ".env")
+    load_dotenv(REPO_ROOT / ".env.local", override=True)
+    aliases = {
+        "SUPABASE_URL": ("MORPHEUSWIRE_SUPABASE_URL", "VITE_SUPABASE_URL"),
+        "SUPABASE_ANON_KEY": ("MORPHEUSWIRE_SUPABASE_ANON_KEY", "VITE_SUPABASE_ANON_KEY"),
+        "SUPABASE_SERVICE_ROLE_KEY": ("MORPHEUSWIRE_SUPABASE_SERVICE_ROLE_KEY",),
+        "TEST_ACCOUNT_USER": ("MORPHEUSWIRE_DEV_USER_EMAIL", "TEST_USER_EMAIL"),
+        "TEST_USER_PASSWORD": ("MORPHEUSWIRE_DEV_USER_PASSWORD", "TEST_ACCOUNT_PASSWORD"),
+    }
+    for canonical, fallbacks in aliases.items():
+        if os.getenv(canonical):
+            continue
+        for fallback in fallbacks:
+            if os.getenv(fallback):
+                os.environ[canonical] = str(os.environ[fallback])
+                break
+
+
+_load_local_env_defaults()
+
+SERVER_URL = (os.getenv("SCREENWIRE_PIPELINE_SMOKE_SIDECAR_URL") or "http://127.0.0.1:8000").rstrip("/")
+GATEWAY_URL = (os.getenv("SCREENWIRE_PIPELINE_SMOKE_GATEWAY_URL") or "http://127.0.0.1:3000").rstrip("/")
 IMAGE_TIMEOUT_SECONDS = 600
 VIDEO_TIMEOUT_SECONDS = 900
 MIN_IMAGE_BYTES = 10_000
@@ -54,12 +84,8 @@ MIN_VIDEO_BYTES = 100_000
 
 TIMESTAMP = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 TESTS_DIR = Path(__file__).resolve().parent
-PROJECT_DIR = Path(
-    os.getenv("SCREENWIRE_PIPELINE_SMOKE_PROJECT_DIR")
-    or TESTS_DIR / "projects" / f"test-{TIMESTAMP}"
-)
+PROJECT_DIR = TESTS_DIR / "projects" / f"test-{TIMESTAMP}"
 SUMMARY_PATH = PROJECT_DIR / "smoke_summary.json"
-
 STYLE_PREFIX = (
     "live action, clinical midnight thriller photography with hard edge practicals "
     "and cool city spill carving subjects out of shadow. "
@@ -85,12 +111,70 @@ def _read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _server_available() -> bool:
+def _require_env() -> None:
+    missing = [
+        name
+        for name in (
+            "SUPABASE_URL",
+            "SUPABASE_ANON_KEY",
+            "SUPABASE_SERVICE_ROLE_KEY",
+            "TEST_ACCOUNT_USER",
+            "TEST_USER_PASSWORD",
+            "REPLICATE_API_TOKEN",
+            "XAI_API_KEY",
+        )
+        if not str(os.getenv(name) or "").strip()
+    ]
+    if missing:
+        raise RuntimeError(f"Live smoke requires env vars: {', '.join(missing)}")
+    if os.getenv("SCREENWIRE_PIPELINE_SMOKE_PROJECT_DIR"):
+        raise RuntimeError("SCREENWIRE_PIPELINE_SMOKE_PROJECT_DIR fixture reuse is no longer supported")
+
+
+def _require_live_stack() -> None:
     try:
-        response = httpx.get(f"{SERVER_URL}/docs", timeout=5)
-        return response.status_code == 200
-    except Exception:
-        return False
+        ready = httpx.get(f"{GATEWAY_URL}/readyz", timeout=10)
+        ready.raise_for_status()
+        ready_payload = ready.json()
+        if ready_payload.get("supabaseStatus") != "ok":
+            raise RuntimeError(f"gateway Supabase readiness is {ready_payload.get('supabaseStatus')!r}")
+
+        auth_config = httpx.get(f"{GATEWAY_URL}/auth/config", timeout=10)
+        auth_config.raise_for_status()
+        config_payload = auth_config.json()
+        if not config_payload.get("authEnabled"):
+            raise RuntimeError("gateway authEnabled is false")
+
+        auth = httpx.post(
+            f"{os.environ['SUPABASE_URL'].rstrip('/')}/auth/v1/token?grant_type=password",
+            headers={"apikey": os.environ["SUPABASE_ANON_KEY"], "Content-Type": "application/json"},
+            json={"email": os.environ["TEST_ACCOUNT_USER"], "password": os.environ["TEST_USER_PASSWORD"]},
+            timeout=30,
+        )
+        if auth.status_code >= 400:
+            raise RuntimeError(f"Supabase test-user sign-in returned {auth.status_code}: {auth.text[:500]}")
+        access_token = str(auth.json().get("access_token") or "")
+        if not access_token:
+            raise RuntimeError("Supabase test-user sign-in returned no access token")
+
+        bootstrap = httpx.get(
+            f"{GATEWAY_URL}/auth/bootstrap",
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=30,
+        )
+        bootstrap.raise_for_status()
+        bootstrap_payload = bootstrap.json()
+        if not bootstrap_payload.get("authenticated"):
+            raise RuntimeError("gateway did not authenticate the Supabase test-user session")
+        if not (bootstrap_payload.get("viewer") or {}).get("allowed"):
+            raise RuntimeError("authenticated test user is not allowed by access grants")
+
+        sidecar = httpx.get(f"{SERVER_URL}/docs", timeout=10)
+        sidecar.raise_for_status()
+    except Exception as exc:
+        raise RuntimeError(
+            f"Live smoke requires gateway {GATEWAY_URL} with Supabase auth and sidecar {SERVER_URL}: {exc}"
+        ) from exc
 
 
 def _post_json(url: str, body: dict, timeout: int) -> dict:
@@ -434,21 +518,8 @@ def _write_summary(
 class PipelineSmokeE2ETest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        if os.getenv("SCREENWIRE_PIPELINE_SMOKE_PROJECT_DIR"):
-            if not SUMMARY_PATH.exists():
-                raise unittest.SkipTest(
-                    f"Reusable smoke fixture missing summary at {SUMMARY_PATH}"
-                )
-            cls.store = GraphStore(PROJECT_DIR)
-            cls.graph = cls.store.load()
-            summary = _read_json(SUMMARY_PATH)
-            cls.materialize_counts = summary.get("materialize_counts", {})
-            cls.prompt_counts = summary.get("prompt_counts", {})
-            cls.responses = summary.get("responses", {})
-            return
-
-        if not _server_available():
-            raise unittest.SkipTest(f"Live smoke requires a running server at {SERVER_URL}")
+        _require_env()
+        _require_live_stack()
 
         PROJECT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -538,11 +609,11 @@ class PipelineSmokeE2ETest(unittest.TestCase):
         self.assertCountEqual(
             image_prompt["ref_images"],
             [
-                "cast/composites/cast_nova_ref.png",
                 "locations/primary/loc_rooftop.png",
                 "props/generated/prop_signal_pager.png",
             ],
         )
+        self.assertEqual(image_prompt["reference_manifest"]["cast_composites"], [])
         self.assertIn("SHOT DESCRIPTION:", image_prompt["prompt"])
         self.assertNotIn("CONTINUITY:", image_prompt["prompt"])
         self.assertIn("reading the vibrating pager", image_prompt["prompt"])
@@ -557,6 +628,10 @@ class PipelineSmokeE2ETest(unittest.TestCase):
 
         self.assertEqual(frames["f_002"]["castIds"], ["cast_nova"])
         self.assertEqual(frames["f_002"]["propIds"], ["prop_signal_pager"])
+        self.assertEqual(
+            frames["f_002"]["castBibleSnapshot"]["characters"][0]["appearance_notes"]["composite_path"],
+            "cast/composites/cast_nova_ref.png",
+        )
         self.assertEqual(frames["f_002"]["generatedImagePath"], "frames/composed/f_002_gen.png")
         self.assertEqual(frames["f_002"]["videoPath"], "video/clips/f_002.mp4")
 

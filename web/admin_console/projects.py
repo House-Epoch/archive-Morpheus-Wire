@@ -7,9 +7,94 @@ from typing import Any
 from fastapi import HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
+from core.ulid import new_ulid
 from web.admin_console.api import router
 from web.admin_console.auth import _require_admin_viewer
 from web.admin_console.postgrest import _ensure_team_member, _pgrest_service_get, _pgrest_write
+from web.admin_console.state import _INTERNAL_GRANT_ROLES, logger
+
+
+FEATURED_DEMO_SELECT = (
+    "singleton_key,source_type,project_id,project_ulid,owner_user_id,owner_email,"
+    "project_path,title,summary,set_by_user_id,set_by_email,metadata,created_at,updated_at"
+)
+PLATFORM_PROJECT_SELECT = (
+    "id,ulid,name,description,owner_user_id,owner_email,status,progress,current_gate,"
+    "cover_image_url,storage_prefix,manifest_summary,created_at,updated_at"
+)
+
+
+async def _owner_role(owner_email: str | None) -> str | None:
+    from web.gateway_app import SUPER_ADMIN_EMAILS, fetch_access_grants, normalize_email
+
+    normalized = normalize_email(owner_email)
+    if not normalized:
+        return None
+    if normalized in SUPER_ADMIN_EMAILS:
+        return "super_admin"
+    try:
+        grants = await fetch_access_grants(normalized)
+    except Exception as exc:  # noqa: bare-except-ok
+        logger.warning("project_owner_role_lookup_failed email=%s error=%s", normalized, exc)
+        return None
+    return str(grants[0].get("role") or "") if grants else None
+
+
+def _is_staff_role(role: str | None) -> bool:
+    return bool(role and role in _INTERNAL_GRANT_ROLES)
+
+
+async def _annotate_staff_project_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    role_cache: dict[str, str | None] = {}
+    annotated: list[dict[str, Any]] = []
+    for row in rows:
+        email = str(row.get("owner_email") or "").strip().lower()
+        if email and email not in role_cache:
+            role_cache[email] = await _owner_role(email)
+        owner_role = role_cache.get(email)
+        annotated.append({
+            **row,
+            "owner_role": owner_role,
+            "staff_made": _is_staff_role(owner_role),
+        })
+    return annotated
+
+
+def _project_summary(row: dict[str, Any]) -> str:
+    manifest_summary = row.get("manifest_summary") if isinstance(row.get("manifest_summary"), dict) else {}
+    return str(
+        row.get("description")
+        or manifest_summary.get("coverSummary")
+        or manifest_summary.get("description")
+        or ""
+    )
+
+
+def _viewer_uuid(viewer: dict[str, Any]) -> str | None:
+    raw = str(viewer.get("user_id") or "").strip()
+    return raw or None
+
+
+async def _ensure_platform_project_identity(project: dict[str, Any]) -> dict[str, Any]:
+    project_id = str(project.get("id") or "").strip()
+    owner_user_id = str(project.get("owner_user_id") or "").strip()
+    patch: dict[str, Any] = {}
+    if not str(project.get("ulid") or "").strip():
+        patch["ulid"] = new_ulid()
+    if not str(project.get("storage_prefix") or "").strip() and project_id and owner_user_id:
+        patch["storage_prefix"] = f"{owner_user_id}/{project_id}"
+    if not patch or not project_id:
+        return project
+
+    rows = await _pgrest_write(
+        "PATCH",
+        "user_projects",
+        body=patch,
+        params={"id": f"eq.{project_id}"},
+    )
+    if isinstance(rows, list) and rows:
+        return rows[0]
+    return {**project, **patch}
 
 
 @router.get("/{team_id}/admin/projects")
@@ -49,17 +134,170 @@ async def list_all_platform_projects(
     rows = await _pgrest_service_get(
         "user_projects",
         params={
-            "select": (
-                "id,name,description,owner_user_id,owner_email,"
-                "status,progress,current_gate,cover_image_url,"
-                "created_at,updated_at"
-            ),
+            "select": PLATFORM_PROJECT_SELECT,
             "order": "updated_at.desc",
             "limit": str(limit),
             "offset": str(offset),
         },
     )
+    rows = await _annotate_staff_project_rows(rows)
     return JSONResponse({"projects": rows, "limit": limit, "offset": offset})
+
+
+@router.get("/{team_id}/admin/demo-project")
+async def get_demo_project_setting(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Return the singleton project selected for the public landing demo."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    rows = await _pgrest_service_get(
+        "featured_demo_project",
+        params={
+            "select": FEATURED_DEMO_SELECT,
+            "singleton_key": "eq.featured",
+            "limit": "1",
+        },
+    )
+    return JSONResponse({"demo_project": rows[0] if rows else None})
+
+
+@router.post("/{team_id}/admin/demo-project/platform")
+async def set_platform_demo_project(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Point the public demo at a staff-owned platform project."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:  # noqa: bare-except-ok
+        body = {}
+
+    project_id = str((body or {}).get("project_id") or "").strip()
+    if not project_id:
+        raise HTTPException(status_code=400, detail="project_id_required")
+
+    rows = await _pgrest_service_get(
+        "user_projects",
+        params={
+            "select": PLATFORM_PROJECT_SELECT,
+            "id": f"eq.{project_id}",
+            "limit": "1",
+        },
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="project_not_found")
+
+    project = rows[0]
+    owner_role = await _owner_role(str(project.get("owner_email") or ""))
+    if not _is_staff_role(owner_role):
+        raise HTTPException(status_code=403, detail="staff_project_required")
+    project = await _ensure_platform_project_identity(project)
+
+    owner_user_id = str(project.get("owner_user_id") or "")
+    project_path = str(project.get("storage_prefix") or "").strip() or f"{owner_user_id}/{project_id}"
+    payload = {
+        "singleton_key": "featured",
+        "source_type": "platform_project",
+        "project_id": project_id,
+        "project_ulid": project.get("ulid"),
+        "owner_user_id": owner_user_id or None,
+        "owner_email": project.get("owner_email"),
+        "project_path": project_path,
+        "title": project.get("name") or project_id,
+        "summary": _project_summary(project),
+        "set_by_user_id": _viewer_uuid(viewer),
+        "set_by_email": viewer.get("email"),
+        "metadata": {
+            "source": "team_console_platform_button",
+            "owner_role": owner_role,
+            "status": project.get("status"),
+            "cover_image_url": project.get("cover_image_url"),
+        },
+    }
+    result = await _pgrest_write(
+        "POST",
+        "featured_demo_project",
+        body=payload,
+        params={"on_conflict": "singleton_key"},
+        prefer="resolution=merge-duplicates,return=representation",
+    )
+    setting = result[0] if isinstance(result, list) and result else payload
+    return JSONResponse({"demo_project": setting})
+
+
+@router.post("/{team_id}/admin/demo-project/external")
+async def set_external_demo_project(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Point the public demo at an externally-added staff project path."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:  # noqa: bare-except-ok
+        body = {}
+
+    project_path = str(
+        (body or {}).get("project_path")
+        or (body or {}).get("database_project_path")
+        or (body or {}).get("url")
+        or ""
+    ).strip()
+    if not project_path:
+        raise HTTPException(status_code=400, detail="project_path_required")
+
+    title = str((body or {}).get("title") or "").strip() or "External staff demo project"
+    payload = {
+        "singleton_key": "featured",
+        "source_type": "external_project",
+        "project_id": str((body or {}).get("project_id") or "").strip() or None,
+        "project_ulid": str((body or {}).get("project_ulid") or "").strip() or None,
+        "owner_user_id": None,
+        "owner_email": str((body or {}).get("owner_email") or "").strip() or None,
+        "project_path": project_path,
+        "title": title,
+        "summary": str((body or {}).get("summary") or "").strip(),
+        "set_by_user_id": _viewer_uuid(viewer),
+        "set_by_email": viewer.get("email"),
+        "metadata": {
+            "source": "team_console_external_pointer",
+            "manual": True,
+        },
+    }
+    result = await _pgrest_write(
+        "POST",
+        "featured_demo_project",
+        body=payload,
+        params={"on_conflict": "singleton_key"},
+        prefer="resolution=merge-duplicates,return=representation",
+    )
+    setting = result[0] if isinstance(result, list) and result else payload
+    return JSONResponse({"demo_project": setting})
+
+
+@router.delete("/{team_id}/admin/demo-project")
+async def clear_demo_project_setting(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Clear the singleton public demo pointer."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    result = await _pgrest_write(
+        "DELETE",
+        "featured_demo_project",
+        params={"singleton_key": "eq.featured"},
+        prefer="return=representation",
+    )
+    return JSONResponse({"demo_project": None, "cleared": bool(result)})
 
 
 @router.patch("/{team_id}/admin/projects/{project_id}")
@@ -96,4 +334,3 @@ async def update_admin_project(
         raise HTTPException(status_code=404, detail="project_not_found")
     result = rows[0] if isinstance(rows, list) else rows
     return JSONResponse({"project": result})
-

@@ -37,7 +37,7 @@ _Source: `docs/AGENT_READ_HERE_FIRST/API_grok-4.20-spec-sheet.md`_
 
 **Provider:** xAI (SpaceX/xAI)
 **Release Date:** March 31, 2026 (Beta: February 17, 2026)
-**Model ID:** `grok-4.20-reasoning` / `grok-4.20-multi-agent-0309`
+**Runtime Model ID:** `grok-latest`
 **Knowledge Cutoff:** September 1, 2025 (November 2024 for Grok 3/4 base)
 **Status:** Generally Available via API, X Premium+, SuperGrok
 
@@ -47,9 +47,9 @@ _Source: `docs/AGENT_READ_HERE_FIRST/API_grok-4.20-spec-sheet.md`_
 
 | Attribute | Detail |
 |---|---|
-| **Architecture** | Proprietary multi-agent reasoning model |
-| **Multi-Agent System** | 4 built-in specialized agents (Grok, Harper, Benjamin, Lucas) |
-| **Agent Workflow** | Think → Debate → Verify → Synthesize consensus |
+| **Architecture** | Current Grok text model behind the `grok-latest` alias |
+| **Structured Outputs** | Strict JSON schema via `response_format.type = "json_schema"` |
+| **Agent Workflow** | Single model call per agent surface; no xAI multi-agent endpoint |
 | **Parameters** | ~500B confirmed ("small" variant); larger variants in training |
 | **Training Infrastructure** | Colossus supercluster (~200,000+ GPUs, scaling to 1M+) |
 | **Training Data** | Public internet, third-party datasets, synthetic data, X firehose (~68M English tweets/day) |
@@ -109,7 +109,7 @@ _Source: `docs/AGENT_READ_HERE_FIRST/API_grok-4.20-spec-sheet.md`_
 | Model ID | Input/M | Output/M | Context | Notes |
 |---|---|---|---|---|
 | `grok-4.20-reasoning` | $2.00 | $6.00 | 2M | Flagship — reasoning enabled |
-| `grok-4.20-multi-agent-0309` | $2.00 | $6.00 | 2M | 4-agent collaborative architecture |
+| `grok-latest` | $2.00 | $6.00 | current xAI alias | Morpheus text-agent runtime |
 | `grok-4` (0709) | $3.00 | $15.00 | 256K | Previous flagship, always-reasoning |
 | `grok-4-fast-reasoning` | $0.20 | $0.50 | 2M | Budget reasoning model |
 | `grok-4-fast-non-reasoning` | $0.20 | $0.50 | 2M | Budget, no chain-of-thought |
@@ -304,14 +304,27 @@ client = OpenAI(
     api_key="YOUR_XAI_API_KEY",
     base_url="https://api.x.ai/v1",
 )
-response = client.responses.create(
-    model="grok-4.20-reasoning",
-    input=[
+response = client.chat.completions.create(
+    model="grok-latest",
+    messages=[
         {"role": "system", "content": "You are a helpful assistant."},
         {"role": "user", "content": "Explain quantum computing in simple terms."},
     ],
+    response_format={
+        "type": "json_schema",
+        "json_schema": {
+            "name": "answer",
+            "schema": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {"text": {"type": "string"}},
+                "required": ["text"],
+            },
+            "strict": True,
+        },
+    },
 )
-print(response.output_text)
+print(response.choices[0].message.content)
 ```
 
 ```javascript

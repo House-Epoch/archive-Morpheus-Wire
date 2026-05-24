@@ -203,6 +203,38 @@ def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:
     }
 
 
+def test_summary_from_row_does_not_fabricate_missing_cover_url(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, {})
+
+    summary = gateway_bridge_projects.summary_from_row(
+        {
+            "id": "project_1",
+            "name": "Project One",
+            "cover_image_url": None,
+            "manifest_summary": {},
+        },
+        deps=deps,
+    )
+
+    assert summary["coverImageUrl"] is None
+
+
+def test_summary_from_row_discards_legacy_remote_cover_placeholder(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, {})
+
+    summary = gateway_bridge_projects.summary_from_row(
+        {
+            "id": "project_1",
+            "name": "Project One",
+            "cover_image_url": "/bridge/projects/project_1/cover?v=remote",
+            "manifest_summary": {},
+        },
+        deps=deps,
+    )
+
+    assert summary["coverImageUrl"] is None
+
+
 def test_bridge_select_project_starts_runtime_and_marks_opened(tmp_path: Path) -> None:
     calls: dict[str, Any] = {}
     project_dir = tmp_path / "owner_1" / "project_1"

@@ -1,9 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Pause, Play, Search } from 'lucide-react';
 import {
   fetchOperationsLog,
   type OperationsLogEntry,
 } from '../../lib/teamConsoleApi';
+
+function sinceForRange(range: string): string {
+  const now = new Date();
+  switch (range) {
+    case '1h': return new Date(now.getTime() - 3600_000).toISOString();
+    case '24h': return new Date(now.getTime() - 86400_000).toISOString();
+    case '7d': return new Date(now.getTime() - 7 * 86400_000).toISOString();
+    default: return new Date(now.getTime() - 86400_000).toISOString();
+  }
+}
 
 export function OperationsLogTab({ teamId, accessToken }: { teamId: string; accessToken: string }) {
   const [entries, setEntries] = useState<OperationsLogEntry[]>([]);
@@ -23,17 +33,7 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
   const liveRef = useRef(true);
   const limit = 100;
 
-  const sinceForRange = (range: string): string => {
-    const now = new Date();
-    switch (range) {
-      case '1h': return new Date(now.getTime() - 3600_000).toISOString();
-      case '24h': return new Date(now.getTime() - 86400_000).toISOString();
-      case '7d': return new Date(now.getTime() - 7 * 86400_000).toISOString();
-      default: return new Date(now.getTime() - 86400_000).toISOString();
-    }
-  };
-
-  const load = async (resetOffset = false) => {
+  const load = useCallback(async (resetOffset = false) => {
     if (!accessToken) return;
     setLoading(true);
     setError(null);
@@ -59,11 +59,11 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, levelFilter, offset, projectFilter, searchText, teamId, timeRange, typeFilter, workerFilter]);
 
   useEffect(() => {
     load(true);
-  }, [teamId, accessToken, projectFilter, levelFilter, typeFilter, workerFilter, timeRange]);
+  }, [load]);
 
   // Live polling
   useEffect(() => {
@@ -73,7 +73,7 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
       if (liveRef.current && offset === 0) load(false);
     }, 5000);
     return () => clearInterval(id);
-  }, [paused, offset, teamId, accessToken, projectFilter, levelFilter, typeFilter, workerFilter, timeRange]);
+  }, [load, offset, paused]);
 
   const handleExport = () => {
     const csv = [

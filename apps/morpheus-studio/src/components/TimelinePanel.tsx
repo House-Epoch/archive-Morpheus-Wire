@@ -11,6 +11,7 @@ import {
   FileText,
   Play
 } from 'lucide-react';
+import { dialogueCaptionEntriesForFrame } from '../lib/dialogueDisplay';
 
 export function TimelinePanel() {
   const { 
@@ -41,43 +42,8 @@ export function TimelinePanel() {
   };
 
   const renderDialogueForFrame = (frame: typeof timelineFrames[0]) => {
-    // Tightened to use authoritative linkage only when available —
-    // same fix as TimelineBar/MainStage/MobileTimelineTray. Sequence
-    // range was over-including intermediate frames that shouldn't
-    // show this dialogue.
-    const frameDialogueIds = new Set<string>(frame.dialogueIds ?? []);
-    if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
-
-    const dialogues = dialogueBlocks.filter((d) => {
-      const hasAuthoritative =
-        (d.linkedFrameIds?.length ?? 0) > 0 || frameDialogueIds.size > 0;
-      if (hasAuthoritative) {
-        return (
-          d.linkedFrameIds?.includes(frame.id) === true ||
-          frameDialogueIds.has(d.id)
-        );
-      }
-      return d.startFrame <= frame.sequence && d.endFrame >= frame.sequence;
-    });
-
-    // Resolve each dialogue's per-frame chunk. Returns null on
-    // reaction/listener frames so this panel doesn't echo the line
-    // across neighbouring frames.
-    const captionFor = (d: typeof dialogues[number]): string | null => {
-      const segments = d.frameSegments;
-      if (segments && segments.length) {
-        const match = segments.find((seg) => seg.frameId === frame.id);
-        return match ? match.text : null;
-      }
-      if (d.primaryVisualFrameId) {
-        return d.primaryVisualFrameId === frame.id ? d.text : null;
-      }
-      return frame.sequence === d.startFrame ? d.text : null;
-    };
-
-    const paired = dialogues
-      .map((dialogue) => ({ dialogue, chunk: captionFor(dialogue) }))
-      .filter((pair): pair is { dialogue: typeof dialogues[number]; chunk: string } => Boolean(pair.chunk));
+    const paired = dialogueCaptionEntriesForFrame(frame, dialogueBlocks)
+      .map((entry) => ({ dialogue: entry.dialogue, chunk: entry.text }));
 
     if (paired.length === 0) return null;
 

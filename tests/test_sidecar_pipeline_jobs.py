@@ -24,7 +24,7 @@ def test_pipeline_job_labels_and_statuses() -> None:
     assert default_job_name("preproduction_build", 3) == "Script Build"
     assert default_job_name("frame_generation", 5) == "Frame Generation"
     assert default_job_name("custom_job", 9) == "Custom Job"
-    assert default_job_running_message("preproduction_build", 3, 2) == "Validating manifest checkpoint..."
+    assert default_job_running_message("preproduction_build", 3, 2) == "Running Stage 2 frame contracts..."
     assert default_job_running_message("video_generation", 6, 6) == "Generating approved video clips..."
     assert default_job_complete_message("reference_build", 4) == "Reference image populate completed"
 
@@ -54,6 +54,32 @@ def test_build_pipeline_job_command_routes_video_through_export() -> None:
         target_phase=1,
         skeleton_only=True,
     )[-4:] == ["--phase", "1", "--skeleton-only", "--live"]
+
+
+def test_build_pipeline_job_command_routes_preproduction_through_resume() -> None:
+    orchestrator = Path("/repo/pipeline/orchestrator.py")
+
+    assert build_pipeline_job_command(
+        executable="/usr/bin/python",
+        orchestrator_path=orchestrator,
+        project_id="project_1",
+        target_phase=3,
+    ) == [
+        "/usr/bin/python",
+        str(orchestrator),
+        "--project",
+        "project_1",
+        "--resume",
+        "--through-phase",
+        "3",
+        "--live",
+    ]
+    assert build_pipeline_job_command(
+        executable="/usr/bin/python",
+        orchestrator_path=orchestrator,
+        project_id="project_1",
+        target_phase=4,
+    )[-4:] == ["--resume", "--through-phase", "4", "--live"]
 
 
 def test_pipeline_job_status_from_row_projects_cached_queue_row() -> None:

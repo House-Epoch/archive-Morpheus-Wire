@@ -15,6 +15,7 @@ import type {
   CreativityLevel,
   WorkspaceSnapshot,
   FrameContext,
+  VisualReferenceSeed,
 } from '../types';
 
 // API Configuration
@@ -910,6 +911,20 @@ function normalizeAgentMessage(message: AgentMessage): AgentMessage {
   };
 }
 
+async function normalizeVisualReferenceAsync(reference: VisualReferenceSeed): Promise<VisualReferenceSeed> {
+  return {
+    ...reference,
+    imageUrl: await resolveProjectMediaUrl(reference.imageUrl || undefined),
+  };
+}
+
+async function normalizeCreativeConceptAsync(concept: CreativeConcept): Promise<CreativeConcept> {
+  return {
+    ...concept,
+    visualReferences: await Promise.all((concept.visualReferences || []).map(normalizeVisualReferenceAsync)),
+  };
+}
+
 async function normalizeProjectAsync(project: Project): Promise<Project> {
   return {
     ...normalizeProject(project),
@@ -978,8 +993,11 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
   if (!snapshot || typeof snapshot !== 'object' || !isProjectLike((snapshot as Partial<WorkspaceSnapshot>).project)) {
     throw new Error('Workspace payload is invalid or incomplete. The active runtime may not be selected yet.');
   }
-  const [project, entities, storyboardFrames, timelineFrames, reports] = await Promise.all([
+  const [project, creativeConcept, entities, storyboardFrames, timelineFrames, reports] = await Promise.all([
     normalizeProjectAsync(snapshot.project),
+    snapshot.creativeConcept
+      ? normalizeCreativeConceptAsync(snapshot.creativeConcept)
+      : Promise.resolve(snapshot.creativeConcept),
     Promise.all((snapshot.entities || []).map(normalizeEntityAsync)),
     Promise.all((snapshot.storyboardFrames || []).map(normalizeStoryboardFrameAsync)),
     Promise.all((snapshot.timelineFrames || []).map(normalizeTimelineFrameAsync)),
@@ -992,6 +1010,7 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
   return {
     ...snapshot,
     project,
+    creativeConcept,
     entities,
     storyboardFrames,
     timelineFrames,
@@ -1064,7 +1083,7 @@ export const WorkspaceAPI = {
 export const CreativeConceptAPI = {
   // GET /api/projects/:id/concept - Get creative concept
   get: (projectId: string): Promise<CreativeConcept> =>
-    fetchApi(`/api/projects/${projectId}/concept`),
+    fetchApi<CreativeConcept>(`/api/projects/${projectId}/concept`).then(normalizeCreativeConceptAsync),
 
   // POST /api/projects/:id/concept - Set creative concept
   set: (projectId: string, data: {
@@ -1072,29 +1091,33 @@ export const CreativeConceptAPI = {
     mediaStyle: string;
     frameCount: number | string;
     creativityLevel: CreativityLevel;
+    visualReferences?: VisualReferenceSeed[];
   }): Promise<CreativeConcept> =>
-    fetchApi(`/api/projects/${projectId}/concept`, {
+    fetchApi<CreativeConcept>(`/api/projects/${projectId}/concept`, {
       method: 'POST',
       body: JSON.stringify(data),
-    }),
+    }).then(normalizeCreativeConceptAsync),
 
   // POST /api/projects/:id/concept/upload - Upload source file
-  uploadFile: (projectId: string, file: File): Promise<{ text: string; path: string }> => {
+  uploadFile: (projectId: string, file: File): Promise<{ text: string; path: string; isImage?: boolean; imageUrl?: string | null }> => {
     const formData = new FormData();
     formData.append('file', file);
-    return fetchApi(`/api/projects/${projectId}/concept/upload`, {
+    return fetchApi<{ text: string; path: string; isImage?: boolean; imageUrl?: string | null }>(`/api/projects/${projectId}/concept/upload`, {
       method: 'POST',
       body: formData,
       headers: {}, // Let browser set content-type for FormData
-    });
+    }).then(async (result) => ({
+      ...result,
+      imageUrl: await resolveProjectMediaUrl(result.imageUrl || undefined),
+    }));
   },
 };
 
 export const ContextReviewAPI = {
-  saveIdea: (projectId: string, sourceText: string): Promise<WorkspaceSnapshot> =>
+  saveIdea: (projectId: string, sourceText: string, visualReferences?: VisualReferenceSeed[]): Promise<WorkspaceSnapshot> =>
     fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/context-review/idea`, {
       method: 'PUT',
-      body: JSON.stringify({ sourceText }),
+      body: JSON.stringify({ sourceText, visualReferences }),
     }).then(normalizeWorkspace),
 };
 
@@ -1386,6 +1409,11 @@ export const VideoAPI = {
   // GET /api/projects/:id/video/exports - Get video exports
   getExports: (projectId: string): Promise<VideoExport[]> =>
     fetchApi(`/api/projects/${projectId}/video/exports`),
+
+  downloadClipsZipUrl: (projectId: string): string =>
+    normalizeAssetUrl(`/api/projects/${projectId}/video/clips.zip`) || `/api/projects/${projectId}/video/clips.zip`,
+  downloadClipsZip: (projectId: string): Promise<{ blob: Blob; filename?: string }> =>
+    fetchApiBlob(`/api/projects/${projectId}/video/clips.zip`),
 
   // GET /api/video/jobs/:jobId/status - Get generation status
   getJobStatus: (jobId: string): Promise<{

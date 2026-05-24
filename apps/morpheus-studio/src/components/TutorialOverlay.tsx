@@ -18,7 +18,7 @@ const HOME_STEPS: Step[] = [
   {
     target: '[data-tour="project-status"]',
     content:
-      'Your active build status sits up top — phase, gate, and a quick way back to your projects list.',
+      'Your active project status sits up top — phase, gate, and a quick way back to your projects list.',
     skipBeacon: true,
   },
 ];
@@ -27,7 +27,7 @@ const PROJECT_STEPS: Step[] = [
   {
     target: '[data-tour="left-panel"]',
     content:
-      'The build flow lives on the left. Pick a tab to see the cast, locations, props, frames, or final video.',
+      'The project flow lives on the left. Pick a tab to see the cast, locations, props, frames, or final video.',
     skipBeacon: true,
   },
   {

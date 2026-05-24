@@ -10,7 +10,7 @@ export interface SiteConfig {
 
 export const siteConfig: SiteConfig = {
   title: "Morpheus Wire",
-  description: "Dream, prompt, and see your idea become moving images with the first natural-language video building engine.",
+  description: "Dream, prompt, and see your idea become moving images with the first natural-language video project engine.",
   language: "en",
 };
 
@@ -53,7 +53,7 @@ export const heroConfig: HeroConfig = {
   title: "Morpheus Wire",
   subtitle: "Dream. Prompt. See.",
   backgroundImage: "/hero-lighthouse.jpg",
-  servicesLabel: "Natural language video building",
+  servicesLabel: "Natural language video projects",
   copyright: "Prompt to film. Script to visuals.",
 };
 
@@ -76,7 +76,7 @@ export interface AboutConfig {
 
 export const aboutConfig: AboutConfig = {
   titleLine1: "The first natural-language",
-  titleLine2: "video building engine",
+  titleLine2: "video project engine",
   description: "Morpheus Wire turns an idea, script, treatment, or reference image pack into a living production workspace: story logic, cast, locations, composed frames, timeline clips, and final delivery.",
   image1: "/storyboard-01.jpg",
   image1Alt: "Composed frame generated from a natural language prompt",
@@ -106,9 +106,9 @@ export interface WorksConfig {
 
 export const worksConfig: WorksConfig = {
   title: "From idea to moving image",
-  subtitle: "Use your own references, share the concept, then watch Morpheus Wire build the visual path from script to frames.",
+  subtitle: "Use your own references, share the concept, then watch Morpheus Wire create the visual path from script to frames.",
   projects: [
-    { id: 1, title: "Prompt to Film", category: "Natural language build", image: "/storyboard-02.jpg" },
+    { id: 1, title: "Prompt to Film", category: "Natural language project", image: "/storyboard-02.jpg" },
     { id: 2, title: "Script to Visuals", category: "Scene and frame generation", image: "/storyboard-04.jpg" },
     { id: 3, title: "Reference-Guided Worlds", category: "Cast, locations, and props", image: "/timeline-02.jpg" },
   ],
@@ -150,7 +150,7 @@ export const servicesConfig: ServicesConfig = {
     {
       id: "see",
       title: "See",
-      description: "Review visual references, generated frames, timeline frames, clip previews, and the assembled film as the system builds.",
+      description: "Review visual references, generated frames, timeline frames, clip previews, and the assembled film as the system creates.",
       image: "/timeline-03.jpg",
     },
   ],
@@ -241,7 +241,7 @@ export const faqConfig: FAQConfig = {
   faqs: [
     {
       question: "What is Morpheus Wire?",
-      answer: "Morpheus Wire is a natural-language video building engine: describe an idea, upload references, and move through script, frame, clip, and export review.",
+      answer: "Morpheus Wire is a natural-language video project engine: describe an idea, upload references, and move through script, frame, clip, and export review.",
     },
     {
       question: "Can I use my own images?",
@@ -278,7 +278,7 @@ export interface BlogConfig {
 }
 
 export const blogConfig: BlogConfig = {
-  title: "Build notes from the wire",
+  title: "Project notes from the wire",
   subtitle: "Product notes on natural-language production, reference-guided generation, and prompt-to-film workflows.",
   allPostsLabel: "All notes",
   readMoreLabel: "Read note",
@@ -324,7 +324,7 @@ export const contactConfig: ContactConfig = {
   nameLabel: "Name",
   emailLabel: "Email",
   projectTypeLabel: "Project type",
-  projectTypePlaceholder: "Choose a build path",
+  projectTypePlaceholder: "Choose a project path",
   projectTypeOptions: [
     { value: "prompt-to-film", label: "Prompt to film" },
     { value: "script-to-visuals", label: "Script to visuals" },
@@ -368,8 +368,8 @@ export const footerConfig: FooterConfig = {
     { label: "Access", href: "#contact" },
     { label: "FAQ", href: "#faq" },
   ],
-  ctaText: "Start a film build",
+  ctaText: "Start a film project",
   ctaHref: "#contact",
   copyright: "© Morpheus Wire",
-  tagline: "The natural-language video building engine.",
+  tagline: "The natural-language video project engine.",
 };

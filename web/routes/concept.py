@@ -10,6 +10,11 @@ from typing import Any
 
 from fastapi import APIRouter, File, UploadFile
 
+from core.visual_references import (
+    IMAGE_SUFFIXES,
+    apply_visual_references_to_onboarding,
+)
+
 
 @dataclass(frozen=True)
 class ConceptRouteDependencies:
@@ -23,6 +28,7 @@ class ConceptRouteDependencies:
     ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
     log_exception: Callable[..., None]
     read_source_document_text: Callable[[Path], str]
+    project_file_url: Callable[[str | Path | None], str | None]
 
 
 def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
@@ -36,7 +42,7 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
     async def upload_project_concept_file(
         project_id: str,
         file: UploadFile = File(...),
-    ) -> dict[str, str]:
+    ) -> dict[str, Any]:
         project_dir = deps.assert_project(project_id)
         source_dir = project_dir / "source_files"
         source_dir.mkdir(parents=True, exist_ok=True)
@@ -68,9 +74,15 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             )
             await deps.sync_project_asset_if_needed(project_dir, rel_onboarding)
 
-        extracted_text = deps.read_source_document_text(target)
+        is_image = target.suffix.lower() in IMAGE_SUFFIXES
+        extracted_text = "" if is_image else deps.read_source_document_text(target)
 
-        return {"text": extracted_text, "path": rel_text}
+        return {
+            "text": extracted_text,
+            "path": rel_text,
+            "isImage": is_image,
+            "imageUrl": deps.project_file_url(rel_path) if is_image else None,
+        }
 
     @router.post("/api/projects/{project_id}/concept")
     async def set_project_concept(project_id: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -152,10 +164,21 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
         if not onboarding.get("conceptSubmittedAt"):
             onboarding["conceptSubmittedAt"] = datetime.now(timezone.utc).isoformat()
         onboarding.pop("initialDescription", None)
+        visual_reference_paths: list[Path] = []
+        if "visualReferences" in payload:
+            _refs, visual_reference_paths = apply_visual_references_to_onboarding(
+                project_dir,
+                onboarding,
+                payload.get("visualReferences"),
+                source="onboarding",
+            )
         onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
         rel_onboarding = onboarding_path.relative_to(project_dir)
         deps.mark_project_file_change(project_dir, rel_onboarding, source="ui_concept_update")
         await deps.sync_project_asset_if_needed(project_dir, rel_onboarding)
+        for rel_visual_path in visual_reference_paths:
+            deps.mark_project_file_change(project_dir, rel_visual_path, source="ui_concept_update")
+            await deps.sync_project_asset_if_needed(project_dir, rel_visual_path)
 
         pitch_path = project_dir / "source_files" / "pitch.md"
         pitch_path.parent.mkdir(parents=True, exist_ok=True)

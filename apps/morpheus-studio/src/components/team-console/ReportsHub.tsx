@@ -178,7 +178,7 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
           <div className="team-console-usage-empty">
             <Receipt size={20} />
             <p>
-              No expense reports yet. Click <em>Generate latest</em> to build the previous calendar month's
+              No expense reports yet. Click <em>Generate latest</em> to generate the previous calendar month's
               report, or wait for the scheduled job on the 1st.
             </p>
           </div>

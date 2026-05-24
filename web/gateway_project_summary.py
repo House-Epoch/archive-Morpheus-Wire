@@ -186,7 +186,7 @@ def derive_workflow_status(
 def current_gate_for_status(status: str) -> str | None:
     mapping = {
         "skeleton_review": "skeleton",
-        "entity_review": "pre_assets",
+        "entity_review": "entity_review",
         "reference_review": "references",
         "timeline_review": "timeline",
     }
@@ -215,14 +215,7 @@ def workspace_state_with_user_project_row(
 def project_cover_url(project_id: str, cover_path: Path) -> str | None:
     if cover_path.exists():
         return f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
-    manifest_path = cover_path.parent.parent / "project_manifest.json"
-    cache_buster = "remote"
-    if manifest_path.exists():
-        try:
-            cache_buster = str(manifest_path.stat().st_mtime_ns)
-        except OSError:
-            pass
-    return f"/bridge/projects/{project_id}/cover?v={cache_buster}"
+    return None
 
 
 def build_project_summary_scoped(

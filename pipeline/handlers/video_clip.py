@@ -2,7 +2,7 @@
 Video Clip Handler — Generate video clips from composed frames.
 
 Model: xai/grok-imagine-r2v (via Replicate API).
-Resolution: 720p | Duration: suggested_duration clamped to 2-10 seconds.
+Resolution: 720p | Duration: suggested_duration clamped to 1-10 seconds.
 Prompt: dialogue text prefixed before the motion/action prompt.
 Audio: Grok natively generates synchronised dialogue + ambient audio.
 Output: video/clips/{frame_id}.mp4
@@ -10,9 +10,9 @@ Output: video/clips/{frame_id}.mp4
 @AI_STATUS:COMPLETE
 @AI_DEPENDS: handlers/base.py:BaseHandler
 @AI_DEPENDS: handlers/models.py:VideoClipInput,VideoClipOutput
-@AI_WARN: Grok R2V supports 1-10s but pipeline clamps to 2-10s
-    (matching server.py behaviour). Duration < 2s produces unreliable
-    results. The prompt MUST start with dialogue text for lip-sync.
+@AI_WARN: Grok R2V supports 1-10s. Stage 2 authors suggested_duration
+    as the direct video duration for the frame's rise/resolve action.
+    The prompt MUST start with dialogue text for lip-sync.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from pipeline.video_api_audit import file_metadata, write_video_api_input_audit
 
 from media.paths import frame_video_path, video_input_frame_path
 
-from .base import BaseHandler, REPLICATE_API_BASE, classify_replicate_error
+from .base import BaseHandler, REPLICATE_API_BASE, _replicate_cost_shape, classify_replicate_error
 from .models import (
     MODEL_ROUTES,
     VideoClipInput,
@@ -39,8 +39,8 @@ from .reference_pack import prompt_sheet_image
 
 logger = logging.getLogger("pipeline.handlers.video_clip")
 
-# Duration constraints (matching server.py's clamping)
-MIN_DURATION_S = 2
+# Duration constraints for Grok R2V.
+MIN_DURATION_S = 1
 MAX_DURATION_S = 10
 VIDEO_INPUT_MAX_WIDTH = 1280
 VIDEO_INPUT_MAX_HEIGHT = 720
@@ -427,6 +427,31 @@ class VideoClipHandler(BaseHandler):
                 duration=duration,
                 elapsed_s=time.monotonic() - t0,
             )
+
+        multiplier, kind = _replicate_cost_shape(model, pred_input)
+        self._track_replicate_cost(
+            model=model,
+            prediction=prediction,
+            extra_headers=request_headers,
+            per_call_multiplier=multiplier,
+            request_kind=kind,
+            billing_input=pred_input,
+            generation_metadata={
+                "asset_kind": "video_clip",
+                "generation_stage": "base",
+                "frame_id": inp.frame_id,
+                "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                "duration_seconds": duration,
+                "resolution": "720P",
+                "dialogue_chars": len(inp.dialogue_text or ""),
+                "motion_prompt_chars": len(inp.motion_prompt or ""),
+                "prompt_sheet_video_chars": len(inp.prompt_sheet_video_text or ""),
+                "reference_source_count": len(inp.reference_images),
+                "reference_payload_count": len(reference_uris),
+                "cast_reference_count": len(cast_only_refs),
+                "prompt_sheet_included": bool(prompt_sheet_path),
+            },
+        )
 
         output_url = self.extract_output_url(prediction)
         if not output_url:

@@ -1,6 +1,9 @@
 import type { DialogueBlock, SkeletonPlan, StoryboardFrame, TimelineFrame } from '../types';
-import { denoiseScript } from '../lib/scriptFormatter';
-import { fullDialogueForOutlineItem } from '../lib/dialogueDisplay';
+import {
+  dialogueCaptionEntriesForOutlineItem,
+  hasDialogueLinkForOutlineItem,
+  fullDialogueForOutlineItem,
+} from '../lib/dialogueDisplay';
 
 interface ShotListViewProps {
   skeletonPlan?: SkeletonPlan | null;
@@ -8,8 +11,6 @@ interface ShotListViewProps {
   dialogueBlocks?: DialogueBlock[];
   storyboardFrames?: StoryboardFrame[];
   timelineFrames?: TimelineFrame[];
-  showRaw?: boolean;
-  onToggleRaw?: () => void;
 }
 
 function textValue(value: unknown): string {
@@ -92,6 +93,21 @@ function dialogueTurnsForItem(
   storyboardFrames: StoryboardFrame[],
   timelineFrames: TimelineFrame[],
 ): ScriptDialogueTurn[] {
+  const fromDialogueBlocks = dialogueCaptionEntriesForOutlineItem(
+    item,
+    dialogueBlocks,
+    storyboardFrames,
+    timelineFrames,
+  ).map((entry) => ({
+    speaker: entry.character,
+    tone: '',
+    text: entry.text,
+  }));
+  if (fromDialogueBlocks.length > 0) return fromDialogueBlocks;
+  if (hasDialogueLinkForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames)) {
+    return [];
+  }
+
   const fromRecords = dialogueTurnsFromRecords(item.dialogueLines);
   if (fromRecords.length > 0) return fromRecords;
   const dialogue =
@@ -118,8 +134,6 @@ export function ShotListView({
   dialogueBlocks = [],
   storyboardFrames = [],
   timelineFrames = [],
-  showRaw = false,
-  onToggleRaw,
 }: ShotListViewProps) {
   const beatItems =
     skeletonPlan?.outlineSections
@@ -138,34 +152,13 @@ export function ShotListView({
     return acc;
   }, []);
 
-  if (showRaw && scriptText) {
-    return (
-      <div className="shot-list-view">
-        <div className="shot-list-toolbar">
-          <span>Raw creative output</span>
-          {onToggleRaw ? (
-            <button type="button" onClick={onToggleRaw}>
-              Script
-            </button>
-          ) : null}
-        </div>
-        <pre className="shot-list-raw">{scriptText}</pre>
-      </div>
-    );
-  }
-
   if (grouped.length === 0 && scriptText) {
     return (
       <div className="shot-list-view">
         <div className="shot-list-toolbar">
-          <span>Prose pass</span>
-          {onToggleRaw ? (
-            <button type="button" onClick={onToggleRaw}>
-              Show raw
-            </button>
-          ) : null}
+          <span>0 frames</span>
         </div>
-        <pre className="shot-list-raw">{denoiseScript(scriptText, dialogueBlocks, storyboardFrames)}</pre>
+        <div className="shot-list-empty">Script structure is being prepared.</div>
       </div>
     );
   }
@@ -174,11 +167,6 @@ export function ShotListView({
     <div className="shot-list-view">
       <div className="shot-list-toolbar">
         <span>{beatItems.length} frame{beatItems.length === 1 ? '' : 's'}</span>
-        {scriptText && onToggleRaw ? (
-          <button type="button" onClick={onToggleRaw}>
-            Show raw
-          </button>
-        ) : null}
       </div>
       {grouped.map((group) => (
         <section key={group.key} className="shot-list-scene" aria-label={group.label}>

@@ -30,7 +30,8 @@ def test_approval_key_maps_gate_aliases() -> None:
 
 
 def test_current_gate_for_approval_gate_maps_aliases() -> None:
-    assert current_gate_for_approval_gate("entity") == "pre_assets"
+    assert current_gate_for_approval_gate("entity") == "entity_review"
+    assert current_gate_for_approval_gate("pre_assets") == "entity_review"
     assert current_gate_for_approval_gate("references") == "references"
     assert current_gate_for_approval_gate("video") == "video"
     assert current_gate_for_approval_gate("missing") is None

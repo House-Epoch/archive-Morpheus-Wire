@@ -57,7 +57,7 @@ declaration. Off-by-one trigger frames are the failure mode.
 4. **Undeclared state** — bundle uses `active_state_tag=foo`
    but `foo` isn't in the cast's declared `state_variants`.
    Either rename to a declared tag or surface the new tag for
-   the State-Variant-REP layer to fill.
+   the Stage 2 state-definition pass to fill.
 
 5. **state_phase mismatch** — variant declares
    `state_phase=post` (effect after trigger frame) but bundles

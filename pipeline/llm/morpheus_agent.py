@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -16,7 +15,7 @@ from .project_tools import build_project_tools, make_project_tool_executor
 from .xai_client import SyncXAIClient
 
 LOGGER = logging.getLogger("pipeline.llm.morpheus_agent")
-DEFAULT_MORPHEUS_AGENT_MODEL = "grok-4.3"
+DEFAULT_MORPHEUS_AGENT_MODEL = "grok-latest"
 
 VISUAL_REF_RE = re.compile(r"\{\{(?P<type>frame|cast|location|prop|scene|storyboard|lighting|blocking):(?P<id>[A-Za-z0-9_.:-]+)\}\}")
 
@@ -51,28 +50,6 @@ _REINSTRUCT_RE = re.compile(
     r"that's not right|not quite|almost|adjust|modify the plan|"
     r"update the plan|different approach|another way)\b[\s.!,-]*$",
     re.IGNORECASE,
-)
-
-
-def extract_approval_plan(text: str) -> tuple[str, dict[str, Any] | None]:
-    """Extract a hidden approval-plan payload from Morpheus text."""
-    raw = text or ""
-    match = _APPROVAL_PLAN_RE.search(raw)
-    if not match:
-        return raw, None
-    visible = raw[: match.start()].rstrip()
-    try:
-        payload = json.loads(match.group("payload"))
-    except Exception:
-        return visible, None
-    if not isinstance(payload, dict):
-        return visible, None
-    return visible, payload
-
-
-_APPROVAL_PLAN_RE = re.compile(
-    r"\s*\[\[MORPHEUS_APPROVAL_PLAN:(?P<payload>\{.*?\})\]\]\s*$",
-    re.DOTALL,
 )
 
 
@@ -137,14 +114,7 @@ def extract_visual_references(text: str) -> tuple[str, list[dict[str, str]]]:
 
 
 class MorpheusAgent:
-    """Two-tier Morpheus agent: both tiers run on the Morpheus chat model.
-
-    Originally designed with a multi-agent execute tier, but xAI's
-    multi-agent endpoint rejects client-side tools without beta access
-    (verified live: 'Client-side tools for multi-agent models require
-    beta access' on every apply-mode chat). Use one Morpheus-only model
-    for both tiers so execute and conversate behave consistently.
-    """
+    """Two-tier Morpheus agent: both tiers run on grok-latest structured chat."""
 
     CONVERSATE_MODEL = (
         os.getenv("MORPHEUSWIRE_MORPHEUS_AGENT_MODEL")
@@ -346,7 +316,7 @@ OPERATIONAL:
                 api_key=getattr(self.client, "api_key", None),
             )
             with activate_usage_context(tier="conversate", handler="morpheus_chat"):
-                result = self.client.generate_text_with_tools(
+                result = self.client.generate_with_action_plan(
                     prompt=prompt,
                     system_prompt=full_system_prompt,
                     tools=build_project_tools(allow_mutations=False),
@@ -354,7 +324,6 @@ OPERATIONAL:
                     model=self.CONVERSATE_MODEL,
                     task_hint="morpheus-conversate",
                     cache_key=f"{cache_key}:chat" if cache_key else "",
-                    max_tool_turns=max_tool_turns,
                 )
             # Defensive cleanup: even with tools bound, a sloppy model
             # turn occasionally emits tool-call XML in the final text.
@@ -426,7 +395,7 @@ OPERATIONAL:
         )
         _t_execute_start = _time.monotonic()
         with activate_usage_context(tier="execute", handler="morpheus_execute"):
-            execute_result = self.client.generate_text_with_tools(
+            execute_result = self.client.generate_with_action_plan(
                 prompt=execute_prompt,
                 system_prompt=full_system_prompt,
                 tools=build_project_tools(allow_mutations=True),
@@ -434,7 +403,6 @@ OPERATIONAL:
                 model=self.EXECUTE_MODEL,
                 task_hint="",
                 cache_key=f"{cache_key}:execute" if cache_key else "",
-                max_tool_turns=max_tool_turns,
             )
         LOGGER.info(
             "morpheus_execute_completed elapsed=%.2fs result_len=%d",
@@ -550,9 +518,8 @@ OPERATIONAL:
             "declineLabel": "Decline",
             "reinstructLabel": "Reinstruct",
         }
-        marker = "[[MORPHEUS_APPROVAL_PLAN:" + json.dumps(plan, separators=(",", ":"), ensure_ascii=False) + "]]"
         learned = ""
-        if hasattr(self.client, "generate_text_with_tools"):
+        if hasattr(self.client, "generate_with_action_plan"):
             tool_executor = make_project_tool_executor(
                 project_root=self.project_root,
                 repo_root=self.repo_root,
@@ -576,7 +543,7 @@ OPERATIONAL:
             )
             try:
                 with activate_usage_context(tier="conversate", handler="morpheus_approval_plan"):
-                    learned = self.client.generate_text_with_tools(
+                    learned = self.client.generate_with_action_plan(
                         prompt=planning_prompt,
                         system_prompt=system_prompt,
                         tools=build_project_tools(allow_mutations=False),
@@ -584,21 +551,23 @@ OPERATIONAL:
                         model=self.CONVERSATE_MODEL,
                         task_hint="morpheus-approval-plan",
                         cache_key=f"{cache_key}:approval-plan" if cache_key else "",
-                        max_tool_turns=min(max_tool_turns, 8),
                     )
                 learned = _strip_unexecuted_tool_xml(learned or "").strip()
             except Exception as exc:
                 LOGGER.warning("morpheus_approval_planning_failed error=%s", exc)
                 learned = ""
         if learned:
-            text = learned.rstrip() + "\n\nReview the execution plan below. Accept it to let me make changes, or reinstruct me if I misunderstood.\n" + marker
+            text = (
+                learned.rstrip()
+                + "\n\nReview the execution plan below. Accept it to let me make changes, "
+                "or reinstruct me if I misunderstood."
+            )
         else:
             text = (
                 "I can help make that change. Before I write to the manifest or launch any media edits, "
                 "review the execution plan below and adjust anything that feels off.\n\n"
                 f"What I understand: {task}\n\n"
                 "Confirm if this is the right direction, or reinstruct me with the parts you want changed."
-                f"\n{marker}"
             )
         return MorpheusResult(
             text=text,

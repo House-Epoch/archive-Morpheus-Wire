@@ -82,6 +82,15 @@ def _screen_position_rank(value: str) -> int:
     return 4
 
 
+def _state_token(value: object) -> str:
+    token = str(value or "").strip()
+    return token or "base"
+
+
+def _state_key(value: object) -> str:
+    return _state_token(value).lower().replace("-", "_").replace(" ", "_")
+
+
 def _new_cast_bible(*, run_id: str = "", sequence_id: str = "") -> dict[str, Any]:
     return {
         "characters": {},
@@ -564,8 +573,8 @@ class ReferenceImageCollector:
             or (str(getattr(parent, "description", "") or "").strip() if parent is not None else "")
         )
         primary_image_path = (
-            getattr(location, "primary_image_path", None)
-            or getattr(location, "media_path", None)
+            getattr(location, "media_path", None)
+            or getattr(location, "primary_image_path", None)
             or (getattr(parent, "primary_image_path", None) if parent is not None else None)
         )
         return {
@@ -848,6 +857,11 @@ class ReferenceImageCollector:
         frame = self.graph.frames.get(frame_id)
         if not frame or not frame.location_id:
             return None
+        prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+        if prompt_node is not None:
+            media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
+            if media_path:
+                return self._to_absolute(media_path)
 
         loc = (
             self.graph.locations.get(frame.location_id)
@@ -870,8 +884,12 @@ class ReferenceImageCollector:
                 or ""
             )
         primary_path: Optional[Path] = None
-        if loc.primary_image_path:
-            primary_path = self._to_absolute(loc.primary_image_path)
+        location_media_path = (
+            str(getattr(loc, "media_path", "") or "").strip()
+            or str(getattr(loc, "primary_image_path", "") or "").strip()
+        )
+        if location_media_path:
+            primary_path = self._to_absolute(location_media_path)
         else:
             primary_path = self.project_dir / "locations" / "primary" / f"{frame.location_id}.png"
 
@@ -894,12 +912,46 @@ class ReferenceImageCollector:
 
         return primary_path
 
+    def _prop_state_tag(self, prop: Any, prop_state: Any) -> str:
+        explicit = _state_key(
+            getattr(prop_state, "active_state_tag", "")
+            or getattr(prop_state, "state", "")
+        )
+        if explicit and explicit != "base":
+            return explicit
+        variants = getattr(prop, "state_variants", {}) or {}
+        for value in (
+            getattr(prop_state, "condition", ""),
+            getattr(prop_state, "condition_or_action", ""),
+            getattr(prop_state, "condition_detail", ""),
+        ):
+            candidate = _state_key(value)
+            if candidate in variants:
+                return candidate
+        return explicit or "base"
+
+    def _prop_media_path(self, prop: Any, prop_state: Any) -> str:
+        state_tag = self._prop_state_tag(prop, prop_state)
+        variant = (getattr(prop, "state_variants", {}) or {}).get(state_tag)
+        for value in (
+            getattr(prop_state, "media_path", None),
+            getattr(variant, "media_path", None) if variant is not None else None,
+            getattr(variant, "image_path", None) if variant is not None else None,
+            getattr(prop, "image_path", None) if state_tag == "base" else None,
+            getattr(prop, "storage_object_path", None) if state_tag == "base" else None,
+        ):
+            text = str(value or "").strip()
+            if text:
+                return text
+        return ""
+
     def _resolve_props(self, frame_id: str) -> list[Path]:
         """Resolve prop reference images for props active in this frame.
 
         Uses FrameNode.prop_visible to identify which props appear here.
         Cap: _PROP_MAX (3).
         """
+        prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
         prop_states = get_frame_prop_records(self.graph, frame_id)
         paths: list[Path] = []
 
@@ -913,9 +965,12 @@ class ReferenceImageCollector:
                 )
                 continue
 
-            # Graph-tracked path
-            if prop.image_path:
-                paths.append(self._to_absolute(prop.image_path))
+            media_path = str(getattr(ps, "media_path", "") or "").strip()
+            if not media_path and prompt_node is not None:
+                media_path = str((prompt_node.prop_media_paths or {}).get(ps.prop_id) or "").strip()
+            media_path = media_path or self._prop_media_path(prop, ps)
+            if media_path:
+                paths.append(self._to_absolute(media_path))
                 continue
 
             # Convention fallback: props/generated/{prop_id}.png

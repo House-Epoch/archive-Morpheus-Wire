@@ -487,14 +487,18 @@ export async function fetchAdminProjects(
 // Console can render a who-made-what table for super_admin / admin roles.
 export interface PlatformProject {
   id: string;
+  ulid: string | null;
   name: string;
   description: string | null;
   owner_user_id: string | null;
   owner_email: string | null;
+  owner_role?: string | null;
+  staff_made?: boolean;
   status: string;
   progress: number;
   current_gate: string | null;
   cover_image_url: string | null;
+  storage_prefix: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -508,6 +512,52 @@ export async function fetchAllPlatformProjects(
   if (opts.offset != null) params.set('offset', String(opts.offset));
   const query = params.toString() ? `?${params.toString()}` : '';
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/all-projects${query}`, opts);
+}
+
+export interface DemoProjectSetting {
+  singleton_key: 'featured' | string;
+  source_type: 'platform_project' | 'external_project' | string;
+  project_id: string | null;
+  project_ulid: string | null;
+  owner_user_id: string | null;
+  owner_email: string | null;
+  project_path: string;
+  title: string | null;
+  summary: string | null;
+  set_by_user_id: string | null;
+  set_by_email: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function fetchDemoProjectSetting(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ demo_project: DemoProjectSetting | null }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project`, opts);
+}
+
+export async function setPlatformDemoProject(
+  teamId: string,
+  projectId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ demo_project: DemoProjectSetting }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/platform`, opts, {
+    method: 'POST',
+    body: JSON.stringify({ project_id: projectId }),
+  });
+}
+
+export async function setExternalDemoProject(
+  teamId: string,
+  payload: { project_path: string; title?: string; summary?: string; owner_email?: string; project_id?: string; project_ulid?: string },
+  opts: TeamConsoleApiOptions,
+): Promise<{ demo_project: DemoProjectSetting }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/external`, opts, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1377,12 +1427,135 @@ export interface CostModelBreakdown {
 
 export interface CostProjectEntry {
   project_id: string;
+  project_name?: string | null;
   jobs: number;
   replicate: number;
   xai: number;
   elevenlabs: number;
   infra: number;
   total: number;
+  input_tokens?: number;
+  media_generation_calls?: number;
+  image_generations?: number;
+  video_generations?: number;
+  onboarding_bytes?: number;
+  source_text_bytes?: number;
+  warning_events?: number;
+  error_events?: number;
+}
+
+export interface MechanicalProjectEntry {
+  project_id: string;
+  project_name: string;
+  status: string;
+  owner_email: string | null;
+  cost: {
+    external_api: number;
+    infra: number;
+    total: number;
+    replicate: number;
+    xai: number;
+    elevenlabs: number;
+    openai: number;
+    google: number;
+    other: number;
+  };
+  usage: {
+    api_calls: number;
+    llm_calls: number;
+    media_generation_calls: number;
+    image_generations: number;
+    video_generations: number;
+    input_tokens: number;
+    output_tokens: number;
+    reasoning_tokens: number;
+    cached_tokens: number;
+    observed_input_chars: number;
+    request_messages: number;
+    media_prompt_chars: number;
+    reference_images: number;
+    video_duration_seconds: number;
+  };
+  mechanics: {
+    local_project_available: boolean;
+    onboarding_bytes: number;
+    onboarding_config_chars: number;
+    onboarding_text_chars: number;
+    source_file_count: number;
+    source_text_bytes: number;
+    source_text_chars: number;
+    source_binary_bytes: number;
+    creative_output_bytes: number;
+    manifest_bytes: number;
+    graph_bytes: number;
+    manifest_frame_count: number;
+    graph_frame_count: number;
+    frame_prompt_packet_count: number;
+    graph_node_count: number;
+    cast_count: number;
+    location_count: number;
+    prop_count: number;
+    reference_asset_count: number;
+    composed_frame_count: number;
+    video_asset_count: number;
+    total_input_text_bytes: number;
+    total_input_text_chars: number;
+    estimated_input_tokens: number;
+  };
+  observability: {
+    usage_jobs: number;
+    failed_usage_jobs: number;
+    pipeline_events: number;
+    warning_events: number;
+    error_events: number;
+  };
+  bars: {
+    cost_percent: number;
+    input_percent: number;
+    observability_percent: number;
+  };
+}
+
+export interface MechanicalTotals {
+  project_count: number;
+  local_project_count: number;
+  external_api_cost: number;
+  infra_cost: number;
+  total_cost: number;
+  api_calls: number;
+  llm_calls: number;
+  media_generation_calls: number;
+  image_generations: number;
+  video_generations: number;
+  input_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  cached_tokens: number;
+  observed_input_chars: number;
+  request_messages: number;
+  media_prompt_chars: number;
+  reference_images: number;
+  video_duration_seconds: number;
+  onboarding_bytes: number;
+  onboarding_config_chars: number;
+  onboarding_text_chars: number;
+  source_file_count: number;
+  source_text_bytes: number;
+  source_text_chars: number;
+  source_binary_bytes: number;
+  total_input_text_bytes: number;
+  total_input_text_chars: number;
+  estimated_input_tokens: number;
+  manifest_frame_count: number;
+  graph_frame_count: number;
+  frame_prompt_packet_count: number;
+  composed_frame_count: number;
+  video_asset_count: number;
+  usage_jobs: number;
+  failed_usage_jobs: number;
+  pipeline_events: number;
+  warning_events: number;
+  error_events: number;
 }
 
 export interface CostsOverviewResponse {
@@ -1392,6 +1565,8 @@ export interface CostsOverviewResponse {
   source_breakdown: CostSourceBreakdown[];
   model_breakdown: CostModelBreakdown[];
   project_costs: CostProjectEntry[];
+  mechanical_totals: MechanicalTotals;
+  mechanical_breakdown: MechanicalProjectEntry[];
   infra_by_service: Record<string, number>;
   totals: {
     external_api: number;
@@ -1409,6 +1584,25 @@ export async function fetchCostsOverview(
   if (opts.period) params.set('period', opts.period);
   const query = params.toString() ? `?${params.toString()}` : '';
   return request(`/api/team/${encodeURIComponent(teamId)}/costs/overview${query}`, opts);
+}
+
+export interface ProjectMechanicalResponse {
+  period: string;
+  month_start: string;
+  month_end: string;
+  totals: MechanicalTotals;
+  projects: MechanicalProjectEntry[];
+  generated_at: string;
+}
+
+export async function fetchProjectMechanicalBreakdown(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { period?: string },
+): Promise<ProjectMechanicalResponse> {
+  const params = new URLSearchParams();
+  if (opts.period) params.set('period', opts.period);
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/projects/mechanical${query}`, opts);
 }
 
 export interface StaffMember {

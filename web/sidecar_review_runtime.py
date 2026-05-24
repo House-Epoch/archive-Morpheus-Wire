@@ -17,11 +17,8 @@ class SidecarReviewRuntime:
     app_dir: Path
     load_review_entity_changes: Callable[[Path], list[dict[str, Any]]]
     load_pipeline_invalidations: Callable[[Path], dict[str, Any]]
-    graph_collection_name: Callable[[str], str]
     current_run_id: Callable[[], Any]
     clear_review_entity_changes: Callable[[Path], Any]
-    xai_api_key: Callable[[], str]
-    xai_client_factory: Callable[[str], Any]
     current_project_id: Callable[[], str]
     current_request_id: Callable[[], str | None]
     tail_text: Callable[[str | bytes | None], str]
@@ -68,14 +65,11 @@ class SidecarReviewRuntime:
             app_dir=self.app_dir,
             load_review_entity_changes=self.load_review_entity_changes,
             load_pipeline_invalidations=self.load_pipeline_invalidations,
-            graph_collection_name=self.graph_collection_name,
             graph_store_factory=_graph_store_factory,
             reference_image_collector_factory=_reference_image_collector_factory,
             save_graph_projection=_save_graph_projection,
             current_run_id=self.current_run_id,
             clear_review_entity_changes=self.clear_review_entity_changes,
-            xai_api_key=self.xai_api_key,
-            xai_client_factory=self.xai_client_factory,
             run_project_script=self.run_project_script,
         )
 

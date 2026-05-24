@@ -2,16 +2,14 @@
 
 Pick exactly one canonical token from each list below. Never combine
 with `|`, `,`, `/`, never invent suffixes, never alias to synonyms
-the validator will reject. The schema-keeper's `unknown_value` and
+the validator will reject. `unknown_value` and
 `invalid_controlled_value` issues are the convergence killer the
-2026-05-03 audit caught — every drift adds a round to Phase 2's REP
-loop.
+2026-05-03 audit caught, so Stage 2 node-REP prompts should stay on
+the canonical enum tokens.
 
 These vocabularies are mirrored in code at:
   - `graph/schema.py` (pydantic enums)
-  - `graph/prose_schema_counterwave.py` (validator sets)
-  - `graph/frame_position_rep.py` / `graph/entity_rep.py` (writer
-    JSON-schema enums)
+  - `pipeline/graph/phase2_node_rep.py` (writer JSON-schema enums)
 
 If a token is missing from a list below but obviously needed, raise
 it in the response's `notes` field — don't ship the missing token

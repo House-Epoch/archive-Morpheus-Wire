@@ -24,7 +24,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 from core.project_paths import default_projects_root
-from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL
+from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, resolve_model_alias
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -183,6 +183,7 @@ The user is training you to improve your pipeline performance. Be collaborative 
 
 
 def spawn_session(agent_id: str, project_dir: Path, model: str) -> int:
+    model = resolve_model_alias(model, task_hint=agent_id)
     prompt_path = PROMPTS_DIR / f"{agent_id}.md"
     if not prompt_path.exists():
         print(f"{RED}Prompt file not found: {prompt_path}{RESET}")

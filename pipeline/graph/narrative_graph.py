@@ -101,6 +101,15 @@ class NarrativeGraph(BaseModel):
         "edges_continuity": False,
     })
 
+    # Inter-cast spatial relations carved per beat by the context-pack
+    # assembler — see `pipeline.graph.context_packs.build_frame_context_pack`.
+    # Keyed by beat_id; each entry is the list of `spatial_relations` prose
+    # lines for that beat that mention ≥2 cast tags from CAST_PRESENT.
+    # Frame agents read this as a first-class advisory constraint surface;
+    # the legacy `relational_position` / `position_sensitivities` on
+    # `FrameCastVisible` remain the authoritative per-cast blocking.
+    cast_to_cast_relations: dict[str, list[str]] = Field(default_factory=dict)
+
     # Per-frame completeness (Morpheus tracks which frames are fully wired)
     frame_completeness: dict[str, dict[str, bool]] = Field(default_factory=dict)
     # Example: {"f_014": {"cast_wired": True, "location_resolved": True,

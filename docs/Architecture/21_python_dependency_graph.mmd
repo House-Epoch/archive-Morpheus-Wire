@@ -14,12 +14,15 @@ graph TD
     core_gateway_metrics["core.gateway_metrics"]
     core_idempotency["core.idempotency"]
     core_logging["core.logging"]
+    core_media_safety["core.media_safety"]
     core_project_paths["core.project_paths"]
     core_quotas["core.quotas"]
     core_screenwire_contracts["core.screenwire_contracts"]
     core_telemetry["core.telemetry"]
     core_trace_cache["core.trace_cache"]
+    core_ulid["core.ulid"]
     core_usage_tracking["core.usage_tracking"]
+    core_visual_references["core.visual_references"]
     media_downsample["media.downsample"]
     media_ffmpeg_runner["media.ffmpeg_runner"]
     media_image_tagger["media.image_tagger"]
@@ -53,20 +56,20 @@ graph TD
     pipeline_agent_runner["pipeline.agent.runner"]
     pipeline_agent_skills["pipeline.agent.skills"]
     pipeline_cast_identity_quality["pipeline.cast_identity_quality"]
+    pipeline_frame_compose["pipeline.frame_compose"]
     pipeline_frame_continuity["pipeline.frame_continuity"]
+    pipeline_frame_contract["pipeline.frame_contract"]
     pipeline_graph["pipeline.graph"]
     pipeline_graph_api["pipeline.graph.api"]
     pipeline_graph_bible_builder["pipeline.graph.bible_builder"]
     pipeline_graph_cc_parser["pipeline.graph.cc_parser"]
+    pipeline_graph_context_packs["pipeline.graph.context_packs"]
     pipeline_graph_continuity_validator["pipeline.graph.continuity_validator"]
-    pipeline_graph_coordinator["pipeline.graph.coordinator"]
     pipeline_graph_dialogue_validator["pipeline.graph.dialogue_validator"]
-    pipeline_graph_entity_enricher["pipeline.graph.entity_enricher"]
     pipeline_graph_errors["pipeline.graph.errors"]
     pipeline_graph_field_provenance["pipeline.graph.field_provenance"]
     pipeline_graph_frame_dialogue["pipeline.graph.frame_dialogue"]
     pipeline_graph_frame_prompt_refiner["pipeline.graph.frame_prompt_refiner"]
-    pipeline_graph_guiding_agents["pipeline.graph.guiding_agents"]
     pipeline_graph_manifest_parser_v3["pipeline.graph.manifest_parser_v3"]
     pipeline_graph_materializer["pipeline.graph.materializer"]
     pipeline_graph_narrative_graph["pipeline.graph.narrative_graph"]
@@ -78,8 +81,6 @@ graph TD
     pipeline_graph_prompt_assembler_core["pipeline.graph.prompt_assembler.core"]
     pipeline_graph_prompt_assembler_refiner["pipeline.graph.prompt_assembler.refiner"]
     pipeline_graph_prompt_pair_validator["pipeline.graph.prompt_pair_validator"]
-    pipeline_graph_prose_schema_counterwave["pipeline.graph.prose_schema_counterwave"]
-    pipeline_graph_qa_agent["pipeline.graph.qa_agent"]
     pipeline_graph_reference_collector["pipeline.graph.reference_collector"]
     pipeline_graph_runtime_state["pipeline.graph.runtime_state"]
     pipeline_graph_scene_map["pipeline.graph.scene_map"]
@@ -89,7 +90,6 @@ graph TD
     pipeline_graph_scene_pack_builder["pipeline.graph.scene_pack_builder"]
     pipeline_graph_schema["pipeline.graph.schema"]
     pipeline_graph_schema_enums["pipeline.graph.schema_enums"]
-    pipeline_graph_schema_keeper_sensitivities["pipeline.graph.schema_keeper_sensitivities"]
     pipeline_graph_schema_migrations["pipeline.graph.schema_migrations"]
     pipeline_graph_schema_support["pipeline.graph.schema_support"]
     pipeline_graph_store["pipeline.graph.store"]
@@ -117,18 +117,14 @@ graph TD
     pipeline_manifest_language["pipeline.manifest_language"]
     pipeline_manifest_language_assembly["pipeline.manifest_language_assembly"]
     pipeline_manifest_runtime["pipeline.manifest_runtime"]
+    pipeline_node_declaration_checks["pipeline.node_declaration_checks"]
     pipeline_orchestrator["pipeline.orchestrator"]
     pipeline_phase1_blueprints["pipeline.phase1_blueprints"]
-    pipeline_phase2_contract_healer["pipeline.phase2_contract_healer"]
-    pipeline_phase2_graph_healer["pipeline.phase2_graph_healer"]
-    pipeline_phase2_round_snapshot["pipeline.phase2_round_snapshot"]
-    pipeline_phase2_schema_auto_coerce["pipeline.phase2_schema_auto_coerce"]
     pipeline_phase3_graph_builder["pipeline.phase3_graph_builder"]
     pipeline_phase3_graph_staleness["pipeline.phase3_graph_staleness"]
     pipeline_phase3_media_snapshot["pipeline.phase3_media_snapshot"]
     pipeline_phase3_postprocessing["pipeline.phase3_postprocessing"]
     pipeline_phase3_simplified_contract["pipeline.phase3_simplified_contract"]
-    pipeline_phase4_asset_validation["pipeline.phase4_asset_validation"]
     pipeline_phase5_frame_worker["pipeline.phase5_frame_worker"]
     pipeline_phase6_dialogue_extension["pipeline.phase6_dialogue_extension"]
     pipeline_phase6_frame_worklist["pipeline.phase6_frame_worklist"]
@@ -160,24 +156,9 @@ graph TD
     pipeline_quality_gates["pipeline.quality_gates"]
     pipeline_rep_health_coordinator["pipeline.rep_health_coordinator"]
     pipeline_reporting["pipeline.reporting"]
-    pipeline_ripple_protocol["pipeline.ripple_protocol"]
-    pipeline_ripple_protocol_aggregator["pipeline.ripple_protocol.aggregator"]
-    pipeline_ripple_protocol_blocking["pipeline.ripple_protocol.blocking"]
-    pipeline_ripple_protocol_coordination_state["pipeline.ripple_protocol.coordination_state"]
-    pipeline_ripple_protocol_coordinator["pipeline.ripple_protocol.coordinator"]
-    pipeline_ripple_protocol_frame_report["pipeline.ripple_protocol.frame_report"]
-    pipeline_ripple_protocol_graph_writer["pipeline.ripple_protocol.graph_writer"]
-    pipeline_ripple_protocol_marker_parser["pipeline.ripple_protocol.marker_parser"]
-    pipeline_ripple_protocol_runtime["pipeline.ripple_protocol.runtime"]
-    pipeline_ripple_protocol_sensitivities["pipeline.ripple_protocol.sensitivities"]
-    pipeline_ripple_protocol_token_budget["pipeline.ripple_protocol.token_budget"]
-    pipeline_ripple_protocol_trace["pipeline.ripple_protocol.trace"]
-    pipeline_ripple_protocol_workers["pipeline.ripple_protocol.workers"]
-    pipeline_schema_rep_rounds["pipeline.schema_rep_rounds"]
     pipeline_video_api_audit["pipeline.video_api_audit"]
     pipeline_video_prompt_projection["pipeline.video_prompt_projection"]
     pipeline_whisper_check["pipeline.whisper_check"]
-    scripts_audit_harness["scripts.audit_harness"]
     scripts_audit_media["scripts.audit_media"]
     scripts_backfill_graph_storage["scripts.backfill_graph_storage"]
     scripts_backfill_railway_infra_costs["scripts.backfill_railway_infra_costs"]
@@ -187,19 +168,23 @@ graph TD
     scripts_build_architecture_reports["scripts.build_architecture_reports"]
     scripts_capture_app_screenshots["scripts.capture_app_screenshots"]
     scripts_create_project["scripts.create_project"]
+    scripts_export_featured_demo["scripts.export_featured_demo"]
     scripts_generate_frame_prompt_pdf["scripts.generate_frame_prompt_pdf"]
     scripts_generate_monthly_expense_report["scripts.generate_monthly_expense_report"]
     scripts_generate_operational_risk_audit["scripts.generate_operational_risk_audit"]
     scripts_generate_phase_comparison_report["scripts.generate_phase_comparison_report"]
     scripts_generate_project_cover["scripts.generate_project_cover"]
+    scripts_live_pipeline_probe["scripts.live_pipeline_probe"]
     scripts_morpheus_lint["scripts.morpheus_lint"]
     scripts_repbox_driver["scripts.repbox_driver"]
     scripts_sync_projects_to_supabase["scripts.sync_projects_to_supabase"]
     scripts_test_harness["scripts.test_harness"]
     scripts_train_agent["scripts.train_agent"]
+    scripts_verify_json_dsl_replacement["scripts.verify_json_dsl_replacement"]
     tests["tests"]
     tests_conftest["tests.conftest"]
     tests_test_access_tiers["tests.test_access_tiers"]
+    tests_test_agent_prompt_structured_contracts["tests.test_agent_prompt_structured_contracts"]
     tests_test_alpha_gating_access_routes["tests.test_alpha_gating_access_routes"]
     tests_test_alpha_gating_feedback_routes["tests.test_alpha_gating_feedback_routes"]
     tests_test_cast_identity_quality["tests.test_cast_identity_quality"]
@@ -220,6 +205,7 @@ graph TD
     tests_test_frame_prompt_cast_contract["tests.test_frame_prompt_cast_contract"]
     tests_test_gateway_auth_middleware["tests.test_gateway_auth_middleware"]
     tests_test_gateway_auth_routes["tests.test_gateway_auth_routes"]
+    tests_test_gateway_bridge_covers["tests.test_gateway_bridge_covers"]
     tests_test_gateway_bridge_job_routes["tests.test_gateway_bridge_job_routes"]
     tests_test_gateway_bridge_lease_routes["tests.test_gateway_bridge_lease_routes"]
     tests_test_gateway_bridge_project_routes["tests.test_gateway_bridge_project_routes"]
@@ -233,6 +219,7 @@ graph TD
     tests_test_gateway_write_leases["tests.test_gateway_write_leases"]
     tests_test_graph_validate_video_direction["tests.test_graph_validate_video_direction"]
     tests_test_image_tagger_paths["tests.test_image_tagger_paths"]
+    tests_test_live_pipeline_probe["tests.test_live_pipeline_probe"]
     tests_test_manifest_beat_drift["tests.test_manifest_beat_drift"]
     tests_test_manifest_language_assembly["tests.test_manifest_language_assembly"]
     tests_test_manifest_language_parser["tests.test_manifest_language_parser"]
@@ -240,6 +227,7 @@ graph TD
     tests_test_manifest_shim_units["tests.test_manifest_shim_units"]
     tests_test_manifest_v3_validation["tests.test_manifest_v3_validation"]
     tests_test_media_content_types["tests.test_media_content_types"]
+    tests_test_media_generation_cost_tracking["tests.test_media_generation_cost_tracking"]
     tests_test_module_boundaries["tests.test_module_boundaries"]
     tests_test_morpheus_agent_tools["tests.test_morpheus_agent_tools"]
     tests_test_outline_sections["tests.test_outline_sections"]
@@ -247,6 +235,7 @@ graph TD
     tests_test_persistence_alpha["tests.test_persistence_alpha"]
     tests_test_persistence_assets["tests.test_persistence_assets"]
     tests_test_persistence_bundle["tests.test_persistence_bundle"]
+    tests_test_persistence_client_retry["tests.test_persistence_client_retry"]
     tests_test_persistence_grants["tests.test_persistence_grants"]
     tests_test_persistence_graph_snapshots["tests.test_persistence_graph_snapshots"]
     tests_test_persistence_pipeline_events["tests.test_persistence_pipeline_events"]
@@ -255,17 +244,11 @@ graph TD
     tests_test_persistence_teams["tests.test_persistence_teams"]
     tests_test_persistence_usage["tests.test_persistence_usage"]
     tests_test_phase1_frame_blueprint_normalization["tests.test_phase1_frame_blueprint_normalization"]
-    tests_test_phase2_graph_healer["tests.test_phase2_graph_healer"]
-    tests_test_phase2_graph_healer_orchestration["tests.test_phase2_graph_healer_orchestration"]
     tests_test_phase2_node_rep["tests.test_phase2_node_rep"]
-    tests_test_phase2_rep_round_budget["tests.test_phase2_rep_round_budget"]
-    tests_test_phase2_round_snapshot["tests.test_phase2_round_snapshot"]
-    tests_test_phase2_schema_auto_coerce["tests.test_phase2_schema_auto_coerce"]
     tests_test_phase3_graph_builder["tests.test_phase3_graph_builder"]
     tests_test_phase3_graph_staleness["tests.test_phase3_graph_staleness"]
     tests_test_phase3_media_snapshot["tests.test_phase3_media_snapshot"]
     tests_test_phase3_postprocessing["tests.test_phase3_postprocessing"]
-    tests_test_phase4_asset_validation["tests.test_phase4_asset_validation"]
     tests_test_phase5_frame_worker["tests.test_phase5_frame_worker"]
     tests_test_phase6_dialogue_extension["tests.test_phase6_dialogue_extension"]
     tests_test_phase6_export_readiness["tests.test_phase6_export_readiness"]
@@ -292,6 +275,7 @@ graph TD
     tests_test_phase_7_export["tests.test_phase_7_export"]
     tests_test_phase_comparison_report["tests.test_phase_comparison_report"]
     tests_test_phase_resume_reuse["tests.test_phase_resume_reuse"]
+    tests_test_pipeline_architecture_contract["tests.test_pipeline_architecture_contract"]
     tests_test_pipeline_orchestrator["tests.test_pipeline_orchestrator"]
     tests_test_pipeline_reporting["tests.test_pipeline_reporting"]
     tests_test_pipeline_smoke_e2e["tests.test_pipeline_smoke_e2e"]
@@ -300,8 +284,8 @@ graph TD
     tests_test_prompt_docs_beat_tags["tests.test_prompt_docs_beat_tags"]
     tests_test_quality_gates["tests.test_quality_gates"]
     tests_test_queue_worker_origin["tests.test_queue_worker_origin"]
+    tests_test_rep_health_coordinator["tests.test_rep_health_coordinator"]
     tests_test_rep_video_prompt["tests.test_rep_video_prompt"]
-    tests_test_ripple_protocol["tests.test_ripple_protocol"]
     tests_test_run_pipeline_prerequisites["tests.test_run_pipeline_prerequisites"]
     tests_test_scene_beat_compatibility_allowlist["tests.test_scene_beat_compatibility_allowlist"]
     tests_test_schema_canonical_surface["tests.test_schema_canonical_surface"]
@@ -352,7 +336,6 @@ graph TD
     tests_test_sidecar_replicate["tests.test_sidecar_replicate"]
     tests_test_sidecar_replicate_runtime["tests.test_sidecar_replicate_runtime"]
     tests_test_sidecar_report_routes["tests.test_sidecar_report_routes"]
-    tests_test_sidecar_review_alignment["tests.test_sidecar_review_alignment"]
     tests_test_sidecar_review_finalization["tests.test_sidecar_review_finalization"]
     tests_test_sidecar_review_runtime["tests.test_sidecar_review_runtime"]
     tests_test_sidecar_scaffold_refresh["tests.test_sidecar_scaffold_refresh"]
@@ -373,7 +356,9 @@ graph TD
     tests_test_slash_outline_parser["tests.test_slash_outline_parser"]
     tests_test_stale_running_repair["tests.test_stale_running_repair"]
     tests_test_storyboard_export["tests.test_storyboard_export"]
+    tests_test_supabase_claim_rpc_sql["tests.test_supabase_claim_rpc_sql"]
     tests_test_supabase_pipeline_jobs["tests.test_supabase_pipeline_jobs"]
+    tests_test_team_console_mechanics["tests.test_team_console_mechanics"]
     tests_test_team_console_split["tests.test_team_console_split"]
     tests_test_top_level_taxonomy["tests.test_top_level_taxonomy"]
     tests_test_validators_unit["tests.test_validators_unit"]
@@ -403,6 +388,7 @@ graph TD
     tests_test_workspace_ui_report["tests.test_workspace_ui_report"]
     tests_test_workspace_utils["tests.test_workspace_utils"]
     tests_test_xai_client_json_parse["tests.test_xai_client_json_parse"]
+    tests_test_xai_client_structured_outputs["tests.test_xai_client_structured_outputs"]
     tests_test_xai_image_handler["tests.test_xai_image_handler"]
     web["web"]
     web_admin_console["web.admin_console"]
@@ -490,7 +476,6 @@ graph TD
     web_sidecar_r2v_helpers["web.sidecar_r2v_helpers"]
     web_sidecar_replicate["web.sidecar_replicate"]
     web_sidecar_replicate_runtime["web.sidecar_replicate_runtime"]
-    web_sidecar_review_alignment["web.sidecar_review_alignment"]
     web_sidecar_review_finalization["web.sidecar_review_finalization"]
     web_sidecar_review_runtime["web.sidecar_review_runtime"]
     web_sidecar_scaffold_refresh["web.sidecar_scaffold_refresh"]
@@ -504,6 +489,7 @@ graph TD
     web_sidecar_worker_payloads["web.sidecar_worker_payloads"]
     web_sidecar_worker_runtime["web.sidecar_worker_runtime"]
     web_team_console_api["web.team_console_api"]
+    web_team_console_mechanics["web.team_console_mechanics"]
     web_workspace_api["web.workspace_api"]
     web_workspace_assets["web.workspace_assets"]
     web_workspace_chat["web.workspace_chat"]
@@ -586,6 +572,7 @@ graph TD
     persistence_usage --> persistence_teams
     pipeline_agent_runner --> pipeline_llm_project_tools
     pipeline_agent_runner --> pipeline_llm_xai_client
+    pipeline_frame_continuity --> media_paths
     pipeline_graph_api --> observability_otel_setup
     pipeline_graph_api --> pipeline_graph_errors
     pipeline_graph_api --> pipeline_graph_field_provenance
@@ -595,11 +582,13 @@ graph TD
     pipeline_graph_bible_builder --> pipeline_graph_parser
     pipeline_graph_cc_parser --> pipeline_graph
     pipeline_graph_cc_parser --> pipeline_graph_parser
+    pipeline_graph_context_packs --> pipeline_graph_narrative_graph
+    pipeline_graph_context_packs --> pipeline_graph_schema
+    pipeline_graph_context_packs --> pipeline_graph_schema_support
     pipeline_graph_continuity_validator --> pipeline_graph_validators
     pipeline_graph_continuity_validator --> pipeline_graph_validators_continuity
     pipeline_graph_dialogue_validator --> pipeline_graph_validators
     pipeline_graph_dialogue_validator --> pipeline_graph_validators_dialogue
-    pipeline_graph_entity_enricher --> pipeline_llm_xai_client
     pipeline_graph_frame_dialogue --> pipeline_graph_schema
     pipeline_graph_frame_prompt_refiner --> pipeline_graph_prompt_assembler
     pipeline_graph_frame_prompt_refiner --> pipeline_graph_prompt_assembler_refiner
@@ -617,8 +606,11 @@ graph TD
     pipeline_graph_parser_core --> pipeline_graph_frame_dialogue
     pipeline_graph_parser_core --> pipeline_graph_manifest_parser_v3
     pipeline_graph_parser_core --> pipeline_graph_schema
+    pipeline_graph_parser_core --> pipeline_graph_schema_support
     pipeline_graph_phase2_node_rep --> agent_prompts
     pipeline_graph_phase2_node_rep --> core_screenwire_contracts
+    pipeline_graph_phase2_node_rep --> pipeline_graph_parser_core
+    pipeline_graph_phase2_node_rep --> pipeline_graph_progress_markers
     pipeline_graph_phase2_node_rep --> pipeline_graph_prompt_assembler
     pipeline_graph_prompt_assembler --> pipeline_graph_prompt_assembler_core
     pipeline_graph_prompt_assembler_core --> core_telemetry
@@ -631,11 +623,6 @@ graph TD
     pipeline_graph_prompt_assembler_refiner --> pipeline_llm_xai_client
     pipeline_graph_prompt_pair_validator --> pipeline_graph_validators
     pipeline_graph_prompt_pair_validator --> pipeline_graph_validators_prompt_pair
-    pipeline_graph_prose_schema_counterwave --> pipeline_graph_prompt_assembler
-    pipeline_graph_qa_agent --> pipeline_graph_frame_dialogue
-    pipeline_graph_qa_agent --> pipeline_graph_progress_markers
-    pipeline_graph_qa_agent --> pipeline_graph_schema
-    pipeline_graph_qa_agent --> pipeline_llm_xai_client
     pipeline_graph_reference_collector --> core_telemetry
     pipeline_graph_reference_collector --> pipeline_graph_api
     pipeline_graph_reference_collector --> pipeline_graph_schema
@@ -661,7 +648,6 @@ graph TD
     pipeline_graph_schema --> pipeline_graph_schema_enums
     pipeline_graph_schema --> pipeline_graph_schema_migrations
     pipeline_graph_schema --> pipeline_graph_schema_support
-    pipeline_graph_schema_keeper_sensitivities --> pipeline_graph_prose_schema_counterwave
     pipeline_graph_schema_support --> pipeline_graph_field_provenance
     pipeline_graph_schema_support --> pipeline_graph_schema_enums
     pipeline_graph_store --> persistence_runtime
@@ -693,6 +679,7 @@ graph TD
     pipeline_handlers --> pipeline_handlers_xai_image
     pipeline_handlers_base --> core_circuit_breaker
     pipeline_handlers_base --> core_logging
+    pipeline_handlers_base --> core_media_safety
     pipeline_handlers_base --> core_telemetry
     pipeline_handlers_base --> core_usage_tracking
     pipeline_handlers_base --> persistence
@@ -730,25 +717,20 @@ graph TD
     pipeline_legacy_runner --> core_usage_tracking
     pipeline_legacy_runner --> media_ffmpeg_runner
     pipeline_legacy_runner --> media_paths
+    pipeline_legacy_runner --> persistence
     pipeline_legacy_runner --> persistence_runtime
     pipeline_legacy_runner --> pipeline
     pipeline_legacy_runner --> pipeline_cast_identity_quality
     pipeline_legacy_runner --> pipeline_frame_continuity
     pipeline_legacy_runner --> pipeline_graph_bible_builder
-    pipeline_legacy_runner --> pipeline_graph_coordinator
-    pipeline_legacy_runner --> pipeline_graph_entity_enricher
-    pipeline_legacy_runner --> pipeline_graph_guiding_agents
     pipeline_legacy_runner --> pipeline_graph_parser
     pipeline_legacy_runner --> pipeline_graph_phase2_node_rep
     pipeline_legacy_runner --> pipeline_graph_prompt_assembler
     pipeline_legacy_runner --> pipeline_graph_prompt_assembler_refiner
-    pipeline_legacy_runner --> pipeline_graph_prose_schema_counterwave
-    pipeline_legacy_runner --> pipeline_graph_qa_agent
     pipeline_legacy_runner --> pipeline_graph_reference_collector
     pipeline_legacy_runner --> pipeline_graph_runtime_state
     pipeline_legacy_runner --> pipeline_graph_scene_map
     pipeline_legacy_runner --> pipeline_graph_schema
-    pipeline_legacy_runner --> pipeline_graph_schema_keeper_sensitivities
     pipeline_legacy_runner --> pipeline_graph_store
     pipeline_legacy_runner --> pipeline_llm_xai_client
     pipeline_legacy_runner --> pipeline_manifest_language
@@ -756,16 +738,11 @@ graph TD
     pipeline_legacy_runner --> pipeline_manifest_runtime
     pipeline_legacy_runner --> pipeline_orchestrator
     pipeline_legacy_runner --> pipeline_phase1_blueprints
-    pipeline_legacy_runner --> pipeline_phase2_contract_healer
-    pipeline_legacy_runner --> pipeline_phase2_graph_healer
-    pipeline_legacy_runner --> pipeline_phase2_round_snapshot
-    pipeline_legacy_runner --> pipeline_phase2_schema_auto_coerce
     pipeline_legacy_runner --> pipeline_phase3_graph_builder
     pipeline_legacy_runner --> pipeline_phase3_graph_staleness
     pipeline_legacy_runner --> pipeline_phase3_media_snapshot
     pipeline_legacy_runner --> pipeline_phase3_postprocessing
     pipeline_legacy_runner --> pipeline_phase3_simplified_contract
-    pipeline_legacy_runner --> pipeline_phase4_asset_validation
     pipeline_legacy_runner --> pipeline_phase5_frame_worker
     pipeline_legacy_runner --> pipeline_phase6_dialogue_extension
     pipeline_legacy_runner --> pipeline_phase6_video_clips
@@ -787,9 +764,6 @@ graph TD
     pipeline_legacy_runner --> pipeline_project_runtime_config
     pipeline_legacy_runner --> pipeline_quality_gates
     pipeline_legacy_runner --> pipeline_reporting
-    pipeline_legacy_runner --> pipeline_ripple_protocol
-    pipeline_legacy_runner --> pipeline_ripple_protocol_runtime
-    pipeline_legacy_runner --> pipeline_schema_rep_rounds
     pipeline_legacy_runner --> pipeline_video_prompt_projection
     pipeline_legacy_runner --> pipeline_whisper_check
     pipeline_legacy_runner --> web_workspace_api
@@ -811,6 +785,8 @@ graph TD
     pipeline_llm_xai_client --> core_usage_tracking
     pipeline_llm_xai_client --> pipeline_llm__prompt_trace
     pipeline_manifest_language --> core_project_paths
+    pipeline_manifest_language --> core_screenwire_contracts
+    pipeline_manifest_language --> core_visual_references
     pipeline_manifest_language --> pipeline
     pipeline_manifest_language --> pipeline_llm_xai_client
     pipeline_manifest_language --> pipeline_project_runtime_config
@@ -822,16 +798,13 @@ graph TD
     pipeline_phase1_blueprints --> pipeline_cast_identity_quality
     pipeline_phase1_blueprints --> pipeline_llm_xai_client
     pipeline_phase1_blueprints --> pipeline_project_runtime_config
-    pipeline_phase2_graph_healer --> pipeline
-    pipeline_phase2_graph_healer --> pipeline_phase2_contract_healer
-    pipeline_phase2_schema_auto_coerce --> pipeline_llm_project_tools
+    pipeline_phase3_graph_builder --> pipeline_graph_runtime_state
     pipeline_phase3_postprocessing --> pipeline_graph_store
+    pipeline_phase3_simplified_contract --> pipeline_frame_contract
     pipeline_phase3_simplified_contract --> pipeline_graph_schema
     pipeline_phase3_simplified_contract --> pipeline_graph_store
-    pipeline_phase4_asset_validation --> media_paths
-    pipeline_phase4_asset_validation --> pipeline_graph_prompt_assembler
-    pipeline_phase4_asset_validation --> pipeline_graph_runtime_state
-    pipeline_phase4_asset_validation --> pipeline_graph_store
+    pipeline_phase3_simplified_contract --> pipeline_node_declaration_checks
+    pipeline_phase5_frame_worker --> pipeline_frame_compose
     pipeline_phase6_dialogue_extension --> pipeline
     pipeline_phase6_dialogue_extension --> pipeline_whisper_check
     pipeline_phase6_frame_worklist --> pipeline
@@ -866,7 +839,6 @@ graph TD
     pipeline_project_cover --> persistence
     pipeline_project_cover --> pipeline
     pipeline_project_cover --> pipeline_llm_xai_client
-    pipeline_project_cover --> pipeline_phase4_asset_validation
     pipeline_project_cover --> pipeline_project_runtime_config
     pipeline_project_report --> pipeline_video_prompt_projection
     pipeline_project_runtime_config --> core_screenwire_contracts
@@ -878,32 +850,8 @@ graph TD
     pipeline_quality_gates --> pipeline_graph_frame_dialogue
     pipeline_quality_gates --> pipeline_graph_store
     pipeline_quality_gates --> pipeline_graph_validators_prompt_pair
+    pipeline_quality_gates --> pipeline_node_declaration_checks
     pipeline_quality_gates --> pipeline_project_runtime_config
-    pipeline_ripple_protocol_aggregator --> pipeline_llm_xai_client
-    pipeline_ripple_protocol_aggregator --> pipeline_ripple_protocol_blocking
-    pipeline_ripple_protocol_aggregator --> pipeline_ripple_protocol_coordination_state
-    pipeline_ripple_protocol_aggregator --> pipeline_ripple_protocol_token_budget
-    pipeline_ripple_protocol_aggregator --> pipeline_ripple_protocol_trace
-    pipeline_ripple_protocol_aggregator --> pipeline_ripple_protocol_workers
-    pipeline_ripple_protocol_coordinator --> pipeline_ripple_protocol_aggregator
-    pipeline_ripple_protocol_coordinator --> pipeline_ripple_protocol_coordination_state
-    pipeline_ripple_protocol_coordinator --> pipeline_ripple_protocol_frame_report
-    pipeline_ripple_protocol_coordinator --> pipeline_ripple_protocol_token_budget
-    pipeline_ripple_protocol_coordinator --> pipeline_ripple_protocol_trace
-    pipeline_ripple_protocol_coordinator --> pipeline_ripple_protocol_workers
-    pipeline_ripple_protocol_graph_writer --> pipeline_graph_field_provenance
-    pipeline_ripple_protocol_graph_writer --> pipeline_graph_schema_support
-    pipeline_ripple_protocol_runtime --> pipeline_graph_store
-    pipeline_ripple_protocol_runtime --> pipeline_ripple_protocol_coordinator
-    pipeline_ripple_protocol_runtime --> pipeline_ripple_protocol_graph_writer
-    pipeline_ripple_protocol_workers --> pipeline_llm_xai_client
-    pipeline_ripple_protocol_workers --> pipeline_ripple_protocol_coordination_state
-    pipeline_ripple_protocol_workers --> pipeline_ripple_protocol_marker_parser
-    pipeline_ripple_protocol_workers --> pipeline_ripple_protocol_token_budget
-    pipeline_ripple_protocol_workers --> pipeline_ripple_protocol_trace
-    scripts_audit_harness --> core_project_paths
-    scripts_audit_harness --> pipeline_graph_guiding_agents
-    scripts_audit_harness --> pipeline_phase2_round_snapshot
     scripts_audit_media --> core_project_paths
     scripts_backfill_graph_storage --> media_paths
     scripts_backfill_replicate_history --> core_usage_tracking
@@ -923,6 +871,14 @@ graph TD
     scripts_sync_projects_to_supabase --> persistence
     scripts_train_agent --> core_project_paths
     scripts_train_agent --> pipeline_llm_xai_client
+    scripts_verify_json_dsl_replacement --> pipeline
+    scripts_verify_json_dsl_replacement --> pipeline_graph_phase2_node_rep
+    scripts_verify_json_dsl_replacement --> pipeline_graph_scene_map_mapper
+    scripts_verify_json_dsl_replacement --> pipeline_llm_morpheus_agent
+    scripts_verify_json_dsl_replacement --> pipeline_llm_project_tools
+    scripts_verify_json_dsl_replacement --> pipeline_llm_xai_client
+    scripts_verify_json_dsl_replacement --> pipeline_manifest_language
+    scripts_verify_json_dsl_replacement --> pipeline_phase1_blueprints
     tests_test_access_tiers --> access_tiers
     tests_test_alpha_gating_access_routes --> alpha_gating_routes_access
     tests_test_alpha_gating_feedback_routes --> alpha_gating_routes_feedback
@@ -949,14 +905,13 @@ graph TD
     tests_test_entity_media_canonicalization --> pipeline_graph_runtime_state
     tests_test_entity_media_canonicalization --> pipeline_graph_schema
     tests_test_entity_media_canonicalization --> pipeline_graph_store
-    tests_test_entity_media_canonicalization --> pipeline_phase4_asset_validation
-    tests_test_entity_media_canonicalization --> pipeline_project_runtime_config
     tests_test_entity_media_canonicalization --> tests_test_pipeline_smoke_e2e
     tests_test_entity_media_canonicalization --> web_sidecar_app
     tests_test_entity_media_canonicalization --> web_workspace_api
     tests_test_entity_media_canonicalization --> web_workspace_graph
     tests_test_event_name_registry --> core_event_registry
     tests_test_frame_continuity_ladder --> pipeline_frame_continuity
+    tests_test_frame_continuity_ladder --> pipeline_handlers_reference_pack
     tests_test_frame_continuity_ladder --> tests_test_pipeline_smoke_e2e
     tests_test_frame_continuity_ladder --> workers_supabase_pipeline_worker
     tests_test_frame_owned_dialogue --> pipeline_graph_api
@@ -964,11 +919,16 @@ graph TD
     tests_test_frame_owned_dialogue --> pipeline_graph_prompt_assembler
     tests_test_frame_owned_dialogue --> pipeline_graph_schema
     tests_test_frame_prompt_cast_contract --> pipeline_graph_prompt_assembler
+    tests_test_frame_prompt_cast_contract --> pipeline_graph_reference_collector
+    tests_test_frame_prompt_cast_contract --> pipeline_graph_runtime_state
     tests_test_frame_prompt_cast_contract --> pipeline_graph_schema
+    tests_test_frame_prompt_cast_contract --> pipeline_graph_store
     tests_test_frame_prompt_cast_contract --> tests_test_pipeline_smoke_e2e
     tests_test_gateway_auth_middleware --> web_auth_middleware
     tests_test_gateway_auth_routes --> web_auth_middleware
     tests_test_gateway_auth_routes --> web_routes_gateway_auth
+    tests_test_gateway_bridge_covers --> web_routes
+    tests_test_gateway_bridge_covers --> web_routes_gateway_bridge_covers
     tests_test_gateway_bridge_job_routes --> web_routes_gateway_bridge_jobs
     tests_test_gateway_bridge_lease_routes --> web_routes_gateway_bridge_leases
     tests_test_gateway_bridge_project_routes --> web_routes
@@ -985,6 +945,7 @@ graph TD
     tests_test_gateway_write_leases --> web_gateway_app
     tests_test_gateway_write_leases --> web_gateway_write_leases
     tests_test_image_tagger_paths --> media_image_tagger
+    tests_test_live_pipeline_probe --> scripts_live_pipeline_probe
     tests_test_manifest_beat_drift --> pipeline
     tests_test_manifest_beat_drift --> pipeline_manifest_language
     tests_test_manifest_language_assembly --> pipeline_manifest_language_assembly
@@ -1008,6 +969,8 @@ graph TD
     tests_test_media_content_types --> persistence
     tests_test_media_content_types --> web_gateway_app
     tests_test_media_content_types --> web_security_headers
+    tests_test_media_generation_cost_tracking --> pipeline_handlers
+    tests_test_media_generation_cost_tracking --> pipeline_handlers_base
     tests_test_morpheus_agent_tools --> persistence_runtime
     tests_test_morpheus_agent_tools --> pipeline_graph_store
     tests_test_morpheus_agent_tools --> pipeline_llm_morpheus_agent
@@ -1022,10 +985,12 @@ graph TD
     tests_test_persistence_alpha --> persistence_alpha
     tests_test_persistence_assets --> persistence
     tests_test_persistence_assets --> persistence_assets
+    tests_test_persistence_assets --> persistence_assets_core
     tests_test_persistence_bundle --> persistence
     tests_test_persistence_bundle --> persistence_alpha
     tests_test_persistence_bundle --> persistence_assets
     tests_test_persistence_bundle --> persistence_usage
+    tests_test_persistence_client_retry --> persistence_client
     tests_test_persistence_grants --> persistence
     tests_test_persistence_grants --> persistence_grants
     tests_test_persistence_graph_snapshots --> persistence
@@ -1043,21 +1008,14 @@ graph TD
     tests_test_persistence_usage --> persistence_usage
     tests_test_phase1_frame_blueprint_normalization --> pipeline
     tests_test_phase1_frame_blueprint_normalization --> pipeline_phase1_blueprints
-    tests_test_phase2_graph_healer --> pipeline_graph_prose_schema_counterwave
-    tests_test_phase2_graph_healer --> pipeline_phase2_contract_healer
-    tests_test_phase2_graph_healer_orchestration --> pipeline_phase2_graph_healer
     tests_test_phase2_node_rep --> pipeline_graph_parser
     tests_test_phase2_node_rep --> pipeline_graph_phase2_node_rep
     tests_test_phase2_node_rep --> pipeline_graph_schema
-    tests_test_phase2_rep_round_budget --> pipeline_schema_rep_rounds
-    tests_test_phase2_round_snapshot --> pipeline_phase2_round_snapshot
-    tests_test_phase2_schema_auto_coerce --> pipeline_phase2_schema_auto_coerce
     tests_test_phase3_graph_builder --> pipeline_phase3_graph_builder
     tests_test_phase3_graph_staleness --> pipeline_phase3_graph_staleness
     tests_test_phase3_media_snapshot --> pipeline_phase3_media_snapshot
     tests_test_phase3_postprocessing --> pipeline_phase3_postprocessing
-    tests_test_phase4_asset_validation --> media_paths
-    tests_test_phase4_asset_validation --> pipeline_phase4_asset_validation
+    tests_test_phase5_frame_worker --> pipeline_frame_compose
     tests_test_phase5_frame_worker --> pipeline_phase5_frame_worker
     tests_test_phase6_dialogue_extension --> pipeline_phase6_dialogue_extension
     tests_test_phase6_dialogue_extension --> pipeline_whisper_check
@@ -1110,27 +1068,17 @@ graph TD
     tests_test_project_cover_generation --> web_sidecar_app
     tests_test_project_cover_generation --> web_workspace_api
     tests_test_project_runtime_config --> pipeline_project_runtime_config
+    tests_test_quality_gates --> pipeline_graph_schema
+    tests_test_quality_gates --> pipeline_graph_store
     tests_test_quality_gates --> pipeline_quality_gates
+    tests_test_quality_gates --> tests_test_pipeline_smoke_e2e
     tests_test_queue_worker_origin --> web_sidecar_app
+    tests_test_rep_health_coordinator --> pipeline_rep_health_coordinator
     tests_test_rep_video_prompt --> pipeline_graph_materializer
     tests_test_rep_video_prompt --> pipeline_graph_prompt_assembler
     tests_test_rep_video_prompt --> pipeline_graph_prompt_assembler_refiner
     tests_test_rep_video_prompt --> pipeline_video_prompt_projection
     tests_test_rep_video_prompt --> tests_test_pipeline_smoke_e2e
-    tests_test_ripple_protocol --> pipeline_graph_store
-    tests_test_ripple_protocol --> pipeline_ripple_protocol
-    tests_test_ripple_protocol --> pipeline_ripple_protocol_aggregator
-    tests_test_ripple_protocol --> pipeline_ripple_protocol_blocking
-    tests_test_ripple_protocol --> pipeline_ripple_protocol_coordination_state
-    tests_test_ripple_protocol --> pipeline_ripple_protocol_coordinator
-    tests_test_ripple_protocol --> pipeline_ripple_protocol_frame_report
-    tests_test_ripple_protocol --> pipeline_ripple_protocol_graph_writer
-    tests_test_ripple_protocol --> pipeline_ripple_protocol_marker_parser
-    tests_test_ripple_protocol --> pipeline_ripple_protocol_runtime
-    tests_test_ripple_protocol --> pipeline_ripple_protocol_sensitivities
-    tests_test_ripple_protocol --> pipeline_ripple_protocol_token_budget
-    tests_test_ripple_protocol --> pipeline_ripple_protocol_trace
-    tests_test_ripple_protocol --> pipeline_ripple_protocol_workers
     tests_test_run_pipeline_prerequisites --> pipeline_phase_reuse
     tests_test_schema_canonical_surface --> pipeline_graph_schema
     tests_test_schema_roundtrip --> pipeline_graph_schema
@@ -1189,7 +1137,6 @@ graph TD
     tests_test_sidecar_replicate_runtime --> web
     tests_test_sidecar_replicate_runtime --> web_sidecar_replicate_runtime
     tests_test_sidecar_report_routes --> web_routes_reports
-    tests_test_sidecar_review_alignment --> web_sidecar_review_alignment
     tests_test_sidecar_review_finalization --> web_sidecar_review_finalization
     tests_test_sidecar_review_runtime --> web_sidecar_review_runtime
     tests_test_sidecar_scaffold_refresh --> web_sidecar_scaffold_refresh
@@ -1213,6 +1160,7 @@ graph TD
     tests_test_storyboard_export --> web_routes_frame_review
     tests_test_supabase_pipeline_jobs --> persistence
     tests_test_supabase_pipeline_jobs --> persistence_pipeline_jobs
+    tests_test_team_console_mechanics --> web_team_console_mechanics
     tests_test_team_console_split --> web
     tests_test_team_console_split --> web_admin_console
     tests_test_team_console_split --> web_admin_console_api
@@ -1289,6 +1237,7 @@ graph TD
     tests_test_workspace_utils --> web_workspace_api
     tests_test_workspace_utils --> web_workspace_utils
     tests_test_xai_client_json_parse --> pipeline_llm_xai_client
+    tests_test_xai_client_structured_outputs --> pipeline_llm_xai_client
     tests_test_xai_image_handler --> pipeline_handlers
     tests_test_xai_image_handler --> web_sidecar_app
     web_admin_console_auth --> web_admin_console_state
@@ -1312,9 +1261,12 @@ graph TD
     web_admin_console_news_posts --> web_admin_console_postgrest
     web_admin_console_postgrest --> web_admin_console_state
     web_admin_console_postgrest --> web_gateway_app
+    web_admin_console_projects --> core_ulid
     web_admin_console_projects --> web_admin_console_api
     web_admin_console_projects --> web_admin_console_auth
     web_admin_console_projects --> web_admin_console_postgrest
+    web_admin_console_projects --> web_admin_console_state
+    web_admin_console_projects --> web_gateway_app
     web_admin_console_trials --> web_admin_console_api
     web_admin_console_trials --> web_admin_console_auth
     web_admin_console_trials --> web_admin_console_content
@@ -1333,6 +1285,7 @@ graph TD
     web_gateway_app --> core_idempotency
     web_gateway_app --> core_logging
     web_gateway_app --> core_project_paths
+    web_gateway_app --> core_telemetry
     web_gateway_app --> core_usage_tracking
     web_gateway_app --> media_mirror
     web_gateway_app --> observability_infra_cost_tracker
@@ -1342,7 +1295,9 @@ graph TD
     web_gateway_app --> persistence_pipeline_jobs
     web_gateway_app --> persistence_runtime
     web_gateway_app --> persistence_supabase_cache
+    web_gateway_app --> pipeline
     web_gateway_app --> pipeline_graph_api
+    web_gateway_app --> pipeline_project_cover
     web_gateway_app --> web
     web_gateway_app --> web_auth_middleware
     web_gateway_app --> web_body_limit
@@ -1367,18 +1322,24 @@ graph TD
     web_gateway_app --> web_ws
     web_gateway_project_summary --> web_workspace_api
     web_routes_concept --> core_screenwire_contracts
+    web_routes_concept --> core_visual_references
     web_routes_concept --> pipeline_graph_prompt_assembler
+    web_routes_context_review --> core_visual_references
     web_routes_entities --> media_image_tagger
     web_routes_gateway_auth --> web_auth_middleware
+    web_routes_gateway_bridge_covers --> web_sidecar_upload_helpers
     web_routes_gateway_bridge_media --> media_paths
+    web_routes_gateway_bridge_projects --> core_ulid
     web_routes_gateway_health --> core_gateway_metrics
     web_routes_gateway_health --> observability_pii_redactor
+    web_routes_gateway_public --> web_workspace_timeline
     web_sidecar --> web_sidecar_app
     web_sidecar_app --> core_logging
     web_sidecar_app --> core_project_paths
     web_sidecar_app --> core_quotas
     web_sidecar_app --> core_telemetry
     web_sidecar_app --> core_usage_tracking
+    web_sidecar_app --> core_visual_references
     web_sidecar_app --> media_paths
     web_sidecar_app --> persistence
     web_sidecar_app --> persistence_assets
@@ -1467,9 +1428,9 @@ graph TD
     web_sidecar_queue_jobs --> web
     web_sidecar_queue_jobs --> web_sidecar_pipeline_jobs
     web_sidecar_r2v_helpers --> media_downsample
+    web_sidecar_replicate --> core_media_safety
     web_sidecar_replicate_runtime --> web
     web_sidecar_replicate_runtime --> web_sidecar_replicate
-    web_sidecar_review_finalization --> web_sidecar_review_alignment
     web_sidecar_review_runtime --> pipeline_graph_reference_collector
     web_sidecar_review_runtime --> pipeline_graph_runtime_state
     web_sidecar_review_runtime --> pipeline_graph_store
@@ -1509,6 +1470,8 @@ graph TD
     web_team_console_api --> web_admin_console_state
     web_team_console_api --> web_admin_console_trials
     web_team_console_api --> web_gateway_app
+    web_team_console_api --> web_team_console_mechanics
+    web_team_console_mechanics --> core_project_paths
     web_workspace_api --> media_paths
     web_workspace_api --> web_workspace_assets
     web_workspace_api --> web_workspace_chat
@@ -1533,8 +1496,11 @@ graph TD
     web_workspace_api --> web_workspace_utils
     web_workspace_assets --> media_paths
     web_workspace_chat --> web_workspace_state
+    web_workspace_concept --> core_visual_references
+    web_workspace_concept --> web_workspace_assets
     web_workspace_concept --> web_workspace_sources
     web_workspace_concept --> web_workspace_state
+    web_workspace_context_review --> core_visual_references
     web_workspace_context_review --> web_workspace_graph
     web_workspace_context_review --> web_workspace_state
     web_workspace_context_review --> web_workspace_utils
@@ -1561,6 +1527,7 @@ graph TD
     web_workspace_outline --> web_workspace_graph_data
     web_workspace_outline --> web_workspace_state
     web_workspace_outline --> web_workspace_utils
+    web_workspace_phase_status --> pipeline_frame_contract
     web_workspace_phase_status --> web_workspace_entities
     web_workspace_phase_status --> web_workspace_graph_data
     web_workspace_phase_status --> web_workspace_media

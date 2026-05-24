@@ -142,3 +142,108 @@ def test_prompt_pair_validator_validate_minimal():
     # validate() requires direct FrameNode evidence.
     # We test instantiation and basic validation structure
     assert validator is not None
+
+
+def test_prompt_pair_subject_count_ignores_transition_adjectives():
+    from pipeline.graph.validators.prompt_pair import (
+        FramePromptEvidence,
+        IssueSeverity,
+        PromptPairCategory,
+        PromptPairValidator,
+    )
+
+    validator = PromptPairValidator()
+    image_prompt = {
+        "frame_id": "f_002",
+        "scene_id": "beat_1",
+        "dialogue_coverage_roles": [],
+        "dialogue_present": False,
+        "prompt": (
+            "medium over-shoulder single subject framing; "
+            "shift from two-person supervision to solitary focus on Mei\n\n"
+            "SUBJECT COUNT:\n- Exactly 1 visible subject(s)."
+        ),
+    }
+    video_prompt = {
+        "frame_id": "f_002",
+        "scene_id": "beat_1",
+        "dialogue_coverage_roles": [],
+        "dialogue_present": False,
+        "dialogue_fit_status": "no_dialogue",
+        "prompt": (
+            "Do not exceed 1 visible subject(s). "
+            "Camera tightens from wide two-shot to medium single."
+        ),
+    }
+    frame_prompt = FramePromptEvidence(
+        frame_id="f_002",
+        scene_id="beat_1",
+        location_id="loc_1",
+        subject_count=1,
+        visible_cast_ids=["cast_mei"],
+        visible_prop_ids=[],
+        current_beat=(
+            "single subject over-shoulder framing; "
+            "shift from two-person supervision to solitary focus on Mei"
+        ),
+        video_optimized_prompt_block="cast_mei writing at desk",
+        shot_description="tighten from wide two-shot to medium single",
+        continuity_deltas=[],
+        dialogue_turn_count=0,
+    )
+
+    issues = validator.validate(image_prompt, video_prompt, frame_prompt)
+
+    assert not [
+        issue
+        for issue in issues
+        if issue.category == PromptPairCategory.SUBJECT_COUNT_CONSISTENCY
+        and issue.severity == IssueSeverity.ERROR
+    ]
+
+
+def test_prompt_pair_subject_count_flags_current_people_count():
+    from pipeline.graph.validators.prompt_pair import (
+        FramePromptEvidence,
+        IssueSeverity,
+        PromptPairCategory,
+        PromptPairValidator,
+    )
+
+    validator = PromptPairValidator()
+    image_prompt = {
+        "frame_id": "f_003",
+        "scene_id": "beat_1",
+        "dialogue_coverage_roles": [],
+        "dialogue_present": False,
+        "prompt": "SUBJECT COUNT:\n- Exactly 1 visible subject(s).",
+    }
+    video_prompt = {
+        "frame_id": "f_003",
+        "scene_id": "beat_1",
+        "dialogue_coverage_roles": [],
+        "dialogue_present": False,
+        "dialogue_fit_status": "no_dialogue",
+        "prompt": "Do not exceed 1 visible subject(s).",
+    }
+    frame_prompt = FramePromptEvidence(
+        frame_id="f_003",
+        scene_id="beat_1",
+        location_id="loc_1",
+        subject_count=1,
+        visible_cast_ids=["cast_mei"],
+        visible_prop_ids=[],
+        current_beat="three people gather around the writing desk",
+        video_optimized_prompt_block="",
+        shot_description="",
+        continuity_deltas=[],
+        dialogue_turn_count=0,
+    )
+
+    issues = validator.validate(image_prompt, video_prompt, frame_prompt)
+
+    assert any(
+        issue.category == PromptPairCategory.SUBJECT_COUNT_CONSISTENCY
+        and issue.severity == IssueSeverity.ERROR
+        for issue in issues
+    )

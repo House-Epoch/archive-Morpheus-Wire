@@ -15,6 +15,7 @@ import hashlib
 import os
 import re
 import shutil
+import subprocess
 import sys
 from collections import Counter
 from dataclasses import dataclass
@@ -61,6 +62,7 @@ EXCLUDED_DIR_NAMES = {
     ".cache",
     ".git",
     ".idea",
+    ".local",
     ".playwright-cli",
     ".pytest_cache",
     ".qodo",
@@ -230,6 +232,19 @@ def should_exclude_dir(path: Path, *, root: Path, output_dir: Path) -> bool:
     return is_within(path, output_dir)
 
 
+def tracked_repo_paths(root: Path) -> set[str] | None:
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "ls-files"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except Exception:
+        return None
+    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+
+
 def looks_binary(path: Path) -> bool:
     if path.suffix.lower() in BINARY_SUFFIXES:
         return True
@@ -249,6 +264,7 @@ def looks_binary(path: Path) -> bool:
 
 def collect_repo_files(root: Path, *, output_dir: Path) -> list[FileEntry]:
     entries: list[FileEntry] = []
+    tracked_paths = tracked_repo_paths(root)
     for current_root, dir_names, file_names in os.walk(root):
         current_path = Path(current_root)
         dir_names[:] = sorted(
@@ -262,6 +278,8 @@ def collect_repo_files(root: Path, *, output_dir: Path) -> list[FileEntry]:
                 relative_path = path.relative_to(root).as_posix()
             except ValueError:
                 relative_path = path.as_posix()
+            if tracked_paths is not None and relative_path not in tracked_paths:
+                continue
             if file_name in EXCLUDED_FILE_NAMES or file_name.startswith(".env."):
                 continue
             if relative_path in EXCLUDED_RELATIVE_PATHS:

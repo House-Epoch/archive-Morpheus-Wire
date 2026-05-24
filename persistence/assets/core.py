@@ -4,8 +4,10 @@ import asyncio
 import hashlib
 import logging
 import os
+import re
 import tempfile
 import time
+import unicodedata
 from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
@@ -54,10 +56,26 @@ ASSET_SCAFFOLD_KINDS = (
     "log_artifact",
     "project_file",
 )
+_TRANSFORMABLE_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+_TRANSFORM_RESIZE_MODES = {"cover", "contain", "fill"}
 
 
 def _env_truthy(name: str) -> bool:
     return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _positive_int_env(*names: str, default: int) -> int:
+    for name in names:
+        raw = str(os.getenv(name) or "").strip()
+        if not raw:
+            continue
+        try:
+            value = int(raw)
+        except ValueError:
+            continue
+        if value > 0:
+            return value
+    return default
 
 
 def _utc_now() -> str:
@@ -109,6 +127,55 @@ def _parse_iso_timestamp_seconds(value: str) -> float | None:
 
 def _normalize_rel_path(value: str | Path) -> str:
     return Path(value).as_posix().lstrip("./")
+
+
+_STORAGE_COMPONENT_UNICODE_ALIASES = {
+    "θ": "theta",
+    "Θ": "Theta",
+}
+_STORAGE_COMPONENT_UNSAFE_RE = re.compile(r"[^A-Za-z0-9._=-]+")
+_STORAGE_COMPONENT_REPEAT_RE = re.compile(r"_+")
+
+
+def _storage_safe_component(value: str) -> str:
+    text = str(value or "").strip()
+    for source, replacement in _STORAGE_COMPONENT_UNICODE_ALIASES.items():
+        text = text.replace(source, replacement)
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    text = _STORAGE_COMPONENT_UNSAFE_RE.sub("_", text)
+    text = _STORAGE_COMPONENT_REPEAT_RE.sub("_", text).strip("._ ")
+    return text or "asset"
+
+
+def _storage_safe_object_path(value: str | Path) -> str:
+    normalized = _normalize_rel_path(value)
+    return "/".join(_storage_safe_component(part) for part in normalized.split("/") if part)
+
+
+def _supports_image_transform(object_path: str) -> bool:
+    return Path(object_path).suffix.lower() in _TRANSFORMABLE_IMAGE_SUFFIXES
+
+
+def _build_transform_payload(
+    *,
+    width: int | None,
+    height: int | None,
+    resize: str | None,
+    quality: int | None,
+    output_format: str | None,
+) -> dict[str, Any]:
+    transform: dict[str, Any] = {}
+    if isinstance(width, int) and width > 0:
+        transform["width"] = max(16, min(width, 2048))
+    if isinstance(height, int) and height > 0:
+        transform["height"] = max(16, min(height, 2048))
+    if isinstance(resize, str) and resize.lower() in _TRANSFORM_RESIZE_MODES:
+        transform["resize"] = resize.lower()
+    if isinstance(quality, int) and 1 <= quality <= 100:
+        transform["quality"] = quality
+    if isinstance(output_format, str) and output_format.lower() in {"jpeg", "png", "webp"}:
+        transform["format"] = output_format.lower()
+    return transform
 
 
 def guess_asset_kind(rel_path: str | Path) -> str:
@@ -264,6 +331,12 @@ class Assets(Usage):
         # update-existing semantics by then. PUT collapses both paths into
         # one idempotent upsert that matches what every caller actually
         # wants.
+        bucket = str(bucket or "").strip()
+        object_path = str(object_path or "").strip().lstrip("/")
+        if not bucket:
+            raise ValueError("_upload_storage_object refusing empty storage bucket")
+        if not object_path:
+            raise ValueError(f"_upload_storage_object refusing empty object path for bucket {bucket}")
         if not content:
             # Empty payloads were the second observed failure mode — Supabase
             # / its WAF rejects 0-byte POST bodies before reaching the storage
@@ -394,6 +467,18 @@ class Assets(Usage):
         joined_query = f"{parsed.query}&{query}" if parsed.query else query
         return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, joined_query, parsed.fragment))
 
+    def _signed_response_url(self, signed: str, response_content_type: str | None) -> str:
+        if signed.startswith("http://") or signed.startswith("https://"):
+            return self._with_response_content_type(signed, response_content_type)
+        if signed.startswith("/storage/"):
+            return self._with_response_content_type(f"{self.settings.url}{signed}", response_content_type)
+        if signed.startswith("/object/"):
+            return self._with_response_content_type(f"{self.settings.url}/storage/v1{signed}", response_content_type)
+        return self._with_response_content_type(
+            f"{self.settings.url}/storage/v1/{signed.lstrip('/')}",
+            response_content_type,
+        )
+
     async def create_signed_url(
         self,
         bucket: str,
@@ -401,11 +486,51 @@ class Assets(Usage):
         *,
         expires_in: int | None = None,
         response_content_type: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        resize: str | None = None,
+        quality: int | None = None,
+        output_format: str | None = None,
     ) -> str:
         encoded = quote(object_path, safe="/")
-        payload: dict[str, Any] = {"expiresIn": expires_in or self.settings.signed_url_ttl_seconds}
+        ttl = expires_in or self.settings.signed_url_ttl_seconds
+        payload: dict[str, Any] = {"expiresIn": ttl}
         if response_content_type:
             payload["options"] = {"response-content-type": response_content_type}
+        transform = _build_transform_payload(
+            width=width,
+            height=height,
+            resize=resize,
+            quality=quality,
+            output_format=output_format,
+        )
+        if transform and _supports_image_transform(object_path):
+            try:
+                response = await self._request(
+                    "POST",
+                    f"/storage/v1/render/image/sign/{bucket}/{encoded}",
+                    headers=self._headers({"content-type": "application/json"}),
+                    json={"expiresIn": ttl, "transform": transform},
+                    suppress_error_log=True,
+                )
+                data = response.json()
+                signed = (
+                    data.get("signedURL")
+                    or data.get("signedUrl")
+                    or data.get("signed_url")
+                    or (data.get("data") or {}).get("signedURL")
+                    or (data.get("data") or {}).get("signedUrl")
+                )
+                if signed:
+                    return self._signed_response_url(str(signed), None)
+            except Exception as _exc:
+                LOGGER.debug(
+                    "Supabase image transform sign failed for %s/%s; falling back to object sign: %s",
+                    bucket,
+                    object_path,
+                    _exc,
+                )
+
         response = await self._request(
             "POST",
             f"/storage/v1/object/sign/{bucket}/{encoded}",
@@ -422,16 +547,7 @@ class Assets(Usage):
         )
         if not signed:
             raise RuntimeError(f"Supabase sign URL response missing signed URL for {bucket}/{object_path}")
-        if str(signed).startswith("http://") or str(signed).startswith("https://"):
-            return self._with_response_content_type(str(signed), response_content_type)
-        if str(signed).startswith("/storage/"):
-            return self._with_response_content_type(f"{self.settings.url}{signed}", response_content_type)
-        if str(signed).startswith("/object/"):
-            return self._with_response_content_type(f"{self.settings.url}/storage/v1{signed}", response_content_type)
-        return self._with_response_content_type(
-            f"{self.settings.url}/storage/v1/{str(signed).lstrip('/')}",
-            response_content_type,
-        )
+        return self._signed_response_url(str(signed), response_content_type)
 
     async def download_storage_object(self, bucket: str, object_path: str) -> bytes:
         encoded = quote(object_path, safe="/")
@@ -468,7 +584,7 @@ class Assets(Usage):
 
         asset_kind = guess_asset_kind(normalized_rel)
         bucket = self.settings.export_bucket if asset_kind == "video_export" else self.settings.asset_bucket
-        object_path = f"{project_dir.name}/{normalized_rel}"
+        object_path = _storage_safe_object_path(f"{project_dir.name}/{normalized_rel}")
         content_type = media_content_type(resolved_local)
         if (
             row
@@ -1267,7 +1383,7 @@ class Assets(Usage):
             # Parallelize the downloads. Scaffold hydrate for an in-flight
             # project touches 60-80 small JSON coordination files; doing
             # them serially at ~300ms/RTT used to burn 18-24s of cold-start.
-            # Bounded by a 16-wide semaphore to stay polite to Supabase's
+            # Bounded by a small semaphore to stay polite to Supabase's
             # Storage tier and avoid exhausting the httpx connection pool.
             pending: list[tuple[Path, str, str, str]] = []
             for asset in assets:
@@ -1314,7 +1430,16 @@ class Assets(Usage):
                 pending.append((target, bucket, object_path, updated_at_raw))
 
             if pending:
-                sem = asyncio.Semaphore(16)
+                hydrate_env_names = (
+                    ("SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY", "SUPABASE_HYDRATE_CONCURRENCY")
+                    if scaffold_only
+                    else ("SUPABASE_HYDRATE_CONCURRENCY",)
+                )
+                hydrate_concurrency = _positive_int_env(
+                    *hydrate_env_names,
+                    default=4 if scaffold_only else 8,
+                )
+                sem = asyncio.Semaphore(hydrate_concurrency)
 
                 async def _fetch(
                     target: Path,
@@ -1323,7 +1448,17 @@ class Assets(Usage):
                     updated_at_raw: str,
                 ) -> None:
                     async with sem:
-                        content = await self.download_storage_object(bucket, object_path)
+                        # Per-asset timeout. Without it a single slow object
+                        # would burn the frontend's 75s workspace-fetch
+                        # ceiling, then retry on the next tick, then again —
+                        # the user sees a 5-minute "loading" spinner with no
+                        # signal. 12s/asset is generous for a small JSON on
+                        # Supabase Storage and tight enough that a hung pull
+                        # surfaces inside one hydrate pass.
+                        content = await asyncio.wait_for(
+                            self.download_storage_object(bucket, object_path),
+                            timeout=12.0,
+                        )
                         target.write_bytes(content)
                         # Stamp the local mtime to match the DB row so the
                         # next TTL tick can short-circuit via the mtime

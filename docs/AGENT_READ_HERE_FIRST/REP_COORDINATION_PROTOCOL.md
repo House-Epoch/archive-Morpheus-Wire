@@ -29,7 +29,7 @@ REP can aggregate numeric or textual sensitivities. For Morpheus, textual sensit
 
 ## Morpheus Interpretation
 
-Use REP as the coordination definition for multi-agent or multi-pass work:
+Use REP as the coordination definition for local multi-agent/A2A or multi-pass structured work:
 
 - Decision: the concrete output an agent proposes.
 - Sensitivity: the conditions that would make that output change.

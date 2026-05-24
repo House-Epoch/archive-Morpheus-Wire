@@ -40,6 +40,7 @@ from tenacity import (
 )
 
 from core.logging import log_event, log_exception
+from core.media_safety import prediction_has_safety_flag, safety_flag_error
 from core.telemetry import build_request_headers
 
 from .models import MODEL_ROUTES, ModelRoute
@@ -93,6 +94,7 @@ POLL_INITIAL_INTERVAL_S = 2
 POLL_MAX_INTERVAL_S = 15
 POLL_BACKOFF_FACTOR = 1.5
 POLL_MAX_ATTEMPTS = 120  # 10 minutes max
+SAFETY_FLAG_RETRY_ATTEMPTS = 3
 
 # Legacy alias kept for any external references
 POLL_INTERVAL_S = POLL_INITIAL_INTERVAL_S
@@ -165,6 +167,41 @@ def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[fl
         return 1.0, "image"
 
     return 1.0, "image"
+
+
+def _count_payload_images(value: Any) -> int:
+    if isinstance(value, str):
+        return 1 if value.startswith(("data:image/", "http://", "https://")) else 0
+    if isinstance(value, list):
+        return sum(_count_payload_images(item) for item in value)
+    if isinstance(value, dict):
+        return sum(_count_payload_images(item) for item in value.values())
+    return 0
+
+
+def _media_generation_metadata(
+    *,
+    handler_name: str,
+    request_kind: str,
+    billing_input: dict[str, Any] | None,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Mechanical, non-content metadata for generated media cost rows."""
+    source = billing_input or {}
+    prompt = str(source.get("prompt") or "")
+    metadata: dict[str, Any] = {
+        "generation_kind": request_kind,
+        "media_generation": True,
+        "handler": handler_name,
+        "request_input_chars": len(prompt),
+        "request_prompt_chars": len(prompt),
+        "reference_image_count": 0,
+    }
+    image_fields = ("image_input", "reference_images", "image", "video")
+    metadata["reference_image_count"] = sum(_count_payload_images(source.get(key)) for key in image_fields)
+    if extra:
+        metadata.update({key: value for key, value in extra.items() if value is not None})
+    return metadata
 
 
 async def _maybe_modulate_replicate_breaker() -> None:
@@ -447,6 +484,7 @@ class BaseHandler(ABC):
         per_call_multiplier: float = 1.0,
         request_kind: str = "image",
         billing_input: dict[str, Any] | None = None,
+        generation_metadata: dict[str, Any] | None = None,
     ) -> None:
         """Fire-and-forget cost row for a successful Replicate prediction.
 
@@ -483,11 +521,17 @@ class BaseHandler(ABC):
         if not team_id:
             team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
         trace = _trace_fields(extra_headers)
-        metadata: dict[str, Any] = {
+        metadata: dict[str, Any] = _media_generation_metadata(
+            handler_name=self.handler_name,
+            request_kind=request_kind,
+            billing_input=billing_input,
+            extra=generation_metadata,
+        )
+        metadata.update({
             "prediction_id": str(prediction.get("id") or "") or None,
             "status": str(prediction.get("status") or ""),
             "handler": self.handler_name,
-        }
+        })
         if trace.get("run_id"):
             metadata["run_id"] = trace["run_id"]
         if trace.get("phase"):
@@ -522,6 +566,8 @@ class BaseHandler(ABC):
                     metadata["duration_seconds"] = float(duration)
                 except (TypeError, ValueError):
                     pass
+            metadata["per_call_multiplier"] = per_call_multiplier
+        else:
             metadata["per_call_multiplier"] = per_call_multiplier
         try:
             coro = tracker.record_flat_rate_call(
@@ -731,6 +777,62 @@ class BaseHandler(ABC):
             return await self._poll_prediction(pred_id, extra_headers=extra_headers)
         return prediction
 
+    async def _replicate_predict_with_safety_retries(
+        self,
+        model: str,
+        adapted_input: dict,
+        *,
+        extra_headers: dict[str, str] | None = None,
+        max_attempts: int = SAFETY_FLAG_RETRY_ATTEMPTS,
+    ) -> dict:
+        """Create and resolve a prediction, retrying safety-flagged payloads."""
+        last_prediction: dict[str, Any] = {}
+        for attempt in range(1, max(1, max_attempts) + 1):
+            prediction = await self._replicate_predict(
+                model,
+                adapted_input,
+                extra_headers=extra_headers,
+            )
+            prediction = await self._resolve_prediction(
+                prediction,
+                extra_headers=extra_headers,
+            )
+            detail: dict[str, Any] | None = None
+            if prediction_has_safety_flag(prediction):
+                detail = safety_flag_error(prediction)
+            elif prediction.get("status") != "succeeded":
+                classified = classify_replicate_error(
+                    str(prediction.get("error") or ""),
+                    str(prediction.get("logs") or ""),
+                )
+                if classified.get("failure_type") == "SAFETY_FILTER":
+                    detail = dict(classified)
+                    detail.setdefault("error", str(prediction.get("error") or "Generated image was safety-filtered"))
+                    detail.setdefault("prediction_id", str(prediction.get("id") or ""))
+                    detail.setdefault("model", str(prediction.get("model") or model))
+
+            if detail is None:
+                return prediction
+
+            last_prediction = dict(prediction)
+            last_prediction["status"] = "failed"
+            last_prediction["error"] = detail.get("error") or "Generated image was flagged by the upstream safety filter"
+            last_prediction["error_detail"] = detail
+            log_event(
+                logger,
+                logging.WARNING,
+                "handler_replicate_prediction_safety_retry",
+                model=model,
+                prediction_id=str(prediction.get("id") or ""),
+                attempt=attempt,
+                max_attempts=max_attempts,
+                **_trace_fields(extra_headers),
+            )
+            if attempt < max_attempts:
+                continue
+            return last_prediction
+        return last_prediction
+
     # ── File Utilities ─────────────────────────────────────────
 
     async def upload_to_replicate(self, file_path: Path) -> str:
@@ -768,6 +870,7 @@ class BaseHandler(ABC):
         base_input: dict,
         *,
         extra_headers: dict[str, str] | None = None,
+        generation_metadata: dict[str, Any] | None = None,
     ) -> tuple[dict, str]:
         """
         Execute a model chain: try primary, then each fallback.
@@ -790,13 +893,9 @@ class BaseHandler(ABC):
             adapted = adapt_input_for_model(model, base_input.copy())
 
             try:
-                prediction = await self._replicate_predict(
+                prediction = await self._replicate_predict_with_safety_retries(
                     model,
                     adapted,
-                    extra_headers=extra_headers,
-                )
-                prediction = await self._resolve_prediction(
-                    prediction,
                     extra_headers=extra_headers,
                 )
 
@@ -810,13 +909,16 @@ class BaseHandler(ABC):
                         per_call_multiplier=multiplier,
                         request_kind=kind,
                         billing_input=adapted,
+                        generation_metadata=generation_metadata,
                     )
                     return prediction, model
 
                 # Failed — classify and decide whether to continue the chain
                 error_msg = prediction.get("error", "") or ""
                 logs = prediction.get("logs", "") or ""
-                detail = classify_replicate_error(error_msg, logs)
+                detail = prediction.get("error_detail")
+                if not isinstance(detail, dict):
+                    detail = classify_replicate_error(error_msg, logs)
 
                 if detail["failure_type"] == "UPSTREAM_TRANSIENT":
                     logger.warning(
@@ -878,6 +980,7 @@ class BaseHandler(ABC):
         pred_input: dict,
         *,
         extra_headers: dict[str, str] | None = None,
+        generation_metadata: dict[str, Any] | None = None,
     ) -> tuple[dict, str] | None:
         """
         Downshift 4K -> 2K + ``allow_fallback_model`` on nano-banana-pro.
@@ -898,13 +1001,9 @@ class BaseHandler(ABC):
         adapted = adapt_input_for_model(model, rescue_input)
 
         try:
-            prediction = await self._replicate_predict(
+            prediction = await self._replicate_predict_with_safety_retries(
                 model,
                 adapted,
-                extra_headers=extra_headers,
-            )
-            prediction = await self._resolve_prediction(
-                prediction,
                 extra_headers=extra_headers,
             )
             if prediction.get("status") == "succeeded":
@@ -916,6 +1015,7 @@ class BaseHandler(ABC):
                     per_call_multiplier=multiplier,
                     request_kind=kind,
                     billing_input=adapted,
+                    generation_metadata=generation_metadata,
                 )
                 return prediction, model
         except Exception:

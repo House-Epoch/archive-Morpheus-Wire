@@ -17,6 +17,8 @@ import httpx
 from fastapi import HTTPException
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
+from core.media_safety import prediction_has_safety_flag, safety_flag_error
+
 
 IMAGE_MODEL_CHAIN = [
     "google/nano-banana-2",
@@ -243,6 +245,28 @@ async def generate_with_fallback(
             prediction_id = pred_data.get("id", "")
             if pred_data.get("status") != "succeeded":
                 pred_data = await deps.poll_replicate_prediction(prediction_id, headers)
+
+            if prediction_has_safety_flag(pred_data):
+                error_detail = safety_flag_error(pred_data)
+                err_type = error_detail["failure_type"]
+                deps.log("Fallback", f"{model} safety-flagged output: retryable")
+                deps.log_composition(
+                    output_path=str(output),
+                    prompt=prompt,
+                    model=model,
+                    prediction_id=prediction_id,
+                    reference_images=reference_images,
+                    success=False,
+                    aspect_ratio=aspect_ratio,
+                    error=err_type,
+                    duration_ms=int((time.monotonic() - t0) * 1000),
+                )
+                last_error = error_detail
+                last_error_status = 502
+                if attempt < max_retries:
+                    await asyncio.sleep(5 * attempt)
+                    continue
+                break
 
             if pred_data.get("status") != "succeeded":
                 error_detail = deps.build_prediction_error(pred_data, prompt)

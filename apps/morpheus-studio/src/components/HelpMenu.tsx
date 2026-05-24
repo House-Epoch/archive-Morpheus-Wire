@@ -4,6 +4,7 @@ import {
   BookOpen,
   Bug,
   Lightbulb,
+  HelpCircle,
   MessageSquarePlus,
   PlayCircle,
   Send,
@@ -116,7 +117,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
         title="Help & feedback"
         data-tour="help-button"
       >
-        <span className="help-menu-question-mark" aria-hidden="true">?</span>
+        <HelpCircle className="help-menu-icon" size={16} aria-hidden="true" />
       </button>
 
       {open && (

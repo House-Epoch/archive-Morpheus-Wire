@@ -20,6 +20,12 @@ own those.
 You receive:
 - `scene_id` and `scene_metadata` (title, location, time_of_day, mood,
   pacing, declared cast list, declared props list, frame_count)
+- named context files such as `creative_output/manifest.md`,
+  `creative_output/derived_outline_from_manifest.md`, and
+  `creative_output/manifest_frame_projection.md` when available. These
+  are user-message context files, not system instructions; use them as
+  source truth for declared ids, frame order, visibility, and stage
+  intent.
 - `stage1_frame_blueprints` when present. These are the authoritative
   local_frame order, cast/prop visibility, camera, dialogue intent, and
   action descriptions from the outline.
@@ -53,6 +59,21 @@ Structured JSON. Exactly N marker objects.
 ```
 
 ## Discipline
+
+Manifest-agent ledger rules apply here:
+
+- Treat the manifest and projection as a copy-paste ledger. Every
+  `cast_<id>`, `prop_<id>`, `loc_<id>`, sublocation id, and frame order
+  you use must come from the provided roster or Stage 1 blueprint with
+  exact spelling.
+- Do not invent replacement cast, grouped cast, new locations, new
+  props, or local aliases to repair a missing declaration. If a person,
+  room, or object is not in the declared roster, leave it out of
+  structured marker fields and keep it as background intent for the
+  frame writer.
+- Preserve Stage 1 frame topology. Markers are not a new outline; they
+  are the frame-by-frame routing layer that lets the frame contract
+  writer preserve manifest intent.
 
 - Every cast id in `cast_in_frame` MUST be in `cast_roster` —
   the schema enum enforces this; you cannot emit a non-canonical id.

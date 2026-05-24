@@ -58,7 +58,7 @@ def test_repair_creative_output_parity_drops_orphan_and_backfills_required_keys(
 
     assert "orphan contract" not in repaired
     assert "kept contract" in repaired
-    assert "| video_optimized_prompt_block: subject in scene; ambient lighting; neutral mood" in repaired
+    assert "| video_optimized_prompt_block: subject in scene; neutral mood" in repaired
     assert "| dialogue.coverage: none" in repaired
     assert "| _backfilled:" in repaired
     assert any("dropped 1 orphan" in item for item in logs)

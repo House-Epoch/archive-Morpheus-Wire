@@ -15,14 +15,9 @@ class Phase5FramesContext:
     project_dir: Path
     skills_dir: Path
     phase_timers: dict[str, Any]
-    frame_continuity_ladder: bool
     frame_continuity_lookback: int
-    frame_gen_concurrency: int
     timer_factory: Callable[[], Any]
     read_manifest: Callable[[], dict[str, Any]]
-    graph_store_factory: Callable[..., Any]
-    audit_phase4_assets: Callable[[], dict[str, Any]]
-    programmatic_asset_validation_and_regen: Callable[[Path], None]
     generate_final_frames: Callable[[bool], tuple[int, int, int]]
     stream_subprocess: Callable[..., Any]
     run_project_report: Callable[[Path], None]
@@ -49,69 +44,30 @@ def _phase_5_world_lock_check(context: Phase5FramesContext) -> None:
         "true",
         "yes",
     }
-    entity_enrich_enabled = os.getenv(
-        "MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE", "0"
-    ).strip().lower() in {"1", "true", "yes", "on"}
     if not world_era and not force_skip:
-        if not entity_enrich_enabled:
-            context.log_warn(
-                "Phase 5 world-lock check soft-skipped because Phase 2 entity "
-                "enrichment is disabled; proceeding with Stage 1 entity fields."
-            )
-        else:
-            context.log_err(
-                "Phase 5 hard-gate: manifest.worldGrounding is missing or empty. "
-                "Phase 2 entity_enrichment did not establish a world lock -- frames "
-                "would render in a generic envelope. Re-run Phase 2 with the "
-                "entity enricher enabled (MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE=1 "
-                "and XAI_API_KEY set) to populate worldGrounding before Phase 5."
-            )
-            context.fail(
-                "Phase 5 blocked by missing world lock -- Phase 2 entity_enrichment "
-                "must populate manifest.worldGrounding.era. Set "
-                "MORPHEUSWIRE_PHASE5_SKIP_WORLD_LOCK_CHECK=1 to bypass for debugging."
-            )
+        context.log_warn(
+            "Phase 5 world-lock check soft-skipped because manifest.worldGrounding.era "
+            "is missing; proceeding with Stage 1 entity fields."
+        )
     if world_era:
         context.log_ok(f"Phase 5 world-lock check passed -- era: {world_era}")
-
-
-def _phase_5_reference_asset_check(context: Phase5FramesContext) -> None:
-    context.graph_store_factory(str(context.project_dir)).load()
-    audit = context.audit_phase4_assets()
-    if audit["missing_cast"] or audit["missing_locations"] or audit["missing_props"]:
-        context.log_warn(f"Phase 5 asset audit: {audit['total_missing']} missing asset(s)")
-        if audit["missing_cast"]:
-            context.log_warn(f"  Cast: {', '.join(audit['missing_cast'])}")
-        if audit["missing_locations"]:
-            context.log_warn(f"  Locations: {', '.join(audit['missing_locations'])}")
-        if audit["missing_props"]:
-            context.log_warn(f"  Props: {', '.join(audit['missing_props'])}")
-        context.log("Falling back to Phase 4 reference regen for missing items...")
-        context.programmatic_asset_validation_and_regen(context.project_dir)
 
 
 def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -> None:
     """Run Phase 5 final frame generation and post-generation reporting."""
     context.log_header("PHASE 5 -- Final Frame Generation")
-    context.emit_substage(phase=5, stage="5", label="Generating final frames")
+    context.emit_substage(phase=5, stage="5", label="Composing frames")
     timer = context.timer_factory()
     context.phase_timers["phase_5"] = timer
     base = context.project_dir
 
     if not dry_run:
         _phase_5_world_lock_check(context)
-        _phase_5_reference_asset_check(context)
 
-    if context.frame_continuity_ladder:
-        context.log(
-            "Generating final frames with the sequential continuity ladder "
-            f"(same-location lookback={context.frame_continuity_lookback})..."
-        )
-    else:
-        context.log(
-            "Generating final frames with a continuously topped-up pool "
-            f"({context.frame_gen_concurrency} concurrent workers)..."
-        )
+    context.log(
+        "Generating final frames from FramePromptNode packets in strict sequence "
+        f"with up to {context.frame_continuity_lookback} prior-frame continuity inputs..."
+    )
     generated, skipped, failed = context.generate_final_frames(dry_run)
     context.log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
 

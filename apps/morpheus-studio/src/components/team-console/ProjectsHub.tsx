@@ -2,8 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BriefcaseBusiness,
+  CheckCircle2,
   Edit3,
+  ExternalLink,
   Info,
+  MonitorPlay,
   RefreshCw,
   Save,
   X,
@@ -11,9 +14,13 @@ import {
 import {
   fetchAdminProjects,
   fetchAllPlatformProjects,
+  fetchDemoProjectSetting,
   listTeams,
+  setExternalDemoProject,
+  setPlatformDemoProject,
   updateAdminProject,
   type AdminProject,
+  type DemoProjectSetting,
   type PlatformProject,
 } from '../../lib/teamConsoleApi';
 
@@ -70,10 +77,15 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
   const [teamId, setTeamId] = useState<string | null>(null);
   const [projects, setProjects] = useState<AdminProject[]>([]);
   const [platformProjects, setPlatformProjects] = useState<PlatformProject[]>([]);
+  const [demoProject, setDemoProject] = useState<DemoProjectSetting | null>(null);
   const [ownerFilter, setOwnerFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [settingDemoProjectId, setSettingDemoProjectId] = useState<string | null>(null);
+  const [externalProjectPath, setExternalProjectPath] = useState('');
+  const [externalProjectTitle, setExternalProjectTitle] = useState('');
+  const [savingExternalDemo, setSavingExternalDemo] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
@@ -106,16 +118,18 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
       // Curated marketing directory + every platform pipeline project
       // load in parallel. Platform projects come from user_projects so
       // we get owner_email + progress for every build a user has run.
-      const [adminResult, platformResult] = await Promise.all([
+      const [adminResult, platformResult, demoResult] = await Promise.all([
         fetchAdminProjects(teamId, { accessToken, limit: 100 }),
         fetchAllPlatformProjects(teamId, { accessToken, limit: 500 }).catch(() => ({
           projects: [] as PlatformProject[],
           limit: 0,
           offset: 0,
         })),
+        fetchDemoProjectSetting(teamId, { accessToken }).catch(() => ({ demo_project: null })),
       ]);
       setProjects(adminResult.projects);
       setPlatformProjects(platformResult.projects);
+      setDemoProject(demoResult.demo_project);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -134,6 +148,8 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
   const distinctStatuses = Array.from(
     new Set(platformProjects.map((p) => p.status).filter(Boolean)),
   ).sort();
+  const currentDemoProjectId =
+    demoProject?.source_type === 'platform_project' ? demoProject.project_id : null;
 
   useEffect(() => {
     if (teamId) void loadProjects();
@@ -167,6 +183,44 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
       setSaving(false);
     }
   }, [accessToken, teamId, editTitle, editTagline, editSummary, editRank, editStatus, loadProjects]);
+
+  const handleMakeDemoProject = useCallback(async (project: PlatformProject) => {
+    if (!accessToken || !teamId) return;
+    setSettingDemoProjectId(project.id);
+    setError(null);
+    try {
+      const result = await setPlatformDemoProject(teamId, project.id, { accessToken });
+      setDemoProject(result.demo_project);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSettingDemoProjectId(null);
+    }
+  }, [accessToken, teamId]);
+
+  const handleSetExternalDemo = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    const projectPath = externalProjectPath.trim();
+    if (!projectPath) {
+      setError('External project path is required.');
+      return;
+    }
+    setSavingExternalDemo(true);
+    setError(null);
+    try {
+      const result = await setExternalDemoProject(teamId, {
+        project_path: projectPath,
+        title: externalProjectTitle.trim() || undefined,
+      }, { accessToken });
+      setDemoProject(result.demo_project);
+      setExternalProjectPath('');
+      setExternalProjectTitle('');
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSavingExternalDemo(false);
+    }
+  }, [accessToken, teamId, externalProjectPath, externalProjectTitle]);
 
   if (!accessToken) {
     return (
@@ -206,6 +260,55 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
           </button>
         </div>
       )}
+
+      <section className="team-console-card" data-testid="team-console-demo-project">
+        <div className="team-console-section-heading">
+          <div>
+            <p className="team-console-eyebrow">Landing demo</p>
+            <h3>{demoProject?.title || demoProject?.project_id || 'No demo project selected'}</h3>
+            <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
+              {demoProject
+                ? `${demoProject.source_type.replace('_', ' ')} · ${demoProject.project_path}`
+                : 'Select one staff project for the public featured demo.'}
+            </p>
+          </div>
+          {demoProject ? (
+            <span className="team-console-badge" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+              <CheckCircle2 size={13} />
+              Current
+            </span>
+          ) : null}
+        </div>
+        <div className="team-console-demo-external-form">
+          <input
+            type="text"
+            value={externalProjectPath}
+            onChange={(e) => setExternalProjectPath(e.target.value)}
+            placeholder="External database project path"
+            style={{ padding: '7px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)', fontSize: 13, minWidth: 0 }}
+          />
+          <input
+            type="text"
+            value={externalProjectTitle}
+            onChange={(e) => setExternalProjectTitle(e.target.value)}
+            placeholder="Display title"
+            style={{ padding: '7px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)', fontSize: 13, minWidth: 0 }}
+          />
+          <button
+            onClick={() => void handleSetExternalDemo()}
+            disabled={savingExternalDemo}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 6,
+              padding: '7px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)',
+              background: '#111827', color: '#fff', fontSize: 12, cursor: savingExternalDemo ? 'default' : 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <ExternalLink size={13} />
+            {savingExternalDemo ? 'Saving…' : 'Add external'}
+          </button>
+        </div>
+      </section>
 
       {/* ─────────── All platform pipeline projects ─────────── */}
       <section className="team-console-card" data-testid="team-console-all-projects">
@@ -261,6 +364,9 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
                     {project.owner_email || project.owner_user_id || 'unowned'} · updated {timeAgo(project.updated_at)}
                     {project.current_gate ? ` · gate ${project.current_gate}` : ''}
                   </span>
+                  <span className="block text-xs text-gray-500" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    {project.ulid ? `ULID ${project.ulid}` : 'Legacy project'}{project.owner_role ? ` · ${project.owner_role}` : ''}
+                  </span>
                   {project.description && (
                     <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {project.description}
@@ -303,6 +409,30 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
                     {project.progress}%
                   </span>
                   {statusBadge(project.status)}
+                  {project.staff_made ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleMakeDemoProject(project)}
+                      disabled={settingDemoProjectId === project.id || currentDemoProjectId === project.id}
+                      title={currentDemoProjectId === project.id ? 'Current demo project' : 'Make demo project'}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 5,
+                        padding: '5px 9px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)',
+                        background: currentDemoProjectId === project.id ? 'rgba(14,165,233,0.1)' : '#fff',
+                        color: currentDemoProjectId === project.id ? '#0369a1' : '#0f172a',
+                        fontSize: 11,
+                        cursor: currentDemoProjectId === project.id ? 'default' : 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      <MonitorPlay size={13} />
+                      {currentDemoProjectId === project.id
+                        ? 'Current demo'
+                        : settingDemoProjectId === project.id
+                          ? 'Setting…'
+                          : 'Make demo project'}
+                    </button>
+                  ) : null}
                 </div>
               </div>
             ))}

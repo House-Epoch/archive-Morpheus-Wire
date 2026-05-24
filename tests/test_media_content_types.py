@@ -69,6 +69,54 @@ def test_supabase_project_asset_upload_uses_video_content_type(tmp_path) -> None
     assert row["content_type"] == "video/mp4"
 
 
+def test_supabase_project_asset_upload_sanitizes_storage_object_key(tmp_path) -> None:
+    project_dir = tmp_path / "project_1"
+    artifact = project_dir / "logs" / "stage2_node_rep" / "run_001" / "θ_history.json"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_bytes(b'{"ok":true}')
+
+    client = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    uploaded: dict[str, str] = {}
+
+    async def fake_ensure_project(project_dir_arg, *, include_graph_snapshot=False):
+        return {}
+
+    async def fake_get_asset_by_rel_path(project_id, rel_path):
+        return None
+
+    async def fake_upload_storage_object(bucket, object_path, content, *, content_type, cache_control="3600"):
+        uploaded["bucket"] = bucket
+        uploaded["object_path"] = object_path
+        uploaded["content_type"] = content_type
+
+    async def fake_verify_upload_cache_control(bucket, object_path, expected):
+        return None
+
+    async def fake_upsert_rows(table, payload, *, on_conflict):
+        return [payload]
+
+    client.ensure_project = fake_ensure_project
+    client.get_asset_by_rel_path = fake_get_asset_by_rel_path
+    client._upload_storage_object = fake_upload_storage_object
+    client._verify_upload_cache_control = fake_verify_upload_cache_control
+    client.upsert_rows = fake_upsert_rows
+
+    row = asyncio.run(client.ensure_asset_synced(project_dir, "logs/stage2_node_rep/run_001/θ_history.json"))
+
+    assert uploaded["bucket"] == "project-assets"
+    assert uploaded["object_path"] == "project_1/logs/stage2_node_rep/run_001/theta_history.json"
+    assert row["logical_path"] == "logs/stage2_node_rep/run_001/θ_history.json"
+    assert row["storage_object_path"] == "project_1/logs/stage2_node_rep/run_001/theta_history.json"
+
+
 def test_project_asset_signed_url_preserves_video_content_type(tmp_path) -> None:
     project_dir = tmp_path / "project_1"
     project_dir.mkdir()
@@ -155,6 +203,8 @@ def test_default_csp_allows_supabase_video_media() -> None:
     assert "media-src 'self' blob:" in csp
     assert "media-src 'self' blob: https://example.supabase.co" in csp
     assert "connect-src 'self' https://example.supabase.co wss://*.supabase.co" in csp
+    assert "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com" in csp
+    assert "font-src 'self' data: https://fonts.gstatic.com" in csp
 
 
 def test_bridge_media_signed_url_preserves_project_asset_content_type(monkeypatch, tmp_path) -> None:

@@ -1,6 +1,6 @@
 import asyncio
 
-from persistence.pipeline_jobs import PipelineJobs
+from persistence.pipeline_jobs import PipelineJobs, _current_service_build_revision
 from persistence import SupabasePersistence, SupabaseSettings
 
 
@@ -92,6 +92,19 @@ def test_queued_job_stamps_current_dispatch_revision(monkeypatch):
     assert captured[0]["payload"]["dispatch_revision"] == "abcdef123456"
 
 
+def test_service_build_revision_falls_back_to_railway_deployment(monkeypatch):
+    for name in (
+        "SCREENWIRE_BUILD_REVISION",
+        "RAILWAY_GIT_COMMIT_SHA",
+        "GIT_COMMIT_SHA",
+        "SOURCE_COMMIT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("RAILWAY_DEPLOYMENT_ID", "deployment-abcdef123456")
+
+    assert _current_service_build_revision() == "deployment-a"
+
+
 def test_queued_job_preserves_explicit_dispatch_revision(monkeypatch):
     client, captured = _client_with_captured_upserts()
     monkeypatch.setenv("SCREENWIRE_BUILD_REVISION", "abcdef1234567890")
@@ -157,3 +170,46 @@ def test_running_job_payload_preserves_dispatch_metadata():
     assert payload["operator_patch"] == "orchids_manifest_first_lin_downstairs_f008_f010"
     assert payload["rebuild_source"] == "creative_output/manifest.md"
     assert payload["forcePhase6Regeneration"] is True
+
+
+def test_running_job_payload_can_explicitly_clear_dispatch_metadata():
+    client, captured = _client_with_captured_upserts()
+
+    async def fake_select(*args, **kwargs):
+        return [
+            {
+                "payload": {
+                    "correlation_id": "cid-123",
+                    "dispatch_revision": "deadbeef1234",
+                    "required_worker_revision": "deadbeef1234",
+                    "worker_origin": "deploy-hermetic-v2",
+                }
+            }
+        ]
+
+    client.select_rows = fake_select
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="reference_build",
+            status="running",
+            progress=43,
+            message="Generating references",
+            active_phase=4,
+            target_phase=4,
+            payload={
+                "_clear_dispatch_revision_metadata": True,
+                "rescue_claim_at": "2026-05-24T02:20:00+00:00",
+                "worker_origin": "deploy-hermetic-v2",
+            },
+            worker_name="worker",
+        )
+    )
+
+    payload = captured[0]["payload"]
+    assert "_clear_dispatch_revision_metadata" not in payload
+    assert "dispatch_revision" not in payload
+    assert "required_worker_revision" not in payload
+    assert payload["correlation_id"] == "cid-123"
+    assert payload["worker_origin"] == "deploy-hermetic-v2"

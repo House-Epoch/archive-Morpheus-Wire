@@ -49,7 +49,7 @@ def run_phase_6_video(context: Phase6VideoContext, *, dry_run: bool = False) -> 
         return
 
     context.log_header("PHASE 6 -- Video Generation (Pipelined REP Prompt -> Generate)")
-    context.emit_substage(phase=6, stage="6", label="Generating video clips")
+    context.emit_substage(phase=6, stage="6", label="Rendering video")
     context.phase_timers["phase_6"] = context.timer_factory()
     context.log_warn("No frames available for video generation -- nothing to generate")
     context.advance_phase(6, 7, dry_run)

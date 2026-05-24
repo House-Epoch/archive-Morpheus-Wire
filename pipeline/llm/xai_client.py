@@ -1,4 +1,4 @@
-"""Unified xAI client for Grok reasoning and multi-agent calls."""
+"""Unified xAI client for Grok structured chat calls."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
 
     Grok's `response_format.json_schema.strict=true` mode usually emits a
     clean JSON object, but we have observed frame-enricher and other
-    multi-agent paths return:
+    legacy compatibility paths return:
     1. A fenced block (```json\\n{...}\\n```).
     2. A valid object followed by a newline and extra text.
     3. A preamble (reasoning prose, a bare string, or a bare list) followed
@@ -163,9 +163,16 @@ except Exception:  # noqa: BLE001 — tracking is advisory
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
 
-DEFAULT_STAGE1_REASONING_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_REASONING_MODEL", "grok-4.20-reasoning")
-DEFAULT_REASONING_MODEL = "grok-4-1-fast-reasoning"
-DEFAULT_MULTI_AGENT_MODEL = "grok-4.20-multi-agent"
+# Single model surface. `grok-latest` is the xAI alias that always points
+# at the current Grok release (see https://docs.x.ai/developers/models/grok-4.3).
+# Legacy constants below stay exported so older callers/imports keep working,
+# but they all resolve to the same model now — every LLM task in the pipeline
+# runs on `grok-latest` with structured outputs (json_schema) instead of the
+# previous custom tier-routing.
+DEFAULT_MODEL = os.getenv("MORPHEUSWIRE_GROK_MODEL", "grok-latest")
+DEFAULT_REASONING_MODEL = DEFAULT_MODEL
+DEFAULT_STAGE1_REASONING_MODEL = DEFAULT_MODEL
+DEFAULT_MULTI_AGENT_MODEL = DEFAULT_MODEL
 XAI_BASE_URL = "https://api.x.ai/v1"
 
 
@@ -175,6 +182,7 @@ def _track_xai_usage(
     model: str,
     request_kind: str,
     cache_key: str = "",
+    metadata: dict[str, Any] | None = None,
 ) -> None:
     """Record token usage for a completed xAI call.
 
@@ -211,6 +219,9 @@ def _track_xai_usage(
         )
     if team_id is None:
         team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
+    metadata_out = dict(metadata or {})
+    if tier:
+        metadata_out.setdefault("tier", tier)
     try:
         coro = tracker.record_token_usage(
             provider="xai",
@@ -222,7 +233,7 @@ def _track_xai_usage(
             request_id=getattr(response, "id", None),
             prompt_cache_key=cache_key or None,
             tier=tier,
-            metadata={"tier": tier} if tier else None,
+            metadata=metadata_out or None,
             **usage,
         )
         # Schedule without awaiting — the tracker drains its own queue.
@@ -236,18 +247,74 @@ def _track_xai_usage(
             _submit_coroutine(coro)
     except Exception as exc:
         # Observability path — never let tracking break a generation.
-        LOGGER.debug("usage_tracking_failed: %s", exc)
+        logger.debug("usage_tracking_failed: %s", exc)
 
-_STAGE1_HINTS = (
-    "creative_coordinator",
-    "manifest_agent",
-    "director",
-)
-_MULTI_AGENT_HINTS = (
-    "creative_coordinator",
-    "manifest_agent",
-)
 
+def _request_usage_metadata(
+    messages: list[dict[str, Any]],
+    *,
+    schema_name: str | None = None,
+    schema: dict[str, Any] | None = None,
+    structured_output: bool = False,
+    max_tokens: int | None = None,
+) -> dict[str, Any]:
+    """Mechanical, non-content request metrics for Team Console reporting."""
+    text_chars = 0
+    image_count = 0
+    image_bytes = 0
+
+    def visit(content: Any) -> None:
+        nonlocal text_chars, image_count, image_bytes
+        if isinstance(content, str):
+            text_chars += len(content)
+            return
+        if isinstance(content, list):
+            for item in content:
+                visit(item)
+            return
+        if not isinstance(content, dict):
+            return
+        content_type = str(content.get("type") or "").lower()
+        if content_type in {"text", "input_text"} and isinstance(content.get("text"), str):
+            text_chars += len(content["text"])
+            return
+        image = content.get("image_url") or content.get("input_image") or content.get("image")
+        if isinstance(image, dict):
+            url = str(image.get("url") or "")
+        else:
+            url = str(image or "")
+        if content_type in {"image_url", "input_image", "image"} or url:
+            image_count += 1
+            if url.startswith("data:") and "," in url:
+                image_bytes += int(len(url.split(",", 1)[1]) * 0.75)
+            return
+        for key in ("content", "text"):
+            if key in content:
+                visit(content[key])
+
+    for message in messages:
+        visit(message.get("content"))
+
+    metadata: dict[str, Any] = {
+        "request_input_chars": text_chars,
+        "request_input_text_chars": text_chars,
+        "request_message_count": len(messages),
+        "request_image_count": image_count,
+        "request_image_bytes_estimate": image_bytes,
+        "structured_output": bool(structured_output),
+    }
+    if schema_name:
+        metadata["schema_name"] = schema_name
+    if schema is not None:
+        try:
+            metadata["request_json_schema_chars"] = len(
+                json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+            )
+        except (TypeError, ValueError):
+            metadata["request_json_schema_chars"] = 0
+    if max_tokens is not None:
+        metadata["max_output_tokens"] = max_tokens
+    return metadata
 
 def build_prompt_cache_key(namespace: str, *parts: str) -> str:
     """Build a stable prompt-cache key for repeated prompt prefixes."""
@@ -259,51 +326,150 @@ def build_prompt_cache_key(namespace: str, *parts: str) -> str:
     return f"screenwire:{namespace}:{digest.hexdigest()[:24]}"
 
 
-def _looks_stage1_task(task_hint: str) -> bool:
-    lowered = (task_hint or "").lower()
-    return any(token in lowered for token in _STAGE1_HINTS)
+# Strict JSON schema for the agent action-plan flow. xAI's strict mode
+# requires every property be listed in `required` and disallows
+# additionalProperties, so tool arguments ride as a JSON-encoded string
+# (`arguments_json`) that the executor parses — this is the same shape
+# OpenAI's function-calling has always used for argument transport.
+ACTION_PLAN_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "reasoning": {
+            "type": "string",
+            "description": "One short paragraph: what the model decided to do and why.",
+        },
+        "actions": {
+            "type": "array",
+            "description": "Tool calls to run, in order. Empty when the model can answer without tools.",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "tool": {"type": "string", "description": "Tool name from the catalog."},
+                    "arguments_json": {
+                        "type": "string",
+                        "description": "JSON-encoded object of arguments for this tool.",
+                    },
+                    "rationale": {
+                        "type": "string",
+                        "description": "Why this tool is being called in this position.",
+                    },
+                },
+                "required": ["tool", "arguments_json", "rationale"],
+            },
+        },
+        "final_text": {
+            "type": "string",
+            "description": (
+                "Either the final response (when actions=[]) or a draft that will "
+                "be regenerated after the tool results are observed."
+            ),
+        },
+    },
+    "required": ["reasoning", "actions", "final_text"],
+}
 
 
-def _looks_multi_agent_task(task_hint: str) -> bool:
-    lowered = (task_hint or "").lower()
-    return any(token in lowered for token in _MULTI_AGENT_HINTS)
+STRUCTURED_TEXT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "text": {
+            "type": "string",
+            "description": "The complete plain-text payload the caller should receive.",
+        },
+    },
+    "required": ["text"],
+}
+
+
+_STRUCTURED_TEXT_SYSTEM_APPENDIX = (
+    "Runtime output contract: return exactly one JSON object matching the "
+    "supplied strict schema. Put the complete intended plain-text payload in "
+    "the `text` field. Do not include markdown fences, commentary, or any "
+    "field outside the schema."
+)
+
+
+def _structured_text_response_format(schema_name: str = "screenwire_text_response") -> dict[str, Any]:
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": schema_name,
+            "schema": STRUCTURED_TEXT_SCHEMA,
+            "strict": True,
+        },
+    }
+
+
+def _with_structured_text_contract(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return a copy of messages with the JSON text wrapper contract attached."""
+    copied = [dict(message) for message in messages]
+    for message in copied:
+        if message.get("role") != "system":
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            message["content"] = (
+                content.rstrip()
+                + "\n\n"
+                + _STRUCTURED_TEXT_SYSTEM_APPENDIX
+            ).strip()
+            return copied
+    return [{"role": "system", "content": _STRUCTURED_TEXT_SYSTEM_APPENDIX}, *copied]
+
+
+def _extract_structured_text(raw_text: str, *, schema_name: str = "screenwire_text_response") -> str:
+    payload = _parse_json_response(raw_text, context=schema_name)
+    text = payload.get("text")
+    if not isinstance(text, str):
+        raise ValueError(f"{schema_name} response missing string 'text' field")
+    return text.strip()
+
+
+def _format_tool_catalog(tools: list[dict[str, Any]]) -> str:
+    """Render the xAI tool list into a catalog block for the system prompt.
+
+    Each tool entry follows xAI's chat-completion tool shape
+    (`{"type": "function", "function": {name, description, parameters}}`)
+    or the bare function shape; both are handled.
+    """
+    if not tools:
+        return "Available tools: (none)"
+    lines = ["Available tools:"]
+    for tool in tools:
+        fn = tool.get("function") if isinstance(tool.get("function"), dict) else tool
+        name = str(fn.get("name") or "").strip()
+        if not name:
+            continue
+        description = str(fn.get("description") or "").strip()
+        parameters = fn.get("parameters") or {}
+        lines.append(f"\n## {name}")
+        if description:
+            lines.append(description)
+        try:
+            params_blob = json.dumps(parameters, separators=(",", ":"), ensure_ascii=False)
+        except (TypeError, ValueError):
+            params_blob = "{}"
+        lines.append(f"Parameters schema (JSON): {params_blob}")
+    return "\n".join(lines)
 
 
 def is_multi_agent_model(model: str) -> bool:
-    return "multi-agent" in (model or "").lower()
+    """Legacy xAI model hook; local REP/A2A fan-out is separate and still valid."""
+    return False
 
 
 def resolve_model_alias(model: str, *, task_hint: str = "") -> str:
-    """Map legacy Claude names and generic defaults to Grok aliases."""
-    raw = (model or "").strip()
-    lowered = raw.lower()
+    """Normalize any caller-supplied model name to the single grok-latest surface.
 
-    if not raw:
-        raw = DEFAULT_REASONING_MODEL
-        lowered = raw.lower()
-
-    if lowered.startswith("grok-"):
-        if lowered == DEFAULT_REASONING_MODEL and _looks_multi_agent_task(task_hint):
-            return DEFAULT_MULTI_AGENT_MODEL
-        if lowered == DEFAULT_REASONING_MODEL and _looks_stage1_task(task_hint):
-            return DEFAULT_STAGE1_REASONING_MODEL
-        return raw
-
-    if "haiku" in lowered:
-        return DEFAULT_REASONING_MODEL
-
-    if "opus" in lowered or "sonnet" in lowered or "claude" in lowered:
-        if _looks_multi_agent_task(task_hint):
-            return DEFAULT_MULTI_AGENT_MODEL
-        if _looks_stage1_task(task_hint):
-            return DEFAULT_STAGE1_REASONING_MODEL
-        return DEFAULT_REASONING_MODEL
-
-    if _looks_multi_agent_task(task_hint):
-        return DEFAULT_MULTI_AGENT_MODEL
-    if _looks_stage1_task(task_hint):
-        return DEFAULT_STAGE1_REASONING_MODEL
-    return DEFAULT_REASONING_MODEL
+    Kept as a function (rather than inlined) so external callers and tests
+    that import it keep working. The `task_hint` argument is preserved for
+    signature compatibility but no longer routes between tiers.
+    """
+    del task_hint  # tier hints retired; structured outputs apply uniformly.
+    return DEFAULT_MODEL
 
 
 def _build_messages(
@@ -344,18 +510,17 @@ def _extract_chat_text(response: Any) -> str:
     return str(content).strip()
 
 
-def _extract_response_text(response: Any) -> str:
-    text = getattr(response, "output_text", None)
-    if isinstance(text, str):
-        return text.strip()
-    return str(text or "").strip()
-
-
 def _image_to_data_url(image_path: str | Path) -> str:
     path = Path(image_path)
     mime_type = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
     encoded = base64.b64encode(path.read_bytes()).decode("utf-8")
     return f"data:{mime_type};base64,{encoded}"
+
+
+def image_path_to_data_url(image_path: str | Path) -> str:
+    """Public helper for model call sites that build multimodal messages."""
+
+    return _image_to_data_url(image_path)
 
 
 class _BaseXAIClient:
@@ -381,7 +546,7 @@ class XAIClient(_BaseXAIClient):
         process-wide `xai.chat` circuit breaker (CONCURRENCY_ROADMAP D3).
         Centralising the call here means every public method
         (generate_text / generate_json / generate_json_with_image /
-        the multi-agent fan-out) gets the breaker for free without
+        compatibility wrappers) gets the breaker for free without
         threading it through every callsite. CircuitBreakerOpenError
         propagates so callers can distinguish "xAI rejected this call"
         from "xAI is in cooldown, fail fast and retry later".
@@ -406,7 +571,7 @@ class XAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         temperature: float = 0.7,
         max_tokens: int | None = 4096,
@@ -414,20 +579,18 @@ class XAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> str:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            return await self.generate_multi_agent(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                input_messages=messages,
-                model=resolved_model,
-                cache_key=cache_key,
-                **kwargs,
-            )
-
+        schema_name = str(kwargs.pop("schema_name", "screenwire_text_response"))
+        response_format = kwargs.pop("response_format", None)
+        structured_text = response_format is None
+        messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
+        if structured_text:
+            messages_payload = _with_structured_text_contract(messages_payload)
+            response_format = _structured_text_response_format(schema_name)
         request: dict[str, Any] = {
             "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "messages": messages_payload,
             "temperature": temperature,
+            "response_format": response_format,
             **kwargs,
         }
         if max_tokens is not None:
@@ -435,8 +598,23 @@ class XAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = await self._chat_create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
-        return _extract_chat_text(response)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            metadata=_request_usage_metadata(
+                messages_payload,
+                schema_name=schema_name,
+                schema=STRUCTURED_TEXT_SCHEMA if structured_text else None,
+                structured_output=structured_text,
+                max_tokens=max_tokens,
+            ),
+        )
+        raw_text = _extract_chat_text(response)
+        if structured_text:
+            return _extract_structured_text(raw_text, schema_name=schema_name)
+        return raw_text
 
     async def generate_json(
         self,
@@ -445,7 +623,7 @@ class XAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         temperature: float = 0.0,
         max_tokens: int | None = 4096,
@@ -454,12 +632,11 @@ class XAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> dict[str, Any]:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_REASONING_MODEL
 
+        messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
         request: dict[str, Any] = {
             "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "messages": messages_payload,
             "temperature": temperature,
             "response_format": {
                 "type": "json_schema",
@@ -476,7 +653,19 @@ class XAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = await self._chat_create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            metadata=_request_usage_metadata(
+                messages_payload,
+                schema_name=schema_name,
+                schema=schema,
+                structured_output=True,
+                max_tokens=max_tokens,
+            ),
+        )
         return _parse_json_response(_extract_chat_text(response), context=schema_name)
 
     async def generate_json_with_image(
@@ -486,7 +675,7 @@ class XAIClient(_BaseXAIClient):
         schema: dict[str, Any],
         prompt: str,
         system_prompt: str = "",
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         temperature: float = 0.0,
         max_tokens: int | None = 4096,
@@ -530,30 +719,13 @@ class XAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         input_messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_MULTI_AGENT_MODEL,
+        model: str = DEFAULT_MODEL,
         cache_key: str = "",
         previous_response_id: str | None = None,
         **kwargs: Any,
     ) -> str:
-        resolved_model = resolve_model_alias(model, task_hint="")
-        if not is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_MULTI_AGENT_MODEL
-
-        if input_messages is None:
-            input_messages = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=None)
-
-        request: dict[str, Any] = {
-            "model": resolved_model,
-            "input": input_messages,
-            **kwargs,
-        }
-        if cache_key:
-            request["prompt_cache_key"] = cache_key
-        if previous_response_id:
-            request["previous_response_id"] = previous_response_id
-        response = await self.client.responses.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
-        return _extract_response_text(response)
+        del prompt, system_prompt, input_messages, model, cache_key, previous_response_id, kwargs
+        raise RuntimeError("xAI Responses multi-agent model path is retired; use grok-latest generate_text/generate_json.")
 
 
 class SyncXAIClient(_BaseXAIClient):
@@ -571,7 +743,7 @@ class SyncXAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         temperature: float = 0.7,
         max_tokens: int | None = 4096,
@@ -579,21 +751,18 @@ class SyncXAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> str:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            text, _ = self.generate_multi_agent(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                input_messages=messages,
-                model=resolved_model,
-                cache_key=cache_key,
-                **kwargs,
-            )
-            return text
-
+        schema_name = str(kwargs.pop("schema_name", "screenwire_text_response"))
+        response_format = kwargs.pop("response_format", None)
+        structured_text = response_format is None
+        messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
+        if structured_text:
+            messages_payload = _with_structured_text_contract(messages_payload)
+            response_format = _structured_text_response_format(schema_name)
         request: dict[str, Any] = {
             "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "messages": messages_payload,
             "temperature": temperature,
+            "response_format": response_format,
             **kwargs,
         }
         if max_tokens is not None:
@@ -601,8 +770,23 @@ class SyncXAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = self.client.chat.completions.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
-        return _extract_chat_text(response)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            metadata=_request_usage_metadata(
+                messages_payload,
+                schema_name=schema_name,
+                schema=STRUCTURED_TEXT_SCHEMA if structured_text else None,
+                structured_output=structured_text,
+                max_tokens=max_tokens,
+            ),
+        )
+        raw_text = _extract_chat_text(response)
+        if structured_text:
+            return _extract_structured_text(raw_text, schema_name=schema_name)
+        return raw_text
 
     def generate_json(
         self,
@@ -611,7 +795,7 @@ class SyncXAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         temperature: float = 0.0,
         max_tokens: int | None = 4096,
@@ -620,12 +804,11 @@ class SyncXAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> dict[str, Any]:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_REASONING_MODEL
 
+        messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
         request: dict[str, Any] = {
             "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "messages": messages_payload,
             "temperature": temperature,
             "response_format": {
                 "type": "json_schema",
@@ -642,74 +825,107 @@ class SyncXAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = self.client.chat.completions.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        _track_xai_usage(
+            response,
+            model=resolved_model,
+            request_kind="chat",
+            cache_key=cache_key,
+            metadata=_request_usage_metadata(
+                messages_payload,
+                schema_name=schema_name,
+                schema=schema,
+                structured_output=True,
+                max_tokens=max_tokens,
+            ),
+        )
         return _parse_json_response(_extract_chat_text(response), context=schema_name)
 
-    def generate_text_with_tools(
+    def generate_with_action_plan(
         self,
         *,
-        prompt: str | None = None,
+        prompt: str,
         system_prompt: str = "",
-        messages: Optional[list[dict[str, Any]]] = None,
         tools: list[dict[str, Any]],
         tool_executor: Callable[[str, str], str],
-        model: str = DEFAULT_REASONING_MODEL,
+        model: str = DEFAULT_MODEL,
         task_hint: str = "",
         cache_key: str = "",
-        max_tool_turns: int = 24,
         **kwargs: Any,
     ) -> str:
-        """Run a client-side tool loop using xAI Responses API."""
+        """Single-shot action-plan loop using structured outputs.
+
+        Replaces the legacy iterative tool-call loop. The model is asked to
+        emit one `ActionPlan` JSON document: `{reasoning, actions[],
+        final_text}`. If `actions` is empty we return `final_text` directly.
+        Otherwise the executor runs every action and a second turn
+        synthesizes the results into a final response.
+
+        Trade-off: the model commits to a sequence of tool calls up front
+        and cannot branch on intermediate results within a single turn —
+        callers that need iterative branching must chain multiple calls.
+        """
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        current_input: Any = _build_messages(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            messages=messages,
+        catalog = _format_tool_catalog(tools)
+
+        plan_system = (
+            (system_prompt + "\n\n" if system_prompt else "")
+            + catalog
+            + "\n\nReturn a single JSON ActionPlan with shape "
+            "{reasoning, actions, final_text}. If you can answer the user "
+            "without running any tool, return actions=[] and put your reply "
+            "in final_text. Otherwise list the tools you need in order with "
+            "their JSON-encoded arguments; final_text will be regenerated "
+            "after the tools run."
         )
-        previous_response_id: str | None = None
 
-        for _ in range(max_tool_turns):
-            request: dict[str, Any] = {
-                "model": resolved_model,
-                "input": current_input,
-                "tools": tools,
-                **kwargs,
-            }
-            if cache_key:
-                request["prompt_cache_key"] = cache_key
-            if previous_response_id:
-                request["previous_response_id"] = previous_response_id
+        plan = self.generate_json(
+            prompt=prompt,
+            system_prompt=plan_system,
+            schema=ACTION_PLAN_SCHEMA,
+            model=resolved_model,
+            task_hint=task_hint,
+            cache_key=cache_key,
+            schema_name="morpheus_action_plan",
+            **kwargs,
+        )
 
-            response = self.client.responses.create(**request)
-            _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
+        actions = plan.get("actions") or []
+        if not actions:
+            return str(plan.get("final_text") or "").strip()
 
-            tool_outputs: list[dict[str, Any]] = []
-            for item in getattr(response, "output", []) or []:
-                if getattr(item, "type", None) != "function_call":
-                    continue
-                tool_name = getattr(item, "name", "")
-                arguments = getattr(item, "arguments", "") or ""
-                call_id = getattr(item, "call_id", "")
-                try:
-                    result = tool_executor(tool_name, arguments)
-                except Exception as exc:
-                    result = f"TOOL_ERROR: {type(exc).__name__}: {exc}"
-                tool_outputs.append(
-                    {
-                        "type": "function_call_output",
-                        "call_id": call_id,
-                        "output": result,
-                    }
-                )
+        results: list[dict[str, str]] = []
+        for action in actions:
+            tool_name = str(action.get("tool") or "").strip()
+            arguments = str(action.get("arguments_json") or "{}")
+            if not tool_name:
+                results.append({"tool": "", "arguments": arguments, "result": "TOOL_ERROR: empty tool name"})
+                continue
+            try:
+                result = tool_executor(tool_name, arguments)
+            except Exception as exc:  # noqa: BLE001 — surface to model for synthesis
+                result = f"TOOL_ERROR: {type(exc).__name__}: {exc}"
+            results.append({"tool": tool_name, "arguments": arguments, "result": result})
 
-            if not tool_outputs:
-                return _extract_response_text(response)
-
-            previous_response_id = getattr(response, "id", None)
-            current_input = tool_outputs
-
-        raise RuntimeError(
-            f"Exceeded max_tool_turns={max_tool_turns} without a final model response"
+        results_block = "\n\n".join(
+            f"## tool: {r['tool']}\nargs: {r['arguments']}\nresult:\n{r['result']}"
+            for r in results
+        )
+        draft = str(plan.get("final_text") or "").strip()
+        synthesis_prompt = (
+            "You ran the following tools to answer the user's request. Use "
+            "the results to write the final response.\n\n"
+            f"Original request:\n{prompt}\n\n"
+            f"Tool results:\n{results_block}\n\n"
+            + (f"Your draft response before running the tools:\n{draft}\n\n" if draft else "")
+            + "Write the final response now. Do not paste raw tool output unless "
+            "the user asked for it."
+        )
+        return self.generate_text(
+            prompt=synthesis_prompt,
+            system_prompt=system_prompt,
+            model=resolved_model,
+            task_hint=task_hint,
+            cache_key=f"{cache_key}:synthesis" if cache_key else "",
         )
 
     def generate_multi_agent(
@@ -718,30 +934,13 @@ class SyncXAIClient(_BaseXAIClient):
         prompt: str | None = None,
         system_prompt: str = "",
         input_messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_MULTI_AGENT_MODEL,
+        model: str = DEFAULT_MODEL,
         cache_key: str = "",
         previous_response_id: str | None = None,
         **kwargs: Any,
     ) -> tuple[str, str | None]:
-        resolved_model = resolve_model_alias(model, task_hint="")
-        if not is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_MULTI_AGENT_MODEL
-
-        if input_messages is None:
-            input_messages = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=None)
-
-        request: dict[str, Any] = {
-            "model": resolved_model,
-            "input": input_messages,
-            **kwargs,
-        }
-        if cache_key:
-            request["prompt_cache_key"] = cache_key
-        if previous_response_id:
-            request["previous_response_id"] = previous_response_id
-        response = self.client.responses.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
-        return _extract_response_text(response), getattr(response, "id", None)
+        del prompt, system_prompt, input_messages, model, cache_key, previous_response_id, kwargs
+        raise RuntimeError("xAI Responses multi-agent model path is retired; use grok-latest generate_text/generate_json.")
 
     def list_models(self) -> list[str]:
         models = self.client.models.list()

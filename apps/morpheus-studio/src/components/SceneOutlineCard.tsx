@@ -1,7 +1,8 @@
 import { useMemo, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, Focus } from 'lucide-react';
 import type { Entity, Scene } from '../types';
-import { StagingBlockMap, outlineFrameHasPlacement } from './StagingBlockMap';
+import { StagingBlockMap } from './StagingBlockMap';
+import { outlineFrameHasPlacement } from './StagingBlockMap.utils';
 
 function displayName(id: string, names: Record<string, string>): string {
   return names[id] || id

@@ -87,6 +87,7 @@ from web.workspace_entities import (
     _build_cast_state_variants,
     _build_cast_variant_entities,
     _build_entities,
+    _build_prop_state_variants,
     _completed_reference_entity_count,
     _entity_story_summary,
     _expected_reference_entity_count,

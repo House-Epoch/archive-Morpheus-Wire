@@ -23,7 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -52,6 +52,7 @@ from pipeline.llm.xai_client import (
     DEFAULT_STAGE1_REASONING_MODEL,
     SyncXAIClient,
     build_prompt_cache_key,
+    resolve_model_alias,
 )
 from pipeline.phases.phase_0_onboard import Phase0Context, run_phase_0
 from pipeline.phases.phase_1_outline import Phase1OutlineContext, run_phase_1_outline
@@ -65,7 +66,6 @@ from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_expo
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import quality_gates as _quality_gates
 from pipeline import reporting as _pipeline_reporting
-from pipeline import phase4_asset_validation as _phase4_asset_validation
 from pipeline import phase3_graph_builder as _phase3_graph_builder
 from pipeline import phase3_graph_staleness as _phase3_graph_staleness
 from pipeline import phase3_media_snapshot as _phase3_media_snapshot
@@ -84,23 +84,15 @@ from pipeline import phase6_video_extension as _phase6_video_extension
 from pipeline import phase6_video_media as _phase6_video_media
 from pipeline import phase6_video_stitching as _phase6_video_stitching
 from pipeline import phase6_video_transcription as _phase6_video_transcription
-from pipeline import phase2_contract_healer as _phase2_contract_healer
-from pipeline import phase2_graph_healer as _phase2_graph_healer
-from pipeline.ripple_protocol import runtime as _ripple_protocol_runtime
-from pipeline import phase2_round_snapshot as _phase2_round_snapshot
-from pipeline import phase2_schema_auto_coerce as _phase2_schema_auto_coerce
 from pipeline import phase_reuse as _phase_reuse
 from pipeline.cast_identity_quality import (
     is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier,
 )
 from pipeline.frame_continuity import (
+    FRAME_CONTINUITY_LOOKBACK,
     apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
-    select_frame_ladder_reference,
-)
-from pipeline.schema_rep_rounds import (
-    schema_rep_round_budget,
-    schema_rep_round_label as _schema_rep_round_label,
+    prior_frame_ladder_references as _prior_frame_ladder_references,
 )
 from core.screenwire_contracts import (
     creative_freedom_contract,
@@ -204,7 +196,10 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 PHASE_1_OUTLINE_MODEL = DEFAULT_STAGE1_REASONING_MODEL
-PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4-1-fast")
+PHASE_1_MANIFEST_MODEL = resolve_model_alias(
+    os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-latest"),
+    task_hint="manifest_agent",
+)
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS = int(
     os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "24000")
@@ -215,32 +210,16 @@ PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS = int(
 PHASE_1_MANIFEST_FRAME_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
 )
-PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309")
-PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
-PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-4.20-multi-agent-0309")
+PHASE_1_HEALER_MODEL = resolve_model_alias(
+    os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest"),
+    task_hint="phase1_graph_healer",
+)
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
 
 _manifest_agent_generate = _manifest_language._manifest_agent_generate
 
-# Exit code emitted when the Phase 3C circuit breaker fires a hard halt.
-# Distinct from generic failure (1) so orchestrators / CI can identify
-# continuity-validation halts without parsing stdout.
-EXIT_CODE_CONTINUITY_HALTED  = 87
-# Emitted when the Phase 3 preflight gate fires: continuity score is below
-# MORPHEUSWIRE_CONTINUITY_SCORE_THRESHOLD (default 95.0).  Distinct from
-# EXIT_CODE_CONTINUITY_HALTED (87 — ERROR-severity unresolved issues after
-# all re-enrichment passes) so orchestrators can tell the two halt modes apart
-# without parsing stdout.
-EXIT_CODE_PREFLIGHT_BLOCKED  = 88
-FRAME_GEN_CONCURRENCY = 10
-FRAME_CONTINUITY_LADDER = os.getenv(
-    "MORPHEUSWIRE_FRAME_CONTINUITY_LADDER", "1"
-).strip().lower() not in {"0", "false", "no", "off"}
-FRAME_CONTINUITY_LOOKBACK = max(
-    1, int(os.getenv("MORPHEUSWIRE_FRAME_CONTINUITY_LOOKBACK", "12"))
-)
 VIDEO_GEN_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_CONCURRENCY", "2")))
 VIDEO_REFINE_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_REFINE_CONCURRENCY", "5")))
 VIDEO_GEN_RETRIES = max(1, int(os.getenv("SCREENWIRE_VIDEO_RETRIES", "3")))
@@ -277,7 +256,7 @@ def _with_repo_pythonpath(env: dict[str, str]) -> dict[str, str]:
 PHASE_NAMES = {
     0: "Onboard",
     1: "Hermetic Manifest",
-    2: "Manifest Compatibility Checkpoint",
+    2: "Stage 2 node-REP Frame Contracts",
     3: "Graphing",
     4: "Reference Image Populate",
     5: "Frame Generation",
@@ -669,7 +648,7 @@ def start_server(dry_run: bool) -> None:
     _server_log_fh = open(server_log_path, "w")
 
     env = with_run_context(
-        {**os.environ, "PROJECT_DIR": str(PROJECT_DIR)},
+        _with_repo_pythonpath({**os.environ, "PROJECT_DIR": str(PROJECT_DIR)}),
         run_id=PIPELINE_RUN_ID,
         phase=os.environ.get(PHASE_ENV, "pipeline_boot"),
     )
@@ -749,17 +728,6 @@ def stop_server() -> None:
 # ---------------------------------------------------------------------------
 
 MANIFEST_PATH: Path | None = None  # Set in main() after --project
-
-# REP round-cap generation. Bumped each time the Phase 2 integrated
-# creative/schema REP ceiling is raised. Stamped into
-# `manifest.phases.phase_2.blockedDetails.rep_round_cap_version` whenever
-# `block_phase(2, "rep_did_not_converge", ...)` fires so the server-side
-# auto-heal in `_ensure_pipeline_catchup` can tell whether a stale block
-# was produced under an older, lower ceiling and a re-run is worth a try.
-#   1 = 7-round cap
-#   2 = 12-round cap
-#   3 = 22-round cap   ← current
-REP_ROUND_CAP_VERSION = 3
 
 
 def _manifest_runtime_context() -> _manifest_runtime.ManifestRuntimeContext:
@@ -1395,175 +1363,95 @@ def quality_gate_phase_1(base: Path) -> list[str]:
     return _dedupe_issues(issues)
 
 
-def _phase2_drop_removed_pose_issues(issues: list[str]) -> list[str]:
-    return _phase2_contract_healer.drop_removed_pose_issues(issues)
-
-
 def quality_gate_phase_2(base: Path) -> list[str]:
-    """Validate Phase 2 prose outputs. Returns list of failure reasons (empty = pass)."""
-    if _single_manifest_mode_enabled():
-        return _manifest_document_issues(base)
+    """Validate mandatory Stage 2 node-REP outputs."""
+    issues = list(_manifest_document_issues(base))
+    issues.extend(_phase2_node_rep_json_issues(base))
+    return _dedupe_issues(issues)
 
-    issues = []
-    output_size = _project_runtime_config.project_output_size(base)
-    min_scene_drafts = 1 if output_size == "short" else 2
-    if min_scene_drafts != 2:
-        log(f"Phase 2 gate adjusted for output size {output_size}: min_scene_drafts={min_scene_drafts}")
 
-    co = base / "creative_output" / "creative_output.md"
-    creative_text = ""
-    if not co.exists():
-        issues.append("creative_output.md missing")
-    elif co.stat().st_size < 5000:
-        issues.append(f"creative_output.md too small ({co.stat().st_size} bytes) — likely incomplete")
-    else:
-        creative_text = co.read_text(encoding="utf-8")
-        frame_markers = re.findall(
-            r"^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|BEAT:|BEAT_STAGING:|SCENE:|SCENE_STAGING:|DLG:|ADDITION_JUSTIFICATION:)(.+)$",
-            creative_text,
-            flags=re.MULTILINE,
+def _phase2_node_rep_json_issues(base: Path) -> list[str]:
+    """Validate Stage 2's structured JSON artifacts, not parser markdown."""
+    issues: list[str] = []
+    co_dir = base / "creative_output"
+    summary_path = co_dir / "phase2_node_rep_summary.json"
+    contracts_path = co_dir / "phase2_node_rep_frame_contracts.json"
+    if not summary_path.exists():
+        issues.append("phase2_node_rep_summary.json missing")
+        return issues
+    if not contracts_path.exists():
+        issues.append("phase2_node_rep_frame_contracts.json missing")
+        return issues
+    try:
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        issues.append(f"phase2_node_rep_summary.json parse error: {exc}")
+        return issues
+    try:
+        contracts_doc = json.loads(contracts_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        issues.append(f"phase2_node_rep_frame_contracts.json parse error: {exc}")
+        return issues
+    writer = str(summary.get("writer") or "")
+    if not writer.startswith("phase2_node_rep"):
+        issues.append("phase2_node_rep_summary.json writer is not phase2_node_rep")
+    expected_frames = int(summary.get("frames") or 0)
+    if expected_frames <= 0:
+        issues.append("phase2_node_rep_summary.json has no authored frames")
+    frame_contracts = contracts_doc.get("frame_contracts")
+    if not isinstance(frame_contracts, list):
+        issues.append("phase2_node_rep_frame_contracts.json frame_contracts must be a list")
+        return issues
+    if expected_frames and len(frame_contracts) != expected_frames:
+        issues.append(
+            f"phase2_node_rep_frame_contracts.json has {len(frame_contracts)} frame contract(s); "
+            f"expected {expected_frames}"
         )
-        frame_contracts = re.findall(r"^///FRAME_CONTRACT:\s*(.+)$", creative_text, flags=re.MULTILINE)
-        contract_frame_counts = [
-            int(match)
-            for match in re.findall(r"^\|\s*frame_count:\s*(\d+)\s*$", creative_text, flags=re.MULTILINE)
-        ]
-        expected_frames = sum(contract_frame_counts)
-        if "&#10;" in creative_text or "<br>" in creative_text:
+    required_contract_fields = {
+        "frame_id",
+        "action_summary",
+        "suggested_duration",
+        "composition",
+        "directing",
+        "shot_variation",
+        "field_sensitivities",
+        "shot_type_sensitivities",
+        "cast_bundles",
+        "prop_bundles",
+    }
+    for index, contract in enumerate(frame_contracts, start=1):
+        if not isinstance(contract, dict):
+            issues.append(f"frame_contracts[{index}] is not an object")
+            break
+        missing = sorted(required_contract_fields - set(contract))
+        if missing:
             issues.append(
-                "creative_output.md contains escaped newline markup; scene drafts must use real line breaks"
+                f"frame_contracts[{index}] missing required JSON field(s): "
+                + ", ".join(missing[:6])
             )
-        if not frame_markers:
+            break
+        duration = contract.get("suggested_duration")
+        if not isinstance(duration, int) or not (1 <= duration <= 10):
             issues.append(
-                "creative_output.md has no parser frame markers; every visual paragraph must start with "
-                "`/// cast:... | cam:...` or `/// cam:...`"
+                f"frame_contracts[{index}].suggested_duration must be integer 1-10"
             )
-        elif len(frame_contracts) != len(frame_markers):
-            issues.append(
-                f"creative_output.md has {len(frame_contracts)} ///FRAME_CONTRACT block(s) for "
-                f"{len(frame_markers)} parser frame marker(s); Phase 2 must enrich every frame before graphing"
-            )
-        elif expected_frames and len(frame_markers) < max(1, int(expected_frames * 0.8)):
-            issues.append(
-                f"creative_output.md has only {len(frame_markers)} parser frame marker(s) for "
-                f"{expected_frames} contracted frame(s)"
-            )
-        if frame_contracts:
-            required_contract_keys = {
-                "action_summary",
-                "video_optimized_prompt_block",
-                "suggested_duration",
-                "visual_flow_element",
-                "emotional_arc",
-                "shot_description",
-                "lighting",
-                "background_visual_description",
-                "sfx_description",
-                "atmospheric_sound_description",
-                "dialogue.coverage",
-            }
-            blocks = re.split(r"^///FRAME_CONTRACT:\s*.*$", creative_text, flags=re.MULTILINE)[1:]
-            for index, block in enumerate(blocks, start=1):
-                keys = {
-                    match.group(1).strip()
-                    for match in re.finditer(r"^\|\s*([^:]+):", block, flags=re.MULTILINE)
-                }
-                missing_keys = sorted(required_contract_keys - keys)
-                if missing_keys:
-                    issues.append(
-                        f"FRAME_CONTRACT #{index} missing required key(s): "
-                        + ", ".join(missing_keys[:6])
-                        + ("..." if len(missing_keys) > 6 else "")
-                    )
-                    break
-                controlled_values = {
-                    "emotional_arc": {"rising", "falling", "static", "peak", "release"},
-                }
-                for key_match in re.finditer(r"^\|\s*([^:]+):\s*(.+?)\s*$", block, flags=re.MULTILINE):
-                    key = key_match.group(1).strip()
-                    value = key_match.group(2).strip()
-                    allowed = controlled_values.get(key)
-                    if allowed is None and key.startswith("cast.") and key.endswith(".posture"):
-                        # Reference the centralized canonical set so this
-                        # gate can never drift from graph.schema.Posture
-                        # / prose_schema_counterwave.POSTURE_VALUES /
-                        # frame_position_rep.POSTURE_VOCAB. The 2026-05-03
-                        # power-rangers run hit rep_did_not_converge here
-                        # because a hardcoded 9-element copy lived in
-                        # this function while the canonical set had grown
-                        # to 12 elements (added falling / striking /
-                        # lunging). Lazy import keeps the cycle clean.
-                        from pipeline.graph.prose_schema_counterwave import POSTURE_VALUES as _POSTURE_VALUES
-                        allowed = set(_POSTURE_VALUES)
-                    elif allowed is None and key.startswith("cast.") and key.endswith(".frame_role"):
-                        allowed = {"subject", "object", "background", "partial", "referenced"}
-                    elif allowed is None and key.startswith("prop.") and key.endswith(".frame_role"):
-                        allowed = {"active_held", "active_focal", "passive_present", "transferred", "introduced"}
-                    if allowed is not None and value and value not in allowed:
-                        issues.append(
-                            f"FRAME_CONTRACT #{index} has invalid controlled value for {key}: "
-                            f"{value!r}; expected one of {', '.join(sorted(allowed))}"
-                        )
-                        break
-                if issues and issues[-1].startswith(f"FRAME_CONTRACT #{index} has invalid controlled value"):
-                    break
-        if creative_text:
-            try:
-                from pipeline.graph.prose_schema_counterwave import (
-                    collect_phase2_schema_counter_signals,
-                    counter_signals_to_issues,
-                )
-
-                issues.extend(counter_signals_to_issues(collect_phase2_schema_counter_signals(base)))
-            except Exception as exc:  # noqa: bare-except-ok
-                issues.append(f"Phase 2 schema counterwave check failed: {exc}")
-
-    skeleton = base / "creative_output" / "outline_skeleton.md"
-    if not skeleton.exists():
-        issues.append("outline_skeleton.md missing")
-
-    # Check scene drafts exist (written to creative_output/scenes/)
-    scenes_dir = base / "creative_output" / "scenes"
-    if scenes_dir.exists():
-        drafts = list(scenes_dir.glob("*.md"))
-        if len(drafts) < min_scene_drafts:
-            issues.append(
-                f"Only {len(drafts)} scene draft(s) in creative_output/scenes/ — "
-                f"expected at least {min_scene_drafts} for output size {output_size}"
-            )
-    else:
-        issues.append("creative_output/scenes/ directory missing — no scene drafts found")
-
-    # ── Scene-map completeness check ────────────────────────────────────
-    # If a scene_map.json exists (produced by the Phase 1 pre-pass), the
-    # coordinator's creative_output MUST cover every scene in it. Previous
-    # failure mode: coordinator wrote 3 scenes × 5 frames on a
-    # frameBudget=15 project and stopped at act 2, dropping the ending
-    # entirely. The scene map gives us a ground-truth scene count; compare.
-    scene_map_path = base / "source_files" / "scene_map.json"
-    if scene_map_path.exists() and co.exists():
-        try:
-            scene_map = json.loads(scene_map_path.read_text(encoding="utf-8"))
-            expected_scene_count = len(scene_map.get("scenes") or [])
-        except Exception as exc:
-            log_warn(f"Could not parse scene_map.json for completeness check: {exc}")
-            expected_scene_count = 0
-        if expected_scene_count > 0:
-            # Count explicit beat/scene blocks in the produced output.
-            scene_blocks = re.findall(r"^///(?:BEAT|SCENE):\s", creative_text, flags=re.MULTILINE)
-            actual_scene_count = len(scene_blocks)
-            coverage_ratio = actual_scene_count / expected_scene_count
-            if actual_scene_count < expected_scene_count:
-                issues.append(
-                    f"Scene coverage incomplete: wrote {actual_scene_count}/{expected_scene_count} "
-                    f"explicit ///BEAT/SCENE blocks from scene_map.json ({coverage_ratio:.0%})."
-                )
-            else:
-                log(
-                    f"Scene coverage check passed: {actual_scene_count}/{expected_scene_count} "
-                    f"scenes covered ({coverage_ratio:.0%})"
-                )
-    return _dedupe_issues(_phase2_drop_removed_pose_issues(issues))
+            break
+        if not isinstance(contract.get("composition"), dict):
+            issues.append(f"frame_contracts[{index}].composition must be an object")
+            break
+        if not isinstance(contract.get("directing"), dict):
+            issues.append(f"frame_contracts[{index}].directing must be an object")
+            break
+        if not isinstance(contract.get("shot_variation"), dict):
+            issues.append(f"frame_contracts[{index}].shot_variation must be an object")
+            break
+        if not isinstance(contract.get("field_sensitivities"), list):
+            issues.append(f"frame_contracts[{index}].field_sensitivities must be a list")
+            break
+        if not isinstance(contract.get("shot_type_sensitivities"), list):
+            issues.append(f"frame_contracts[{index}].shot_type_sensitivities must be a list")
+            break
+    return issues
 
 
 def quality_gate_phase_3(base: Path) -> list[str]:
@@ -1591,7 +1479,7 @@ QUALITY_GATES = {
 def run_quality_gate(phase_num: int, base: Path) -> bool:
     """Quality gates disabled — not paired with current pipeline system.
 
-    The legacy quality gates were designed for the pre-Ripple-Protocol
+    The legacy quality gates were designed for the retired multi-overlay
     pipeline and flag errors falsely against the new graph structure.
     Returns True unconditionally so the pipeline never blocks on a
     stale validation check.  Gate functions and QUALITY_GATES dict are
@@ -1735,42 +1623,6 @@ def _assemble_creative_output_from_drafts(project_dir: Path, scene_numbers: list
     )
 
 
-_parse_marker_fields = _manifest_language_assembly.parse_marker_fields
-_parse_scene_tag_fields = _manifest_language_assembly.parse_scene_tag_fields
-_parse_marker_assignment_for_cast = _manifest_language_assembly.parse_marker_assignment_for_cast
-_stub_frame_contract_for_legacy = _manifest_language_assembly.stub_frame_contract_for_legacy
-
-
-def _repair_creative_output_parity(text: str) -> str:
-    return _manifest_language_assembly.repair_creative_output_parity(text, log_fn=log)
-
-
-_backfill_missing_contract_keys = _manifest_language_assembly.backfill_missing_contract_keys
-_clean_agent_stream_line = _manifest_language_assembly.clean_agent_stream_line
-_extract_scene_draft_from_worker_output = _manifest_language_assembly.extract_scene_draft_from_worker_output
-
-
-def _recover_scene_draft_from_worker_output(
-    project_dir: Path,
-    scene_num: int,
-    result: subprocess.CompletedProcess,
-) -> Path | None:
-    return _manifest_language_assembly.recover_scene_draft_from_worker_output(
-        project_dir,
-        scene_num,
-        result,
-        log_ok=log_ok,
-    )
-
-
-
-def _schema_rep_round_budget(
-    max_rounds_raw: str | None,
-    min_rounds_raw: str | None,
-) -> tuple[int, int | None]:
-    return schema_rep_round_budget(max_rounds_raw, min_rounds_raw, warn=log_warn)
-
-
 _phase_reuse.PROJECTS_DIR = PROJECTS_DIR
 _normalized_onboarding_signature = _phase_reuse.normalized_onboarding_signature
 _find_phase_1_reuse_candidate = lambda project_dir: _phase_reuse.find_phase_1_reuse_candidate(
@@ -1830,12 +1682,14 @@ _manifest_sanitize_contextual_fields = _manifest_language._manifest_sanitize_con
 _manifest_stitch_frame_outputs = _manifest_language._manifest_stitch_frame_outputs
 _manifest_renumber_frames = _manifest_language._manifest_renumber_frames
 _read_manifest_agent_source_inputs = _manifest_language._read_manifest_agent_source_inputs
+_manifest_visual_reference_inputs = _manifest_language._manifest_visual_reference_inputs
+_manifest_visual_reference_fingerprint = _manifest_language._manifest_visual_reference_fingerprint
 
 
 def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
     """Phase 1 -- hermetic skeleton + per-beat frame waves -> manifest.md."""
     log_header("PHASE 1 -- Hermetic Manifest")
-    emit_substage(phase=1, stage="1", label="Writing the manifest")
+    emit_substage(phase=1, stage="1", label="Drafting the story outline")
     timer = Timer()
     phase_timers["phase_1"] = timer
 
@@ -1878,6 +1732,13 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
     source_inputs = _read_manifest_agent_source_inputs(base)
     if not source_inputs:
         fail("Hermetic Manifest has no readable source inputs in source_files/")
+    visual_references = _manifest_visual_reference_inputs(base)
+    visual_reference_cache_key = _manifest_visual_reference_fingerprint(base, visual_references)
+    if visual_references:
+        log(
+            "Hermetic Manifest visual references: "
+            f"{len(visual_references)} image input(s) attached to Stage 1 agent calls"
+        )
 
     onboarding = _project_runtime_config.read_onboarding_config(base)
     frame_budget = _project_runtime_config.project_frame_budget(base)
@@ -1896,32 +1757,40 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             correction = (
                 "\n\nCORRECTION REQUIREMENTS FROM PREVIOUS ATTEMPT:\n"
                 + "\n".join(f"- {issue}" for issue in prior_issues[:40])
-                + "\nRewrite the skeleton completely. Do not emit frames.\n"
+                + "\nRepair the Stage 1 node declarations that are missing required data "
+                "while preserving valid story structure and ids. Rewrite the complete "
+                "skeleton JSON construction block, but target only the missing cast "
+                "states, sublocations, and other declaration fields named above. "
+                "Do not include frames.\n"
             )
         prompt = (
-            "SOURCE DOCUMENT -- emit only the Manifest skeleton. Do not emit //:Frames.\n"
+            "SOURCE DOCUMENT -- emit only the Manifest skeleton JSON construction block. Do not include frames.\n"
             f"GLOBAL FRAME BUDGET: {frame_budget_label}\n"
             f"CREATIVE FREEDOM: {creative_freedom}\n"
             f"DIALOGUE POLICY: {dialogue_policy}\n"
-            "Each ///Beats block must include one /:source_anchor copied verbatim from the source.\n"
+            "Each beat object must include one source_anchor copied verbatim from the source.\n"
             + correction
             + "\n---BEGIN PROJECT INPUTS---\n"
             + source_inputs
             + "\n---END PROJECT INPUTS---\n"
         )
+        skeleton_cache_parts = [
+            base.name,
+            attempt,
+            PHASE_1_MANIFEST_MODEL,
+            skeleton_system_prompt,
+            source_inputs,
+            hashlib.sha256("\n".join(prior_issues).encode("utf-8")).hexdigest(),
+        ]
+        if visual_reference_cache_key:
+            skeleton_cache_parts.append(visual_reference_cache_key)
         raw, _response_id = _manifest_agent_generate(
             prompt=prompt,
             system_prompt=skeleton_system_prompt,
             max_output_tokens=PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS,
-            cache_key=build_prompt_cache_key(
-                "manifest-hermetic-skeleton",
-                base.name,
-                attempt,
-                PHASE_1_MANIFEST_MODEL,
-                skeleton_system_prompt,
-                source_inputs,
-                hashlib.sha256("\n".join(prior_issues).encode("utf-8")).hexdigest(),
-            ),
+            project_dir=base,
+            visual_references=visual_references,
+            cache_key=build_prompt_cache_key("manifest-hermetic-skeleton", *skeleton_cache_parts),
         )
         return _canonicalize_manifest_language(_strip_manifest_response_fences(raw))
 
@@ -1944,7 +1813,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             correction = (
                 "\n\nCORRECTION: Your previous output for this beat contained "
                 f"{previous_count} frame block(s), but the required count is {target_count}. "
-                "Rewrite only this beat's //:Frames blocks with the exact target count.\n"
+                "Rewrite only this beat's frames[] JSON with the exact target count.\n"
             )
         prompt = (
             "MANIFEST SKELETON (fixed entity ledger -- use these ids exactly):\n"
@@ -1964,24 +1833,29 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
             + source_slice
             + "\n---END SOURCE SLICE---\n"
             + correction
-            + "\nOutput only the //:Frames blocks for this target beat."
+            + "\nOutput only the JSON frame batch object for this target beat."
         )
+        frame_cache_parts = [
+            base.name,
+            beat_id,
+            attempt,
+            str(target_count),
+            PHASE_1_MANIFEST_MODEL,
+            frame_system_prompt,
+            hashlib.sha256(skeleton_text.encode("utf-8")).hexdigest(),
+            hashlib.sha256(source_slice.encode("utf-8")).hexdigest(),
+            hashlib.sha256(previous_output.encode("utf-8")).hexdigest(),
+        ]
+        if visual_reference_cache_key:
+            frame_cache_parts.append(visual_reference_cache_key)
         raw, _response_id = _manifest_agent_generate(
             prompt=prompt,
             system_prompt=frame_system_prompt,
             max_output_tokens=PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS,
-            cache_key=build_prompt_cache_key(
-                "manifest-hermetic-frame",
-                base.name,
-                beat_id,
-                attempt,
-                str(target_count),
-                PHASE_1_MANIFEST_MODEL,
-                frame_system_prompt,
-                hashlib.sha256(skeleton_text.encode("utf-8")).hexdigest(),
-                hashlib.sha256(source_slice.encode("utf-8")).hexdigest(),
-                hashlib.sha256(previous_output.encode("utf-8")).hexdigest(),
-            ),
+            kind="frame_layer",
+            project_dir=base,
+            visual_references=visual_references,
+            cache_key=build_prompt_cache_key("manifest-hermetic-frame", *frame_cache_parts),
         )
         return _manifest_sanitize_frame_output(raw)
 
@@ -1991,7 +1865,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
         skeleton_text = _manifest_sanitize_contextual_fields(skeleton_text)
         beats = _manifest_extract_beat_blocks(skeleton_text)
         if not beats:
-            return "", ["Hermetic skeleton produced no ///Beats blocks"]
+            return "", ["Hermetic skeleton JSON construction block produced no beat records"]
 
         slices = _manifest_source_slices_for_beats(source_inputs, beats)
         targets = _manifest_allocate_frame_targets(beats, slices, frame_budget)
@@ -2190,8 +2064,9 @@ def phase_0_verify(dry_run: bool) -> dict:
 def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
     """Phase 1 -- Creative Coordinator writes skeleton (contracts), then
     parallel Grok prose workers write prose per scene, then CC assembles."""
-    log_header("PHASE 1 -- Narrative (Contracts + Parallel Prose)")
+    log_header("PHASE 1 -- Legacy Narrative Contracts")
     emit_substage(phase=1, stage="1", label="Writing the script")
+    # ^ kept short and user-facing; previously verbose label leaked Phase IDs.
     timer = Timer()
     phase_timers["phase_1"] = timer
 
@@ -2632,260 +2507,18 @@ def phase_1_creative_outline(dry_run: bool, phase_timers: dict) -> None:
     )
 
 
-def _spawn_prose_worker(scene_num: int, *, prompt_file: str, dry_run: bool, coordination_context: str = "", round_number: int = 1) -> tuple[int, subprocess.CompletedProcess, Timer]:
-    worker_timer = Timer()
-    prose_prefix = (
-        "CRITICAL OVERRIDE — THIS SUPERSEDES ALL INSTRUCTIONS ABOVE.\n"
-        "You are a PARALLEL PROSE WORKER in the REP prose phase.\n"
-        f"Round: {round_number}\n"
-        f"Your ONLY task:\n"
-        "  1. Read creative_output/outline_skeleton.md and the matching scene_packs/scene_NN files when present.\n"
-        f"  2. Write Scene {scene_num} prose to: creative_output/scenes/scene_{scene_num:02d}_draft.md\n"
-        "  3. Include or print the required ///CONTRACT and ///SENSITIVITY blocks.\n"
-        f"  4. Print 'Scene {scene_num} complete.' and STOP.\n\n"
-        "The first non-empty line of the scene draft MUST be the exact ///BEAT tag for this assigned scene, copied from outline_skeleton.md.\n"
-        "Write plain Markdown with real newline characters. Never write escaped newlines like &#10;, literal \\n, HTML <br>, JSON string payloads, or fenced code blocks around the draft.\n"
-        "Format: screenplay/novel hybrid. One parser frame marker plus the following visual paragraph = one frame.\n"
-        "Every visual paragraph MUST be preceded by a parser frame marker line in this exact shape:\n"
-        "/// cast:Name One,Name Two | cam:north | looking_at:Name One=target,Name Two=target | "
-        "facing_towards:Name One=three_quarter_right,Name Two=profile_left | "
-        "eye_direction:Name One=forward,Name Two=downward\n"
-        "Use /// cam:north only when no cast is visible. Add | dlg to the marker when the following paragraph contains spoken dialogue.\n"
-        "Every cast marker and cast.cast_id contract group must refer to one individual persona from the skeleton, never a group/cohort. "
-        "Split shared-role people into their canonical individual ids/names (for example Reporter 1 and Reporter 2), preserve named individuals such as Zane, "
-        "and never emit aggregate cast references like cast_reporters, cast_team, cast_all, cast_all_rangers, or cast_crowd. Use background action for true crowds.\n"
-        "Do NOT use numbered list labels such as 1. or bracketed [CAMERA NORTH] text as frame boundaries; those do not parse.\n"
-        "Do NOT emit empty standalone ///DLG lines in scene drafts; keep dialogue inside a | dlg frame paragraph.\n"
-        "Dialogue inside a | dlg frame must use: SPEAKER NAME on its own line, optional (performance) on the next line, "
-        "then the exact spoken line indented by four spaces, all inside the same frame chunk. "
-        "Set suggested_duration long enough for the spoken line, capped at 10 seconds. "
-        "A | dlg parser frame may contain only one primary screenplay speaker turn. "
-        "If two speakers talk in sequence, split them into adjacent | dlg frame chunks, each with its own ///FRAME_CONTRACT. "
-        "If a single spoken line would exceed 10 seconds, split it into shorter dialogue turns or move part "
-        "to an adjacent | dlg frame before Phase 3.\n"
-        "After EVERY frame paragraph, emit a ///FRAME_CONTRACT block for that frame. "
-        "This is mandatory because Phase 3 is deterministic and will not run an LLM frame enricher. "
-        "Every ///FRAME_CONTRACT payload field MUST be one physical line shaped exactly as '| key: value'. "
-        "Never put two contract keys on the same line, even if they are both cast fields. "
-        "Each ///FRAME_CONTRACT must include action_summary, video_optimized_prompt_block, visual_flow_element, "
-        "emotional_arc, shot_description, lighting, background_visual_description, sfx_description, "
-        "atmospheric_sound_description, suggested_duration, dialogue.coverage, and cast.cast_id "
-        "screen_position/looking_at/facing_direction/eye_direction/frame_role/emotion/emotion_intensity/"
-        "posture/action/movement/acting_cue/voice_quality for every visible cast member. "
-        "Multi-character, motion, reaction, and camera-motivation details belong in shot_description prose. "
-        "Every frame must define background activity and room tone through background_visual_description and sfx_description; Phase 3 will not infer it.\n"
-        "Controlled vocabulary fields must use exactly one parser token. For posture, only use: "
-        "standing, sitting, crouching, kneeling, lying, walking, running, leaning, hunched, "
-        "falling, striking, lunging. "
-        "Map lounging/reclining/sprawling/resting to sitting or lying; pacing to walking; "
-        "standing_hunched or hunched_over to hunched; standing|walking to walking if moving, else standing. "
-        "Use falling for free-fall / dropped / launched-airborne; striking for active punch/kick/strike; "
-        "lunging for explosive forward thrust. "
-        "Never output combined enum values with |, /, commas, or invented suffixes.\n"
-        "The ///SENSITIVITY block must include parser-facing repair sensitivities: "
-        "parser_contract_sensitivity, enum_vocabulary_sensitivity, id_consistency_sensitivity, "
-        "and frame_contract_completeness_sensitivity. Each must say exactly which field or canonical value "
-        "you would change if Phase 2 graph-rule counterwave or neighbor context shifts.\n"
-        "The ///CONTRACT block must include continuity_bridge_from_previous when shared cast entry_state "
-        "differs from the previous scene exit_state; Phase 3 will not infer missing continuity bridges.\n"
-        "Do NOT write other scenes. Do NOT write creative_output.md.\n"
-        "Do NOT write the skeleton. Do NOT run assembly. Do NOT run quality checks.\n"
-        "Do NOT update state.json, context.json, project_manifest.json, or graph files.\n"
-    )
-    if coordination_context.strip():
-        prose_prefix += "\n" + coordination_context.strip() + "\n"
-    result = run_agent(
-        f"prose_worker_scene_{scene_num:02d}",
-        prompt_file,
-        dry_run=dry_run,
-        prompt_prefix=prose_prefix,
-        model=PHASE_2_PROSE_MODEL,
-        timeout=300,
-    )
-    return scene_num, result, worker_timer
-
-
-def _run_prose_batch(
-    target_scene_numbers: list[int],
-    *,
-    prompt_file: str,
-    dry_run: bool,
-    attempt_label: str,
-    coordination_context_by_scene: dict[int, str] | None = None,
-    round_number: int = 1,
-) -> dict[int, tuple[subprocess.CompletedProcess, Timer]]:
-    if not target_scene_numbers:
-        return {}
-    log(
-        f"{attempt_label}: spawning {len(target_scene_numbers)} prose worker(s): "
-        + ", ".join(f"{scene_num:02d}" for scene_num in target_scene_numbers)
-    )
-    prose_results: dict[int, tuple[subprocess.CompletedProcess, Timer]] = {}
-    with ThreadPoolExecutor(max_workers=min(len(target_scene_numbers), 10)) as executor:
-        futures = {
-            executor.submit(
-                _spawn_prose_worker,
-                scene_num,
-                prompt_file=prompt_file,
-                dry_run=dry_run,
-                coordination_context=(coordination_context_by_scene or {}).get(scene_num, ""),
-                round_number=round_number,
-            ): scene_num
-            for scene_num in target_scene_numbers
-        }
-        for future in as_completed(futures):
-            scene_num = futures[future]
-            try:
-                sn, res, wt = future.result()
-                prose_results[sn] = (res, wt)
-                log(f"Prose worker scene {sn} finished in {wt.elapsed_str()} (exit={res.returncode})")
-                if res.returncode != 0:
-                    log_err(f"Prose worker scene {sn} failed")
-                elif _recover_scene_draft_from_worker_output(PROJECT_DIR, sn, res):
-                    log_ok(f"Prose worker scene {sn} stdout recovered into draft file")
-            except Exception as exc:
-                log_err(f"Prose worker scene {scene_num} raised: {exc}")
-    ok_count = sum(1 for result, _ in prose_results.values() if result.returncode == 0)
-    log(f"{attempt_label}: {ok_count}/{len(target_scene_numbers)} worker(s) succeeded")
-    return prose_results
-
-
-_SCENE_DRAFT_RE = re.compile(r"scene_(\d+)_draft\.md$")
-
-
-def _auto_coerce_phase_2_schema_misses(
-    project_dir: Path,
-    final_issues: list[str],
-) -> list[str]:
-    return _phase2_schema_auto_coerce.auto_coerce_phase_2_schema_misses(project_dir, final_issues)
-
-
-_PHASE2_SCREEN_POSITION_VALUES = _phase2_contract_healer.PHASE2_SCREEN_POSITION_VALUES
-_PHASE2_FACING_VALUES = _phase2_contract_healer.PHASE2_FACING_VALUES
-_PHASE2_EYE_DIRECTION_VALUES = _phase2_contract_healer.PHASE2_EYE_DIRECTION_VALUES
-_PHASE2_POSTURE_VALUES = _phase2_contract_healer.PHASE2_POSTURE_VALUES
-_PHASE2_CAST_FRAME_ROLE_VALUES = _phase2_contract_healer.PHASE2_CAST_FRAME_ROLE_VALUES
-_PHASE2_PROP_FRAME_ROLE_VALUES = _phase2_contract_healer.PHASE2_PROP_FRAME_ROLE_VALUES
-_phase2_normalize_scene_id = _phase2_contract_healer.normalize_scene_id
-_phase2_issue_scene_ids = _phase2_contract_healer.issue_scene_ids
-_phase2_high_tension_issue_scene_ids = _phase2_contract_healer.high_tension_issue_scene_ids
-_phase2_contract_blocks_from_text = _phase2_contract_healer.contract_blocks_from_text
-
-
-_phase2_clean_contract_value = _phase2_contract_healer.clean_contract_value
-_phase2_allowed_healer_field = _phase2_contract_healer.allowed_healer_field
-_phase2_filter_healer_patches = _phase2_contract_healer.filter_healer_patches
-_phase2_apply_contract_patches_to_text = _phase2_contract_healer.apply_contract_patches_to_text
-_phase2_primary_contract_cast_id = _phase2_contract_healer.primary_contract_cast_id
-_phase2_next_facing = _phase2_contract_healer.next_facing
-
-
-def _phase2_apply_contract_patches(
-    project_dir: Path,
-    patch_fields: dict[tuple[str, int], dict[str, str]],
-) -> dict[str, Any]:
-    return _phase2_contract_healer.apply_contract_patches(
-        project_dir,
-        patch_fields,
-        scan_phase_1_state=_scan_phase_1_state,
-        assemble_creative_output_from_drafts=_assemble_creative_output_from_drafts,
-    )
-
-
-def _phase2_apply_graph_healer_payload(
-    project_dir: Path,
-    payload: dict[str, Any],
-    issues: list[str],
-) -> dict[str, Any]:
-    return _phase2_contract_healer.apply_graph_healer_payload(
-        project_dir,
-        payload,
-        issues,
-        scan_phase_1_state=_scan_phase_1_state,
-        assemble_creative_output_from_drafts=_assemble_creative_output_from_drafts,
-    )
-
-
-def _phase2_deterministic_pose_healer(project_dir: Path, issues: list[str]) -> dict[str, Any]:
-    return _phase2_contract_healer.deterministic_pose_healer(
-        project_dir,
-        issues,
-        scan_phase_1_state=_scan_phase_1_state,
-        assemble_creative_output_from_drafts=_assemble_creative_output_from_drafts,
-    )
-
-
-def _phase2_healer_context(project_dir: Path, issues: list[str]) -> str:
-    return _phase2_graph_healer.healer_context(
-        project_dir,
-        issues,
-        parse_pipe_tag_fields=_parse_pipe_tag_fields,
-    )
-
-
-def _phase2_run_graph_healer(project_dir: Path, issues: list[str]) -> dict[str, Any]:
-    def _generate_multi_agent(**kwargs: Any) -> tuple[str, Any]:
-        return SyncXAIClient().generate_multi_agent(**kwargs)
-
-    return _phase2_graph_healer.run_graph_healer(
-        project_dir,
-        issues,
-        phase_2_healer_model=PHASE_2_HEALER_MODEL,
-        parse_pipe_tag_fields=_parse_pipe_tag_fields,
-        generate_multi_agent=_generate_multi_agent,
-        parse_healer_json=_phase1_parse_healer_json,
-        build_prompt_cache_key=build_prompt_cache_key,
-        apply_graph_healer_payload=_phase2_apply_graph_healer_payload,
-    )
-
-
-def _stamp_phase2_auto_resolved(kind: str, issues: list[str], result: dict[str, Any]) -> None:
-    return _phase2_graph_healer.stamp_phase2_auto_resolved(
-        kind,
-        issues,
-        result,
-        read_manifest=read_manifest,
-        write_manifest=write_manifest,
-    )
-
-
-def _phase2_heal_quality_issues(base: Path, issues: list[str], label: str) -> bool:
-    return _phase2_graph_healer.heal_quality_issues(
-        base,
-        issues,
-        label,
-        phase_2_healer_model=PHASE_2_HEALER_MODEL,
-        dedupe_issues=_dedupe_issues,
-        log_warn=log_warn,
-        run_graph_healer=_phase2_run_graph_healer,
-        deterministic_pose_healer=_phase2_deterministic_pose_healer,
-        write_phase_checkpoint=_write_phase_checkpoint,
-        run_quality_gate=run_quality_gate,
-        quality_gate_phase_2=quality_gate_phase_2,
-        stamp_auto_resolved=_stamp_phase2_auto_resolved,
-    )
-
-
-def _flip_dialogue_coverage_for_frame(
-    text: str,
-    frame_number: str,
-    new_coverage: str,
-) -> str:
-    return _phase2_schema_auto_coerce.flip_dialogue_coverage_for_frame(
-        text,
-        frame_number,
-        new_coverage,
-    )
-
-
 def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 2 -- creative writer driver."""
+    """Phase 2 -- creative writer driver.
+
+    Stage 2 node-REP owns frame contract authoring in the active
+    single-manifest pipeline. The hermetic Stage 1 manifest feeds this pass;
+    Phase 3 then parses the node-REP frame contracts.
+    """
     return run_phase_2_writer(
         Phase2WriterContext(
             project_dir=PROJECT_DIR,
             phase_timers=phase_timers,
-            single_manifest_mode_enabled=_single_manifest_mode_enabled,
-            run_legacy_prose_writer=_phase_2_creative_writer_rep_legacy,
+            run_node_rep_writer=_run_phase_2_node_rep,
             timer_factory=Timer,
             manifest_doc_path=_manifest_doc_path,
             manifest_document_issues=_manifest_document_issues,
@@ -2896,6 +2529,7 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
             log=log,
             log_header=log_header,
             log_ok=log_ok,
+            log_warn=log_warn,
             emit_substage=emit_substage,
             yellow=YELLOW,
         ),
@@ -2903,750 +2537,89 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     )
 
 
-def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 2 -- legacy REP prose writer path."""
-    log_header("PHASE 2 -- Manifest Compatibility Checkpoint")
-    timer = Timer()
-    phase_timers["phase_2"] = timer
+def _run_phase_2_node_rep(dry_run: bool, phase_timers: dict) -> None:
+    """Run the mandatory Stage 2 node-REP frame-contract pass."""
+    timer = phase_timers.get("phase_2")
+    if timer is None:
+        timer = Timer()
+        phase_timers["phase_2"] = timer
 
     base = PROJECT_DIR
-    creative_dir = base / "creative_output"
-    scenes_dir = creative_dir / "scenes"
-    skeleton_path = creative_dir / "outline_skeleton.md"
-    creative_output_path = creative_dir / "creative_output.md"
-    prompt_file = str(PROMPTS_DIR / "creative_writer_rep.md")
-
-    if _single_manifest_mode_enabled():
-        emit_substage(phase=2, stage="2", label="Validating manifest checkpoint")
-        manifest_path = _manifest_doc_path(base)
-        if dry_run:
-            log("[DRY-RUN] Would validate manifest and advance Phase 2 without enrichment", YELLOW)
-            advance_phase(2, 3, dry_run)
-            return
-        issues = _manifest_document_issues(base)
-        if issues:
-            block_phase(
-                2,
-                "manifest_missing_or_invalid",
-                {"issues": issues[:20]},
-                dry_run=False,
-            )
-            fail(
-                "Cannot advance Phase 2 in single-manifest mode:\n"
-                + "\n".join(f"- {issue}" for issue in issues)
-            )
-        log_ok(
-            "Single-manifest mode enabled; Phase 2 enrichment is skipped so Stage 1 fields remain authoritative"
-        )
-        created_files = [manifest_path] if manifest_path.exists() else []
-        save_phase_report(2, timer, "manifest_compatibility_checkpoint", None, created_files)
-        advance_phase(2, 3, dry_run)
-        log_ok(f"Phase 2 manifest checkpoint complete in {timer.elapsed_str()}")
-        return
-
-    emit_substage(phase=2, stage="2", label="Writing scenes with REP coordination")
     if dry_run:
-        log("[DRY-RUN] Would run REP-coordinated prose workers and assemble creative_output.md", YELLOW)
+        log("[DRY-RUN] Would run Stage 2 node-REP and assemble creative_output.md", YELLOW)
         advance_phase(2, 3, dry_run)
         return
-    if not skeleton_path.exists():
-        fail(f"Cannot run Phase 2 prose; skeleton missing: {skeleton_path}")
 
-    # ── Phase 2 node-REP fan-out (default; legacy via env flag) ─────────
-    # Replaces the single-prose-worker-per-scene REP loop with a per-node
-    # agent fan-out: one agent per declared scene/frame/cast-in-frame/
-    # prop-in-frame node, each owning ONE narrow job. Structurally
-    # eliminates the count-drift / vocab-violation / missing-field
-    # convergence killers the legacy REP loop hit on Grok-fast.
-    #
-    # Set MORPHEUSWIRE_PHASE2_LEGACY_REP=1 to revert to the old prose REP
-    # coordinator (kept as the rollback escape hatch during initial
-    # rollout).
-    legacy_rep = os.getenv("MORPHEUSWIRE_PHASE2_LEGACY_REP", "0").strip().lower() in {"1", "true", "yes", "on"}
     enrich_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
-    if not legacy_rep and enrich_key:
-        try:
-            from pipeline.graph.phase2_node_rep import run_phase2_node_rep
-            from pipeline.llm.xai_client import XAIClient
+    if not enrich_key:
+        fail("Phase 2 node-REP requires XAI_API_KEY or GROK_API_KEY")
+    try:
+        from pipeline.graph.phase2_node_rep import run_phase2_node_rep
+        from pipeline.llm.xai_client import XAIClient
 
-            log("Phase 2 node-REP fan-out — per-node agents from the start...")
-            client = XAIClient(api_key=enrich_key)
+        log("Phase 2 node-REP fan-out — frame-contract agents from the hermetic manifest...")
+        client = XAIClient(api_key=enrich_key)
 
-            class _NodeRepAdapter:
-                async def generate_json(self, **kwargs: Any) -> dict[str, Any]:
-                    return await client.generate_json(**kwargs)
+        class _NodeRepAdapter:
+            async def generate_json(self, **kwargs: Any) -> dict[str, Any]:
+                return await client.generate_json(**kwargs)
 
-            adapter = _NodeRepAdapter()
-            node_rep_summary = asyncio.run(run_phase2_node_rep(base, llm=adapter))
-            errors = node_rep_summary.get("errors") or []
-            total_stubs = node_rep_summary.get("total_stubs", 0)
-            tc = node_rep_summary.get("tier_calls", {})
-            writer_id = node_rep_summary.get("writer", "phase2_node_rep")
-            log_ok(
-                f"Phase 2 node-REP complete ({writer_id}): "
-                f"{node_rep_summary.get('scenes', 0)} scenes / "
-                f"{node_rep_summary.get('frames', 0)} frames / "
-                f"{node_rep_summary.get('cast_bundles', 0)} cast bundles / "
-                f"{node_rep_summary.get('prop_bundles', 0)} prop bundles "
-                f"({len(errors)} agent errors, {total_stubs} stub backfills)"
-            )
-            if total_stubs:
-                log(
-                    f"  Option-1 stub backfills: "
-                    f"t1_stager={tc.get('t1_stager_stubs', 0)} "
-                    f"t1_prose={tc.get('t1_prose_stubs', 0)} "
-                    f"t2={tc.get('t2_stubs', 0)} "
-                    f"t3_cast={tc.get('t3_cast_stubs', 0)} "
-                    f"t3_prop={tc.get('t3_prop_stubs', 0)}"
-                )
-            if errors:
-                for err in errors[:6]:
-                    log_warn(f"  agent error: {err}")
-            # Run quality gate against the assembled creative_output.
-            # If it passes, advance; if not, fall through to legacy
-            # path (which may itself fail but at least gives the
-            # operator the same diagnostic surface they're used to).
-            if run_quality_gate(2, base):
-                advance_phase(2, 3, dry_run)
-                log_ok(f"Phase 2 Creative Writer node-REP complete in {timer.elapsed_str()}")
-                return
-            node_rep_issues = quality_gate_phase_2(base)
-            if _phase2_heal_quality_issues(base, node_rep_issues, "node_rep"):
-                advance_phase(2, 3, dry_run)
-                log_ok(
-                    f"Phase 2 Creative Writer node-REP complete after graph healing in {timer.elapsed_str()}"
-                )
-                return
-            log_warn("Phase 2 node-REP output failed quality gate; falling through to legacy REP for diagnostics")
-        except Exception as _node_rep_exc:
-            log_warn(
-                f"Phase 2 node-REP failed: {type(_node_rep_exc).__name__}: {_node_rep_exc}; "
-                "falling through to legacy prose REP"
-            )
-
-    state = _scan_phase_1_state(base)
-    scene_numbers = list(state["expected_scene_numbers"])
-    if not scene_numbers:
-        fail("Could not detect any scenes from outline_skeleton.md")
-    scenes_dir.mkdir(parents=True, exist_ok=True)
-
-    rep_enabled = os.getenv("MORPHEUSWIRE_PROSE_REP_ENABLE", "1").strip().lower() not in {"0", "false", "no", "off"}
-    if not rep_enabled:
-        log_warn(
-            "MORPHEUSWIRE_PROSE_REP_ENABLE disabled; Phase 2 will still run one schema-templated "
-            "scene-chunk pass so Phase 3 remains mechanical"
+        adapter = _NodeRepAdapter()
+        node_rep_summary = asyncio.run(run_phase2_node_rep(base, llm=adapter))
+        errors = node_rep_summary.get("errors") or []
+        total_stubs = node_rep_summary.get("total_stubs", 0)
+        tc = node_rep_summary.get("tier_calls", {})
+        writer_id = node_rep_summary.get("writer", "phase2_node_rep")
+        log_ok(
+            f"Phase 2 node-REP complete ({writer_id}): "
+            f"{node_rep_summary.get('scenes', 0)} scenes / "
+            f"{node_rep_summary.get('frames', 0)} frames / "
+            f"{node_rep_summary.get('cast_bundles', 0)} cast bundles / "
+            f"{node_rep_summary.get('prop_bundles', 0)} prop bundles "
+            f"({len(errors)} agent errors, {total_stubs} stub backfills)"
         )
-
-    from pipeline.graph.coordinator import (
-        build_story_coordination_state,
-        compute_continuity_drift,
-        extract_prose_decision,
-        extract_prose_sensitivity,
-        inject_prose_coordination_context,
-    )
-    from pipeline.graph.prose_schema_counterwave import (
-        apply_phase2_schema_counter_repairs,
-        build_counterwave_context_by_scene,
-        build_schema_template_context_by_scene,
-        collect_phase2_schema_counter_signals,
-        counter_signals_to_issues,
-    )
-    from pipeline.graph.schema_keeper_sensitivities import (
-        build_schema_keeper_context_by_scene,
-    )
-    from pipeline.graph.guiding_agents import (
-        build_guiding_context_by_scene,
-        load_seed,
-        select_agents,
-    )
-
-    # Round budget. The max is repair headroom; the min is the number
-    # of clean neighbor-aware waves to run before advancing. Keep them
-    # separate so a graph-ready checkpoint does not burn the full cap.
-    schema_max_rounds_raw = os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS", "7")
-    schema_min_rounds_raw = os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MIN_ROUNDS", "1")
-    if not rep_enabled:
-        schema_max_rounds_raw = "1"
-        schema_min_rounds_raw = "1"
-    min_integrated_rounds, integrated_round_limit = _schema_rep_round_budget(
-        schema_max_rounds_raw,
-        schema_min_rounds_raw,
-    )
-    # Stalled-set early-exit budget. Default 2: if the same set of issues
-    # comes back twice in a row the LLM has plateaued and another round
-    # is unlikely to help — fail fast and surface the issues to the
-    # operator instead of burning the rest of the round budget.
-    schema_no_progress_limit = max(1, int(os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_NO_PROGRESS_LIMIT", "2")))
-    if integrated_round_limit is None:
-        log_warn(
-            "Phase 2 integrated creative/schema REP running with no fixed round cap; "
-            f"will stop only on convergence or {schema_no_progress_limit} unchanged issue round(s)"
-        )
-    schema_template_context_by_scene = build_schema_template_context_by_scene(base, scene_numbers)
-    # Schema-keeper sensitivities — deterministic schema invariants
-    # rippled into every prose worker every round. Closed-form rules
-    # (controlled vocabularies, dialogue-coverage anchor resolution,
-    # required FrameContract keys, scene-header marker) that previously
-    # had to be discovered by the counterwave validator AFTER a round
-    # produced invalid prose. By front-loading them as REP-shaped
-    # neighbor sensitivities, round 1 already carries the
-    # convergence-critical rules — most violations never reach the
-    # validator at all.
-    schema_keeper_context_by_scene = build_schema_keeper_context_by_scene(scene_numbers)
-
-    # Optional content-aware guiding agents. Loaded only when an audit
-    # seed is configured (MORPHEUSWIRE_AUDIT_SEED env var pointing at a
-    # JSON/YAML file, or `source_files/audit_seed.yaml` if present in
-    # the project). Agents resolve per-scene gaps between the seed
-    # checklist and the current graph state and emit guidance into the
-    # next-round prose-worker context. Composable: set
-    # MORPHEUSWIRE_GUIDING_AGENTS to a comma list ("none", "all", or
-    # specific agent_ids) to A/B different guiding structures via the
-    # scripts/audit_harness.py harness.
-    _audit_seed: dict[str, Any] = {}
-    _seed_path_env = os.getenv("MORPHEUSWIRE_AUDIT_SEED")
-    _candidate_seed_paths = []
-    if _seed_path_env:
-        _candidate_seed_paths.append(Path(_seed_path_env))
-    _candidate_seed_paths.extend(
-        [
-            base / "source_files" / "audit_seed.yaml",
-            base / "source_files" / "audit_seed.json",
-            base / "audit_seed.yaml",
-        ]
-    )
-    for _seed_candidate in _candidate_seed_paths:
-        if _seed_candidate.exists():
-            try:
-                _audit_seed = load_seed(_seed_candidate) or {}
-                log(
-                    f"Phase 2 guiding agents: seed loaded from {_seed_candidate}"
-                )
-                break
-            except Exception as _seed_exc:
-                log_warn(
-                    f"Phase 2 guiding agents: failed to load seed {_seed_candidate}: "
-                    f"{type(_seed_exc).__name__}: {_seed_exc}"
-                )
-    _guiding_agents = (
-        select_agents(os.getenv("MORPHEUSWIRE_GUIDING_AGENTS"))
-        if os.getenv("MORPHEUSWIRE_GUIDING_AGENTS") is not None
-        else None
-    )
-    if _audit_seed and _guiding_agents != ():
-        log(
-            "Phase 2 guiding agents enabled: "
-            + (
-                ", ".join(a.agent_id for a in _guiding_agents)
-                if _guiding_agents is not None
-                else "all"
+        if total_stubs:
+            log(
+                f"  Option-1 stub backfills: "
+                f"t1_stager={tc.get('t1_stager_stubs', 0)} "
+                f"t1_prose={tc.get('t1_prose_stubs', 0)} "
+                f"t2={tc.get('t2_stubs', 0)} "
+                f"t3_cast={tc.get('t3_cast_stubs', 0)} "
+                f"t3_prop={tc.get('t3_prop_stubs', 0)}"
             )
-        )
-    decisions = {}
-    sensitivities = {}
-    prev_round_decisions = {}
-    pending_scene_numbers = list(scene_numbers)
-    counter_signals = []
-    generic_issue_context = ""
-    final_issues: list[str] = []
-    last_issue_signature: tuple[str, ...] | None = None
-    unchanged_issue_rounds = 0
-    schema_round = 1
-    existing_state = _scan_phase_1_state(base)
-    if existing_state["expected_scene_numbers"] and not existing_state["missing_scene_numbers"]:
-        _assemble_creative_output_from_drafts(base, scene_numbers)
-        counter_signals = collect_phase2_schema_counter_signals(base)
-        preflight_issues = _dedupe_issues([
-            *quality_gate_phase_2(base),
-            *counter_signals_to_issues(counter_signals),
-        ])
-        if preflight_issues:
-            affected_scene_numbers = sorted(
-                {signal.scene_number for signal in counter_signals if signal.scene_number}
-            )
-            if affected_scene_numbers:
-                pending_scene_numbers = affected_scene_numbers
-                log_warn(
-                    "Phase 2 integrated REP preflight found existing malformed scene chunk(s); "
-                    "rerunning only: " + ", ".join(f"{scene_num:02d}" for scene_num in pending_scene_numbers)
-                )
-            else:
-                generic_issue_context = (
-                    "PHASE 2 INTEGRATED CREATIVE/SCHEMA REP:\n"
-                    "Deterministic Phase 2 checks found output issues that must be resolved before Phase 3. "
-                    "Rewrite only your assigned scene draft if it contributes to these issues:\n"
-                    + "\n".join(f"- {issue}" for issue in preflight_issues[:20])
-                )
-        else:
-            log_ok("Phase 2 integrated REP preflight: existing scene chunks are graph-schema clean")
-    while True:
-        round_label = _schema_rep_round_label(schema_round, integrated_round_limit)
-        state = _scan_phase_1_state(base)
-        story_state = build_story_coordination_state(
-            decisions,
-            frame_budget=_project_runtime_config.project_frame_budget(base),
-            round_number=schema_round,
-        )
-        schema_context_by_scene = build_counterwave_context_by_scene(counter_signals, scene_numbers) if counter_signals else {}
-        if generic_issue_context:
-            for scene_num in pending_scene_numbers:
-                schema_context_by_scene.setdefault(scene_num, generic_issue_context)
-        # Build a lightweight per-round graph snapshot for the guiding
-        # agents to read. We use the bible files + last-round counter
-        # signals + frame_order/scene_order from the project files —
-        # not the full Phase 3 graph (which is only built post-Phase 2).
-        # This is a "what does Phase 2 know so far?" view, sufficient
-        # for the agents' coverage / lifecycle / drift checks.
-        guiding_context_by_scene: dict[int, str] = {}
-        if _audit_seed:
-            try:
-                _round_graph = _phase2_round_snapshot.build_round_graph_snapshot(base)
-                if schema_round == 1:
-                    skel_path = base / "creative_output" / "outline_skeleton.md"
-                    if skel_path.exists():
-                        _round_graph["_skeleton_text"] = skel_path.read_text(encoding="utf-8")
-                guiding_context_by_scene = build_guiding_context_by_scene(
-                    _audit_seed,
-                    _round_graph,
-                    pending_scene_numbers,
-                    agents=_guiding_agents,
-                )
-            except Exception as _g_exc:
-                log_warn(
-                    f"Phase 2 guiding agents: round-{schema_round} snapshot failed "
-                    f"({type(_g_exc).__name__}: {_g_exc}); skipping guidance this round"
-                )
-        context_by_scene: dict[int, str] = {}
-        for scene_num in pending_scene_numbers:
-            # Schema-keeper sensitivities first so prose workers see
-            # the closed-form invariants before the schema template
-            # (which describes shape) and before any neighbor-decision
-            # context (which describes inter-scene coordination).
-            # Order matters: the LLM's attention lands strongest on
-            # the earliest blocks of the prefix.
-            context_parts = [
-                schema_keeper_context_by_scene.get(scene_num, ""),
-                schema_template_context_by_scene.get(scene_num, ""),
-            ]
-            if schema_round > 1:
-                try:
-                    scene_index = scene_numbers.index(scene_num)
-                except ValueError:
-                    scene_index = -1
-                prev_num = scene_numbers[scene_index - 1] if scene_index > 0 else None
-                next_num = scene_numbers[scene_index + 1] if 0 <= scene_index + 1 < len(scene_numbers) else None
-                context_parts.append(
-                    inject_prose_coordination_context(
-                        "",
-                        story_state,
-                        decisions.get(prev_num or -1),
-                        decisions.get(next_num or -1),
-                        sensitivities.get(prev_num or -1),
-                        sensitivities.get(next_num or -1),
-                        schema_round,
-                    )
-                )
-            if guiding_context_by_scene.get(scene_num):
-                context_parts.append(guiding_context_by_scene[scene_num])
-            if schema_context_by_scene.get(scene_num):
-                context_parts.append(schema_context_by_scene[scene_num])
-            context_by_scene[scene_num] = "\n\n".join(
-                part.strip() for part in context_parts if part and part.strip()
-            )
-
-        _write_phase_checkpoint(
+        if errors:
+            for err in errors[:6]:
+                log_warn(f"  agent error: {err}")
+        node_rep_issues = quality_gate_phase_2(base)
+        if not node_rep_issues:
+            created_files = collect_files_in(base / "creative_output")
+            save_phase_report(2, timer, "phase_2_node_rep", None, created_files)
+            advance_phase(2, 3, dry_run)
+            log_ok(f"Phase 2 Creative Writer node-REP complete in {timer.elapsed_str()}")
+            return
+        block_phase(
             2,
+            "phase_2_node_rep_quality_gate_failed",
+            {"issues": node_rep_issues[:20]},
+            dry_run=False,
+        )
+        fail(
+            "Phase 2 node-REP output failed the quality gate; deprecated "
+            "Phase 2 graph healers/schema auto-coerce are retired"
+        )
+    except Exception as _node_rep_exc:
+        block_phase(
+            2,
+            "phase_2_node_rep_failed",
             {
-                "stage": f"integrated_rep_{schema_round}_scene_chunks",
-                "pendingSceneNumbers": pending_scene_numbers,
-                "counterSignalCount": len(counter_signals),
-                **state,
+                "errorType": type(_node_rep_exc).__name__,
+                "message": str(_node_rep_exc)[:800],
             },
+            dry_run=False,
         )
-        _run_prose_batch(
-            pending_scene_numbers,
-            prompt_file=prompt_file,
-            dry_run=dry_run,
-            attempt_label=f"Phase 2 integrated creative/schema REP {round_label}",
-            coordination_context_by_scene=context_by_scene,
-            round_number=schema_round,
+        fail(
+            f"Phase 2 node-REP failed: {type(_node_rep_exc).__name__}: {_node_rep_exc}"
         )
-
-        for scene_num in pending_scene_numbers:
-            draft_path = scenes_dir / f"scene_{scene_num:02d}_draft.md"
-            decisions[scene_num] = extract_prose_decision(draft_path, f"scene_{scene_num:02d}")
-            output_text = draft_path.read_text(encoding="utf-8", errors="replace") if draft_path.exists() else ""
-            sensitivities[scene_num] = extract_prose_sensitivity(
-                output_text,
-                scene_id=f"scene_{scene_num:02d}",
-                scene_number=scene_num,
-            )
-
-        if schema_round > 1:
-            drift = compute_continuity_drift(prev_round_decisions, decisions)
-            log(f"Phase 2 integrated REP {round_label}: neighbor continuity drift={drift}")
-        prev_round_decisions = dict(decisions)
-
-        state = _scan_phase_1_state(base)
-        if state["missing_scene_numbers"]:
-            counter_signals = []
-            final_issues = [
-                "missing scene draft(s): "
-                + ", ".join(f"{scene_num:02d}" for scene_num in state["missing_scene_numbers"])
-            ]
-        else:
-            output_path = _assemble_creative_output_from_drafts(base, scene_numbers)
-            log_ok(f"Assembled creative_output.md from {len(scene_numbers)} scene draft(s) -> {output_path}")
-            _write_phase_checkpoint(2, {"stage": f"integrated_rep_{schema_round}_assembly", **_scan_phase_1_state(base)})
-            counter_signals = collect_phase2_schema_counter_signals(base)
-            final_issues = _dedupe_issues(_phase2_drop_removed_pose_issues([
-                *quality_gate_phase_2(base),
-                *counter_signals_to_issues(counter_signals),
-            ]))
-            if final_issues and counter_signals:
-                repaired_paths = apply_phase2_schema_counter_repairs(base, counter_signals)
-                if repaired_paths:
-                    log_ok(
-                        "Phase 2 rule-layer repaired mechanical frame contract fields in "
-                        f"{len(repaired_paths)} scene draft(s)"
-                    )
-                    output_path = _assemble_creative_output_from_drafts(base, scene_numbers)
-                    log_ok(
-                        f"Reassembled creative_output.md after rule-layer repairs -> {output_path}"
-                    )
-                    counter_signals = collect_phase2_schema_counter_signals(base)
-                    final_issues = _dedupe_issues(_phase2_drop_removed_pose_issues([
-                        *quality_gate_phase_2(base),
-                        *counter_signals_to_issues(counter_signals),
-                    ]))
-
-        if not final_issues:
-            if schema_round < min_integrated_rounds:
-                log_ok(
-                    f"Phase 2 integrated REP {round_label}: schema clean; running neighbor-aware scene chunks"
-                )
-                generic_issue_context = ""
-                pending_scene_numbers = list(scene_numbers)
-                schema_round += 1
-                continue
-            log_ok(f"Phase 2 integrated creative/schema REP converged in {schema_round} round(s)")
-            break
-
-        issue_signature = tuple(sorted(final_issues))
-        if issue_signature == last_issue_signature:
-            unchanged_issue_rounds += 1
-        else:
-            last_issue_signature = issue_signature
-            unchanged_issue_rounds = 0
-
-        log_warn(
-            f"Phase 2 integrated creative/schema REP {round_label}: "
-            f"{len(final_issues)} issue(s) remain"
-        )
-        if unchanged_issue_rounds:
-            log_warn(
-                "Phase 2 integrated REP issue set unchanged for "
-                f"{unchanged_issue_rounds} consecutive round(s)"
-            )
-        for issue in final_issues[:12]:
-            print(f"  - {issue}", flush=True)
-
-        # Stalled-set early-exit applies in BOTH bounded and unbounded
-        # modes. Previously this branch only triggered when
-        # integrated_round_limit was None, which meant a bounded run
-        # would happily burn 11 rounds re-emitting the identical issue
-        # set instead of failing fast. The architectural intent of
-        # MORPHEUSWIRE_PROSE_SCHEMA_REP_NO_PROGRESS_LIMIT is "don't
-        # spin on a stuck LLM", so it should apply regardless of the
-        # round cap. The hard round cap remains as the upper bound.
-        if unchanged_issue_rounds >= schema_no_progress_limit:
-            _write_phase_checkpoint(
-                2,
-                {
-                    "stage": "integrated_rep_stalled",
-                    "round": schema_round,
-                    "unchangedIssueRounds": unchanged_issue_rounds,
-                    "issueCount": len(final_issues),
-                    "roundLimit": integrated_round_limit,
-                },
-            )
-            log_warn(
-                "Phase 2 integrated creative/schema REP stalled with an unchanged issue set "
-                f"after {unchanged_issue_rounds} round(s); stopping early to avoid spinning on "
-                "the same malformed output"
-            )
-            break
-        if integrated_round_limit is not None and schema_round >= integrated_round_limit:
-            break
-
-        affected_scene_numbers = sorted(
-            {signal.scene_number for signal in counter_signals if signal.scene_number}
-        )
-        generic_issue_context = ""
-        if state["missing_scene_numbers"]:
-            affected_scene_numbers = list(state["missing_scene_numbers"])
-        if not affected_scene_numbers:
-            affected_scene_numbers = list(scene_numbers)
-            generic_issue_context = (
-                "PHASE 2 INTEGRATED CREATIVE/SCHEMA REP:\n"
-                "Deterministic Phase 2 checks found output issues that must be resolved before Phase 3. "
-                "Rewrite only your assigned scene draft if it contributes to these issues:\n"
-                + "\n".join(f"- {issue}" for issue in final_issues[:20])
-            )
-            counter_signals = []
-        pending_scene_numbers = affected_scene_numbers
-        schema_round += 1
-
-    created_files = collect_files_in(creative_dir)
-    save_phase_report(2, timer, "phase_2_creative_writer_rep", None, created_files)
-    # Schema is the source of truth — prose adapts to schema, never the
-    # other way around. After the REP convergence loop gives up, walk
-    # the residual issues and apply mechanical coercions that bring the
-    # prose into compliance without an LLM round. The user-facing
-    # alternative was a hard fail with operator-targeted vocabulary
-    # ("primary_dialogue_missing_marker at parser_frame_marker") that
-    # no beta user could act on, plus a 5-10 min round-trip via chat
-    # agent every time the writer omitted a dialogue marker.
-    if final_issues:
-        coerced = _auto_coerce_phase_2_schema_misses(base, final_issues)
-        if coerced:
-            log_warn(
-                f"Schema auto-coerce applied {len(coerced)} adjustment(s) to bring "
-                f"prose into compliance:"
-            )
-            for note in coerced[:8]:
-                print(f"  - {note}", flush=True)
-            # Re-run the quality gate against the coerced drafts to see
-            # whether the residual issue set is now empty (or only soft
-            # warnings). If it is, we advance silently. If hard issues
-            # remain, the gate's own log_err will fire and we still
-            # fail — but the user-facing message is now the actual
-            # remaining problem, not the one we just fixed.
-            if run_quality_gate(2, base):
-                # Stamp the manifest so the UI / Team Console can show
-                # an "auto-resolved by pipeline" badge for transparency
-                # without forcing the user through a chat repair.
-                try:
-                    manifest = read_manifest()
-                    auto_log = manifest.setdefault("autoResolved", [])
-                    auto_log.append({
-                        "phase": 2,
-                        "at": datetime.now(timezone.utc).isoformat(),
-                        "kind": "schema_coerce",
-                        "adjustments": coerced[:32],
-                    })
-                    write_manifest(manifest)
-                except Exception as _exc:  # noqa: bare-except-ok
-                    pass
-                # Skip the "REP did not converge" fail — we're aligned
-                # with schema now.
-                final_issues = []
-        if final_issues and _phase2_heal_quality_issues(base, final_issues, "integrated_rep_stall"):
-            final_issues = []
-        if final_issues:
-            run_quality_gate(2, base)
-            # Mark Phase 2 blocked on the MANIFEST before exiting so the
-            # studio's status pill reflects the block (matches the job
-            # row's status=error). Without this, manifest stays at
-            # "phase_2.status=ready" and the UI shows a contradictory
-            # "Creative Writing + Graphing" pill next to a red Failed
-            # worker badge — user sees "still running" when in fact
-            # the subprocess died. block_phase + fail in tandem is the
-            # standard pattern; see Phase 4 / Phase 6 block paths.
-            block_phase(
-                2,
-                "rep_did_not_converge",
-                {
-                    "final_issues_count": len(final_issues),
-                    # Forensic + auto-heal anchor: stamp the round budget
-                    # that produced this block. Server-side catch-up
-                    # compares against current REP_ROUND_CAP_VERSION to
-                    # decide whether to clear the block and re-enqueue
-                    # under the new cap. integrated_round_limit may be
-                    # None (no fixed cap) — recorded as such.
-                    "rep_max_rounds": (
-                        None if integrated_round_limit is None else int(integrated_round_limit)
-                    ),
-                    "rep_round_cap_version": REP_ROUND_CAP_VERSION,
-                },
-                dry_run=False,
-            )
-            fail("Phase 2 integrated creative/schema REP did not converge; refusing to advance parse-invalid creative output")
-
-    if not run_quality_gate(2, base):
-        gate_issues = quality_gate_phase_2(base)
-        healed_final_gate = bool(gate_issues and _phase2_heal_quality_issues(base, gate_issues, "final_gate"))
-        if not healed_final_gate:
-            # Same manifest-block pattern for the gate-failure variant — the
-            # worker exited with status=error but the manifest must also
-            # reflect blocked so derive_pipeline_blocked surfaces the banner.
-            block_phase(
-                2,
-                "phase_2_quality_gate_failed",
-                None,
-                dry_run=False,
-            )
-            fail("Phase 2 quality gate failed after integrated creative/schema REP convergence")
-        log_ok(f"Phase 2 final quality gate recovered by graph healer in {timer.elapsed_str()}")
-
-    verify_files("2", [creative_output_path])
-
-    # Phase 2 tail — period / cultural / world grounding for cast, locations,
-    # props. This is now opt-in because Stage 1 is expected to own occupied
-    # entity fields and late enrichment has caused cast / location drift.
-    enrich_enabled = os.getenv(
-        "MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE", "0"
-    ).strip().lower() not in {"0", "false", "no", "off"}
-    enrich_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
-    if enrich_enabled and enrich_key:
-        try:
-            from pipeline.graph.entity_enricher import run_entity_enrichment
-
-            log("Phase 2 tail — enriching cast / locations / props with era + cultural grounding...")
-            enrich_result = run_entity_enrichment(
-                base,
-                api_key=enrich_key,
-                max_concurrent=int(
-                    os.getenv("MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_CONCURRENCY", "8") or "8"
-                ),
-            )
-            summary = enrich_result.summary()
-            world_era = (enrich_result.world_lock or {}).get("era", "")
-            if enrich_result.applied:
-                era_str = f" [world locked: {world_era}]" if world_era else ""
-                log_ok(
-                    "Phase 2 entity enrichment applied: "
-                    f"{summary['cast']} cast, {summary['location']} locations, "
-                    f"{summary['prop']} props{era_str}"
-                    + (f" (skipped {summary['skipped_already_enriched']} already-enriched)"
-                       if summary['skipped_already_enriched'] else "")
-                )
-                try:
-                    manifest = read_manifest()
-                    auto_log = manifest.setdefault("autoResolved", [])
-                    auto_log.append({
-                        "phase": 2,
-                        "at": datetime.now(timezone.utc).isoformat(),
-                        "kind": "entity_enrichment",
-                        "summary": summary,
-                        "worldLock": enrich_result.world_lock or {},
-                        "humanMessage": (
-                            f"Cast, locations, and props were grounded in {world_era} "
-                            "so generated visuals stay in one consistent world."
-                        ) if world_era else (
-                            "Cast, locations, and props were grounded in the story's "
-                            "period and culture so generated visuals match the world."
-                        ),
-                    })
-                    if enrich_result.world_lock:
-                        manifest["worldGrounding"] = enrich_result.world_lock
-                    write_manifest(manifest)
-                except Exception as _stamp_exc:
-                    log_warn(
-                        f"Phase 2 entity enrichment manifest stamp failed: "
-                        f"{type(_stamp_exc).__name__}: {_stamp_exc}"
-                    )
-                # Force Phase 3 (and everything downstream that consumes
-                # era / cultural_grounding) to rebuild on the next run.
-                # Without this, the only Phase-3-rebuild signal is the
-                # outline mtime > graph mtime check in
-                # _phase_3_text_sources_newer_than_graph, which is fragile:
-                # a cloud→local graph sync (sync_graph_snapshot_to_local)
-                # writes the local graph file with `now()` as mtime, which
-                # can race the enricher's outline write and silently
-                # convince Phase 3a to take the resumed_from_disk branch
-                # against a pre-enrichment graph. The dirty marker is the
-                # explicit signal that survives any mtime race.
-                try:
-                    from web.workspace_api import mark_pipeline_invalidation
-                    mark_pipeline_invalidation(
-                        base,
-                        3,
-                        "entity_enrichment_lifted_world_lock",
-                        source="entity_enricher",
-                    )
-                except Exception as _dirty_exc:
-                    log_warn(
-                        f"Phase 2 entity enrichment dirty-mark failed: "
-                        f"{type(_dirty_exc).__name__}: {_dirty_exc}"
-                    )
-            else:
-                log_ok(
-                    "Phase 2 entity enrichment had nothing to do "
-                    f"(skipped {summary['skipped_already_enriched']} already-enriched)"
-                )
-            if enrich_result.errors:
-                log_warn(
-                    f"Phase 2 entity enrichment had {len(enrich_result.errors)} per-entity "
-                    "error(s); continuing (non-blocking)"
-                )
-                for err in enrich_result.errors[:6]:
-                    print(f"  - {err.get('kind')} {err.get('id')}: {err.get('error')}", flush=True)
-        except Exception as _enrich_exc:
-            # Non-blocking: enrichment is enhancement, not gating. The
-            # outline still has the original wardrobe/description fields,
-            # so Phase 4 can render — just without the period grounding.
-            log_warn(
-                f"Phase 2 entity enrichment skipped due to error: "
-                f"{type(_enrich_exc).__name__}: {_enrich_exc}"
-            )
-    elif enrich_enabled and not enrich_key:
-        log_warn(
-            "Phase 2 entity enrichment skipped — XAI_API_KEY/GROK_API_KEY not set"
-        )
-    else:
-        log_ok(
-            "Phase 2 entity enrichment disabled; preserving Stage 1 entity fields"
-        )
-
-    # ── Phase 2 tail: Entity-REP + Frame-Position-REP (parallel) ──────────
-    # Opt-in only. Stage 1 + node-REP now produce the graph skeleton and
-    # occupied frame/entity values; this late REP layer may only be enabled
-    # deliberately for targeted legacy recovery.
-    rep_layer_enabled = os.getenv(
-        "MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE", "0"
-    ).strip().lower() in {"1", "true", "yes", "on"}
-    if rep_layer_enabled and enrich_key:
-        try:
-            asyncio.run(_run_phase_2_rep_layer(
-                base,
-                api_key=enrich_key,
-                world_lock=(read_manifest().get("worldGrounding") or {}),
-            ))
-        except Exception as _rep_exc:
-            log_warn(
-                f"Phase 2 REP layer skipped due to error: "
-                f"{type(_rep_exc).__name__}: {_rep_exc}"
-            )
-    elif rep_layer_enabled:
-        log_warn(
-            "Phase 2 REP layer skipped — XAI_API_KEY/GROK_API_KEY not set"
-        )
-    else:
-        log_ok(
-            "Phase 2 tail REP layer disabled; preserving occupied graph fields"
-        )
-
-    advance_phase(2, 3, dry_run)
-    log_ok(f"Phase 2 Creative Writer Parallel (REP) complete in {timer.elapsed_str()}")
-
-
-async def _run_phase_2_rep_layer(
-    project_dir: "Path",
-    *,
-    api_key: str,
-    world_lock: dict[str, Any],
-) -> None:
-    """Phase-2 enrichment: runs the Ripple Protocol (replaces the legacy
-    Representation Enrichment Pass / phase2_rep_layer)."""
-    await _ripple_protocol_runtime.run_ripple_protocol(
-        project_dir,
-        api_key=api_key,
-        world_lock=world_lock,
-        log=log,
-        log_ok=log_ok,
-        log_warn=log_warn,
-    )
 
 
 def _graph_media_snapshot(graph: Any) -> dict[str, Any]:
@@ -3737,16 +2710,6 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
 
         return GraphStore(base)
 
-    project_cover_context = _project_cover_context()
-
-    def ensure_project_cover_art(project_dir: Path, *, dry_run: bool, reason: str) -> None:
-        _project_cover.ensure_project_cover_art(
-            project_dir,
-            dry_run=dry_run,
-            reason=reason,
-            context=project_cover_context,
-        )
-
     return run_phase_3_graph(
         Phase3GraphContext(
             project_dir=PROJECT_DIR,
@@ -3759,7 +2722,6 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
             simplified_contract_gaps=(
                 _phase3_simplified_contract.phase_3_simplified_contract_gaps
             ),
-            ensure_project_cover_art=ensure_project_cover_art,
             advance_phase=advance_phase,
             emit_substage=emit_substage,
             log=log,
@@ -3773,17 +2735,16 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
 
 
 def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 3 -- CC-First deterministic graph construction + enrichment.
+    """Phase 3 -- deterministic graph construction and prompt materialization.
 
-    Step 3a:   Python parser (deterministic, <5 seconds)
-               Reads CC output files → NarrativeGraph with all entities, frames, dialogue, edges.
-    Step 3b:   Writer contract hydration (deterministic; optional legacy LLM frame enricher behind env flag).
-    Step 3b.5: Deterministic cinematic tag assignment for every FrameNode.
-    Step 3c:   Continuity validator — deterministic graph integrity checks (no LLM).
-    Step 3d:   Prompt assembly + materialization (existing deterministic post-processing).
+    Step 3a: Python parser reads the authored manifest/creative text into
+             canonical NarrativeGraph nodes.
+    Step 3d: Prompt assembly + materialization writes prompt nodes and graph
+             projections. Legacy writer hydration, cinematic tags, continuity
+             validation, and preflight gates are retired from the core path.
     """
-    log_header("PHASE 3 -- Graphing (Parser -> Writer Contracts -> Deterministic Tags -> Validator)")
-    emit_substage(phase=3, stage="3", label="Building the narrative graph")
+    log_header("PHASE 3 -- Graphing (Parser -> Prompt Assembly -> Materialization)")
+    emit_substage(phase=3, stage="3", label="Building the shot list")
     timer = Timer()
     phase_timers["phase_3"] = timer
 
@@ -3835,19 +2796,13 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
                             emit_substage(
                                 phase=3,
                                 stage="3_cached",
-                                label=f"Phase 3 cached — {len(frames)} frame(s)",
+                                label=f"Reusing your shot list ({len(frames)} shots)",
                             )
                             log_ok(
                                 f"Phase 3 fast-path: graph already validated "
                                 f"({len(frames)} frames, {len(_fp_graph.cast)} cast, "
                                 f"{len(_fp_graph.locations)} locations). Skipping parse / "
-                                "contract / validate."
-                            )
-                            _project_cover.ensure_project_cover_art(
-                                PROJECT_DIR,
-                                dry_run=dry_run,
-                                reason="Phase 3 fast-path",
-                                context=_project_cover_context(),
+                                "prompt assembly."
                             )
                             advance_phase(3, 4, dry_run)
                             log_ok(f"Phase 3 complete (fast-path) in {timer.elapsed_str()}")
@@ -3929,43 +2884,8 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
         log("[DRY-RUN] Would run cc_parser.parse_cc_output() → NarrativeGraph", YELLOW)
         _phase2_watchdog = None
 
-    # ── Step 3b: Writer contract hydration ────────────────────────────────
-    log_header("  STEP 3b — Writer Frame Contracts")
-    t2b = Timer()
-    if not dry_run:
-        log_ok(
-            f"Frame contracts authored by Phase 1/2 multi-agent pipeline — "
-            f"frame enricher removed in Phase 2 redesign ({len(graph.frames)} frame(s))"
-        )
-    else:
-        log("[DRY-RUN] Would hydrate graph from Phase 2 writer frame contracts", YELLOW)
-
-    # ── Step 3b.5: Deterministic cinematic tags ───────────────────────────
-    log_header("  STEP 3b.5 — Deterministic Cinematic Tags")
-    t2b5 = Timer()
-    if not dry_run:
-        log_ok(
-            "Cinematic tags removed in Phase 2 redesign — not used downstream"
-        )
-    else:
-        log("[DRY-RUN] Would assign deterministic cinematic tags from graph state", YELLOW)
-
-    # ── Step 3c: Mechanical continuity validation (disabled) ────────────
-    # The deterministic continuity validator was designed for the legacy
-    # pipeline and is not paired with the current Phase 2 Ripple Protocol.
-    # Its checks flag errors falsely against the new graph structure and
-    # the circuit breaker (sys.exit) caused hard pipeline halts on valid
-    # projects.  Removed in favour of the REP's built-in quality
-    # enforcement.  The validator module is retained on disk for potential
-    # future reuse but is no longer invoked.
-    log_header("  STEP 3c — Mechanical Continuity Validation (disabled)")
-    t2c = Timer()
-    if not dry_run:
-        log_ok("Continuity validation disabled — Phase 2 REP handles quality enforcement")
-    else:
-        log("[DRY-RUN] Continuity validation disabled", YELLOW)
-
     # ── Step 3d: Prompt assembly + materialization ─────────────────────────
+    log_header("  STEP 3d — Prompt Assembly + Materialization")
     if not dry_run:
         _run_phase_3_postprocessing(PROJECT_DIR)
         _ensure_phase_3_simplified_contract(PROJECT_DIR)
@@ -4017,76 +2937,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
             if not run_quality_gate(3, base):
                 log_warn("Phase 3 quality gate still failing after retry — proceeding with warnings")
 
-        # ── QA tidy pass ──────────────────────────────────────────────────
-        # Post-gate tidier that fills the kind of gap the quality gate
-        # reports but can't repair (dialogue density, etc.). Gates stay
-        # warning-only so the pipeline never blocks on a soft signal; this
-        # pass is the closer.
-        #
-        # Wrapped in try/except so a brand-new module on an older deploy
-        # doesn't take down the whole phase, and gated on XAI_API_KEY so
-        # the CLI-only path doesn't spin up HTTP calls that would fail.
-        phase3_qa_tidy_enabled = os.getenv("MORPHEUSWIRE_PHASE3_QA_TIDY_ENABLE", "0").strip().lower() in {
-            "1",
-            "true",
-            "yes",
-            "on",
-        }
-        if not phase3_qa_tidy_enabled:
-            log_ok("Phase 3 QA tidy disabled; Phase 2 REP owns dialogue/background/continuity inference")
-        try:
-            from pipeline.graph.qa_agent import run_qa_tidy as _run_qa_tidy
-            from pipeline.graph.store import GraphStore as _QAGraphStore
-            import asyncio as _asyncio_qa
-
-            qa_api_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
-            if not phase3_qa_tidy_enabled:
-                pass
-            elif not qa_api_key:
-                log_warn("XAI_API_KEY not set — skipping QA tidy pass")
-            else:
-                log_header("  QA TIDY — Phase 3 gap fill")
-                t_qa = Timer()
-                _qa_store = _QAGraphStore(PROJECT_DIR)
-                _qa_graph = _qa_store.load()
-                # Pass store so each tidier flushes its resolved gaps
-                # immediately — a later tidier's crash can't roll back
-                # an earlier one's work, and the UI's hydrate path sees
-                # the incremental progress even if QA doesn't finish.
-                _qa_results = _asyncio_qa.run(
-                    _run_qa_tidy(
-                        _qa_graph,
-                        api_key=qa_api_key,
-                        concurrency=GROK_BUILD_CONCURRENCY,
-                        store=_qa_store,
-                    )
-                )
-                touched = sum(r.resolved for r in _qa_results)
-                if touched:
-                    _qa_store.save(_qa_graph)
-                    log_ok(
-                        f"QA tidy complete in {t_qa.elapsed_str()}: "
-                        + ", ".join(r.summary() for r in _qa_results)
-                    )
-                else:
-                    log(
-                        f"QA tidy: no gaps needed filling "
-                        f"({', '.join(r.summary() for r in _qa_results)})"
-                    )
-        except ImportError as _qa_exc:
-            log_warn(f"qa_agent unavailable: {_qa_exc}. Skipping QA tidy pass.")
-        except Exception as _qa_exc:
-            log_warn(f"QA tidy pass failed (non-fatal): {_qa_exc}")
-
-    # ── Preflight gate (disabled) ────────────────────────────────────────
-    # Preflight gate disabled — the continuity-score + cost-estimate gate
-    # depended on the Step 3C validation issues list (now removed) and
-    # blocked the pipeline with sys.exit on valid projects.
-    log_header("  PREFLIGHT GATE (disabled)")
-    if not dry_run:
-        log_ok("Preflight gate disabled — not paired with current pipeline system")
-    else:
-        log("[DRY-RUN] Preflight gate disabled", YELLOW)
+        log_ok("Phase 3 QA tidy removed; Phase 2 node-REP owns dialogue/background/continuity inference")
 
     # Stop the Phase 3 auto-flush watchdog — the final advance_phase()
     # writes the manifest + graph so no work is left to flush. The stop
@@ -4098,30 +2949,9 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
     log_ok(f"Phase 3 complete in {timer.elapsed_str()}")
 
 
-def _phase4_asset_validation_context() -> _phase4_asset_validation.Phase4AssetValidationContext:
-    return _phase4_asset_validation.build_phase4_asset_validation_context(
-        skills_dir=SKILLS_DIR,
-        pipeline_run_id=os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
-        phase=os.environ.get(PHASE_ENV, ""),
-        read_onboarding_config=_project_runtime_config.read_onboarding_config,
-        resolve_regen_image_size=_resolve_regen_image_size,
-        stream_subprocess=_stream_subprocess,
-        log=log,
-        log_ok=log_ok,
-        log_warn=log_warn,
-    )
-
-
 def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
     """Phase 4 -- reference image population driver."""
-    asset_validation_context = _phase4_asset_validation_context()
     project_cover_context = _project_cover_context()
-
-    def programmatic_asset_validation_and_regen(base: Path) -> None:
-        _phase4_asset_validation.programmatic_asset_validation_and_regen(
-            base,
-            asset_validation_context,
-        )
 
     def generate_project_cover_art(
         project_dir: Path,
@@ -4146,8 +2976,6 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
             pipeline_logger=_PIPELINE_LOGGER,
             timer_factory=Timer,
             stream_subprocess=_stream_subprocess,
-            programmatic_image_checks=_phase4_asset_validation.programmatic_image_checks,
-            programmatic_asset_validation_and_regen=programmatic_asset_validation_and_regen,
             run_project_report=_run_project_report,
             generate_project_cover_art=generate_project_cover_art,
             list_dir_files=list_dir_files,
@@ -4167,17 +2995,24 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
     )
 
 
-def _audit_phase4_assets() -> dict:
-    from pipeline.graph.store import GraphStore
-
-    return _phase4_asset_validation.audit_phase4_assets(PROJECT_DIR, graph_store_factory=GraphStore)
-
-
 def _run_final_frame_worker(
     frame_id: str,
     prompt_data: dict,
     out_rel: str,
 ) -> dict:
+    # Wire the persistence client into the worker context so the
+    # frame_compose library can hydrate any reference the graph
+    # declares but local disk doesn't have yet. Without this the
+    # library's contract guarantee degrades to "we trust the worker
+    # already pulled everything" — a single transient hydrate failure
+    # at Phase 5 claim becomes a silently-broken frame, which is the
+    # exact failure mode the library was extracted to prevent.
+    try:
+        from persistence import get_persistence_client
+        _frame_compose_persistence = get_persistence_client()
+    except Exception:  # noqa: BLE001
+        _frame_compose_persistence = None
+
     return _phase5_frame_worker.run_final_frame_worker(
         frame_id,
         prompt_data,
@@ -4187,21 +3022,8 @@ def _run_final_frame_worker(
             skills_dir=SKILLS_DIR,
             env={**os.environ, "PROJECT_DIR": str(PROJECT_DIR), "SKILLS_DIR": str(SKILLS_DIR)},
             stream_subprocess=_stream_subprocess,
+            persistence=_frame_compose_persistence,
         ),
-    )
-
-
-def _select_frame_ladder_reference(
-    graph: Any,
-    frame_id: str,
-    available_refs: dict[str, str],
-) -> tuple[str, str] | None:
-    return select_frame_ladder_reference(
-        graph,
-        frame_id,
-        available_refs,
-        project_dir=PROJECT_DIR,
-        lookback=FRAME_CONTINUITY_LOOKBACK,
     )
 
 
@@ -4213,13 +3035,7 @@ def _frame_prompt_requires_sensitive_context(prompt_data: dict) -> bool:
 
 
 def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
-    """Generate final frames.
-
-    Default mode is a sequential continuity ladder: each frame can use the
-    closest already-rendered prior frame from the same primary location as the
-    primary composition input. Set MORPHEUSWIRE_FRAME_CONTINUITY_LADDER=0 to
-    return to the older continuously topped-up worker pool.
-    """
+    """Generate final frames from FramePromptNode/FrameNode prompt packets."""
     from pipeline.graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
     from pipeline.graph.runtime_state import mark_frame_composed, project_relative_path, save_graph_projection
     from pipeline.graph.store import GraphStore
@@ -4235,10 +3051,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     failed = 0
     total = len(graph.frame_order)
     graph_dirty = False
-    available_frame_refs: dict[str, str] = {}
     legacy_image_prompt_warned = False
-
-    pending_jobs: list[tuple[int, str, str, dict]] = []
 
     def _handle_worker_completion(job_idx: int, job_frame_id: str, worker_result: dict | None, exc: Exception | None) -> None:
         nonlocal failed, generated, graph_dirty
@@ -4264,7 +3077,6 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 actor="frame_generation",
                 phase=os.environ.get(PHASE_ENV, ""),
             )
-            available_frame_refs[job_frame_id] = worker_result["out_rel"]
             generated += 1
             graph_dirty = True
             return
@@ -4308,15 +3120,11 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 phase=os.environ.get(PHASE_ENV, ""),
             )
             skipped += 1
-            available_frame_refs[frame_id] = out_rel
             log(
                 f"  [{i}/{total}] {frame_id}: composed frame exists "
                 f"({out_path.stat().st_size:,}B, {reuse_reason}) — skipping"
             )
             graph_dirty = True
-            if FRAME_CONTINUITY_LADDER and not dry_run:
-                save_graph_projection(graph, PROJECT_DIR, store=store)
-                graph_dirty = False
             continue
         if out_path.exists() and out_path.stat().st_size > 1000:
             log_warn(
@@ -4334,93 +3142,51 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 )
                 legacy_image_prompt_warned = True
             prompt_data = assemble_image_prompt(graph, frame_id, project_dir=PROJECT_DIR)
-        ladder_ref = None
-        if FRAME_CONTINUITY_LADDER:
-            ladder_ref = _select_frame_ladder_reference(graph, frame_id, available_frame_refs)
-            if ladder_ref:
-                previous_frame_id, previous_rel = ladder_ref
-                prompt_data = _apply_frame_continuity_ladder(
-                    prompt_data,
-                    previous_frame_id=previous_frame_id,
-                    previous_rel=previous_rel,
-                )
-
         if dry_run:
-            ladder_text = f", ladder={ladder_ref[0]}" if ladder_ref else ""
             log(
                 f"  [{i}/{total}] [DRY-RUN] Would generate {frame_id} "
-                f"with {len(list(prompt_data.get('reference_images') or []))} ref(s){ladder_text}",
+                f"with {len(list(prompt_data.get('reference_images') or []))} ref(s)",
                 YELLOW,
             )
             generated += 1
             continue
 
-        if FRAME_CONTINUITY_LADDER:
-            ladder_text = f" · continuity input {ladder_ref[0]}" if ladder_ref else " · no same-location continuity input"
+        prior_refs = _prior_frame_ladder_references(
+            graph,
+            frame_id,
+            project_dir=PROJECT_DIR,
+            lookback=FRAME_CONTINUITY_LOOKBACK,
+            frame_image_path_fn=frame_image_path,
+        )
+        if prior_refs:
+            prompt_data = _apply_frame_continuity_ladder(prompt_data, prior_frames=prior_refs)
             log(
-                f"  [{i}/{total}] {frame_id}: generating final frame sequentially "
-                f"with {len(list(prompt_data.get('reference_images') or []))} refs{ladder_text}"
+                f"  [{i}/{total}] {frame_id}: continuity ladder includes "
+                f"{len(prior_refs)} prior frame(s): {', '.join(fid for fid, _rel in prior_refs)}"
             )
-            try:
-                worker_result = _run_final_frame_worker(frame_id, prompt_data, out_rel)
-                _handle_worker_completion(i, frame_id, worker_result, None)
-            except Exception as exc:  # noqa: bare-except-ok
-                _handle_worker_completion(i, frame_id, None, exc)
-            if graph_dirty:
-                save_graph_projection(graph, PROJECT_DIR, store=store)
-                graph_dirty = False
-                if frame_id in available_frame_refs:
-                    emit_checkpoint(
-                        kind="frame",
-                        item_id=frame_id,
-                        status="succeeded",
-                        path=available_frame_refs[frame_id],
-                        graph_saved="true",
-                    )
-            continue
 
         log(
             f"  [{i}/{total}] {frame_id}: generating final frame "
             f"with {len(list(prompt_data.get('reference_images') or []))} refs"
         )
-        pending_jobs.append((i, frame_id, out_rel, prompt_data))
 
-    if not dry_run and pending_jobs:
-        with ThreadPoolExecutor(max_workers=min(FRAME_GEN_CONCURRENCY, len(pending_jobs))) as executor:
-            pending_iter = iter(pending_jobs)
-            active_futures: dict = {}
+        before_failed = failed
+        try:
+            worker_result = _run_final_frame_worker(frame_id, prompt_data, out_rel)
+            _handle_worker_completion(i, frame_id, worker_result, None)
+        except Exception as exc:  # noqa: bare-except-ok
+            _handle_worker_completion(i, frame_id, None, exc)
 
-            def _submit_next() -> bool:
-                try:
-                    job_idx, job_frame_id, job_out_rel, job_prompt = next(pending_iter)
-                except StopIteration:
-                    return False
-                future = executor.submit(
-                    _run_final_frame_worker,
-                    job_frame_id,
-                    job_prompt,
-                    job_out_rel,
-                )
-                active_futures[future] = (job_idx, job_frame_id)
-                return True
+        if graph_dirty:
+            save_graph_projection(graph, PROJECT_DIR, store=store)
+            graph_dirty = False
 
-            for _ in range(min(FRAME_GEN_CONCURRENCY, len(pending_jobs))):
-                _submit_next()
-
-            while active_futures:
-                done, _ = wait(active_futures.keys(), return_when=FIRST_COMPLETED)
-                for future in done:
-                    job_idx, job_frame_id = active_futures.pop(future)
-                    try:
-                        worker_result = future.result()
-                        _handle_worker_completion(job_idx, job_frame_id, worker_result, None)
-                    except Exception as exc:  # noqa: bare-except-ok
-                        _handle_worker_completion(job_idx, job_frame_id, None, exc)
-                    _submit_next()
-
-                if graph_dirty:
-                    save_graph_projection(graph, PROJECT_DIR, store=store)
-                    graph_dirty = False
+        if failed > before_failed:
+            log_err(
+                f"  [{i}/{total}] {frame_id}: stopping Phase 5 sequence after failure; "
+                "downstream frames require the previous composed frame as continuity input"
+            )
+            break
 
     if graph_dirty and not dry_run:
         save_graph_projection(graph, PROJECT_DIR, store=store)
@@ -4431,32 +3197,14 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
 def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
     """Phase 5 -- final frame generation driver."""
 
-    def graph_store_factory(*args, **kwargs):
-        from pipeline.graph.store import GraphStore
-
-        return GraphStore(*args, **kwargs)
-
-    asset_validation_context = _phase4_asset_validation_context()
-
-    def programmatic_asset_validation_and_regen(base: Path) -> None:
-        _phase4_asset_validation.programmatic_asset_validation_and_regen(
-            base,
-            asset_validation_context,
-        )
-
     return run_phase_5_frames(
         Phase5FramesContext(
             project_dir=PROJECT_DIR,
             skills_dir=SKILLS_DIR,
             phase_timers=phase_timers,
-            frame_continuity_ladder=FRAME_CONTINUITY_LADDER,
             frame_continuity_lookback=FRAME_CONTINUITY_LOOKBACK,
-            frame_gen_concurrency=FRAME_GEN_CONCURRENCY,
             timer_factory=Timer,
             read_manifest=read_manifest,
-            graph_store_factory=graph_store_factory,
-            audit_phase4_assets=_audit_phase4_assets,
-            programmatic_asset_validation_and_regen=programmatic_asset_validation_and_regen,
             generate_final_frames=_generate_final_frames,
             stream_subprocess=_stream_subprocess,
             run_project_report=_run_project_report,
@@ -5009,7 +3757,7 @@ def parse_args() -> argparse.Namespace:
         "--model",
         type=str,
         default=None,
-        help="Override default model for all agents (e.g., grok-4-1-fast-reasoning)",
+        help="Legacy model override; normalized to grok-latest by the runtime.",
     )
     parser.add_argument(
         "--parallel-phase4",
@@ -5066,7 +3814,7 @@ def main() -> None:
 
     # Override model if specified
     if args.model:
-        DEFAULT_MODEL = args.model
+        DEFAULT_MODEL = resolve_model_alias(args.model, task_hint="legacy_runner_cli")
         log(f"Model override: {DEFAULT_MODEL}")
 
     # Resolve project directory.
@@ -5168,7 +3916,7 @@ def main() -> None:
             details={"phase_number": n, "phase_name": PHASE_NAMES.get(n, str(n))},
         )
         try:
-            if only_phase is None and n in (1, 2, 3, 4, 5, 6):
+            if only_phase is None and n in (1, 3, 4, 5, 6):
                 reusable, issues = _phase_reuse_status(n, PROJECT_DIR)
                 if reusable:
                     log_ok(f"Skipping phase {n} — existing outputs are intact and reusable")

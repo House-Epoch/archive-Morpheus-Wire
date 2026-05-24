@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ShieldCheck, UserPlus, Plus } from 'lucide-react';
 import { fetchStaff, addMember, type StaffMember, type StaffAuditEntry } from '../../lib/teamConsoleApi';
 
@@ -36,7 +36,7 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const data = await fetchStaff(teamId, { accessToken, limit: 200 });
@@ -47,11 +47,11 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, teamId]);
 
   useEffect(() => {
     load();
-  }, [teamId, accessToken]);
+  }, [load]);
 
   const roleOptions = isSuperAdmin ? SUPER_ADMIN_ROLE_OPTIONS : STAFF_ROLE_OPTIONS;
 

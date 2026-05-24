@@ -4,10 +4,11 @@ from pathlib import Path
 
 from PIL import Image
 
+from pipeline.handlers.reference_pack import build_reference_pack
 from pipeline.frame_continuity import (
     apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason,
-    select_frame_ladder_reference,
+    prior_frame_ladder_references,
 )
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 from workers.supabase_pipeline_worker import JobProgressState
@@ -23,21 +24,43 @@ def _write_frame(path: Path) -> None:
     image.save(path, format="PNG")
 
 
-def test_selects_previous_same_location_frame_as_ladder_reference(tmp_path: Path) -> None:
+def test_selects_up_to_four_immediate_prior_frames_as_ladder_references(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
+    graph.frames["f_001"].status = "image_composed"
+    graph.frames["f_001"].composed_image_path = "frames/composed/f_001_gen.png"
+    graph.frames["f_002"].status = "image_composed"
+    graph.frames["f_002"].composed_image_path = "frames/composed/f_002_gen.png"
 
-    f001_rel = "frames/composed/f_001_gen.png"
-    _write_frame(tmp_path / f001_rel)
+    for idx in range(3, 7):
+        frame_id = f"f_{idx:03d}"
+        previous_id = f"f_{idx - 1:03d}"
+        graph.frames[frame_id] = graph.frames[previous_id].model_copy(
+            update={
+                "frame_id": frame_id,
+                "sequence_index": idx,
+                "previous_frame_id": previous_id,
+                "next_frame_id": f"f_{idx + 1:03d}" if idx < 6 else None,
+                "composed_image_path": f"frames/composed/{frame_id}_gen.png",
+                "status": "pending" if idx == 6 else "image_composed",
+            }
+        )
+    graph.frame_order = [f"f_{idx:03d}" for idx in range(1, 7)]
 
-    selected = select_frame_ladder_reference(
+    for idx in range(1, 6):
+        _write_frame(tmp_path / f"frames/composed/f_{idx:03d}_gen.png")
+
+    selected = prior_frame_ladder_references(
         graph,
-        "f_002",
-        {"f_001": f001_rel},
+        "f_006",
         project_dir=tmp_path,
-        lookback=12,
     )
 
-    assert selected == ("f_001", f001_rel)
+    assert selected == [
+        ("f_005", "frames/composed/f_005_gen.png"),
+        ("f_004", "frames/composed/f_004_gen.png"),
+        ("f_003", "frames/composed/f_003_gen.png"),
+        ("f_002", "frames/composed/f_002_gen.png"),
+    ]
 
 
 def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input() -> None:
@@ -51,16 +74,55 @@ def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input(
 
     updated = apply_frame_continuity_ladder(
         prompt_data,
-        previous_frame_id="f_001",
-        previous_rel="frames/composed/f_001_gen.png",
+        prior_frames=[
+            ("f_002", "frames/composed/f_002_gen.png"),
+            ("f_001", "frames/composed/f_001_gen.png"),
+        ],
     )
 
     assert updated["reference_images"] == [
+        "frames/composed/f_002_gen.png",
         "frames/composed/f_001_gen.png",
         "cast/composites/cast_nova_ref.png",
     ]
+    assert updated["continuity_ladder_references"] == [
+        {"frame_id": "f_002", "path": "frames/composed/f_002_gen.png"},
+        {"frame_id": "f_001", "path": "frames/composed/f_001_gen.png"},
+    ]
     assert "CONTINUITY LADDER" in updated["prompt"]
+    assert "cast_visible" in updated["prompt"]
+    assert "state-level reference images remain authoritative" in updated["prompt"]
+    assert "f_002" in updated["prompt"]
     assert "f_001" in updated["prompt"]
+
+
+def test_reference_pack_keeps_four_prior_frame_inputs_ahead_of_state_refs(tmp_path: Path) -> None:
+    refs: list[Path] = []
+    for idx in range(4, 0, -1):
+        rel = Path("frames") / "composed" / f"f_{idx:03d}_gen.png"
+        _write_frame(tmp_path / rel)
+        refs.append(tmp_path / rel)
+
+    cast_ref = tmp_path / "cast" / "states" / "cast_nova_state_wet_coat.png"
+    _write_frame(cast_ref)
+    refs.append(cast_ref)
+
+    packed = build_reference_pack(
+        pack_dir=tmp_path / "pack",
+        prompt_text="Generate one final cinematic frame.",
+        reference_images=refs,
+    )
+
+    packed_names = [path.name for path in packed.reference_images]
+    assert packed_names[:4] == [
+        "previous_1.jpg",
+        "previous_2.jpg",
+        "previous_3.jpg",
+        "previous_4.jpg",
+    ]
+    assert packed_names[4] == "cast.jpg"
+    assert "previous-frame continuity guide (most recent)" in packed.prompt_text
+    assert "previous-frame continuity guide (4 back)" in packed.prompt_text
 
 
 def test_existing_frame_image_reuse_requires_graph_owned_current_path(tmp_path: Path) -> None:

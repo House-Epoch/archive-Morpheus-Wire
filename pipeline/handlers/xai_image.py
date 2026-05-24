@@ -131,6 +131,8 @@ class XAIImageHandler(BaseHandler):
                 model=model,
                 response=response,
                 endpoint=endpoint,
+                prompt=inp.prompt,
+                output_path=output_path,
                 reference_count=billed_ref_count,
                 aspect_ratio=_normalize_xai_aspect_ratio(inp.aspect_ratio),
                 resolution=_normalize_xai_resolution(inp.resolution),
@@ -251,6 +253,8 @@ class XAIImageHandler(BaseHandler):
         model: str,
         response: dict[str, Any],
         endpoint: str,
+        prompt: str,
+        output_path: Path,
         reference_count: int,
         aspect_ratio: str,
         resolution: str,
@@ -279,11 +283,18 @@ class XAIImageHandler(BaseHandler):
         trace = _trace_fields(extra_headers)
         metadata: dict[str, Any] = {
             "handler": self.handler_name,
+            "media_generation": True,
+            "generation_kind": "image",
+            "asset_kind": "xai_image",
             "endpoint": endpoint,
             "response_id": str(response.get("id") or "") or None,
             "aspect_ratio": aspect_ratio,
             "resolution": resolution,
             "reference_count": reference_count,
+            "reference_image_count": reference_count,
+            "request_input_chars": len(prompt or ""),
+            "request_prompt_chars": len(prompt or ""),
+            "output_asset_path": "/".join(output_path.parts[-3:]),
             "rescue_reason": rescue_reason or None,
         }
         metadata.update({key: value for key, value in trace.items() if value})

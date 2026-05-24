@@ -12,8 +12,11 @@ from pipeline.graph.phase2_node_rep import (
     _dialogue_policy_from_onboarding,
     _estimate_dialogue_required_duration,
     _frame_id_for,
+    _frame_contract_schema,
+    _normalize_frame_writer_bundles,
     _parse_scene_blocks,
     _run_scene_stager,
+    _run_prose_writer,
     _run_checkpointed_jobs,
     _run_rep_coordination_wave,
     _write_scene_drafts,
@@ -23,7 +26,7 @@ from pipeline.graph.phase2_node_rep import (
 from pipeline.graph.schema import CastFrameRole, ProjectNode, PropFrameRole
 
 
-def test_checkpointed_jobs_repush_missing_nodes(tmp_path: Path) -> None:
+def test_checkpointed_jobs_repush_missing_nodes(tmp_path: Path, capsys) -> None:
     attempts = {"node_a": 0, "node_b": 0}
 
     async def node_a() -> dict:
@@ -42,8 +45,16 @@ def test_checkpointed_jobs_repush_missing_nodes(tmp_path: Path) -> None:
     ]
 
     results, metadata = asyncio.run(
-        _run_checkpointed_jobs(tmp_path, namespace="test_namespace", tier="test_tier", jobs=jobs)
+        _run_checkpointed_jobs(
+            tmp_path,
+            namespace="test_namespace",
+            tier="test_tier",
+            jobs=jobs,
+            progress_kind="stage2_node",
+            progress_action="test_node",
+        )
     )
+    progress_output = capsys.readouterr().out
 
     assert [result["id"] for result in results] == ["node_a", "node_b"]
     assert attempts == {"node_a": 1, "node_b": 2}
@@ -51,6 +62,11 @@ def test_checkpointed_jobs_repush_missing_nodes(tmp_path: Path) -> None:
     assert metadata["waves"][0]["failed_or_rejected"] == 1
     assert metadata["waves"][1]["completed"] == 1
     assert metadata["missing"] == 0
+    assert "[ACTIVITY] kind=stage2_node id=node_a action=test_node" in progress_output
+    assert "detail=retry_after_bad_shape" in progress_output
+    assert "[CHECKPOINT] kind=stage2_node id=node_a status=succeeded" in progress_output
+    assert "[CHECKPOINT] kind=stage2_node id=node_b status=failed" not in progress_output
+    assert "[CHECKPOINT] kind=stage2_node id=node_b status=succeeded" in progress_output
 
     async def should_not_run() -> dict:
         raise AssertionError("checkpointed node should have been reused")
@@ -65,12 +81,40 @@ def test_checkpointed_jobs_repush_missing_nodes(tmp_path: Path) -> None:
             namespace="test_namespace",
             tier="test_tier",
             jobs=resumed_jobs,
+            progress_kind="stage2_node",
+            progress_action="test_node",
         )
     )
+    resumed_progress_output = capsys.readouterr().out
 
     assert [result["id"] for result in resumed_results] == ["node_a", "node_b"]
     assert resumed_metadata["reused"] == 2
     assert resumed_metadata["waves"] == []
+    assert "detail=reused_checkpoint" in resumed_progress_output
+
+
+def test_checkpointed_jobs_emit_failed_only_for_terminal_missing(tmp_path: Path, capsys) -> None:
+    async def bad_node() -> dict:
+        return {"id": "wrong"}
+
+    results, metadata = asyncio.run(
+        _run_checkpointed_jobs(
+            tmp_path,
+            namespace="missing_namespace",
+            tier="missing_tier",
+            jobs=[("node_a", "node_a", bad_node, lambda payload: payload.get("id") == "node_a")],
+            max_waves=1,
+            progress_kind="stage2_node",
+            progress_action="test_node",
+        )
+    )
+    progress_output = capsys.readouterr().out
+
+    assert isinstance(results[0], RuntimeError)
+    assert metadata["missing"] == 1
+    assert "detail=retry_after_bad_shape" in progress_output
+    assert "[CHECKPOINT] kind=stage2_node id=node_a status=failed" in progress_output
+    assert "error_type=MissingAfterCheckpointWaves" in progress_output
 
 
 def _contract(scene_id: str, local_frame: int, *, has_dialogue: bool = False) -> dict:
@@ -131,7 +175,31 @@ def _contract(scene_id: str, local_frame: int, *, has_dialogue: bool = False) ->
             "coverage": "primary" if has_dialogue else "none",
             "coverage_anchor": "nearest" if has_dialogue else "action_only",
         },
+        "shot_variation": {
+            "shot_type": "medium_single",
+            "prior_frame_relation": "new_setup" if local_frame == 1 else "coverage_break",
+            "variation_reason": "test frame should vary from the prior setup",
+            "target_focus": "cast",
+            "partial_subjects": [],
+        },
+        "shot_type_sensitivities": [],
+        "cast_bundles": [],
+        "prop_bundles": [],
+        "field_sensitivities": [],
     }
+
+
+def test_frame_contract_writer_schema_accepts_manifest_state_contract_fields() -> None:
+    schema = _frame_contract_schema()
+    cast_fields = schema["properties"]["cast_bundles"]["items"]["properties"]["fields"]
+    prop_fields = schema["properties"]["prop_bundles"]["items"]["properties"]["fields"]
+
+    assert "active_state_tag" in cast_fields["required"]
+    assert "active_age" in cast_fields["required"]
+    assert "active_state_tag" in prop_fields["required"]
+    assert "state" in prop_fields["required"]
+    assert "condition_or_action" in prop_fields["required"]
+    assert "spatial_position" in prop_fields["required"]
 
 
 def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path: Path) -> None:
@@ -253,6 +321,7 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     assert "///FRAME_CONTRACT: beat_id=scene_01 | local_frame=1" in text
     assert "LYRA\n(low and certain)\n    Hold the wire." in text
     assert "| shot_description:" in text
+    assert "| shot_variation.shot_type:" in text
     assert "hold on Lyra as she chooses" in text
     assert "| dialogue.coverage: primary" in text
     assert "primary_focus" not in text
@@ -280,6 +349,8 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     assert graph.dialogue == {}
     assert graph.frames["f_002"].dialogue[0].text == "Hold the wire."
     assert graph.frames["f_002"].dialogue[0].text_coordinate == "dlg_f_002_01"
+    assert "shot type" in graph.frames["f_002"].shot_description
+    assert graph.frames["f_002"].sensitivity_hints is not None
     lyra_state = next(item for item in graph.frames["f_002"].cast_visible if item.cast_id == "cast_lyra")
     prop_state = next(item for item in graph.frames["f_001"].prop_visible if item.prop_id == "prop_coin")
     assert lyra_state.frame_role == CastFrameRole.SUBJECT
@@ -401,6 +472,196 @@ def test_rep_coordination_wave_repairs_neighbor_sensitivities(monkeypatch) -> No
     assert {"dialogue_binding", "eyeline_geometry", "pacing_variation", "holder_visibility"} <= {
         sensitivity["kind"] for sensitivity in wave["sensitivities"]
     }
+
+
+def test_rep_coordination_wave_breaks_adjacent_repeated_shot_signatures(monkeypatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS", raising=False)
+    scene = {
+        "scene_id": "scene_01",
+        "title": "Quiet Exchange",
+        "cast_in_scene": ["cast_lyra"],
+        "prop_in_scene": [],
+        "mood": ["measured"],
+        "pacing": "slow-burn",
+    }
+    frame_spawn = [
+        (
+            scene,
+            {"local_frame": i, "cast_in_frame": ["cast_lyra"], "prop_in_frame": [], "has_dialogue": False},
+            _frame_id_for("scene_01", i),
+        )
+        for i in range(1, 4)
+    ]
+    contracts = [_contract("scene_01", i) for i in range(1, 4)]
+
+    wave = _run_rep_coordination_wave(
+        {"scenes": [scene]},
+        frame_spawn,
+        contracts,
+        [],
+        [],
+    )
+
+    assert contracts[1]["composition"]["angle"] != contracts[0]["composition"]["angle"]
+    assert contracts[1]["shot_variation"]["prior_frame_relation"] in {"angle_change", "movement_break"}
+    assert contracts[1]["shot_type_sensitivities"]
+    assert "shot_type_variation" in {sensitivity["kind"] for sensitivity in wave["sensitivities"]}
+
+
+def test_frame_writer_bundles_replace_t3_agent_calls() -> None:
+    scene = {
+        "scene_id": "scene_01",
+        "title": "Signal",
+        "cast_states": {"cast_lyra": "base"},
+    }
+    frame_id = _frame_id_for("scene_01", 1)
+    marker = {
+        "local_frame": 1,
+        "cast_in_frame": ["cast_lyra"],
+        "prop_in_frame": ["prop_coin"],
+        "has_dialogue": False,
+    }
+    contract = _contract("scene_01", 1)
+    contract["cast_bundles"] = [
+        {
+            "frame_id": frame_id,
+            "cast_id": "cast_lyra",
+            "fields": {
+                "screen_position": "frame_center",
+                "facing_direction": "forward",
+                "eye_direction": "at_target",
+                "looking_at": "prop_coin",
+                "posture": "standing",
+                "frame_role": "subject",
+                "emotion": "focused",
+                "emotion_intensity": 0.7,
+                "action": "holds the signal",
+                "movement": "keeps the signal steady",
+                "acting_cue": "stay exact",
+                "voice_quality": "silent",
+            },
+        }
+    ]
+    contract["prop_bundles"] = [
+        {
+            "frame_id": frame_id,
+            "prop_id": "prop_coin",
+            "fields": {
+                "frame_role": "active_held",
+                "screen_position": "foreground",
+                "holder_cast_id": "cast_lyra",
+                "condition": "lit",
+                "interacting_cast": ["cast_lyra"],
+            },
+        }
+    ]
+    summary = {"errors": []}
+
+    cast_bundles, prop_bundles, cast_stubs, prop_stubs = _normalize_frame_writer_bundles(
+        frame_spawn=[(scene, marker, frame_id)],
+        contract_by_frame={frame_id: contract},
+        summary=summary,
+    )
+
+    assert cast_stubs == 0
+    assert prop_stubs == 0
+    assert summary["errors"] == []
+    assert cast_bundles[0]["source"] == "frame_contract_writer"
+    assert cast_bundles[0]["fields"]["looking_at"] == "prop_coin"
+    assert prop_bundles[0]["source"] == "frame_contract_writer"
+    assert prop_bundles[0]["fields"]["holder_cast_id"] == "cast_lyra"
+
+
+def test_frame_writer_missing_bundles_backfill_stubs() -> None:
+    scene = {
+        "scene_id": "scene_01",
+        "title": "Signal",
+        "cast_states": {"cast_lyra": "base"},
+    }
+    frame_id = _frame_id_for("scene_01", 1)
+    marker = {
+        "local_frame": 1,
+        "cast_in_frame": ["cast_lyra"],
+        "prop_in_frame": ["prop_coin"],
+        "has_dialogue": False,
+    }
+    contract = _contract("scene_01", 1)
+    summary = {"errors": []}
+
+    cast_bundles, prop_bundles, cast_stubs, prop_stubs = _normalize_frame_writer_bundles(
+        frame_spawn=[(scene, marker, frame_id)],
+        contract_by_frame={frame_id: contract},
+        summary=summary,
+    )
+
+    assert cast_stubs == 1
+    assert prop_stubs == 1
+    assert cast_bundles[0]["fields"]["frame_role"] == "subject"
+    assert prop_bundles[0]["fields"]["frame_role"] == "passive_present"
+    assert {error["error"] for error in summary["errors"]} == {
+        "FrameContractMissingCastBundle",
+        "FrameContractMissingPropBundle",
+    }
+
+
+def test_rep_coordination_wave_publishes_frame_writer_shared_sensitivities(monkeypatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS", raising=False)
+    scene = {
+        "scene_id": "scene_01",
+        "title": "Signal",
+        "cast_in_scene": [],
+        "prop_in_scene": [],
+        "mood": ["calm"],
+    }
+    frame_id = _frame_id_for("scene_01", 1)
+    frame_spawn = [
+        (
+            scene,
+            {"local_frame": 1, "cast_in_frame": [], "prop_in_frame": [], "has_dialogue": False},
+            frame_id,
+        )
+    ]
+    contract = _contract("scene_01", 1)
+    contract["field_sensitivities"] = [
+        {
+            "field_path": "cast_lyra.screen_position",
+            "relation_axis": "cast_to_action",
+            "rhythm_role": "beat_1_setup",
+            "counterfactual": "Repeating the same angle would flatten the next beat.",
+            "predicted_delta": "next frame should change angle or distance",
+            "communication_target": "next_frame",
+            "confidence": 0.81,
+        }
+    ]
+    contract["shot_type_sensitivities"] = [
+        {
+            "prior_frame_id": "",
+            "repeated_signature": "medium_single / medium / eye_level / static / cast",
+            "proposed_break": "use an environmental insert before returning to cast",
+            "affected_fields": ["shot_variation.shot_type", "composition.focus"],
+            "confidence": 0.72,
+        }
+    ]
+
+    wave = _run_rep_coordination_wave(
+        {"scenes": [scene]},
+        frame_spawn,
+        [contract],
+        [],
+        [],
+    )
+
+    assert wave["adjustments_applied"] == 0
+    assert wave["sensitivities_reported"] == 2
+    published = {sensitivity["kind"]: sensitivity for sensitivity in wave["sensitivities"]}
+    assert published["frame_writer_field_sensitivity"]["applied"] is False
+    assert published["frame_writer_field_sensitivity"]["field"] == "cast.cast_lyra.screen_position"
+    assert published["frame_writer_field_sensitivity"]["communication_target"] == "next_frame"
+    assert published["frame_writer_field_sensitivity"]["relation_axis"] == "cast_to_action"
+    assert published["frame_writer_field_sensitivity"]["rhythm_role"] == "beat_1_setup"
+    assert published["shot_type_sensitivity"]["proposed_value"] == "use an environmental insert before returning to cast"
+    assert published["shot_type_sensitivity"]["relation_axis"] == "subject_to_shot"
+    assert published["shot_type_sensitivity"]["rhythm_role"] == "expressive_insert"
 
 
 def test_rep_coordination_wave_preserves_occupied_fields_by_default(monkeypatch) -> None:
@@ -695,6 +956,220 @@ def test_parse_scene_blocks_uses_stage1_frame_blueprints_as_exact_budget() -> No
     assert scenes[0]["frame_blueprints"][1]["cast_frame_state_maps"]["acting_cue"]["cast_zane"] == "deliver it quickly"
     assert scenes[0]["frame_blueprints"][1]["cast_frame_state_maps"]["voice_quality"]["cast_zane"] == "urgent and clear"
     assert scenes[0]["frame_blueprints"][1]["background_sound"] == "low command room hum"
+
+
+def test_manifest_projection_preserves_cast_prop_state_tags_into_stage2_contract(tmp_path: Path) -> None:
+    projection = "\n".join(
+        [
+            "///BEAT: id=scene_01 | title=Signal | location=loc_kiosk | time_of_day=night | int_ext=INT | cast=cast_nova | props=prop_prism",
+            "/// cast:cast_nova | cam:north | loc:loc_kiosk | cast_states:cast_nova=courier_utility_jacket | active_age:cast_nova=default | screen_position:cast_nova=frame_center | looking_at:cast_nova=prop_prism | facing_towards:cast_nova=forward | eye_direction:cast_nova=at_target | frame_role:cast_nova=subject | posture:cast_nova=standing | emotion:cast_nova=focused | emotion_intensity:cast_nova=0.7 | action:cast_nova=raises the prism | movement:cast_nova=lifts the prism toward eye line | acting_cue:cast_nova=notice the signal | voice_quality:cast_nova=silent | background_sound:soft electrical hum | background_action:kiosk light flickers | ambient_motion:cyan light pulse | suggested_duration:2",
+            "Nova raises the prism into the kiosk light.",
+            "///FRAME_CONTRACT: beat_id=scene_01 | local_frame=1",
+            "| action_summary: cast_nova raises the prism",
+            "| suggested_duration: 2",
+            "| visual_flow_element: action",
+            "| cast.cast_nova.active_state_tag: courier_utility_jacket",
+            "| cast.cast_nova.active_age: default",
+            "| prop.prop_prism.active_state_tag: projecting_map",
+            "| prop.prop_prism.state: projecting_map",
+            "| prop.prop_prism.frame_role: active_held",
+            "| prop.prop_prism.holder_cast_id: cast_nova",
+            "| prop.prop_prism.screen_position: foreground",
+            "| prop.prop_prism.condition: projecting cyan map",
+            "| prop.prop_prism.condition_or_action: projecting cyan map",
+            "| prop.prop_prism.spatial_position: in Nova's hand",
+            "| location.loc_kiosk.atmosphere_override: kiosk glass throws cyan reflections",
+            "| location.loc_kiosk.lighting_override: cyan side light from the prism",
+        ]
+    )
+
+    scenes = _parse_scene_blocks(
+        projection,
+        manifest={},
+        onboarding={"frameBudget": 1},
+        scene_map={},
+    )
+    scene = scenes[0]
+    blueprint = scene["frame_blueprints"][0]
+    assert blueprint["cast_states_map"] == {"cast_nova": "courier_utility_jacket"}
+    assert blueprint["cast_frame_state_maps"]["active_age"] == {"cast_nova": "default"}
+    assert blueprint["prop_frame_state_maps"]["prop_active_state_tag"] == {"prop_prism": "projecting_map"}
+    assert blueprint["prop_frame_state_maps"]["prop_state"] == {"prop_prism": "projecting_map"}
+    assert blueprint["prop_frame_state_maps"]["prop_condition"] == {"prop_prism": "projecting cyan map"}
+    assert blueprint["location_frame_state"]["atmosphere_override"] == "kiosk glass throws cyan reflections"
+    assert blueprint["location_frame_state"]["lighting_override"] == "cyan side light from the prism"
+
+    class FailingLLM:
+        async def generate_json(self, **_kwargs):
+            raise AssertionError("stage1 parser markers should skip stager LLM")
+
+    stager = asyncio.run(
+        _run_scene_stager(
+            FailingLLM(),
+            scene,
+            ["cast_nova"],
+            ["prop_prism"],
+            {},
+            asyncio.Semaphore(1),
+            "system",
+        )
+    )
+    marker = stager["markers"][0]
+    frame_id = _frame_id_for("scene_01", 1)
+    contract = _contract("scene_01", 1)
+    contract["cast_bundles"] = [
+        {
+            "frame_id": frame_id,
+            "cast_id": "cast_nova",
+            "fields": {
+                "screen_position": "frame_center",
+                "facing_direction": "forward",
+                "eye_direction": "at_target",
+                "looking_at": "prop_prism",
+                "posture": "standing",
+                "frame_role": "subject",
+                "emotion": "focused",
+                "emotion_intensity": 0.7,
+                "action": "raises the prism",
+                "movement": "Stage 2 drifted movement",
+                "acting_cue": "notice the signal",
+                "voice_quality": "silent",
+            },
+        }
+    ]
+    contract["prop_bundles"] = [
+        {
+            "frame_id": frame_id,
+            "prop_id": "prop_prism",
+            "fields": {
+                "frame_role": "passive_present",
+                "screen_position": "midground",
+                "holder_cast_id": "",
+                "condition": "generic glow",
+                "interacting_cast": [],
+            },
+        }
+    ]
+    summary = {"errors": []}
+    cast_bundles, prop_bundles, _cast_stubs, _prop_stubs = _normalize_frame_writer_bundles(
+        frame_spawn=[(scene, marker, frame_id)],
+        contract_by_frame={frame_id: contract},
+        summary=summary,
+    )
+
+    _run_rep_coordination_wave(
+        {"scenes": [scene]},
+        [(scene, marker, frame_id)],
+        [contract],
+        cast_bundles,
+        prop_bundles,
+    )
+
+    assert cast_bundles[0]["fields"]["active_state_tag"] == "courier_utility_jacket"
+    assert cast_bundles[0]["fields"]["active_age"] == "default"
+    assert prop_bundles[0]["fields"]["active_state_tag"] == "projecting_map"
+    assert prop_bundles[0]["fields"]["state"] == "projecting_map"
+    assert prop_bundles[0]["fields"]["condition"] == "projecting cyan map"
+
+    text = assemble_creative_output(
+        {"scenes": [scene]},
+        [
+            {
+                "scene_id": "scene_01",
+                "entry_conditions": "The kiosk is active.",
+                "prose_paragraphs": ["Nova raises the prism into the kiosk light."],
+                "dialogue_lines": [],
+                "exit_conditions": "The map remains visible.",
+                "continuity_carries_forward": "prism map",
+            }
+        ],
+        [stager],
+        [contract],
+        cast_bundles,
+        prop_bundles,
+    )
+    assert "cast_states:cast_nova=courier_utility_jacket" in text
+    assert "active_age:cast_nova=default" in text
+    assert "| cast.cast_nova.active_state_tag: courier_utility_jacket" in text
+    assert "| prop.prop_prism.active_state_tag: projecting_map" in text
+    assert "| prop.prop_prism.state: projecting_map" in text
+    assert "| location.loc_kiosk.atmosphere_override: kiosk glass throws cyan reflections" in text
+    assert "| location.loc_kiosk.lighting_override: cyan side light from the prism" in text
+
+    co_dir = tmp_path / "creative_output"
+    co_dir.mkdir()
+    (co_dir / "outline_skeleton.md").write_text(
+        "\n".join(
+            [
+                "///CAST: id=cast_nova | name=Nova | role=courier | state_tags=base,courier_utility_jacket",
+                "///LOCATION: id=loc_kiosk | name=Kiosk | description=signal kiosk",
+                "///PROP: id=prop_prism | name=Signal Prism | description=glass prism",
+                "[//:variants /:state_tag=projecting_map /:name=Projecting Map /:description=cyan map projection]",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (co_dir / "creative_output.md").write_text(text, encoding="utf-8")
+    graph = parse_cc_output(tmp_path, ProjectNode(project_id="proj_test", title="Test"))
+    assert graph.frames["f_001"].cast_visible[0].active_state_tag == "courier_utility_jacket"
+    assert graph.frames["f_001"].cast_visible[0].active_age == "default"
+    assert graph.frames["f_001"].prop_visible[0].active_state_tag == "projecting_map"
+    assert graph.frames["f_001"].prop_visible[0].state == "projecting_map"
+    assert graph.frames["f_001"].location_atmosphere_override == "kiosk glass throws cyan reflections"
+    assert graph.frames["f_001"].location_lighting_override == "cyan side light from the prism"
+
+
+def test_stage2_context_files_are_user_prompt_context_not_system_prompt() -> None:
+    captured: dict[str, str] = {}
+
+    class CapturingLLM:
+        async def generate_json(self, **kwargs):
+            captured["prompt"] = kwargs.get("prompt") or ""
+            captured["system_prompt"] = kwargs.get("system_prompt") or ""
+            return {
+                "scene_id": "scene_01",
+                "entry_conditions": "The scene is ready.",
+                "prose_paragraphs": ["Nova holds the frame while the signal wakes."],
+                "dialogue_lines": [],
+                "exit_conditions": "The signal remains active.",
+                "continuity_carries_forward": "signal",
+            }
+
+    asyncio.run(
+        _run_prose_writer(
+            CapturingLLM(),
+            {
+                "scene_id": "scene_01",
+                "title": "Signal",
+                "location": "loc_kiosk",
+                "frame_count": 1,
+                "cast_in_scene": ["cast_nova"],
+                "mood": ["focused"],
+            },
+            {"cast_nova": {"name": "Nova", "role": "courier"}},
+            {},
+            asyncio.Semaphore(1),
+            "SYSTEM ROLE ONLY",
+            {},
+            [
+                {
+                    "path": "creative_output/manifest.md",
+                    "source": "stage1_manifest",
+                    "text": "///Frames\n/:Cast_Visible:Nova::courier_utility_jacket::default",
+                },
+                {
+                    "path": "creative_output/derived_outline_from_manifest.md",
+                    "source": "derived_from_manifest",
+                    "text": "/// cast:cast_nova | cast_states:cast_nova=courier_utility_jacket",
+                },
+            ],
+        )
+    )
+
+    assert "### context_file: creative_output/manifest.md" in captured["prompt"]
+    assert "### context_file: creative_output/derived_outline_from_manifest.md" in captured["prompt"]
+    assert "courier_utility_jacket" in captured["prompt"]
+    assert captured["system_prompt"] == "SYSTEM ROLE ONLY"
 
 
 def test_dialogue_policy_prevents_strict_gist_synthesis_but_accepts_frame_lines() -> None:

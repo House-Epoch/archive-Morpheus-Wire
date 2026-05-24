@@ -130,8 +130,6 @@ def _build_cast_variant_entities(
 ) -> list[dict[str, Any]]:
     """Emit one top-level entity row per non-base cast state_variant."""
     state_variants = graph_item.get("state_variants") or {}
-    if not isinstance(state_variants, dict):
-        return []
     base_composite_path = (
         graph_item.get("composite_path")
         or graph_item.get("storage_object_path")
@@ -139,21 +137,33 @@ def _build_cast_variant_entities(
     )
     base_available = bool((base_composite_path or "").strip())
     rows: list[dict[str, Any]] = []
-    for tag, raw in sorted(state_variants.items()):
+    if not isinstance(state_variants, dict):
+        state_variants = {}
+
+    def _append_variant(
+        tag: str,
+        raw: dict[str, Any],
+        *,
+        age_tag: str = "default",
+        base_path: str | None = None,
+    ) -> None:
         tag_clean = str(tag or "").strip()
         if not tag_clean or tag_clean == "base":
-            continue
-        if not isinstance(raw, dict):
-            continue
+            return
         variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
+        variant_base_available = bool((base_path or base_composite_path or "").strip())
         if variant_image_path:
             status = "ready"
-        elif not base_available:
+        elif not variant_base_available:
             status = "skipped"
         else:
             status = "pending"
+        is_age_variant = age_tag not in {"", "default"}
+        row_tag = f"{age_tag}:{tag_clean}" if is_age_variant else tag_clean
         pretty_tag = tag_clean.replace("_", " ")
-        display_name = f"{base_name} ({pretty_tag})" if base_name else f"{cast_id} ({pretty_tag})"
+        pretty_age = age_tag.replace("_", " ")
+        display_suffix = f"{pretty_age} / {pretty_tag}" if is_age_variant else pretty_tag
+        display_name = f"{base_name} ({display_suffix})" if base_name else f"{cast_id} ({display_suffix})"
         image_url = (
             _project_file_url(project_dir, variant_image_path)
             if variant_image_path
@@ -161,20 +171,21 @@ def _build_cast_variant_entities(
         )
         rows.append(
             {
-                "id": f"{cast_id}:{tag_clean}",
+                "id": f"{cast_id}:{row_tag}",
                 "type": "cast_variant",
                 "parentId": cast_id,
-                "tag": tag_clean,
+                "tag": row_tag,
                 "name": display_name,
                 "description": str(raw.get("description") or "").strip()
-                or f"State variant of {base_name or cast_id}: {pretty_tag}",
-                "storySummary": str(raw.get("description") or "").strip(),
+                or f"State variant of {base_name or cast_id}: {display_suffix}",
+                "storySummary": str(raw.get("summary") or raw.get("description") or "").strip(),
                 "imageUrl": image_url,
                 "status": status,
                 "triggerFrame": raw.get("trigger_frame") or None,
                 "metadata": {
                     "parent_cast_id": cast_id,
                     "parent_name": base_name,
+                    "age_tag": age_tag,
                     "state_tag": tag_clean,
                     "derived_from": raw.get("derived_from") or "base",
                     "media_path": variant_image_path,
@@ -183,6 +194,27 @@ def _build_cast_variant_entities(
                 },
             }
         )
+
+    for tag, raw in sorted(state_variants.items()):
+        if isinstance(raw, dict):
+            _append_variant(str(tag), raw)
+
+    age_variants = graph_item.get("age_variants") or {}
+    if isinstance(age_variants, dict):
+        for age_tag, age_raw in sorted(age_variants.items()):
+            if not isinstance(age_raw, dict):
+                continue
+            age_clean = str(age_raw.get("tag") or age_tag or "").strip()
+            if not age_clean:
+                age_clean = "default"
+            age_base_path = (
+                str(age_raw.get("media_path") or age_raw.get("image_path") or "").strip()
+                or str(base_composite_path or "").strip()
+            )
+            states = age_raw.get("states") if isinstance(age_raw.get("states"), dict) else {}
+            for tag, raw in sorted(states.items()):
+                if isinstance(raw, dict):
+                    _append_variant(str(tag), raw, age_tag=age_clean, base_path=age_base_path)
     return rows
 
 
@@ -193,8 +225,6 @@ def _build_cast_state_variants(
 ) -> list[dict[str, Any]]:
     """Build the per-variant payload the frontend renders as placeholder cards."""
     state_variants = graph_item.get("state_variants") or {}
-    if not isinstance(state_variants, dict):
-        return []
     base_composite_path = (
         graph_item.get("composite_path")
         or graph_item.get("storage_object_path")
@@ -202,13 +232,81 @@ def _build_cast_state_variants(
     )
     base_available = bool((base_composite_path or "").strip())
     variants: list[dict[str, Any]] = []
-    for tag, raw in sorted(state_variants.items()):
+
+    def _append_variant(
+        tag: str,
+        raw: dict[str, Any],
+        *,
+        age_tag: str = "default",
+        base_path: str | None = None,
+    ) -> None:
         tag_clean = str(tag or "").strip()
         if not tag_clean or tag_clean == "base":
-            continue
+            return
+        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
+        variant_base_available = bool((base_path or base_composite_path or "").strip())
+        if variant_image_path:
+            status = "ready"
+        elif not variant_base_available:
+            status = "skipped"
+        else:
+            status = "pending"
+        is_age_variant = age_tag not in {"", "default"}
+        row_tag = f"{age_tag}:{tag_clean}" if is_age_variant else tag_clean
+        variants.append(
+            {
+                "tag": row_tag,
+                "ageTag": age_tag,
+                "stateTag": tag_clean,
+                "summary": (str(raw.get("summary") or "").strip() or None),
+                "description": (str(raw.get("description") or "").strip() or None),
+                "imageUrl": _project_file_url(project_dir, variant_image_path) if variant_image_path else None,
+                "mediaPath": variant_image_path,
+                "status": status,
+                "triggerFrame": raw.get("trigger_frame") or None,
+            }
+        )
+    if isinstance(state_variants, dict):
+        for tag, raw in sorted(state_variants.items()):
+            if isinstance(raw, dict):
+                _append_variant(str(tag), raw)
+
+    age_variants = graph_item.get("age_variants") or {}
+    if isinstance(age_variants, dict):
+        for age_tag, age_raw in sorted(age_variants.items()):
+            if not isinstance(age_raw, dict):
+                continue
+            age_clean = str(age_raw.get("tag") or age_tag or "").strip()
+            if not age_clean:
+                age_clean = "default"
+            age_base_path = (
+                str(age_raw.get("media_path") or age_raw.get("image_path") or "").strip()
+                or str(base_composite_path or "").strip()
+            )
+            states = age_raw.get("states") if isinstance(age_raw.get("states"), dict) else {}
+            for tag, raw in sorted(states.items()):
+                if isinstance(raw, dict):
+                    _append_variant(str(tag), raw, age_tag=age_clean, base_path=age_base_path)
+    return variants
+
+
+def _build_prop_state_variants(
+    project_dir: Path,
+    graph_item: dict[str, Any],
+) -> list[dict[str, Any]]:
+    state_variants = graph_item.get("state_variants") or {}
+    if not isinstance(state_variants, dict):
+        return []
+    base_image_path = graph_item.get("image_path") or graph_item.get("storage_object_path") or ""
+    base_available = bool(str(base_image_path or "").strip())
+    variants: list[dict[str, Any]] = []
+    for tag, raw in sorted(state_variants.items()):
         if not isinstance(raw, dict):
             continue
-        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
+        tag_clean = str(tag or raw.get("state_tag") or "").strip()
+        if not tag_clean or tag_clean == "base":
+            continue
+        variant_image_path = str(raw.get("media_path") or raw.get("image_path") or "").strip() or None
         if variant_image_path:
             status = "ready"
         elif not base_available:
@@ -218,7 +316,11 @@ def _build_cast_state_variants(
         variants.append(
             {
                 "tag": tag_clean,
-                "description": (str(raw.get("description") or "").strip() or None),
+                "stateTag": tag_clean,
+                "description": (
+                    str(raw.get("description") or raw.get("appearance") or raw.get("operation") or "").strip()
+                    or None
+                ),
                 "imageUrl": _project_file_url(project_dir, variant_image_path) if variant_image_path else None,
                 "mediaPath": variant_image_path,
                 "status": status,
@@ -378,6 +480,46 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
         )
         seen_ids.add(("location", location_id))
 
+    graph_sublocations = _graph_registry(graph, "sublocations")
+    for sublocation_id, graph_item in graph_sublocations.items():
+        if ("location", sublocation_id) in seen_ids:
+            continue
+        if not isinstance(graph_item, dict):
+            continue
+        parent_id = str(graph_item.get("parent_location_id") or "").strip()
+        ready_rel_path = _resolve_entity_image_rel(
+            project_dir,
+            "location",
+            sublocation_id,
+            graph_item.get("primary_image_path") or graph_item.get("media_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        display_rel_path = _resolve_entity_image_display_rel(
+            project_dir,
+            "location",
+            sublocation_id,
+            graph_item.get("primary_image_path") or graph_item.get("media_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        metadata = dict(graph_item)
+        metadata.setdefault("parent_location_id", parent_id)
+        metadata.setdefault("is_sublocation", True)
+        entities.append(
+            {
+                "id": sublocation_id,
+                "type": "location",
+                "parentId": parent_id or None,
+                "tag": sublocation_id,
+                "name": graph_item.get("name") or sublocation_id,
+                "description": graph_item.get("description") or graph_item.get("appearance") or "",
+                "storySummary": _entity_story_summary("location", graph_item),
+                "imageUrl": _project_file_url(project_dir, display_rel_path),
+                "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "metadata": metadata,
+            }
+        )
+        seen_ids.add(("location", sublocation_id))
+
     graph_props = _graph_registry(graph, "props")
     for item in manifest.get("props") or []:
         prop_id = item.get("propId")
@@ -407,6 +549,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "storySummary": _entity_story_summary("prop", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": item.get("imageStatus") or graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "stateVariants": _build_prop_state_variants(project_dir, graph_item),
                 "metadata": graph_item,
             }
         )
@@ -438,6 +581,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "storySummary": _entity_story_summary("prop", graph_item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "stateVariants": _build_prop_state_variants(project_dir, graph_item),
                 "metadata": graph_item,
             }
         )

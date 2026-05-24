@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronLeft } from 'lucide-react';
+import { MorpheusRibbonAnimation } from './MorpheusRibbonAnimation';
 
 // Boot / access loading screen — ported from the brand Loading.html.
 // Renders an atmospheric night canvas with:
@@ -7,20 +10,20 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 //   • a rotating headline that cycles title / snippet / tip items
 //   • an ambient progress line + short user-facing status note
 //
-// The ribbon + light sweep is driven by an imperative rAF loop that mutates
-// path `d` attrs and gradient coords directly, matching the original HTML's
-// perf profile. React only renders the static SVG shell once. The rotating
-// headline + progress bar use React state (~4 updates/sec is cheap).
+// The ribbon + light sweep live in MorpheusRibbonAnimation so the exact same
+// brand motion can be reused in loaders, heroes, and logo slots.
 
 interface LoadingScreenProps {
-  // Optional override that replaces the first rotating-headline item. Used by
-  // the access boot flow to display auth progress ("Verifying whitelist…")
-  // while the rest of the cycle continues after the first dwell.
+  // Kept for backward-compatible call sites. Loader headline copy is generic
+  // by design and does not render caller-provided status, project, or path text.
   message?: string;
   headlineItems?: HeadlineItem[];
   compact?: boolean;
   showProgress?: boolean;
   bottomNote?: string;
+  showBackButton?: boolean;
+  onBack?: () => void;
+  backLabel?: string;
   // Total expected duration in seconds for the ambient progress line. The
   // line fills to 100 % over this window. 34 s matches the loader's original
   // "warming the wire" arc.
@@ -35,7 +38,6 @@ export interface HeadlineItem {
 }
 
 const HEADLINE_DEFAULT: HeadlineItem[] = [
-  { kind: 'title', text: 'Dream it. <em>Prompt it.</em> See it.' },
   { kind: 'snippet', kicker: 'Start', text: 'Bring a <em>script</em>, outline, image, or clear scene.' },
   {
     kind: 'tip',
@@ -79,182 +81,37 @@ const HEADLINE_DEFAULT: HeadlineItem[] = [
   },
 ];
 
-const ECHO_COUNT = 7;
-const TAU = Math.PI * 2;
-
-// Shared ribbon path formula. Mirrors the torus+fold parametrisation used
-// by AnimatedLogo and the original Loading.html script — see MorpheusLogo
-// for the same math at lower density.
-function generatePath(time: number, perspective = true): string {
-  const N = 24;
-  const stepsPerWrap = 90;
-  const total = N * stepsPerWrap;
-  const pts: string[] = [];
-  for (let i = 0; i <= total; i++) {
-    const v = (i / total) * 2 * Math.PI * N;
-    const u = v;
-    const X_core = 40 * Math.sin(u);
-    const Y_core = -15 * Math.cos(u) + 26 * Math.cos(3 * u) - 12 * Math.cos(2 * u);
-    const Z_core = 16 * Math.sin(2 * u);
-    const sweep = Math.sin(v / N);
-    const delta = 0.35 * sweep;
-    const Y_obj = Y_core * Math.cos(delta) - Z_core * Math.sin(delta);
-    const Z_obj = Y_core * Math.sin(delta) + Z_core * Math.cos(delta);
-    const rot = time * 0.8;
-    let Y_proj = Y_obj * Math.cos(rot) - Z_obj * Math.sin(rot);
-    const Z_proj = Y_obj * Math.sin(rot) + Z_obj * Math.cos(rot);
-    let X_proj = X_core;
-    if (perspective) {
-      const f = 150;
-      const s = f / (f + Z_proj);
-      X_proj *= s;
-      Y_proj *= s;
-    }
-    pts.push(`${(50 + X_proj).toFixed(3)},${(50 + Y_proj).toFixed(3)}`);
-  }
-  return `M ${pts.join(' L ')} Z`;
-}
-
-// Echo slinky config — every echo leads or trails the primary phase by
-// `delay × step` radians, so the bundle fans out and pulls back on breath.
-const ECHO_CONFIG = Array.from({ length: ECHO_COUNT }, (_, i) => {
-  const sign = i % 2 === 0 ? -1 : 1;
-  const step = Math.ceil((i + 1) / 2);
-  return { delay: sign * step, distance: step };
-});
-
 export function LoadingScreen({
-  message,
   headlineItems,
   compact = false,
   showProgress = true,
-  bottomNote = 'Dream · Connect · Build',
+  bottomNote = 'Dream · Connect · Create',
+  showBackButton,
+  onBack,
+  backLabel = 'Back',
   totalDurationSeconds = 34,
 }: LoadingScreenProps) {
-  // Build the headline cycle. If a `message` is provided, prepend it as the
-  // first title so the dwell opens with the authentication context the caller
-  // asked us to show — then fall through to the rotating tips.
+  // Keep loader copy generic: caller-provided status/project/path strings are
+  // intentionally ignored, and the remaining safe items shuffle per mount.
   const headline = useMemo<HeadlineItem[]>(() => {
     const base = headlineItems && headlineItems.length > 0 ? headlineItems : HEADLINE_DEFAULT;
-    if (!message) return base;
-    return [{ kind: 'title', text: escapeHtml(message) }, ...base];
-  }, [headlineItems, message]);
+    return shuffleHeadlineItems(base);
+  }, [headlineItems]);
 
   const [hlIdx, setHlIdx] = useState(0);
   const [progress, setProgress] = useState(0);
-
-  const ribbonBaseRef = useRef<SVGPathElement | null>(null);
-  const ribbonTraceRef = useRef<SVGPathElement | null>(null);
-  const ribbonTrace2Ref = useRef<SVGPathElement | null>(null);
-  const ribbonTraceGradRef = useRef<SVGLinearGradientElement | null>(null);
-  const echoRefs = useRef<(SVGPathElement | null)[]>([]);
-
-  // Imperative rAF loop — path data changes up to 60× per second; routing
-  // this through React state would trigger a reconcile per frame for
-  // ~15 000 path points and stutter on mid-tier GPUs.
-  useEffect(() => {
-    let raf = 0;
-    const t0 = performance.now();
-    let phase = 0;
-    let lastNow = performance.now();
-    let poseT = 0;
-    let armed = true;
-    let delay = 0;
-    let traceOpacity = 0;
-
-    const frame = (now: number) => {
-      const dtReal = Math.min(0.05, (now - lastNow) / 1000);
-      lastNow = now;
-      // Variable phase speed: dwells on the M (phase≈0) / W (phase≈π) poses,
-      // accelerates through the mid-transit.
-      const baseOmega = 0.8;
-      const speedFactor = 0.08 + Math.pow(Math.sin(phase), 2);
-      phase += baseOmega * speedFactor * dtReal;
-
-      const t = (now - t0) / 1000;
-      const ribbonTime = phase / 0.8;
-      const d = generatePath(ribbonTime);
-      ribbonBaseRef.current?.setAttribute('d', d);
-      ribbonTraceRef.current?.setAttribute('d', d);
-      ribbonTrace2Ref.current?.setAttribute('d', d);
-      // Echo slinky: each echo phase-shifts from the primary, and the
-      // shift scales with a slow sine "breath" so the bundle expands/
-      // contracts in sync with the rotation dwell.
-      const breath = 0.55 + 0.45 * Math.sin(phase * 2 - Math.PI / 2);
-      const phaseStep = 0.09 * breath;
-      for (let i = 0; i < ECHO_CONFIG.length; i++) {
-        const cfg = ECHO_CONFIG[i];
-        const echoPath = echoRefs.current[i];
-        if (!echoPath) continue;
-        const echoPhase = phase + cfg.delay * phaseStep;
-        const echoTime = echoPhase / 0.8;
-        echoPath.setAttribute('d', generatePath(echoTime));
-        const dist = Math.abs(cfg.delay);
-        const sw = (0.45 - dist * 0.04) * (0.75 + 0.35 * breath);
-        echoPath.setAttribute('stroke-width', sw.toFixed(3));
-      }
-
-      // Pose-triggered light sweep: arm when near the M/W pose, delay
-      // slightly past arrival so the sweep feels like a held breath, then
-      // walk a bright gradient across the ribbon. Fade traces in/out with
-      // the pose proximity so the colour pulse isn't perpetual.
-      const pmod = ((phase % TAU) + TAU) % TAU;
-      const poseDist = Math.min(
-        Math.abs(pmod - 0),
-        Math.abs(pmod - Math.PI),
-        Math.abs(pmod - TAU),
-      );
-      const nearPose = poseDist < 0.55;
-      if (nearPose) {
-        delay += dtReal;
-        if (delay > 1.2) {
-          poseT = Math.min(1.25, poseT + dtReal / 1.1);
-        }
-        armed = false;
-      } else if (!armed) {
-        poseT = 0;
-        delay = 0;
-        armed = true;
-      }
-      const sweepP = poseT;
-      const sx1 = -50 + sweepP * 200;
-      const sx2 = sx1 + 50;
-      const sy1 = -50 + sweepP * 200;
-      const sy2 = sy1 + 50;
-      const grad = ribbonTraceGradRef.current;
-      if (grad) {
-        grad.setAttribute('x1', String(sx1));
-        grad.setAttribute('y1', String(sy1));
-        grad.setAttribute('x2', String(sx2));
-        grad.setAttribute('y2', String(sy2));
-      }
-      const traceOn = nearPose ? 1 : 0;
-      traceOpacity += (traceOn - traceOpacity) * Math.min(1, dtReal * 6);
-      ribbonTraceRef.current?.setAttribute('opacity', (0.95 * traceOpacity).toFixed(3));
-      ribbonTrace2Ref.current?.setAttribute('opacity', (0.55 * traceOpacity).toFixed(3));
-      const t2 = ribbonTrace2Ref.current;
-      if (t2) {
-        t2.style.transform = `translate(${(Math.sin(t * 0.7) * 1.5).toFixed(3)}px, ${(
-          Math.cos(t * 0.7) * 1.5
-        ).toFixed(3)}px)`;
-      }
-
-      raf = requestAnimationFrame(frame);
-    };
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
-  }, []);
+  const activeHeadlineIndex = headline.length > 0 ? hlIdx % headline.length : 0;
 
   // Rotating headline — title dwell is longer, tips the longest (they need
   // reading time). Snippets flick by fastest.
   useEffect(() => {
-    const item = headline[hlIdx];
+    const item = headline[activeHeadlineIndex];
     const dwell = item.kind === 'title' ? 5200 : item.kind === 'snippet' ? 4200 : 6400;
     const timer = window.setTimeout(() => {
       setHlIdx((i) => (i + 1) % headline.length);
     }, dwell);
     return () => window.clearTimeout(timer);
-  }, [hlIdx, headline]);
+  }, [activeHeadlineIndex, headline]);
 
   // Ambient progress. The line fills over totalDurationSeconds then caps at 100 %.
   useEffect(() => {
@@ -270,7 +127,18 @@ export function LoadingScreen({
     return () => cancelAnimationFrame(raf);
   }, [totalDurationSeconds]);
 
-  return (
+  const shouldShowBackButton = showBackButton ?? !compact;
+  const handleBack = () => {
+    if (onBack) {
+      onBack();
+      return;
+    }
+    if (window.history.length > 1) {
+      window.history.back();
+    }
+  };
+
+  const loader = (
     <section
       className={`mw-loader ${compact ? 'mw-loader-compact' : ''}`.trim()}
       aria-label="Loading Morpheus Wire"
@@ -286,103 +154,22 @@ export function LoadingScreen({
       <div className="mw-loader-bg-grid" aria-hidden />
       <div className="mw-loader-bg-noise" aria-hidden />
 
+      {shouldShowBackButton ? (
+        <button type="button" className="nav-back-btn mw-loader-back" onClick={handleBack} aria-label={backLabel}>
+          <ChevronLeft size={18} aria-hidden />
+          <span className="nav-back-text">{backLabel}</span>
+        </button>
+      ) : null}
+
       <div className="mw-loader-shell">
         <main className="mw-loader-stage">
-          <div className="mw-loader-ribbon">
-            <div className="mw-loader-ribbon-aura" aria-hidden />
-            <svg viewBox="0 0 100 100" shapeRendering="geometricPrecision">
-              <defs>
-                <linearGradient id="mwLoaderRibbonBase" x1="0%" y1="50%" x2="100%" y2="50%" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#7B5CFF" stopOpacity={0.38} />
-                  <stop offset="100%" stopColor="#4DC9FF" stopOpacity={0.38} />
-                </linearGradient>
-                <linearGradient ref={ribbonTraceGradRef} id="mwLoaderRibbonTrace" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stopColor="#7B5CFF" stopOpacity={0} />
-                  <stop offset="45%" stopColor="#B3B5FF" stopOpacity={0.25} />
-                  <stop offset="50%" stopColor="#ffffff" stopOpacity={1} />
-                  <stop offset="55%" stopColor="#4DC9FF" stopOpacity={0.95} />
-                  <stop offset="100%" stopColor="#4DC9FF" stopOpacity={0} />
-                </linearGradient>
-                <filter id="mwLoaderRibbonGlow" x="-20%" y="-20%" width="140%" height="140%">
-                  <feGaussianBlur stdDeviation="1.4" result="b" />
-                  <feMerge>
-                    <feMergeNode in="b" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-                <filter id="mwLoaderRibbonBloom" x="-30%" y="-30%" width="160%" height="160%">
-                  <feGaussianBlur stdDeviation="2.6" result="b" />
-                  <feMerge>
-                    <feMergeNode in="b" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-              </defs>
-              <g style={{ mixBlendMode: 'screen' }}>
-                <g>
-                  {ECHO_CONFIG.map((cfg, i) => {
-                    const sw = 0.45 - cfg.distance * 0.04;
-                    const op = 0.42 - cfg.distance * 0.07;
-                    return (
-                      <path
-                        key={i}
-                        ref={(el) => {
-                          echoRefs.current[i] = el;
-                        }}
-                        fill="none"
-                        stroke="url(#mwLoaderRibbonBase)"
-                        strokeWidth={sw.toFixed(2)}
-                        opacity={op.toFixed(2)}
-                        strokeLinejoin="round"
-                        strokeLinecap="round"
-                        vectorEffect="non-scaling-stroke"
-                        filter="url(#mwLoaderRibbonGlow)"
-                      />
-                    );
-                  })}
-                </g>
-                <path
-                  ref={ribbonBaseRef}
-                  fill="none"
-                  stroke="url(#mwLoaderRibbonBase)"
-                  strokeWidth={0.55}
-                  opacity={0.6}
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                  filter="url(#mwLoaderRibbonGlow)"
-                  vectorEffect="non-scaling-stroke"
-                />
-                <path
-                  ref={ribbonTraceRef}
-                  fill="none"
-                  stroke="url(#mwLoaderRibbonTrace)"
-                  strokeWidth={1.2}
-                  opacity={0.95}
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                  filter="url(#mwLoaderRibbonBloom)"
-                  vectorEffect="non-scaling-stroke"
-                />
-                <path
-                  ref={ribbonTrace2Ref}
-                  fill="none"
-                  stroke="url(#mwLoaderRibbonTrace)"
-                  strokeWidth={0.8}
-                  opacity={0.55}
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                  filter="url(#mwLoaderRibbonGlow)"
-                  vectorEffect="non-scaling-stroke"
-                />
-              </g>
-            </svg>
-          </div>
+          <MorpheusRibbonAnimation className="mw-loader-ribbon" auraClassName="mw-loader-ribbon-aura" />
 
           <div className="mw-loader-headline" aria-live="polite">
             {headline.map((item, i) => (
               <div
                 key={`${item.kind}-${i}-${item.text.slice(0, 24)}`}
-                className={`mw-loader-hl-item ${i === hlIdx ? 'is-on' : ''}`}
+                className={`mw-loader-hl-item ${i === activeHeadlineIndex ? 'is-on' : ''}`}
               >
                 {item.kicker ? <div className="mw-loader-hl-kicker">{item.kicker}</div> : null}
                 <p
@@ -404,7 +191,7 @@ export function LoadingScreen({
           <div className="mw-loader-bottom-note">{bottomNote}</div>
           <div className="mw-loader-bottom-right">
             <span>
-              <span className="mw-loader-bottom-dot" /> Guided build
+              <span className="mw-loader-bottom-dot" /> Guided project
             </span>
             <span>Private beta</span>
           </div>
@@ -412,15 +199,15 @@ export function LoadingScreen({
       </div>
     </section>
   );
+
+  return compact || typeof document === 'undefined' ? loader : createPortal(loader, document.body);
 }
 
-// `message` is formatted with <em> tags in the default data, but values that
-// come from the caller (auth state text) should be treated as plain strings.
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+function shuffleHeadlineItems(items: HeadlineItem[]): HeadlineItem[] {
+  const shuffled = [...items];
+  for (let i = shuffled.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled;
 }

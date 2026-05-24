@@ -304,8 +304,15 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
     # hasn't been updated to carry startFrameId/endFrameId yet.
     legacy_frames_by_dialogue: dict[str, list[str]] = {}
     for frame in timeline_frames:
-        dialogue_id = frame.get("dialogueId")
+        dialogue_ids = [
+            str(dialogue_id).strip()
+            for dialogue_id in (frame.get("dialogueIds") or [])
+            if str(dialogue_id).strip()
+        ]
+        dialogue_id = str(frame.get("dialogueId") or "").strip()
         if dialogue_id:
+            dialogue_ids.insert(0, dialogue_id)
+        for dialogue_id in dict.fromkeys(dialogue_ids):
             legacy_frames_by_dialogue.setdefault(dialogue_id, []).append(frame["id"])
 
     blocks: list[dict[str, Any]] = []

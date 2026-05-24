@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { TimelineFrame, DialogueBlock } from '../types';
 import { MediaImage } from './MediaImage';
+import { dialogueCaptionForFrame, dialoguesForFrame } from '../lib/dialogueDisplay';
 
 const PX_PER_SECOND = 50;
 const MIN_DURATION = 2;
@@ -339,6 +340,7 @@ export function TimelineBar() {
     intensity: 0,
   });
   const edgeScrollLastTimestampRef = useRef<number | null>(null);
+  const lockedWindowScrollYRef = useRef<number | null>(null);
   const [uploadTargetFrame, setUploadTargetFrame] = useState<string | null>(null);
   const draftTimingsRef = useRef<Record<string, FrameTimingDraft>>({});
   const resizeStateRef = useRef<ResizeState | null>(null);
@@ -391,46 +393,10 @@ export function TimelineBar() {
   const activePlayableIndex = activeClipSegment
     ? videoClipSegments.findIndex((segment) => segment.id === activeClipSegment.id)
     : -1;
+  const isVerticalScrollLocked = edgeScrollState.direction !== null;
 
   const getDialoguesForFrame = (frame: TimelineFrame): DialogueBlock[] => {
-    // Collect every dialogue id the frame claims. Prefer the new
-    // `dialogueIds` array (server-side every graph-linked DLG, not
-    // just the first) and fall back to the legacy single dialogueId
-    // so older workspace snapshots still render something.
-    const frameDialogueIds = new Set<string>();
-    for (const did of frame.dialogueIds ?? []) {
-      if (did) frameDialogueIds.add(did);
-    }
-    if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
-
-    return dialogueBlocks.filter((dialogue) => {
-      // Prefer authoritative linkage: the dialogue's linkedFrameIds
-      // list OR the frame's dialogueIds list. The server populates
-      // at least one of these for every post-2026-01 snapshot. If
-      // EITHER side is populated, trust it exclusively — don't fall
-      // back to the sequence-range check, which over-includes
-      // intermediate frames whenever a dialogue spans a gap
-      // (linkedFrameIds = [f_001, f_003], startFrame=1, endFrame=3
-      // → sequence check wrongly matches f_002). That was the
-      // "triple dialogue shots" bug.
-      const hasAuthoritativeLinkage =
-        (dialogue.linkedFrameIds?.length ?? 0) > 0 ||
-        frameDialogueIds.size > 0;
-
-      if (hasAuthoritativeLinkage) {
-        return (
-          dialogue.linkedFrameIds?.includes(frame.id) === true ||
-          frameDialogueIds.has(dialogue.id)
-        );
-      }
-
-      // Legacy fallback for old snapshots with no explicit linkage —
-      // only here do we consult the sequence range.
-      return (
-        frame.sequence >= dialogue.startFrame &&
-        frame.sequence <= dialogue.endFrame
-      );
-    });
+    return dialoguesForFrame(frame, dialogueBlocks);
   };
 
   // Return the caption chunk that should render on a given frame for a
@@ -450,19 +416,7 @@ export function TimelineBar() {
   // is linked but doesn't have a segment, it's again a reaction/
   // listener frame and renders no caption.
   const captionTextForFrame = (frame: TimelineFrame, dialogue: DialogueBlock): string | null => {
-    const segments = dialogue.frameSegments;
-    if (segments && segments.length) {
-      const match = segments.find((seg) => seg.frameId === frame.id);
-      return match ? match.text : null;
-    }
-    // No segments → short line. Only render on the primary visual
-    // frame (lip-sync frame). If that isn't set, fall back to
-    // matching `startFrame` sequence so legacy snapshots that never
-    // populated primaryVisualFrameId still show the line once.
-    if (dialogue.primaryVisualFrameId) {
-      return dialogue.primaryVisualFrameId === frame.id ? dialogue.text : null;
-    }
-    return frame.sequence === dialogue.startFrame ? dialogue.text : null;
+    return dialogueCaptionForFrame(frame, dialogue);
   };
 
   const setTimelineSelection = useCallback((frameId: string) => {
@@ -644,6 +598,60 @@ export function TimelineBar() {
   }, [isTimelineCollapsed, resizeState, stopEdgeHoverScroll]);
 
   useEffect(() => {
+    if (!isVerticalScrollLocked) {
+      lockedWindowScrollYRef.current = null;
+      return;
+    }
+
+    const previousBodyOverflowY = document.body.style.overflowY;
+    const previousHtmlOverscrollBehaviorY = document.documentElement.style.getPropertyValue('overscroll-behavior-y');
+    lockedWindowScrollYRef.current = window.scrollY;
+    document.body.style.overflowY = 'hidden';
+    document.documentElement.style.setProperty('overscroll-behavior-y', 'contain');
+
+    return () => {
+      document.body.style.overflowY = previousBodyOverflowY;
+      if (previousHtmlOverscrollBehaviorY) {
+        document.documentElement.style.setProperty('overscroll-behavior-y', previousHtmlOverscrollBehaviorY);
+      } else {
+        document.documentElement.style.removeProperty('overscroll-behavior-y');
+      }
+      lockedWindowScrollYRef.current = null;
+    };
+  }, [isVerticalScrollLocked]);
+
+  useEffect(() => {
+    const rail = timelineScrollRef.current;
+    if (!rail) {
+      return undefined;
+    }
+
+    const handleLockedWheel = (event: WheelEvent) => {
+      if (!edgeScrollStateRef.current.direction) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (event.deltaX !== 0) {
+        const maxScrollLeft = Math.max(0, rail.scrollWidth - rail.clientWidth);
+        rail.scrollLeft = Math.max(0, Math.min(maxScrollLeft, rail.scrollLeft + event.deltaX));
+      }
+
+      const lockedScrollY = lockedWindowScrollYRef.current;
+      if (lockedScrollY !== null && Math.abs(window.scrollY - lockedScrollY) > 1) {
+        window.scrollTo(window.scrollX, lockedScrollY);
+      }
+    };
+
+    rail.addEventListener('wheel', handleLockedWheel, { passive: false, capture: true });
+    return () => {
+      rail.removeEventListener('wheel', handleLockedWheel, true);
+    };
+  }, [isTimelineCollapsed]);
+
+  useEffect(() => {
     setTimelineWindowCenterIndex((current) => Math.max(0, Math.min(timelineFrames.length - 1, current)));
   }, [timelineFrames.length]);
 
@@ -730,7 +738,7 @@ export function TimelineBar() {
     }
     setTimelineSelection(nextSegment.anchor.id);
     setActiveClipFrameId(nextSegment.anchor.id);
-  }, [activePlayableIndex, setTimelineSelection, videoClipSegments]);
+  }, [activePlayableIndex, playableFrames.length, setTimelineSelection, videoClipSegments]);
 
   const handleFrameClick = (frameId: string, event: React.MouseEvent) => {
     const isShiftClick = event.shiftKey;
@@ -1756,6 +1764,7 @@ export function TimelineBar() {
             'timeline-bar-content',
             edgeScrollState.direction === 'left' ? 'is-edge-scroll-left' : '',
             edgeScrollState.direction === 'right' ? 'is-edge-scroll-right' : '',
+            isVerticalScrollLocked ? 'is-vertical-scroll-locked' : '',
           ].filter(Boolean).join(' ')}
           style={timelineEdgeStyle}
           onScroll={handleTimelineScroll}

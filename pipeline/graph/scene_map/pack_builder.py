@@ -1,6 +1,6 @@
 """Deterministic Scene Pack artifact builder.
 
-Scene Packs make each skeleton scene independently consumable by prose workers.
+Scene Packs make each skeleton scene independently consumable by Stage 2 writers.
 They are derived from ``creative_output/outline_skeleton.md`` without LLM calls.
 """
 

@@ -19,6 +19,7 @@ def _current_service_build_revision() -> str:
             or os.getenv("RAILWAY_GIT_COMMIT_SHA")
             or os.getenv("GIT_COMMIT_SHA")
             or os.getenv("SOURCE_COMMIT")
+            or os.getenv("RAILWAY_DEPLOYMENT_ID")
             or ""
         ).strip()[:12]
         or "dev"
@@ -48,11 +49,25 @@ _PIPELINE_PAYLOAD_PRESERVED_KEYS = (
     "force_phase6_regeneration",
 )
 
+_PIPELINE_DISPATCH_REVISION_KEYS = {
+    "dispatch_revision",
+    "dispatchRevision",
+    "required_worker_revision",
+    "requiredWorkerRevision",
+}
+
+_CLEAR_DISPATCH_REVISION_METADATA_KEY = "_clear_dispatch_revision_metadata"
+
 
 def _preserve_pipeline_payload_metadata(existing: Any, payload_out: dict[str, Any]) -> None:
     if not isinstance(existing, dict):
         return
+    clear_dispatch_revision_metadata = bool(
+        payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, False)
+    )
     for key in _PIPELINE_PAYLOAD_PRESERVED_KEYS:
+        if clear_dispatch_revision_metadata and key in _PIPELINE_DISPATCH_REVISION_KEYS:
+            continue
         if key in payload_out:
             continue
         value = existing.get(key)

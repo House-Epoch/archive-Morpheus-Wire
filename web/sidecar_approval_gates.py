@@ -41,10 +41,10 @@ IMPLIED_APPROVAL_KEYS_BY_GATE = {
 
 CURRENT_GATE_BY_APPROVAL_GATE = {
     "skeleton": "skeleton",
-    "entity": "pre_assets",
-    "entity_review": "pre_assets",
-    "pre_asset": "pre_assets",
-    "pre_assets": "pre_assets",
+    "entity": "entity_review",
+    "entity_review": "entity_review",
+    "pre_asset": "entity_review",
+    "pre_assets": "entity_review",
     "reference": "references",
     "references": "references",
     "timeline": "timeline",

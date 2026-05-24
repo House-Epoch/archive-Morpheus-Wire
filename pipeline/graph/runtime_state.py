@@ -121,6 +121,7 @@ def mark_cast_variant_asset(
     state_tag: str,
     path_value: str | Path,
     *,
+    age_tag: str = "",
     run_id: str = "",
     actor: str = "",
     phase: str = "",
@@ -131,17 +132,66 @@ def mark_cast_variant_asset(
     tag = str(state_tag or "").strip()
     if not tag:
         raise ValueError(f"Missing cast variant state tag for {cast_id}")
-    variant = cast.state_variants.get(tag)
-    if variant is None:
-        from .schema import CastStateVariant
+    age = str(age_tag or "").strip()
+    from .schema import CastAgeVariant, CastStateVariant
 
-        variant = CastStateVariant(state_tag=tag, derived_from="base")
-        cast.state_variants[tag] = variant
+    age = age or "default"
+    age_variant = cast.age_variants.get(age)
+    if age_variant is None:
+        age_variant = CastAgeVariant(tag=age)
+        cast.age_variants[age] = age_variant
+    age_variant.tag = age_variant.tag or age
+    variants = age_variant.states
+    variant = variants.get(tag)
+    if variant is None:
+        variant = CastStateVariant(parent_node_id=cast_id, state_tag=tag, derived_from="base")
+        variants[tag] = variant
+    variant.parent_node_id = variant.parent_node_id or cast_id
     variant.state_tag = tag
     variant.derived_from = variant.derived_from or "base"
-    media_path = validate_graph_media_path("cast_variant", cast_id, path_value, state_tag=tag)
+    media_path = validate_graph_media_path("cast_variant", cast_id, path_value, state_tag=tag, age_tag=age)
     variant.media_path = media_path
     variant.image_path = media_path
+    touch_provenance(cast.provenance, run_id=run_id, actor=actor, phase=phase)
+    return True
+
+
+def mark_cast_age_identity_asset(
+    graph: NarrativeGraph,
+    cast_id: str,
+    age_tag: str,
+    path_value: str | Path,
+    *,
+    run_id: str = "",
+    actor: str = "",
+    phase: str = "",
+) -> bool:
+    """Record a generated identity-only cast reference for one age tier."""
+    age = str(age_tag or "").strip()
+    if not age or age == "default":
+        mark_cast_asset(
+            graph,
+            cast_id,
+            path_value,
+            run_id=run_id,
+            actor=actor,
+            phase=phase,
+        )
+        return graph.cast.get(cast_id) is not None
+
+    cast = graph.cast.get(cast_id)
+    if cast is None:
+        return False
+    from .schema import CastAgeVariant
+
+    age_variant = cast.age_variants.get(age)
+    if age_variant is None:
+        age_variant = CastAgeVariant(tag=age)
+        cast.age_variants[age] = age_variant
+    age_variant.tag = age_variant.tag or age
+    media_path = validate_graph_media_path("cast_age_identity", cast_id, path_value, age_tag=age)
+    age_variant.media_path = media_path
+    age_variant.image_path = media_path
     touch_provenance(cast.provenance, run_id=run_id, actor=actor, phase=phase)
     return True
 
@@ -151,11 +201,56 @@ def _state_tag_text(value: object) -> str:
     return text or "base"
 
 
-def _cast_state_media_path(cast: object | None, state_tag: str) -> str:
+def _cast_state_media_path(cast: object | None, state_tag: str, *, age_tag: str = "") -> str:
     if cast is None:
         return ""
     tag = _state_tag_text(state_tag)
-    variant = (getattr(cast, "state_variants", None) or {}).get(tag)
+    age = str(age_tag or "").strip()
+    age_variant = None
+    age_variant = (getattr(cast, "age_variants", None) or {}).get(age or "default")
+    variant = (getattr(age_variant, "states", None) or {}).get(tag) if age_variant is not None else None
+    if variant is None:
+        variant = (getattr(cast, "state_variants", None) or {}).get(tag)
+    for value in (
+        getattr(variant, "media_path", None) if variant is not None else None,
+        getattr(variant, "image_path", None) if variant is not None else None,
+    ):
+        text = str(value or "").strip()
+        if text:
+            return text
+    if age_variant is not None and tag == "base":
+        for value in (
+            getattr(age_variant, "media_path", None),
+            getattr(age_variant, "image_path", None),
+        ):
+            text = str(value or "").strip()
+            if text:
+                return text
+    if tag == "base":
+        return str(getattr(cast, "composite_path", "") or "").strip()
+    return ""
+
+
+def _prop_state_tag(prop: object | None, visible: object) -> str:
+    explicit = _state_tag_text(
+        getattr(visible, "active_state_tag", "")
+        or getattr(visible, "state", "")
+    )
+    if explicit and explicit != "base":
+        return explicit
+    variants = getattr(prop, "state_variants", None) or {}
+    for attr in ("condition", "condition_or_action", "condition_detail"):
+        token = _state_tag_text(getattr(visible, attr, "")).lower().replace("-", "_").replace(" ", "_")
+        if token in variants:
+            return token
+    return explicit or "base"
+
+
+def _prop_state_media_path(prop: object | None, state_tag: str) -> str:
+    if prop is None:
+        return ""
+    tag = _state_tag_text(state_tag)
+    variant = (getattr(prop, "state_variants", None) or {}).get(tag)
     for value in (
         getattr(variant, "media_path", None) if variant is not None else None,
         getattr(variant, "image_path", None) if variant is not None else None,
@@ -164,7 +259,21 @@ def _cast_state_media_path(cast: object | None, state_tag: str) -> str:
         if text:
             return text
     if tag == "base":
-        return str(getattr(cast, "composite_path", "") or "").strip()
+        return str(getattr(prop, "image_path", "") or "").strip()
+    return ""
+
+
+def _location_media_path(location: object | None) -> str:
+    if location is None:
+        return ""
+    for value in (
+        getattr(location, "media_path", None),
+        getattr(location, "primary_image_path", None),
+        getattr(location, "storage_object_path", None),
+    ):
+        text = str(value or "").strip()
+        if text:
+            return text
     return ""
 
 
@@ -191,8 +300,9 @@ def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
                 or getattr(visible, "active_state_tag", "")
                 or getattr(visible, "clothing_state", "")
             )
+            age_tag = str(getattr(visible, "active_age", "") or "").strip()
             cast = (getattr(graph, "cast", {}) or {}).get(cast_id)
-            desired = _cast_state_media_path(cast, state_tag)
+            desired = _cast_state_media_path(cast, state_tag, age_tag=age_tag)
             if not desired:
                 continue
             current = str(getattr(visible, "media_path", "") or "").strip()
@@ -213,6 +323,79 @@ def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
     return changed
 
 
+def refresh_frame_prop_media_paths(graph: NarrativeGraph) -> int:
+    """Fill frame-owned prop references from the frame's active prop state.
+
+    Frame generation reads `FramePropVisible.media_path` and
+    `FramePromptNode.prop_media_paths`. Prop node images are only a fallback for
+    the synthetic `base` state; non-base prop state variants must be selected by
+    the FrameNode record.
+    """
+    changed = 0
+    prompt_nodes = getattr(graph, "frame_prompt_nodes", {}) or {}
+    for frame_id, frame in (getattr(graph, "frames", {}) or {}).items():
+        prompt_node = prompt_nodes.get(frame_id)
+        prompt_prop_paths = dict(getattr(prompt_node, "prop_media_paths", {}) or {}) if prompt_node else {}
+        for visible in getattr(frame, "prop_visible", []) or []:
+            prop_id = str(getattr(visible, "prop_id", "") or "").strip()
+            if not prop_id:
+                continue
+            prop = (getattr(graph, "props", {}) or {}).get(prop_id)
+            state_tag = _prop_state_tag(prop, visible)
+            desired = _prop_state_media_path(prop, state_tag)
+            if state_tag and getattr(visible, "active_state_tag", "") != state_tag:
+                visible.active_state_tag = state_tag
+                changed += 1
+            if state_tag and getattr(visible, "state", "") != state_tag:
+                visible.state = state_tag
+                changed += 1
+            if not desired:
+                continue
+            current = str(getattr(visible, "media_path", "") or "").strip()
+            base_path = str(getattr(prop, "image_path", "") or "").strip() if prop is not None else ""
+            should_replace = (
+                not current
+                or current == base_path
+                or current.startswith("props/generated/")
+            )
+            if current != desired and should_replace:
+                visible.media_path = desired
+                current = desired
+                changed += 1
+            if prompt_node is not None and current and prompt_prop_paths.get(prop_id) != current:
+                prompt_prop_paths[prop_id] = current
+                changed += 1
+        if prompt_node is not None and prompt_prop_paths != (getattr(prompt_node, "prop_media_paths", {}) or {}):
+            prompt_node.prop_media_paths = prompt_prop_paths
+    return changed
+
+
+def refresh_frame_location_media_paths(graph: NarrativeGraph) -> int:
+    """Fill frame prompt location media from the exact FrameNode location id."""
+    changed = 0
+    prompt_nodes = getattr(graph, "frame_prompt_nodes", {}) or {}
+    for frame_id, frame in (getattr(graph, "frames", {}) or {}).items():
+        location_id = str(getattr(frame, "location_id", "") or "").strip()
+        if not location_id:
+            continue
+        location = (
+            (getattr(graph, "locations", {}) or {}).get(location_id)
+            or (getattr(graph, "sublocations", {}) or {}).get(location_id)
+        )
+        desired = _location_media_path(location)
+        if not desired:
+            continue
+        prompt_node = prompt_nodes.get(frame_id)
+        if prompt_node is None:
+            continue
+        paths = dict(getattr(prompt_node, "location_media_paths", {}) or {})
+        if paths.get(location_id) != desired:
+            paths[location_id] = desired
+            prompt_node.location_media_paths = paths
+            changed += 1
+    return changed
+
+
 def mark_location_asset(
     graph: NarrativeGraph,
     location_id: str,
@@ -226,9 +409,14 @@ def mark_location_asset(
 ) -> None:
     location = graph.locations.get(location_id)
     if location is None:
+        location = (getattr(graph, "sublocations", {}) or {}).get(location_id)
+    if location is None:
         return
     location.primary_image_path = validate_graph_media_path("location", location_id, path_value)
-    location.image_status = "generated"
+    if hasattr(location, "media_path"):
+        location.media_path = location.primary_image_path
+    if hasattr(location, "image_status"):
+        location.image_status = "generated"
     if storage_object_path:
         location.storage_object_path = str(storage_object_path).strip()
     if storage_bucket:
@@ -257,6 +445,38 @@ def mark_prop_asset(
     if storage_bucket:
         prop.storage_bucket = str(storage_bucket).strip()
     touch_provenance(prop.provenance, run_id=run_id, actor=actor, phase=phase)
+
+
+def mark_prop_variant_asset(
+    graph: NarrativeGraph,
+    prop_id: str,
+    state_tag: str,
+    path_value: str | Path,
+    *,
+    run_id: str = "",
+    actor: str = "",
+    phase: str = "",
+) -> bool:
+    prop = graph.props.get(prop_id)
+    if prop is None:
+        return False
+    tag = str(state_tag or "").strip()
+    if not tag:
+        raise ValueError(f"Missing prop variant state tag for {prop_id}")
+    from .schema import PropStateVariant
+
+    variant = prop.state_variants.get(tag)
+    if variant is None:
+        variant = PropStateVariant(parent_node_id=prop_id, state_tag=tag, derived_from="base")
+        prop.state_variants[tag] = variant
+    variant.parent_node_id = variant.parent_node_id or prop_id
+    variant.state_tag = tag
+    variant.derived_from = variant.derived_from or "base"
+    media_path = validate_graph_media_path("prop_variant", prop_id, path_value, state_tag=tag)
+    variant.media_path = media_path
+    variant.image_path = media_path
+    touch_provenance(prop.provenance, run_id=run_id, actor=actor, phase=phase)
+    return True
 
 
 def mark_frame_composed(
@@ -322,6 +542,8 @@ def save_graph_projection(
     project_path = Path(project_dir)
     graph_store = store or GraphStore(project_path)
     refresh_frame_cast_media_paths(graph)
+    refresh_frame_prop_media_paths(graph)
+    refresh_frame_location_media_paths(graph)
     graph_store.save(graph)
     materialize_manifest(graph, project_path / "project_manifest.json")
     return graph_store.graph_path

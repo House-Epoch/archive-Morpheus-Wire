@@ -45,7 +45,6 @@ def _context(
         graph_store_factory=lambda base: FakeStore(store_exists),
         text_sources_newer_than_graph=lambda base: (False, base / "creative_output" / "creative_output.md", 0.0, 0.0),
         simplified_contract_gaps=lambda base, graph: list(simplified_gaps or []),
-        ensure_project_cover_art=lambda base, **kwargs: calls.append(("ensure_cover", base, kwargs)),
         advance_phase=lambda completed, next_phase, dry_run: calls.append(("advance_phase", completed, next_phase, dry_run)),
         emit_substage=lambda **kwargs: calls.append(("emit_substage", kwargs)),
         log=lambda *args: calls.append(("log", *args)),
@@ -71,8 +70,8 @@ def test_run_phase_3_graph_fast_path_advances_without_legacy(tmp_path: Path) -> 
 
     run_phase_3_graph(_context(tmp_path, calls), dry_run=False)
 
-    assert ("ensure_cover", tmp_path, {"dry_run": False, "reason": "Phase 3 fast-path"}) in calls
     assert ("advance_phase", 3, 4, False) in calls
+    assert not any(call[0] == "ensure_cover" for call in calls)
     assert not any(call[0] == "legacy_graphing" for call in calls)
 
 

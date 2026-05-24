@@ -13,22 +13,24 @@ def test_worker_skeleton_command_runs_phase_1_directly() -> None:
     assert "--resume" not in command
 
 
-def test_worker_preproduction_command_runs_phase_3_directly() -> None:
+def test_worker_preproduction_command_runs_resume_through_phase_3() -> None:
     command = worker._build_pipeline_command("project-test", 3)
 
     assert command[1] == str(worker.ORCHESTRATOR_PATH)
-    assert "--phase" in command
-    assert command[command.index("--phase") + 1] == "3"
-    assert "--resume" not in command
+    assert "--resume" in command
+    assert "--through-phase" in command
+    assert command[command.index("--through-phase") + 1] == "3"
+    assert "--phase" not in command
 
 
-def test_worker_reference_command_runs_phase_4_directly() -> None:
+def test_worker_reference_command_runs_resume_through_phase_4() -> None:
     command = worker._build_pipeline_command("project-test", 4)
 
     assert command[1] == str(worker.ORCHESTRATOR_PATH)
-    assert "--phase" in command
-    assert command[command.index("--phase") + 1] == "4"
-    assert "--resume" not in command
+    assert "--resume" in command
+    assert "--through-phase" in command
+    assert command[command.index("--through-phase") + 1] == "4"
+    assert "--phase" not in command
 
 
 def test_worker_frame_checkpoint_requests_sync_without_timeout_state() -> None:

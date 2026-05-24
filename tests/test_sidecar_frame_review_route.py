@@ -147,3 +147,37 @@ def test_frame_review_downloads_frame_images_zip(tmp_path: Path) -> None:
     assert index["imageCount"] == 1
     assert index["missingCount"] == 0
     assert side_effects == [("refresh", "project-a")]
+
+
+def test_frame_review_downloads_video_clips_zip(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    clip_path = project_dir / "video" / "clips" / "f_001.mp4"
+    clip_path.parent.mkdir(parents=True)
+    clip_path.write_bytes(b"mp4-bytes")
+    side_effects: list[tuple[str, str | None]] = []
+    snapshot = {
+        "project": {"name": "Demo Project"},
+        "storyboardFrames": [],
+        "timelineFrames": [
+            {
+                "id": "f_001",
+                "sequence": 1,
+                "duration": 4,
+                "videoUrl": "/api/project/file/video/clips/f_001.mp4",
+            }
+        ],
+    }
+
+    response = _client_for(project_dir, snapshot=snapshot, side_effects=side_effects).get(
+        "/api/projects/project-a/video/clips.zip"
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.read("clips/001_f_001.mp4") == b"mp4-bytes"
+        index = json.loads(archive.read("clip_index.json").decode("utf-8"))
+    assert index["projectId"] == "project-a"
+    assert index["clipCount"] == 1
+    assert index["missingCount"] == 0
+    assert side_effects == [("refresh", "project-a")]

@@ -23,6 +23,8 @@ export type GenerationMode = 'guided' | 'assisted' | 'open';
 
 export type MediaView = 'prompt' | 'image' | 'video';
 
+export type VisualReferenceType = '' | 'cast' | 'location' | 'prop' | 'aesthetic';
+
 export type MediaStyle = 
   | 'new_digital_anime'
   | 'live_retro_grain'
@@ -46,6 +48,7 @@ export const MEDIA_STYLES: { id: MediaStyle; name: string; description: string; 
 
 export interface Project {
   id: string;
+  ulid?: string | null;
   name: string;
   description: string;
   status: ProjectStatus;
@@ -66,6 +69,7 @@ export interface CreativeConcept {
   genre: string;
   sourceText?: string;
   sourceDocuments?: SourceDocument[];
+  visualReferences?: VisualReferenceSeed[];
 }
 
 export interface SourceDocument {
@@ -74,6 +78,17 @@ export interface SourceDocument {
   size: number;
   text: string;
   truncated?: boolean;
+}
+
+export interface VisualReferenceSeed {
+  id?: string;
+  path: string;
+  filename?: string;
+  label?: string;
+  name?: string;
+  type?: VisualReferenceType;
+  source?: string;
+  imageUrl?: string | null;
 }
 
 export interface CreativeOutlineSummary {
@@ -177,6 +192,8 @@ export interface CastStateVariant {
   /** State tag (e.g. "wonderstruck", "wet", "wounded"). Never "base"; the
    * base composite is the cast member's primary `imageUrl`. */
   tag: string;
+  ageTag?: string;
+  stateTag?: string;
   description?: string | null;
   /** Resolved URL to the rendered variant image, or null when still
    * pending / skipped. */
@@ -188,6 +205,7 @@ export interface CastStateVariant {
    *   - `skipped` base composite missing — variant can't generate
    *               (Phase 4 cast generation failed or hasn't run) */
   status: 'ready' | 'pending' | 'skipped';
+  mediaPath?: string | null;
   /** Frame ID that first triggered this variant (the frame whose
    * `active_state_tag` matched). Optional — only set if the CC parser
    * or `_ensure_cast_state_variants_from_frames` populated it. */
@@ -197,16 +215,19 @@ export interface CastStateVariant {
 export interface Entity {
   id: string;
   type: EntityType;
+  /** Variant-only: parent cast/location/prop entity id when the API emits
+   * state variants as top-level rows. */
+  parentId?: string;
+  /** Variant-only: state tag when the API emits a state variant as a row. */
+  tag?: string | null;
   name: string;
   description: string;
   storySummary?: string;
   imageUrl?: string;
   thumbnailUrl?: string;
-  status: 'pending' | 'generating' | 'complete' | 'error';
-  /** Cast-only: declared state variants (wet / wounded / etc.) the
-   * pipeline plans to render via image-edit on top of the base
-   * composite. Surfaced so the UI can show placeholder cards before
-   * generation and a "skipped" badge if the base never landed. */
+  status: 'pending' | 'generating' | 'complete' | 'error' | 'ready' | 'skipped';
+  /** Cast/prop declared state variants surfaced so the UI can show
+   * placeholder cards before generation and resolved cards afterward. */
   stateVariants?: CastStateVariant[];
   metadata?: Record<string, unknown>;
 }
@@ -243,6 +264,7 @@ export interface StoryboardFrame {
 export interface TimelineFrame {
   id: string;
   storyboardId: string;
+  sceneId?: string;
   sequence: number;
   imageUrl?: string;
   thumbnailUrl?: string;

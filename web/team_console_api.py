@@ -39,6 +39,7 @@ from fastapi import HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from core.project_paths import default_projects_root
+from web.team_console_mechanics import build_mechanical_breakdown
 
 from web.admin_console.api import router
 from web.admin_console.auth import (
@@ -2807,68 +2808,88 @@ async def agent_query(
     })
 
 
-@router.get("/{team_id}/costs/overview")
-async def costs_overview(
-    team_id: str,
-    request: Request,
-    period: str | None = Query(None, description="YYYY-MM. Default = current month."),
-) -> JSONResponse:
-    """Cost overview: per-model breakdown + per-API external call costs by monthly period.
-
-    Top section of the Costs tab. Returns external API spend grouped by source
-    (Replicate, xAI, ElevenLabs, Supabase) and per-model attribution.
-    """
-    viewer = await _require_admin_viewer(request)
-    await _ensure_team_member(team_id, viewer["token"])
-
-    # Resolve month bounds
+def _cost_period_bounds(period: str | None) -> tuple[str, datetime, datetime]:
     if period:
         try:
-            year, month = period.split("-")
-            month_start = datetime(int(year), int(month), 1, tzinfo=timezone.utc)
-            if int(month) == 12:
-                month_end = datetime(int(year) + 1, 1, 1, tzinfo=timezone.utc)
-            else:
-                month_end = datetime(int(year), int(month) + 1, 1, tzinfo=timezone.utc)
+            year_s, month_s = period.split("-", 1)
+            year = int(year_s)
+            month = int(month_s)
+            if month < 1 or month > 12:
+                raise ValueError
+            month_start = datetime(year, month, 1, tzinfo=timezone.utc)
         except ValueError:
             raise HTTPException(status_code=400, detail="invalid_period_format")
     else:
         today = date.today()
         month_start = datetime(today.year, today.month, 1, tzinfo=timezone.utc)
-        if today.month == 12:
-            month_end = datetime(today.year + 1, 1, 1, tzinfo=timezone.utc)
-        else:
-            month_end = datetime(today.year, today.month + 1, 1, tzinfo=timezone.utc)
+    if month_start.month == 12:
+        month_end = datetime(month_start.year + 1, 1, 1, tzinfo=timezone.utc)
+    else:
+        month_end = datetime(month_start.year, month_start.month + 1, 1, tzinfo=timezone.utc)
+    return period or month_start.strftime("%Y-%m"), month_start, month_end
 
-    # 1. Token usage (model costs) from screenwire_token_usage
+
+async def _cost_reporting_rows(
+    team_id: str,
+    *,
+    month_start: datetime,
+    month_end: datetime,
+) -> dict[str, list[dict[str, Any]]]:
+    project_params = {
+        "team_id": f"eq.{team_id}",
+        "select": "id,name,description,owner_user_id,owner_email,status,progress,current_gate,team_id,created_at,updated_at",
+        "order": "updated_at.desc",
+        "limit": "5000",
+    }
+    try:
+        project_rows = await _pgrest_service_get("user_projects", params=project_params)
+    except HTTPException:
+        project_rows = []
+
+    if not project_rows:
+        try:
+            project_rows = await _pgrest_service_get(
+                "screenwire_projects",
+                params={
+                    "team_id": f"eq.{team_id}",
+                    "select": "id,name,owner_user_id,status,team_id,created_at,updated_at",
+                    "order": "updated_at.desc",
+                    "limit": "5000",
+                },
+            )
+        except HTTPException:
+            project_rows = []
+
     token_params = {
+        "team_id": f"eq.{team_id}",
         "created_at": f"gte.{month_start.isoformat()}",
         "and": f"(created_at.lt.{month_end.isoformat()})",
-        "select": "provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata",
+        "select": (
+            "id,project_id,team_id,provider,model,request_kind,input_tokens,output_tokens,"
+            "reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata,created_at"
+        ),
         "order": "created_at.desc",
-        "limit": "5000",
+        "limit": "50000",
     }
     try:
         token_rows = await _pgrest_service_get("screenwire_token_usage", params=token_params)
     except HTTPException:
         token_rows = []
 
-    # 2. Usage jobs (project-level attribution)
     job_params = {
         "team_id": f"eq.{team_id}",
         "created_at": f"gte.{month_start.isoformat()}",
         "and": f"(created_at.lt.{month_end.isoformat()})",
         "select": "id,project_id,job_type,handler,status,estimated_cost_usd,created_at",
         "order": "created_at.desc",
-        "limit": "5000",
+        "limit": "50000",
     }
     try:
         job_rows = await _pgrest_service_get("screenwire_usage_jobs", params=job_params)
     except HTTPException:
         job_rows = []
 
-    # 3. Infra costs
-    infra_params = {
+    infra_daily_params = {
         "team_id": f"eq.{team_id}",
         "day": f"gte.{month_start.date().isoformat()}",
         "and": f"(day.lt.{month_end.date().isoformat()})",
@@ -2876,9 +2897,70 @@ async def costs_overview(
         "order": "day.desc",
     }
     try:
-        infra_rows = await _pgrest_service_get("screenwire_infra_cost_daily", params=infra_params)
+        infra_daily_rows = await _pgrest_service_get("screenwire_infra_cost_daily", params=infra_daily_params)
+    except HTTPException:
+        infra_daily_rows = []
+
+    infra_session_params = {
+        "team_id": f"eq.{team_id}",
+        "started_at": f"gte.{month_start.isoformat()}",
+        "and": f"(started_at.lt.{month_end.isoformat()})",
+        "select": "id,project_id,service_kind,total_cost_usd,started_at",
+        "order": "started_at.desc",
+        "limit": "50000",
+    }
+    try:
+        infra_rows = await _pgrest_service_get("screenwire_infra_costs", params=infra_session_params)
     except HTTPException:
         infra_rows = []
+
+    event_params = {
+        "team_id": f"eq.{team_id}",
+        "created_at": f"gte.{month_start.isoformat()}",
+        "and": f"(created_at.lt.{month_end.isoformat()})",
+        "select": "id,project_id,level,event,message,details,created_at",
+        "order": "created_at.desc",
+        "limit": "50000",
+    }
+    try:
+        event_rows = await _pgrest_service_get("screenwire_pipeline_events", params=event_params)
+    except HTTPException:
+        event_rows = []
+
+    return {
+        "projects": project_rows,
+        "tokens": token_rows,
+        "usage_jobs": job_rows,
+        "infra_daily": infra_daily_rows,
+        "infra_sessions": infra_rows,
+        "pipeline_events": event_rows,
+    }
+
+
+@router.get("/{team_id}/costs/overview")
+async def costs_overview(
+    team_id: str,
+    request: Request,
+    period: str | None = Query(None, description="YYYY-MM. Default = current month."),
+) -> JSONResponse:
+    """Cost overview: per-model costs plus mechanical per-project reporting."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    period_label, month_start, month_end = _cost_period_bounds(period)
+    rows = await _cost_reporting_rows(team_id, month_start=month_start, month_end=month_end)
+    token_rows = rows["tokens"]
+    job_rows = rows["usage_jobs"]
+    infra_rows = rows["infra_daily"]
+    infra_session_rows = rows["infra_sessions"]
+    mechanical = build_mechanical_breakdown(
+        project_rows=rows["projects"],
+        token_rows=token_rows,
+        usage_job_rows=job_rows,
+        pipeline_event_rows=rows["pipeline_events"],
+        infra_rows=infra_session_rows,
+        projects_root=default_projects_root(),
+    )
 
     # Aggregate per-model
     model_breakdown: dict[str, dict[str, Any]] = {}
@@ -2922,26 +3004,6 @@ async def costs_overview(
         source_totals[src]["calls"] += entry["calls"]
         source_totals[src]["cost"] += entry["total"]
 
-    # Project-level cost attribution
-    project_costs: dict[str, dict[str, Any]] = {}
-    for row in job_rows:
-        pid = str(row.get("project_id") or "unknown")
-        cost = float(row.get("estimated_cost_usd") or 0)
-        if pid not in project_costs:
-            project_costs[pid] = {"project_id": pid, "jobs": 0, "replicate": 0.0, "xai": 0.0, "elevenlabs": 0.0, "infra": 0.0, "total": 0.0}
-        project_costs[pid]["jobs"] += 1
-        project_costs[pid]["total"] += cost
-        # Heuristic: attribute by handler name
-        handler = str(row.get("handler") or "").lower()
-        if "replicate" in handler or "video" in handler or "image" in handler:
-            project_costs[pid]["replicate"] += cost
-        elif "xai" in handler or "grok" in handler:
-            project_costs[pid]["xai"] += cost
-        elif "eleven" in handler or "tts" in handler or "voice" in handler:
-            project_costs[pid]["elevenlabs"] += cost
-        else:
-            project_costs[pid]["infra"] += cost
-
     # Infra rollup
     infra_total = 0.0
     infra_by_service: dict[str, float] = {}
@@ -2950,32 +3012,89 @@ async def costs_overview(
         cost = float(row.get("total_cost_usd") or 0)
         infra_total += cost
         infra_by_service[svc] = infra_by_service.get(svc, 0.0) + cost
+    if not infra_rows:
+        for row in infra_session_rows:
+            svc = str(row.get("service_kind") or "unknown")
+            cost = float(row.get("total_cost_usd") or 0)
+            infra_total += cost
+            infra_by_service[svc] = infra_by_service.get(svc, 0.0) + cost
 
     # Source totals include infra
     if infra_total > 0:
-        source_totals["Infra"] = {"source": "Infra", "calls": len(infra_rows), "cost": round(infra_total, 4)}
+        source_totals["Infra"] = {
+            "source": "Infra",
+            "calls": len(infra_rows) or len(infra_session_rows),
+            "cost": round(infra_total, 4),
+        }
 
-    # Round project costs
-    for p in project_costs.values():
-        for k in ["replicate", "xai", "elevenlabs", "infra", "total"]:
-            p[k] = round(p[k], 4)
+    project_costs = []
+    for entry in mechanical["projects"]:
+        project_costs.append({
+            "project_id": entry["project_id"],
+            "project_name": entry.get("project_name"),
+            "jobs": int((entry.get("observability") or {}).get("usage_jobs") or 0),
+            "replicate": float((entry.get("cost") or {}).get("replicate") or 0),
+            "xai": float((entry.get("cost") or {}).get("xai") or 0),
+            "elevenlabs": float((entry.get("cost") or {}).get("elevenlabs") or 0),
+            "infra": float((entry.get("cost") or {}).get("infra") or 0),
+            "total": float((entry.get("cost") or {}).get("total") or 0),
+            "input_tokens": int((entry.get("usage") or {}).get("input_tokens") or 0),
+            "media_generation_calls": int((entry.get("usage") or {}).get("media_generation_calls") or 0),
+            "image_generations": int((entry.get("usage") or {}).get("image_generations") or 0),
+            "video_generations": int((entry.get("usage") or {}).get("video_generations") or 0),
+            "onboarding_bytes": int((entry.get("mechanics") or {}).get("onboarding_bytes") or 0),
+            "source_text_bytes": int((entry.get("mechanics") or {}).get("source_text_bytes") or 0),
+            "warning_events": int((entry.get("observability") or {}).get("warning_events") or 0),
+            "error_events": int((entry.get("observability") or {}).get("error_events") or 0),
+        })
 
     # Grand total
     grand_total = round(total_external + infra_total, 4)
 
     return JSONResponse({
-        "period": period or month_start.strftime("%Y-%m"),
+        "period": period_label,
         "month_start": month_start.isoformat(),
         "month_end": month_end.isoformat(),
         "source_breakdown": sorted(source_totals.values(), key=lambda x: x["cost"], reverse=True),
         "model_breakdown": sorted(model_breakdown.values(), key=lambda x: x["total"], reverse=True),
-        "project_costs": sorted(project_costs.values(), key=lambda x: x["total"], reverse=True),
+        "project_costs": sorted(project_costs, key=lambda x: x["total"], reverse=True),
+        "mechanical_totals": mechanical["totals"],
+        "mechanical_breakdown": mechanical["projects"],
         "infra_by_service": {k: round(v, 4) for k, v in sorted(infra_by_service.items(), key=lambda x: x[1], reverse=True)},
         "totals": {
             "external_api": round(total_external, 4),
             "infra": round(infra_total, 4),
             "grand_total": grand_total,
         },
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/projects/mechanical")
+async def team_projects_mechanical(
+    team_id: str,
+    request: Request,
+    period: str | None = Query(None, description="YYYY-MM. Default = current month."),
+) -> JSONResponse:
+    """Mechanical per-project reporting for the Projects tab."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    period_label, month_start, month_end = _cost_period_bounds(period)
+    rows = await _cost_reporting_rows(team_id, month_start=month_start, month_end=month_end)
+    mechanical = build_mechanical_breakdown(
+        project_rows=rows["projects"],
+        token_rows=rows["tokens"],
+        usage_job_rows=rows["usage_jobs"],
+        pipeline_event_rows=rows["pipeline_events"],
+        infra_rows=rows["infra_sessions"],
+        projects_root=default_projects_root(),
+    )
+    return JSONResponse({
+        "period": period_label,
+        "month_start": month_start.isoformat(),
+        "month_end": month_end.isoformat(),
+        "totals": mechanical["totals"],
+        "projects": mechanical["projects"],
         "generated_at": datetime.now(timezone.utc).isoformat(),
     })
 

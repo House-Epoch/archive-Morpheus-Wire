@@ -1,29 +1,32 @@
 # Morpheus Wire Pipeline Redesign Plan
 
-Status: active reconstruction plan. The first implementation pass is in the
-runtime: phases are renumbered to `0-7`, Phase 1/2 are split, REP prose
-coordination is wired into Phase 2, Phase 3 graph rehydration is text-first,
-position block tokens are emitted into prompts, Morpheus Action tools edit text
-documents, and the Supabase migration is present at
+Status: historical reconstruction plan, with the active runtime now using
+mandatory Stage 2 node-REP frame-contract authoring. The first implementation
+pass is in the runtime: phases are renumbered to `0-7`, Phase 1/2 are split,
+Phase 2 node-REP writes frame contracts, Phase 3 graph rehydration is
+text-first, position block tokens are emitted into prompts, Morpheus Action
+tools edit text documents, and the Supabase migration is present at
 `supabase/migrations/20260428000000_pipeline_8_phases.sql`.
 
 This document consolidates the pipeline redesign decisions into one execution
-plan. It is intended to be the implementation source for the 8-phase pipeline,
-REP-coordinated prose writing, text-first Morpheus Agent actions, Supabase
-migration work, test cleanup, and documentation refresh.
+plan. It is now retained as an implementation history and should describe the
+active 8-phase pipeline, mandatory Stage 2 node-REP writing, text-first
+Morpheus Agent actions, Supabase migration work, test cleanup, and
+documentation refresh.
 
 ## 1. Core Decisions
 
 - [ ] Expand the pipeline from 7 phases (`0-6`) to 8 phases (`0-7`).
 - [ ] Split the current narrative phase into:
   - Phase 1: Creative Outline
-  - Phase 2: Creative Writer Parallel (REP)
+  - Phase 2: Stage 2 node-REP Frame Contracts
 - [ ] Treat the graph as a derived artifact, never as the Morpheus Agent's
   direct mutation target for creative/narrative edits.
 - [ ] Make Phase 2 text outputs the creative source of truth:
   - `creative_output/outline_skeleton.md`
-  - `creative_output/scenes/scene_NN_draft.md`
   - `creative_output/creative_output.md`
+  - `creative_output/phase2_node_rep_summary.json`
+  - `creative_output/phase2_node_rep_frame_contracts.json`
 - [ ] Rehydrate the graph by re-running Phase 3 deterministic parsing after
   dirty text documents change.
 - [ ] Reuse the existing `MorpheusAgent` two-tier design:
@@ -46,7 +49,7 @@ migration work, test cleanup, and documentation refresh.
 | --- | --- | --- | --- | --- |
 | 0 | Onboard | 0 | Project Scaffold / Verify | Rename only |
 | 1 | Creative Outline | 1 first half | Narrative Contracts | Split out |
-| 2 | Creative Writer Parallel (REP) | 1 second half | Parallel Prose | Split out and add REP |
+| 2 | Stage 2 node-REP Frame Contracts | 1 second half | Frame Contracts | Split out and add mandatory node-REP |
 | 3 | Graphing | 2 | Graph Construction | Renumber and add position blocks |
 | 4 | Reference Image Populate | 3 | Asset Generation | Renumber |
 | 5 | Frame Generation | 4 | Frame Composition | Renumber |
@@ -59,7 +62,7 @@ Target phase constants:
 PHASE_NAMES = {
     0: "Onboard",
     1: "Creative Outline",
-    2: "Creative Writer Parallel (REP)",
+    2: "Stage 2 node-REP Frame Contracts",
     3: "Graphing",
     4: "Reference Image Populate",
     5: "Frame Generation",
@@ -76,10 +79,11 @@ Phase 1 Creative Outline
   bible/*.json
   scene_packs/scene_NN/*.json
 
-Phase 2 Creative Writer Parallel (REP)
-  scene_NN_draft.md
+Phase 2 Stage 2 node-REP Frame Contracts
+  phase2_node_rep_summary.json
+  phase2_node_rep_frame_contracts.json
   creative_output.md
-  prose REP decisions and sensitivities
+  frame/cast/prop contract bundles and sensitivities
 
 Morpheus Agent QA/Action
   QA tier answers questions about Phase 2 text and derived graph state
@@ -87,21 +91,22 @@ Morpheus Agent QA/Action
 
 Phase 3 Graphing
   cc_parser.parse_cc_output()
-  NarrativeGraph rehydrated from text
-  writer-authored ///FRAME_CONTRACT blocks populate frame/cast/prop/location state
-  deterministic position block token generation
-  continuity_validator
-  prompt_assembler
+  NarrativeGraph rehydrated from authoritative Phase 1 JSON projections / Phase 2 text
+  prompt_assembler + materialization
+  graphsnapshot persistence
 
 Phases 4-7
-  references, frame images, video clips, export
+  references + project cover, frame images, video clips, export
 ```
 
 Key rule: all normal-path LLM interpretation happens before graph construction.
 Morpheus Agent Action edits text documents and calls dirty-marking tools. It
 does not edit graph JSON directly. The graph rebuild is a deterministic
-projection from text. Phase 3 must not ask an LLM to infer frame meaning; legacy
-frame enrichment is an opt-in repair escape hatch only.
+projection from text or the Phase 1 JSON construction blocks. Phase 3 must not
+ask an LLM to infer frame meaning, run late graph enrichment, generate project
+cover art, or invoke deprecated continuity/preflight gates. Phase 2
+contract/graph healers and schema auto-coercion are retired from the core path;
+failures block for another REP/checkpoint pass or operator action.
 
 ## 4. Execution Checklist
 
@@ -126,7 +131,7 @@ frame enrichment is an opt-in repair escape hatch only.
 - [ ] Update `mark_project_complete()` to reference phase `7`.
 - [ ] Update `QUALITY_GATES` for the new split:
   - Phase 1 gate: Creative Outline completeness.
-  - Phase 2 gate: REP prose assembly completeness.
+  - Phase 2 gate: Stage 2 node-REP JSON and assembled creative output completeness.
   - Shift existing downstream gates by one phase.
 - [ ] Rename phase functions:
   - `phase_1_narrative` split into `phase_1_creative_outline` and
@@ -182,123 +187,34 @@ New module: `graph/scene_pack_builder.py`
   framing tier metadata in `scene_contract.json`.
 - [ ] Keep the module deterministic and free of LLM calls.
 
-### 4.4 Phase 2: Creative Writer Parallel (REP)
+### 4.4 Phase 2: Mandatory Stage 2 node-REP Frame Contracts
 
-- [ ] Create `phase_2_creative_writer_rep(dry_run, phase_timers)`.
-- [ ] Move the current parallel prose fan-out out of Phase 1.
-- [ ] Add `MORPHEUSWIRE_PROSE_REP_ENABLE`, default enabled.
-- [ ] Add `MORPHEUSWIRE_PROSE_REP_MAX_ROUNDS`, default `2`.
-- [ ] Keep fallback single-round parallel behavior when REP is disabled.
-- [ ] Preserve the final assembly pass that builds `creative_output.md` from
-  scene drafts.
-- [ ] Require one `///FRAME_CONTRACT` block per parser frame marker so Phase 2
-  owns frame-level composition, lighting, directing, cast state, prop state, and
-  location state before graph construction.
+- [x] Keep `phase_2_creative_writer_rep(dry_run, phase_timers)` as the public runner entrypoint.
+- [x] Make node-REP the only Stage 2 authoring path; the old prose-worker fallback and `agent_prompts/creative_writer_rep.md` are removed.
+- [x] Validate `creative_output/manifest.md` before dispatch.
+- [x] Produce `creative_output/phase2_node_rep_summary.json`, `creative_output/phase2_node_rep_frame_contracts.json`, and the assembled parser-facing `creative_output.md`.
+- [x] Fail Phase 2 on unresolved node-REP quality-gate issues instead of invoking retired graph healers or schema auto-coercion.
 
-Module: `graph/coordinator.py`
+Active prompt modules live under `agent_prompts/stage2/phase2/` and are loaded by `pipeline/graph/phase2_node_rep.py`. The Stage 2 topology fans out scene staging, per-frame contracts, per-cast bundles, per-prop bundles, continuity tracking, eyeline coordination, pace shaping, and the final prose projection.
 
-- [ ] Add data structures:
-  - `ProseDecision`
-  - `ProseSensitivity`
-  - `StoryCoordinationState`
-- [ ] Add deterministic extraction functions:
-  - `extract_prose_decision(scene_draft_path, scene_id)`
-  - `extract_prose_sensitivity(agent_output)`
-- [ ] Add coordination functions:
-  - `inject_prose_coordination_context(...)`
-  - `compute_continuity_drift(...)`
-- [ ] Keep the worker loop in `run_pipeline.py`; the coordinator module owns
-  deterministic data extraction and context assembly only.
-- [ ] Round 1: fan out all prose workers with no coordination context.
-- [ ] Round 2: re-run workers with prev/next decisions, sensitivities, and
-  aggregate story state.
-- [ ] Round 3 and later: re-run only scenes with detected drift or affected
-  neighbors.
-- [ ] Converge when continuity drift is at or below threshold.
-- [ ] Emit a `rep_coordination_stall` alert if max rounds are exhausted with
-  unresolved drift.
+Phase 2 graph-rule handling is now inside node-REP output validation:
 
-New prompt: `agent_prompts/creative_writer_rep.md`
-
-- [ ] Base it on the existing prose worker prompt.
-- [ ] Require every visual paragraph to have:
-  - a parser frame marker line (`/// cast:... | cam:...`)
-  - the visual prose paragraph
-  - a `///FRAME_CONTRACT` block for that exact frame.
-- [ ] Keep the frame contract graph-ready. It must include `action_summary`,
-  `video_optimized_prompt_block`, `visual_flow_element`, `emotional_arc`,
-  `composition.*`, `environment.lighting.*`, `directing.*`, and per-visible-cast
-  `cast.cast_id.*` fields.
-- [ ] Require a parsable `///CONTRACT` block:
-
-```text
-///CONTRACT: scene_number=NN
-| entry_state: cast_mei=standing_calm, cast_jin=seated_anxious
-| exit_state: cast_mei=walking_determined, cast_jin=standing_relieved
-| dialogue_count: 4
-| frame_count: 8
-| props_introduced: prop_letter
-| props_resolved:
-| plot_threads_opened: mei_discovers_truth
-| plot_threads_closed:
-| emotional_arc_endpoint: tension_rising
-```
-
-- [ ] Require a parsable `///SENSITIVITY` block:
-
-```text
-///SENSITIVITY: scene_number=NN
-| entry_sensitivity: If prev scene exits with Mei injured, open with limping and a pain beat
-| exit_sensitivity: If next scene needs Mei calm, soften closing from angry to resigned
-| frame_budget_sensitivity: If 2 more frames are available, expand midpoint dialogue
-| dialogue_density_sensitivity: If prev scene is dialogue-heavy, lead with visual establishment
-| tone_sensitivity: If the overall arc is darker, cut the humor beat
-| pacing_sensitivity: If neighbors are fast-paced, tighten transitions
-| parser_contract_sensitivity: If the Phase 2 graph-rule counterwave flags missing posture, add cast.cast_mei.posture with a canonical enum
-| enum_vocabulary_sensitivity: If a field uses lounging/pacing/standing_hunched, map it to lying/walking/hunched
-| id_consistency_sensitivity: If a draft uses Mei instead of cast_mei inside a frame contract, replace with cast_mei
-| frame_contract_completeness_sensitivity: If a contract lacks lighting/directing/cast groups, add those before prose changes
-| continuity_confidence: 0.85
-| budget_confidence: 0.90
-```
-
-- [ ] Explain how Round 2+ workers consume coordination context.
-- [ ] Treat parser compatibility as a REP coordination variable: sensitivities
-  must say how the worker would repair invalid enums, missing contract fields,
-  and non-canonical IDs without relying on Phase 3 LLM enrichment.
-
-Phase 2 graph-rule counterwave:
-
-- [ ] Add deterministic schema signals before graphing.
-- [ ] Feed those signals back into the affected REP prose workers as hard
-  coordination variables in the same scene chunks as creative neighbor REP;
-  do not run schema repair as a separate post-writing agent phase.
-- [ ] Keep looping until `creative_output.md` is graph-ready, or fail Phase 2.
-- [ ] Default `MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS=7` so each wave can
-  keep correcting toward the schema without the old 3-round early cap.
-- [ ] Support unbounded resolution runs with
-  `MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS=unlimited` or `0`; these have no
-  fixed round cap, but stop on convergence or the configured unchanged-issue
-  stall guard.
-- [ ] Do not advance to Phase 3 with unresolved frame contracts, invalid enums,
-  non-canonical IDs, or missing visible-cast contract bundles.
-- [ ] Require exactly one primary screenplay speaker turn per `| dlg` parser
-  frame. If two speakers talk in sequence, Phase 2 must split them into
-  adjacent parser frames with one `///FRAME_CONTRACT` each before graphing.
+- [x] Deterministic checks validate Stage 2 JSON artifacts before Phase 3.
+- [x] Deprecated `phase2_contract_healer.py`, `phase2_graph_healer.py`, and `phase2_schema_auto_coerce.py` are removed.
+- [x] Phase 3 receives graph-ready contracts and must not call LLM repair/enrichment for normal frame meaning.
 
 Prompt update: `agent_prompts/creative_coordinator.md`
 
-- [ ] Reframe Phase 1 as skeleton and outline architecture.
-- [ ] Reframe prose writing as the separate Phase 2 REP pipeline step.
-- [ ] Keep assembly guidance, but invoke it after Phase 2 scene drafts exist.
-- [ ] Remove or rewrite text implying prose workers are permanently isolated.
+- [x] Mark the prompt as a retired Phase 1 compatibility surface.
+- [x] Point active Phase 2 authoring to Stage 2 node-REP prompts.
+- [x] Remove references to the deleted prose-worker prompt.
 
 ### 4.5 Phase 3: Graphing and Position Blocks
 
 - [ ] Rename graph construction entry points to Phase 3 naming.
 - [ ] Rename internal stages:
   - `2a` parser to `3a`.
-  - legacy `2b` frame enricher to optional repair-only `3b`.
+  - legacy `2b` frame enricher to removed repair path `3b`.
   - `2b.5` tagger to `3b.5`.
   - `2c` validators to `3c`.
   - `2d` prompt assembly to `3d`.
@@ -360,8 +276,8 @@ pipeline diagram labels map to tiers:
   text-document-first.
 - [ ] State that the authoritative sources are:
   - `creative_output/outline_skeleton.md`
-  - `creative_output/scenes/scene_NN_draft.md`
   - `creative_output/creative_output.md`
+  - `creative_output/phase2_node_rep_frame_contracts.json`
 - [ ] Instruct Action tier to:
   - Edit text sections with project tools.
   - Reassemble `creative_output.md`.
@@ -382,7 +298,7 @@ pipeline diagram labels map to tiers:
 `llm/project_tools.py`
 
 - [ ] Add `edit_skeleton_section`.
-- [ ] Add `edit_scene_draft`.
+- [ ] Add `edit_phase2_contract`.
 - [ ] Add `reassemble_creative_output`.
 - [ ] Add `mark_text_dirty`.
 - [ ] Register the tools in `build_project_tools()`.
@@ -394,11 +310,11 @@ Tool contracts:
 edit_skeleton_section(section_type, entity_id, new_content)
   Edits a specific section of creative_output/outline_skeleton.md.
 
-edit_scene_draft(scene_number, edit_instructions, target_section=None)
-  Applies targeted edits to creative_output/scenes/scene_NN_draft.md.
+edit_phase2_contract(frame_id, edit_instructions)
+  Applies targeted edits to Stage 2 node-REP frame-contract artifacts.
 
 reassemble_creative_output()
-  Rebuilds creative_output/creative_output.md from scene drafts.
+  Rebuilds creative_output/creative_output.md from Stage 2 node-REP artifacts.
 
 mark_text_dirty(rel_path)
   Calls mark_project_file_change(project_dir, rel_path, source="morpheus_action").
@@ -509,14 +425,14 @@ Migration SQL draft:
 -- Migration: Pipeline 8-phase reconstruction
 --
 -- Expands runtime behavior from phases 0-6 to 0-7 in application code.
--- Adds a Creative Outline approval timestamp and REP coordination alert kind.
+-- Adds a Creative Outline approval timestamp and node-REP coordination alert kind.
 -- Existing phase columns are intentionally left unchanged if unconstrained.
 
 ALTER TABLE public.user_projects
     ADD COLUMN IF NOT EXISTS creative_outline_approved_at timestamptz;
 
 COMMENT ON COLUMN public.user_projects.creative_outline_approved_at IS
-    'Set when the user approves the Phase 1 Creative Outline artifacts before Phase 2 REP prose writing.';
+    'Set when the user approves the Phase 1 Creative Outline artifacts before Phase 2 node-REP frame-contract writing.';
 
 DO $$
 DECLARE
@@ -598,7 +514,7 @@ python scripts/test_harness.py
 - [ ] Update `docs/AGENT_READ_HERE_FIRST/REMEMBER.md` with an architectural decision
   entry for:
   - 8-phase reconstruction.
-  - REP prose coordination.
+  - Stage 2 node-REP frame-contract authoring.
   - Text-first Morpheus Agent Action.
   - Graph rehydration from dirty Phase 2 text.
 - [ ] Update `docs/Architecture/00_architecture_summary.md`.
@@ -622,8 +538,7 @@ bash docs/Architecture/run_architecture_reports.sh
 - [ ] Update comments, log messages, event labels, and substage names that embed
   old phase numbers.
 - [ ] Rename or replace tests whose filenames encode old phase numbers.
-- [ ] Retire prompt text that says parallel prose workers never see neighbor
-  output once REP is implemented.
+- [x] Retire prompt text that points active Phase 2 at parallel prose workers.
 - [ ] Deprioritize direct graph mutation tools in creative/narrative Action-tier
   prompts. Keep graph query tools for inspection.
 - [ ] Audit all approval-gate names for product copy consistency:
@@ -645,19 +560,18 @@ bash docs/Architecture/run_architecture_reports.sh
 1. [ ] Phase renumbering and no-op function renames.
 2. [ ] Workspace invalidation and graph rehydration boundary updates.
 3. [ ] Phase 1 split with Bible and Scene Pack deterministic builders.
-4. [ ] Phase 2 REP prose coordinator and prompt contract.
+4. [ ] Mandatory Phase 2 node-REP prompt contract.
 5. [ ] Morpheus Agent text-first Action tools and task-step planning.
 6. [ ] Phase 3 position blocks and prompt assembly integration.
 7. [ ] Frontend phase labels and Agent Chat helper text.
-8. [ ] Supabase migration and optional operator cleanup script.
+8. [ ] Supabase migration and operator cleanup script.
 9. [ ] Test suite updates and new deterministic module tests.
 10. [ ] Documentation updates and architecture report refresh.
 
 ## 7. Rollout Notes
 
-- [ ] Keep `MORPHEUSWIRE_PROSE_REP_ENABLE=0` as a rollback switch for prose REP.
-- [ ] Keep old single-round prose fan-out available until REP tests and live
-  smoke runs pass.
+- [ ] Remove rollback switches once mandatory node-REP smoke runs pass.
+- [ ] Remove old single-round prose fan-out after node-REP coverage is locked.
 - [ ] Introduce Phase 1/2 split before removing any old Phase 1 code paths.
 - [ ] Do not ship direct graph mutation from Morpheus Agent Action as the default
   creative-edit path.
@@ -671,8 +585,8 @@ bash docs/Architecture/run_architecture_reports.sh
 - [ ] Pipeline runs through phases `0-7` locally or in the deployment-parity
   harness.
 - [ ] Phase 1 produces skeleton, Bible, and Scene Packs.
-- [ ] Phase 2 produces scene drafts and assembled `creative_output.md` through
-  REP or the fallback path.
+- [ ] Phase 2 produces node-REP contract artifacts and assembled
+  `creative_output.md` with no prose fallback path.
 - [ ] Morpheus Action edits Phase 2 text documents and invalidates Phase 3+.
 - [ ] Phase 3 rehydrates the graph from dirty text without direct graph edits.
 - [ ] Position block tokens appear in graph frame state and prompt output.

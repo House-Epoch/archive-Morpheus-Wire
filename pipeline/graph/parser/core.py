@@ -56,6 +56,7 @@ from pipeline.graph.schema import (
     FrameNode,
     FrameCastVisible,
     FramePropVisible,
+    FrameSensitivityHints,
     FrameDialogueTurn,
     CastPromptNode,
     LocationPromptNode,
@@ -129,7 +130,7 @@ def _stamp_initial_fields(node: Any, raw_tag: str, fields_map: dict[str, Any]) -
     pointer back to the originating ///TAG line. Forensics-only —
     has no effect on graph semantics, but means a future audit can
     see exactly which writer set each individual value (parser vs
-    entity_enricher vs schema_refresh vs operator).
+    Stage 2 node-REP projection vs schema_refresh vs operator).
 
     Wraps the helper in try/except so a malformed node never crashes
     the parser; missing provenance is recoverable, missing nodes is
@@ -161,9 +162,9 @@ def _stamp_initial_fields(node: Any, raw_tag: str, fields_map: dict[str, Any]) -
     # PROP tag uniquely. Including the full ~200-char tag string for
     # every one of the 30+ fields on a single cast node bloated each
     # cast node by ~87% in observed live data (power-rangers,
-    # 2026-05-03). Writers whose value DOESN'T live in a tag (mid-
-    # prose REP rewrites, operator chat edits) should still pass
-    # source_chunk — that's where it earns its keep.
+    # 2026-05-03). Writers whose value DOESN'T live in a tag (Stage 2
+    # node-REP projections, operator chat edits) should still pass
+    # source_chunk -- that's where it earns its keep.
 
     # Walk the model_fields and stamp every non-default scalar/list/dict.
     # `field_provenance` itself is excluded via the helper's path check.
@@ -589,7 +590,16 @@ def _manifest_first(container: dict[str, Any], *keys: str) -> str:
     fields = container.get("fields") or {}
     for key in keys:
         entries = fields.get(_manifest_norm_key(key)) or []
+        if isinstance(entries, str):
+            return entries.strip()
+        if isinstance(entries, dict):
+            entries = [entries]
         for entry in entries:
+            if not isinstance(entry, dict):
+                value = str(entry or "").strip()
+                if value:
+                    return value
+                continue
             value = str(entry.get("value") or "").strip()
             if value:
                 return value
@@ -1372,7 +1382,12 @@ def _manifest_build_name_map(doc: dict[str, Any]) -> tuple[dict[str, str], dict[
     for node in prop_nodes:
         prop_id = _manifest_entity_id(node, prefix="prop", fallback_name=node.get("name_hint") or "prop")
         name = _manifest_entity_name(node, node.get("name_hint") or "", prop_id, "prop")
-        prop_meta[prop_id] = {"node": node, "name": name}
+        state_tags = [
+            _manifest_norm_key(_manifest_first(child, "state_tag", "id", "name") or child.get("name_hint") or "state")
+            for child in (node.get("children") or [])
+            if "state" in str(child.get("kind") or "") or "variant" in str(child.get("kind") or "")
+        ]
+        prop_meta[prop_id] = {"node": node, "name": name, "state_tags": set(tag for tag in state_tags if tag)}
         for token in {name, prop_id, _slugify(name), _compact_token(name)}:
             if token:
                 name_map[str(token).lower()] = prop_id
@@ -1405,6 +1420,7 @@ def _manifest_translate_entities(
                 f"culture={_manifest_first(world, 'Culture')}",
                 f"technology_level={_manifest_first(world, 'technology_level', 'technology')}",
                 f"architecture_style={_manifest_first(world, 'architecture_style')}",
+                f"visuals={_manifest_first(world, 'visuals', 'visual_style', 'visual_aesthetic')}",
             ]
             if not part.endswith("=")
         )
@@ -1470,13 +1486,26 @@ def _manifest_translate_entities(
             _manifest_first(node, "Description", "summary"),
             f"{meta['name']} is a distinct cast entity whose look and behavior follow the referenced frame context.",
         )
-        state_tags: list[str] = []
-        for child in node.get("children") or []:
-            if "state" not in str(child.get("kind") or "") and "variant" not in str(child.get("kind") or ""):
-                continue
-            state_tag = _manifest_norm_key(_manifest_first(child, "state_tag", "id", "name") or child.get("name_hint") or "state")
-            if state_tag and state_tag != "base":
-                state_tags.append(state_tag)
+        cast_summary = _manifest_useful_value(
+            _manifest_first(node, "summary", "description"),
+            f"{meta['name']} has story value as a cast identity in the project.",
+        )
+
+        def _state_parent_age(child_node: dict[str, Any]) -> str:
+            return _manifest_norm_key(
+                _manifest_first(child_node, "parent_age_id", "parent_age", "age_id", "age_tag")
+            )
+
+        state_children = [
+            child
+            for child in node.get("children") or []
+            if "state" in str(child.get("kind") or "") or "variant" in str(child.get("kind") or "")
+        ]
+        age_children = [
+            child
+            for child in node.get("children") or []
+            if "age" == str(child.get("kind") or "").strip().lower()
+        ]
         skeleton_lines.append(
             "///CAST: "
             + " | ".join(
@@ -1496,71 +1525,111 @@ def _manifest_translate_entities(
                     f"build={build}",
                     f"hair=,,{hair}" if hair else "",
                     f"skin={_manifest_first(node, 'skin')}",
+                    f"summary={cast_summary}",
                     f"description={description}",
                     f"role={_manifest_first(node, 'role') or 'supporting'}",
-                    f"state_tags={','.join(dict.fromkeys(state_tags))}" if state_tags else "",
                 ]
                 if part
             )
         )
-        for child in node.get("children") or []:
-            if "state" not in str(child.get("kind") or "") and "variant" not in str(child.get("kind") or ""):
-                continue
-            clothing = (_manifest_entries(child, "Clothing") or [{}])[0].get("subfields") or {}
-            state_tag = _manifest_norm_key(_manifest_first(child, "state_tag", "id", "name") or child.get("name_hint") or "state")
-            top = _manifest_useful_value(
-                clothing.get("top") or _manifest_first(child, "top"),
-                "",
-            )
-            bottom = _manifest_useful_value(
-                clothing.get("bottom") or _manifest_first(child, "bottom"),
-                "",
-            )
-            headwear = _manifest_useful_value(
-                clothing.get("headwear") or clothing.get("head_ware") or _manifest_first(child, "headwear", "head_ware", "head-ware"),
-                "",
-            )
-            footwear = _manifest_useful_value(
-                clothing.get("footwear") or clothing.get("foot_ware") or _manifest_first(child, "footwear", "foot_ware", "foot-ware"),
-                "",
-            )
-            accessory = _manifest_useful_value(
-                clothing.get("accessory") or clothing.get("accessories") or _manifest_first(child, "accessory", "accessories"),
-                "",
-            )
-            condition = _manifest_useful_value(
-                clothing.get("condition") or _manifest_first(child, "condition"),
-                "",
-            )
-            state_description = _manifest_useful_value(
-                _manifest_first(child, "description", "appearance"),
-                f"{meta['name']} state {state_tag} follows frame context",
-            )
-            state_appearance = _manifest_useful_value(
-                _manifest_first(child, "appearance", "description"),
-                f"{meta['name']} state {state_tag} stays visually consistent with frame context",
-            )
-            state_wardrobe = _manifest_useful_value(
-                "; ".join(part for part in [top, bottom, headwear, footwear, accessory, condition] if part)
-                or "; ".join(part for part in clothing.values() if part)
-                or _manifest_first(child, "wardrobe", "clothing"),
-                f"role-matched wardrobe for {meta['name']} state {state_tag}",
-            )
+        # Cast hierarchy is cast -> age -> state. Translate every declared age
+        # tier, including the synthetic `default` age, into bracketed age/age_state
+        # records so `extract_cast_tags` owns all state variants under
+        # CastAgeVariant.states instead of the legacy CastNode.state_variants map.
+        explicit_age_tags: set[str] = set()
+        for child in age_children:
+            tag = _manifest_norm_key(_manifest_first(child, "id", "tag", "age_tag") or child.get("name_hint") or "")
+            if tag:
+                explicit_age_tags.add(tag)
+        has_default_states = any((_state_parent_age(child) in {"", "default"}) for child in state_children)
+        if has_default_states and "default" not in explicit_age_tags:
+            age_children = [
+                {
+                    "kind": "age",
+                    "fields": {"id": "default", "summary": age or "default age identity"},
+                    "children": [],
+                },
+                *age_children,
+            ]
+
+        for child in age_children:
+            age_tag = _manifest_norm_key(
+                _manifest_first(child, "id", "tag", "age_tag") or child.get("name_hint") or "default"
+            ) or "default"
             skeleton_lines.extend([
-                "[//:variants",
-                f"/:state_tag={state_tag}",
-                f"/:name={_manifest_first(child, 'name') or _title_words(state_tag.replace('_', ' '))}",
-                f"/:description={state_description}",
-                f"/:appearance={state_appearance}",
-                f"/:clothing={state_wardrobe}",
-                f"/:top={top}",
-                f"/:bottom={bottom}",
-                f"/:headwear={headwear}",
-                f"/:footwear={footwear}",
-                f"/:accessory={accessory}",
-                f"/:condition={condition}",
+                "[//:age",
+                f"/:tag={age_tag}",
+                f"/:owner={_manifest_first(child, 'owner') or ''}",
+                f"/:summary={_manifest_useful_value(_manifest_first(child, 'summary', 'description'), '')}",
+                f"/:height={_manifest_useful_value(_manifest_first(child, 'height'), '')}",
+                f"/:build={_manifest_useful_value(_manifest_first(child, 'build'), '')}",
+                f"/:hair_length={_manifest_useful_value(_manifest_first(child, 'hair_length'), '')}",
+                f"/:hair_color={_manifest_useful_value(_manifest_first(child, 'hair_color'), '')}",
                 "]",
             ])
+            for state_child in state_children:
+                parent_age = _state_parent_age(state_child) or "default"
+                if parent_age != age_tag:
+                    continue
+                clothing = (_manifest_entries(state_child, "Clothing") or [{}])[0].get("subfields") or {}
+                state_tag = _manifest_norm_key(
+                    _manifest_first(state_child, "state_tag", "id", "name") or state_child.get("name_hint") or "state"
+                )
+                if not state_tag:
+                    continue
+                top = _manifest_useful_value(clothing.get("top") or _manifest_first(state_child, "top"), "")
+                bottom = _manifest_useful_value(clothing.get("bottom") or _manifest_first(state_child, "bottom"), "")
+                headwear = _manifest_useful_value(
+                    clothing.get("headwear") or clothing.get("head_ware") or _manifest_first(state_child, "headwear", "head_ware", "head-ware"),
+                    "",
+                )
+                footwear = _manifest_useful_value(
+                    clothing.get("footwear") or clothing.get("foot_ware") or _manifest_first(state_child, "footwear", "foot_ware", "foot-ware"),
+                    "",
+                )
+                accessory = _manifest_useful_value(
+                    clothing.get("accessory") or clothing.get("accessories") or _manifest_first(state_child, "accessory", "accessories"),
+                    "",
+                )
+                condition = _manifest_useful_value(
+                    clothing.get("condition") or _manifest_first(state_child, "condition"),
+                    "",
+                )
+                state_description = _manifest_useful_value(
+                    _manifest_first(state_child, "description", "appearance"),
+                    f"{meta['name']} age {age_tag} state {state_tag} follows frame context",
+                )
+                state_summary = _manifest_useful_value(
+                    _manifest_first(state_child, "summary", "description"),
+                    f"{meta['name']} age {age_tag} state {state_tag} has story value for the visible action.",
+                )
+                state_appearance = _manifest_useful_value(
+                    _manifest_first(state_child, "appearance", "description"),
+                    f"{meta['name']} age {age_tag} state {state_tag} stays visually consistent with frame context",
+                )
+                state_wardrobe = _manifest_useful_value(
+                    "; ".join(part for part in [top, bottom, headwear, footwear, accessory, condition] if part)
+                    or "; ".join(part for part in clothing.values() if part)
+                    or _manifest_first(state_child, "wardrobe", "clothing"),
+                    f"role-matched wardrobe for {meta['name']} age {age_tag} state {state_tag}",
+                )
+                skeleton_lines.extend([
+                    "[//:age_state",
+                    f"/:parent_age_id={age_tag}",
+                    f"/:state_tag={state_tag}",
+                    f"/:name={_manifest_first(state_child, 'name') or _title_words(state_tag.replace('_', ' '))}",
+                    f"/:summary={state_summary}",
+                    f"/:description={state_description}",
+                    f"/:appearance={state_appearance}",
+                    f"/:clothing={state_wardrobe}",
+                    f"/:top={top}",
+                    f"/:bottom={bottom}",
+                    f"/:headwear={headwear}",
+                    f"/:footwear={footwear}",
+                    f"/:accessory={accessory}",
+                    f"/:condition={condition}",
+                    "]",
+                ])
 
     for loc_id, meta in loc_meta.items():
         node = meta["node"]
@@ -1604,6 +1673,10 @@ def _manifest_translate_entities(
             _manifest_first(node, "description", "appearance"),
             f"{meta['name']} environment shaped by the referenced frame background and action.",
         )
+        location_summary = _manifest_useful_value(
+            _manifest_first(node, "summary", "description"),
+            f"{meta['name']} has story value as a location in the project.",
+        )
         skeleton_lines.append(
             "///LOCATION: "
             + " | ".join(
@@ -1611,6 +1684,7 @@ def _manifest_translate_entities(
                 for part in [
                     f"id={loc_id}",
                     f"name={meta['name']}",
+                    f"summary={location_summary}",
                     f"size={size}",
                     f"structures={location_architecture}",
                     f"appearance={location_appearance}",
@@ -1670,10 +1744,15 @@ def _manifest_translate_entities(
                 _manifest_first(child, "description", "appearance"),
                 f"{sub_name} area shaped by frame background and action.",
             )
+            sub_summary = _manifest_useful_value(
+                _manifest_first(child, "summary", "description"),
+                f"{sub_name} has story value as a concrete staged area inside {meta['name']}.",
+            )
             skeleton_lines.extend([
                 "[//:sublocations",
                 f"/:id={sub_id}",
                 f"/:name={sub_name}",
+                f"/:summary={sub_summary}",
                 f"/:size={sub_size}",
                 f"/:structures={sub_structures}",
                 f"/:appearance={sub_appearance}",
@@ -1685,12 +1764,58 @@ def _manifest_translate_entities(
                 f"/:description={sub_description}",
                 "]",
             ])
+        # PR-86 landmarks (location-level pass).
+        #
+        # The doc-parser treats every `//:` block as a direct child of
+        # the most recent `///` header, so `//:Landmark` blocks under a
+        # location land as siblings of `//:Sub_Locations` — not as
+        # nested grandchildren. We walk the location's children once
+        # more, in document order, tracking the most-recent
+        # sub-location id so each landmark routes to the right
+        # sub-location during `extract_location_tags`. Locations
+        # without any declared sub get a synthetic `default` parent
+        # via `loc_lookup`.
+        recent_sub_id = ""
+        for child in node.get("children") or []:
+            kind = str(child.get("kind") or "").strip().lower()
+            if kind in {"sub_locations", "sub_location", "sublocations", "sublocation", "variants", "variant"}:
+                sub_name_local = _manifest_entity_name(child, child.get("name_hint") or "", loc_id, "loc")
+                sub_id_local = _manifest_first(child, "id", "location_id") or f"{loc_id}_{_slugify(sub_name_local) or 'sublocation'}"
+                recent_sub_id = _ensure_prefix_id(sub_id_local, "loc", f"{loc_id}_sublocation")
+                continue
+            if "landmark" not in kind:
+                continue
+            lm_tag = _manifest_norm_key(
+                _manifest_first(child, "id", "tag", "name") or child.get("name_hint") or "landmark"
+            )
+            if not lm_tag:
+                continue
+            # If no sub-location preceded this landmark, hang it off a
+            # synthetic `<loc>_default` sub-location the cast/parser
+            # will materialise on the fly.
+            parent_sub = recent_sub_id or _ensure_prefix_id("default", "loc", f"{loc_id}_default")
+            skeleton_lines.extend([
+                "[//:landmark",
+                f"/:parent_location_id={loc_id}",
+                f"/:parent_sublocation_id={parent_sub}",
+                f"/:parent_sublocation={parent_sub}",
+                f"/:tag={lm_tag}",
+                f"/:visual_description={_manifest_useful_value(_manifest_first(child, 'visual_description', 'description', 'appearance'), '')}",
+                f"/:summary={_manifest_useful_value(_manifest_first(child, 'summary', 'description', 'appearance'), '')}",
+                f"/:wall_or_floor={_manifest_useful_value(_manifest_first(child, 'wall_or_floor', 'placement'), '')}",
+                f"/:fixed_or_movable={_manifest_useful_value(_manifest_first(child, 'fixed_or_movable', 'mobility'), '')}",
+                "]",
+            ])
 
     for prop_id, meta in prop_meta.items():
         node = meta["node"]
         prop_description = _manifest_useful_value(
             _manifest_first(node, "description", "appearance"),
             f"{meta['name']} appears with role-specific visual detail from the frame context.",
+        )
+        prop_summary = _manifest_useful_value(
+            _manifest_first(node, "summary", "description"),
+            f"{meta['name']} has story value as a prop in the project.",
         )
         prop_use = _manifest_useful_value(
             _manifest_first(node, "use", "operation"),
@@ -1708,6 +1833,7 @@ def _manifest_translate_entities(
                 for part in [
                     f"id={prop_id}",
                     f"name={meta['name']}",
+                    f"summary={prop_summary}",
                     f"description={prop_description}",
                     f"appearance={prop_description}",
                     f"use={prop_use}",
@@ -1724,6 +1850,10 @@ def _manifest_translate_entities(
                 _manifest_first(child, "description", "appearance"),
                 f"{meta['name']} state {state_tag} keeps prop continuity for frame action.",
             )
+            prop_state_summary = _manifest_useful_value(
+                _manifest_first(child, "summary", "description"),
+                f"{meta['name']} state {state_tag} has story value for the prop's visible use.",
+            )
             prop_state_appearance = _manifest_useful_value(
                 _manifest_first(child, "appearance", "description"),
                 f"{meta['name']} state {state_tag} remains visually consistent with frame context.",
@@ -1736,6 +1866,7 @@ def _manifest_translate_entities(
                 "[//:variants",
                 f"/:state_tag={state_tag}",
                 f"/:name={_manifest_first(child, 'name') or _title_words(state_tag.replace('_', ' '))}",
+                f"/:summary={prop_state_summary}",
                 f"/:description={prop_state_description}",
                 f"/:appearance={prop_state_appearance}",
                 f"/:operation={prop_state_operation}",
@@ -1805,6 +1936,7 @@ def _manifest_translate_beats(
             postures: dict[str, str] = {}
             emotions: dict[str, str] = {}
             intensities: dict[str, str] = {}
+            active_ages_by_cast: dict[str, str] = {}
             actions: dict[str, str] = {}
             movements: dict[str, str] = {}
             acting_cues: dict[str, str] = {}
@@ -1824,11 +1956,14 @@ def _manifest_translate_beats(
                 head = tags[3] if len(tags) > 3 else ""
                 body = tags[4] if len(tags) > 4 else ""
                 state_tag = _manifest_norm_key(tags[5]) if len(tags) > 5 else "base"
+                active_age = _manifest_norm_key(tags[6]) if len(tags) > 6 else ""
                 action = _manifest_clean_action_value(str(entry.get("value") or ""), state_tag)
                 screen_positions[cast_id] = _manifest_screen_position(position, cast_index)
                 facing[cast_id] = _manifest_norm_key(body) or "toward_camera"
                 eyes[cast_id] = _manifest_norm_key(head) or "forward"
                 state_tags_by_cast[cast_id] = state_tag or "base"
+                if active_age:
+                    active_ages_by_cast[cast_id] = active_age
                 frame_roles[cast_id] = "subject" if cast_index == 0 else ("object" if cast_index == 1 else "background")
                 postures[cast_id] = _manifest_infer_posture(action)
                 emotions[cast_id] = _manifest_emotion_from_action(action)
@@ -1846,6 +1981,16 @@ def _manifest_translate_beats(
                 for cast_id in frame_cast_ids:
                     looking_at[cast_id] = "camera"
 
+            for entry in _manifest_entries(frame, "Cast_Active_Age", "Active_Age"):
+                tags = [str(tag).strip() for tag in entry.get("tags") or []]
+                if not tags:
+                    continue
+                cast_id = _manifest_resolve_entity(tags[0], "cast", name_map)
+                age_id = tags[1] if len(tags) > 1 else str(entry.get("value") or "")
+                age_id = _manifest_norm_key(age_id)
+                if cast_id and age_id:
+                    active_ages_by_cast[cast_id] = age_id
+
             frame_location_id = location_id
             location_tag = ""
             for entry in _manifest_entries(frame, "Location"):
@@ -1859,17 +2004,35 @@ def _manifest_translate_beats(
 
             prop_entries = _manifest_entries(frame, "Props", "Prop")
             frame_prop_ids: list[str] = []
-            prop_contracts: list[tuple[str, str, str]] = []
+            prop_contracts: list[tuple[str, str, str, str]] = []
             for entry in prop_entries:
                 tags = [str(tag).strip() for tag in entry.get("tags") or []]
                 if not tags:
                     continue
                 prop_id = _manifest_resolve_entity(tags[0], "prop", name_map)
-                holder = _manifest_resolve_entity(tags[1], "cast", name_map) if len(tags) > 1 else ""
-                relation = _manifest_norm_key(tags[2]) if len(tags) > 2 else "visible"
+                holder_token = str(tags[1]).strip() if len(tags) > 1 else ""
+                holder = (
+                    ""
+                    if holder_token.lower() in {"", "none", "no_holder", "unheld"}
+                    else _manifest_resolve_entity(holder_token, "cast", name_map)
+                )
+                state_tag = "base"
+                condition_or_action = str(entry.get("value") or "").strip()
+                if len(tags) > 2:
+                    candidate = _manifest_norm_key(tags[2])
+                    declared_states = prop_meta.get(prop_id, {}).get("state_tags") or set()
+                    if candidate in declared_states:
+                        state_tag = candidate
+                    else:
+                        condition_or_action = condition_or_action or candidate
+                        if candidate in declared_states:
+                            state_tag = candidate
+                if len(tags) > 3:
+                    condition_or_action = condition_or_action or _manifest_humanize_text(tags[3])
+                condition_or_action = condition_or_action or state_tag or "visible"
                 if prop_id:
                     frame_prop_ids.append(prop_id)
-                    prop_contracts.append((prop_id, holder, relation))
+                    prop_contracts.append((prop_id, holder, state_tag, condition_or_action))
                     if holder in frame_cast_ids:
                         looking_at.setdefault(holder, prop_id)
 
@@ -1898,6 +2061,7 @@ def _manifest_translate_beats(
                         facing[cast_id] = "toward_camera"
                         eyes[cast_id] = "toward_listener"
                         state_tags_by_cast[cast_id] = state_tags_by_cast.get(cast_id, "base")
+                        active_ages_by_cast[cast_id] = active_ages_by_cast.get(cast_id, "")
                         action_phrases.append(f"{cast_id} {spoken_action}")
                     voice_quality[cast_id] = tone or "speaking clearly"
                     frame_roles[cast_id] = "subject"
@@ -1955,6 +2119,15 @@ def _manifest_translate_beats(
                 f"loc:{frame_location_id}" if frame_location_id else "",
                 "dlg" if dialogue_blocks else "",
                 "cast_states:" + ",".join(f"{cid}={state_tags_by_cast.get(cid, 'base')}" for cid in frame_cast_ids),
+                (
+                    "active_age:" + ",".join(
+                        f"{cid}={active_ages_by_cast.get(cid, '')}"
+                        for cid in frame_cast_ids
+                        if active_ages_by_cast.get(cid)
+                    )
+                    if active_ages_by_cast
+                    else ""
+                ),
                 "screen_position:" + ",".join(f"{cid}={screen_positions.get(cid, _manifest_screen_position('', idx))}" for idx, cid in enumerate(frame_cast_ids)),
                 "looking_at:" + ",".join(f"{cid}={looking_at.get(cid, 'camera')}" for cid in frame_cast_ids),
                 "facing_towards:" + ",".join(f"{cid}={facing.get(cid, 'toward_camera')}" for cid in frame_cast_ids),
@@ -2040,6 +2213,7 @@ def _manifest_translate_beats(
             for cid in frame_cast_ids:
                 creative_lines.extend([
                     f"| cast.{cid}.active_state_tag: {state_tags_by_cast.get(cid, 'base')}",
+                    f"| cast.{cid}.active_age: {active_ages_by_cast.get(cid, '')}",
                     f"| cast.{cid}.frame_role: {frame_roles.get(cid, 'background')}",
                     f"| cast.{cid}.posture: {postures.get(cid, 'standing')}",
                     f"| cast.{cid}.screen_position: {screen_positions.get(cid, 'frame_center')}",
@@ -2053,13 +2227,16 @@ def _manifest_translate_beats(
                     f"| cast.{cid}.acting_cue: {acting_cues.get(cid, 'play the beat truthfully')}",
                     f"| cast.{cid}.voice_quality: {voice_quality.get(cid, 'silent')}",
                 ])
-            for prop_id, holder, relation in prop_contracts:
+            for prop_id, holder, state_tag, condition_or_action in prop_contracts:
                 creative_lines.extend([
                     f"| prop.{prop_id}.frame_role: active_held" if holder else f"| prop.{prop_id}.frame_role: passive_present",
                     f"| prop.{prop_id}.holder_cast_id: {holder}",
-                    f"| prop.{prop_id}.spatial_position: {relation or 'visible'}",
+                    f"| prop.{prop_id}.active_state_tag: {state_tag or 'base'}",
+                    f"| prop.{prop_id}.state: {state_tag or 'base'}",
+                    f"| prop.{prop_id}.spatial_position: {condition_or_action or 'visible'}",
                     f"| prop.{prop_id}.screen_position: frame_center",
-                    f"| prop.{prop_id}.condition: {relation or 'visible'}",
+                    f"| prop.{prop_id}.condition: {condition_or_action or 'visible'}",
+                    f"| prop.{prop_id}.condition_or_action: {condition_or_action or 'visible'}",
                 ])
             if frame_location_id:
                 creative_lines.extend([
@@ -2390,6 +2567,11 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             if tag and tag != 'base':
                 state_variants[tag] = CastStateVariant(parent_node_id=cast_id, state_tag=tag, derived_from="base")
         for variant_fields in _parse_embedded_slash_fields(embedded_block, ("variants", "variant")):
+            parent_age = _manifest_norm_key(
+                _field_alias(variant_fields, "parent_age_id", "parent_age", "age_id", "age_tag")
+            )
+            if parent_age and parent_age != "default":
+                continue
             raw_tag = (
                 variant_fields.get("state_tag")
                 or variant_fields.get("tag")
@@ -2412,6 +2594,7 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
             state_variants[tag] = CastStateVariant(
                 parent_node_id=cast_id,
                 state_tag=tag,
+                summary=(variant_fields.get("summary") or "").strip(),
                 description=description,
                 clothing=_field_alias(variant_fields, "clothing", "wardrobe"),
                 top=_field_alias(variant_fields, "top"),
@@ -2423,17 +2606,91 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
                 derived_from="base",
             )
 
+        # PR-86 schema additions: lift `/:species_<tag>` and `/:age_<value>`
+        # into the new top-level CastNode fields. Falls back cleanly when
+        # the manifest agent didn't emit them — `species` defaults to
+        # "human", `age` defaults to "" and the legacy
+        # `identity.age_descriptor` still carries the same value for
+        # back-compat readers.
+        cast_species = (fields.get("species") or "").strip() or "human"
+        cast_age = (age or "").strip()
+        # Age variants — bracketed `[//:age ...]` blocks emitted by
+        # `_manifest_translate_entities` per child node. Each becomes a
+        # `CastAgeVariant` entry on `CastNode.age_variants`. The
+        # `owner` field stays empty in the common case (the variant
+        # belongs to its containing cast); only populated when the
+        # manifest agent declares cross-cast ownership.
+        from pipeline.graph.schema_support import CastAgeVariant
+        age_variants: dict[str, CastAgeVariant] = {}
+        for age_fields in _parse_embedded_slash_fields(embedded_block, ("age", "ages")):
+            tag = (age_fields.get("tag") or age_fields.get("id") or "").strip()
+            if not tag:
+                continue
+            age_variants[tag] = CastAgeVariant(
+                tag=tag,
+                owner=(age_fields.get("owner") or "").strip(),
+                summary=(age_fields.get("summary") or age_fields.get("description") or "").strip(),
+                height=(age_fields.get("height") or "").strip(),
+                build=(age_fields.get("build") or "").strip(),
+                hair_length=(age_fields.get("hair_length") or "").strip(),
+                hair_color=(age_fields.get("hair_color") or "").strip(),
+            )
+        for age_state_fields in _parse_embedded_slash_fields(embedded_block, ("age_state", "age_states")):
+            parent_age = _manifest_norm_key(
+                _field_alias(age_state_fields, "parent_age_id", "parent_age", "age_id", "age_tag")
+            )
+            if not parent_age:
+                parent_age = "default"
+            raw_tag = (
+                age_state_fields.get("state_tag")
+                or age_state_fields.get("tag")
+                or age_state_fields.get("id")
+                or age_state_fields.get("name")
+                or ""
+            )
+            tag = _slugify(raw_tag)
+            if not tag:
+                continue
+            if parent_age not in age_variants:
+                age_variants[parent_age] = CastAgeVariant(tag=parent_age)
+            details = [
+                age_state_fields.get("description") or "",
+                age_state_fields.get("appearance") or "",
+                age_state_fields.get("clothing") or "",
+                age_state_fields.get("hair") or "",
+                age_state_fields.get("eye") or age_state_fields.get("eyes") or "",
+                age_state_fields.get("build") or "",
+            ]
+            description = "; ".join(part for part in (d.strip() for d in details) if part)
+            age_variants[parent_age].states[tag] = CastStateVariant(
+                parent_node_id=cast_id,
+                state_tag=tag,
+                summary=(age_state_fields.get("summary") or "").strip(),
+                description=description,
+                clothing=_field_alias(age_state_fields, "clothing", "wardrobe"),
+                top=_field_alias(age_state_fields, "top"),
+                bottom=_field_alias(age_state_fields, "bottom"),
+                headwear=_field_alias(age_state_fields, "headwear", "head_ware", "head-ware"),
+                footwear=_field_alias(age_state_fields, "footwear", "foot_ware", "foot-ware"),
+                accessory=_field_alias(age_state_fields, "accessory", "accessories"),
+                condition=_field_alias(age_state_fields, "condition"),
+                derived_from="base",
+            )
         node = CastNode(
             cast_id=cast_id,
             name=name,
             display_name=name,
             source_name=source_name or name,
+            species=cast_species,
+            age=cast_age,
+            summary=(fields.get("summary") or "").strip(),
             identity=identity,
             personality=", ".join(_parse_csv(fields.get('personality', ''))),
             role=_resolve_narrative_role(fields.get('role', 'supporting')),
             arc_summary=fields.get('arc', ''),
-            story_summary=fields.get('description', ''),
+            story_summary=fields.get('summary') or fields.get('description', ''),
             state_variants=state_variants,
+            age_variants=age_variants,
             provenance=_make_provenance(raw),
         )
         _stamp_initial_fields(node, raw, fields)
@@ -2463,6 +2720,7 @@ def extract_location_tags(
 
     def location_kwargs(fields: dict[str, str]) -> dict[str, str]:
         return {
+            "summary": fields.get("summary", ""),
             "description": fields.get("description", ""),
             "size": _field_alias(fields, "size"),
             "structures": _field_alias(fields, "structures", "structure"),
@@ -2540,7 +2798,43 @@ def extract_location_tags(
             ).strip()
             if sub_id in loc_lookup:
                 continue
-            add_sub(sub_id, sub_name, loc_id, sub_fields, str(sub_fields))
+            parent_location_id = (
+                sub_fields.get("parent_location_id")
+                or sub_fields.get("parent_location")
+                or loc_id
+            ).strip()
+            add_sub(sub_id, sub_name, parent_location_id or loc_id, sub_fields, str(sub_fields))
+
+        # PR-86 landmarks. The doc translator emits one
+        # `[//:landmark /:parent_sublocation=<sub_id> /:tag=... ]` per
+        # landmark on a sub-location. Lift each into a `LandmarkRecord`
+        # on the right `SubLocationNode.landmarks` list.
+        from pipeline.graph.schema_support import LandmarkRecord
+        for lm_fields in _parse_embedded_slash_fields(
+            embedded_block, ("landmark", "landmarks")
+        ):
+            parent_sub = (
+                lm_fields.get("parent_sublocation_id")
+                or lm_fields.get("parent_sublocation")
+                or ""
+            ).strip()
+            lm_tag = (lm_fields.get("tag") or lm_fields.get("id") or "").strip()
+            if not parent_sub or not lm_tag:
+                continue
+            target = sublocations.get(parent_sub)
+            if target is None:
+                # parent_sublocation didn't resolve to a known sub —
+                # surface as a warning rather than dropping silently.
+                warnings.append(
+                    f"WARN: landmark '{lm_tag}' references unknown sublocation '{parent_sub}'"
+                )
+                continue
+            target.landmarks.append(LandmarkRecord(
+                tag=lm_tag,
+                visual_description=(lm_fields.get("visual_description") or lm_fields.get("description") or "").strip(),
+                wall_or_floor=(lm_fields.get("wall_or_floor") or lm_fields.get("placement") or "").strip(),
+                fixed_or_movable=(lm_fields.get("fixed_or_movable") or lm_fields.get("mobility") or "").strip(),
+            ))
 
     # Second pass: attach flat direction strings from ///LOCATION_DIR tags.
     for m in RE_LOCATION_DIR.finditer(skeleton_text):
@@ -2581,6 +2875,7 @@ def extract_location_tags(
             location_id=sublocation.location_id,
             name=sublocation.name,
             description=sublocation.description,
+            summary=sublocation.summary,
             size=sublocation.size,
             structures=sublocation.structures,
             appearance=sublocation.appearance,
@@ -2628,6 +2923,7 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
                 parent_node_id=prop_id,
                 state_tag=tag,
                 name=variant.get("name") or tag,
+                summary=variant.get("summary") or "",
                 description=variant.get("description") or "",
                 appearance=variant.get("appearance") or variant.get("description") or "",
                 operation=variant.get("operation") or "",
@@ -2658,6 +2954,7 @@ def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]
             prop_id=prop_id,
             name=name,
             description=fields.get('description', ''),
+            summary=fields.get('summary', ''),
             appearance=_field_alias(fields, "appearance", "description"),
             use=_field_alias(fields, "use", "operation"),
             states=_parse_csv(_field_alias(fields, "states")),
@@ -2709,8 +3006,21 @@ def extract_setting_tag(skeleton_text: str, warnings: list[str]) -> WorldContext
         "world",
     )
     year_or_period = _first_setting_field(fields, "year", "current_period", "period", "era")
+    # PR-86 schema addition: lift `//:Species` blocks into structured
+    # `species_records`. The manifest agent emits these only when a cast
+    # declares `/:species=<tag>` with a non-`human` value.
+    from pipeline.graph.schema_support import SpeciesRecord
+    species_records: list[SpeciesRecord] = []
+    for item in _parse_embedded_slash_fields(embedded_block, ("species",)):
+        tag = (item.get("id") or item.get("tag") or item.get("name") or "").strip()
+        anatomy = (item.get("anatomy") or item.get("description") or "").strip()
+        if not tag:
+            continue
+        species_records.append(SpeciesRecord(tag=tag, anatomy=anatomy))
+
     world = WorldContext(
         world_description=world_description or None,
+        visuals=_first_setting_field(fields, "visuals", "visual_style", "visual_aesthetic") or None,
         era=_first_setting_field(fields, "era", "year", "period") or None,
         current_period=year_or_period or None,
         culture=_first_setting_field(fields, "culture") or None,
@@ -2726,6 +3036,7 @@ def extract_setting_tag(skeleton_text: str, warnings: list[str]) -> WorldContext
         lighting_style=_first_setting_field(fields, "lighting_style", "lighting") or None,
         flora_desc=_first_setting_field(fields, "flora", "flora_desc") or None,
         principles=" | ".join(principles) or _first_setting_field(fields, "principles") or None,
+        species_records=species_records,
         provenance=_make_provenance((raw + "\n" + embedded_block).strip()),
     )
     _stamp_initial_fields(world, raw, fields)
@@ -3162,6 +3473,7 @@ def extract_frame_markers(
             frame_movements = _parse_named_assignments(marker_fields.get('movement', ''), name_map, warnings)
             frame_acting_cues = _parse_named_assignments(marker_fields.get('acting_cue', ''), name_map, warnings)
             frame_voice_quality = _parse_named_assignments(marker_fields.get('voice_quality', ''), name_map, warnings)
+            frame_active_age = _parse_named_assignments(marker_fields.get('active_age', ''), name_map, warnings)
 
             referenced_cast_ids = _infer_referenced_cast_ids(source_text, cast_name_pairs)
             visible_cast_ids = [cast_id for cast_id in cast_ids if cast_id not in referenced_cast_ids]
@@ -3242,6 +3554,7 @@ def extract_frame_markers(
                     eye_direction=frame_eye_direction.get(c_id) or "",
                     emotion=frame_emotions.get(c_id) or "",
                     emotion_intensity=intensity_value,
+                    active_age=frame_active_age.get(c_id) or "",
                 )
                 frame_cast_states.append(cs)
                 all_cast_states.append(cs)
@@ -3490,6 +3803,7 @@ _WORLD_INHERITED_FIELD_NAMES = (
     "culture",
     "technology_level",
     "world_description",
+    "visuals",
     "architecture_style",
     "principles",
 )
@@ -3559,10 +3873,20 @@ def _location_views_text(location: LocationNode) -> str:
     )
 
 
-def _cast_media_path(cast_node: CastNode | None, state_tag: str = "") -> str:
+def _cast_media_path(cast_node: CastNode | None, state_tag: str = "", age_tag: str = "") -> str:
     if cast_node is None:
         return ""
     state = (state_tag or "base").strip()
+    age_key = _manifest_norm_key(age_tag) or "default"
+    age_variant = (cast_node.age_variants or {}).get(age_key)
+    variant = (getattr(age_variant, "states", None) or {}).get(state) if age_variant else None
+    for value in (
+        getattr(variant, "media_path", None) if variant else None,
+        getattr(variant, "image_path", None) if variant else None,
+    ):
+        text = _scalar_text(value)
+        if text:
+            return text
     variant = (cast_node.state_variants or {}).get(state)
     for value in (
         getattr(variant, "media_path", None) if variant else None,
@@ -3591,6 +3915,26 @@ def _prop_media_path(prop_node: PropNode | None, state_tag: str = "") -> str:
         if text:
             return text
     return ""
+
+
+def _prop_frame_state_tag(prop_node: PropNode | None, state: FramePropVisible) -> str:
+    explicit = _manifest_norm_key(
+        getattr(state, "active_state_tag", "")
+        or getattr(state, "state", "")
+        or ""
+    )
+    if explicit and explicit != "base":
+        return explicit
+    variants = (getattr(prop_node, "state_variants", {}) or {}) if prop_node is not None else {}
+    for value in (
+        getattr(state, "condition", ""),
+        getattr(state, "condition_or_action", ""),
+        getattr(state, "condition_detail", ""),
+    ):
+        candidate = _manifest_norm_key(value)
+        if candidate and candidate in variants:
+            return candidate
+    return explicit or "base"
 
 
 def _location_media_path(location: LocationNode | SubLocationNode | None) -> str:
@@ -3644,6 +3988,21 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                     variant.accessory,
                     variant.condition,
                 )
+        for age_tag, age_variant in (cast_node.age_variants or {}).items():
+            age_variant.tag = age_variant.tag or age_tag or "default"
+            for state_tag, variant in (age_variant.states or {}).items():
+                variant.parent_node_id = variant.parent_node_id or cast_id
+                variant.state_tag = variant.state_tag or state_tag
+                variant.media_path = variant.media_path or variant.image_path
+                if not variant.clothing:
+                    variant.clothing = _join_prompt_parts(
+                        variant.top,
+                        variant.bottom,
+                        variant.headwear,
+                        variant.footwear,
+                        variant.accessory,
+                        variant.condition,
+                    )
 
     for loc_id, location in (graph.locations or {}).items():
         _apply_world_inheritance(location, world_fields)
@@ -3724,7 +4083,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                     body_facing=_scalar_text(state.body_facing or state.facing_direction),
                     state=state.active_state_tag or "base",
                     interaction_document=interaction,
-                    media_path=_cast_media_path(cast_node, state.active_state_tag),
+                    media_path=_cast_media_path(cast_node, state.active_state_tag, state.active_age),
                     frame_role=state.frame_role,
                     action=state.action,
                     movement=state.movement,
@@ -3743,6 +4102,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                     injury=state.injury,
                     hair_state=state.hair_state,
                     active_state_tag=state.active_state_tag,
+                    active_age=state.active_age,
                     props_held=list(state.props_held or []),
                     props_interacted=list(state.props_interacted or []),
                     prop_relations=dict(state.prop_relations or {}),
@@ -3754,13 +4114,16 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         prop_visible: list[FramePropVisible] = []
         for state in getattr(frame, "prop_visible", []) or []:
             prop_node = (graph.props or {}).get(state.prop_id)
+            state_tag = _prop_frame_state_tag(prop_node, state)
             prop_visible.append(
                 FramePropVisible(
                     prop_id=state.prop_id,
                     frame_id=frame_id,
                     holder_cast_id=state.holder_cast_id,
                     condition_or_action=_join_prompt_parts(state.condition_detail, state.condition, state.spatial_position),
-                    media_path=_prop_media_path(prop_node, state.condition),
+                    state=state_tag,
+                    active_state_tag=state_tag,
+                    media_path=_prop_media_path(prop_node, state_tag),
                     condition=state.condition,
                     condition_detail=state.condition_detail,
                     spatial_position=state.spatial_position,
@@ -3872,10 +4235,19 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         prop_world_fields,
         world_keys=("era", "technology_level"),
     )
-    frame_world_fields = _prompt_node_fields(graph, world_fields, world_keys=_WORLD_INHERITED_FIELD_NAMES)
+    beat_world_fields = _prompt_node_fields(graph, world_fields, world_keys=_WORLD_INHERITED_FIELD_NAMES)
+    beat_world_prompt = _prompt_node_world_prompt(
+        beat_world_fields,
+        world_keys=_WORLD_INHERITED_FIELD_NAMES,
+    )
+    frame_world_fields = _prompt_node_fields(
+        graph,
+        world_fields,
+        world_keys=("visuals", "technology_level", "architecture_style"),
+    )
     frame_world_prompt = _prompt_node_world_prompt(
         frame_world_fields,
-        world_keys=_WORLD_INHERITED_FIELD_NAMES,
+        world_keys=("visuals", "technology_level", "architecture_style"),
     )
     for cast_id, cast_node in (graph.cast or {}).items():
         identity = cast_node.identity
@@ -3894,8 +4266,32 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             identity.upperbody,
             identity.lowerbody,
         )
-        state_prompts = {
-            tag: _join_prompt_parts(
+        state_prompts = {}
+        state_media_paths = {}
+        for age_tag, age_variant in sorted((cast_node.age_variants or {}).items()):
+            age = age_variant.tag or age_tag or "default"
+            is_default_age = age in {"", "default"}
+            for tag, variant in sorted((age_variant.states or {}).items()):
+                key = tag if is_default_age else f"{age}:{tag}"
+                state_prompts[key] = _join_prompt_parts(
+                    variant.summary,
+                    variant.description,
+                    variant.clothing,
+                    variant.top,
+                    variant.bottom,
+                    variant.headwear,
+                    variant.footwear,
+                    variant.accessory,
+                    variant.condition,
+                )
+                media_path = _cast_media_path(cast_node, tag, age)
+                if media_path:
+                    state_media_paths[key] = media_path
+        for tag, variant in sorted((cast_node.state_variants or {}).items()):
+            if tag in state_prompts:
+                continue
+            state_prompts[tag] = _join_prompt_parts(
+                variant.summary,
                 variant.description,
                 variant.clothing,
                 variant.top,
@@ -3905,8 +4301,9 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                 variant.accessory,
                 variant.condition,
             )
-            for tag, variant in (cast_node.state_variants or {}).items()
-        }
+            media_path = _cast_media_path(cast_node, tag)
+            if media_path:
+                state_media_paths[tag] = media_path
         graph.cast_prompt_nodes[cast_id] = CastPromptNode(
             cast_id=cast_id,
             world_prompt=cast_world_prompt,
@@ -3916,12 +4313,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             prompt_text=identity_prompt,
             media_paths=[path for path in dict.fromkeys([_cast_media_path(cast_node, "base"), cast_node.composite_path or ""]) if path],
             state_prompts=state_prompts,
-            state_media_paths={
-                tag: path
-                for tag, variant in (cast_node.state_variants or {}).items()
-                for path in [_cast_media_path(cast_node, tag)]
-                if path
-            },
+            state_media_paths=state_media_paths,
         )
 
     graph.location_prompt_nodes = {}
@@ -4012,8 +4404,14 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             cast_media_paths={item.cast_id: item.media_path for item in frame.cast_visible if item.media_path},
             prop_media_paths={item.prop_id: item.media_path for item in frame.prop_visible if item.media_path},
             location_media_paths={
-                frame.location_id: _location_media_path((graph.locations or {}).get(frame.location_id or ""))
-            } if frame.location_id and _location_media_path((graph.locations or {}).get(frame.location_id)) else {},
+                frame.location_id: _location_media_path(
+                    (graph.locations or {}).get(frame.location_id or "")
+                    or (graph.sublocations or {}).get(frame.location_id or "")
+                )
+            } if frame.location_id and _location_media_path(
+                (graph.locations or {}).get(frame.location_id or "")
+                or (graph.sublocations or {}).get(frame.location_id or "")
+            ) else {},
             cast_state_prompts={
                 item.cast_id: _join_prompt_parts(
                     (
@@ -4031,7 +4429,13 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             },
             prop_state_prompts={
                 item.prop_id: _join_prompt_parts(
+                    (
+                        graph.prop_prompt_nodes.get(item.prop_id).state_prompts.get(item.state)
+                        if graph.prop_prompt_nodes.get(item.prop_id) and item.state
+                        else ""
+                    ),
                     item.holder_cast_id,
+                    item.state,
                     item.condition_or_action,
                 )
                 for item in frame.prop_visible
@@ -4053,8 +4457,8 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             continue
         graph.beat_prompt_nodes[beat_id] = BeatPromptNode(
             beat_id=beat.beat_id,
-            world_prompt=frame_world_prompt,
-            world_fields=frame_world_fields,
+            world_prompt=beat_world_prompt,
+            world_fields=beat_world_fields,
             prompt_text=_join_prompt_parts(
                 beat.time_of_day,
                 beat.primary_location,
@@ -4176,6 +4580,7 @@ def _apply_frame_contracts(
                 return token
             return _resolve_cast_id(token, name_map, warnings)
 
+        shot_variation_fields: dict[str, str] = {}
         for entry in block_lines:
             if ":" not in entry:
                 continue
@@ -4216,6 +4621,12 @@ def _apply_frame_contracts(
 
             if key.startswith("composition."):
                 field = key.split(".", 1)[1]
+                _append_frame_text("shot_description", field.replace("_", " "), value)
+                continue
+
+            if key.startswith("shot_variation."):
+                field = key.split(".", 1)[1]
+                shot_variation_fields[field] = value
                 _append_frame_text("shot_description", field.replace("_", " "), value)
                 continue
 
@@ -4344,6 +4755,33 @@ def _apply_frame_contracts(
                     state[field] = value or "none"
                     frame.location_damage_level = value or "none"
                 continue
+
+        if shot_variation_fields:
+            relation = (shot_variation_fields.get("prior_frame_relation") or "").strip()
+            hint_kind_map = {
+                "angle_change": "angle_change",
+                "distance_change": "distance_change",
+                "focus_shift": "focus_shift",
+                "coverage_break": "coverage_break",
+                "movement_break": "movement_break",
+                "match_cut": "cut",
+            }
+            suggest_kind = hint_kind_map.get(relation, "none")
+            try:
+                frame.sensitivity_hints = FrameSensitivityHints(
+                    delta_summary=_join_prompt_parts(
+                        shot_variation_fields.get("shot_type", ""),
+                        shot_variation_fields.get("variation_reason", ""),
+                    ),
+                    suggest_to_next_frame=shot_variation_fields.get("variation_reason", ""),
+                    suggest_to_next_kind=suggest_kind,
+                    suggest_to_prev_frame="",
+                    suggest_to_prev_kind="none",
+                )
+            except Exception:
+                warnings.append(
+                    f"WARN: frame {frame.frame_id}: invalid shot_variation sensitivity hint"
+                )
 
     return list(prop_states.values()), list(location_states.values())
 
@@ -5521,6 +5959,13 @@ def parse_cc_output(
             project_node = _manifest_apply_project_fields(project_node, manifest_text)
             visual_direction = _manifest_visual_direction_from_document(manifest_text, project_node)
             skeleton_text, creative_text = _manifest_legacy_from_document(manifest_text, warnings)
+            if prose_path.exists():
+                node_rep_text = prose_path.read_text(encoding='utf-8')
+                if "phase2_node_rep" in node_rep_text or "///FRAME_CONTRACT:" in node_rep_text:
+                    creative_text = node_rep_text
+                    warnings.append(
+                        "INFO: using creative_output.md Stage 2 node-REP frame contracts over manifest frame projection"
+                    )
         else:
             _CURRENT_CC_SOURCE_PATH = "creative_output/outline_skeleton.md"
             if not skel_path.exists():

@@ -39,7 +39,7 @@ def default_job_running_message(job_name: str, target_phase: int, active_phase: 
         if active_phase == 1:
             return "Building creative outline..."
         if active_phase == 2:
-            return "Validating manifest checkpoint..."
+            return "Running Stage 2 frame contracts..."
         return "Preparing writer-authored frame contracts..."
     if job_name == "reference_build" or target_phase == 4:
         return "Populating reference images..."
@@ -92,10 +92,8 @@ def build_pipeline_job_command(
         cmd.extend(["--phase", "1", "--skeleton-only"])
     elif target_phase == 6:
         cmd.extend(["--resume", "--through-phase", "7"])
-    elif target_phase == 3:
-        cmd.extend(["--phase", "3"])
-    elif target_phase == 4:
-        cmd.extend(["--phase", "4"])
+    elif target_phase in {3, 4}:
+        cmd.extend(["--resume", "--through-phase", str(target_phase)])
     elif target_phase >= 5:
         cmd.extend(["--phase", str(target_phase)])
     else:

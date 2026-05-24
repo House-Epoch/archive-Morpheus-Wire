@@ -16,11 +16,8 @@ def _runtime(tmp_path: Path) -> SidecarReviewRuntime:
         app_dir=tmp_path / "app",
         load_review_entity_changes=lambda _project_dir: [],
         load_pipeline_invalidations=lambda _project_dir: {},
-        graph_collection_name=lambda node_type: node_type,
         current_run_id=lambda: "run_1",
         clear_review_entity_changes=lambda _project_dir: None,
-        xai_api_key=lambda: "test-key",
-        xai_client_factory=lambda _api_key: object(),
         current_project_id=lambda: "project_1",
         current_request_id=lambda: "request_1",
         tail_text=lambda value: str(value or ""),
@@ -54,7 +51,6 @@ def test_review_runtime_builds_review_finalization_dependencies(tmp_path: Path) 
     assert deps.project_dir == tmp_path / "project_1"
     assert deps.skills_dir == tmp_path / "skills"
     assert deps.app_dir == tmp_path / "app"
-    assert deps.xai_api_key() == "test-key"
     assert deps.current_run_id() == "run_1"
 
 

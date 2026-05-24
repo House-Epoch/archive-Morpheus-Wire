@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from pipeline.cast_identity_quality import is_allowed_numbered_cast_name, suspicious_cast_name_reasons
 from pipeline.graph.parser import parse_cc_output
 from pipeline.graph.materializer import materialize_location_profiles, materialize_prop_profiles
@@ -150,7 +152,7 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert "cast_marshall" in graph.cast
     assert graph.visual.media_style == "live_clear"
     assert graph.visual.style_prefix == "clean live-action mall cinematography"
-    assert "footlocker_uniform" in graph.cast["cast_sarah"].state_variants
+    assert "footlocker_uniform" in graph.cast["cast_sarah"].age_variants["default"].states
     assert graph.cast["cast_sarah"].identity.eyes == "brown eyes"
     assert graph.cast["cast_sarah"].identity.ethnicity == "Black American"
     assert graph.cast["cast_sarah"].identity.hair == "black shoulder-length hair"
@@ -158,8 +160,8 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert graph.cast["cast_sarah"].identity.stature == "average height"
     assert graph.cast["cast_sarah"].identity.upperbody == "slim upper body"
     assert graph.cast["cast_sarah"].identity.lowerbody == "active stance"
-    assert graph.cast["cast_sarah"].state_variants["footlocker_uniform"].top == "red Footlocker polo"
-    assert graph.cast["cast_sarah"].state_variants["footlocker_uniform"].bottom == "black pants"
+    assert graph.cast["cast_sarah"].age_variants["default"].states["footlocker_uniform"].top == "red Footlocker polo"
+    assert graph.cast["cast_sarah"].age_variants["default"].states["footlocker_uniform"].bottom == "black pants"
     assert "loc_mall_lower_floor" in graph.sublocations
     assert "loc_mall_lower_floor" not in graph.locations
     assert graph.sublocations["loc_mall_lower_floor"].parent_location_id == "loc_mall"
@@ -237,29 +239,52 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
             "///Cast",
             "/:id=cast_sarah",
             "/:name=Sarah",
+            "/:summary=Sarah is separated from the old Mode-B block by tolerance.",
             "|:age=adult",
             "#:gender=woman",
             "//:description=Sarah is separated from the old Mode-B block by tolerance.",
             "//:State",
             "/:id=base",
             "/:name=Base",
+            "/:summary=Sarah's base state grounds continuity.",
             "/:description=plain outfit",
             "/:clothing::top=red jacket ::bottom=black pants ::condition=clean",
+            "//:State",
+            "/:id=mall_call",
+            "/:name=Mall Call",
+            "/:summary=Sarah's mall-call state carries the phone action.",
+            "/:description=red jacket while holding the phone",
+            "/:clothing::top=red jacket ::bottom=black pants ::condition=holding phone",
             "/:id=cast_marshall",
             "/:name=Marshall",
+            "/:summary=Marshall is the second cast node in the tolerance test.",
             "/:age=adult",
             "/:gender=man",
             "/:description=Marshall should become a second cast node.",
             "//:State",
             "/:id=base",
             "/:name=Base",
+            "/:summary=Marshall's base state grounds continuity.",
             "/:description=plain outfit",
             "/:clothing::top=white shirt ::bottom=blue jeans ::condition=clean",
+            "//:State",
+            "/:id=watching_sarah",
+            "/:name=Watching Sarah",
+            "/:summary=Marshall's watching state carries the reaction.",
+            "/:description=white shirt while watching Sarah",
+            "/:clothing::top=white shirt ::bottom=blue jeans ::condition=attentive",
             "",
             "///Locations",
             "/:id=loc_mall",
             "/:name=Mall",
+            "/:summary=The mall contains the tolerance test action.",
             "/:description=bright mall",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_mall",
+            "/:id=loc_mall_court",
+            "/:name=Mall Court",
+            "/:summary=The mall court is the concrete tolerance test stage.",
+            "/:description=bright open court inside the mall",
             "",
             "///Props",
             "/:id=prop_phone",
@@ -272,14 +297,14 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
             "/:id=beat_001",
             "/:time_of_day=evening",
             "/:cast_present::cast_sarah::cast_marshall",
-            "/:primary_location::loc_mall",
+            "/:primary_location::loc_mall_court",
             "/:props_present::prop_phone",
             "",
             "//:Frames",
             "/:id=frame_001",
-            "/:cast_visible::cast_sarah::left of frame::foreground::head facing right::body facing camera::base=holding the phone",
-            "/:cast_visible::cast_marshall::right of frame::midground::head facing left::body facing camera::base=watching Sarah",
-            "/:location::loc_mall",
+            "/:cast_visible::cast_sarah::left of frame::foreground::head facing right::body facing camera::mall_call=holding the phone",
+            "/:cast_visible::cast_marshall::right of frame::midground::head facing left::body facing camera::watching_sarah=watching Sarah",
+            "/:location::loc_mall_court",
             "/:props::prop_phone::cast_sarah::held",
             "/:background_visual_description::mall tone::public air=Shoppers move through the background.",
             "/:shot_description=wide shot across the mall court",
@@ -302,17 +327,293 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
     assert graph.frames["f_001"].cast_visible[1].cast_id == "cast_marshall"
 
 
-def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
+def _minimal_manifest_skeleton_json():
+    return {
+        "project": {"id": "project_unit", "title": "Unit"},
+        "world": {"era": "present", "description": "grounded world"},
+        "visual": {"media_style": "live_clear"},
+        "cast": [
+            {
+                "id": "cast_sarah",
+                "name": "Sarah",
+                "age": "adult",
+                "gender": "woman",
+                "summary": "Sarah anchors the unit test story.",
+                "description": "Sarah anchors the unit test.",
+                "ages": [
+                    {
+                        "id": "default",
+                        "summary": "Sarah's adult identity tier for the unit test.",
+                        "states": [
+                            {
+                                "id": "plain_outfit",
+                                "summary": "Sarah's everyday look for the opening beat.",
+                                "description": "plain outfit",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+        "locations": [
+            {
+                "id": "loc_mall",
+                "name": "Mall",
+                "summary": "The mall gives Sarah a public story space.",
+                "description": "bright mall",
+                "sub_locations": [
+                    {
+                        "parent_location_id": "loc_mall",
+                        "id": "loc_mall_floor",
+                        "name": "Mall Floor",
+                        "summary": "The mall floor is where the opening action is staged.",
+                        "description": "busy lower floor",
+                    }
+                ],
+            }
+        ],
+        "props": [
+            {
+                "id": "prop_phone",
+                "name": "Phone",
+                "summary": "The phone motivates Sarah's opening action.",
+                "description": "black phone",
+                "states": [
+                    {
+                        "id": "in_hand",
+                        "summary": "The phone is active in Sarah's hand for the opening beat.",
+                        "description": "phone held during the call",
+                    }
+                ],
+            }
+        ],
+        "beats": [
+            {
+                "id": "scene_01",
+                "title": "Opening",
+                "time_of_day": "evening",
+                "cast_present": ["cast_sarah"],
+                "primary_location": "loc_mall_floor",
+                "props_present": ["prop_phone"],
+                "source_anchor": "Sarah enters the mall with her phone already ringing by the fountain",
+            }
+        ],
+    }
+
+
+def test_manifest_skeleton_runtime_fields_come_from_onboarding(tmp_path):
+    source_dir = tmp_path / "source_files"
+    source_dir.mkdir()
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps(
+            {
+                "projectId": "project_onboarding",
+                "projectName": "Onboarding Title",
+                "pipeline": "story_upload",
+                "creativeFreedom": "strict",
+                "dialoguePolicy": "No invented dialogue.",
+                "frameBudget": 12,
+                "mediaStyle": "new_digital_anime",
+                "mediaStylePrefix": "anime prefix from onboarding",
+                "aspectRatio": "9:16",
+            }
+        ),
+        encoding="utf-8",
+    )
+    data = _minimal_manifest_skeleton_json()
+    data["project"] = {
+        "id": "llm_id",
+        "title": "LLM Title",
+        "pipeline": "llm_pipeline",
+        "creative_freedom": "unbounded",
+        "dialogue_policy": "LLM dialogue policy",
+        "frame_budget": "999",
+        "output_size": "llm_output",
+        "media_style": "llm_style",
+        "aspect_ratio": "1:1",
+    }
+    data["visual"] = {
+        "media_style": "llm_visual_style",
+        "style_prefix": "llm style prefix",
+    }
+
+    text = manifest_language.manifest_skeleton_json_to_marker(data, project_dir=tmp_path)
+
+    assert "/:id=project_onboarding" in text
+    assert "/:title=Onboarding Title" in text
+    assert "/:creative_freedom=strict" in text
+    assert "/:dialogue_policy=No invented dialogue." in text
+    assert "/:frame_budget=12" in text
+    assert "/:output_size=short" in text
+    assert "/:media_style=new_digital_anime" in text
+    assert "/:aspect_ratio=9:16" in text
+    assert "/:style_prefix=anime prefix from onboarding" in text
+    assert "llm_" not in text
+
+
+def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
+    data = _minimal_manifest_skeleton_json()
+    data["cast"][0]["ages"][0]["states"] = [
+        {
+            "parent_cast_id": "cast_sarah",
+            "parent_age_id": "default",
+            "id": "adult_baseline_outfit",
+            "summary": "Sarah's adult baseline outfit grounds the default age tier.",
+            "description": "adult baseline outfit",
+            "clothing": {"top": "gray jacket", "bottom": "black pants", "condition": "clean"},
+        }
+    ]
+    data["cast"][0]["ages"].append(
+        {
+            "parent_cast_id": "cast_sarah",
+            "id": "child_8",
+            "summary": "Sarah as an eight year old in a school memory.",
+            "height": "short child height",
+            "build": "small child build",
+            "hair_length": "chin length",
+            "hair_color": "black",
+            "states": [
+                {
+                    "parent_cast_id": "cast_sarah",
+                    "parent_age_id": "child_8",
+                    "id": "school_uniform",
+                    "summary": "Sarah's school uniform marks the childhood memory.",
+                    "description": "childhood school uniform",
+                    "clothing": {
+                        "top": "white blouse",
+                        "bottom": "blue jumper",
+                        "footwear": "black school shoes",
+                        "condition": "neat",
+                    },
+                }
+            ],
+        }
+    )
+    data["locations"] = [
+        {
+            "id": "loc_mall",
+            "name": "Mall",
+            "summary": "The mall contains the memory staging area.",
+            "description": "bright mall",
+            "sub_locations": [
+                {
+                    "parent_location_id": "loc_mall",
+                    "id": "loc_mall_floor",
+                    "name": "Mall Floor",
+                    "summary": "The mall floor is the specific memory stage.",
+                    "description": "busy lower floor",
+                    "landmarks": [
+                        {
+                            "parent_location_id": "loc_mall",
+                            "parent_sublocation_id": "loc_mall_floor",
+                            "id": "fountain",
+                            "visual_description": "round brass fountain",
+                            "summary": "The fountain anchors Sarah's memory position.",
+                            "wall_or_floor": "floor",
+                            "fixed_or_movable": "fixed",
+                        }
+                    ],
+                }
+            ],
+        }
+    ]
+    data["props"] = [
+        {
+            "id": "prop_phone",
+            "name": "Phone",
+            "summary": "The phone motivates Sarah's call behavior.",
+            "description": "black phone",
+            "states": [
+                {
+                    "id": "in_hand",
+                    "summary": "The phone is actively held during Sarah's call.",
+                    "description": "phone pressed to Sarah's ear",
+                    "appearance": "screen lit against Sarah's cheek",
+                }
+            ],
+        }
+    ]
+    data["beats"][0]["primary_location"] = "loc_mall_floor"
+    skeleton = manifest_language.manifest_skeleton_json_to_marker(data)
+    frame_text = manifest_language.manifest_frame_batch_json_to_marker(
+        {
+            "frames": [
+                {
+                    "id": "frame_001",
+                    "location": "loc_mall_floor",
+                    "cast_visible": [
+                        {
+                            "cast_id": "cast_sarah",
+                            "active_age": "child_8",
+                            "screen_position": "frame_center",
+                            "depth": "foreground",
+                            "head_facing": "head_facing_forward",
+                            "body_facing": "body_facing_toward_camera",
+                            "state": "school_uniform",
+                            "interaction": "standing beside the fountain in memory",
+                        }
+                    ],
+                    "props": [
+                        {
+                            "prop_id": "prop_phone",
+                            "holder_cast_id": "cast_sarah",
+                            "state": "in_hand",
+                            "condition_or_action": "held against Sarah's ear",
+                        }
+                    ],
+                    "background_visual_description": "The lower floor fountain glints behind Sarah.",
+                    "shot_description": "medium memory shot",
+                }
+            ]
+        }
+    )
+    manifest_text = manifest_language._manifest_stitch_frame_outputs(
+        skeleton,
+        manifest_language._manifest_extract_beat_blocks(skeleton),
+        {"scene_01": frame_text},
+    )
+    assert "/:cast_active_age::cast_sarah::child_8" in manifest_text
+    assert "/:lighting" not in manifest_text
+    assert "/:emotion" not in manifest_text
+
+    creative_dir = tmp_path / "creative_output"
+    creative_dir.mkdir()
+    (creative_dir / "manifest.md").write_text(manifest_text, encoding="utf-8")
+
+    graph = parse_cc_output(tmp_path, ProjectNode(project_id="age-state-test", title="Age State Test"))
+
+    sarah = graph.cast["cast_sarah"]
+    assert "school_uniform" not in sarah.state_variants
+    assert "adult_baseline_outfit" not in sarah.state_variants
+    assert sarah.age_variants["default"].states["adult_baseline_outfit"].top == "gray jacket"
+    assert sarah.age_variants["child_8"].states["school_uniform"].top == "white blouse"
+    assert sarah.age_variants["child_8"].states["school_uniform"].bottom == "blue jumper"
+    assert graph.sublocations["loc_mall_floor"].parent_location_id == "loc_mall"
+    assert graph.sublocations["loc_mall_floor"].landmarks[0].tag == "fountain"
+    assert graph.props["prop_phone"].state_variants["in_hand"].appearance == "screen lit against Sarah's cheek"
+
+    visible = graph.frames["f_001"].cast_visible[0]
+    assert visible.cast_id == "cast_sarah"
+    assert visible.active_age == "child_8"
+    assert visible.active_state_tag == "school_uniform"
+    prop_visible = graph.frames["f_001"].prop_visible[0]
+    assert prop_visible.prop_id == "prop_phone"
+    assert prop_visible.active_state_tag == "in_hand"
+    assert prop_visible.state == "in_hand"
+    assert prop_visible.condition_or_action == "held against Sarah's ear"
+
+
+def test_manifest_agent_generate_uses_schema_json_for_grok_fast(monkeypatch):
     calls = []
 
     class FakeClient:
+        def generate_json(self, **kwargs):
+            calls.append(("json", kwargs))
+            return _minimal_manifest_skeleton_json()
+
         def generate_text(self, **kwargs):
             calls.append(("text", kwargs))
-            return "chat-output"
-
-        def generate_multi_agent(self, **kwargs):
-            calls.append(("multi", kwargs))
-            return "multi-output", "response_id"
+            raise AssertionError("generate_text fallback should not be used")
 
     monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
     monkeypatch.setattr(manifest_language, "PHASE_1_MANIFEST_MODEL", "grok-4-1-fast")
@@ -324,37 +625,43 @@ def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
         max_output_tokens=24000,
     )
 
-    assert text == "chat-output"
+    assert "///Project" in text
+    assert "/:id=scene_01" in text
     assert response_id is None
     assert calls == [
         (
-            "text",
+            "json",
             {
                 "prompt": "prompt",
                 "system_prompt": "system",
-                "model": "grok-4-1-fast",
+                "schema": manifest_language.MANIFEST_SKELETON_SCHEMA,
+                "model": "grok-latest",
                 "cache_key": "cache",
                 "max_tokens": 24000,
                 "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
+                "schema_name": "manifest_skeleton",
             },
         )
     ]
 
 
-def test_manifest_agent_generate_preserves_multi_agent_token_budget(monkeypatch):
+def test_manifest_agent_generate_routes_legacy_model_name_through_schema_json(monkeypatch):
+    """Legacy model names still resolve, but the grok-latest surface only
+    exposes chat completions / structured outputs.
+    """
     calls = []
 
     class FakeClient:
+        def generate_json(self, **kwargs):
+            calls.append(("json", kwargs))
+            return _minimal_manifest_skeleton_json()
+
         def generate_text(self, **kwargs):
             calls.append(("text", kwargs))
-            return "chat-output"
-
-        def generate_multi_agent(self, **kwargs):
-            calls.append(("multi", kwargs))
-            return "multi-output", "response_id"
+            raise AssertionError("generate_text fallback should not be used")
 
     monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
-    monkeypatch.setattr(manifest_language, "PHASE_1_MANIFEST_MODEL", "grok-4.20-multi-agent-0309")
+    monkeypatch.setattr(manifest_language, "PHASE_1_MANIFEST_MODEL", "grok-4.3")
 
     text, response_id = manifest_language._manifest_agent_generate(
         prompt="prompt",
@@ -363,21 +670,161 @@ def test_manifest_agent_generate_preserves_multi_agent_token_budget(monkeypatch)
         max_output_tokens=8000,
     )
 
-    assert text == "multi-output"
-    assert response_id == "response_id"
+    assert "///Project" in text
+    assert "/:id=scene_01" in text
+    assert response_id is None
     assert calls == [
         (
-            "multi",
+            "json",
             {
                 "prompt": "prompt",
                 "system_prompt": "system",
-                "model": "grok-4.20-multi-agent-0309",
+                "schema": manifest_language.MANIFEST_SKELETON_SCHEMA,
+                "model": "grok-latest",
                 "cache_key": "cache",
-                "max_output_tokens": 8000,
+                "max_tokens": 8000,
                 "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
+                "schema_name": "manifest_skeleton",
             },
         )
     ]
+
+
+def test_manifest_agent_generate_attaches_visual_reference_images(monkeypatch, tmp_path):
+    image_path = tmp_path / "mood.png"
+    image_path.write_bytes(b"\x89PNG\r\n\x1a\n")
+    calls = []
+
+    class FakeClient:
+        def generate_json(self, **kwargs):
+            calls.append(("json", kwargs))
+            return _minimal_manifest_skeleton_json()
+
+        def generate_text(self, **kwargs):
+            calls.append(("text", kwargs))
+            raise AssertionError("generate_text fallback should not be used")
+
+    monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
+
+    text, response_id = manifest_language._manifest_agent_generate(
+        prompt="prompt",
+        system_prompt="system",
+        cache_key="cache",
+        max_output_tokens=8000,
+        visual_references=[
+            {
+                "id": "visual_ref_001",
+                "path": "source_files/mood.png",
+                "label": "rain mood",
+                "type": "aesthetic",
+                "abs_path": str(image_path),
+            }
+        ],
+    )
+
+    assert "///Project" in text
+    assert response_id is None
+    request = calls[0][1]
+    assert "prompt" not in request
+    assert request["messages"][0] == {"role": "system", "content": "system"}
+    content = request["messages"][1]["content"]
+    assert sum(1 for item in content if item.get("type") == "image_url") == 1
+    assert any("namebox=rain mood" in item.get("text", "") for item in content if item.get("type") == "text")
+
+
+def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def generate_json(self, **kwargs):
+            calls.append(("json", kwargs))
+            return {
+                "frames": [
+                    {
+                        "id": "frame_001",
+                        "location": "loc_mall",
+                        "cast_visible": [
+                            {
+                                "cast_id": "cast_sarah",
+                                "active_age": "default",
+                                "screen_position": "frame_left",
+                                "depth": "foreground",
+                                "head_facing": "head_facing_right",
+                                "body_facing": "body_facing_forward",
+                                "state": "base",
+                                "interaction": "Sarah answers the phone.",
+                            }
+                        ],
+                        "props": [
+                            {
+                                "prop_id": "prop_phone",
+                                "holder_cast_id": "cast_sarah",
+                                "condition_or_action": "held to her ear",
+                            }
+                        ],
+                        "dialogue": [
+                            {
+                                "cast_id": "cast_sarah",
+                                "delivery": "hurried",
+                                "text": "I just got off work.",
+                            }
+                        ],
+                        "background_visual_description": "Mall shoppers pass behind her.",
+                        "sfx_description": "fountain water and footsteps",
+                        "atmospheric_sound_description": "warm mall ambience",
+                        "shot_description": "wide shot across the mall court",
+                    }
+                ]
+            }
+
+        def generate_text(self, **kwargs):
+            calls.append(("text", kwargs))
+            raise AssertionError("generate_text fallback should not be used")
+
+    monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
+
+    text, response_id = manifest_language._manifest_agent_generate(
+        prompt="prompt",
+        system_prompt="system",
+        cache_key="cache",
+        max_output_tokens=6000,
+        kind="frame_layer",
+    )
+
+    assert "//:Frames" in text
+    assert "/:cast_visible::cast_sarah" in text
+    assert "/:cast_active_age::cast_sarah::default" in text
+    assert "/:lighting" not in text
+    assert "/:emotion" not in text
+    assert response_id is None
+    assert calls[0][0] == "json"
+    assert calls[0][1]["schema"] == manifest_language.MANIFEST_FRAME_BATCH_SCHEMA
+    assert calls[0][1]["schema_name"] == "manifest_frame_batch"
+
+
+def test_manifest_agent_generate_fails_closed_without_schema_json(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def generate_json(self, **kwargs):
+            calls.append(("json", kwargs))
+            return {"text": "legacy marker payload should not be accepted"}
+
+        def generate_text(self, **kwargs):
+            calls.append(("text", kwargs))
+            raise AssertionError("generate_text fallback should not be used")
+
+    monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
+
+    with pytest.raises(RuntimeError, match="manifest_skeleton JSON construction block"):
+        manifest_language._manifest_agent_generate(
+            prompt="prompt",
+            system_prompt="system",
+            cache_key="cache",
+            max_output_tokens=8000,
+        )
+
+    assert [kind for kind, _kwargs in calls] == ["json"]
 
 
 def test_manifest_contract_gate_rejects_grouped_cast_and_missing_state():
@@ -398,6 +845,8 @@ def test_manifest_contract_gate_rejects_grouped_cast_and_missing_state():
             "/:name=Marshall",
             "//:State",
             "/:id=base",
+            "//:State",
+            "/:id=watching_state",
             "",
             "///Locations",
             "/:id=loc_mall",
@@ -534,29 +983,40 @@ def test_manifest_contract_gate_accepts_closed_language():
             "///Cast",
             "/:id=cast_sarah",
             "/:name=Sarah",
+            "/:summary=Sarah carries the phone-call action.",
             "//:State",
             "/:id=base",
+            "/:summary=Sarah's base continuity state.",
             "//:State",
             "/:id=uniform",
+            "/:summary=Sarah's uniform state supports the mall beat.",
             "",
             "///Cast",
             "/:id=cast_marshall",
             "/:name=Marshall",
+            "/:summary=Marshall watches Sarah from the mall floor.",
             "//:State",
             "/:id=base",
+            "/:summary=Marshall's base continuity state.",
+            "//:State",
+            "/:id=watching_state",
+            "/:summary=Marshall's watching state supports the reaction beat.",
             "",
             "///Locations",
             "/:id=loc_mall",
             "/:name=Mall",
+            "/:summary=The mall contains the public encounter.",
             "//:Sub_Locations",
             "/:id=loc_mall_floor",
             "/:name=Mall Floor",
+            "/:summary=The mall floor is the concrete staging area.",
             "",
             "///Props",
             "/:id=prop_phone",
             "/:name=Phone",
             "//:State",
             "/:id=held",
+            "/:summary=The phone is held during Sarah's call.",
             "",
             "///Beats",
             "/:id=scene_01",
@@ -567,7 +1027,7 @@ def test_manifest_contract_gate_accepts_closed_language():
             "//:Frames",
             "/:id=frame_001",
             "/:cast_visible::cast_sarah::frame_left::foreground::head_facing_right::body_facing_toward_camera::uniform=holding phone",
-            "/:cast_visible::cast_marshall::frame_right::midground::head_facing_left::body_facing_toward_camera::base=watching",
+            "/:cast_visible::cast_marshall::frame_right::midground::head_facing_left::body_facing_toward_camera::watching_state=watching",
             "/:location::loc_mall_floor",
             "/:props::prop_phone::cast_sarah::held",
             "/:dialogue::cast_sarah::hurried=I just got off work.",
@@ -580,6 +1040,104 @@ def test_manifest_contract_gate_accepts_closed_language():
     assert manifest_language._manifest_contract_issues(text) == []
 
 
+def test_manifest_contract_gate_requires_non_base_cast_state():
+    text = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "",
+            "///Cast",
+            "/:id=cast_sarah",
+            "/:name=Sarah",
+            "//:State",
+            "/:id=base",
+            "",
+            "///Locations",
+            "/:id=loc_mall",
+            "/:name=Mall",
+            "",
+            "///Beats",
+            "/:id=scene_01",
+            "/:cast_present::cast_sarah",
+            "/:primary_location::loc_mall",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:cast_visible::cast_sarah::frame_left::foreground::head_facing_right::body_facing_toward_camera::base=waiting",
+            "/:location::loc_mall",
+            "/:background_visual_description=mall noise",
+            "/:shot_description=medium shot",
+        ]
+    )
+
+    issues = manifest_language._manifest_contract_issues(text)
+
+    assert any("declares no non-base cast state" in issue for issue in issues)
+
+
+def test_manifest_contract_gate_requires_sublocation_per_root_location():
+    text = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "",
+            "///Locations",
+            "/:id=loc_mall",
+            "/:name=Mall",
+            "",
+            "///Beats",
+            "/:id=scene_01",
+            "/:cast_present",
+            "/:primary_location::loc_mall",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:location::loc_mall",
+            "/:background_visual_description=mall noise",
+            "/:shot_description=wide shot",
+        ]
+    )
+
+    issues = manifest_language._manifest_contract_issues(text)
+
+    assert any("declares no sublocations" in issue for issue in issues)
+
+
+def test_manifest_contract_gate_requires_sublocation_frame_placement_when_declared():
+    text = "\n".join(
+        [
+            "///World",
+            "/:era=present",
+            "/:description=test",
+            "",
+            "///Locations",
+            "/:id=loc_mall",
+            "/:name=Mall",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_mall",
+            "/:id=loc_mall_food_court",
+            "/:name=Food Court",
+            "",
+            "///Beats",
+            "/:id=scene_01",
+            "/:cast_present",
+            "/:primary_location::loc_mall",
+            "",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:location::loc_mall",
+            "/:background_visual_description=mall noise",
+            "/:shot_description=wide shot",
+        ]
+    )
+
+    issues = manifest_language._manifest_contract_issues(text)
+
+    assert any("references root location 'loc_mall'" in issue for issue in issues)
+
+
 def test_manifest_contract_gate_allows_castless_beats():
     text = "\n".join(
         [
@@ -590,6 +1148,12 @@ def test_manifest_contract_gate_allows_castless_beats():
             "///Locations",
             "/:id=loc_drive_in",
             "/:name=Drive-In",
+            "/:summary=The drive-in provides the empty exterior story space.",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_drive_in",
+            "/:id=loc_drive_in_frontage",
+            "/:name=Drive-In Frontage",
+            "/:summary=The frontage is the specific empty exterior stage.",
             "",
             "///Props",
             "/:id=prop_charger",
@@ -600,12 +1164,12 @@ def test_manifest_contract_gate_allows_castless_beats():
             "/:title=Empty Exterior",
             "/:time_of_day=night",
             "/:cast_present",
-            "/:primary_location::loc_drive_in",
+            "/:primary_location::loc_drive_in_frontage",
             "/:props_present::prop_charger",
             "",
             "//:Frames",
             "/:id=frame_001",
-            "/:location::loc_drive_in",
+            "/:location::loc_drive_in_frontage",
             "/:props::prop_charger::none::parked_under_neon",
             "/:background_visual_description::neon_hum::empty_lot=The drive-in exterior sits empty under a red and white sign.",
             "/:shot_description=wide establishing shot of the empty restaurant frontage",
@@ -845,6 +1409,7 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
                 "/:culture=classical Chinese courtly etiquette",
                 "/:technology_level=preindustrial handcraft",
                 "/:architecture_style=carved timber screens and silk drapery",
+                "/:visuals=lantern haze and restrained silk palette",
                 "",
                 "///Cast",
                 "/:id=cast_mei",
@@ -905,6 +1470,7 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
     cast_world_fields = graph.cast_prompt_nodes["cast_mei"].world_fields
     location_world_fields = graph.location_prompt_nodes["loc_flower_house"].world_fields
     prop_world_fields = graph.prop_prompt_nodes["prop_white_flower"].world_fields
+    frame_world_fields = graph.frame_prompt_nodes["f_001"].world_fields
     assert set(cast_world_fields) == {"era", "media_style", "style_prefix"}
     assert cast_world_fields["era"] == "Tang Dynasty China"
     assert set(location_world_fields) == {
@@ -917,6 +1483,16 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
     assert location_world_fields["technology_level"] == "preindustrial handcraft"
     assert set(prop_world_fields) == {"era", "technology_level", "media_style", "style_prefix"}
     assert "architecture_style" not in prop_world_fields
+    assert set(frame_world_fields) == {
+        "visuals",
+        "technology_level",
+        "architecture_style",
+        "media_style",
+        "style_prefix",
+    }
+    assert frame_world_fields["visuals"] == "lantern haze and restrained silk palette"
+    assert "era" not in frame_world_fields
+    assert "culture" not in frame_world_fields
 
     materialize_location_profiles(graph, tmp_path)
     materialize_prop_profiles(graph, tmp_path)
@@ -954,6 +1530,9 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
     assert "carved timber screens" not in cast_prompt_lower
     assert "period courtesan drama" not in cast_prompt_lower
     assert "classical chinese courtly etiquette" not in cast_prompt_lower
+    assert "layered silk hanfu robe" not in cast_prompt_lower
+    assert "identity pass only" in cast_prompt_lower
+    assert "layered silk hanfu robe" in graph.cast_prompt_nodes["cast_mei"].base_state_prompt.lower()
     assert "preindustrial handcraft" in location_prompt_lower
     assert "silk drapery" in location_prompt_lower
     assert "preindustrial handcraft" in prop_prompt_lower
@@ -961,7 +1540,6 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
 
     combined = "\n".join([cast_prompt, location_prompt, prop_prompt]).lower()
     assert "tang dynasty china" in combined
-    assert "layered silk hanfu robe" in combined
     assert "carved timber screens" in combined
     assert "modern black cocktail dress" not in combined
     assert "modern stilettos" not in combined
@@ -1130,18 +1708,32 @@ def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_ref
             "///Cast",
             "/:id=cast_bruce_wayne",
             "/:name=Bruce Wayne",
+            "/:summary=Bruce Wayne is the continuity owner for Batman.",
             "//:State",
             "/:id=base",
+            "/:summary=Bruce's base state grounds the identity.",
             "//:State",
             "/:id=batman",
+            "/:summary=Batman is Bruce's suited story state.",
             "///Cast",
             "/:id=cast_rachel",
             "/:name=Rachel",
+            "/:summary=Rachel is the second cast presence in the scene.",
             "//:State",
             "/:id=base",
+            "/:summary=Rachel's base state grounds continuity.",
+            "//:State",
+            "/:id=defensive",
+            "/:summary=Rachel's defensive state carries her reaction.",
             "///Locations",
             "/:id=loc_gotham",
             "/:name=Gotham",
+            "/:summary=Gotham contains the apartment confrontation.",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_gotham",
+            "/:id=loc_gotham_apartment",
+            "/:name=Gotham Apartment",
+            "/:summary=The apartment is the concrete confrontation stage.",
             "///Props",
             "/:id=prop_batsuit",
             "/:name=Batsuit",
@@ -1151,14 +1743,14 @@ def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_ref
             "/:time_of_day=night",
             "/:cast_present::batman::rachel",
             "/:cast_visible::batman::rachel::gordon::symbol::bad::leak",
-            "/:primary_location::loc_gotham",
+            "/:primary_location::loc_gotham_apartment",
             "/:props_present::prop_batsuit",
             "//:Frames",
             "/:id=frame_001",
             "/:cast_visible::batman::center::foreground::towards_rachel::cape_draped::batman=steps from shadow",
-            "/:cast_visible::rachel::left::midground::towards_batman::base=raises a taser",
+            "/:cast_visible::rachel::left::midground::towards_batman::defensive=raises a taser",
             "/:dialogue::batman::low=Leverage.",
-            "/:location::loc_gotham",
+            "/:location::loc_gotham_apartment",
             "/:props::prop_batsuit::batman::worn",
             "/:background_visual_description::rain::tense=apartment at night",
             "/:sfx_description=rain on glass",
@@ -1174,7 +1766,7 @@ def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_ref
     assert "/:cast_visible::batman::rachel::gordon::symbol::bad::leak" not in sanitized
     assert "/:cast_present::cast_bruce_wayne::cast_rachel" in sanitized
     assert "/:cast_visible::cast_bruce_wayne::center::foreground::towards_rachel::cape_draped::batman=steps from shadow" in sanitized
-    assert "/:cast_visible::cast_rachel::left::midground::towards_batman::towards_batman::base=raises a taser" in sanitized
+    assert "/:cast_visible::cast_rachel::left::midground::towards_batman::towards_batman::defensive=raises a taser" in sanitized
     assert "/:dialogue::cast_bruce_wayne::low=Leverage." in sanitized
     assert manifest_language._manifest_contract_issues(sanitized) == []
 
@@ -1188,20 +1780,31 @@ def test_manifest_contract_gate_allows_empty_frame_props():
             "///Cast",
             "/:id=cast_sarah",
             "/:name=Sarah",
+            "/:summary=Sarah waits in the mall walkway.",
             "//:State",
             "/:id=base",
+            "/:summary=Sarah's base state grounds continuity.",
+            "//:State",
+            "/:id=waiting_daywear",
+            "/:summary=Sarah's waiting daywear state carries the frame.",
             "///Locations",
             "/:id=loc_mall",
             "/:name=Mall",
+            "/:summary=The mall contains Sarah's waiting beat.",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_mall",
+            "/:id=loc_mall_walkway",
+            "/:name=Mall Walkway",
+            "/:summary=The walkway is the specific waiting stage.",
             "///Beats",
             "/:id=scene_01",
             "/:cast_present::cast_sarah",
-            "/:primary_location::loc_mall",
+            "/:primary_location::loc_mall_walkway",
             "/:props_present",
             "//:Frames",
             "/:id=frame_001",
-            "/:cast_visible::cast_sarah::frame_center::foreground::camera::camera::base=waits",
-            "/:location::loc_mall",
+            "/:cast_visible::cast_sarah::frame_center::foreground::camera::camera::waiting_daywear=waits",
+            "/:location::loc_mall_walkway",
             "/:props::",
             "/:background_visual_description=empty walkway",
             "/:sfx_description=soft crowd",
@@ -1224,26 +1827,34 @@ def test_manifest_contract_gate_allows_declared_location_chain_to_sublocation():
             "///Cast",
             "/:id=cast_drew",
             "/:name=Drew",
+            "/:summary=Drew carries the driveway beat.",
             "//:State",
             "/:id=base",
+            "/:summary=Drew's base state grounds continuity.",
+            "//:State",
+            "/:id=driveway_daywear",
+            "/:summary=Drew's driveway daywear state carries the frame.",
             "///Locations",
             "/:id=loc_drews_house",
             "/:name=Drew's House",
+            "/:summary=Drew's house contains the driveway beat.",
             "//:Sub_Locations",
-            "/:id=sub_driveway",
+            "/:parent_location_id=loc_drews_house",
+            "/:id=loc_drews_house_driveway",
             "/:name=Driveway",
+            "/:summary=The driveway is the concrete stage outside the house.",
             "///Props",
             "/:id=prop_charger",
             "/:name=Charger",
             "///Beats",
             "/:id=scene_01",
             "/:cast_present::cast_drew",
-            "/:primary_location::loc_drews_house",
+            "/:primary_location::loc_drews_house_driveway",
             "/:props_present::prop_charger",
             "//:Frames",
             "/:id=frame_001",
-            "/:cast_visible::cast_drew::frame_center::foreground::camera::camera::base=stands near the car",
-            "/:location::loc_drews_house::sub_driveway",
+            "/:cast_visible::cast_drew::frame_center::foreground::camera::camera::driveway_daywear=stands near the car",
+            "/:location::loc_drews_house::loc_drews_house_driveway",
             "/:props::prop_charger::cast_drew::leaned_against",
             "/:background_visual_description=driveway outside the house",
             "/:sfx_description=birds",
@@ -1270,5 +1881,5 @@ def test_manifest_phase_two_progress_uses_manifest_checkpoint(tmp_path):
     )
 
     assert progress["activePhase"] == 2
-    assert progress["message"] == "Validating manifest checkpoint..."
+    assert progress["message"] == "Running Stage 2 frame contracts..."
     assert progress["subProgress"] is None

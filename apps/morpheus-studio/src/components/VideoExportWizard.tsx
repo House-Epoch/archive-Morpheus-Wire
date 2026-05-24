@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Film, Play, X } from 'lucide-react';
-import { backendConfig } from '../services/api';
+import { Archive, Download, Film, X } from 'lucide-react';
+import API, { backendConfig } from '../services/api';
 import { useMorpheusStore } from '../store';
 
 type ExportSourceOption = {
@@ -48,6 +48,7 @@ export function VideoExportWizard() {
   const {
     currentProject,
     reports,
+    timelineFrames,
     isExportWizardOpen,
     setIsExportWizardOpen,
   } = useMorpheusStore();
@@ -56,18 +57,11 @@ export function VideoExportWizard() {
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
-  // Export wizard is FULL-video only. Single-clip preview belongs to
-  // the timeline clip modal (TimelineBar → activeClipFrame portal) so
-  // the two concerns stay separated: this dialog downloads the
-  // assembled program, the timeline modal previews an individual
-  // clip. Removing the clip option also drops the selected-frame
-  // dependency that forced users to select a frame before they could
-  // export the final render.
   const exportSources = useMemo<ExportSourceOption[]>(() => {
-    if (!reports.finalExport) return [];
-    const extension = inferExtension(reports.finalExport);
-    return [
-      {
+    const sources: ExportSourceOption[] = [];
+    if (reports.finalExport) {
+      const extension = inferExtension(reports.finalExport);
+      sources.push({
         id: 'final-export',
         label: 'Final video',
         title: currentProject?.name || 'Final video',
@@ -75,9 +69,22 @@ export function VideoExportWizard() {
         extension,
         url: reports.finalExport,
         defaultFilename: `${sanitizeFilename(currentProject?.name || 'morpheus')}-final-export.${extension}`,
-      },
-    ];
-  }, [currentProject?.name, reports.finalExport]);
+      });
+    }
+    const clipCount = timelineFrames.filter((frame) => Boolean(frame.videoUrl)).length;
+    if (currentProject && clipCount > 0) {
+      sources.push({
+        id: 'clips-zip',
+        label: 'Individual clips ZIP',
+        title: `${clipCount} rendered clip${clipCount === 1 ? '' : 's'}`,
+        description: 'Every available timeline clip as separate files, plus a clip_index.json manifest.',
+        extension: 'zip',
+        url: API.video.downloadClipsZipUrl(currentProject.id),
+        defaultFilename: `${sanitizeFilename(currentProject.name || currentProject.id)}-video-clips.zip`,
+      });
+    }
+    return sources;
+  }, [currentProject, reports.finalExport, timelineFrames]);
 
   const selectedSource =
     exportSources.find((source) => source.id === selectedSourceId) ??
@@ -167,7 +174,7 @@ export function VideoExportWizard() {
             <span className="export-wizard-kicker">Export Wizard</span>
             <h3 id="video-export-wizard-title" className="modal-title">Export video</h3>
             <p className="modal-subtitle">
-              Download the full assembled program. To preview a single clip, click it in the timeline.
+              Download the assembled program or a ZIP of individual rendered clips.
             </p>
           </div>
           <button
@@ -197,7 +204,7 @@ export function VideoExportWizard() {
                     >
                       <div className="export-source-card-head">
                         <span className="export-source-card-icon">
-                          {source.id === 'final-export' ? <Film size={16} /> : <Play size={14} fill="currentColor" />}
+                          {source.id === 'final-export' ? <Film size={16} /> : <Archive size={15} />}
                         </span>
                         <span className="export-source-card-badge">{source.extension.toUpperCase()}</span>
                       </div>
@@ -265,7 +272,7 @@ export function VideoExportWizard() {
           <>
             <div className="export-wizard-empty">
               <Film size={20} />
-              <p>The final assembled video isn't ready yet. Finish rendering every approved clip, then return here to export the full program.</p>
+              <p>No rendered clips or final assembled video are ready yet. Finish rendering approved clips, then return here to export.</p>
             </div>
             <div className="modal-actions export-wizard-actions">
               <button type="button" className="btn-accent export-wizard-download" onClick={() => setIsExportWizardOpen(false)}>

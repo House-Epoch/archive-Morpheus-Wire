@@ -5,11 +5,10 @@ Adapted from project-greenlight's `VOICE DIRECTOR GPT` system prompt
 finding that voice fields land null on every cast across multiple
 shipped projects.
 
-This module is referenced by Entity-REP's voice writer and by the
-prose REP when it picks dialogue performance directions. The job is
-to turn a cast member's identity into a *voice signature* the
-downstream native-audio video generation can land consistently
-across every line they speak.
+This module is referenced by Stage 2 writers when they choose dialogue
+performance directions. The job is to turn a cast member's identity
+into a *voice signature* the downstream native-audio video generation
+can land consistently across every line they speak.
 
 The output is structured fields, not prose. Each field is a craft
 slot with a specific purpose; treat it that way.

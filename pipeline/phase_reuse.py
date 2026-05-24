@@ -110,7 +110,7 @@ def phase_1_reuse_issues(project_dir: Path) -> list[str]:
 
 
 def phase_2_reuse_issues(project_dir: Path) -> list[str]:
-    return dedupe_issues(manifest_language._manifest_document_issues(project_dir))
+    return ["Phase 2 node-REP is mandatory and runs during the pipeline phase"]
 
 
 def phase_3_outputs_cover_scene_drafts(project_dir: Path, phase_1_state: dict | None = None) -> bool:

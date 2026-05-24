@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import random
 import subprocess
 import sys
 import time
@@ -15,11 +16,11 @@ from typing import Any, Callable
 
 from PIL import Image, ImageDraw, ImageFont
 
-from media.paths import cast_composite_candidates, location_primary_path, prop_image_path
+from media.paths import cast_variant_path, location_primary_path, prop_image_path
 from pipeline import project_runtime_config
 from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, SyncXAIClient, build_prompt_cache_key
-from pipeline.phase4_asset_validation import MIN_VALID_SIZE
 
+MIN_VALID_SIZE = 10240
 PROJECT_COVER_REFRESHABLE_STATUSES = {"fallback", "healed_fallback"}
 PROJECT_COVER_LOCK_STALE_SECONDS = 60 * 60 * 2
 
@@ -84,6 +85,134 @@ def find_existing_rel_path(project_dir: Path, candidates: list[str]) -> str | No
     return None
 
 
+def _path_is_cast_identity_reference(path_value: str) -> bool:
+    path = str(path_value or "").replace("\\", "/")
+    return path.startswith("cast/composites/") or "/cast/composites/" in path
+
+
+def _path_is_cast_state_reference(path_value: str) -> bool:
+    path = str(path_value or "").replace("\\", "/")
+    return path.startswith("cast/variants/") or "/cast/variants/" in path
+
+
+def _existing_project_rel_path(project_dir: Path, path_value: str) -> str | None:
+    path_text = str(path_value or "").strip()
+    if not path_text or _path_is_cast_identity_reference(path_text):
+        return None
+    path = Path(path_text)
+    if path.is_absolute():
+        try:
+            rel = path.relative_to(project_dir).as_posix()
+        except ValueError:
+            return str(path) if path.exists() else None
+        return rel if (project_dir / rel).exists() else None
+    return path.as_posix() if (project_dir / path).exists() else None
+
+
+def _iter_variant_items(variants: Any) -> list[tuple[str, dict[str, Any]]]:
+    if isinstance(variants, dict):
+        items: list[tuple[str, dict[str, Any]]] = []
+        for key, value in variants.items():
+            if isinstance(value, dict):
+                tag = str(value.get("state_tag") or value.get("tag") or key or "").strip()
+                items.append((tag, value))
+            else:
+                items.append((str(key or "").strip(), {}))
+        return items
+    if isinstance(variants, list):
+        items = []
+        for value in variants:
+            if isinstance(value, dict):
+                tag = str(value.get("state_tag") or value.get("tag") or value.get("id") or "").strip()
+                if tag:
+                    items.append((tag, value))
+        return items
+    return []
+
+
+def _frame_cast_state_tags(graph: dict[str, Any], cast_id: str) -> set[str]:
+    tags: set[str] = set()
+    for frame in (graph.get("frames") or {}).values():
+        if not isinstance(frame, dict):
+            continue
+        for state in frame.get("cast_visible") or []:
+            if not isinstance(state, dict):
+                continue
+            if str(state.get("cast_id") or "").strip() != cast_id:
+                continue
+            for key in ("active_state_tag", "state_tag", "clothing_state"):
+                tag = str(state.get(key) or "").strip()
+                if tag:
+                    tags.add(tag)
+    return tags
+
+
+def _cast_state_reference_candidates(
+    project_dir: Path,
+    cast_id: str,
+    *,
+    cast_node: dict[str, Any] | None = None,
+    graph: dict[str, Any] | None = None,
+    payload_image_path: str = "",
+) -> list[dict[str, Any]]:
+    """Return existing cast-state image refs only; never identity/composite refs."""
+    candidates: list[dict[str, Any]] = []
+    seen_paths: set[str] = set()
+
+    def add_candidate(
+        path_value: str,
+        *,
+        state_tag: str,
+        age_tag: str = "default",
+        source: str,
+    ) -> None:
+        rel = _existing_project_rel_path(project_dir, path_value)
+        if not rel or not _path_is_cast_state_reference(rel) or rel in seen_paths:
+            return
+        seen_paths.add(rel)
+        candidates.append(
+            {
+                "imagePath": rel,
+                "stateTag": state_tag or "base",
+                "ageTag": age_tag or "default",
+                "source": source,
+            }
+        )
+
+    def add_variant_paths(
+        state_tag: str,
+        variant: dict[str, Any],
+        *,
+        age_tag: str = "default",
+        source: str,
+    ) -> None:
+        tag = str(state_tag or "base").strip() or "base"
+        for key in ("media_path", "image_path", "mediaPath", "imagePath"):
+            add_candidate(str(variant.get(key) or ""), state_tag=tag, age_tag=age_tag, source=f"{source}:{key}")
+        for suffix in (".png", ".jpg", ".jpeg", ".webp"):
+            add_candidate(cast_variant_path(cast_id, tag, suffix, age_tag=age_tag), state_tag=tag, age_tag=age_tag, source=source)
+
+    node = cast_node or {}
+    for age_key, age_variant in sorted((node.get("age_variants") or node.get("ageVariants") or {}).items()):
+        if not isinstance(age_variant, dict):
+            continue
+        age_tag = str(age_variant.get("tag") or age_key or "default").strip() or "default"
+        for state_tag, variant in _iter_variant_items(age_variant.get("states") or {}):
+            add_variant_paths(state_tag, variant, age_tag=age_tag, source="age_state_variant")
+
+    for state_tag, variant in _iter_variant_items(node.get("state_variants") or node.get("stateVariants") or {}):
+        add_variant_paths(state_tag, variant, source="state_variant")
+
+    if graph:
+        for state_tag in sorted(_frame_cast_state_tags(graph, cast_id) or {"base"}):
+            add_variant_paths(state_tag, {}, source="frame_cast_state")
+
+    if payload_image_path and _path_is_cast_state_reference(payload_image_path):
+        add_candidate(payload_image_path, state_tag="payload", source="payload")
+
+    return candidates
+
+
 def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
     graph = read_json_file(project_dir / "graph" / "narrative_graph.json", {})
     if not isinstance(graph, dict):
@@ -132,7 +261,14 @@ def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
                 )
                 if str(part or "").strip()
             )
-            image_rel = find_existing_rel_path(project_dir, cast_composite_candidates(entity_id))
+            state_refs = _cast_state_reference_candidates(
+                project_dir,
+                entity_id,
+                cast_node=node,
+                graph=graph,
+            )
+            selected_state_ref = random.choice(state_refs) if state_refs else None
+            image_rel = selected_state_ref["imagePath"] if selected_state_ref else None
         elif entity_type == "location":
             registry = graph.get("locations") or {}
             node = registry.get(entity_id) or {}
@@ -174,6 +310,15 @@ def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
                 "description": str(description).strip(),
                 "frameCount": len(frames),
                 "imagePath": image_rel,
+                **(
+                    {
+                        "imageKind": "cast_state",
+                        "stateTag": selected_state_ref.get("stateTag"),
+                        "ageTag": selected_state_ref.get("ageTag"),
+                    }
+                    if entity_type == "cast" and selected_state_ref
+                    else {}
+                ),
             }
         )
 
@@ -185,6 +330,58 @@ def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
         )
     )
     return counts
+
+
+def project_cover_reference_image_paths(project_dir: Path, top_entities: list[dict[str, Any]]) -> list[str]:
+    graph = read_json_file(project_dir / "graph" / "narrative_graph.json", {})
+    graph = graph if isinstance(graph, dict) else {}
+    cast_registry = graph.get("cast") or {}
+    ref_images: list[str] = []
+    seen: set[str] = set()
+
+    for item in top_entities:
+        if not isinstance(item, dict):
+            continue
+        entity_type = str(item.get("entityType") or "").strip().lower()
+        image_path = str(item.get("imagePath") or "").strip()
+        if entity_type == "cast":
+            entity_id = str(item.get("entityId") or "").strip()
+            state_refs = []
+            if entity_id:
+                state_refs = _cast_state_reference_candidates(
+                    project_dir,
+                    entity_id,
+                    cast_node=cast_registry.get(entity_id) if isinstance(cast_registry, dict) else {},
+                    graph=graph,
+                    payload_image_path=image_path,
+                )
+            elif _path_is_cast_state_reference(image_path):
+                state_refs = _cast_state_reference_candidates(
+                    project_dir,
+                    "",
+                    payload_image_path=image_path,
+                )
+            if not state_refs:
+                item.pop("imagePath", None)
+                item.pop("referenceImagePath", None)
+                continue
+            selected = random.choice(state_refs)
+            rel = selected["imagePath"]
+            item["imagePath"] = rel
+            item["imageKind"] = "cast_state"
+            item["stateTag"] = selected.get("stateTag")
+            item["ageTag"] = selected.get("ageTag")
+        else:
+            rel = _existing_project_rel_path(project_dir, image_path)
+            if not rel:
+                continue
+
+        if rel in seen:
+            continue
+        seen.add(rel)
+        ref_images.append(str(project_dir / rel))
+
+    return ref_images[:5]
 
 
 def build_project_cover_summary(
@@ -500,17 +697,25 @@ def project_cover_generation_lock_path(project_dir: Path) -> Path:
     return project_dir / "reports" / ".project_cover_generation.lock"
 
 
-def acquire_project_cover_generation_lock(project_dir: Path, *, pipeline_run_id: str) -> Path | None:
+def acquire_project_cover_generation_lock(
+    project_dir: Path,
+    *,
+    pipeline_run_id: str,
+    force: bool = False,
+) -> Path | None:
     lock_path = project_cover_generation_lock_path(project_dir)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
-        try:
-            age = time.time() - lock_path.stat().st_mtime
-        except OSError:
-            age = 0
-        if age <= PROJECT_COVER_LOCK_STALE_SECONDS:
+        should_replace = force
+        if not should_replace:
+            try:
+                age = time.time() - lock_path.stat().st_mtime
+            except OSError:
+                age = 0
+            should_replace = age > PROJECT_COVER_LOCK_STALE_SECONDS
+        if not should_replace:
             return None
         try:
             lock_path.unlink()
@@ -634,23 +839,33 @@ def generate_project_cover_art(
     dry_run: bool,
     context: ProjectCoverContext,
     force_reference_refresh: bool = False,
+    force_regenerate: bool = False,
 ) -> None:
     if dry_run:
         context.log("[DRY-RUN] Would generate project cover artwork poster", context.yellow)
         return
 
     cover_path = project_dir / "reports" / "project_cover.png"
-    if project_cover_is_user_uploaded(project_dir) and cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE:
+    if (
+        not force_regenerate
+        and project_cover_is_user_uploaded(project_dir)
+        and cover_path.exists()
+        and cover_path.stat().st_size >= MIN_VALID_SIZE
+    ):
         context.log_ok("User-uploaded project cover already present; skipping generated cover")
         return
 
     existing_status = project_cover_generation_status(project_dir)
     if cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE:
-        if not force_reference_refresh or existing_status not in PROJECT_COVER_REFRESHABLE_STATUSES:
+        if not force_regenerate and (not force_reference_refresh or existing_status not in PROJECT_COVER_REFRESHABLE_STATUSES):
             context.log_ok("Project cover artwork already present; skipping duplicate cover generation")
             return
 
-    lock_path = acquire_project_cover_generation_lock(project_dir, pipeline_run_id=context.pipeline_run_id)
+    lock_path = acquire_project_cover_generation_lock(
+        project_dir,
+        pipeline_run_id=context.pipeline_run_id,
+        force=force_regenerate,
+    )
     if lock_path is None:
         context.log_ok("Project cover generation already in progress; skipping duplicate cover request")
         return
@@ -660,7 +875,7 @@ def generate_project_cover_art(
         cover_path = reports_dir / "project_cover.png"
         existing_status = project_cover_generation_status(project_dir)
         if cover_path.exists() and cover_path.stat().st_size >= MIN_VALID_SIZE:
-            if not force_reference_refresh or existing_status not in PROJECT_COVER_REFRESHABLE_STATUSES:
+            if not force_regenerate and (not force_reference_refresh or existing_status not in PROJECT_COVER_REFRESHABLE_STATUSES):
                 context.log_ok("Project cover artwork already present; skipping duplicate cover generation")
                 return
 
@@ -671,8 +886,7 @@ def generate_project_cover_art(
         summary_path = write_project_cover_summary(project_dir, payload)
 
         top_entities = payload.get("topEntities") or []
-        ref_images = [str(project_dir / item["imagePath"]) for item in top_entities if item.get("imagePath")]
-        ref_images = ref_images[:5]
+        ref_images = project_cover_reference_image_paths(project_dir, top_entities)
         payload["referenceImagePaths"] = [
             str(Path(path).relative_to(project_dir).as_posix())
             if Path(path).is_absolute() and Path(path).is_relative_to(project_dir)
@@ -703,8 +917,9 @@ def generate_project_cover_art(
             f'Tagline / poster feeling: "{tagline}".' if tagline else "",
             f"Featured cast / locations / props from the story (use as reference cues, not literal cast list): {focus_names}.",
             (
-                "Use the provided reference images as the visual source of truth for character identity, wardrobe, "
-                "locations, props, era, and palette. Build the poster from those references instead of inventing a new look."
+                "Use the provided reference images as the visual source of truth for cast state wardrobe/condition, "
+                "locations, props, era, and palette. Cast references are story-state images, not identity-only portraits. "
+                "Build the poster from those references instead of inventing a new look."
                 if ref_images
                 else ""
             ),
@@ -731,6 +946,7 @@ def generate_project_cover_art(
         if ref_images:
             args.extend(["--ref-images", ",".join(ref_images)])
 
+        context.log("Starting project cover Nano Banana generation subprocess")
         try:
             result = context.stream_subprocess(args, cwd=project_dir, timeout=900, label="project_cover")
         except subprocess.TimeoutExpired as exc:
