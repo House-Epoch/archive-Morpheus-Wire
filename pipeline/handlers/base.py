@@ -40,6 +40,7 @@ from tenacity import (
 )
 
 from core.logging import log_event, log_exception
+from core.media_safety import prediction_has_safety_flag, safety_flag_error
 from core.telemetry import build_request_headers
 
 from .models import MODEL_ROUTES, ModelRoute
@@ -93,6 +94,7 @@ POLL_INITIAL_INTERVAL_S = 2
 POLL_MAX_INTERVAL_S = 15
 POLL_BACKOFF_FACTOR = 1.5
 POLL_MAX_ATTEMPTS = 120  # 10 minutes max
+SAFETY_FLAG_RETRY_ATTEMPTS = 3
 
 # Legacy alias kept for any external references
 POLL_INTERVAL_S = POLL_INITIAL_INTERVAL_S
@@ -775,6 +777,62 @@ class BaseHandler(ABC):
             return await self._poll_prediction(pred_id, extra_headers=extra_headers)
         return prediction
 
+    async def _replicate_predict_with_safety_retries(
+        self,
+        model: str,
+        adapted_input: dict,
+        *,
+        extra_headers: dict[str, str] | None = None,
+        max_attempts: int = SAFETY_FLAG_RETRY_ATTEMPTS,
+    ) -> dict:
+        """Create and resolve a prediction, retrying safety-flagged payloads."""
+        last_prediction: dict[str, Any] = {}
+        for attempt in range(1, max(1, max_attempts) + 1):
+            prediction = await self._replicate_predict(
+                model,
+                adapted_input,
+                extra_headers=extra_headers,
+            )
+            prediction = await self._resolve_prediction(
+                prediction,
+                extra_headers=extra_headers,
+            )
+            detail: dict[str, Any] | None = None
+            if prediction_has_safety_flag(prediction):
+                detail = safety_flag_error(prediction)
+            elif prediction.get("status") != "succeeded":
+                classified = classify_replicate_error(
+                    str(prediction.get("error") or ""),
+                    str(prediction.get("logs") or ""),
+                )
+                if classified.get("failure_type") == "SAFETY_FILTER":
+                    detail = dict(classified)
+                    detail.setdefault("error", str(prediction.get("error") or "Generated image was safety-filtered"))
+                    detail.setdefault("prediction_id", str(prediction.get("id") or ""))
+                    detail.setdefault("model", str(prediction.get("model") or model))
+
+            if detail is None:
+                return prediction
+
+            last_prediction = dict(prediction)
+            last_prediction["status"] = "failed"
+            last_prediction["error"] = detail.get("error") or "Generated image was flagged by the upstream safety filter"
+            last_prediction["error_detail"] = detail
+            log_event(
+                logger,
+                logging.WARNING,
+                "handler_replicate_prediction_safety_retry",
+                model=model,
+                prediction_id=str(prediction.get("id") or ""),
+                attempt=attempt,
+                max_attempts=max_attempts,
+                **_trace_fields(extra_headers),
+            )
+            if attempt < max_attempts:
+                continue
+            return last_prediction
+        return last_prediction
+
     # ── File Utilities ─────────────────────────────────────────
 
     async def upload_to_replicate(self, file_path: Path) -> str:
@@ -835,13 +893,9 @@ class BaseHandler(ABC):
             adapted = adapt_input_for_model(model, base_input.copy())
 
             try:
-                prediction = await self._replicate_predict(
+                prediction = await self._replicate_predict_with_safety_retries(
                     model,
                     adapted,
-                    extra_headers=extra_headers,
-                )
-                prediction = await self._resolve_prediction(
-                    prediction,
                     extra_headers=extra_headers,
                 )
 
@@ -862,7 +916,9 @@ class BaseHandler(ABC):
                 # Failed — classify and decide whether to continue the chain
                 error_msg = prediction.get("error", "") or ""
                 logs = prediction.get("logs", "") or ""
-                detail = classify_replicate_error(error_msg, logs)
+                detail = prediction.get("error_detail")
+                if not isinstance(detail, dict):
+                    detail = classify_replicate_error(error_msg, logs)
 
                 if detail["failure_type"] == "UPSTREAM_TRANSIENT":
                     logger.warning(
@@ -945,13 +1001,9 @@ class BaseHandler(ABC):
         adapted = adapt_input_for_model(model, rescue_input)
 
         try:
-            prediction = await self._replicate_predict(
+            prediction = await self._replicate_predict_with_safety_retries(
                 model,
                 adapted,
-                extra_headers=extra_headers,
-            )
-            prediction = await self._resolve_prediction(
-                prediction,
                 extra_headers=extra_headers,
             )
             if prediction.get("status") == "succeeded":

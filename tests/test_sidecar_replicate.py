@@ -174,3 +174,75 @@ def test_generate_with_fallback_returns_first_success(tmp_path: Path) -> None:
     assert calls == [("google/nano-banana-2", {"prompt": "p", "resolution": "1K"})]
     assert downloads == [("https://example.test/out.png", tmp_path / "out.png")]
     assert compositions[0]["success"] is True
+
+
+def test_generate_with_fallback_retries_safety_flagged_success(tmp_path: Path, monkeypatch) -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+    sleeps: list[int] = []
+    compositions: list[dict[str, Any]] = []
+    downloads: list[tuple[str, Path]] = []
+    responses = [
+        {
+            "id": "pred-1",
+            "status": "succeeded",
+            "output": ["https://example.test/nsfw-1.png"],
+            "nsfw_content_detected": True,
+        },
+        {
+            "id": "pred-2",
+            "status": "succeeded",
+            "output": ["https://example.test/nsfw-2.png"],
+            "moderation": {"blocked": True, "reason": "IMAGE_SAFETY"},
+        },
+        {
+            "id": "pred-3",
+            "status": "succeeded",
+            "output": ["https://example.test/out.png"],
+            "metrics": {"seed": 11},
+        },
+    ]
+
+    async def no_sleep(seconds: int) -> None:
+        sleeps.append(seconds)
+
+    async def predict(model: str, pred_input: dict[str, Any], _headers: dict[str, Any]) -> dict[str, Any]:
+        calls.append((model, pred_input))
+        return dict(responses[len(calls) - 1])
+
+    async def poll(_prediction_id: str, _headers: dict[str, Any]) -> dict[str, Any]:
+        raise AssertionError("poll should not be needed for immediate terminal payloads")
+
+    async def download(url: str, output: Path) -> None:
+        downloads.append((url, output))
+
+    monkeypatch.setattr("web.sidecar_replicate.asyncio.sleep", no_sleep)
+    deps = GenerateFallbackDependencies(
+        log=lambda *_args, **_kwargs: None,
+        replicate_predict=predict,
+        poll_replicate_prediction=poll,
+        build_prediction_error=lambda _pred, _prompt: {},
+        log_composition=lambda **payload: compositions.append(payload),
+        download_file=download,
+    )
+
+    result = asyncio.run(
+        generate_with_fallback(
+            {"prompt": "p", "resolution": "1K"},
+            {"Authorization": "Bearer token"},
+            tmp_path / "out.png",
+            "p",
+            [],
+            "16:9",
+            time.monotonic(),
+            deps=deps,
+            model_chain=["google/nano-banana-2"],
+        )
+    )
+
+    assert result["success"] is True
+    assert result["prediction_id"] == "pred-3"
+    assert len(calls) == 3
+    assert sleeps == [5, 10]
+    assert downloads == [("https://example.test/out.png", tmp_path / "out.png")]
+    assert [entry["success"] for entry in compositions] == [False, False, True]
+    assert [entry.get("error") for entry in compositions[:2]] == ["SAFETY_FILTER", "SAFETY_FILTER"]

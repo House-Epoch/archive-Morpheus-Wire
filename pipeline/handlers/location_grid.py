@@ -290,13 +290,9 @@ class LocationGridHandler(BaseHandler):
 
         # ── Call Replicate ────────────────────────────────────
         try:
-            prediction = await self._replicate_predict(
+            prediction = await self._replicate_predict_with_safety_retries(
                 model,
                 adapted,
-                extra_headers=request_headers,
-            )
-            prediction = await self._resolve_prediction(
-                prediction,
                 extra_headers=request_headers,
             )
         except Exception as exc:
@@ -310,7 +306,9 @@ class LocationGridHandler(BaseHandler):
         if prediction.get("status") != "succeeded":
             error_msg = prediction.get("error", "Generation failed")
             logs = prediction.get("logs", "") or ""
-            detail = classify_replicate_error(error_msg, logs)
+            detail = prediction.get("error_detail")
+            if not isinstance(detail, dict):
+                detail = classify_replicate_error(error_msg, logs)
             xai_rescue = await self._try_xai_image_rescue(
                 pred_input,
                 reference_paths=[],

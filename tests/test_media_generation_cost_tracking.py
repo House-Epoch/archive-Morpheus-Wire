@@ -81,3 +81,39 @@ def test_track_replicate_cost_records_video_generation_metadata(monkeypatch) -> 
     assert metadata["reference_image_count"] == 1
     assert metadata["duration_seconds"] == 5.0
     assert metadata["output_asset_path"] == "video/clips/f_001.mp4"
+
+
+def test_model_chain_retries_safety_flagged_prediction_before_returning_success() -> None:
+    calls: list[str] = []
+
+    async def run() -> tuple[dict[str, Any], str]:
+        handler = DummyHandler(replicate_token="token")
+
+        async def predict(model: str, _pred_input: dict[str, Any], *, extra_headers: dict | None = None) -> dict[str, Any]:
+            calls.append(model)
+            if len(calls) < 3:
+                return {
+                    "id": f"pred-{len(calls)}",
+                    "status": "succeeded",
+                    "output": ["https://example.test/blocked.png"],
+                    "nsfw_content_detected": True,
+                }
+            return {
+                "id": "pred-3",
+                "status": "succeeded",
+                "output": ["https://example.test/out.png"],
+            }
+
+        async def resolve(prediction: dict[str, Any], *, extra_headers: dict | None = None) -> dict[str, Any]:
+            return prediction
+
+        handler._replicate_predict = predict  # type: ignore[method-assign]
+        handler._resolve_prediction = resolve  # type: ignore[method-assign]
+        handler._track_replicate_cost = lambda **_kwargs: None  # type: ignore[method-assign]
+        return await handler._run_model_chain("frame", {"prompt": "p", "resolution": "1K"})
+
+    prediction, model = asyncio.run(run())
+
+    assert model == "google/nano-banana-2"
+    assert prediction["id"] == "pred-3"
+    assert calls == ["google/nano-banana-2", "google/nano-banana-2", "google/nano-banana-2"]
