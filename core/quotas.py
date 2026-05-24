@@ -138,21 +138,31 @@ async def check_team_quota(
         )
 
     if not team_id:
-        # No team → free-tier defaults resolved by looking up the tier
-        # defaults row directly.
+        # No team → look up trial tier defaults first, fall back to free.
+        # Trial users without a credit wallet or with depleted balance
+        # are blocked with reason="trial_exhausted".
+        _fallback_tier = "trial"
         try:
             rows = await persistence.select_rows(
                 "screenwire_tier_defaults",
-                filters={"tier": "eq.free"},
+                filters={"tier": f"eq.{_fallback_tier}"},
                 columns="jobs_limit_monthly,tokens_limit_monthly,cost_limit_monthly_usd,alert_threshold_percent,feature_flags",
             )
-        except Exception:
+            if not rows:
+                rows = await persistence.select_rows(
+                    "screenwire_tier_defaults",
+                    filters={"tier": "eq.free"},
+                    columns="jobs_limit_monthly,tokens_limit_monthly,cost_limit_monthly_usd,alert_threshold_percent,feature_flags",
+                )
+                _fallback_tier = "free"
+        except Exception as _tier_exc:
+            logger.debug("tier_defaults_lookup_failed: %s", _tier_exc)
             rows = []
         defaults = rows[0] if rows else {}
         return QuotaDecision(
             allowed=True,
             reason="no_team_assigned",
-            tier="free",
+            tier=_fallback_tier,
             jobs_used=0,
             jobs_limit=defaults.get("jobs_limit_monthly"),
             tokens_used=0,

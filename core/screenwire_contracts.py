@@ -128,28 +128,34 @@ def default_dialogue_workflow() -> dict:
     return deepcopy(DEFAULT_DIALOGUE_WORKFLOW)
 
 
-def normalize_frame_budget(value: Any) -> int | None:
+def normalize_frame_budget(value: Any, *, role: str | None = None) -> int | None:
     """Normalize onboarding/runtime frame budget values.
 
-    Returns None for ``auto`` or empty values.
+    Returns None for ``auto`` or empty values. When *role* is ``"trial"``,
+    the budget is clamped to ``TRIAL_FRAME_CAP`` (default 30) and ``auto``
+    is disallowed (returns the cap instead of None).
     """
+    from core.economy import trial_frame_cap
+
+    cap = trial_frame_cap() if role == "trial" else None
+
     if value is None:
-        return None
+        return cap if cap is not None else None
     if isinstance(value, bool):
         raise ValueError("frameBudget cannot be boolean")
     if isinstance(value, int):
         if value <= 0:
             raise ValueError("frameBudget must be a positive integer or 'auto'")
-        return value
+        return min(value, cap) if cap is not None else value
 
     raw = str(value).strip().lower()
     if not raw or raw == "auto":
-        return None
+        return cap if cap is not None else None
     if raw.isdigit():
         budget = int(raw)
         if budget <= 0:
             raise ValueError("frameBudget must be a positive integer or 'auto'")
-        return budget
+        return min(budget, cap) if cap is not None else budget
     raise ValueError(f"Invalid frameBudget value: {value!r}")
 
 
