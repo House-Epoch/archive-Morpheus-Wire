@@ -18,6 +18,7 @@ class GatewayPublicDependencies:
     user_project_dir: Callable[[str, str], Path] | None = None
     read_json_if_exists: Callable[[Path, Any], Any] | None = None
     project_asset_urls: Callable[[str], Awaitable[dict[str, str]]] | None = None
+    hydrate_project_assets_for_replica: Callable[..., Awaitable[None]] | None = None
 
 
 FEATURED_DEMO_SELECT = (
@@ -358,12 +359,7 @@ async def _fetch_featured_demo_setting(deps: GatewayPublicDependencies) -> dict[
     return rows[0] if rows else None
 
 
-def _selected_demo_project_dir(
-    row: dict[str, Any],
-    deps: GatewayPublicDependencies,
-) -> Path | None:
-    if deps.user_project_dir is None:
-        return None
+def _selected_demo_project_identity(row: dict[str, Any]) -> tuple[str, str] | None:
     if row.get("source_type") == "platform_project":
         owner_user_id = str(row.get("owner_user_id") or "").strip()
         project_id = str(row.get("project_id") or "").strip()
@@ -374,7 +370,48 @@ def _selected_demo_project_dir(
         owner_user_id, project_id = parts[-2], parts[-1]
     if not owner_user_id or not project_id:
         return None
+    return owner_user_id, project_id
+
+
+def _selected_demo_project_dir(
+    row: dict[str, Any],
+    deps: GatewayPublicDependencies,
+) -> Path | None:
+    if deps.user_project_dir is None:
+        return None
+    identity = _selected_demo_project_identity(row)
+    if identity is None:
+        return None
+    owner_user_id, project_id = identity
     return deps.user_project_dir(owner_user_id, project_id)
+
+
+async def _hydrate_selected_demo_scaffold(
+    row: dict[str, Any],
+    project_dir: Path,
+    deps: GatewayPublicDependencies,
+) -> None:
+    if deps.hydrate_project_assets_for_replica is None:
+        return
+    identity = _selected_demo_project_identity(row)
+    if identity is None:
+        return
+    owner_user_id, project_id = identity
+    try:
+        await deps.hydrate_project_assets_for_replica(
+            project_id,
+            owner_user_id,
+            project_dir,
+            force=True,
+        )
+    except Exception as exc:  # noqa: BLE001
+        deps.gateway_log(
+            logging.WARNING,
+            "featured_demo_scaffold_hydrate_failed",
+            project_id=project_id,
+            project_dir=str(project_dir),
+            error=str(exc)[:300],
+        )
 
 
 def _build_minimal_demo_manifest(row: dict[str, Any]) -> dict[str, Any]:
@@ -556,6 +593,8 @@ async def public_featured_demo_project(
     project_dir = _selected_demo_project_dir(setting, deps)
     if project_dir is None:
         return _build_minimal_demo_manifest(setting)
+    if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
+        await _hydrate_selected_demo_scaffold(setting, project_dir, deps)
     if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
         raise HTTPException(status_code=404, detail="featured_demo_project_artifacts_missing")
     return await _build_public_demo_manifest(setting, project_dir, deps)

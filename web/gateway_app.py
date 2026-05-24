@@ -1954,6 +1954,7 @@ def _gateway_public_dependencies() -> _gateway_public.GatewayPublicDependencies:
         user_project_dir=user_project_dir,
         read_json_if_exists=read_json_if_exists,
         project_asset_urls=_featured_demo_project_asset_urls,
+        hydrate_project_assets_for_replica=_hydrate_project_assets_for_replica,
     )
 
 

@@ -18,6 +18,7 @@ def _client_for(
     user_project_dir=None,
     read_json_if_exists=None,
     project_asset_urls=None,
+    hydrate_project_assets_for_replica=None,
 ) -> TestClient:
     app = FastAPI()
     calls = calls if calls is not None else {"selects": [], "logs": []}
@@ -34,6 +35,7 @@ def _client_for(
         user_project_dir=user_project_dir,
         read_json_if_exists=read_json_if_exists,
         project_asset_urls=project_asset_urls,
+        hydrate_project_assets_for_replica=hydrate_project_assets_for_replica,
     )
     register_gateway_public_routes(app, lambda: deps)
     return TestClient(app)
@@ -212,6 +214,54 @@ def test_public_featured_demo_external_path_can_resolve_owner_project_prefix(tmp
 
     assert response.status_code == 200
     assert response.json()["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/f_001.png"
+
+
+def test_public_featured_demo_hydrates_selected_project_scaffold(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_hydrated"
+    project_dir = tmp_path / owner_id / project_id
+    calls: dict[str, Any] = {"selects": [], "logs": [], "hydrates": []}
+
+    async def hydrate_project_assets_for_replica(
+        selected_project_id: str,
+        selected_owner_id: str,
+        selected_project_dir: Path,
+        *,
+        force: bool = False,
+    ) -> None:
+        calls["hydrates"].append((selected_project_id, selected_owner_id, selected_project_dir, force))
+        assert selected_project_id == project_id
+        assert selected_owner_id == owner_id
+        assert selected_project_dir == project_dir
+        assert force is True
+        (project_dir / "frames").mkdir(parents=True)
+        (project_dir / "frames" / "f_001.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        (project_dir / "project_manifest.json").write_text(
+            json.dumps({"projectName": "Hydrated Demo", "frames": [{"frameId": "f_001", "sequenceIndex": 1}]}),
+            encoding="utf-8",
+        )
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Hydrated Demo",
+            }
+        ],
+        calls=calls,
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+        hydrate_project_assets_for_replica=hydrate_project_assets_for_replica,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    assert response.json()["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/f_001.png"
+    assert calls["hydrates"] == [(project_id, owner_id, project_dir, True)]
 
 
 def test_public_featured_demo_uses_signed_remote_project_media(tmp_path: Path) -> None:
