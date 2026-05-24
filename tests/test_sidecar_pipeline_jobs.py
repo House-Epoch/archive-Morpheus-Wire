@@ -56,6 +56,32 @@ def test_build_pipeline_job_command_routes_video_through_export() -> None:
     )[-4:] == ["--phase", "1", "--skeleton-only", "--live"]
 
 
+def test_build_pipeline_job_command_routes_preproduction_through_resume() -> None:
+    orchestrator = Path("/repo/pipeline/orchestrator.py")
+
+    assert build_pipeline_job_command(
+        executable="/usr/bin/python",
+        orchestrator_path=orchestrator,
+        project_id="project_1",
+        target_phase=3,
+    ) == [
+        "/usr/bin/python",
+        str(orchestrator),
+        "--project",
+        "project_1",
+        "--resume",
+        "--through-phase",
+        "3",
+        "--live",
+    ]
+    assert build_pipeline_job_command(
+        executable="/usr/bin/python",
+        orchestrator_path=orchestrator,
+        project_id="project_1",
+        target_phase=4,
+    )[-4:] == ["--resume", "--through-phase", "4", "--live"]
+
+
 def test_pipeline_job_status_from_row_projects_cached_queue_row() -> None:
     assert pipeline_job_status_from_row(None) is None
     assert pipeline_job_status_from_row({"status": ""}) is None

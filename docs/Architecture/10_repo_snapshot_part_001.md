@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-24T09:48:47.395134+00:00`
+- Generated at: `2026-05-24T09:59:47.004601+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `910`
-- Text files embedded: `870`
+- Included files: `911`
+- Text files embedded: `871`
 - Binary files summarized: `40`
-- Total bytes scanned: `12608492`
+- Total bytes scanned: `12610644`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -71672,6 +71672,62 @@ export function fullDialogueForOutlineItem(
     .map((entry) => [entry.character, entry.text].filter(Boolean).join(': '))
     .filter(Boolean)
     .join(' ');
+}
+```
+
+## `apps/morpheus-studio/src/lib/errorToast.ts`
+
+```typescript
+import { toast } from 'sonner';
+
+const FULL_ERROR_TOAST_DURATION_MS = 15_000;
+
+export function errorMessageFromUnknown(error: unknown, fallback = 'Unknown error'): string {
+  if (error instanceof Error) {
+    const message = error.message.trim();
+    const cause =
+      error.cause && error.cause !== error
+        ? errorMessageFromUnknown(error.cause, '')
+        : '';
+    return [message || fallback, cause ? `Cause: ${cause}` : '']
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  if (typeof error === 'string') {
+    return error.trim() || fallback;
+  }
+
+  if (error && typeof error === 'object') {
+    try {
+      return JSON.stringify(error, null, 2);
+    } catch {
+      return fallback;
+    }
+  }
+
+  return fallback;
+}
+
+export function showFullErrorToast(
+  title: string,
+  error: unknown,
+  options: {
+    fallback?: string;
+    id?: string | number;
+    duration?: number;
+  } = {},
+): string {
+  const description = errorMessageFromUnknown(error, options.fallback);
+  toast.error(title, {
+    id: options.id,
+    description,
+    duration: options.duration ?? FULL_ERROR_TOAST_DURATION_MS,
+    closeButton: true,
+    className: 'mw-full-error-toast',
+    descriptionClassName: 'mw-toast-description',
+  });
+  return description;
 }
 ```
 
@@ -202930,26 +202986,28 @@ def test_reference_approval_routes_to_phase_5_after_phase_4_is_complete(tmp_path
     )
 
 
-def test_reference_build_command_runs_phase_4_directly(monkeypatch) -> None:
+def test_reference_build_command_runs_resume_through_phase_4(monkeypatch) -> None:
     monkeypatch.setattr(server, "_current_project_id", lambda: "project-test")
 
     command = server._build_pipeline_job_command(4)
 
     assert command[1] == str(server.ORCHESTRATOR_PATH)
-    assert "--phase" in command
-    assert command[command.index("--phase") + 1] == "4"
-    assert "--resume" not in command
+    assert "--resume" in command
+    assert "--through-phase" in command
+    assert command[command.index("--through-phase") + 1] == "4"
+    assert "--phase" not in command
 
 
-def test_preproduction_build_command_runs_phase_3_directly(monkeypatch) -> None:
+def test_preproduction_build_command_runs_resume_through_phase_3(monkeypatch) -> None:
     monkeypatch.setattr(server, "_current_project_id", lambda: "project-test")
 
     command = server._build_pipeline_job_command(3)
 
     assert command[1] == str(server.ORCHESTRATOR_PATH)
-    assert "--phase" in command
-    assert command[command.index("--phase") + 1] == "3"
-    assert "--resume" not in command
+    assert "--resume" in command
+    assert "--through-phase" in command
+    assert command[command.index("--through-phase") + 1] == "3"
+    assert "--phase" not in command
 
 
 def test_skeleton_build_command_runs_phase_1_directly(monkeypatch) -> None:
@@ -208412,6 +208470,32 @@ def test_build_pipeline_job_command_routes_video_through_export() -> None:
     )[-4:] == ["--phase", "1", "--skeleton-only", "--live"]
 
 
+def test_build_pipeline_job_command_routes_preproduction_through_resume() -> None:
+    orchestrator = Path("/repo/pipeline/orchestrator.py")
+
+    assert build_pipeline_job_command(
+        executable="/usr/bin/python",
+        orchestrator_path=orchestrator,
+        project_id="project_1",
+        target_phase=3,
+    ) == [
+        "/usr/bin/python",
+        str(orchestrator),
+        "--project",
+        "project_1",
+        "--resume",
+        "--through-phase",
+        "3",
+        "--live",
+    ]
+    assert build_pipeline_job_command(
+        executable="/usr/bin/python",
+        orchestrator_path=orchestrator,
+        project_id="project_1",
+        target_phase=4,
+    )[-4:] == ["--resume", "--through-phase", "4", "--live"]
+
+
 def test_pipeline_job_status_from_row_projects_cached_queue_row() -> None:
     assert pipeline_job_status_from_row(None) is None
     assert pipeline_job_status_from_row({"status": ""}) is None
@@ -213617,22 +213701,24 @@ def test_worker_skeleton_command_runs_phase_1_directly() -> None:
     assert "--resume" not in command
 
 
-def test_worker_preproduction_command_runs_phase_3_directly() -> None:
+def test_worker_preproduction_command_runs_resume_through_phase_3() -> None:
     command = worker._build_pipeline_command("project-test", 3)
 
     assert command[1] == str(worker.ORCHESTRATOR_PATH)
-    assert "--phase" in command
-    assert command[command.index("--phase") + 1] == "3"
-    assert "--resume" not in command
+    assert "--resume" in command
+    assert "--through-phase" in command
+    assert command[command.index("--through-phase") + 1] == "3"
+    assert "--phase" not in command
 
 
-def test_worker_reference_command_runs_phase_4_directly() -> None:
+def test_worker_reference_command_runs_resume_through_phase_4() -> None:
     command = worker._build_pipeline_command("project-test", 4)
 
     assert command[1] == str(worker.ORCHESTRATOR_PATH)
-    assert "--phase" in command
-    assert command[command.index("--phase") + 1] == "4"
-    assert "--resume" not in command
+    assert "--resume" in command
+    assert "--through-phase" in command
+    assert command[command.index("--through-phase") + 1] == "4"
+    assert "--phase" not in command
 
 
 def test_worker_frame_checkpoint_requests_sync_without_timeout_state() -> None:
@@ -235138,10 +235224,8 @@ def build_pipeline_job_command(
         cmd.extend(["--phase", "1", "--skeleton-only"])
     elif target_phase == 6:
         cmd.extend(["--resume", "--through-phase", "7"])
-    elif target_phase == 3:
-        cmd.extend(["--phase", "3"])
-    elif target_phase == 4:
-        cmd.extend(["--phase", "4"])
+    elif target_phase in {3, 4}:
+        cmd.extend(["--resume", "--through-phase", str(target_phase)])
     elif target_phase >= 5:
         cmd.extend(["--phase", str(target_phase)])
     else:
@@ -249944,10 +250028,8 @@ def _build_pipeline_command(project_id: str, target_phase: int, *, skeleton_only
     cmd = [sys.executable, str(ORCHESTRATOR_PATH), "--project", project_id]
     if skeleton_only:
         cmd.extend(["--phase", "1", "--skeleton-only"])
-    elif target_phase == 3:
-        cmd.extend(["--phase", "3"])
-    elif target_phase == 4:
-        cmd.extend(["--phase", "4"])
+    elif target_phase in {3, 4}:
+        cmd.extend(["--resume", "--through-phase", str(target_phase)])
     elif target_phase >= 5:
         cmd.extend(["--phase", str(target_phase)])
     else:

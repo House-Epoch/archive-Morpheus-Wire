@@ -832,10 +832,8 @@ def _build_pipeline_command(project_id: str, target_phase: int, *, skeleton_only
     cmd = [sys.executable, str(ORCHESTRATOR_PATH), "--project", project_id]
     if skeleton_only:
         cmd.extend(["--phase", "1", "--skeleton-only"])
-    elif target_phase == 3:
-        cmd.extend(["--phase", "3"])
-    elif target_phase == 4:
-        cmd.extend(["--phase", "4"])
+    elif target_phase in {3, 4}:
+        cmd.extend(["--resume", "--through-phase", str(target_phase)])
     elif target_phase >= 5:
         cmd.extend(["--phase", str(target_phase)])
     else:
