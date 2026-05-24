@@ -128,3 +128,71 @@ async def test_video_clip_handler_drops_duplicate_dialogue_sections_when_prefixi
     audit_entry = json.loads(audit_log.read_text(encoding="utf-8").splitlines()[-1])
     assert "DIALOGUE AUDIT:" not in audit_entry["payload"]["request_components"]["prompt_sheet_video_text"]
     assert "DIALOGUE AUDIT:" in audit_entry["payload"]["request_components"]["original_prompt_sheet_video_text"]
+
+
+@pytest.mark.asyncio
+async def test_video_clip_handler_keeps_state_prop_and_location_refs_not_cast_composites(tmp_path: Path) -> None:
+    frame_path = tmp_path / "frames" / "f_001.png"
+    frame_path.parent.mkdir(parents=True)
+    Image.new("RGB", (32, 18), color=(10, 20, 30)).save(frame_path)
+    ref_paths = [
+        tmp_path / "cast" / "variants" / "cast_nova_alert.png",
+        tmp_path / "props" / "variants" / "prop_signal_pager_lit.png",
+        tmp_path / "locations" / "primary" / "loc_rooftop_antenna_bay.png",
+        tmp_path / "cast" / "composites" / "cast_nova_ref.png",
+    ]
+    for index, path in enumerate(ref_paths):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (32, 32), color=(20 + index, 30, 40)).save(path)
+
+    handler = VideoClipHandler(replicate_token="rep-token")
+    normalized_sources: list[str] = []
+    uploaded_paths: list[Path] = []
+
+    async def upload_many(paths: list[Path]) -> list[str]:
+        uploaded_paths.extend(paths)
+        return [f"data:image/png;base64,{path.name.encode().hex()}" for path in paths]
+
+    async def replicate_predict(model: str, pred_input: dict, *, extra_headers: dict | None = None) -> dict:
+        return {"id": "pred_1", "status": "succeeded", "output": "https://example/video.mp4"}
+
+    async def resolve_prediction(prediction: dict, *, extra_headers: dict | None = None) -> dict:
+        return prediction
+
+    async def download_output(url: str, output_path: Path) -> Path:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"video")
+        return output_path
+
+    def normalize_ref(source: Path, output_dir: Path, frame_id: str, slot: str) -> Path:
+        normalized_sources.append(source.relative_to(tmp_path).as_posix())
+        out = output_dir / "video" / "ref_packs" / frame_id / f"{slot}.jpg"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (32, 18), color=(50, 60, 70)).save(out)
+        return out
+
+    handler.upload_many = upload_many  # type: ignore[method-assign]
+    handler._replicate_predict = replicate_predict  # type: ignore[method-assign]
+    handler._resolve_prediction = resolve_prediction  # type: ignore[method-assign]
+    handler.download_output = download_output  # type: ignore[method-assign]
+    handler._normalize_reference_to_16x9 = normalize_ref  # type: ignore[method-assign]
+
+    result = await handler.generate(
+        VideoClipInput(
+            frame_id="f_001",
+            dialogue_text="",
+            motion_prompt="Camera holds steady.",
+            frame_image_path=frame_path,
+            reference_images=ref_paths,
+            suggested_duration=1,
+            output_dir=tmp_path,
+        )
+    )
+
+    assert result.success is True
+    assert len(uploaded_paths) == 4
+    assert normalized_sources == [
+        "cast/variants/cast_nova_alert.png",
+        "props/variants/prop_signal_pager_lit.png",
+        "locations/primary/loc_rooftop_antenna_bay.png",
+    ]

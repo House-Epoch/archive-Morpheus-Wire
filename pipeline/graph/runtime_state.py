@@ -201,9 +201,30 @@ def _state_tag_text(value: object) -> str:
     return text or "base"
 
 
+def _media_path_text(value: object) -> str:
+    return str(value or "").replace("\\", "/").lstrip("/")
+
+
+def _media_path_basename_matches_id(value: object, entity_id: str) -> bool:
+    if not entity_id:
+        return True
+    stem = Path(_media_path_text(value)).stem
+    return stem == entity_id or stem.startswith(f"{entity_id}_")
+
+
+def _is_cast_state_reference_path(value: object, cast_id: str = "") -> bool:
+    text = _media_path_text(value)
+    return (
+        ("cast/variants/" in text or "cast/states/" in text)
+        and "cast/composites/" not in text
+        and _media_path_basename_matches_id(value, cast_id)
+    )
+
+
 def _cast_state_media_path(cast: object | None, state_tag: str, *, age_tag: str = "") -> str:
     if cast is None:
         return ""
+    cast_id = str(getattr(cast, "cast_id", "") or "").strip()
     tag = _state_tag_text(state_tag)
     age = str(age_tag or "").strip()
     age_variant = None
@@ -216,7 +237,7 @@ def _cast_state_media_path(cast: object | None, state_tag: str, *, age_tag: str 
         getattr(variant, "image_path", None) if variant is not None else None,
     ):
         text = str(value or "").strip()
-        if text:
+        if text and _is_cast_state_reference_path(text, cast_id):
             return text
     if age_variant is not None and tag == "base":
         for value in (
@@ -224,10 +245,8 @@ def _cast_state_media_path(cast: object | None, state_tag: str, *, age_tag: str 
             getattr(age_variant, "image_path", None),
         ):
             text = str(value or "").strip()
-            if text:
+            if text and _is_cast_state_reference_path(text, cast_id):
                 return text
-    if tag == "base":
-        return str(getattr(cast, "composite_path", "") or "").strip()
     return ""
 
 
@@ -303,9 +322,14 @@ def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
             age_tag = str(getattr(visible, "active_age", "") or "").strip()
             cast = (getattr(graph, "cast", {}) or {}).get(cast_id)
             desired = _cast_state_media_path(cast, state_tag, age_tag=age_tag)
-            if not desired:
-                continue
             current = str(getattr(visible, "media_path", "") or "").strip()
+            if not desired:
+                if current.startswith("cast/composites/"):
+                    visible.media_path = None
+                    changed += 1
+                if prompt_node is not None and prompt_cast_paths.pop(cast_id, None):
+                    changed += 1
+                continue
             should_replace = (
                 not current
                 or current == str(getattr(cast, "composite_path", "") or "").strip()
@@ -374,24 +398,21 @@ def refresh_frame_location_media_paths(graph: NarrativeGraph) -> int:
     """Fill frame prompt location media from the exact FrameNode location id."""
     changed = 0
     prompt_nodes = getattr(graph, "frame_prompt_nodes", {}) or {}
+    sublocations = getattr(graph, "sublocations", {}) or {}
     for frame_id, frame in (getattr(graph, "frames", {}) or {}).items():
         location_id = str(getattr(frame, "location_id", "") or "").strip()
-        if not location_id:
-            continue
-        location = (
-            (getattr(graph, "locations", {}) or {}).get(location_id)
-            or (getattr(graph, "sublocations", {}) or {}).get(location_id)
-        )
-        desired = _location_media_path(location)
-        if not desired:
-            continue
         prompt_node = prompt_nodes.get(frame_id)
         if prompt_node is None:
             continue
-        paths = dict(getattr(prompt_node, "location_media_paths", {}) or {})
-        if paths.get(location_id) != desired:
-            paths[location_id] = desired
-            prompt_node.location_media_paths = paths
+        if not location_id or location_id not in sublocations:
+            if getattr(prompt_node, "location_media_paths", {}) or {}:
+                prompt_node.location_media_paths = {}
+                changed += 1
+            continue
+        desired = _location_media_path(sublocations.get(location_id))
+        next_paths = {location_id: desired} if desired else {}
+        if next_paths != (getattr(prompt_node, "location_media_paths", {}) or {}):
+            prompt_node.location_media_paths = next_paths
             changed += 1
     return changed
 

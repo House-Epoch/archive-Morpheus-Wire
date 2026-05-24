@@ -15,14 +15,10 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import math
-import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
-
-from PIL import Image, ImageOps
 
 from .api import (
     get_frame_cast_records,
@@ -36,9 +32,42 @@ logger = logging.getLogger("graph.reference_collector")
 
 _CAST_MAX = 5
 _PROP_MAX = 3
-_CAST_STITCH_MIN = 2
-_CAST_STITCH_CELL = (512, 768)
-_CAST_STITCH_GAP = 24
+
+
+def _reference_path_text(path: str | Path) -> str:
+    return str(path or "").replace("\\", "/").lstrip("/")
+
+
+def _path_basename_matches_id(path: str | Path, entity_id: str) -> bool:
+    if not entity_id:
+        return True
+    stem = Path(_reference_path_text(path)).stem
+    return stem == entity_id or stem.startswith(f"{entity_id}_")
+
+
+def _is_cast_state_reference_path(path: str | Path, cast_id: str = "") -> bool:
+    text = _reference_path_text(path)
+    return (
+        ("cast/variants/" in text or "cast/states/" in text)
+        and "cast/composites/" not in text
+        and _path_basename_matches_id(path, cast_id)
+    )
+
+
+def _is_prop_state_reference_path(path: str | Path, prop_id: str = "") -> bool:
+    text = _reference_path_text(path)
+    return (
+        ("props/variants/" in text or "props/generated/" in text)
+        and _path_basename_matches_id(path, prop_id)
+    )
+
+
+def _is_sublocation_reference_path(path: str | Path, location_id: str) -> bool:
+    text = _reference_path_text(path)
+    return (
+        ("locations/primary/" in text or "locations/variants/" in text)
+        and _path_basename_matches_id(path, location_id)
+    )
 
 
 def _normalize_pose_token(value: str) -> str:
@@ -56,30 +85,6 @@ def _sequence_number(frame_id: str) -> Optional[int]:
         return int(str(frame_id).split("_")[-1])
     except (TypeError, ValueError):
         return None
-
-
-def _screen_position_rank(value: str) -> int:
-    token = (value or "").strip().lower()
-    order = {
-        "frame_left_edge": 0,
-        "frame_left": 1,
-        "frame_left_third": 2,
-        "frame_center_left": 3,
-        "frame_center": 4,
-        "frame_center_right": 5,
-        "frame_right_third": 6,
-        "frame_right": 7,
-        "frame_right_edge": 8,
-    }
-    if token in order:
-        return order[token]
-    if "left" in token:
-        return 1
-    if "right" in token:
-        return 7
-    if "center" in token:
-        return 4
-    return 4
 
 
 def _state_token(value: object) -> str:
@@ -335,8 +340,11 @@ class FrameReferences:
     Provides temporal continuity for image generation."""
 
     cast_composites: list[Path] = field(default_factory=list)
-    """Cast reference images for all visible cast members, up to 5.
-    State-variant-aware — non-base active_state_tag uses variant image."""
+    """Frame-owned cast state reference images for visible cast, up to 5.
+
+    Kept under the legacy field name for manifest compatibility. Identity
+    composites and stitched group sheets are not valid frame references.
+    """
 
     location_primary: Optional[Path] = None
     """Primary location reference image for this frame's location."""
@@ -395,7 +403,7 @@ class ReferenceImageCollector:
 
         Only includes paths that exist on disk at call time.
 
-        Order: previous_frame → cast_composites → location_primary → props
+        Order: previous_frame → cast state refs → sublocation → prop state refs
 
         Args:
             frame_id: The frame to resolve references for.
@@ -409,13 +417,9 @@ class ReferenceImageCollector:
         if refs.previous_frame and refs.previous_frame.exists():
             flat.append(refs.previous_frame)
 
-        stitched_cast = self._resolve_stitched_cast_reference(frame_id)
-        if stitched_cast is not None and stitched_cast.exists():
-            flat.append(stitched_cast)
-        else:
-            for p in refs.cast_composites:
-                if p.exists():
-                    flat.append(p)
+        for p in refs.cast_composites:
+            if p.exists():
+                flat.append(p)
 
         if refs.location_primary and refs.location_primary.exists():
             flat.append(refs.location_primary)
@@ -427,34 +431,24 @@ class ReferenceImageCollector:
         return flat
 
     def get_video_reference_list(self, frame_id: str, *, max_refs: int = 5) -> list[Path]:
-        """Return entity references for R2V video conditioning.
+        """Return frame-owned entity references for R2V video conditioning.
 
-        R2V receives the composed frame separately as reference slot 0
-        (which already shows the location, props, and cast in their final
-        composed positions) and reserves the final slot for the
-        prompt-sheet-video PNG (which encodes location/prop text plus
-        camera/blocking detail). The middle slots therefore only need
-        CAST identity locks for the cast members PRESENT in this frame —
-        sending location + prop images here is redundant payload and was
-        pushing Replicate r2v into "Director: unexpected error handling
-        prediction (E9243)" on heavy frames.
-
-        Cast-only ordering: stitched cast group reference if available,
-        otherwise individual cast composites for cast_present.
+        The composed frame is sent separately by the video handler. These
+        middle slots carry only the same authored reference classes allowed
+        for frame generation: visible cast state images, the exact
+        sublocation image, and active prop state images. Identity composites,
+        stitched group refs, and parent/root locations are excluded.
         """
         frame_refs = self.get_frame_references(frame_id)
         refs: list[Path] = []
-        stitched_cast = self._resolve_stitched_cast_reference(frame_id)
-        if stitched_cast is not None and stitched_cast.exists():
-            refs.append(stitched_cast)
-        else:
-            for path in frame_refs.cast_composites:
-                if path.exists():
-                    refs.append(path)
-        # NOTE: location_primary and props intentionally excluded — see
-        # docstring above. The composed frame + prompt-sheet PNG already
-        # carry that information and adding them as extra reference
-        # images was the E9243 trigger.
+        for path in frame_refs.cast_composites:
+            if path.exists():
+                refs.append(path)
+        if frame_refs.location_primary and frame_refs.location_primary.exists():
+            refs.append(frame_refs.location_primary)
+        for path in frame_refs.props:
+            if path.exists():
+                refs.append(path)
         return refs[:max(0, max_refs)]
 
     def validate_references(self, frame_id: str) -> list[str]:
@@ -774,7 +768,15 @@ class ReferenceImageCollector:
             if not media_path and prompt_node is not None:
                 media_path = str((prompt_node.cast_media_paths or {}).get(cs.cast_id) or "").strip()
             if media_path:
-                entries.append((cs, self._to_absolute(media_path)))
+                if _is_cast_state_reference_path(media_path, cs.cast_id):
+                    entries.append((cs, self._to_absolute(media_path)))
+                else:
+                    logger.warning(
+                        "Cast '%s' in frame '%s' reference '%s' is not a cast state image; skipping",
+                        cs.cast_id,
+                        frame_id,
+                        media_path,
+                    )
                 continue
 
             logger.warning(
@@ -789,84 +791,26 @@ class ReferenceImageCollector:
         """Resolve cast reference images for visible cast in this frame."""
         return [path for _cast_state, path in self._resolve_cast_reference_entries(frame_id)]
 
-    def _resolve_stitched_cast_reference(self, frame_id: str) -> Optional[Path]:
-        """Build a temporary stitched cast sheet for 3+ visible cast references.
-
-        The stitched image collapses multiple cast refs into one landscape sheet,
-        ordered left-to-right using each cast state's screen position so group
-        frames arrive at the image model with clearer relative placement.
-        """
-        entries = [
-            (cast_state, path)
-            for cast_state, path in self._resolve_cast_reference_entries(frame_id)
-            if path.exists()
-        ]
-        if len(entries) < _CAST_STITCH_MIN:
-            return None
-
-        ordered = sorted(
-            entries,
-            key=lambda item: (
-                _screen_position_rank(item[0].screen_position or ""),
-                item[0].cast_id,
-            ),
-        )
-        digest = hashlib.sha1(
-            "|".join(
-                f"{cast_state.cast_id}:{cast_state.screen_position}:{cast_state.spatial_position}:{path}"
-                for cast_state, path in ordered
-            ).encode("utf-8")
-        ).hexdigest()[:10]
-        out_dir = self.project_dir / "cast" / "composites" / "group_refs"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        out_path = out_dir / f"{frame_id}_group_{digest}.png"
-        if out_path.exists():
-            return out_path
-
-        cols = min(3, len(ordered))
-        rows = math.ceil(len(ordered) / cols)
-        cell_w, cell_h = _CAST_STITCH_CELL
-        gap = _CAST_STITCH_GAP
-        canvas_w = cols * cell_w + (cols + 1) * gap
-        canvas_h = rows * cell_h + (rows + 1) * gap
-        canvas = Image.new("RGBA", (canvas_w, canvas_h), (245, 242, 236, 255))
-
-        for index, (_cast_state, path) in enumerate(ordered):
-            row = index // cols
-            col = index % cols
-            with Image.open(path) as src:
-                tile = ImageOps.contain(src.convert("RGBA"), (cell_w, cell_h), Image.Resampling.LANCZOS)
-            x = gap + col * (cell_w + gap) + max((cell_w - tile.width) // 2, 0)
-            y = gap + row * (cell_h + gap) + max((cell_h - tile.height) // 2, 0)
-            canvas.alpha_composite(tile, (x, y))
-
-        tmp_path = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")
-        try:
-            canvas.save(tmp_path, "PNG")
-            os.replace(tmp_path, out_path)
-        finally:
-            if tmp_path.exists():
-                try:
-                    tmp_path.unlink()
-                except OSError:
-                    pass
-        return out_path
-
     def _resolve_location(self, frame_id: str) -> Optional[Path]:
         """Resolve the primary location reference image for this frame."""
         frame = self.graph.frames.get(frame_id)
         if not frame or not frame.location_id:
             return None
         prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+        sublocations = getattr(self.graph, "sublocations", {}) or {}
+        if frame.location_id not in sublocations:
+            logger.warning(
+                "Frame '%s' location '%s' is not a sublocation; skipping location reference",
+                frame_id,
+                frame.location_id,
+            )
+            return None
         if prompt_node is not None:
             media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
-            if media_path:
+            if media_path and _is_sublocation_reference_path(media_path, frame.location_id):
                 return self._to_absolute(media_path)
 
-        loc = (
-            self.graph.locations.get(frame.location_id)
-            or (getattr(self.graph, "sublocations", {}) or {}).get(frame.location_id)
-        )
+        loc = sublocations.get(frame.location_id)
         if not loc:
             logger.warning(
                 "Location '%s' in frame '%s' not found in graph",
@@ -970,7 +914,15 @@ class ReferenceImageCollector:
                 media_path = str((prompt_node.prop_media_paths or {}).get(ps.prop_id) or "").strip()
             media_path = media_path or self._prop_media_path(prop, ps)
             if media_path:
-                paths.append(self._to_absolute(media_path))
+                if _is_prop_state_reference_path(media_path, ps.prop_id):
+                    paths.append(self._to_absolute(media_path))
+                else:
+                    logger.warning(
+                        "Prop '%s' in frame '%s' reference '%s' is not a prop state image; skipping",
+                        ps.prop_id,
+                        frame_id,
+                        media_path,
+                    )
                 continue
 
             # Convention fallback: props/generated/{prop_id}.png

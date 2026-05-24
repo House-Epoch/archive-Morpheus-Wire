@@ -26,6 +26,7 @@ import {
   Users,
   Video,
 } from 'lucide-react';
+import { useInViewport } from '../hooks/useInViewport';
 import { MEDIA_STYLES } from '../types';
 
 type DemoTab = 'timeline' | 'cast' | 'locations' | 'props' | 'clip';
@@ -1105,7 +1106,7 @@ function DemoVideoPlaythrough({
   className?: string;
 }) {
   const [activeClipIndex, setActiveClipIndex] = useState(0);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [videoRef, shouldLoadVideo] = useInViewport<HTMLVideoElement>({ rootMargin: '520px' });
   const clipSignature = clips.map((clip) => clip.key).join('|');
   const activeClip = clips[activeClipIndex] ?? clips[0] ?? null;
 
@@ -1115,14 +1116,14 @@ function DemoVideoPlaythrough({
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !activeClip) {
+    if (!video || !activeClip || !shouldLoadVideo) {
       return;
     }
     video.currentTime = 0;
     void video.play().catch(() => {
       // Muted autoplay can still be paused by browser policy or tab state.
     });
-  }, [activeClip]);
+  }, [activeClip, shouldLoadVideo, videoRef]);
 
   const advanceClip = useCallback(() => {
     if (clips.length <= 1) {
@@ -1147,11 +1148,11 @@ function DemoVideoPlaythrough({
       onError={advanceClip}
       playsInline
       poster={activeClip.poster}
-      preload="auto"
+      preload={shouldLoadVideo ? 'metadata' : 'none'}
       ref={videoRef}
-      src={activeClip.src}
+      src={shouldLoadVideo ? activeClip.src : undefined}
       title={activeClip.label}
-      autoPlay
+      autoPlay={shouldLoadVideo}
       loop={clips.length <= 1}
     />
   );

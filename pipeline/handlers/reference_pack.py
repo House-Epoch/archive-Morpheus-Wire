@@ -40,6 +40,14 @@ def _classify_ref(path: Path) -> str:
     return reference_category_for_path(path)
 
 
+def _is_cast_state_ref(path: Path) -> bool:
+    text = path.as_posix().replace("\\", "/").lstrip("/")
+    return (
+        ("cast/variants/" in text or "cast/states/" in text)
+        and "cast/composites/" not in text
+    )
+
+
 def _load_font(size: int) -> ImageFont.ImageFont:
     try:
         return ImageFont.truetype("DejaVuSansMono.ttf", size=size)
@@ -170,7 +178,16 @@ def build_reference_pack(
     }
     for path in reference_images:
         if path.exists():
-            buckets[_classify_ref(path)].append(path)
+            bucket = _classify_ref(path)
+            if bucket == "cast" and not _is_cast_state_ref(path):
+                log_missing_reference(
+                    "cast",
+                    path,
+                    reason="cast_reference_not_state_image",
+                    extra_meta={"pack_dir": str(pack_dir)},
+                )
+                continue
+            buckets[bucket].append(path)
         else:
             # Route every dropped reference through the universal helper.
             # Dropped (not substituted) — injecting a placeholder into a
@@ -195,21 +212,24 @@ def build_reference_pack(
             )
         )
 
+    packed_cast_refs: list[Path] = []
     if buckets["cast"]:
         cast_refs = buckets["cast"]
         if len(cast_refs) == 1:
-            packed_refs.append(
+            packed_cast_refs.append(
                 _resize_to_box(cast_refs[0], pack_dir / "cast.jpg", CAST_CELL, CAST_CELL)
             )
         else:
-            packed_refs.append(
-                _sheet_image(
-                    cast_refs,
-                    pack_dir / "cast_sheet.jpg",
-                    cell=CAST_CELL,
-                    columns=min(5, len(cast_refs)),
+            for idx, cast_ref in enumerate(cast_refs, start=1):
+                packed_cast_refs.append(
+                    _resize_to_box(
+                        cast_ref,
+                        pack_dir / f"cast_{idx:02d}.jpg",
+                        CAST_CELL,
+                        CAST_CELL,
+                    )
                 )
-            )
+        packed_refs.extend(packed_cast_refs)
 
     if buckets["location"]:
         packed_refs.append(
@@ -249,13 +269,13 @@ def build_reference_pack(
         packed_refs.append(prompt_sheet_nodes_image)
 
     # Reference-protocol preamble (operator A/B). Nano-banana flattens
-    # every `image_input` entry into one bag, so the model can't tell a
-    # cast identity ref from a wardrobe variant or a prop sheet. We
-    # don't have ip-adapter slots on this model — the next-best lever
-    # is a short prompt-text preamble that names the role of each
-    # image in the order they're passed. The order matches packed_refs
-    # construction above: previous frame → cast (identity) → location →
-    # prop → misc → prompt sheets.
+    # every `image_input` entry into one bag, so the model can't infer
+    # whether a reference is a cast state, location, prop, or prompt
+    # sheet. We don't have ip-adapter slots on this model — the
+    # next-best lever is a short prompt-text preamble that names the
+    # role of each image in the order they're passed. The order matches
+    # packed_refs construction above: previous frame → cast states →
+    # location → prop → misc → prompt sheets.
     #
     # Operators can disable the preamble by setting
     # SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
@@ -269,9 +289,9 @@ def build_reference_pack(
             suffix = "most recent" if previous_idx == 1 else f"{previous_idx} back"
             protocol_lines.append(f"  {idx}. previous-frame continuity guide ({suffix})")
             idx += 1
-        if buckets["cast"]:
+        for cast_ref_index, _cast_ref in enumerate(packed_cast_refs, start=1):
             protocol_lines.append(
-                f"  {idx}. cast identity reference (preserve face, age, ethnicity, wardrobe)"
+                f"  {idx}. cast state reference {cast_ref_index} (preserve exact state, face, wardrobe, hair, age, and body continuity)"
             )
             idx += 1
         if buckets["location"]:

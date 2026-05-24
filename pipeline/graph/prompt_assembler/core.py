@@ -2091,6 +2091,42 @@ def _direct_prompt_add_ref(
         seen.add(rel)
 
 
+def _prompt_reference_path_text(path: str | Path | None) -> str:
+    return str(path or "").replace("\\", "/").lstrip("/")
+
+
+def _prompt_path_basename_matches_id(path: str | Path | None, entity_id: str) -> bool:
+    if not entity_id:
+        return True
+    stem = Path(_prompt_reference_path_text(path)).stem
+    return stem == entity_id or stem.startswith(f"{entity_id}_")
+
+
+def _prompt_is_cast_state_reference(path: str | Path | None, cast_id: str = "") -> bool:
+    text = _prompt_reference_path_text(path)
+    return (
+        ("cast/variants/" in text or "cast/states/" in text)
+        and "cast/composites/" not in text
+        and _prompt_path_basename_matches_id(path, cast_id)
+    )
+
+
+def _prompt_is_prop_state_reference(path: str | Path | None, prop_id: str = "") -> bool:
+    text = _prompt_reference_path_text(path)
+    return (
+        ("props/variants/" in text or "props/generated/" in text)
+        and _prompt_path_basename_matches_id(path, prop_id)
+    )
+
+
+def _prompt_is_sublocation_reference(path: str | Path | None, location_id: str) -> bool:
+    text = _prompt_reference_path_text(path)
+    return (
+        ("locations/primary/" in text or "locations/variants/" in text)
+        and _prompt_path_basename_matches_id(path, location_id)
+    )
+
+
 def _direct_prompt_ref_entry(project_dir: str | Path | None, rel: str | None) -> dict:
     rel_path = _direct_prompt_rel(project_dir, rel)
     if not rel_path:
@@ -2358,12 +2394,17 @@ def _frame_reference_images(
             None,
         )
         before = len(reference_images)
+        cast_ref = (
+            ((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else "")
+            or getattr(visible_item, "media_path", "")
+        )
+        if not _prompt_is_cast_state_reference(cast_ref, cast_id):
+            continue
         _direct_prompt_add_ref(
             reference_images,
             seen,
             project_dir,
-            ((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else "")
-            or getattr(visible_item, "media_path", ""),
+            cast_ref,
         )
         if len(reference_images) > before:
             cast_refs.append(reference_images[-1])
@@ -2371,22 +2412,29 @@ def _frame_reference_images(
     location_id = _compact_text(
         str(getattr(frame, "location_id", "") or (getattr(prompt_node, "location_id", "") if prompt_node else ""))
     )
-    if prompt_node is not None:
-        for value in (prompt_node.location_media_paths or {}).values():
-            before = len(reference_images)
-            _direct_prompt_add_ref(reference_images, seen, project_dir, value)
-            if len(reference_images) > before:
-                location_refs.append(reference_images[-1])
-    if location_id:
-        location = graph.locations.get(location_id) or (getattr(graph, "sublocations", {}) or {}).get(location_id)
+    sublocations = getattr(graph, "sublocations", {}) or {}
+    if location_id and location_id in sublocations:
+        location = sublocations.get(location_id)
+        location_candidates = [
+            ((prompt_node.location_media_paths or {}).get(location_id) if prompt_node else ""),
+            getattr(location, "media_path", ""),
+            getattr(location, "primary_image_path", ""),
+            location_primary_path(location_id),
+        ]
+        location_ref = next(
+            (
+                candidate
+                for candidate in location_candidates
+                if _prompt_is_sublocation_reference(candidate, location_id)
+            ),
+            "",
+        )
         before = len(reference_images)
         _direct_prompt_add_ref(
             reference_images,
             seen,
             project_dir,
-            getattr(location, "media_path", "")
-            or getattr(location, "primary_image_path", "")
-            or location_primary_path(location_id),
+            location_ref,
         )
         if len(reference_images) > before:
             location_refs.append(reference_images[-1])
@@ -2401,14 +2449,19 @@ def _frame_reference_images(
             None,
         )
         before = len(reference_images)
+        prop_ref = (
+            ((prompt_node.prop_media_paths or {}).get(prop_id) if prompt_node else "")
+            or getattr(visible_item, "media_path", "")
+            or getattr(prop_node, "image_path", "")
+            or prop_image_path(prop_id)
+        )
+        if not _prompt_is_prop_state_reference(prop_ref, prop_id):
+            continue
         _direct_prompt_add_ref(
             reference_images,
             seen,
             project_dir,
-            ((prompt_node.prop_media_paths or {}).get(prop_id) if prompt_node else "")
-            or getattr(visible_item, "media_path", "")
-            or getattr(prop_node, "image_path", "")
-            or prop_image_path(prop_id),
+            prop_ref,
         )
         if len(reference_images) > before:
             prop_refs.append(reference_images[-1])

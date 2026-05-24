@@ -125,6 +125,26 @@ def test_reference_pack_keeps_four_prior_frame_inputs_ahead_of_state_refs(tmp_pa
     assert "previous-frame continuity guide (4 back)" in packed.prompt_text
 
 
+def test_reference_pack_keeps_multiple_cast_state_refs_separate(tmp_path: Path) -> None:
+    cast_refs: list[Path] = []
+    for name in ("cast_nova_alert.png", "cast_orion_wounded.png"):
+        ref = tmp_path / "cast" / "variants" / name
+        _write_frame(ref)
+        cast_refs.append(ref)
+
+    packed = build_reference_pack(
+        pack_dir=tmp_path / "pack",
+        prompt_text="Generate one final cinematic frame.",
+        reference_images=cast_refs,
+    )
+
+    packed_names = [path.name for path in packed.reference_images]
+    assert packed_names == ["cast_01.jpg", "cast_02.jpg"]
+    assert "cast_sheet.jpg" not in packed_names
+    assert "cast state reference 1" in packed.prompt_text
+    assert "cast state reference 2" in packed.prompt_text
+
+
 def test_existing_frame_image_reuse_requires_graph_owned_current_path(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     out_rel = "frames/composed/f_001_gen.png"
