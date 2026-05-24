@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-24T02:43:56.423177+00:00`
+- Generated at: `2026-05-24T03:22:38.419429+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `543`
 - Internal dependency edges: `1122`
@@ -18,21 +18,21 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.gateway_app` -> `42` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `20` internal imports
-- `tests.test_team_console_split` -> `14` internal imports
 - `web.workspace_snapshot` -> `14` internal imports
-- `workers.supabase_pipeline_worker` -> `13` internal imports
+- `tests.test_team_console_split` -> `14` internal imports
 - `tests.test_ripple_protocol` -> `13` internal imports
+- `workers.supabase_pipeline_worker` -> `13` internal imports
 - `persistence` -> `12` internal imports
-- `scripts.verify_json_dsl_replacement` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
+- `scripts.verify_json_dsl_replacement` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
 - `pipeline.handlers.base` -> `10` internal imports
-- `pipeline.quality_gates` -> `9` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
+- `pipeline.quality_gates` -> `9` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
-- `pipeline.handlers` -> `7` internal imports
+- `pipeline.manifest_language` -> `7` internal imports
 
 ## Highest Fan-In Modules
 
@@ -45,17 +45,17 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline` <- `23` internal dependents
 - `pipeline.llm.xai_client` <- `21` internal dependents
 - `web.workspace_state` <- `19` internal dependents
+- `core.project_paths` <- `14` internal dependents
 - `pipeline.graph.api` <- `14` internal dependents
 - `pipeline.graph.prompt_assembler` <- `14` internal dependents
-- `core.project_paths` <- `14` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
 - `web.gateway_app` <- `12` internal dependents
-- `core.logging` <- `11` internal dependents
-- `core.screenwire_contracts` <- `11` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
-- `web.workspace_assets` <- `10` internal dependents
-- `persistence.runtime` <- `10` internal dependents
+- `core.screenwire_contracts` <- `11` internal dependents
+- `core.logging` <- `11` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
+- `persistence.runtime` <- `10` internal dependents
+- `web.workspace_assets` <- `10` internal dependents
 
 ## Standard Library Modules
 
@@ -72,7 +72,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `collections` referenced `82` time(s)
 - `sys` referenced `59` time(s)
 - `time` referenced `54` time(s)
-- `subprocess` referenced `32` time(s)
+- `subprocess` referenced `33` time(s)
 - `argparse` referenced `28` time(s)
 - `hashlib` referenced `27` time(s)
 - `types` referenced `19` time(s)
@@ -109,9 +109,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pydantic` referenced `19` time(s)
 - `watchdog` referenced `10` time(s)
 - `starlette` referenced `9` time(s)
+- `dotenv` referenced `9` time(s)
 - `reportlab` referenced `8` time(s)
 - `opentelemetry` referenced `7` time(s)
-- `dotenv` referenced `7` time(s)
 - `fpdf` referenced `3` time(s)
 - `uvicorn` referenced `3` time(s)
 - `tenacity` referenced `2` time(s)

@@ -15,7 +15,8 @@ bash docs/Architecture/run_architecture_reports.sh
 The generated snapshot must include representative codebase context and
 instruction material such as `docs/AGENT_READ_HERE_FIRST/`, while excluding `.env`,
 `.env.*`, secrets, generated runtime artifacts such as `.test-artifacts/`,
-`.local/`, and media outputs.
+`.local/`, and media outputs. The generator snapshots tracked repo files only so
+untracked local work is not published through architecture artifacts.
 
 Local parity rule: local usage is deprecated as a product runtime.
 `bin/local-dev.sh` exists only to mirror the Railway web/worker split. Local
@@ -29,6 +30,12 @@ Authenticated project routes must treat Supabase ownership/project rows as the
 source of truth; local project directories are cache only after cloud
 authorization succeeds. The old flat `PROJECTS_ROOT/{project_id}` layout and
 read-side local asset/media backfills are no longer supported.
+Live smoke and probe harnesses must use the same Supabase-backed auth path:
+load repo `.env` then `.env.local`, require `TEST_ACCOUNT_USER` /
+`TEST_USER_PASSWORD` or the `MORPHEUSWIRE_DEV_USER_EMAIL` /
+`MORPHEUSWIRE_DEV_USER_PASSWORD` aliases, sign in through Supabase Auth, and
+bootstrap through the gateway before any local sidecar operation. Missing auth
+is a failing test, not a skipped or local-only mode.
 
 Pipeline snapshot rule: the active story-to-graph contract is the Phase 1
 hermetic manifest writer, which asks `grok-latest` for strict JSON construction

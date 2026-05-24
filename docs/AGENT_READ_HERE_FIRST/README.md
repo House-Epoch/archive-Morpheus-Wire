@@ -24,6 +24,19 @@ bash docs/Architecture/run_architecture_reports.sh
 ```
 
 The generated entrypoint is `docs/Architectural_Report.md`. The snapshot must include codebase and instruction material, including this folder, while excluding secrets, generated runtime artifacts such as `.local/`, generated media, local projects, and other non-representative outputs.
+The generator snapshots tracked repo files only so untracked local work is not
+published through architecture artifacts.
+
+## Local Harness Auth Rule
+
+Local smoke/probe harnesses are deployment-parity checks. They must load repo
+`.env` followed by `.env.local`, require Supabase credentials plus a real
+Supabase Auth test account, sign in through Supabase, and bootstrap through the
+gateway before any sidecar operation. Use `TEST_ACCOUNT_USER` /
+`TEST_USER_PASSWORD` as the canonical test account variables; local defaults may
+come from `MORPHEUSWIRE_DEV_USER_EMAIL` /
+`MORPHEUSWIRE_DEV_USER_PASSWORD`. Missing auth must fail the run instead of
+skipping or falling back to local-only behavior.
 
 ## Active Rebuild Principle
 

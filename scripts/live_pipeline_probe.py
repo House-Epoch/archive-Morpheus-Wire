@@ -42,6 +42,7 @@ SENSITIVE_PARAM_RE = re.compile(
 BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]+", re.IGNORECASE)
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".avif"}
 VIDEO_SUFFIXES = {".mp4", ".mov", ".webm"}
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 @dataclass
@@ -90,14 +91,26 @@ def parse_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+def _apply_env_values(values: dict[str, str], *, override: bool) -> None:
+    for key, value in values.items():
+        if override or not os.environ.get(key):
+            os.environ[key] = value
+
+
 def load_probe_env(env_file: Path | None) -> dict[str, str]:
     loaded: dict[str, str] = {}
     if env_file is not None:
         if not env_file.exists():
             raise FileNotFoundError(f"env file does not exist: {env_file}")
         loaded = parse_env_file(env_file)
-        for key, value in loaded.items():
-            os.environ[key] = value
+        _apply_env_values(loaded, override=True)
+    else:
+        for path, override in ((REPO_ROOT / ".env", False), (REPO_ROOT / ".env.local", True)):
+            if not path.exists():
+                continue
+            values = parse_env_file(path)
+            loaded.update(values)
+            _apply_env_values(values, override=override)
 
     aliases = {
         "SUPABASE_URL": ("MORPHEUSWIRE_SUPABASE_URL", "VITE_SUPABASE_URL"),
@@ -107,6 +120,8 @@ def load_probe_env(env_file: Path | None) -> dict[str, str]:
         "TEST_USER_PASSWORD": ("MORPHEUSWIRE_DEV_USER_PASSWORD", "TEST_ACCOUNT_PASSWORD"),
     }
     for canonical, fallback_names in aliases.items():
+        if os.environ.get(canonical):
+            continue
         for fallback in fallback_names:
             if os.environ.get(fallback):
                 os.environ[canonical] = str(os.environ[fallback])
@@ -1559,7 +1574,7 @@ def main(argv: list[str] | None = None) -> int:
     token = ""
     seed_description: str | None = None
     try:
-        load_probe_env(args.env_file)
+        loaded_env = load_probe_env(args.env_file)
         env = require_env(
             [
                 "SUPABASE_URL",
@@ -1580,7 +1595,8 @@ def main(argv: list[str] | None = None) -> int:
             "signed_in": True,
             "user_id": owner_user_id,
             "email": user.get("email"),
-            "env_file_loaded": bool(args.env_file),
+            "env_file_loaded": bool(loaded_env),
+            "env_file_source": "custom" if args.env_file else "repo-defaults",
         }
 
         http.request("GET", f"{gateway_url}/health", label="gateway.health", timeout=20, store_response_sample=True)
