@@ -19,7 +19,7 @@ actions:
 
 The edit action opens a modal with the selected media's preview thumbnail and
 a prompt box; the prompt is run through an LLM enrichment pass before being
-dispatched to the existing edit skills. Each edited or regenerated media keeps
+dispatched to the corresponding skill. Each edited or regenerated media keeps
 a **3-deep revert stack** so the prior version can be restored. Letter
 shortcuts are scoped to menu-open state only — pressing `e` outside a menu
 does nothing.
@@ -27,6 +27,26 @@ does nothing.
 The same mechanical actions are exposed to the Morpheus agent as skills, and
 later grouped into named **operations** (skill bundles, defined in a
 follow-up).
+
+## Skill design principle — schema-first, mechanical execution
+
+All skills introduced here are **new** (or, where an old skill is the closest
+fit, **renamed and refactored** to a current schema). Existing skill modules
+under `pipeline/agent/skills/` (e.g. `sw_edit_image.py`, `sw_extend_video.py`)
+are treated as having out-of-date schemas and are **not reused as-is**.
+
+Each skill follows the same shape:
+
+1. **Schema-first input contract** — a pydantic model (or equivalent) defines
+   every field the skill accepts. The schema is the public surface.
+2. **LLM job = form-fill or trigger** — the agent either populates the schema
+   from chat context or triggers it by name with defaults. No LLM reasoning
+   happens inside the skill body.
+3. **Mechanical execution** — skill body validates the schema, calls one
+   deterministic backend bridge route (no branching on LLM output, no
+   nested LLM calls inside the skill), returns a typed result.
+4. **One skill → one mechanical action.** Multi-step flows belong in
+   `operations/`, not inside a skill.
 
 ## Existing anchors (reuse, do not duplicate)
 
@@ -113,22 +133,35 @@ supabase/migrations/
   YYYYMMDDHHMM_media_revisions.sql   (new — table: media_id, project_id, version_idx, storage_object_path, prompt, created_at; index (media_id, version_idx))
 ```
 
-### Skills — `pipeline/agent/skills/`
+### Skills — `pipeline/agent/skills/media_tools/`
 
-Already present (reuse):
-
-- `sw_edit_image.py` — wired into `edit` action
-- `sw_extend_video.py` — wired into `extend` action
-
-New skills:
+All media-tool skills are **new modules** under a dedicated subpackage so the
+fresh schemas are isolated from legacy skill files. One skill per mechanical
+action; each defines a pydantic input schema, validates it, and calls exactly
+one backend bridge route.
 
 ```
-pipeline/agent/skills/
-  sw_regenerate_media.py             (new — clean re-run from original form; image or clip)
-  sw_add_frame.py                    (new — insert frame at timeline index)
-  sw_transition_clips.py             (new — apply transition between two clips)
-  sw_revert_media.py                 (new — pop revert stack)
+pipeline/agent/skills/media_tools/
+  __init__.py                        (new — exports MEDIA_TOOL_SKILLS list for the registry)
+  _schema.py                         (new — shared types: MediaRef, ProjectRef, TimelineIndex, RevertCursor)
+  edit_media.py                      (new — schema: media_ref + user_prompt + enrichment_context; calls POST /bridge/.../edit)
+  regenerate_media.py                (new — schema: media_ref + reuse_seed flag; calls POST /bridge/.../regenerate)
+  extend_clip.py                     (new — schema: clip_ref + extend_seconds + direction; calls POST /bridge/.../timeline/extend)
+  add_frame.py                       (new — schema: timeline_index + source_frame_ref; calls POST /bridge/.../timeline/add-frame)
+  transition_clips.py                (new — schema: from_clip + to_clip + transition_kind + duration_ms; calls POST /bridge/.../timeline/transition)
+  revert_media.py                    (new — schema: media_ref + steps_back (1..3); calls POST /bridge/.../revert)
 ```
+
+Legacy skill handling:
+
+- `sw_edit_image.py` and `sw_extend_video.py` are **not deleted in this
+  branch** to avoid breaking unrelated callers. They are marked as deprecated
+  in their module docstrings and excluded from the new media-tool registry.
+  A follow-up branch handles removal once call-site migration is verified
+  (audit via grep of `from pipeline.agent.skills.sw_edit_image` and
+  `from pipeline.agent.skills.sw_extend_video`).
+- If audit shows zero non-test callers at implementation time, drop them in
+  the same branch instead.
 
 ### Operations (skill bundles) — `pipeline/agent/operations/`
 
@@ -143,9 +176,14 @@ Slot only — concrete operations are defined in a follow-up.
 ### Morpheus agent integration — `pipeline/llm/`
 
 ```
-pipeline/llm/morpheus_agent.py       (modify — expose media-tool skills through existing tool registry; no new abstraction)
-pipeline/llm/project_tools.py        (modify — register the four new skills via build_project_tools)
+pipeline/llm/morpheus_agent.py       (modify — surface MEDIA_TOOL_SKILLS through existing tool registry; no new abstraction)
+pipeline/llm/project_tools.py        (modify — build_project_tools registers each media-tool skill's pydantic schema as the LLM-facing tool definition; executor calls the skill body)
 ```
+
+The LLM-facing tool definitions are generated **directly from the skill
+schemas** — no hand-written tool specs that can drift from the pydantic
+models. This is the form-fill surface: the agent fills the schema, the
+executor runs the mechanical body.
 
 ### Tests — `tests/`
 
@@ -154,7 +192,8 @@ tests/
   test_media_tools_routes.py         (new — POST endpoints: auth, payload shape, revert cap)
   test_prompt_enrichment.py          (new — enrichment idempotence, media-kind branching)
   test_media_revisions.py            (new — 3-deep cap, revert ordering)
-  test_skills_media_tools.py         (new — sw_regenerate_media / sw_add_frame / sw_transition_clips / sw_revert_media)
+  test_skills_media_tools.py         (new — schema validation + mechanical dispatch for each media-tool skill; rejects malformed LLM form-fill payloads)
+  test_skills_media_tools_schemas.py (new — every skill schema round-trips through project_tools.build_project_tools; no hand-edited tool specs)
 apps/morpheus-studio/src/components/timeline/__tests__/
   TimelineToolbar.test.tsx           (new — tool-mode toggling)
   GapContextMenu.test.tsx            (new — letter-press only when menu open; e/f/t routing)
