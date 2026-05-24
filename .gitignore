@@ -42,6 +42,7 @@ docs/*
 !docs/Architectural_Report.md
 !docs/Pipeline_Quality_Finding.md
 !docs/ripple_protocol.md
+!docs/ECONOMY_INSTALL_PLAN.md
 !docs/AGENT_READ_HERE_FIRST/
 !docs/AGENT_READ_HERE_FIRST/*.md
 !docs/Architecture/
