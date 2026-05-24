@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { getPasswordPolicyState } from '../lib/authSecurity';
 import { AnimatedLogo, Wordmark } from './MorpheusLogo';
 import { useTime } from '../hooks/useTime';
@@ -84,6 +84,38 @@ export function LandingPage({
     setPassword('');
     setConfirmPassword('');
   }
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return undefined;
+    }
+
+    let frame = 0;
+    const scrollToHashTarget = () => {
+      const rawHash = window.location.hash.slice(1);
+      if (!rawHash) {
+        return;
+      }
+      let targetId = rawHash;
+      try {
+        targetId = decodeURIComponent(rawHash);
+      } catch {
+        targetId = rawHash;
+      }
+      document.getElementById(targetId)?.scrollIntoView({ block: 'start' });
+    };
+    const scheduleHashScroll = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(scrollToHashTarget);
+    };
+
+    scheduleHashScroll();
+    window.addEventListener('hashchange', scheduleHashScroll);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('hashchange', scheduleHashScroll);
+    };
+  }, []);
 
   const title = useMemo(() => {
     if (isAuthenticatedLanding) {

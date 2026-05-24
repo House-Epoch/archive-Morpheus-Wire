@@ -579,7 +579,12 @@ function FeaturedDemoCoverBlock({
   frames: FeaturedDemoFrame[];
   activeImageUrl: string | null;
 }) {
-  const coverArtUrl = demo.coverImageUrl || demo.posterUrl || activeImageUrl || frames[0]?.imageUrl || null;
+  const [coverImageFailed, setCoverImageFailed] = useState(false);
+  useEffect(() => {
+    setCoverImageFailed(false);
+  }, [demo.coverImageUrl]);
+  const preferredCoverArtUrl = !coverImageFailed ? demo.coverImageUrl : null;
+  const coverArtUrl = preferredCoverArtUrl || demo.posterUrl || activeImageUrl || frames[0]?.imageUrl || null;
 
   return (
     <div className="featured-demo-preview featured-demo-tour featured-demo-cover-block" aria-label="Featured project cover walkthrough">
@@ -597,7 +602,18 @@ function FeaturedDemoCoverBlock({
           <div className="featured-demo-tour-panel">
             <div className="featured-demo-media" style={COVER_ART_MEDIA_STYLE}>
               {coverArtUrl ? (
-                <img src={coverArtUrl} alt={`${demo.title} cover art`} style={COVER_ART_IMAGE_STYLE} />
+                <img
+                  src={coverArtUrl}
+                  alt={`${demo.title} cover art`}
+                  style={COVER_ART_IMAGE_STYLE}
+                  loading="eager"
+                  decoding="async"
+                  onError={() => {
+                    if (!coverImageFailed && coverArtUrl === demo.coverImageUrl) {
+                      setCoverImageFailed(true);
+                    }
+                  }}
+                />
               ) : null}
             </div>
           </div>
