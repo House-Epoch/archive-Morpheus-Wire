@@ -47,6 +47,40 @@ Each skill follows the same shape:
    nested LLM calls inside the skill), returns a typed result.
 4. **One skill → one mechanical action.** Multi-step flows belong in
    `operations/`, not inside a skill.
+5. **Surface-level, never manifest-level.** Skills produce typed artifacts
+   with stable IDs; the manifest is updated one layer up by the orchestrator
+   (bridge route + persistence layer). Skills never reach into project graph
+   state.
+
+**Hard import rule** for `pipeline/agent/skills/media_tools/`:
+
+- May import: pydantic, stdlib, `media/`, `persistence/assets/`, the bridge
+  HTTP client
+- May **not** import: `pipeline/orchestrator.py`, `pipeline/manifest_*`,
+  `pipeline/phase3_*`, anything from `pipeline/agent/context/` (read layer
+  stays separate too), or any module that mutates project graph state
+
+Enforced by a unit test (`tests/test_skills_media_tools_imports.py`) that
+AST-scans the subpackage for forbidden imports. Promoted to a pre-commit
+lint rule in a follow-up branch.
+
+## Read vs write separation
+
+Skills mutate (write). Reasoning needs reads — and the agent **must** be
+able to query the manifest and creative documents (briefs, concept docs,
+blueprints) to ground its decisions. That access lives in a dedicated
+**read-only context-query layer**, kept strictly separate from skills:
+
+| Layer                | Subpackage                       | Direction | Touches manifest? |
+| -------------------- | -------------------------------- | --------- | ----------------- |
+| Skills               | `pipeline/agent/skills/...`      | write     | no                |
+| Context-query tools  | `pipeline/agent/context/`        | read      | yes (read only)   |
+| Operations           | `pipeline/agent/operations/`     | both      | via orchestrator  |
+
+The agent's loop is: **context tools → reason → skills → orchestrator files
+artifacts and commits manifest**. Skills never read the manifest inside
+their own body — if a skill needs project state, that state arrives in the
+context packet from the operation/orchestrator that already read it.
 
 ## Existing anchors (reuse, do not duplicate)
 
@@ -163,21 +197,71 @@ Legacy skill handling:
 - If audit shows zero non-test callers at implementation time, drop them in
   the same branch instead.
 
+### Agent context-query layer — `pipeline/agent/context/` (read-only)
+
+Read-only tools the agent uses to ground reasoning **before** invoking
+skills. These are not skills — they never mutate. They surface the manifest
+and creative documents as typed snapshots. Kept in their own subpackage so
+read vs write stays auditable.
+
+```
+pipeline/agent/context/
+  __init__.py                        (new — exports CONTEXT_QUERY_TOOLS list; registered alongside skills but in a distinct group)
+  _envelope.py                       (new — ContextSnapshot envelope: kind, project_id, scope, body, snapshot_ts)
+  read_manifest.py                   (new — manifest snapshot; optional scope: frames | clips | entities | all; bounded depth)
+  read_timeline_state.py             (new — current frame/clip ordering + per-slot media refs + head version ids)
+  read_creative_brief.py             (new — brand/concept/blueprint docs from persistence; one doc per call)
+  read_media_metadata.py             (new — single media_id → kind, dimensions, current version, revert depth, last_prompt)
+  read_edit_history.py               (new — last N edits across project; bounded by N + max_age)
+```
+
+Rules:
+
+- All return `ContextSnapshot` envelopes (immutable, timestamped) — never
+  raw mutable references to project state
+- Snapshots are by-value copies; the agent cannot use a snapshot to reach
+  back into live state
+- Skill bodies **may not import** from `pipeline/agent/context/` — context
+  flows in through operation/orchestrator context packets, not skill-internal
+  reads (re-stated; enforced by the same AST import test)
+- Tool registry exposes context tools as a distinct group from skills so
+  the agent's reasoning stays legible (read group vs write group)
+
 ### Operations (skill bundles) — `pipeline/agent/operations/`
+
+Operation design is **user-driven** — the user crafts the operation process
+in chat, then we transcribe each finalized operation into this directory.
+No operations are pre-designed in this plan; only the scaffold + contract.
 
 ```
 pipeline/agent/operations/
-  __init__.py                        (new — registry of named operations; each operation = ordered skill calls + guardrails)
-  README.md                          (new — explains operation contract; concrete operations TBD)
+  __init__.py                        (new — registry; populated as operations are defined)
+  README.md                          (new — operation contract spec, written from user-provided process)
+  _envelope.py                       (new — OperationContext: context_snapshot refs + ordered skill_results trace + manifest_commit boundary)
 ```
 
-Slot only — concrete operations are defined in a follow-up.
+Operation contract (placeholder for the README):
+
+1. An operation receives an `OperationContext` containing pre-fetched
+   `ContextSnapshot`s — never queries context itself
+2. An operation calls one or more skills in a fixed sequence
+3. Each skill result is appended to the trace as a typed artifact ref
+4. After the last skill, the operation requests a single **manifest commit**
+   from the orchestrator (atomic; rolls back the whole trace on failure)
+5. Operations never call other operations (no nesting in v1)
+
+### Deferred: MCP packaging
+
+Packaging the media-tools bridge (or the context-query layer) as an MCP
+server is **deferred**. Revisit once skills accumulate **and** a non-agent
+caller — CLI script, external agent, another service — needs them. For v1,
+direct in-process registration via `build_project_tools` is sufficient.
 
 ### Morpheus agent integration — `pipeline/llm/`
 
 ```
-pipeline/llm/morpheus_agent.py       (modify — surface MEDIA_TOOL_SKILLS through existing tool registry; no new abstraction)
-pipeline/llm/project_tools.py        (modify — build_project_tools registers each media-tool skill's pydantic schema as the LLM-facing tool definition; executor calls the skill body)
+pipeline/llm/morpheus_agent.py       (modify — surface MEDIA_TOOL_SKILLS and CONTEXT_QUERY_TOOLS through existing tool registry as distinct groups; no new abstraction)
+pipeline/llm/project_tools.py        (modify — build_project_tools registers each skill/context-tool's pydantic schema as the LLM-facing tool definition; executor calls the body)
 ```
 
 The LLM-facing tool definitions are generated **directly from the skill
@@ -194,6 +278,9 @@ tests/
   test_media_revisions.py            (new — 3-deep cap, revert ordering)
   test_skills_media_tools.py         (new — schema validation + mechanical dispatch for each media-tool skill; rejects malformed LLM form-fill payloads)
   test_skills_media_tools_schemas.py (new — every skill schema round-trips through project_tools.build_project_tools; no hand-edited tool specs)
+  test_skills_media_tools_imports.py (new — AST-scans pipeline/agent/skills/media_tools/ for forbidden imports: orchestrator, manifest_*, phase3_*, agent/context/)
+  test_context_query_tools.py        (new — ContextSnapshot envelopes are immutable + by-value; read tools never return live refs)
+  test_context_query_no_writes.py    (new — AST-scans pipeline/agent/context/ for any persistence write call or manifest mutation)
 apps/morpheus-studio/src/components/timeline/__tests__/
   TimelineToolbar.test.tsx           (new — tool-mode toggling)
   GapContextMenu.test.tsx            (new — letter-press only when menu open; e/f/t routing)
@@ -202,9 +289,14 @@ apps/morpheus-studio/src/components/timeline/__tests__/
 
 ## Out of scope for this branch
 
-- Concrete operation definitions (Morpheus agent skill bundles) — follow-up
+- Concrete operation definitions (Morpheus agent skill bundles) — user
+  drives the process design in chat; transcribed into `operations/` once
+  finalized, in this branch or a follow-up depending on timing
+- MCP packaging of skills or context tools — deferred per section above
 - Server-side media-format transforms beyond what existing `media/` modules cover
 - Multi-user collaborative edit conflict resolution
+- Pre-commit lint rule for the forbidden-import test (covered by unit test
+  in this branch; lint promotion is a follow-up)
 
 ## Verification (this commit)
 
