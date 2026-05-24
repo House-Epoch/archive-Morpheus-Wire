@@ -324,6 +324,38 @@ def test_project_cover_generation_skips_when_generation_lock_exists(tmp_path: Pa
     assert lock_path.exists()
 
 
+def test_project_cover_force_regenerate_replaces_generation_lock_and_starts_subprocess(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    lock_path = project_cover_generation_lock_path(tmp_path)
+    lock_path.parent.mkdir(parents=True)
+    lock_path.write_text("busy\n", encoding="utf-8")
+    calls: list[list[str]] = []
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        calls.append(cmd)
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
+        with out_path.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        force_reference_refresh=True,
+        force_regenerate=True,
+        context=_cover_context(tmp_path, fake_stream_subprocess),
+    )
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert len(calls) == 1
+    assert "sw_fresh_generation" in calls[0][1]
+    assert meta["generationStatus"] == "generated"
+    assert not lock_path.exists()
+
+
 def test_project_cover_generation_preserves_user_uploaded_cover(tmp_path: Path, monkeypatch) -> None:
     cover_path = tmp_path / "reports" / "project_cover.png"
     cover_path.parent.mkdir(parents=True)

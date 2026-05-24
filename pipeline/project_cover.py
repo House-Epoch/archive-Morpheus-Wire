@@ -697,17 +697,25 @@ def project_cover_generation_lock_path(project_dir: Path) -> Path:
     return project_dir / "reports" / ".project_cover_generation.lock"
 
 
-def acquire_project_cover_generation_lock(project_dir: Path, *, pipeline_run_id: str) -> Path | None:
+def acquire_project_cover_generation_lock(
+    project_dir: Path,
+    *,
+    pipeline_run_id: str,
+    force: bool = False,
+) -> Path | None:
     lock_path = project_cover_generation_lock_path(project_dir)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
-        try:
-            age = time.time() - lock_path.stat().st_mtime
-        except OSError:
-            age = 0
-        if age <= PROJECT_COVER_LOCK_STALE_SECONDS:
+        should_replace = force
+        if not should_replace:
+            try:
+                age = time.time() - lock_path.stat().st_mtime
+            except OSError:
+                age = 0
+            should_replace = age > PROJECT_COVER_LOCK_STALE_SECONDS
+        if not should_replace:
             return None
         try:
             lock_path.unlink()
@@ -853,7 +861,11 @@ def generate_project_cover_art(
             context.log_ok("Project cover artwork already present; skipping duplicate cover generation")
             return
 
-    lock_path = acquire_project_cover_generation_lock(project_dir, pipeline_run_id=context.pipeline_run_id)
+    lock_path = acquire_project_cover_generation_lock(
+        project_dir,
+        pipeline_run_id=context.pipeline_run_id,
+        force=force_regenerate,
+    )
     if lock_path is None:
         context.log_ok("Project cover generation already in progress; skipping duplicate cover request")
         return
@@ -934,6 +946,7 @@ def generate_project_cover_art(
         if ref_images:
             args.extend(["--ref-images", ",".join(ref_images)])
 
+        context.log("Starting project cover Nano Banana generation subprocess")
         try:
             result = context.stream_subprocess(args, cwd=project_dir, timeout=900, label="project_cover")
         except subprocess.TimeoutExpired as exc:
