@@ -12,8 +12,17 @@ from web.sidecar_worker_runtime import SidecarWorkerRuntime
 class FakePipelineJobsPersistence:
     def __init__(self, tmp_path: Path) -> None:
         self.tmp_path = tmp_path
+        self.rows: list[dict[str, Any]] = []
         self.ensure_calls: list[Path] = []
         self.update_calls: list[dict[str, Any]] = []
+
+    async def list_pipeline_jobs(self, project_id: str, *, include_terminal: bool = True) -> list[dict[str, Any]]:
+        assert project_id == "project_1"
+        assert include_terminal is True
+        return self.rows
+
+    async def select_rows(self, *_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
+        return []
 
     async def ensure_project(self, project_dir: Path) -> None:
         self.ensure_calls.append(project_dir)
@@ -27,12 +36,13 @@ def _runtime(
     *,
     persistence: FakePipelineJobsPersistence | None = None,
     ui_jobs: dict[str, dict[str, Any]] | None = None,
+    queue_enabled: bool = False,
 ) -> SidecarWorkerRuntime:
     return SidecarWorkerRuntime(
         ui_pipeline_jobs=ui_jobs if ui_jobs is not None else {},
         scheduled_job_sync_tasks=set(),
         current_project_id=lambda: "project_1",
-        queue_execution_enabled=lambda: False,
+        queue_execution_enabled=lambda: queue_enabled,
         get_pipeline_jobs_persistence=lambda _client: persistence,
         get_http_client=lambda: object(),
         queue_job_matches_current_worker_origin=lambda _job: True,
@@ -101,6 +111,92 @@ def test_worker_runtime_projects_supabase_queue_rows() -> None:
     assert payload["name"] == "Frame Generation"
     assert payload["status"] == "queued"
     assert payload["message"] == "Waiting in queue — 1 job ahead"
+
+
+@pytest.mark.asyncio
+async def test_worker_runtime_hides_error_superseded_by_later_higher_phase_completion(tmp_path: Path) -> None:
+    persistence = FakePipelineJobsPersistence(tmp_path)
+    persistence.rows = [
+        {
+            "id": "preprod-row",
+            "job_key": "preproduction_build",
+            "status": "error",
+            "progress": 100,
+            "target_phase": 3,
+            "active_phase": 3,
+            "updated_at": "2026-05-24T10:06:07+00:00",
+            "message": "Phase 3 prompt consistency validation failed.",
+            "payload": {"worker_origin": "deploy-hermetic-v2"},
+        },
+        {
+            "id": "reference-row",
+            "job_key": "reference_build",
+            "status": "complete",
+            "progress": 100,
+            "target_phase": 4,
+            "active_phase": 4,
+            "completed_at": "2026-05-24T10:29:40+00:00",
+            "updated_at": "2026-05-24T10:29:40+00:00",
+            "message": "Pipeline job completed",
+            "payload": {"worker_origin": "deploy-hermetic-v2"},
+        },
+    ]
+
+    workers = await _runtime(
+        tmp_path,
+        persistence=persistence,
+        queue_enabled=True,
+    ).project_workers_payload_async(
+        "project_1",
+        local_project_workers_payload=lambda: [],
+    )
+
+    assert [worker["id"] for worker in workers] == ["reference_build"]
+    assert workers[0]["status"] == "complete"
+
+
+@pytest.mark.asyncio
+async def test_worker_runtime_keeps_error_without_later_covering_completion(tmp_path: Path) -> None:
+    persistence = FakePipelineJobsPersistence(tmp_path)
+    persistence.rows = [
+        {
+            "id": "preprod-row",
+            "job_key": "preproduction_build",
+            "status": "error",
+            "progress": 100,
+            "target_phase": 3,
+            "active_phase": 3,
+            "updated_at": "2026-05-24T10:30:00+00:00",
+            "message": "Current phase 3 failure",
+            "payload": {"worker_origin": "deploy-hermetic-v2"},
+        },
+        {
+            "id": "skeleton-row",
+            "job_key": "skeleton_generation",
+            "status": "complete",
+            "progress": 100,
+            "target_phase": 2,
+            "active_phase": 2,
+            "completed_at": "2026-05-24T10:31:00+00:00",
+            "message": "Older phase completed",
+            "payload": {"worker_origin": "deploy-hermetic-v2"},
+        },
+    ]
+
+    workers = await _runtime(
+        tmp_path,
+        persistence=persistence,
+        queue_enabled=True,
+    ).project_workers_payload_async(
+        "project_1",
+        local_project_workers_payload=lambda: [],
+    )
+
+    assert [worker["id"] for worker in workers] == [
+        "preproduction_build",
+        "skeleton_generation",
+    ]
+    assert workers[0]["status"] == "error"
 
 
 @pytest.mark.asyncio

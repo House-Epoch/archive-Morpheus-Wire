@@ -138,6 +138,81 @@ def compute_queue_positions(
     return queue_positions
 
 
+def _parse_queue_row_timestamp(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _queue_row_status_time(row: dict[str, Any]) -> datetime | None:
+    timestamps = [
+        parsed
+        for key in (
+            "completed_at",
+            "completedAt",
+            "updated_at",
+            "updatedAt",
+            "created_at",
+            "createdAt",
+        )
+        if (parsed := _parse_queue_row_timestamp(row.get(key))) is not None
+    ]
+    return max(timestamps) if timestamps else None
+
+
+def _queue_row_target_phase(row: dict[str, Any]) -> int:
+    try:
+        return int(row.get("target_phase") or row.get("targetPhase") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def filter_superseded_pipeline_error_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop older failures covered by a later same-or-higher phase completion."""
+    completions: list[tuple[int, datetime]] = []
+    for row in rows:
+        if str(row.get("status") or "").strip().lower() != "complete":
+            continue
+        completed_at = _queue_row_status_time(row)
+        if completed_at is None:
+            continue
+        completions.append((_queue_row_target_phase(row), completed_at))
+
+    if not completions:
+        return rows
+
+    filtered_rows: list[dict[str, Any]] = []
+    for row in rows:
+        if str(row.get("status") or "").strip().lower() != "error":
+            filtered_rows.append(row)
+            continue
+
+        error_phase = _queue_row_target_phase(row)
+        failed_at = _queue_row_status_time(row)
+        if error_phase <= 0 or failed_at is None:
+            filtered_rows.append(row)
+            continue
+
+        superseded = any(
+            complete_phase >= error_phase and completed_at > failed_at
+            for complete_phase, completed_at in completions
+        )
+        if not superseded:
+            filtered_rows.append(row)
+
+    return filtered_rows
+
+
 def local_project_workers_payload(
     ui_pipeline_jobs: dict[str, dict[str, Any]],
     current_project_id: str,
@@ -326,6 +401,7 @@ async def project_workers_payload_async(
             detail="Pipeline queue status is temporarily unavailable.",
         ) from exc
     rows = [row for row in rows if deps.queue_job_matches_current_worker_origin(row)]
+    rows = filter_superseded_pipeline_error_rows(rows)
 
     try:
         running_rows = await persistence.select_rows(

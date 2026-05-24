@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-24T10:26:10.920935+00:00`
+- Generated at: `2026-05-24T10:35:10.563682+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `911`
 - Text files embedded: `871`
 - Binary files summarized: `40`
-- Total bytes scanned: `12625075`
+- Total bytes scanned: `12630676`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -211996,8 +211996,17 @@ from web.sidecar_worker_runtime import SidecarWorkerRuntime
 class FakePipelineJobsPersistence:
     def __init__(self, tmp_path: Path) -> None:
         self.tmp_path = tmp_path
+        self.rows: list[dict[str, Any]] = []
         self.ensure_calls: list[Path] = []
         self.update_calls: list[dict[str, Any]] = []
+
+    async def list_pipeline_jobs(self, project_id: str, *, include_terminal: bool = True) -> list[dict[str, Any]]:
+        assert project_id == "project_1"
+        assert include_terminal is True
+        return self.rows
+
+    async def select_rows(self, *_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
+        return []
 
     async def ensure_project(self, project_dir: Path) -> None:
         self.ensure_calls.append(project_dir)
@@ -212011,12 +212020,13 @@ def _runtime(
     *,
     persistence: FakePipelineJobsPersistence | None = None,
     ui_jobs: dict[str, dict[str, Any]] | None = None,
+    queue_enabled: bool = False,
 ) -> SidecarWorkerRuntime:
     return SidecarWorkerRuntime(
         ui_pipeline_jobs=ui_jobs if ui_jobs is not None else {},
         scheduled_job_sync_tasks=set(),
         current_project_id=lambda: "project_1",
-        queue_execution_enabled=lambda: False,
+        queue_execution_enabled=lambda: queue_enabled,
         get_pipeline_jobs_persistence=lambda _client: persistence,
         get_http_client=lambda: object(),
         queue_job_matches_current_worker_origin=lambda _job: True,
@@ -212085,6 +212095,92 @@ def test_worker_runtime_projects_supabase_queue_rows() -> None:
     assert payload["name"] == "Frame Generation"
     assert payload["status"] == "queued"
     assert payload["message"] == "Waiting in queue — 1 job ahead"
+
+
+@pytest.mark.asyncio
+async def test_worker_runtime_hides_error_superseded_by_later_higher_phase_completion(tmp_path: Path) -> None:
+    persistence = FakePipelineJobsPersistence(tmp_path)
+    persistence.rows = [
+        {
+            "id": "preprod-row",
+            "job_key": "preproduction_build",
+            "status": "error",
+            "progress": 100,
+            "target_phase": 3,
+            "active_phase": 3,
+            "updated_at": "2026-05-24T10:06:07+00:00",
+            "message": "Phase 3 prompt consistency validation failed.",
+            "payload": {"worker_origin": "deploy-hermetic-v2"},
+        },
+        {
+            "id": "reference-row",
+            "job_key": "reference_build",
+            "status": "complete",
+            "progress": 100,
+            "target_phase": 4,
+            "active_phase": 4,
+            "completed_at": "2026-05-24T10:29:40+00:00",
+            "updated_at": "2026-05-24T10:29:40+00:00",
+            "message": "Pipeline job completed",
+            "payload": {"worker_origin": "deploy-hermetic-v2"},
+        },
+    ]
+
+    workers = await _runtime(
+        tmp_path,
+        persistence=persistence,
+        queue_enabled=True,
+    ).project_workers_payload_async(
+        "project_1",
+        local_project_workers_payload=lambda: [],
+    )
+
+    assert [worker["id"] for worker in workers] == ["reference_build"]
+    assert workers[0]["status"] == "complete"
+
+
+@pytest.mark.asyncio
+async def test_worker_runtime_keeps_error_without_later_covering_completion(tmp_path: Path) -> None:
+    persistence = FakePipelineJobsPersistence(tmp_path)
+    persistence.rows = [
+        {
+            "id": "preprod-row",
+            "job_key": "preproduction_build",
+            "status": "error",
+            "progress": 100,
+            "target_phase": 3,
+            "active_phase": 3,
+            "updated_at": "2026-05-24T10:30:00+00:00",
+            "message": "Current phase 3 failure",
+            "payload": {"worker_origin": "deploy-hermetic-v2"},
+        },
+        {
+            "id": "skeleton-row",
+            "job_key": "skeleton_generation",
+            "status": "complete",
+            "progress": 100,
+            "target_phase": 2,
+            "active_phase": 2,
+            "completed_at": "2026-05-24T10:31:00+00:00",
+            "message": "Older phase completed",
+            "payload": {"worker_origin": "deploy-hermetic-v2"},
+        },
+    ]
+
+    workers = await _runtime(
+        tmp_path,
+        persistence=persistence,
+        queue_enabled=True,
+    ).project_workers_payload_async(
+        "project_1",
+        local_project_workers_payload=lambda: [],
+    )
+
+    assert [worker["id"] for worker in workers] == [
+        "preproduction_build",
+        "skeleton_generation",
+    ]
+    assert workers[0]["status"] == "error"
 
 
 @pytest.mark.asyncio
@@ -238942,6 +239038,81 @@ def compute_queue_positions(
     return queue_positions
 
 
+def _parse_queue_row_timestamp(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _queue_row_status_time(row: dict[str, Any]) -> datetime | None:
+    timestamps = [
+        parsed
+        for key in (
+            "completed_at",
+            "completedAt",
+            "updated_at",
+            "updatedAt",
+            "created_at",
+            "createdAt",
+        )
+        if (parsed := _parse_queue_row_timestamp(row.get(key))) is not None
+    ]
+    return max(timestamps) if timestamps else None
+
+
+def _queue_row_target_phase(row: dict[str, Any]) -> int:
+    try:
+        return int(row.get("target_phase") or row.get("targetPhase") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def filter_superseded_pipeline_error_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop older failures covered by a later same-or-higher phase completion."""
+    completions: list[tuple[int, datetime]] = []
+    for row in rows:
+        if str(row.get("status") or "").strip().lower() != "complete":
+            continue
+        completed_at = _queue_row_status_time(row)
+        if completed_at is None:
+            continue
+        completions.append((_queue_row_target_phase(row), completed_at))
+
+    if not completions:
+        return rows
+
+    filtered_rows: list[dict[str, Any]] = []
+    for row in rows:
+        if str(row.get("status") or "").strip().lower() != "error":
+            filtered_rows.append(row)
+            continue
+
+        error_phase = _queue_row_target_phase(row)
+        failed_at = _queue_row_status_time(row)
+        if error_phase <= 0 or failed_at is None:
+            filtered_rows.append(row)
+            continue
+
+        superseded = any(
+            complete_phase >= error_phase and completed_at > failed_at
+            for complete_phase, completed_at in completions
+        )
+        if not superseded:
+            filtered_rows.append(row)
+
+    return filtered_rows
+
+
 def local_project_workers_payload(
     ui_pipeline_jobs: dict[str, dict[str, Any]],
     current_project_id: str,
@@ -239130,6 +239301,7 @@ async def project_workers_payload_async(
             detail="Pipeline queue status is temporarily unavailable.",
         ) from exc
     rows = [row for row in rows if deps.queue_job_matches_current_worker_origin(row)]
+    rows = filter_superseded_pipeline_error_rows(rows)
 
     try:
         running_rows = await persistence.select_rows(
