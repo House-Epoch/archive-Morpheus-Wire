@@ -100,6 +100,30 @@ const FEATURED_DEMO_MANIFEST_URLS = [
   '/demo/featured/manifest.json',
 ];
 
+const COVER_ART_MEDIA_STYLE: CSSProperties = {
+  aspectRatio: 'auto',
+  width: 'fit-content',
+  maxWidth: '100%',
+  maxHeight: 'min(70vh, 640px)',
+  marginInline: 'auto',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  background: 'transparent',
+  boxShadow: '26px 32px 48px rgba(0, 0, 0, 0.42), 8px 12px 22px rgba(11, 18, 28, 0.32)',
+  transform: 'rotate(-1.4deg) translateY(-4px)',
+  transformOrigin: 'center',
+};
+
+const COVER_ART_IMAGE_STYLE: CSSProperties = {
+  width: 'auto',
+  height: 'auto',
+  maxWidth: '100%',
+  maxHeight: 'min(70vh, 640px)',
+  objectFit: 'contain',
+  aspectRatio: 'auto',
+};
+
 function namesForIds(ids: string[] | undefined, lookup: Map<string, string>): string[] {
   return (ids || []).map((id) => lookup.get(id) || id).filter(Boolean);
 }
@@ -570,11 +594,19 @@ function FeaturedDemoTour({
       <div className="featured-demo-tour-stack">
         <section className="featured-demo-tour-step">
           <div className="featured-demo-tour-copy">
-            <h3>See how we built {demo.title}</h3>
+            <span className="access-section-eyebrow">Project timeline</span>
+            <h2 className="access-section-title">
+              See how we built <em>{demo.title}</em>.
+            </h2>
+            <div className="access-section-lede">
+              Follow one project from cover art into references, frames, dialogue and motion.
+            </div>
           </div>
           <div className="featured-demo-tour-panel">
-            <div className="featured-demo-media">
-              {coverArtUrl ? <img src={coverArtUrl} alt={`${demo.title} cover art`} /> : null}
+            <div className="featured-demo-media" style={COVER_ART_MEDIA_STYLE}>
+              {coverArtUrl ? (
+                <img src={coverArtUrl} alt={`${demo.title} cover art`} style={COVER_ART_IMAGE_STYLE} />
+              ) : null}
             </div>
           </div>
         </section>
