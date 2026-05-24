@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { HowItWorksModal } from './HowItWorksModal';
+import { LoadingScreen } from './LoadingScreen';
 import { MediaImage } from './MediaImage';
 import { bridgeService } from '../services';
 import { withBridgeAccessToken } from '../services/bridge';
@@ -651,26 +652,17 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
   return (
     <div className="home-screen home-directory-screen">
       {shouldShowHomeLoading ? (
-        <section
+        <div
           className={`home-splash ${shouldFadeHomeLoading ? 'is-fading' : ''}`.trim()}
           aria-busy="true"
           data-testid="home-projects-loading"
         >
-          <div className="home-splash-background">
-            <img src="/hero-lighthouse.jpg" alt="Morpheus Studio splash" />
-          </div>
-          <div className="home-splash-vignette" />
-          <div className="home-splash-copy">
-            <span className="hero-eyebrow">Morpheus Wire</span>
-            <h1 className="home-splash-title">Dream. Prompt. See your film take shape.</h1>
-            <p className="home-splash-subtitle">
-              Loading your prompt-to-film workspace, reference worlds, and recent visual builds.
-            </p>
-            <div className="home-splash-progress" aria-hidden="true">
-              <span className="home-splash-progress-bar" />
-            </div>
-          </div>
-        </section>
+          <LoadingScreen
+            message="Loading your prompt-to-film workspace, reference worlds, and recent visual builds."
+            bottomNote="Morpheus Wire · Project library · Visual builds"
+            totalDurationSeconds={HOME_SPLASH_MIN_DURATION_MS / 1000}
+          />
+        </div>
       ) : null}
 
       <section className={`project-directory ${shouldShowHomeLoading ? 'is-obscured' : 'is-ready'}`.trim()}>

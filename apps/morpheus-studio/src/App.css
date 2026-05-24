@@ -5404,9 +5404,6 @@
   inset: 0;
   z-index: 180;
   overflow: hidden;
-  display: grid;
-  place-items: center;
-  background: #050910;
   opacity: 1;
   visibility: visible;
   transition: opacity 420ms ease, visibility 420ms ease;
@@ -5417,74 +5414,9 @@
   visibility: hidden;
 }
 
-.home-splash-background,
-.home-splash-background img,
-.home-splash-vignette {
+.home-splash .mw-loader {
   position: absolute;
-  inset: 0;
-}
-
-.home-splash-background img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transform: scale(1.04);
-}
-
-.home-splash-vignette {
-  background:
-    radial-gradient(circle at center, rgba(101, 211, 255, 0.12), transparent 42%),
-    linear-gradient(90deg, rgba(5, 9, 15, 0.92) 0%, rgba(5, 9, 15, 0.7) 45%, rgba(5, 9, 15, 0.78) 100%),
-    linear-gradient(180deg, rgba(5, 9, 15, 0.24), rgba(5, 9, 15, 0.88));
-}
-
-.home-splash-copy {
-  position: relative;
   z-index: 1;
-  width: min(780px, calc(100vw - 48px));
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.home-splash-title {
-  max-width: 12ch;
-  font-size: clamp(48px, 7vw, 84px);
-  line-height: 0.95;
-  letter-spacing: -0.06em;
-}
-
-.home-splash-subtitle {
-  max-width: 48ch;
-  font-size: clamp(15px, 2vw, 18px);
-  color: rgba(239, 246, 255, 0.78);
-}
-
-.home-splash-progress {
-  position: relative;
-  width: min(340px, 70vw);
-  height: 6px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.home-splash-progress-bar {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 0;
-  border-radius: inherit;
-  background: linear-gradient(90deg, rgba(101, 211, 255, 0.88), rgba(255, 255, 255, 0.98));
-  animation: homeSplashProgress 3500ms linear forwards;
-}
-
-@keyframes homeSplashProgress {
-  from {
-    width: 0;
-  }
-  to {
-    width: 100%;
-  }
 }
 
 .project-directory {
@@ -14041,16 +13973,6 @@ button.outline-section-item {
   .workspace-empty-state {
     padding-left: 12px;
     padding-right: 12px;
-  }
-
-  .home-splash-copy {
-    width: calc(100vw - 32px);
-    gap: 16px;
-  }
-
-  .home-splash-title {
-    max-width: 9ch;
-    font-size: clamp(40px, 14vw, 58px);
   }
 
   .project-directory-header,
