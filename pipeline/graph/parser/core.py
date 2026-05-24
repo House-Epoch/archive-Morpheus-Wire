@@ -56,6 +56,7 @@ from pipeline.graph.schema import (
     FrameNode,
     FrameCastVisible,
     FramePropVisible,
+    FrameSensitivityHints,
     FrameDialogueTurn,
     CastPromptNode,
     LocationPromptNode,
@@ -4579,6 +4580,7 @@ def _apply_frame_contracts(
                 return token
             return _resolve_cast_id(token, name_map, warnings)
 
+        shot_variation_fields: dict[str, str] = {}
         for entry in block_lines:
             if ":" not in entry:
                 continue
@@ -4619,6 +4621,12 @@ def _apply_frame_contracts(
 
             if key.startswith("composition."):
                 field = key.split(".", 1)[1]
+                _append_frame_text("shot_description", field.replace("_", " "), value)
+                continue
+
+            if key.startswith("shot_variation."):
+                field = key.split(".", 1)[1]
+                shot_variation_fields[field] = value
                 _append_frame_text("shot_description", field.replace("_", " "), value)
                 continue
 
@@ -4747,6 +4755,33 @@ def _apply_frame_contracts(
                     state[field] = value or "none"
                     frame.location_damage_level = value or "none"
                 continue
+
+        if shot_variation_fields:
+            relation = (shot_variation_fields.get("prior_frame_relation") or "").strip()
+            hint_kind_map = {
+                "angle_change": "angle_change",
+                "distance_change": "distance_change",
+                "focus_shift": "focus_shift",
+                "coverage_break": "coverage_break",
+                "movement_break": "movement_break",
+                "match_cut": "cut",
+            }
+            suggest_kind = hint_kind_map.get(relation, "none")
+            try:
+                frame.sensitivity_hints = FrameSensitivityHints(
+                    delta_summary=_join_prompt_parts(
+                        shot_variation_fields.get("shot_type", ""),
+                        shot_variation_fields.get("variation_reason", ""),
+                    ),
+                    suggest_to_next_frame=shot_variation_fields.get("variation_reason", ""),
+                    suggest_to_next_kind=suggest_kind,
+                    suggest_to_prev_frame="",
+                    suggest_to_prev_kind="none",
+                )
+            except Exception:
+                warnings.append(
+                    f"WARN: frame {frame.frame_id}: invalid shot_variation sensitivity hint"
+                )
 
     return list(prop_states.values()), list(location_states.values())
 
@@ -5924,6 +5959,13 @@ def parse_cc_output(
             project_node = _manifest_apply_project_fields(project_node, manifest_text)
             visual_direction = _manifest_visual_direction_from_document(manifest_text, project_node)
             skeleton_text, creative_text = _manifest_legacy_from_document(manifest_text, warnings)
+            if prose_path.exists():
+                node_rep_text = prose_path.read_text(encoding='utf-8')
+                if "phase2_node_rep" in node_rep_text or "///FRAME_CONTRACT:" in node_rep_text:
+                    creative_text = node_rep_text
+                    warnings.append(
+                        "INFO: using creative_output.md Stage 2 node-REP frame contracts over manifest frame projection"
+                    )
         else:
             _CURRENT_CC_SOURCE_PATH = "creative_output/outline_skeleton.md"
             if not skel_path.exists():

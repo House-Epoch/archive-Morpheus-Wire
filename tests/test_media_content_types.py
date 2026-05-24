@@ -71,7 +71,7 @@ def test_supabase_project_asset_upload_uses_video_content_type(tmp_path) -> None
 
 def test_supabase_project_asset_upload_sanitizes_storage_object_key(tmp_path) -> None:
     project_dir = tmp_path / "project_1"
-    artifact = project_dir / "logs" / "ripple_protocol" / "run_001" / "θ_history.json"
+    artifact = project_dir / "logs" / "stage2_node_rep" / "run_001" / "θ_history.json"
     artifact.parent.mkdir(parents=True)
     artifact.write_bytes(b'{"ok":true}')
 
@@ -109,12 +109,12 @@ def test_supabase_project_asset_upload_sanitizes_storage_object_key(tmp_path) ->
     client._verify_upload_cache_control = fake_verify_upload_cache_control
     client.upsert_rows = fake_upsert_rows
 
-    row = asyncio.run(client.ensure_asset_synced(project_dir, "logs/ripple_protocol/run_001/θ_history.json"))
+    row = asyncio.run(client.ensure_asset_synced(project_dir, "logs/stage2_node_rep/run_001/θ_history.json"))
 
     assert uploaded["bucket"] == "project-assets"
-    assert uploaded["object_path"] == "project_1/logs/ripple_protocol/run_001/theta_history.json"
-    assert row["logical_path"] == "logs/ripple_protocol/run_001/θ_history.json"
-    assert row["storage_object_path"] == "project_1/logs/ripple_protocol/run_001/theta_history.json"
+    assert uploaded["object_path"] == "project_1/logs/stage2_node_rep/run_001/theta_history.json"
+    assert row["logical_path"] == "logs/stage2_node_rep/run_001/θ_history.json"
+    assert row["storage_object_path"] == "project_1/logs/stage2_node_rep/run_001/theta_history.json"
 
 
 def test_project_asset_signed_url_preserves_video_content_type(tmp_path) -> None:

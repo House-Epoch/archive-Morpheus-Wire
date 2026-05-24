@@ -24,7 +24,7 @@ def test_pipeline_job_labels_and_statuses() -> None:
     assert default_job_name("preproduction_build", 3) == "Script Build"
     assert default_job_name("frame_generation", 5) == "Frame Generation"
     assert default_job_name("custom_job", 9) == "Custom Job"
-    assert default_job_running_message("preproduction_build", 3, 2) == "Validating manifest checkpoint..."
+    assert default_job_running_message("preproduction_build", 3, 2) == "Running Stage 2 frame contracts..."
     assert default_job_running_message("video_generation", 6, 6) == "Generating approved video clips..."
     assert default_job_complete_message("reference_build", 4) == "Reference image populate completed"
 

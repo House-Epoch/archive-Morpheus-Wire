@@ -420,7 +420,7 @@ def _compute_active_phase_detail(
         stage = str(checkpoint.get("stage") or "").strip().lower()
         manifest_doc = project_dir / "creative_output" / "manifest.md"
         if manifest_doc.exists() and manifest_doc.stat().st_size > 0:
-            return _phase_progress_value(2, 0.9), "Validating manifest checkpoint...", None
+            return _phase_progress_value(2, 0.9), "Running Stage 2 frame contracts...", None
         expected_scene_count, completed_scene_count, skeleton_exists, creative_output_exists = _phase_1_scene_state(
             project_dir,
             checkpoint,

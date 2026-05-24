@@ -282,7 +282,7 @@ class VideoClipInput(BaseModel):
     Input for video clip generation from a composed frame plus R2V references.
 
     Model: xai/grok-imagine-r2v (via Replicate).
-    Resolution: 720p | Duration: suggested_duration clamped to 2-10s.
+    Resolution: 720p | Duration: suggested_duration clamped to 1-10s.
     Prompt: dialogue text prefixed before the motion/action prompt.
     Audio: native generation — Grok synthesises dialogue + ambient.
     """
@@ -293,7 +293,7 @@ class VideoClipInput(BaseModel):
     frame_image_path: Path  # Composed frame image to animate
     reference_images: list[Path] = Field(default_factory=list)  # Cast reference images after frame slot
     prompt_sheet_video_text: str = ""  # Rendered as final R2V reference slot
-    suggested_duration: int = 5  # Seconds, clamped 2-10
+    suggested_duration: int = 5  # Seconds, clamped 1-10
     output_dir: Path
     run_id: Optional[str] = None
     phase: str = ""

@@ -183,13 +183,11 @@ New module: `graph/scene_pack_builder.py`
   framing tier metadata in `scene_contract.json`.
 - [ ] Keep the module deterministic and free of LLM calls.
 
-### 4.4 Phase 2: Creative Writer Parallel (REP)
+### 4.4 Phase 2: Mandatory Node-REP Creative Writer
 
 - [ ] Create `phase_2_creative_writer_rep(dry_run, phase_timers)`.
 - [ ] Move the current parallel prose fan-out out of Phase 1.
-- [ ] Add `MORPHEUSWIRE_PROSE_REP_ENABLE`, default enabled.
-- [ ] Add `MORPHEUSWIRE_PROSE_REP_MAX_ROUNDS`, default `2`.
-- [ ] Keep fallback single-round parallel behavior when REP is disabled.
+- [ ] Make node-REP the mandatory Stage 2 authoring path.
 - [ ] Preserve the final assembly pass that builds `creative_output.md` from
   scene drafts.
 - [ ] Require one `///FRAME_CONTRACT` block per parser frame marker so Phase 2
@@ -299,7 +297,7 @@ Prompt update: `agent_prompts/creative_coordinator.md`
 - [ ] Rename graph construction entry points to Phase 3 naming.
 - [ ] Rename internal stages:
   - `2a` parser to `3a`.
-  - legacy `2b` frame enricher to optional repair-only `3b`.
+  - legacy `2b` frame enricher to removed repair path `3b`.
   - `2b.5` tagger to `3b.5`.
   - `2c` validators to `3c`.
   - `2d` prompt assembly to `3d`.
@@ -646,19 +644,18 @@ bash docs/Architecture/run_architecture_reports.sh
 1. [ ] Phase renumbering and no-op function renames.
 2. [ ] Workspace invalidation and graph rehydration boundary updates.
 3. [ ] Phase 1 split with Bible and Scene Pack deterministic builders.
-4. [ ] Phase 2 REP prose coordinator and prompt contract.
+4. [ ] Mandatory Phase 2 node-REP prompt contract.
 5. [ ] Morpheus Agent text-first Action tools and task-step planning.
 6. [ ] Phase 3 position blocks and prompt assembly integration.
 7. [ ] Frontend phase labels and Agent Chat helper text.
-8. [ ] Supabase migration and optional operator cleanup script.
+8. [ ] Supabase migration and operator cleanup script.
 9. [ ] Test suite updates and new deterministic module tests.
 10. [ ] Documentation updates and architecture report refresh.
 
 ## 7. Rollout Notes
 
-- [ ] Keep `MORPHEUSWIRE_PROSE_REP_ENABLE=0` as a rollback switch for prose REP.
-- [ ] Keep old single-round prose fan-out available until REP tests and live
-  smoke runs pass.
+- [ ] Remove rollback switches once mandatory node-REP smoke runs pass.
+- [ ] Remove old single-round prose fan-out after node-REP coverage is locked.
 - [ ] Introduce Phase 1/2 split before removing any old Phase 1 code paths.
 - [ ] Do not ship direct graph mutation from Morpheus Agent Action as the default
   creative-edit path.

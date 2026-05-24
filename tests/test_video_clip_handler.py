@@ -46,6 +46,7 @@ async def test_video_clip_handler_quotes_dialogue_in_replicate_prompt(tmp_path: 
             motion_prompt="Camera holds steady.",
             frame_image_path=frame_path,
             reference_images=[],
+            suggested_duration=1,
             output_dir=tmp_path,
         )
     )
@@ -54,6 +55,7 @@ async def test_video_clip_handler_quotes_dialogue_in_replicate_prompt(tmp_path: 
     assert pred_inputs
     assert pred_inputs[0]["prompt"].startswith('Danny: "We wait here."')
     assert "\n\nCamera holds steady." in pred_inputs[0]["prompt"]
+    assert pred_inputs[0]["duration"] == 1
 
     audit_log = tmp_path / "logs" / "video_api_inputs" / "video_api_inputs.jsonl"
     audit_entry = json.loads(audit_log.read_text(encoding="utf-8").splitlines()[0])

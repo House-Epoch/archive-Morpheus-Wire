@@ -59,7 +59,7 @@ POSTURE_VALUES = {
 CAST_FRAME_ROLE_VALUES = {"subject", "object", "background", "partial", "referenced"}
 PROP_FRAME_ROLE_VALUES = {"active_held", "active_focal", "passive_present", "transferred", "introduced"}
 DIALOGUE_COVERAGE_TARGET_RATIO = 0.45
-MIN_SUGGESTED_DURATION = 2
+MIN_SUGGESTED_DURATION = 1
 MAX_SUGGESTED_DURATION = 10
 HIGH_TENSION_MAX_POSE_RATIO = 0.40
 

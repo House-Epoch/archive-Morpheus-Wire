@@ -84,7 +84,6 @@ from pipeline import phase6_video_extension as _phase6_video_extension
 from pipeline import phase6_video_media as _phase6_video_media
 from pipeline import phase6_video_stitching as _phase6_video_stitching
 from pipeline import phase6_video_transcription as _phase6_video_transcription
-from pipeline.ripple_protocol import runtime as _ripple_protocol_runtime
 from pipeline import phase2_round_snapshot as _phase2_round_snapshot
 from pipeline import phase_reuse as _phase_reuse
 from pipeline.cast_identity_quality import (
@@ -263,7 +262,7 @@ def _with_repo_pythonpath(env: dict[str, str]) -> dict[str, str]:
 PHASE_NAMES = {
     0: "Onboard",
     1: "Hermetic Manifest",
-    2: "Manifest Compatibility Checkpoint",
+    2: "Stage 2 node-REP Frame Contracts",
     3: "Graphing",
     4: "Reference Image Populate",
     5: "Frame Generation",
@@ -655,7 +654,7 @@ def start_server(dry_run: bool) -> None:
     _server_log_fh = open(server_log_path, "w")
 
     env = with_run_context(
-        {**os.environ, "PROJECT_DIR": str(PROJECT_DIR)},
+        _with_repo_pythonpath({**os.environ, "PROJECT_DIR": str(PROJECT_DIR)}),
         run_id=PIPELINE_RUN_ID,
         phase=os.environ.get(PHASE_ENV, "pipeline_boot"),
     )
@@ -1394,10 +1393,101 @@ def _phase2_drop_removed_pose_issues(issues: list[str]) -> list[str]:
 
 
 def quality_gate_phase_2(base: Path) -> list[str]:
-    """Validate Phase 2 prose outputs. Returns list of failure reasons (empty = pass)."""
+    """Validate mandatory Stage 2 node-REP outputs."""
     if _single_manifest_mode_enabled():
-        return _manifest_document_issues(base)
+        issues = list(_manifest_document_issues(base))
+        issues.extend(_phase2_node_rep_json_issues(base))
+        return _dedupe_issues(issues)
 
+    return _quality_gate_phase_2_creative_output(base, require_skeleton=True)
+
+
+def _phase2_node_rep_json_issues(base: Path) -> list[str]:
+    """Validate Stage 2's structured JSON artifacts, not parser markdown."""
+    issues: list[str] = []
+    co_dir = base / "creative_output"
+    summary_path = co_dir / "phase2_node_rep_summary.json"
+    contracts_path = co_dir / "phase2_node_rep_frame_contracts.json"
+    if not summary_path.exists():
+        issues.append("phase2_node_rep_summary.json missing")
+        return issues
+    if not contracts_path.exists():
+        issues.append("phase2_node_rep_frame_contracts.json missing")
+        return issues
+    try:
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        issues.append(f"phase2_node_rep_summary.json parse error: {exc}")
+        return issues
+    try:
+        contracts_doc = json.loads(contracts_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        issues.append(f"phase2_node_rep_frame_contracts.json parse error: {exc}")
+        return issues
+    writer = str(summary.get("writer") or "")
+    if not writer.startswith("phase2_node_rep"):
+        issues.append("phase2_node_rep_summary.json writer is not phase2_node_rep")
+    expected_frames = int(summary.get("frames") or 0)
+    if expected_frames <= 0:
+        issues.append("phase2_node_rep_summary.json has no authored frames")
+    frame_contracts = contracts_doc.get("frame_contracts")
+    if not isinstance(frame_contracts, list):
+        issues.append("phase2_node_rep_frame_contracts.json frame_contracts must be a list")
+        return issues
+    if expected_frames and len(frame_contracts) != expected_frames:
+        issues.append(
+            f"phase2_node_rep_frame_contracts.json has {len(frame_contracts)} frame contract(s); "
+            f"expected {expected_frames}"
+        )
+    required_contract_fields = {
+        "frame_id",
+        "action_summary",
+        "suggested_duration",
+        "composition",
+        "directing",
+        "shot_variation",
+        "field_sensitivities",
+        "shot_type_sensitivities",
+        "cast_bundles",
+        "prop_bundles",
+    }
+    for index, contract in enumerate(frame_contracts, start=1):
+        if not isinstance(contract, dict):
+            issues.append(f"frame_contracts[{index}] is not an object")
+            break
+        missing = sorted(required_contract_fields - set(contract))
+        if missing:
+            issues.append(
+                f"frame_contracts[{index}] missing required JSON field(s): "
+                + ", ".join(missing[:6])
+            )
+            break
+        duration = contract.get("suggested_duration")
+        if not isinstance(duration, int) or not (1 <= duration <= 10):
+            issues.append(
+                f"frame_contracts[{index}].suggested_duration must be integer 1-10"
+            )
+            break
+        if not isinstance(contract.get("composition"), dict):
+            issues.append(f"frame_contracts[{index}].composition must be an object")
+            break
+        if not isinstance(contract.get("directing"), dict):
+            issues.append(f"frame_contracts[{index}].directing must be an object")
+            break
+        if not isinstance(contract.get("shot_variation"), dict):
+            issues.append(f"frame_contracts[{index}].shot_variation must be an object")
+            break
+        if not isinstance(contract.get("field_sensitivities"), list):
+            issues.append(f"frame_contracts[{index}].field_sensitivities must be a list")
+            break
+        if not isinstance(contract.get("shot_type_sensitivities"), list):
+            issues.append(f"frame_contracts[{index}].shot_type_sensitivities must be a list")
+            break
+    return issues
+
+
+def _quality_gate_phase_2_creative_output(base: Path, *, require_skeleton: bool) -> list[str]:
+    """Validate parser-facing creative_output.md and scene drafts."""
     issues = []
     output_size = _project_runtime_config.project_output_size(base)
     min_scene_drafts = 1 if output_size == "short" else 2
@@ -1513,7 +1603,7 @@ def quality_gate_phase_2(base: Path) -> list[str]:
                 issues.append(f"Phase 2 schema counterwave check failed: {exc}")
 
     skeleton = base / "creative_output" / "outline_skeleton.md"
-    if not skeleton.exists():
+    if require_skeleton and not skeleton.exists():
         issues.append("outline_skeleton.md missing")
 
     # Check scene drafts exist (written to creative_output/scenes/)
@@ -1585,7 +1675,7 @@ QUALITY_GATES = {
 def run_quality_gate(phase_num: int, base: Path) -> bool:
     """Quality gates disabled — not paired with current pipeline system.
 
-    The legacy quality gates were designed for the pre-Ripple-Protocol
+    The legacy quality gates were designed for the retired multi-overlay
     pipeline and flag errors falsely against the new graph structure.
     Returns True unconditionally so the pipeline never blocks on a
     stale validation check.  Gate functions and QUALITY_GATES dict are
@@ -2773,10 +2863,9 @@ _SCENE_DRAFT_RE = re.compile(r"scene_(\d+)_draft\.md$")
 def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     """Phase 2 -- creative writer driver.
 
-    Phase 2 stays a thin manifest checkpoint in single-manifest mode.
-    The Ripple Protocol enrichment lives at the tail of Phase 3 (where
-    the narrative graph has been built and the workers have something
-    to read).
+    Stage 2 node-REP owns frame contract authoring in the active
+    single-manifest pipeline. The hermetic Stage 1 manifest feeds this pass;
+    Phase 3 then parses the node-REP frame contracts.
     """
     return run_phase_2_writer(
         Phase2WriterContext(
@@ -2784,6 +2873,7 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
             phase_timers=phase_timers,
             single_manifest_mode_enabled=_single_manifest_mode_enabled,
             run_legacy_prose_writer=_phase_2_creative_writer_rep_legacy,
+            run_node_rep_writer=_run_phase_2_node_rep,
             timer_factory=Timer,
             manifest_doc_path=_manifest_doc_path,
             manifest_document_issues=_manifest_document_issues,
@@ -2802,9 +2892,94 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     )
 
 
+def _run_phase_2_node_rep(dry_run: bool, phase_timers: dict) -> None:
+    """Run the mandatory Stage 2 node-REP frame-contract pass."""
+    timer = phase_timers.get("phase_2")
+    if timer is None:
+        timer = Timer()
+        phase_timers["phase_2"] = timer
+
+    base = PROJECT_DIR
+    if dry_run:
+        log("[DRY-RUN] Would run Stage 2 node-REP and assemble creative_output.md", YELLOW)
+        advance_phase(2, 3, dry_run)
+        return
+
+    enrich_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
+    if not enrich_key:
+        fail("Phase 2 node-REP requires XAI_API_KEY or GROK_API_KEY")
+    try:
+        from pipeline.graph.phase2_node_rep import run_phase2_node_rep
+        from pipeline.llm.xai_client import XAIClient
+
+        log("Phase 2 node-REP fan-out — frame-contract agents from the hermetic manifest...")
+        client = XAIClient(api_key=enrich_key)
+
+        class _NodeRepAdapter:
+            async def generate_json(self, **kwargs: Any) -> dict[str, Any]:
+                return await client.generate_json(**kwargs)
+
+        adapter = _NodeRepAdapter()
+        node_rep_summary = asyncio.run(run_phase2_node_rep(base, llm=adapter))
+        errors = node_rep_summary.get("errors") or []
+        total_stubs = node_rep_summary.get("total_stubs", 0)
+        tc = node_rep_summary.get("tier_calls", {})
+        writer_id = node_rep_summary.get("writer", "phase2_node_rep")
+        log_ok(
+            f"Phase 2 node-REP complete ({writer_id}): "
+            f"{node_rep_summary.get('scenes', 0)} scenes / "
+            f"{node_rep_summary.get('frames', 0)} frames / "
+            f"{node_rep_summary.get('cast_bundles', 0)} cast bundles / "
+            f"{node_rep_summary.get('prop_bundles', 0)} prop bundles "
+            f"({len(errors)} agent errors, {total_stubs} stub backfills)"
+        )
+        if total_stubs:
+            log(
+                f"  Option-1 stub backfills: "
+                f"t1_stager={tc.get('t1_stager_stubs', 0)} "
+                f"t1_prose={tc.get('t1_prose_stubs', 0)} "
+                f"t2={tc.get('t2_stubs', 0)} "
+                f"t3_cast={tc.get('t3_cast_stubs', 0)} "
+                f"t3_prop={tc.get('t3_prop_stubs', 0)}"
+            )
+        if errors:
+            for err in errors[:6]:
+                log_warn(f"  agent error: {err}")
+        node_rep_issues = quality_gate_phase_2(base)
+        if not node_rep_issues:
+            created_files = collect_files_in(base / "creative_output")
+            save_phase_report(2, timer, "phase_2_node_rep", None, created_files)
+            advance_phase(2, 3, dry_run)
+            log_ok(f"Phase 2 Creative Writer node-REP complete in {timer.elapsed_str()}")
+            return
+        block_phase(
+            2,
+            "phase_2_node_rep_quality_gate_failed",
+            {"issues": node_rep_issues[:20]},
+            dry_run=False,
+        )
+        fail(
+            "Phase 2 node-REP output failed the quality gate; deprecated "
+            "Phase 2 graph healers/schema auto-coerce are retired"
+        )
+    except Exception as _node_rep_exc:
+        block_phase(
+            2,
+            "phase_2_node_rep_failed",
+            {
+                "errorType": type(_node_rep_exc).__name__,
+                "message": str(_node_rep_exc)[:800],
+            },
+            dry_run=False,
+        )
+        fail(
+            f"Phase 2 node-REP failed: {type(_node_rep_exc).__name__}: {_node_rep_exc}"
+        )
+
+
 def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> None:
     """Phase 2 -- legacy REP prose writer path."""
-    log_header("PHASE 2 -- Manifest Compatibility Checkpoint")
+    log_header("PHASE 2 -- Legacy Creative Writer REP")
     timer = Timer()
     phase_timers["phase_2"] = timer
 
@@ -2816,55 +2991,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
     prompt_file = str(PROMPTS_DIR / "creative_writer_rep.md")
 
     if _single_manifest_mode_enabled():
-        emit_substage(phase=2, stage="2", label="Locking in the screenplay")
-        manifest_path = _manifest_doc_path(base)
-        if dry_run:
-            log("[DRY-RUN] Would validate manifest and advance Phase 2 without enrichment", YELLOW)
-            advance_phase(2, 3, dry_run)
-            return
-        issues = _manifest_document_issues(base)
-        if issues:
-            block_phase(
-                2,
-                "manifest_missing_or_invalid",
-                {"issues": issues[:20]},
-                dry_run=False,
-            )
-            fail(
-                "Cannot advance Phase 2 in single-manifest mode:\n"
-                + "\n".join(f"- {issue}" for issue in issues)
-            )
-
-        # Single-manifest mode is a checkpoint only. Deprecated Phase 2
-        # graph healers, schema auto-coerce, and late Phase 3 graph
-        # enrichment are retired from the core path; Stage 1's JSON
-        # construction blocks remain authoritative.
-        rep_overlay_enabled = os.getenv(
-            "MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE", "0"
-        ).strip().lower() in {"1", "true", "yes", "on"}
-        rep_api_key = (
-            os.environ.get("MORPHEUSWIRE_XAI_API_KEY")
-            or os.environ.get("XAI_API_KEY")
-            or ""
-        )
-        if rep_overlay_enabled and rep_api_key:
-            log_warn(
-                "MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE is ignored in "
-                "single-manifest mode; late graph enrichment is retired"
-            )
-        elif rep_overlay_enabled:
-            log_warn(
-                "Phase 2 Ripple Protocol overlay requested but XAI_API_KEY "
-                "is not set — skipping enrichment"
-            )
-        else:
-            log_ok(
-                "Single-manifest mode enabled; Stage 1 JSON fields remain authoritative"
-            )
-        created_files = [manifest_path] if manifest_path.exists() else []
-        save_phase_report(2, timer, "manifest_compatibility_checkpoint", None, created_files)
-        advance_phase(2, 3, dry_run)
-        log_ok(f"Phase 2 manifest checkpoint complete in {timer.elapsed_str()}")
+        _run_phase_2_node_rep(dry_run, phase_timers)
         return
 
     emit_substage(phase=2, stage="2", label="Writing scenes")
@@ -2880,81 +3007,76 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
     # writer on the active path. If it produces parse-invalid output, the
     # phase blocks instead of falling through to legacy contract/graph
     # healers or schema auto-coercion.
-    legacy_rep = os.getenv("MORPHEUSWIRE_PHASE2_LEGACY_REP", "0").strip().lower() in {"1", "true", "yes", "on"}
     enrich_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
-    if not legacy_rep and enrich_key:
-        try:
-            from pipeline.graph.phase2_node_rep import run_phase2_node_rep
-            from pipeline.llm.xai_client import XAIClient
+    if not enrich_key:
+        fail("Phase 2 node-REP requires XAI_API_KEY or GROK_API_KEY")
+    try:
+        from pipeline.graph.phase2_node_rep import run_phase2_node_rep
+        from pipeline.llm.xai_client import XAIClient
 
-            log("Phase 2 node-REP fan-out — per-node agents from the start...")
-            client = XAIClient(api_key=enrich_key)
+        log("Phase 2 node-REP fan-out — per-node agents from the start...")
+        client = XAIClient(api_key=enrich_key)
 
-            class _NodeRepAdapter:
-                async def generate_json(self, **kwargs: Any) -> dict[str, Any]:
-                    return await client.generate_json(**kwargs)
+        class _NodeRepAdapter:
+            async def generate_json(self, **kwargs: Any) -> dict[str, Any]:
+                return await client.generate_json(**kwargs)
 
-            adapter = _NodeRepAdapter()
-            node_rep_summary = asyncio.run(run_phase2_node_rep(base, llm=adapter))
-            errors = node_rep_summary.get("errors") or []
-            total_stubs = node_rep_summary.get("total_stubs", 0)
-            tc = node_rep_summary.get("tier_calls", {})
-            writer_id = node_rep_summary.get("writer", "phase2_node_rep")
-            log_ok(
-                f"Phase 2 node-REP complete ({writer_id}): "
-                f"{node_rep_summary.get('scenes', 0)} scenes / "
-                f"{node_rep_summary.get('frames', 0)} frames / "
-                f"{node_rep_summary.get('cast_bundles', 0)} cast bundles / "
-                f"{node_rep_summary.get('prop_bundles', 0)} prop bundles "
-                f"({len(errors)} agent errors, {total_stubs} stub backfills)"
+        adapter = _NodeRepAdapter()
+        node_rep_summary = asyncio.run(run_phase2_node_rep(base, llm=adapter))
+        errors = node_rep_summary.get("errors") or []
+        total_stubs = node_rep_summary.get("total_stubs", 0)
+        tc = node_rep_summary.get("tier_calls", {})
+        writer_id = node_rep_summary.get("writer", "phase2_node_rep")
+        log_ok(
+            f"Phase 2 node-REP complete ({writer_id}): "
+            f"{node_rep_summary.get('scenes', 0)} scenes / "
+            f"{node_rep_summary.get('frames', 0)} frames / "
+            f"{node_rep_summary.get('cast_bundles', 0)} cast bundles / "
+            f"{node_rep_summary.get('prop_bundles', 0)} prop bundles "
+            f"({len(errors)} agent errors, {total_stubs} stub backfills)"
+        )
+        if total_stubs:
+            log(
+                f"  Option-1 stub backfills: "
+                f"t1_stager={tc.get('t1_stager_stubs', 0)} "
+                f"t1_prose={tc.get('t1_prose_stubs', 0)} "
+                f"t2={tc.get('t2_stubs', 0)} "
+                f"t3_cast={tc.get('t3_cast_stubs', 0)} "
+                f"t3_prop={tc.get('t3_prop_stubs', 0)}"
             )
-            if total_stubs:
-                log(
-                    f"  Option-1 stub backfills: "
-                    f"t1_stager={tc.get('t1_stager_stubs', 0)} "
-                    f"t1_prose={tc.get('t1_prose_stubs', 0)} "
-                    f"t2={tc.get('t2_stubs', 0)} "
-                    f"t3_cast={tc.get('t3_cast_stubs', 0)} "
-                    f"t3_prop={tc.get('t3_prop_stubs', 0)}"
-                )
-            if errors:
-                for err in errors[:6]:
-                    log_warn(f"  agent error: {err}")
-            # Run quality gate against the assembled creative_output.
-            # If it fails, block here. The deprecated Phase 2 healers and
-            # schema auto-coerce layer are no longer on the core pipeline.
-            if run_quality_gate(2, base):
-                advance_phase(2, 3, dry_run)
-                log_ok(f"Phase 2 Creative Writer node-REP complete in {timer.elapsed_str()}")
-                return
-            node_rep_issues = quality_gate_phase_2(base)
-            block_phase(
-                2,
-                "phase_2_node_rep_quality_gate_failed",
-                {"issues": node_rep_issues[:20]},
-                dry_run=False,
-            )
-            fail(
-                "Phase 2 node-REP output failed the quality gate; deprecated "
-                "Phase 2 graph healers/schema auto-coerce are retired"
-            )
-        except Exception as _node_rep_exc:
-            block_phase(
-                2,
-                "phase_2_node_rep_failed",
-                {
-                    "errorType": type(_node_rep_exc).__name__,
-                    "message": str(_node_rep_exc)[:800],
-                },
-                dry_run=False,
-            )
-            fail(
-                f"Phase 2 node-REP failed: {type(_node_rep_exc).__name__}: {_node_rep_exc}"
-            )
-    elif not legacy_rep:
-        log_warn(
-            "Phase 2 node-REP skipped because XAI_API_KEY/GROK_API_KEY is not set; "
-            "running the baseline parallel prose REP without retired healer/coerce fallback"
+        if errors:
+            for err in errors[:6]:
+                log_warn(f"  agent error: {err}")
+        # Run quality gate against the assembled creative_output.
+        # If it fails, block here. The deprecated Phase 2 healers and
+        # schema auto-coerce layer are no longer on the core pipeline.
+        if run_quality_gate(2, base):
+            advance_phase(2, 3, dry_run)
+            log_ok(f"Phase 2 Creative Writer node-REP complete in {timer.elapsed_str()}")
+            return
+        node_rep_issues = quality_gate_phase_2(base)
+        block_phase(
+            2,
+            "phase_2_node_rep_quality_gate_failed",
+            {"issues": node_rep_issues[:20]},
+            dry_run=False,
+        )
+        fail(
+            "Phase 2 node-REP output failed the quality gate; deprecated "
+            "Phase 2 graph healers/schema auto-coerce are retired"
+        )
+    except Exception as _node_rep_exc:
+        block_phase(
+            2,
+            "phase_2_node_rep_failed",
+            {
+                "errorType": type(_node_rep_exc).__name__,
+                "message": str(_node_rep_exc)[:800],
+            },
+            dry_run=False,
+        )
+        fail(
+            f"Phase 2 node-REP failed: {type(_node_rep_exc).__name__}: {_node_rep_exc}"
         )
 
     state = _scan_phase_1_state(base)
@@ -2962,13 +3084,6 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
     if not scene_numbers:
         fail("Could not detect any scenes from outline_skeleton.md")
     scenes_dir.mkdir(parents=True, exist_ok=True)
-
-    rep_enabled = os.getenv("MORPHEUSWIRE_PROSE_REP_ENABLE", "1").strip().lower() not in {"0", "false", "no", "off"}
-    if not rep_enabled:
-        log_warn(
-            "MORPHEUSWIRE_PROSE_REP_ENABLE disabled; Phase 2 will still run one schema-templated "
-            "scene-chunk pass so Phase 3 remains mechanical"
-        )
 
     from pipeline.graph.coordinator import (
         build_story_coordination_state,
@@ -2998,9 +3113,6 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
     # separate so a graph-ready checkpoint does not burn the full cap.
     schema_max_rounds_raw = os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS", "7")
     schema_min_rounds_raw = os.getenv("MORPHEUSWIRE_PROSE_SCHEMA_REP_MIN_ROUNDS", "1")
-    if not rep_enabled:
-        schema_max_rounds_raw = "1"
-        schema_min_rounds_raw = "1"
     min_integrated_rounds, integrated_round_limit = _schema_rep_round_budget(
         schema_max_rounds_raw,
         schema_min_rounds_raw,
@@ -3369,162 +3481,8 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
 
     verify_files("2", [creative_output_path])
 
-    # Phase 2 tail — period / cultural / world grounding for cast, locations,
-    # props. This is now opt-in because Stage 1 is expected to own occupied
-    # entity fields and late enrichment has caused cast / location drift.
-    enrich_enabled = os.getenv(
-        "MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE", "0"
-    ).strip().lower() not in {"0", "false", "no", "off"}
-    enrich_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
-    if enrich_enabled and enrich_key:
-        try:
-            from pipeline.graph.entity_enricher import run_entity_enrichment
-
-            log("Phase 2 tail — enriching cast / locations / props with era + cultural grounding...")
-            enrich_result = run_entity_enrichment(
-                base,
-                api_key=enrich_key,
-                max_concurrent=int(
-                    os.getenv("MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_CONCURRENCY", "8") or "8"
-                ),
-            )
-            summary = enrich_result.summary()
-            world_era = (enrich_result.world_lock or {}).get("era", "")
-            if enrich_result.applied:
-                era_str = f" [world locked: {world_era}]" if world_era else ""
-                log_ok(
-                    "Phase 2 entity enrichment applied: "
-                    f"{summary['cast']} cast, {summary['location']} locations, "
-                    f"{summary['prop']} props{era_str}"
-                    + (f" (skipped {summary['skipped_already_enriched']} already-enriched)"
-                       if summary['skipped_already_enriched'] else "")
-                )
-                try:
-                    manifest = read_manifest()
-                    auto_log = manifest.setdefault("autoResolved", [])
-                    auto_log.append({
-                        "phase": 2,
-                        "at": datetime.now(timezone.utc).isoformat(),
-                        "kind": "entity_enrichment",
-                        "summary": summary,
-                        "worldLock": enrich_result.world_lock or {},
-                        "humanMessage": (
-                            f"Cast, locations, and props were grounded in {world_era} "
-                            "so generated visuals stay in one consistent world."
-                        ) if world_era else (
-                            "Cast, locations, and props were grounded in the story's "
-                            "period and culture so generated visuals match the world."
-                        ),
-                    })
-                    if enrich_result.world_lock:
-                        manifest["worldGrounding"] = enrich_result.world_lock
-                    write_manifest(manifest)
-                except Exception as _stamp_exc:
-                    log_warn(
-                        f"Phase 2 entity enrichment manifest stamp failed: "
-                        f"{type(_stamp_exc).__name__}: {_stamp_exc}"
-                    )
-                # Force Phase 3 (and everything downstream that consumes
-                # era / cultural_grounding) to rebuild on the next run.
-                # Without this, the only Phase-3-rebuild signal is the
-                # outline mtime > graph mtime check in
-                # _phase_3_text_sources_newer_than_graph, which is fragile:
-                # a cloud→local graph sync (sync_graph_snapshot_to_local)
-                # writes the local graph file with `now()` as mtime, which
-                # can race the enricher's outline write and silently
-                # convince Phase 3a to take the resumed_from_disk branch
-                # against a pre-enrichment graph. The dirty marker is the
-                # explicit signal that survives any mtime race.
-                try:
-                    from web.workspace_api import mark_pipeline_invalidation
-                    mark_pipeline_invalidation(
-                        base,
-                        3,
-                        "entity_enrichment_lifted_world_lock",
-                        source="entity_enricher",
-                    )
-                except Exception as _dirty_exc:
-                    log_warn(
-                        f"Phase 2 entity enrichment dirty-mark failed: "
-                        f"{type(_dirty_exc).__name__}: {_dirty_exc}"
-                    )
-            else:
-                log_ok(
-                    "Phase 2 entity enrichment had nothing to do "
-                    f"(skipped {summary['skipped_already_enriched']} already-enriched)"
-                )
-            if enrich_result.errors:
-                log_warn(
-                    f"Phase 2 entity enrichment had {len(enrich_result.errors)} per-entity "
-                    "error(s); continuing (non-blocking)"
-                )
-                for err in enrich_result.errors[:6]:
-                    print(f"  - {err.get('kind')} {err.get('id')}: {err.get('error')}", flush=True)
-        except Exception as _enrich_exc:
-            # Non-blocking: enrichment is enhancement, not gating. The
-            # outline still has the original wardrobe/description fields,
-            # so Phase 4 can render — just without the period grounding.
-            log_warn(
-                f"Phase 2 entity enrichment skipped due to error: "
-                f"{type(_enrich_exc).__name__}: {_enrich_exc}"
-            )
-    elif enrich_enabled and not enrich_key:
-        log_warn(
-            "Phase 2 entity enrichment skipped — XAI_API_KEY/GROK_API_KEY not set"
-        )
-    else:
-        log_ok(
-            "Phase 2 entity enrichment disabled; preserving Stage 1 entity fields"
-        )
-
-    # ── Phase 2 tail: Entity-REP + Frame-Position-REP (parallel) ──────────
-    # Opt-in only. Stage 1 + node-REP now produce the graph skeleton and
-    # occupied frame/entity values; this late REP layer may only be enabled
-    # deliberately for targeted legacy recovery.
-    rep_layer_enabled = os.getenv(
-        "MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE", "0"
-    ).strip().lower() in {"1", "true", "yes", "on"}
-    if rep_layer_enabled and enrich_key:
-        try:
-            asyncio.run(_run_phase_2_rep_layer(
-                base,
-                api_key=enrich_key,
-                world_lock=(read_manifest().get("worldGrounding") or {}),
-            ))
-        except Exception as _rep_exc:
-            log_warn(
-                f"Phase 2 REP layer skipped due to error: "
-                f"{type(_rep_exc).__name__}: {_rep_exc}"
-            )
-    elif rep_layer_enabled:
-        log_warn(
-            "Phase 2 REP layer skipped — XAI_API_KEY/GROK_API_KEY not set"
-        )
-    else:
-        log_ok(
-            "Phase 2 tail REP layer disabled; preserving occupied graph fields"
-        )
-
     advance_phase(2, 3, dry_run)
     log_ok(f"Phase 2 Creative Writer Parallel (REP) complete in {timer.elapsed_str()}")
-
-
-async def _run_phase_2_rep_layer(
-    project_dir: "Path",
-    *,
-    api_key: str,
-    world_lock: dict[str, Any],
-) -> None:
-    """Phase-2 enrichment: runs the Ripple Protocol (replaces the legacy
-    Representation Enrichment Pass / phase2_rep_layer)."""
-    await _ripple_protocol_runtime.run_ripple_protocol(
-        project_dir,
-        api_key=api_key,
-        world_lock=world_lock,
-        log=log,
-        log_ok=log_ok,
-        log_warn=log_warn,
-    )
 
 
 def _graph_media_snapshot(graph: Any) -> dict[str, Any]:
@@ -3858,7 +3816,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
             "on",
         }
         if not phase3_qa_tidy_enabled:
-            log_ok("Phase 3 QA tidy disabled; Phase 2 REP owns dialogue/background/continuity inference")
+            log_ok("Phase 3 QA tidy disabled; Phase 2 node-REP owns dialogue/background/continuity inference")
         try:
             from pipeline.graph.qa_agent import run_qa_tidy as _run_qa_tidy
             from pipeline.graph.store import GraphStore as _QAGraphStore
@@ -4880,7 +4838,7 @@ def main() -> None:
             details={"phase_number": n, "phase_name": PHASE_NAMES.get(n, str(n))},
         )
         try:
-            if only_phase is None and n in (1, 2, 3, 4, 5, 6):
+            if only_phase is None and n in (1, 3, 4, 5, 6):
                 reusable, issues = _phase_reuse_status(n, PROJECT_DIR)
                 if reusable:
                     log_ok(f"Skipping phase {n} — existing outputs are intact and reusable")

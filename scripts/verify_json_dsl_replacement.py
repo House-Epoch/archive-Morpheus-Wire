@@ -11,9 +11,9 @@ Surfaces covered:
      a strict schema returns a parsed dict that conforms.
   3. Structured text generation — `generate_text` still returns a string to
      callers, but the xAI response rides a strict JSON `{text}` schema.
-  4. Ripple Protocol JSON envelope (Phase C) — the same shape the workers
-     now emit (decisions/sensitivities/findings/physical_tensions) comes
-     back as JSON, not marker grammar (no `///`, `//:`, `/:` tokens).
+  4. Stage 2 node-REP frame contract schema (Phase C) — the mandatory
+     frame-contract writer emits strict JSON for frame/cast/prop bundles and
+     sensitivities, not marker grammar (no `///`, `//:`, `/:` tokens).
   5. ActionPlan flow (Phase D) — `generate_with_action_plan` emits a
      structured ActionPlan, executes the chosen tools, and synthesises a
      final response. The legacy `generate_text_with_tools` is gone.
@@ -55,10 +55,8 @@ from pipeline.graph.entity_enricher import (
     _WORLD_INFERENCE_SCHEMA,
     ENTITY_ENRICHER_MODEL,
 )
-from pipeline.graph.phase2_node_rep import PHASE2_NODE_MODEL
+from pipeline.graph.phase2_node_rep import PHASE2_NODE_MODEL, _frame_contract_schema
 from pipeline.graph.scene_map.mapper import SCENE_MAPPER_MODEL, SCENE_MAPPER_RESPONSE_SCHEMA
-from pipeline.ripple_protocol.workers import _WORKER_OUTPUT_SCHEMA
-from pipeline.ripple_protocol.aggregator import _AGGREGATOR_SCHEMA
 from pipeline.manifest_language import (
     MANIFEST_FRAME_BATCH_SCHEMA,
     MANIFEST_SKELETON_SCHEMA,
@@ -142,62 +140,47 @@ def check_generate_json_live(client: SyncXAIClient) -> str:
     return f"generate_json returned strict JSON conforming to schema: {json.dumps(payload, ensure_ascii=False)[:160]}"
 
 
-# ── 3. Ripple Protocol JSON envelope (live, no marker grammar) ───────────
+# ── 3. Stage 2 frame-contract JSON envelope (live, no marker grammar) ────
 
 
-_RIPPLE_ENVELOPE_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "additionalProperties": True,
-    "properties": {
-        "decisions": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
-        "sensitivities": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
-        "findings": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
-        "physical_tensions": {"type": "array", "items": {"type": "string"}},
-    },
-}
-
-
-_RIPPLE_SYSTEM = textwrap.dedent(
+_FRAME_CONTRACT_SYSTEM = textwrap.dedent(
     """
-    You are a stand-in for the entity_rep Ripple Protocol worker. Emit a
-    single JSON object with shape:
-      {decisions: [...], sensitivities: [...], findings: [], physical_tensions: []}
-    where each decisions entry has {cast_id, identity: {age_descriptor, gender, build}}.
-    Do NOT emit marker grammar (no ///, no //:, no /:). JSON only.
+    You are a stand-in for the mandatory Stage 2 frame contract writer.
+    Emit one strict JSON frame contract with one cast bundle, one prop bundle,
+    shot variation, shot sensitivities, and field sensitivities. Do NOT emit
+    marker grammar (no ///, no //:, no /:). JSON only.
     """
 ).strip()
 
 
-def check_ripple_json_envelope_live(client: SyncXAIClient) -> str:
-    raw = client.client.chat.completions.create(  # noqa: SLF001 — direct chat to mirror workers.py
-        model=DEFAULT_MODEL,
-        messages=[
-            {"role": "system", "content": _RIPPLE_SYSTEM},
-            {"role": "user", "content": "Fill cast_drew (early 20s, male, athletic). Sensitivities optional."},
-        ],
+def check_stage2_frame_contract_json_live(client: SyncXAIClient) -> str:
+    schema = _frame_contract_schema()
+    payload = client.generate_json(
+        prompt=(
+            "Return a minimal but complete frame contract for frame_id "
+            "scene_01__f001, scene_id scene_01, local_frame 1. "
+            "Cast in frame: cast_drew. Prop in frame: prop_tray. "
+            "Drew lifts the tray at a diner pass window. Use suggested_duration 2."
+        ),
+        system_prompt=_FRAME_CONTRACT_SYSTEM,
+        schema=schema,
+        schema_name="stage2_frame_contract_check",
         temperature=0.0,
-        max_tokens=600,
-        response_format={
-            "type": "json_schema",
-            "json_schema": {
-                "name": "ripple_envelope_check",
-                "schema": _RIPPLE_ENVELOPE_SCHEMA,
-                "strict": False,
-            },
-        },
+        max_tokens=1800,
     )
-    text = raw.choices[0].message.content or ""
+    text = json.dumps(payload, ensure_ascii=False)
     # No marker grammar anywhere in the raw response.
     assert "///" not in text, f"raw response still emits marker grammar (///):\n{text[:400]}"
     assert "//:" not in text, f"raw response still emits marker grammar (//:):\n{text[:400]}"
     assert not re.search(r"^/:", text, re.MULTILINE), f"raw response still emits /:field= lines:\n{text[:400]}"
-    payload = json.loads(text)
-    assert isinstance(payload.get("decisions"), list) and payload["decisions"], "decisions array empty"
-    first = payload["decisions"][0]
-    assert "cast_id" in first, f"decision missing cast_id: {first}"
+    assert payload.get("frame_id") == "scene_01__f001", f"wrong frame_id: {payload.get('frame_id')!r}"
+    assert payload.get("cast_bundles"), "cast_bundles array empty"
+    assert payload.get("prop_bundles"), "prop_bundles array empty"
+    assert payload.get("field_sensitivities"), "field_sensitivities array empty"
     return (
-        f"Ripple envelope as JSON, no marker grammar. cast_id={first['cast_id']!r}, "
-        f"identity keys={list((first.get('identity') or {}).keys())}"
+        "Stage 2 frame contract as JSON, no marker grammar. "
+        f"cast_bundles={len(payload.get('cast_bundles') or [])}, "
+        f"prop_bundles={len(payload.get('prop_bundles') or [])}"
     )
 
 
@@ -282,8 +265,7 @@ def check_all_schemas_well_formed() -> str:
         "entity_enricher _RESPONSE_SCHEMA": ENTITY_RESPONSE_SCHEMA,
         "entity_enricher _WORLD_INFERENCE_SCHEMA": _WORLD_INFERENCE_SCHEMA,
         "SCENE_MAPPER_RESPONSE_SCHEMA": SCENE_MAPPER_RESPONSE_SCHEMA,
-        "ripple_protocol._WORKER_OUTPUT_SCHEMA": _WORKER_OUTPUT_SCHEMA,
-        "ripple_protocol._AGGREGATOR_SCHEMA": _AGGREGATOR_SCHEMA,
+        "phase2_node_rep frame contract schema": _frame_contract_schema(),
     }
     for name, schema in schemas.items():
         _assert_valid_schema(name, schema)
@@ -303,7 +285,7 @@ def check_manifest_generation_no_text_fallback() -> str:
 
 
 def check_no_marker_grammar_remains() -> str:
-    """No source file still imports the deleted marker_parser module."""
+    """No source file still imports the removed overlay marker parser."""
     import pathlib
     import pipeline
 
@@ -316,10 +298,10 @@ def check_no_marker_grammar_remains() -> str:
         if "marker_parser" in text or "parse_marker_output" in text:
             offenders.append(str(path.relative_to(pipeline_root.parent)))
     assert not offenders, f"marker_parser still referenced in: {offenders}"
-    # Also assert the file was actually deleted.
-    parser_path = pipeline_root / "ripple_protocol" / "marker_parser.py"
-    assert not parser_path.exists(), f"marker_parser.py still on disk: {parser_path}"
-    return "No Python file references marker_parser; marker_parser.py is deleted."
+    # Also assert the overlay package was actually deleted.
+    overlay_path = pipeline_root / "ripple_protocol"
+    assert not overlay_path.exists(), f"pipeline/ripple_protocol still on disk: {overlay_path}"
+    return "No Python file references marker_parser; pipeline/ripple_protocol is deleted."
 
 
 # ── 6. Live per-phase schema spot checks ─────────────────────────────────
@@ -349,29 +331,6 @@ def check_phase3_scene_mapper_schema_live(client: SyncXAIClient) -> str:
     missing = [k for k in required if k not in response]
     assert not missing, f"scene mapper response missing required keys: {missing}"
     return f"Phase 3 scene mapper schema honored by grok-latest; keys={list(response.keys())}"
-
-
-def check_aggregator_schema_live(client: SyncXAIClient) -> str:
-    """Smoke-test the Ripple Protocol aggregator schema."""
-    response = client.generate_json(
-        prompt=(
-            "Round 1 just finished with empty sensitivities_by_worker. Return "
-            "the next θ unchanged with round_index=2. Provide brief placeholder "
-            "values for all required keys."
-        ),
-        system_prompt=(
-            "You are the Morpheus Ripple Protocol aggregator. Return the JSON "
-            "θ object required by the schema, exactly conforming."
-        ),
-        schema=_AGGREGATOR_SCHEMA,
-        schema_name="aggregator_check",
-        temperature=0.0,
-    )
-    assert isinstance(response, dict), "aggregator did not return a dict"
-    required = _AGGREGATOR_SCHEMA.get("required", [])
-    missing = [k for k in required if k not in response]
-    assert not missing, f"aggregator response missing required keys: {missing}"
-    return f"Ripple aggregator schema honored by grok-latest; keys={list(response.keys())}"
 
 
 def check_structured_text_wrapper_live(client: SyncXAIClient) -> str:
@@ -444,9 +403,8 @@ def main() -> int:
         ("Marker_parser fully removed", lambda: check_no_marker_grammar_remains()),
         # Live spot-checks against grok-latest ─────────────────────────────
         ("Strict JSON schema (live)", lambda: check_generate_json_live(client)),
-        ("Ripple JSON envelope, no markers (live)", lambda: check_ripple_json_envelope_live(client)),
+        ("Stage 2 frame contract JSON, no markers (live)", lambda: check_stage2_frame_contract_json_live(client)),
         ("Phase 3 scene mapper schema (live)", lambda: check_phase3_scene_mapper_schema_live(client)),
-        ("Ripple Protocol aggregator schema (live)", lambda: check_aggregator_schema_live(client)),
         ("Structured text wrapper (live)", lambda: check_structured_text_wrapper_live(client)),
         ("ActionPlan flow (live)", lambda: check_action_plan_live(client)),
     ]

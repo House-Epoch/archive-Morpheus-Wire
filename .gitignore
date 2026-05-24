@@ -63,7 +63,7 @@ tests/projects/
 .test-artifacts/
 .test_artifacts/
 
-# Experimenting harness (REP-overlay prototyping with real API calls)
+# Experimenting harness (Stage 2/API prototyping with real API calls)
 experimenting/
 .claude/scheduled_tasks.lock
 .claude/settings.local.json

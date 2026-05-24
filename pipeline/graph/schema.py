@@ -96,10 +96,10 @@ GRAPH_SCHEMA_VERSION = 3
 class WorldContext(BaseModel):
     """Global world parameters. One per project.
 
-    ACTIVE FIELDS (REP-overlay tracks + agents fulfill):
+    ACTIVE FIELDS (Stage 1 manifest + Stage 2 node-REP consume):
       era, culture, technology_level, world_description, visuals,
       architecture_style, principles
-    DEPRECATED (excluded from operational schema; not tracked by REP overlay;
+    DEPRECATED (excluded from operational schema; not tracked by Stage 2;
     kept here for backward-compat with downstream code):
       current_period, calendar_system, clothing_norms, traditions, social_norms,
       governance, laws, social_structure, biome, regions, climate,
@@ -237,7 +237,7 @@ class ProjectNode(BaseModel):
 class CastIdentity(BaseModel):
     """Static identity fields — physical appearance.
 
-    ACTIVE FIELDS (REP-overlay tracks):
+    ACTIVE FIELDS (Stage 1 manifest + Stage 2 node-REP consume):
       species, age_descriptor, gender, ethnicity, build, skin, hair_length,
       hair_style, hair_color, physical_description, era, cultural_grounding,
       head, eyes, hair, face, stature, upperbody, lowerbody
@@ -291,7 +291,7 @@ class CastIdentity(BaseModel):
 class CastNode(BaseModel):
     """A character in the story.
 
-    ACTIVE FIELDS (REP-overlay tracks):
+    ACTIVE FIELDS (Stage 1 manifest + Stage 2 node-REP consume):
       cast_id, name, display_name, source_name, entity_type,
       identity (→ CastIdentity), state_variants (→ CastStateVariant)
     DEPRECATED (excluded from operational schema, kept for back-compat):
@@ -310,7 +310,7 @@ class CastNode(BaseModel):
     # Top-level identity fields promoted from CastIdentity for the new
     # plan schema. Default empty so legacy CastNode payloads without
     # these keys keep deserializing. `identity.*` continues to carry the
-    # detailed REP-overlay fields (head/eyes/hair/face/etc.).
+    # detailed physical fields (head/eyes/hair/face/etc.).
     species: str = "human"          # "human" default; non-human references a SpeciesRecord by tag
     age: str = ""                   # concrete age or band (e.g. "16", "mid_30s", "elderly")
     summary: str = ""
@@ -325,10 +325,10 @@ class CastNode(BaseModel):
     # cast (the default).
     age_variants: dict[str, CastAgeVariant] = Field(default_factory=dict)
 
-    # DEPRECATED — CastVoice work no longer performed by REP overlay.
+    # DEPRECATED — CastVoice work no longer performed by Stage 2.
     voice: CastVoice = Field(default_factory=CastVoice, exclude=True)
 
-    # DEPRECATED — Narrative fields not tracked by REP overlay.
+    # DEPRECATED — Narrative fields not tracked by Stage 2.
     personality: str = Field(default="", exclude=True)
     role: str = Field(default="supporting", exclude=True)
     arc_summary: str = Field(default="", exclude=True)
@@ -391,7 +391,7 @@ class CastNode(BaseModel):
 class LocationNode(BaseModel):
     """A root location in the story.
 
-    ACTIVE FIELDS (REP-overlay tracks):
+    ACTIVE FIELDS (Stage 1 manifest + Stage 2 node-REP consume):
       location_id, name, entity_type, description, size, structures,
       appearance, northfacing, southfacing, eastfacing, westfacing,
       exterior_view, era, culture, technology_level, world_description,
@@ -510,7 +510,7 @@ class SubLocationNode(BaseModel):
 class PropNode(BaseModel):
     """A narratively significant object. BASE description — pristine state.
 
-    ACTIVE FIELDS (REP-overlay tracks):
+    ACTIVE FIELDS (Stage 1 manifest + Stage 2 node-REP consume):
       prop_id, name, entity_type, description, appearance, use, states,
       story_summary, material_context, state_variants, era, culture,
       associated_cast, scenes_used, introduction_frame
@@ -778,13 +778,13 @@ class FrameNode(BaseModel):
     # DEPRECATED — Narrative flow (excluded from operational schema)
     emotional_arc: Optional[EmotionalArc] = Field(default=None, exclude=True)
     tension_delta: Optional[float] = Field(default=None, exclude=True)
-    visual_flow_element: Optional[str] = Field(default=None, exclude=True)
+    visual_flow_element: Optional[str] = None
 
     # Video direction — Morpheus sets these for downstream video generation.
     # Several legacy timing/duration fields below are DEPRECATED.
-    suggested_duration: Optional[int] = Field(default=None, exclude=True)
-    action_summary: str = Field(default="", exclude=True)
-    video_optimized_prompt_block: str = Field(default="", exclude=True)
+    suggested_duration: Optional[int] = None
+    action_summary: str = ""
+    video_optimized_prompt_block: str = ""
     rep_video_prompt: str = ""
     estimated_dialogue_duration_sec: Optional[float] = Field(default=None, exclude=True)
     primary_clip_duration_sec: Optional[float] = Field(default=None, exclude=True)

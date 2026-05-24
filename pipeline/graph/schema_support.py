@@ -188,7 +188,8 @@ class FrameSensitivityHints(BaseModel):
     delta_summary: str = ""                         # how this frame differs from prior frame
     suggest_to_next_frame: str = ""                 # e.g. "ease distance from full to mid"
     suggest_to_next_kind: Literal[
-        "angle_change", "distance_change", "focus_shift", "cut", "none"
+        "angle_change", "distance_change", "focus_shift", "coverage_break",
+        "movement_break", "cut", "none"
     ] = "none"
     suggest_to_prev_frame: str = ""                 # only when prior choice breaks physical reachability
     suggest_to_prev_kind: Literal[
@@ -260,8 +261,8 @@ class PropStateVariant(BaseModel):
 class CastVoice(BaseModel):
     """DEPRECATED — Voice and delivery profile.
 
-    Per user directive: cast voice work is no longer performed by the REP
-    overlay or production pipeline. Class kept for backward-compat with
+    Per user directive: cast voice work is no longer performed by Stage 2
+    or the production pipeline. Class kept for backward-compat with
     downstream code that still imports it (prompt_assembler/core.py);
     no fields tracked; all fields default-empty.
     """
@@ -279,7 +280,7 @@ class CastVoice(BaseModel):
 class FrameCastVisible(BaseModel):
     """One visible cast member as authored on a `/:cast_visible` line.
 
-    ACTIVE FIELDS (REP-overlay tracks):
+    ACTIVE FIELDS (Stage 2 node-REP consumes):
       cast_id, frame_id, position, depth, head_facing, body_facing, state,
       interaction_document, action, movement, acting_cue, posture,
       eye_direction, clothing_state, clothing_current, injury, hair_state,

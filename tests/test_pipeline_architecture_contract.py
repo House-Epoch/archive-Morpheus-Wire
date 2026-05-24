@@ -18,14 +18,22 @@ def test_retired_phase2_healers_are_not_wired_into_core_runner() -> None:
     assert "_auto_coerce_phase_2_schema_misses(" not in source
 
 
-def test_phase3_does_not_own_project_cover_or_late_rep_enrichment() -> None:
+def test_phase3_does_not_own_project_cover_or_late_stage2_enrichment() -> None:
     phase3_driver = _read("pipeline/phases/phase_3_graph.py")
     runner = _read("pipeline/legacy_runner.py")
 
     assert "ensure_project_cover_art" not in phase3_driver
     assert "ensure_project_cover_art(" not in runner
     assert "PREFLIGHT GATE" not in runner
-    assert "Phase 3 Ripple Protocol enrichment" not in runner
+    assert "Phase 3 late enrichment" not in runner
+    assert "from pipeline.ripple_protocol" not in runner
+    assert "MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE" not in runner
+
+
+def test_retired_ripple_overlay_surface_is_removed() -> None:
+    assert not (REPO_ROOT / "pipeline" / "ripple_protocol").exists()
+    assert not (REPO_ROOT / "agent_prompts" / "ripple_protocol").exists()
+    assert not (REPO_ROOT / "docs" / "ripple_protocol.md").exists()
 
 
 def test_phase5_frame_path_uses_single_sequential_prior_frame_route() -> None:

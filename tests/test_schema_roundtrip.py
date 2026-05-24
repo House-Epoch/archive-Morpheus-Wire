@@ -364,6 +364,10 @@ def test_narrative_graph_store_roundtrip(tmp_path: Path):
                 scene_id="scene_1",
                 sequence_index=0,
                 parent_beat_id="beat_1",
+                action_summary="Nova crosses the room toward the signal.",
+                video_optimized_prompt_block="medium tracking shot, Nova crosses the room, signal glow",
+                visual_flow_element="motion",
+                suggested_duration=4,
                 provenance=Provenance(source_prose_chunk="test", generated_by="test"),
             )
         },
@@ -378,3 +382,8 @@ def test_narrative_graph_store_roundtrip(tmp_path: Path):
     assert loaded.cast["cast_test"].name == graph.cast["cast_test"].name
     assert loaded.locations["loc_test"].name == graph.locations["loc_test"].name
     assert loaded.beats["beat_1"].time_of_day == graph.beats["beat_1"].time_of_day
+    frame = loaded.frames["frame_1"]
+    assert frame.action_summary == "Nova crosses the room toward the signal."
+    assert frame.video_optimized_prompt_block == "medium tracking shot, Nova crosses the room, signal glow"
+    assert frame.visual_flow_element == "motion"
+    assert frame.suggested_duration == 4

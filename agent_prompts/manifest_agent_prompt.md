@@ -13,8 +13,7 @@ Do not write `creative_output/outline_skeleton.md`, `creative_output/creative_ou
 This retired compatibility prompt must still follow the current xAI runtime
 contract when invoked: `grok-latest` with strict JSON schema structured output.
 The expected model response is a JSON object with the canonical manifest text in
-`manifest_md`; REP overlay invocations may also include
-`stage1_sensitivities`.
+`manifest_md`.
 
 Emit no raw marker text outside the JSON object. All manifest-language grammar
 rules below apply to the string value of `manifest_md`.

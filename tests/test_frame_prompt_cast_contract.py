@@ -95,6 +95,44 @@ def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: P
         assert forbidden not in generation_text
 
 
+def test_frame_prompt_text_uses_declared_cast_state_tag_not_composite_id(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "cast/variants/cast_nova_alert.png")
+
+    graph.cast["cast_nova"].age = "default"
+    frame = graph.frames["f_001"]
+    frame.cast_visible = [
+        FrameCastVisible(
+            cast_id="cast_nova",
+            position="frame_center",
+            depth="foreground",
+            state="alert_state",
+            active_state_tag="alert_state",
+            active_age="default",
+            media_path="cast/variants/cast_nova_alert.png",
+        )
+    ]
+    graph.frame_prompt_nodes["f_001"] = FramePromptNode(
+        frame_id="f_001",
+        parent_beat_id=frame.parent_beat_id,
+        visible_cast_ids=["cast_nova"],
+        cast_media_paths={"cast_nova": "cast/variants/cast_nova_alert.png"},
+        frame=frame,
+    )
+
+    prompt_data = frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=tmp_path)
+    generation_text = "\n".join(
+        [
+            prompt_data["prompt"],
+            prompt_data["prompt_sheet_nodes_text"],
+        ]
+    )
+
+    assert "state: alert_state" in generation_text
+    assert "age: default" in generation_text
+    assert "cast_nova_default_alert_state" not in generation_text
+
+
 def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     _write_image(tmp_path / "cast/composites/cast_nova_ref.png")
@@ -382,6 +420,20 @@ def test_video_prompt_reads_frame_owned_dialogue_and_audio(tmp_path: Path) -> No
     assert video_prompt["sfx_description"] == "relay hum"
     assert video_prompt["atmospheric_sound_description"] == "wind in the antenna mast"
     assert video_prompt["dialogue_coverage_roles"] == ["dlg_audio_001"]
+
+
+def test_video_prompt_uses_suggested_duration_as_direct_video_duration(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    frame = graph.frames["f_001"]
+    frame.suggested_duration = 1
+    frame.shot_description = "wide hold that formula duration would otherwise stretch"
+
+    video_prompt = assemble_video_prompt(graph, "f_001", project_dir=tmp_path)
+
+    assert video_prompt["duration"] == 1
+    assert video_prompt["recommended_duration"] == 1.0
+    assert video_prompt["duration_reason"] == "authored_suggested_duration_direct"
+    assert video_prompt["duration_model_min_seconds"] == 1
 
 
 def test_frame_prompt_keeps_audio_fields_out_of_image_prompt(tmp_path: Path) -> None:

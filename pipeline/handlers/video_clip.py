@@ -2,7 +2,7 @@
 Video Clip Handler — Generate video clips from composed frames.
 
 Model: xai/grok-imagine-r2v (via Replicate API).
-Resolution: 720p | Duration: suggested_duration clamped to 2-10 seconds.
+Resolution: 720p | Duration: suggested_duration clamped to 1-10 seconds.
 Prompt: dialogue text prefixed before the motion/action prompt.
 Audio: Grok natively generates synchronised dialogue + ambient audio.
 Output: video/clips/{frame_id}.mp4
@@ -10,9 +10,9 @@ Output: video/clips/{frame_id}.mp4
 @AI_STATUS:COMPLETE
 @AI_DEPENDS: handlers/base.py:BaseHandler
 @AI_DEPENDS: handlers/models.py:VideoClipInput,VideoClipOutput
-@AI_WARN: Grok R2V supports 1-10s but pipeline clamps to 2-10s
-    (matching server.py behaviour). Duration < 2s produces unreliable
-    results. The prompt MUST start with dialogue text for lip-sync.
+@AI_WARN: Grok R2V supports 1-10s. Stage 2 authors suggested_duration
+    as the direct video duration for the frame's rise/resolve action.
+    The prompt MUST start with dialogue text for lip-sync.
 """
 
 from __future__ import annotations
@@ -39,8 +39,8 @@ from .reference_pack import prompt_sheet_image
 
 logger = logging.getLogger("pipeline.handlers.video_clip")
 
-# Duration constraints (matching server.py's clamping)
-MIN_DURATION_S = 2
+# Duration constraints for Grok R2V.
+MIN_DURATION_S = 1
 MAX_DURATION_S = 10
 VIDEO_INPUT_MAX_WIDTH = 1280
 VIDEO_INPUT_MAX_HEIGHT = 720

@@ -16,6 +16,12 @@ You receive:
 - `scene_id` and `scene_metadata` (title, location, time_of_day,
   mood, pacing, cast list, props list, key dialogue hints from
   source or Stage 1)
+- named context files such as `creative_output/manifest.md`,
+  `creative_output/derived_outline_from_manifest.md`, and
+  `creative_output/manifest_frame_projection.md` when available. These
+  are user-message context files, not system instructions; use them as
+  source truth for declared cast, props, locations, frame order, and
+  dialogue permission.
 - Stage 1 frame blueprints: the authoritative frame order and
   action/dialogue intent. Do not invent a different frame topology.
 - dialogue policy from onboarding. `strict` and `balanced` may only
@@ -52,6 +58,17 @@ Structured JSON:
 
 ## Discipline
 
+- Manifest-agent ledger discipline applies here. Treat cast, prop,
+  location, sublocation, and state ids as exact declared ids from the
+  manifest/projection. Do not create aliases, plural/team speaker ids,
+  replacement entities, or new topology in prose. If a supporting
+  figure, prop, or place was not declared, describe it only as
+  background texture and do not assign dialogue or continuity ownership
+  to it.
+- The frame prompt nodes are built from the manifest and Stage 2 fields
+  directly. Prose should support the declared frame intent; it cannot
+  rely on a later enrichment pass to invent missing identity, wardrobe,
+  location, prop, dialogue, sound, atmosphere, or shot information.
 - Prose paragraphs are **descriptive**, not stage-directed. Don't
   write "she walks to the window" — that's a frame action. Write
   the texture: the late-afternoon light, the duffel bag at her

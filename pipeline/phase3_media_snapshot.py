@@ -17,6 +17,16 @@ def graph_media_snapshot(graph: Any) -> dict[str, Any]:
             }
         return out
 
+    def age_variant_media(age_variants: Any) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for tag, age_variant in (age_variants or {}).items():
+            out[str(tag)] = {
+                "image_path": getattr(age_variant, "image_path", None),
+                "media_path": getattr(age_variant, "media_path", None),
+                "states": variant_media(getattr(age_variant, "states", None)),
+            }
+        return out
+
     return {
         "cast": {
             cast_id: {
@@ -25,6 +35,7 @@ def graph_media_snapshot(graph: Any) -> dict[str, Any]:
                 "storage_object_path": getattr(node, "storage_object_path", None),
                 "storage_bucket": getattr(node, "storage_bucket", None),
                 "state_variants": variant_media(getattr(node, "state_variants", None)),
+                "age_variants": age_variant_media(getattr(node, "age_variants", None)),
             }
             for cast_id, node in (getattr(graph, "cast", None) or {}).items()
         },
@@ -36,7 +47,10 @@ def graph_media_snapshot(graph: Any) -> dict[str, Any]:
                 "storage_bucket": getattr(node, "storage_bucket", None),
                 "media_path": getattr(node, "media_path", None),
             }
-            for loc_id, node in (getattr(graph, "locations", None) or {}).items()
+            for loc_id, node in {
+                **(getattr(graph, "locations", None) or {}),
+                **(getattr(graph, "sublocations", None) or {}),
+            }.items()
         },
         "props": {
             prop_id: {
@@ -75,9 +89,24 @@ def apply_graph_media_snapshot(graph: Any, snapshot: dict[str, Any]) -> int:
                 continue
             for field in ("image_path", "media_path", "storage_object_path", "storage_bucket"):
                 set_if_present(variant, field, variant_data.get(field))
+        for age_tag, age_data in (data.get("age_variants") or {}).items():
+            age_variant = (getattr(node, "age_variants", None) or {}).get(age_tag)
+            if age_variant is None:
+                continue
+            for field in ("image_path", "media_path"):
+                set_if_present(age_variant, field, age_data.get(field))
+            for state_tag, variant_data in (age_data.get("states") or {}).items():
+                variant = (getattr(age_variant, "states", None) or {}).get(state_tag)
+                if variant is None:
+                    continue
+                for field in ("image_path", "media_path", "storage_object_path", "storage_bucket"):
+                    set_if_present(variant, field, variant_data.get(field))
 
     for loc_id, data in (snapshot.get("locations") or {}).items():
-        node = (getattr(graph, "locations", None) or {}).get(loc_id)
+        node = (
+            (getattr(graph, "locations", None) or {}).get(loc_id)
+            or (getattr(graph, "sublocations", None) or {}).get(loc_id)
+        )
         if node is None:
             continue
         for field in ("primary_image_path", "image_status", "storage_object_path", "storage_bucket", "media_path"):

@@ -1,4 +1,4 @@
-# Field Definitions — REP-overlay authoring targets
+# Field Definitions — Stage 2 authoring targets
 
 Single source of truth for what each author-target field means. Agents
 reading this should treat the definition as the contract for what
@@ -173,7 +173,7 @@ belong on their dedicated nodes (`CastNode`, `CastStateVariant`,
 - **species** — defaults to `"human"`; for non-human cast set this to a tag declared in `WorldContext.species_records` (e.g. `twilek`, `vulcan`, `dragon`). `CastIdentity.species` carries the same resolved tag so the renderer locks biology before any age or state pass.
 - **age** — concrete age or age band (`16`, `mid_30s`, `young_adult`, `elderly`). This is the **default age** the composite renders and the active age every frame inherits unless a variant overrides.
 - **age_variants** — `dict[tag → CastAgeVariant]`. The second tier of the cast→age→state ownership chain — every age period this cast steps through. The **cast owns the age**, the **age owns its states**, and every state is addressed by the composite ID `<cast_id>_<age_tag>_<state_tag>`. Declare a variant here whenever a flashback, time-skip, or parallel-lineage scene shows this cast at a non-default age; declare its `states` map so each age has its own wardrobe set. Phase 4 renders a CastIdentity image for each age first, then renders each age-owned CastStateVariant from that age identity lock.
-- **identity** — `CastIdentity` sub-node. The detailed REP-overlay fields (head, eyes, hair, face, build, etc.). `age_descriptor` here is the legacy field; the top-level `age` above wins when both are present.
+- **identity** — `CastIdentity` sub-node. The detailed physical fields (head, eyes, hair, face, build, etc.). `age_descriptor` here is the legacy field; the top-level `age` above wins when both are present.
 - **state_variants** — `dict[state_tag → CastStateVariant]`. The cast's default-age states (the synthetic age tag `default` in the composite id). Each entry is a **temporal slice of how the cast appears clothed** at a specific stretch of the story — wardrobe + condition + accessories at that moment. A cast at one age commonly has 1–5 states (base + work uniform + ceremony + injured + soaked, etc.). **The cast-state is the addressing primitive** — every frame's `cast_visible[*].state` references a tag here, and downstream context packs treat the composite `<cast_id>_<age_tag>_<state_tag>` as the unit, never a bare `cast_id`.
 
 ## CastIdentity

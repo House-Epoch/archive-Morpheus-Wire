@@ -111,18 +111,18 @@ def _write_resume_project(base: Path, *, downstream_current: bool, include_manif
         os.utime(path, (output_mtime, output_mtime))
 
 
-def test_phase2_reuse_ignores_retired_legacy_staleness_when_manifest_is_valid(tmp_path):
+def test_phase2_reuse_never_skips_mandatory_node_rep_runtime(tmp_path):
     _write_resume_project(tmp_path, downstream_current=True)
 
     issues = phase_2_reuse_issues(tmp_path)
 
     assert "creative_output.md is stale relative to scene drafts" not in issues
-    assert issues == []
+    assert issues == ["Phase 2 node-REP is mandatory and runs during the pipeline phase"]
 
 
-def test_phase2_reuse_requires_manifest_even_when_legacy_outputs_exist(tmp_path):
+def test_phase2_reuse_defers_manifest_gate_to_phase_runtime(tmp_path):
     _write_resume_project(tmp_path, downstream_current=False, include_manifest=False)
 
     issues = phase_2_reuse_issues(tmp_path)
 
-    assert issues == ["creative_output/manifest.md missing"]
+    assert issues == ["Phase 2 node-REP is mandatory and runs during the pipeline phase"]

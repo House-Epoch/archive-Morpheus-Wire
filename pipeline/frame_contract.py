@@ -8,12 +8,12 @@ loop — the cache would say "Phase 3 done" while the UI gate said "0/N
 frames ready" and rolled the workspace back, then the next click
 re-hit the cache, ad infinitum.
 
-The canonical answer lives here. The fields below are what the manifest
-parser writes onto `FrameNode` AND that serialize to disk (no
-`exclude=True` fields like `action_summary` /
-`video_optimized_prompt_block` / `visual_flow_element` — those are
-prompt-time computed scratch that does NOT survive a save/load cycle,
-so gating on them guarantees the cache can never be accepted).
+The canonical answer lives here. The fields below are the minimum
+frame-readiness surface shared by the parser and web UI. Stage 2 also
+persists video-direction fields such as `action_summary`,
+`video_optimized_prompt_block`, `visual_flow_element`, and
+`suggested_duration`, but readiness stays focused on durable visual fields
+so older graphs can still be inspected and repaired.
 
 If you need to add a new "frame is ready" check, add it here and call
 it from both sides. Do not introduce a parallel predicate.

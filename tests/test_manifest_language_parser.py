@@ -1881,5 +1881,5 @@ def test_manifest_phase_two_progress_uses_manifest_checkpoint(tmp_path):
     )
 
     assert progress["activePhase"] == 2
-    assert progress["message"] == "Validating manifest checkpoint..."
+    assert progress["message"] == "Running Stage 2 frame contracts..."
     assert progress["subProgress"] is None

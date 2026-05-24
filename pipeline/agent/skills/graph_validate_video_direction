@@ -2,7 +2,7 @@
 """graph_validate_video_direction — Validate that all frames have video direction data.
 
 Checks every FrameNode for:
-  - suggested_duration is set (minimum 2)
+  - suggested_duration is set (minimum 1)
   - action_summary is non-empty
   - Dialogue frames have dialogue_ids linked
   - Duration stays within the video model range (dialogue frames may use the cap)

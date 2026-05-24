@@ -2,9 +2,9 @@
 
 The two builders here run AFTER the manifest stage produces a populated
 `NarrativeGraph`. They join scene + cast + location + prop data into
-single self-contained payloads that downstream Ripple Protocol workers
-read as their sole input — so each worker sees one tidy bundle instead
-of having to traverse the whole graph.
+single self-contained payloads that downstream frame, image, and video
+assemblers read as their sole input, so each consumer sees one tidy
+bundle instead of having to traverse the whole graph.
 
 There is **no LLM here**. Both builders are pure code; deterministic
 input ↔ output. Failures surface as missing keys / empty fields rather
@@ -134,7 +134,7 @@ def _resolve_active_state_for_cast(
 def _spatial_relations_for_beat(beat: BeatNode | None) -> list[str]:
     """Pull all per-cast `relational_position` lines visible from this beat.
 
-    The Ripple Protocol stores spatial relations on each FrameCastVisible
+    Stage 2 stores spatial relations on each FrameCastVisible
     (`relational_position` list) and on `blocking_preferences.relational_position`.
     Until a dedicated `BeatNode.spatial_relations` field exists, we treat
     the per-cast lines as the de-facto beat-level relation pool.

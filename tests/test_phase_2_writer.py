@@ -31,6 +31,7 @@ def _context(
         phase_timers={},
         single_manifest_mode_enabled=lambda: manifest_mode,
         run_legacy_prose_writer=lambda dry_run, timers: calls.append(("legacy_writer", dry_run, timers)),
+        run_node_rep_writer=lambda dry_run, timers: calls.append(("node_rep_writer", dry_run, timers)),
         timer_factory=FakeTimer,
         manifest_doc_path=lambda base: manifest_path,
         manifest_document_issues=lambda base: calls.append(("manifest_issues", base)) or list(issues or []),
@@ -66,17 +67,19 @@ def test_run_phase_2_writer_manifest_dry_run_advances(tmp_path: Path) -> None:
     assert not any(call[0] == "save_phase_report" for call in calls)
 
 
-def test_run_phase_2_writer_manifest_success_saves_report_and_advances(tmp_path: Path) -> None:
+def test_run_phase_2_writer_manifest_success_runs_node_rep(tmp_path: Path) -> None:
     calls: list[Any] = []
     manifest_path = tmp_path / "creative_output" / "manifest.md"
     manifest_path.parent.mkdir(parents=True)
     manifest_path.write_text("manifest", encoding="utf-8")
 
-    run_phase_2_writer(_context(tmp_path, calls, manifest_mode=True), dry_run=False)
+    context = _context(tmp_path, calls, manifest_mode=True)
+    run_phase_2_writer(context, dry_run=False)
 
     assert ("manifest_issues", tmp_path) in calls
-    assert ("save_phase_report", 2, "manifest_compatibility_checkpoint", 1) in calls
-    assert ("advance_phase", 2, 3, False) in calls
+    assert ("node_rep_writer", False, context.phase_timers) in calls
+    assert not any(call[0] == "save_phase_report" for call in calls)
+    assert not any(call[0] == "advance_phase" for call in calls)
 
 
 def test_run_phase_2_writer_manifest_issues_block_and_fail(tmp_path: Path) -> None:

@@ -89,7 +89,7 @@ SPEAKER NAME
 ///FRAME_CONTRACT: beat_id=<exact ///BEAT id> | local_frame=1
 | action_summary: concise visible action for video generation
 | video_optimized_prompt_block: dense visual summary preserving action, blocking, environment, and mood
-| suggested_duration: 2-10 integer seconds for this clip; dialogue frames must be long enough for the spoken line, capped at 10
+| suggested_duration: 1-10 integer seconds for this clip; this imports directly as the video generation duration, so dialogue frames must be long enough for the spoken line, capped at 10
 | visual_flow_element: establishment|motion|dialogue|reaction|action|weight
 | emotional_arc: rising|falling|static|peak|release
 | composition.shot: wide|medium|medium_two_shot|close_up

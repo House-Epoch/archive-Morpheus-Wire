@@ -105,8 +105,12 @@ KINETIC_STYLE_HINT: dict[str, str] = {
     "chiaroscuro_3d":     "Motion physics: 3d-render",
 }
 
-# Native runtime floor/ceiling enforced by server.py for grok-video clips.
-MIN_VIDEO_DURATION_SECONDS = 2
+# Native runtime floor/ceiling for grok-video clips.
+#
+# Stage 2 authors `suggested_duration` as the direct video duration for the
+# frame's rise/resolve action. Grok R2V supports 1-10s, so keep the runtime
+# floor aligned with that authored contract.
+MIN_VIDEO_DURATION_SECONDS = 1
 MAX_VIDEO_DURATION_SECONDS = 10
 def _frame_beat_id(frame: dict | object) -> str:
     """Return canonical beat id while accepting legacy frame payloads."""
@@ -1885,6 +1889,16 @@ def _formula_default_duration(frame: dict, tag: str) -> int:
     return min(max(duration, MIN_VIDEO_DURATION_SECONDS), MAX_VIDEO_DURATION_SECONDS)
 
 
+def _coerce_authored_video_duration(value: Any) -> int | None:
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return None
+    if numeric <= 0:
+        return None
+    return int(min(MAX_VIDEO_DURATION_SECONDS, max(MIN_VIDEO_DURATION_SECONDS, math.ceil(numeric))))
+
+
 def _resolve_video_duration(
     graph: NarrativeGraph,
     frame_id: str,
@@ -1895,6 +1909,7 @@ def _resolve_video_duration(
 ) -> dict[str, object]:
     formula_duration = _formula_default_duration(frame, "")
     authored_duration = frame.get("suggested_duration") if isinstance(frame, dict) else getattr(frame, "suggested_duration", None)
+    authored_direct_duration = _coerce_authored_video_duration(authored_duration)
     dialogue_lines = [turn.line for turn in packet.audio.turns if _normalize_ws(turn.line)]
     dialogue_turns = packet.audio.turns
     env_intensity = dialogue_turns[0].env_intensity if dialogue_turns else ""
@@ -1904,8 +1919,6 @@ def _resolve_video_duration(
         duration_candidates: list[tuple[str, float]] = [("dialogue_floor", float(dialogue_floor))]
     else:
         duration_candidates = [("formula_default", float(formula_duration))]
-    if authored_duration and MIN_VIDEO_DURATION_SECONDS <= authored_duration <= MAX_VIDEO_DURATION_SECONDS:
-        duration_candidates.append(("authored_duration", float(authored_duration)))
 
     dialogue_timing: dict[str, float | int | bool] | None = None
     duration_allocation_details: list[dict[str, object]] = []
@@ -1965,6 +1978,28 @@ def _resolve_video_duration(
                 tempo=primary_voice_tempo,
                 env_intensity=env_intensity or "",
             )
+
+    if authored_direct_duration is not None:
+        if extension_plans:
+            dialogue_fit_status = "extension_required"
+        elif dialogue_lines and dialogue_timing and float(dialogue_timing["recommended_duration"]) > authored_direct_duration:
+            dialogue_fit_status = "authored_duration_may_truncate_dialogue"
+        elif dialogue_lines and multi_frame_dialogue:
+            dialogue_fit_status = "span_allocated"
+        elif dialogue_lines:
+            dialogue_fit_status = "fits"
+        else:
+            dialogue_fit_status = "no_dialogue"
+        return {
+            "duration": authored_direct_duration,
+            "recommended_duration": float(authored_direct_duration),
+            "duration_reason": "authored_suggested_duration_direct",
+            "dialogue_fit_status": dialogue_fit_status,
+            "dialogue_timing": dialogue_timing,
+            "duration_allocation_details": duration_allocation_details,
+            "dialogue_extension_required": bool(extension_plans),
+            "dialogue_extension_plans": extension_plans,
+        }
 
     if extension_plans:
         primary_duration = max(
@@ -2227,30 +2262,15 @@ def _frame_visible_cast_lines(
                 active_age = _compact_text(cast_node.age)
             if active_age:
                 details.append(f"age: {active_age}")
-        # Compute the cast-age-state composite ID for this appearance so
-        # the frame prompt shows the canonical addressable triple
-        # `<cast_id>_<age_tag>_<state_tag>` for the visible cast-state.
-        # Falls back to bare `state: <tag>` if any tier is missing.
-        composite_state_id = ""
+        # Frame prompt text should name the declared state tag, not mint a
+        # cast/age/state composite identifier. Age is already emitted as its
+        # own field above, and the reference image locks the rendered variant.
+        state_tag_for_prompt = ""
         if item is not None:
-            try:
-                from pipeline.graph.schema_support import (
-                    CAST_DEFAULT_AGE_TAG,
-                    cast_state_composite_id,
-                )
-                state_tag_value = _compact_prompt_value(
-                    getattr(item, "active_state_tag", "")
-                    or getattr(item, "state", "")
-                )
-                age_tag_value = _compact_prompt_value(
-                    getattr(item, "active_age", "") or getattr(cast_node, "age", "") or CAST_DEFAULT_AGE_TAG
-                )
-                if state_tag_value:
-                    composite_state_id = cast_state_composite_id(
-                        cast_id, age_tag_value, state_tag_value
-                    )
-            except Exception:  # noqa: BLE001 — prompt assembly must never fail on a helper import
-                composite_state_id = ""
+            state_tag_for_prompt = _compact_prompt_value(
+                getattr(item, "active_state_tag", "")
+                or getattr(item, "state", "")
+            )
         if item is not None:
             for label_name, value in (
                 ("position", getattr(item, "position", "")),
@@ -2259,7 +2279,7 @@ def _frame_visible_cast_lines(
                 ("head_facing", getattr(item, "head_facing", "")),
                 ("body_facing", getattr(item, "body_facing", "")),
                 ("posture", getattr(item, "posture", "")),
-                ("state", composite_state_id or getattr(item, "state", "")),
+                ("state", state_tag_for_prompt),
                 ("action", getattr(item, "action", "")),
                 ("movement", getattr(item, "movement", "")),
                 ("acting_cue", getattr(item, "acting_cue", "")),
@@ -2892,19 +2912,22 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         env_intensity=env_intensity,
     ) if dialogue_line_all else None
     authored_duration = getattr(frame, "suggested_duration", None)
-    duration_candidates: list[tuple[str, float]] = [("formula_default", float(_formula_default_duration(frame, "")))]
-    if authored_duration and MIN_VIDEO_DURATION_SECONDS <= authored_duration <= MAX_VIDEO_DURATION_SECONDS:
-        duration_candidates.append(("authored_duration", float(authored_duration)))
-    if dialogue_timing:
-        duration_candidates.append(("dialogue_timing", float(dialogue_timing["recommended_duration"])))
-    duration_reason, recommended_duration_float = max(duration_candidates, key=lambda item: item[1])
+    authored_direct_duration = _coerce_authored_video_duration(authored_duration)
+    if authored_direct_duration is not None:
+        duration_reason = "authored_suggested_duration_direct"
+        recommended_duration_float = float(authored_direct_duration)
+    else:
+        duration_candidates: list[tuple[str, float]] = [("formula_default", float(_formula_default_duration(frame, "")))]
+        if dialogue_timing:
+            duration_candidates.append(("dialogue_timing", float(dialogue_timing["recommended_duration"])))
+        duration_reason, recommended_duration_float = max(duration_candidates, key=lambda item: item[1])
 
     dialogue_extension_required = bool(
         getattr(frame, "video_extension_required", False)
         or any(bool(record.get("video_extension_required", False)) for record in dialogue_records)
     )
     dialogue_extension_plans: list[dict[str, object]] = []
-    if dialogue_extension_required:
+    if dialogue_extension_required and authored_direct_duration is None:
         primary_record = next(
             (record for record in dialogue_records if bool(record.get("video_extension_required", False))),
             dialogue_records[0] if dialogue_records else {},
@@ -2945,6 +2968,8 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     recommended_duration = round(recommended_duration_float, 2)
     if dialogue_extension_required:
         dialogue_fit_status = "extension_required"
+    elif authored_direct_duration is not None and dialogue_line_all and dialogue_timing and float(dialogue_timing["recommended_duration"]) > authored_direct_duration:
+        dialogue_fit_status = "authored_duration_may_truncate_dialogue"
     elif dialogue_line_all and recommended_duration_float > MAX_VIDEO_DURATION_SECONDS:
         dialogue_fit_status = "capped_to_model_max"
     elif dialogue_line_all:
