@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import { MorpheusRibbonAnimation } from './MorpheusRibbonAnimation';
 
 // Boot / access loading screen — ported from the brand Loading.html.
@@ -20,6 +21,9 @@ interface LoadingScreenProps {
   compact?: boolean;
   showProgress?: boolean;
   bottomNote?: string;
+  showBackButton?: boolean;
+  onBack?: () => void;
+  backLabel?: string;
   // Total expected duration in seconds for the ambient progress line. The
   // line fills to 100 % over this window. 34 s matches the loader's original
   // "warming the wire" arc.
@@ -84,6 +88,9 @@ export function LoadingScreen({
   compact = false,
   showProgress = true,
   bottomNote = 'Dream · Connect · Build',
+  showBackButton,
+  onBack,
+  backLabel = 'Back',
   totalDurationSeconds = 34,
 }: LoadingScreenProps) {
   // Build the headline cycle. If a `message` is provided, prepend it as the
@@ -123,6 +130,17 @@ export function LoadingScreen({
     return () => cancelAnimationFrame(raf);
   }, [totalDurationSeconds]);
 
+  const shouldShowBackButton = showBackButton ?? !compact;
+  const handleBack = () => {
+    if (onBack) {
+      onBack();
+      return;
+    }
+    if (window.history.length > 1) {
+      window.history.back();
+    }
+  };
+
   return (
     <section
       className={`mw-loader ${compact ? 'mw-loader-compact' : ''}`.trim()}
@@ -138,6 +156,13 @@ export function LoadingScreen({
       <div className="mw-loader-bg-vignette" aria-hidden />
       <div className="mw-loader-bg-grid" aria-hidden />
       <div className="mw-loader-bg-noise" aria-hidden />
+
+      {shouldShowBackButton ? (
+        <button type="button" className="mw-loader-back" onClick={handleBack} aria-label={backLabel}>
+          <ArrowLeft size={16} strokeWidth={1.8} aria-hidden />
+          <span>{backLabel}</span>
+        </button>
+      ) : null}
 
       <div className="mw-loader-shell">
         <main className="mw-loader-stage">
