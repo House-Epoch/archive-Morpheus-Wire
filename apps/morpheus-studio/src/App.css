@@ -2352,11 +2352,6 @@
   padding: 16px;
 }
 
-.featured-demo-tour-timeline .timeline-bar-content.is-vertical-scroll-locked {
-  overscroll-behavior: contain;
-  touch-action: pan-x;
-}
-
 .featured-demo-tour-timeline .timeline-frame {
   padding: 0;
   border: 0;
@@ -11186,6 +11181,11 @@ button.outline-section-item {
     radial-gradient(ellipse at left center, var(--timeline-edge-left-core, transparent) 0%, var(--timeline-edge-left-color, transparent) 42%, transparent 100%) left center / 15% 100% no-repeat,
     radial-gradient(ellipse at right center, var(--timeline-edge-right-core, transparent) 0%, var(--timeline-edge-right-color, transparent) 42%, transparent 100%) right center / 15% 100% no-repeat;
   transition: background 120ms linear;
+}
+
+.timeline-bar-content.is-vertical-scroll-locked {
+  overscroll-behavior: contain;
+  touch-action: pan-x;
 }
 
 .timeline-bar-content.is-edge-scroll-left {

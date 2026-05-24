@@ -490,10 +490,14 @@ test.describe('@smoke landing brand animation', () => {
       .poll(async () => page.evaluate(() => getComputedStyle(document.body).overflowY))
       .toBe('hidden');
 
-    await page.mouse.wheel(0, 540);
-    await page.waitForTimeout(80);
-    const lockedScrollY = await page.evaluate(() => window.scrollY);
-    expect(Math.abs(lockedScrollY - initialScrollY)).toBeLessThanOrEqual(1);
+    const testYPositions = [box.y + 10, box.y + box.height / 2, box.y + box.height - 10];
+    for (const yPosition of testYPositions) {
+      await page.mouse.move(box.x + box.width - 4, yPosition);
+      await page.mouse.wheel(0, 540);
+      await page.waitForTimeout(80);
+      const lockedScrollY = await page.evaluate(() => window.scrollY);
+      expect(Math.abs(lockedScrollY - initialScrollY)).toBeLessThanOrEqual(1);
+    }
 
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await expect

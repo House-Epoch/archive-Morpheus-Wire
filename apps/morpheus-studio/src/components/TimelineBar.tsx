@@ -340,6 +340,7 @@ export function TimelineBar() {
     intensity: 0,
   });
   const edgeScrollLastTimestampRef = useRef<number | null>(null);
+  const lockedWindowScrollYRef = useRef<number | null>(null);
   const [uploadTargetFrame, setUploadTargetFrame] = useState<string | null>(null);
   const draftTimingsRef = useRef<Record<string, FrameTimingDraft>>({});
   const resizeStateRef = useRef<ResizeState | null>(null);
@@ -392,6 +393,7 @@ export function TimelineBar() {
   const activePlayableIndex = activeClipSegment
     ? videoClipSegments.findIndex((segment) => segment.id === activeClipSegment.id)
     : -1;
+  const isVerticalScrollLocked = edgeScrollState.direction !== null;
 
   const getDialoguesForFrame = (frame: TimelineFrame): DialogueBlock[] => {
     return dialoguesForFrame(frame, dialogueBlocks);
@@ -594,6 +596,60 @@ export function TimelineBar() {
       stopEdgeHoverScroll();
     }
   }, [isTimelineCollapsed, resizeState, stopEdgeHoverScroll]);
+
+  useEffect(() => {
+    if (!isVerticalScrollLocked) {
+      lockedWindowScrollYRef.current = null;
+      return;
+    }
+
+    const previousBodyOverflowY = document.body.style.overflowY;
+    const previousHtmlOverscrollBehaviorY = document.documentElement.style.getPropertyValue('overscroll-behavior-y');
+    lockedWindowScrollYRef.current = window.scrollY;
+    document.body.style.overflowY = 'hidden';
+    document.documentElement.style.setProperty('overscroll-behavior-y', 'contain');
+
+    return () => {
+      document.body.style.overflowY = previousBodyOverflowY;
+      if (previousHtmlOverscrollBehaviorY) {
+        document.documentElement.style.setProperty('overscroll-behavior-y', previousHtmlOverscrollBehaviorY);
+      } else {
+        document.documentElement.style.removeProperty('overscroll-behavior-y');
+      }
+      lockedWindowScrollYRef.current = null;
+    };
+  }, [isVerticalScrollLocked]);
+
+  useEffect(() => {
+    const rail = timelineScrollRef.current;
+    if (!rail) {
+      return undefined;
+    }
+
+    const handleLockedWheel = (event: WheelEvent) => {
+      if (!edgeScrollStateRef.current.direction) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (event.deltaX !== 0) {
+        const maxScrollLeft = Math.max(0, rail.scrollWidth - rail.clientWidth);
+        rail.scrollLeft = Math.max(0, Math.min(maxScrollLeft, rail.scrollLeft + event.deltaX));
+      }
+
+      const lockedScrollY = lockedWindowScrollYRef.current;
+      if (lockedScrollY !== null && Math.abs(window.scrollY - lockedScrollY) > 1) {
+        window.scrollTo(window.scrollX, lockedScrollY);
+      }
+    };
+
+    rail.addEventListener('wheel', handleLockedWheel, { passive: false, capture: true });
+    return () => {
+      rail.removeEventListener('wheel', handleLockedWheel, true);
+    };
+  }, [isTimelineCollapsed]);
 
   useEffect(() => {
     setTimelineWindowCenterIndex((current) => Math.max(0, Math.min(timelineFrames.length - 1, current)));
@@ -1708,6 +1764,7 @@ export function TimelineBar() {
             'timeline-bar-content',
             edgeScrollState.direction === 'left' ? 'is-edge-scroll-left' : '',
             edgeScrollState.direction === 'right' ? 'is-edge-scroll-right' : '',
+            isVerticalScrollLocked ? 'is-vertical-scroll-locked' : '',
           ].filter(Boolean).join(' ')}
           style={timelineEdgeStyle}
           onScroll={handleTimelineScroll}
