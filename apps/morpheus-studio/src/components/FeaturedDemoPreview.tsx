@@ -790,7 +790,6 @@ function FeaturedDemoTour({
                 </div>
               </div>
             </div>
-            <DemoVideoClipStrip frames={visibleFrames} videoUrl={demo.overviewVideoUrl || null} posterUrl={videoPoster} />
           </div>
         </section>
       </div>
@@ -1188,83 +1187,6 @@ function DemoTimelineStrip({
       >
         <div className={`timeline-rail timeline-linear-strip ${mediaView === 'video' ? 'is-video-strip' : 'is-frame-strip'}`}>
           {mediaView === 'video' ? renderVideoSegment() : frames.map((frame, index) => renderFrame(frame, index))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function DemoVideoClipStrip({
-  frames,
-  videoUrl,
-  posterUrl,
-}: {
-  frames: FeaturedDemoFrame[];
-  videoUrl: string | null;
-  posterUrl?: string;
-}) {
-  const duration = frames.reduce((total, frame) => total + (frame.duration || 4), 0);
-  return (
-    <div className="timeline-bar featured-demo-video-strip">
-      <div className="timeline-bar-header">
-        <div className="timeline-bar-side">
-          <span className="timeline-bar-title">Clip timeline</span>
-          <span className="timeline-bar-meta">1 clip · {duration.toFixed(1)}s</span>
-        </div>
-        <div className="timeline-bar-side timeline-bar-side-right">
-          <div className="timeline-media-toggle">
-            <button className="timeline-media-pill active" type="button">
-              <Video size={12} />
-              Video
-            </button>
-          </div>
-        </div>
-      </div>
-      <div className="timeline-bar-content">
-        <div className="timeline-rail timeline-linear-strip is-video-strip">
-          <div className="timeline-video-segment compact bundle">
-            <div className="timeline-video-segment-shell">
-              <div className="timeline-video-segment-card selected">
-                <div className="timeline-video-segment-media">
-                  {videoUrl ? (
-                    <video
-                      className="timeline-video-segment-preview"
-                      src={videoUrl}
-                      poster={posterUrl}
-                      muted
-                      playsInline
-                      preload="metadata"
-                    />
-                  ) : (
-                    <div className="timeline-media-window-placeholder">
-                      <Play size={16} />
-                      <span>Clip pending</span>
-                    </div>
-                  )}
-                  <div className="timeline-video-sheen" />
-                  <span className="timeline-video-segment-play">
-                    <Play size={14} fill="currentColor" />
-                  </span>
-                  <div className="timeline-video-segment-stills" aria-hidden="true">
-                    {frames.map((frame) => (
-                      <span className="timeline-video-segment-still" key={`still-${frame.id}`}>
-                        {frame.imageUrl ? <img src={frame.imageUrl} alt="" /> : null}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="timeline-video-segment-meta">
-                  <span className="timeline-video-segment-kicker">Video Bundle</span>
-                  <span className="timeline-video-segment-range">
-                    #{frames[0]?.sequence ?? 1}-{frames[frames.length - 1]?.sequence ?? frames.length}
-                  </span>
-                  <span className="timeline-video-segment-detail">
-                    {frames.length} frames · {duration.toFixed(1)}s
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
     </div>
