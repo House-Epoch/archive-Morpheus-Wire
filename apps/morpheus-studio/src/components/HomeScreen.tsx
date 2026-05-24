@@ -483,7 +483,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
     () => sortedProjects.filter((project) => project.id !== featuredProject?.id),
     [featuredProject?.id, sortedProjects],
   );
-  const visibleProjects = recentProjects;
+  const visibleProjects = isManageMode ? sortedProjects : recentProjects;
   const shouldShowHomeLoading = showSplash || isInitialProjectListLoading;
   const shouldFadeHomeLoading = showSplash && isSplashFading && !isInitialProjectListLoading;
 
@@ -861,7 +861,7 @@ export function HomeScreen({ onOpenNewsMore }: HomeScreenProps = {}) {
 
           {visibleProjects.length > 0 ? (
             <div className="directory-project-grid">
-              {visibleProjects.map((project, index) => renderProjectCard(project, index + 1))}
+              {visibleProjects.map((project, index) => renderProjectCard(project, isManageMode ? index : index + 1))}
             </div>
           ) : featuredProject ? (
             <div className="directory-recent-empty">

@@ -584,7 +584,15 @@ test.describe('@smoke home project loading', () => {
     });
 
     await mountHomeScreen(page);
+    const normalTitleFontSize = await page
+      .getByTestId('project-card-project_manage')
+      .locator('.directory-project-card-title')
+      .evaluate((element) => getComputedStyle(element).fontSize);
     await page.getByTestId('home-manage-projects-toggle').click();
+    await expect(page.getByTestId('project-card-project_manage').locator('.directory-project-card-title')).toHaveCSS(
+      'font-size',
+      normalTitleFontSize,
+    );
     await page.getByTestId('project-card-manage-project_manage').getByText('Edit name').click();
     await page.locator('.directory-project-card-rename-input').fill('Renamed Build');
     await page.locator('.directory-project-card-rename-input').press('Enter');
@@ -594,6 +602,44 @@ test.describe('@smoke home project loading', () => {
 
     await page.getByTestId('project-card-manage-project_manage').getByText('Regenerate cover').click();
     await expect.poll(() => regenerateCalled).toBe(true);
+  });
+
+  test('manage mode includes the only project in all film builds', async ({ page }) => {
+    await page.route('**/bridge/projects?*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items: [
+            {
+              id: 'project_solo',
+              name: 'Solo Build',
+              description: 'Only project regression.',
+              status: 'entity_review',
+              createdAt: '2026-05-23T00:33:31.488Z',
+              updatedAt: '2026-05-23T00:45:35.507Z',
+              creativityLevel: 'balanced',
+              generationMode: 'assisted',
+              progress: 44,
+              coverImageUrl: null,
+              coverSummary: null,
+            },
+          ],
+          total: 1,
+          limit: 20,
+          offset: 0,
+          nextOffset: null,
+        }),
+      });
+    });
+
+    await mountHomeScreen(page);
+    await expect(page.getByTestId('featured-project-project_solo')).toBeVisible();
+    await expect(page.getByTestId('project-card-manage-project_solo')).toHaveCount(0);
+
+    await page.getByTestId('home-manage-projects-toggle').click();
+    await expect(page.getByTestId('project-card-manage-project_solo')).toBeVisible();
+    await expect(page.getByText('The featured project is currently the only project in the directory.')).toHaveCount(0);
   });
 
   test('keeps the loading page visible until the project list completes', async ({ page }) => {

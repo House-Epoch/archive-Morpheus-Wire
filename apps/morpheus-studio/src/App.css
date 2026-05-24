@@ -6301,57 +6301,6 @@
   text-overflow: ellipsis;
 }
 
-/* Manage mode — names display at ~6x larger font, wrap multiline so
-   they grow UPWARD from the bottom of the card. The gradient fills
-   most of the card vertically (transparent top → near-black bottom)
-   so the title stays legible against any cover. */
-.directory-project-card-wrap.is-managing .directory-project-card-namebar {
-  /* Anchor content to the BOTTOM so multi-line titles stack upward
-     from the bottom edge into the card. */
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  /* Fill ~70% of the card height so the gradient has room to fade. */
-  top: 30%;
-  padding: 14px 12px 14px;
-  background: linear-gradient(
-    180deg,
-    rgba(4, 7, 12, 0) 0%,
-    rgba(4, 7, 12, 0.32) 30%,
-    rgba(4, 7, 12, 0.78) 70%,
-    rgba(4, 7, 12, 0.96) 100%
-  );
-  /* Pull above the manage-overlay buttons in z-order so a long title
-     that wraps tall doesn't get clipped under them. pointer-events
-     stays none so clicks fall through to the action buttons. */
-  z-index: 5;
-  pointer-events: none;
-}
-
-.directory-project-card-wrap.is-managing .directory-project-card-namebar .directory-project-card-title {
-  /* Sized PROPORTIONALLY to card width using container query units (cqw)
-     instead of viewport units — at 8-col desktop each card is ~12.5%
-     of viewport which made the old 12vw clamp blow past the card edge.
-     14cqw = 14% of the wrap's inline size, capped at 28px so very wide
-     cards (e.g. tablet/manage on a smaller grid) stay readable without
-     dominating. Floor 13px so narrow grids still show text. */
-  font-size: clamp(13px, 14cqw, 28px);
-  line-height: 1.05;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  white-space: normal;
-  word-break: break-word;
-  text-overflow: clip;
-  overflow: visible;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
-}
-
-/* Container-query context — scopes the cqw unit above to each card
-   rather than the viewport. Without this, cqw falls back to vw. */
-.directory-project-card-wrap {
-  container-type: inline-size;
-}
-
 .directory-project-card-rename-input {
   width: 100%;
   background: rgba(8, 12, 18, 0.85);
