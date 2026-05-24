@@ -531,14 +531,10 @@ async def bridge_project_cover(
 
     deps.gateway_log(
         logging.INFO,
-        "bridge_cover_placeholder",
+        "bridge_cover_missing",
         project_id=project_id,
     )
-    return RedirectResponse(
-        placeholder_project_cover_url(project_id),
-        status_code=307,
-        headers={"Cache-Control": COVER_PLACEHOLDER_CACHE_CONTROL},
-    )
+    raise HTTPException(status_code=404, detail="Project cover is not available yet.")
 
 
 async def bridge_upload_project_cover(

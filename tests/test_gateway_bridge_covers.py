@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from PIL import Image
+from fastapi import HTTPException
 from starlette.datastructures import Headers, UploadFile
 
 from web.routes import gateway_bridge_covers
@@ -142,3 +143,24 @@ def test_bridge_regenerate_project_cover_writes_fallback_when_generator_fails(tm
     assert cover_path.exists()
     assert gateway_bridge_covers.bridge_cover_is_valid(cover_path.parent.parent)
     assert calls["touch"][0] == ("owner_1", "project_1")
+
+
+def test_bridge_project_cover_missing_returns_not_available(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    deps = _deps(tmp_path, calls)
+
+    import asyncio
+
+    try:
+        asyncio.run(
+            gateway_bridge_covers.bridge_project_cover(
+                "project_1",
+                object(),
+                deps=deps,
+            )
+        )
+    except HTTPException as exc:
+        assert exc.status_code == 404
+        assert exc.detail == "Project cover is not available yet."
+    else:
+        raise AssertionError("missing project cover should return 404")

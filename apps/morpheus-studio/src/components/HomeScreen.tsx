@@ -82,6 +82,12 @@ function projectPhaseStage(status: string): number {
   }
 }
 
+function recoverableProjectCoverUrl(project: Project): string {
+  const updatedAt = new Date(project.updatedAt).getTime();
+  const cacheHint = Number.isFinite(updatedAt) && updatedAt > 0 ? String(updatedAt) : 'eligible';
+  return `/bridge/projects/${encodeURIComponent(project.id)}/cover?v=${encodeURIComponent(cacheHint)}`;
+}
+
 function ProjectCoverPlaceholder({ projectName, className = '' }: { projectName: string; className?: string }) {
   return (
     <div
@@ -131,6 +137,7 @@ export function HomeScreen() {
   const [regeneratingCoverId, setRegeneratingCoverId] = useState<string | null>(null);
   const [coverDragOverId, setCoverDragOverId] = useState<string | null>(null);
   const [coverCacheBusters, setCoverCacheBusters] = useState<Record<string, number>>({});
+  const [coverImageFailedIds, setCoverImageFailedIds] = useState<Record<string, boolean>>({});
   const [shareToastId, setShareToastId] = useState<string | null>(null);
 
   const handleRenameProject = useCallback(
@@ -160,6 +167,7 @@ export function HomeScreen() {
       const result = await bridgeService.regenerateProjectCover(projectId);
       const bustedAt = Date.now();
       setCoverCacheBusters((prev) => ({ ...prev, [projectId]: bustedAt }));
+      setCoverImageFailedIds((prev) => ({ ...prev, [projectId]: false }));
       setDisplayProjects((prev) =>
         prev.map((p) =>
           p.id === projectId
@@ -208,6 +216,7 @@ export function HomeScreen() {
         const result = await bridgeService.uploadProjectCover(projectId, file);
         const bustedAt = Date.now();
         setCoverCacheBusters((prev) => ({ ...prev, [projectId]: bustedAt }));
+        setCoverImageFailedIds((prev) => ({ ...prev, [projectId]: false }));
         // Bust the cover image cache for this project so the new one
         // shows up immediately.
         setDisplayProjects((prev) =>
@@ -492,7 +501,9 @@ export function HomeScreen() {
   const shouldFadeHomeLoading = showSplash && isSplashFading && !isInitialProjectListLoading;
 
   const coverForProject = (project: Project) => {
-    const primary = withBridgeAccessToken(project.coverImageUrl);
+    const primary =
+      withBridgeAccessToken(project.coverImageUrl) ||
+      withBridgeAccessToken(recoverableProjectCoverUrl(project));
     const bust = coverCacheBusters[project.id];
     if (!primary) return null;
     return bust ? `${primary}${primary.includes('?') ? '&' : '?'}coverUpload=${bust}` : primary;
@@ -504,7 +515,8 @@ export function HomeScreen() {
     options: { eager?: boolean; placeholderClassName?: string } = {},
   ) => {
     const coverImageUrl = coverForProject(project);
-    if (!coverImageUrl) {
+    const shouldShowPlaceholder = !coverImageUrl || (coverImageFailedIds[project.id] && !project.coverImageUrl);
+    if (shouldShowPlaceholder) {
       return (
         <ProjectCoverPlaceholder
           projectName={project.name}
@@ -518,6 +530,7 @@ export function HomeScreen() {
         alt={project.name}
         className={className}
         eager={options.eager}
+        onErrored={() => setCoverImageFailedIds((prev) => ({ ...prev, [project.id]: true }))}
       />
     );
   };
