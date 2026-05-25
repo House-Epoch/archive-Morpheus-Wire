@@ -40,6 +40,10 @@ import './BillingModal.css';
 type Tab = 'wallet' | 'credits' | 'plan';
 type Phase = 'browse' | 'pay' | 'done';
 
+// Featured plan — gold "Most popular" treatment. Mirrors config.ts where
+// Creator is the featured pricing tier.
+const FEATURED_TIER_ID = 'creator';
+
 const TXN_LABELS: Record<string, string> = {
   pack_purchase: 'Credit pack',
   subscription_grant: 'Subscription',
@@ -266,9 +270,18 @@ export default function BillingModal() {
           {(balance?.balance_credits ?? 0).toFixed(2)} <span>credits</span>
         </div>
         <div className="billing-lifetime">
-          <span>Purchased {(balance?.lifetime_purchased ?? 0).toFixed(2)}</span>
-          <span>Spent {(balance?.lifetime_spent ?? 0).toFixed(2)}</span>
-          <span>Granted {(balance?.lifetime_granted ?? 0).toFixed(2)}</span>
+          <div className="billing-stat">
+            <span className="billing-stat-label">Purchased</span>
+            <span className="billing-stat-value">{(balance?.lifetime_purchased ?? 0).toFixed(2)}</span>
+          </div>
+          <div className="billing-stat">
+            <span className="billing-stat-label">Spent</span>
+            <span className="billing-stat-value">{(balance?.lifetime_spent ?? 0).toFixed(2)}</span>
+          </div>
+          <div className="billing-stat">
+            <span className="billing-stat-label">Granted</span>
+            <span className="billing-stat-value">{(balance?.lifetime_granted ?? 0).toFixed(2)}</span>
+          </div>
         </div>
         <button type="button" className="billing-btn billing-btn-accent" style={{ marginTop: 16 }} onClick={() => setTab('credits')}>
           <CreditCard size={15} /> Add credits
@@ -308,36 +321,72 @@ export default function BillingModal() {
     </>
   );
 
-  const renderCredits = () => (
-    <>
-      {error ? <div className="billing-error">{error}</div> : null}
-      {packs.length === 0 ? (
-        <p className="billing-muted">No credit packs available.</p>
-      ) : (
-        <div className="billing-grid">
-          {packs.map((pack) => (
+  const renderCredits = () => {
+    if (packs.length === 0) {
+      return (
+        <>
+          {error ? <div className="billing-error">{error}</div> : null}
+          <p className="billing-muted">No credit packs available.</p>
+        </>
+      );
+    }
+
+    const perCredit = (p: CreditPack) => p.price_usd / p.credits;
+    const best = packs.reduce((a, b) => (perCredit(b) < perCredit(a) ? b : a), packs[0]);
+    const worst = packs.reduce((a, b) => (perCredit(b) > perCredit(a) ? b : a), packs[0]);
+    const savePct = Math.round((1 - perCredit(best) / perCredit(worst)) * 100);
+    const rest = packs.filter((p) => p.id !== best.id);
+
+    const buyButton = (pack: CreditPack) => (
+      <button
+        type="button"
+        className="billing-btn billing-btn-accent"
+        disabled={busyId !== null}
+        onClick={() => startCheckout('pack', pack.id)}
+      >
+        {busyId === pack.id ? <Loader2 size={14} className="billing-spin" /> : <Zap size={14} />} Buy
+      </button>
+    );
+
+    return (
+      <>
+        {error ? <div className="billing-error">{error}</div> : null}
+
+        <div className="billing-feature">
+          <div className="billing-feature-info">
+            {savePct > 0 ? (
+              <div className="billing-feature-badge">
+                <Sparkles size={11} /> Best value · save {savePct}%
+              </div>
+            ) : null}
+            <div className="billing-feature-name">{best.name}</div>
+            <div className="billing-feature-meta">
+              {best.credits} credits · ${perCredit(best).toFixed(3)} per credit
+            </div>
+          </div>
+          <div className="billing-feature-action">
+            <div className="billing-offer-price">${best.price_usd.toFixed(2)}</div>
+            {buyButton(best)}
+          </div>
+        </div>
+
+        <div className="billing-grid billing-grid--packs">
+          {rest.map((pack) => (
             <div key={pack.id} className="billing-offer">
               <div className="billing-offer-head">
                 <span className="billing-offer-name">{pack.name}</span>
                 <span className="billing-offer-price">${pack.price_usd.toFixed(2)}</span>
               </div>
               <div className="billing-offer-credits">{pack.credits} credits</div>
-              <div className="billing-offer-sub">${(pack.price_usd / pack.credits).toFixed(3)} per credit</div>
+              <div className="billing-offer-sub">${perCredit(pack).toFixed(3)} per credit</div>
               <div className="billing-offer-spacer" />
-              <button
-                type="button"
-                className="billing-btn billing-btn-accent"
-                disabled={busyId !== null}
-                onClick={() => startCheckout('pack', pack.id)}
-              >
-                {busyId === pack.id ? <Loader2 size={14} className="billing-spin" /> : <Zap size={14} />} Buy
-              </button>
+              {buyButton(pack)}
             </div>
           ))}
         </div>
-      )}
-    </>
-  );
+      </>
+    );
+  };
 
   const renderPlan = () => (
     <>
@@ -387,8 +436,15 @@ export default function BillingModal() {
         <div className="billing-grid">
           {tiers.map((tier) => {
             const isCurrent = (subscription?.tier_id || balance?.tier_id) === tier.id;
+            const isFeatured = tier.id === FEATURED_TIER_ID && !isCurrent;
             return (
-              <div key={tier.id} className={`billing-offer ${isCurrent ? 'is-current' : ''}`}>
+              <div
+                key={tier.id}
+                className={`billing-offer ${isCurrent ? 'is-current' : ''} ${isFeatured ? 'billing-offer--feature' : ''}`.trim()}
+              >
+                {isFeatured ? (
+                  <div className="billing-feature-badge"><Sparkles size={11} /> Most popular</div>
+                ) : null}
                 <div className="billing-offer-head">
                   <span className="billing-offer-name">
                     {tier.name}
@@ -404,7 +460,7 @@ export default function BillingModal() {
                 {!isCurrent ? (
                   <button
                     type="button"
-                    className="billing-btn billing-btn-accent"
+                    className={`billing-btn ${isFeatured ? 'billing-btn-accent' : 'billing-btn-ghost'}`}
                     disabled={busyId !== null}
                     onClick={() => startCheckout('subscription', tier.id)}
                   >
@@ -463,7 +519,7 @@ export default function BillingModal() {
             <div className="billing-header">
               <div className="billing-eyebrow">Morpheus Wire</div>
               <h2 className="billing-title">Billing &amp; Credits</h2>
-              {balance ? (
+              {balance && tab !== 'wallet' ? (
                 <div className="billing-balance-pill">
                   <Wallet size={14} />
                   <strong>{balance.balance_credits.toFixed(2)}</strong> credits
