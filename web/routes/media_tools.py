@@ -52,6 +52,10 @@ from pipeline.agent.skills.media_tools.extend_clip import (
     ExtendClipInput,
     run_extend_clip,
 )
+from pipeline.agent.skills.media_tools.transition_clips import (
+    TransitionClipsInput,
+    run_transition_clips,
+)
 from pipeline.agent.skills.media_tools.regenerate_media import (
     RegenerateMediaInput,
     run_regenerate_media,
@@ -111,6 +115,18 @@ class ExtendClipRequest(BaseModel):
 
     extend_seconds: float = Field(gt=0, le=15)
     prompt: str = ""
+
+
+class TransitionClipsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    left_frame_id: str
+    right_frame_id: str
+    kind: Literal[
+        "fade", "fadeblack", "fadewhite", "dissolve",
+        "circleopen", "circleclose", "wipeleft", "wiperight",
+    ] = "fade"
+    duration_ms: int = Field(default=500, ge=100, le=2000)
 
 
 def register_media_tools_routes(app: FastAPI) -> None:
@@ -383,4 +399,55 @@ def register_media_tools_routes(app: FastAPI) -> None:
             "model": skill_result.model,
             "added_seconds": skill_result.added_seconds,
             "manifest_commit_id": outcome.commit_id,
+        }
+
+    @app.post("/bridge/projects/{project_id}/clips/transition")
+    async def bridge_transition_clips(
+        project_id: str,
+        request: Request,
+        body: TransitionClipsRequest,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        left_rel = frame_video_path(body.left_frame_id)
+        right_rel = frame_video_path(body.right_frame_id)
+        for rel in (left_rel, right_rel):
+            if not (project_dir / rel).exists():
+                raise HTTPException(status_code=404, detail=f"clip missing: {rel}")
+
+        left_ref = MediaRef(
+            project_id=project_id, media_id=f"frame:{body.left_frame_id}",
+            kind="video", rel_path=left_rel,
+        )
+        right_ref = MediaRef(
+            project_id=project_id, media_id=f"frame:{body.right_frame_id}",
+            kind="video", rel_path=right_rel,
+        )
+        try:
+            result = run_transition_clips(
+                inp=TransitionClipsInput(
+                    left_clip=left_ref,
+                    right_clip=right_ref,
+                    kind=body.kind,
+                    duration_ms=body.duration_ms,
+                ),
+                project_dir=project_dir,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except RuntimeError as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        return {
+            "output_rel_path": result.output_rel_path,
+            "output_duration_seconds": result.output_duration_seconds,
+            "left_duration_seconds": result.left_duration_seconds,
+            "right_duration_seconds": result.right_duration_seconds,
+            "transition_kind": result.transition_kind,
+            "transition_duration_seconds": result.transition_duration_seconds,
         }

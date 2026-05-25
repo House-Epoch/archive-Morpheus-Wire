@@ -25,6 +25,7 @@ import { ClipContextMenu } from './ClipContextMenu';
 import { EditMediaModal } from './EditMediaModal';
 import { ExtendClipModal } from './ExtendClipModal';
 import { GapContextMenu } from './GapContextMenu';
+import { TransitionClipsModal } from './TransitionClipsModal';
 import {
   regenerateFrame as mediaToolsRegenerateFrame,
   revertFrame as mediaToolsRevertFrame,
@@ -802,6 +803,7 @@ export function TimelineBar() {
   >(null);
   const [editModalFrameId, setEditModalFrameId] = useState<string | null>(null);
   const [extendModalFrameId, setExtendModalFrameId] = useState<string | null>(null);
+  const [transitionModal, setTransitionModal] = useState<{ leftFrameId: string; rightFrameId: string } | null>(null);
   const [actionStatus, setActionStatus] = useState<string | null>(null);
 
   const projectId = currentProject?.id ?? null;
@@ -814,8 +816,6 @@ export function TimelineBar() {
       const gap = gapMenu;
       setGapMenu(null);
       if (action === 'extend') {
-        // Extend the LEFT clip of the gap. If the click was before the
-        // first frame, fall back to the right frame.
         const target = gap?.leftFrameId ?? gap?.rightFrameId ?? null;
         if (!target) {
           setActionStatus('extend: no clip to the left of this gap');
@@ -823,6 +823,15 @@ export function TimelineBar() {
           return;
         }
         setExtendModalFrameId(target);
+        return;
+      }
+      if (action === 'transition') {
+        if (!gap?.leftFrameId || !gap?.rightFrameId) {
+          setActionStatus('transition: requires a clip on both sides of the gap');
+          window.setTimeout(() => setActionStatus(null), 4000);
+          return;
+        }
+        setTransitionModal({ leftFrameId: gap.leftFrameId, rightFrameId: gap.rightFrameId });
         return;
       }
       setActionStatus(`${action} — coming in a follow-up slice`);
@@ -1951,6 +1960,19 @@ export function TimelineBar() {
             window.setTimeout(() => setActionStatus(null), 5000);
           }}
           onClose={() => setExtendModalFrameId(null)}
+        />
+      ) : null}
+      {transitionModal && projectId ? (
+        <TransitionClipsModal
+          projectId={projectId}
+          leftFrameId={transitionModal.leftFrameId}
+          rightFrameId={transitionModal.rightFrameId}
+          onSuccess={(outputRel) => {
+            setTransitionModal(null);
+            setActionStatus(`transition ✓ → ${outputRel}`);
+            window.setTimeout(() => setActionStatus(null), 6000);
+          }}
+          onClose={() => setTransitionModal(null)}
         />
       ) : null}
       {actionStatus ? (

@@ -150,3 +150,26 @@ export async function extendClip(
     { method: 'POST', body: JSON.stringify({ extend_seconds: options.extend_seconds, prompt: options.prompt ?? '' }) },
   );
 }
+
+export type TransitionKind =
+  | 'fade' | 'fadeblack' | 'fadewhite' | 'dissolve'
+  | 'circleopen' | 'circleclose' | 'wipeleft' | 'wiperight';
+
+export interface TransitionClipsResultPayload {
+  output_rel_path: string;
+  output_duration_seconds: number;
+  left_duration_seconds: number;
+  right_duration_seconds: number;
+  transition_kind: TransitionKind;
+  transition_duration_seconds: number;
+}
+
+export async function transitionClips(
+  projectId: string,
+  body: { left_frame_id: string; right_frame_id: string; kind: TransitionKind; duration_ms: number },
+): Promise<TransitionClipsResultPayload> {
+  return bridgeFetch<TransitionClipsResultPayload>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/clips/transition`,
+    { method: 'POST', body: JSON.stringify(body) },
+  );
+}
