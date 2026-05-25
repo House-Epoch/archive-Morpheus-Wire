@@ -64,6 +64,22 @@ def _frame_sequence(graph: NarrativeGraph) -> list[tuple[str, FrameNode]]:
     return [(frame_id, graph.frames[frame_id]) for frame_id in ordered_ids]
 
 
+def _frame_span_index(graph: NarrativeGraph) -> dict[str, int]:
+    """Map every frame to its global position for span checks.
+
+    Ordered by ``FrameNode.sequence_index`` (the canonical global ordering,
+    enforced monotonic with ``frame_order``) so span coverage stays correct
+    even when ``graph.frame_order`` is incomplete. Built once per
+    ``frame_dialogue_records`` call and reused for O(1) membership tests on the
+    per-frame prompt-assembly hot path.
+    """
+    ordered = sorted(
+        graph.frames,
+        key=lambda fid: getattr(graph.frames[fid], "sequence_index", 0) or 0,
+    )
+    return {fid: idx for idx, fid in enumerate(ordered)}
+
+
 def _legacy_dialogue_sequence(graph: NarrativeGraph) -> Iterable[tuple[str, Any]]:
     seen: set[str] = set()
     for dialogue_id in graph.dialogue_order:
@@ -217,22 +233,26 @@ def iter_frame_dialogue_records(
 
 
 def _frame_in_span(
-    graph: NarrativeGraph,
+    frame_index: dict[str, int],
     frame_id: str,
     start_frame: str,
     end_frame: str,
 ) -> bool:
-    """True if ``frame_id`` falls within the inclusive [start, end] frame span."""
+    """True if ``frame_id`` falls within the inclusive [start, end] frame span.
+
+    ``frame_index`` is a precomputed ``frame_id -> position`` map built from the
+    complete frame ordering (see ``_ordered_frame_ids``). Using a shared map
+    keeps the check O(1) on the per-frame prompt-assembly hot path and avoids
+    silently dropping coverage when ``graph.frame_order`` is incomplete.
+    """
     if not start_frame or not end_frame:
         return False
     if frame_id in (start_frame, end_frame):
         return True
-    order = graph.frame_order
-    try:
-        fi = order.index(frame_id)
-        si = order.index(start_frame)
-        ei = order.index(end_frame)
-    except ValueError:
+    fi = frame_index.get(frame_id)
+    si = frame_index.get(start_frame)
+    ei = frame_index.get(end_frame)
+    if fi is None or si is None or ei is None:
         return False
     return si <= fi <= ei
 
@@ -245,6 +265,7 @@ def frame_dialogue_records(
 ) -> list[dict[str, Any]]:
     frame = graph.frames.get(frame_id)
     linked_dialogue_ids = set(frame_dialogue_ids(frame)) if frame is not None else set()
+    frame_index = _frame_span_index(graph)
     return [
         record
         for record in iter_frame_dialogue_records(
@@ -256,7 +277,7 @@ def frame_dialogue_records(
         or record.get("primary_visual_frame") == frame_id
         or frame_id in set(record.get("reaction_frame_ids") or [])
         or _frame_in_span(
-            graph,
+            frame_index,
             frame_id,
             str(record.get("start_frame") or ""),
             str(record.get("end_frame") or ""),

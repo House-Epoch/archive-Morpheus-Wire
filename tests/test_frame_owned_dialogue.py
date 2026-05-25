@@ -316,3 +316,15 @@ def test_frame_dialogue_records_fill_intermediate_span_frames() -> None:
     assert "dlg_span_01" in ids("f_003")
     # A frame outside the span must not receive it.
     assert "dlg_span_01" not in ids("f_004")
+
+
+def test_frame_dialogue_records_span_survives_incomplete_frame_order() -> None:
+    # Span coverage must use sequence_index, not frame_order positions, so a
+    # frame present in graph.frames but missing from frame_order is still
+    # covered (would otherwise silently drop dialogue).
+    graph = _span_dialogue_graph()
+    # Drop the intermediate frame from frame_order while keeping the node.
+    graph.frame_order = ["f_001", "f_003", "f_004"]
+
+    ids = [r["dialogue_id"] for r in frame_dialogue_records(graph, "f_002")]
+    assert "dlg_span_01" in ids
