@@ -73,6 +73,43 @@ CREATIVE_FREEDOM_CONTRACTS: dict[str, dict[str, str]] = {
 DEFAULT_CREATIVE_FREEDOM = "balanced"
 DEFAULT_FRAME_BUDGET: int | None = None
 
+CREATIVE_FREEDOM_TIERS: tuple[str, ...] = ("strict", "balanced", "creative", "unbounded")
+
+# Aliases that older UIs / saved projects may carry. Mapped onto the canonical
+# tier so contract lookup and dialogue-policy enforcement never silently fall
+# back to ``balanced`` for a value that clearly meant something else.
+_CREATIVE_FREEDOM_ALIASES: dict[str, str] = {
+    "none": "strict",
+    "off": "strict",
+    "low": "strict",
+    "faithful": "strict",
+    "literal": "strict",
+    "verbatim": "strict",
+    "medium": "balanced",
+    "default": "balanced",
+    "high": "creative",
+    "loose": "creative",
+    "unbound": "unbounded",
+    "wild": "unbounded",
+    "free": "unbounded",
+    "full": "unbounded",
+    "max": "unbounded",
+    "maximum": "unbounded",
+}
+
+
+def normalize_creative_freedom_tier(value: Any) -> str:
+    """Resolve any onboarding creative-freedom value to a canonical tier.
+
+    Returns one of ``CREATIVE_FREEDOM_TIERS``. Unknown values fall back to
+    ``DEFAULT_CREATIVE_FREEDOM`` (``balanced``).
+    """
+    normalized = str(value or "").strip().lower()
+    if normalized in CREATIVE_FREEDOM_TIERS:
+        return normalized
+    return _CREATIVE_FREEDOM_ALIASES.get(normalized, DEFAULT_CREATIVE_FREEDOM)
+
+
 DEFAULT_DIALOGUE_WORKFLOW: dict = {
     "enabled": True,
     "version": "deterministic-dialogue-validation-v1",
@@ -118,7 +155,7 @@ DEFAULT_DIALOGUE_WORKFLOW: dict = {
 
 
 def creative_freedom_contract(tier: str) -> dict[str, str]:
-    normalized = (tier or "").strip().lower()
+    normalized = normalize_creative_freedom_tier(tier)
     return deepcopy(
         CREATIVE_FREEDOM_CONTRACTS.get(normalized, CREATIVE_FREEDOM_CONTRACTS[DEFAULT_CREATIVE_FREEDOM])
     )
