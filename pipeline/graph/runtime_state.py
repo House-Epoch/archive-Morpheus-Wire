@@ -311,12 +311,78 @@ def propagate_cast_state_continuity(graph: NarrativeGraph) -> int:
     parser's `scene_cast_defaults` semantics. The schema has no distinct
     "restore to base" token, so a mid-scene return to base is not expressible
     and is treated as continuation of the prior state.
+
+    `active_age` carries the same hazard: a non-default age (flashback, time
+    skip) is authored once and must persist on later same-scene frames that
+    omit it, otherwise the appearance silently reverts to the cast's default
+    age. It is forward-filled with the same per-scene scope.
     """
     frames = getattr(graph, "frames", {}) or {}
     order = [fid for fid in (getattr(graph, "frame_order", None) or []) if fid in frames]
     seen = set(order)
     order.extend(fid for fid in frames if fid not in seen)
 
+    changed = 0
+    last_state: dict[str, str] = {}
+    last_age: dict[str, str] = {}
+    current_scene = object()  # sentinel: differs from any real scene_id
+    for frame_id in order:
+        frame = frames.get(frame_id)
+        if frame is None:
+            continue
+        scene_id = str(getattr(frame, "scene_id", "") or "")
+        if scene_id != current_scene:
+            current_scene = scene_id
+            last_state = {}
+            last_age = {}
+        for visible in getattr(frame, "cast_visible", []) or []:
+            cast_id = str(getattr(visible, "cast_id", "") or "").strip()
+            if not cast_id:
+                continue
+            resolved = resolve_cast_state_tag(
+                getattr(visible, "active_state_tag", ""),
+                getattr(visible, "state", ""),
+            )
+            if resolved and resolved != "base":
+                last_state[cast_id] = resolved
+            else:
+                inherited = last_state.get(cast_id)
+                if inherited and inherited != "base":
+                    visible.active_state_tag = inherited
+                    visible.state = inherited
+                    changed += 1
+            age = str(getattr(visible, "active_age", "") or "").strip()
+            if age:
+                last_age[cast_id] = age
+            else:
+                inherited_age = last_age.get(cast_id)
+                if inherited_age:
+                    visible.active_age = inherited_age
+                    changed += 1
+    return changed
+
+
+def propagate_prop_state_continuity(graph: NarrativeGraph) -> int:
+    """Forward-fill each prop's visual state across the frames of a scene.
+
+    Props have the same omit-reverts-to-default hazard as cast: a non-base prop
+    state (e.g. "cracked_sparking", "open_photo_visible") is authored on the
+    frame where it begins and persists until a new state is authored, but
+    writers routinely omit the tag on later frames, stranding them at "base".
+    This is the prop analogue of `propagate_cast_state_continuity`, with the
+    same per-scene scope.
+
+    The current frame's authored state is read through `_prop_state_tag`, which
+    also honours condition-token authoring, so a frame that expresses the state
+    via `condition`/`condition_or_action` is treated as authored and is not
+    overwritten by an inherited value.
+    """
+    frames = getattr(graph, "frames", {}) or {}
+    order = [fid for fid in (getattr(graph, "frame_order", None) or []) if fid in frames]
+    seen = set(order)
+    order.extend(fid for fid in frames if fid not in seen)
+
+    props = getattr(graph, "props", {}) or {}
     changed = 0
     last_state: dict[str, str] = {}
     current_scene = object()  # sentinel: differs from any real scene_id
@@ -328,18 +394,15 @@ def propagate_cast_state_continuity(graph: NarrativeGraph) -> int:
         if scene_id != current_scene:
             current_scene = scene_id
             last_state = {}
-        for visible in getattr(frame, "cast_visible", []) or []:
-            cast_id = str(getattr(visible, "cast_id", "") or "").strip()
-            if not cast_id:
+        for visible in getattr(frame, "prop_visible", []) or []:
+            prop_id = str(getattr(visible, "prop_id", "") or "").strip()
+            if not prop_id:
                 continue
-            resolved = resolve_cast_state_tag(
-                getattr(visible, "active_state_tag", ""),
-                getattr(visible, "state", ""),
-            )
+            resolved = _prop_state_tag(props.get(prop_id), visible)
             if resolved and resolved != "base":
-                last_state[cast_id] = resolved
+                last_state[prop_id] = resolved
                 continue
-            inherited = last_state.get(cast_id)
+            inherited = last_state.get(prop_id)
             if inherited and inherited != "base":
                 visible.active_state_tag = inherited
                 visible.state = inherited
@@ -616,6 +679,7 @@ def save_graph_projection(
     project_path = Path(project_dir)
     graph_store = store or GraphStore(project_path)
     propagate_cast_state_continuity(graph)
+    propagate_prop_state_continuity(graph)
     refresh_frame_cast_media_paths(graph)
     refresh_frame_prop_media_paths(graph)
     refresh_frame_location_media_paths(graph)

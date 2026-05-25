@@ -3825,9 +3825,14 @@ def _prompt_style_fields(graph: "NarrativeGraph") -> dict[str, str]:
         "media_style": _scalar_text(
             getattr(project, "media_style", "") or getattr(visual, "media_style", "")
         ),
-        "style_prefix": _scalar_text(
-            getattr(project, "media_style_prefix", "") or getattr(visual, "style_prefix", "")
-        ),
+        # Only the onboarding-supplied ProjectNode.media_style_prefix is
+        # authoritative. VisualDirection.style_prefix is LLM-authored and the
+        # renderer's _resolve_style_prefix deliberately never reads it (it has
+        # historically produced wrong prefixes), so we must not fall through to
+        # it here either — doing so let the two consumers disagree. When the
+        # onboarding prefix is empty the renderer derives it from the
+        # media_style slug table.
+        "style_prefix": _scalar_text(getattr(project, "media_style_prefix", "")),
     }
 
 

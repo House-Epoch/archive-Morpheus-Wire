@@ -422,14 +422,14 @@ class FramePropVisible(BaseModel):
 
     @model_validator(mode="after")
     def _sync_frame_prop_aliases(self) -> "FramePropVisible":
-        if (not self.active_state_tag or self.active_state_tag == "base") and self.state and self.state != "base":
-            self.active_state_tag = self.state
-        if (not self.state or self.state == "base") and self.active_state_tag and self.active_state_tag != "base":
-            self.state = self.active_state_tag
-        if not self.active_state_tag:
-            self.active_state_tag = self.state or "base"
-        if not self.state:
-            self.state = self.active_state_tag or "base"
+        # Mirror the two state carriers to one canonical value, the same way
+        # FrameCastVisible does. Using resolve_cast_state_tag (rather than the
+        # earlier inline mirroring) also reconciles the case where both fields
+        # hold different non-"base" values — the inline version left those
+        # diverged, so prop consumers could disagree on the state.
+        canonical_state = resolve_cast_state_tag(self.active_state_tag, self.state)
+        self.active_state_tag = canonical_state
+        self.state = canonical_state
         if not self.condition_or_action:
             self.condition_or_action = " ".join(
                 part

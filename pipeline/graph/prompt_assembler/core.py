@@ -3098,8 +3098,12 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     sections = [s for s in sections if s]
     full_prompt = _serialize_video_prompt_sections(sections)
     dialogue_text = " ".join(dialogue_line_all) if dialogue_line_all else ""
-    tone_delivery_text = frame_scalar("tone_delivery") or "; ".join(tone_delivery_values) or dialogue_delivery
-    speaker_tag_text = frame_scalar("speaker_tag") or ", ".join(speaker_tags)
+    # Prefer the per-turn aggregate over the frame scalar: the scalar mirrors
+    # only the first authored turn, so on a multi-speaker frame it would name
+    # just one speaker / one delivery in the packet that feeds voice/whisper
+    # attribution. Fall back to the scalar only when there are no turns.
+    tone_delivery_text = "; ".join(tone_delivery_values) or frame_scalar("tone_delivery") or dialogue_delivery
+    speaker_tag_text = ", ".join(speaker_tags) or frame_scalar("speaker_tag")
 
     beat_id = _frame_beat_id(frame)
     result = {
