@@ -1,0 +1,141 @@
+"""edit_media skill — mechanical wrapper around POST /internal/edit-image.
+
+Schema-first: the LLM (or operation) form-fills EditMediaInput; the body
+validates the schema, builds an EditImageRequest, POSTs it to the per-
+project sidecar, and returns a typed EditMediaResult.
+
+v1 limitation: `reference_media_refs` is accepted by the schema but NOT
+forwarded to the edit backend. /internal/edit-image dispatches via
+web/sidecar_internal_generation.py which hardcodes Replicate image_input
+to a single source URI. Multi-input requires verifying the upstream model
+accepts a list; tracked as a follow-up. Refs are logged so the data is
+not lost.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import time
+from typing import Any
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field
+
+from pipeline.agent.skills.media_tools._schema import EditMediaResult, MediaRef
+
+
+logger = logging.getLogger("agent.skills.media_tools.edit_media")
+
+
+DEFAULT_TIMEOUT_SECONDS = 180.0
+
+
+class EditMediaInput(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    media_ref: MediaRef
+    user_prompt: str = Field(min_length=1)
+    enrichment_context: dict[str, Any] = Field(default_factory=dict)
+    reference_media_refs: list[MediaRef] = Field(default_factory=list)
+    output_rel_path: str | None = Field(
+        default=None,
+        description=(
+            "Project-relative output path. When None, the skill derives a "
+            "versioned sibling of media_ref.rel_path so the original is "
+            "preserved (additive)."
+        ),
+    )
+    size: str = "landscape_16_9"
+    output_format: str = "png"
+    seed: int | None = None
+
+
+def _derive_versioned_output(rel_path: str, output_format: str) -> str:
+    base, dot, _ = rel_path.rpartition(".")
+    stem = base or rel_path
+    ts = time.strftime("%Y%m%d%H%M%S")
+    suffix = output_format.lower().lstrip(".") or "png"
+    return f"{stem}_edit_{ts}.{suffix}"
+
+
+def _build_enriched_prompt(user_prompt: str, enrichment_context: dict[str, Any]) -> str:
+    if not enrichment_context:
+        return user_prompt
+    issues = enrichment_context.get("issues")
+    if not issues:
+        return user_prompt
+    bullets: list[str] = []
+    for issue in issues:
+        if isinstance(issue, dict):
+            kind = issue.get("kind") or ""
+            description = issue.get("description") or ""
+            if kind and description:
+                bullets.append(f"- [{kind}] {description}")
+            elif description:
+                bullets.append(f"- {description}")
+    if not bullets:
+        return user_prompt
+    return f"{user_prompt}\n\nFix the following issues:\n" + "\n".join(bullets)
+
+
+async def run_edit_media(
+    *,
+    inp: EditMediaInput,
+    project_dir,  # os.PathLike[str] | str — kept loose to avoid stringly typed Path conversion
+    sidecar_url: str | None = None,
+    http_client: httpx.AsyncClient | None = None,
+) -> EditMediaResult:
+    sidecar_url = (sidecar_url or os.environ.get("SW_SERVER_URL", "http://127.0.0.1:8000")).rstrip("/")
+
+    project_dir_str = str(project_dir)
+    input_abs = os.path.join(project_dir_str, inp.media_ref.rel_path)
+    output_rel = inp.output_rel_path or _derive_versioned_output(inp.media_ref.rel_path, inp.output_format)
+    output_abs = os.path.join(project_dir_str, output_rel)
+    os.makedirs(os.path.dirname(output_abs), exist_ok=True)
+
+    if inp.reference_media_refs:
+        logger.info(
+            "edit_media reference_media_refs accepted but not forwarded (v1 limitation); refs=%s",
+            [r.rel_path for r in inp.reference_media_refs],
+        )
+
+    body: dict[str, Any] = {
+        "input_path": input_abs,
+        "prompt": _build_enriched_prompt(inp.user_prompt, inp.enrichment_context),
+        "size": inp.size,
+        "output_path": output_abs,
+        "output_format": inp.output_format,
+    }
+    if inp.seed is not None:
+        body["seed"] = inp.seed
+
+    own_client = http_client is None
+    client = http_client or httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_SECONDS)
+    try:
+        response = await client.post(f"{sidecar_url}/internal/edit-image", json=body)
+        response.raise_for_status()
+        result = response.json()
+    finally:
+        if own_client:
+            await client.aclose()
+
+    output_path_from_result = result.get("path") or output_abs
+    output_rel_resolved = os.path.relpath(output_path_from_result, project_dir_str)
+
+    edited_media_ref = MediaRef(
+        project_id=inp.media_ref.project_id,
+        media_id=f"{inp.media_ref.media_id}@{int(time.time())}",
+        kind=inp.media_ref.kind,
+        rel_path=output_rel_resolved,
+    )
+
+    return EditMediaResult(
+        media_ref=edited_media_ref,
+        artifact_id=str(result.get("prediction_id") or edited_media_ref.media_id),
+        output_rel_path=output_rel_resolved,
+        seed=result.get("seed") if isinstance(result.get("seed"), int) else None,
+        prediction_id=result.get("prediction_id"),
+        model=result.get("model"),
+        source=result.get("source"),
+    )
