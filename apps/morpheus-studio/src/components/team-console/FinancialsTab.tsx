@@ -11,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { AlertTriangle, Download, Loader2, TrendingUp } from 'lucide-react';
+import { Coins, Download, Loader2, TrendingUp } from 'lucide-react';
 
 import {
   downloadFinancialsXlsx,
@@ -31,16 +31,17 @@ interface ProjInputs {
   starter: number;
   creator: number;
   pro: number;
-  growth: number;        // %
-  churn: number;         // %
-  jobs: number;          // jobs / user / month
-  utilization: number;   // %
-  creditPrice: number;   // $/credit
+  growth: number;          // %
+  churn: number;           // %
+  jobs: number;            // jobs / user / month
+  utilization: number;     // %
+  paygCreditPrice: number; // $/credit (PAYG)
   months: number;
 }
 
 const usd = (n: number) => `$${n.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 const usd2 = (n: number) => `$${n.toFixed(2)}`;
+const usd4 = (n: number) => `$${n.toFixed(4)}`;
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 
 interface ProjRow {
@@ -53,13 +54,23 @@ interface ProjRow {
   costPerUser: number;
 }
 
-// Mirror of core.financials.project_year — runs client-side for instant tuning.
+// Mirror of core.financials — runs client-side for instant tuning.
 function projectYear(s: FinancialsSummary, inp: ProjInputs): ProjRow[] {
   const paid = ['starter', 'creator', 'pro'] as const;
   const base = s.representative_job_cost.total;
+  const baseMarkup = s.tiers.payg.markup;
   const g = inp.growth / 100;
   const ch = inp.churn / 100;
   const util = inp.utilization / 100;
+  const cp = inp.paygCreditPrice;
+  const costBasis = cp / (1 + baseMarkup);
+  const tierCreditPrice = (markup: number) => (cp * (1 + markup)) / (1 + baseMarkup);
+  const bundle = (id: (typeof paid)[number]) =>
+    Math.round(s.tiers[id].price / tierCreditPrice(s.tiers[id].markup));
+  const trialGrantUsd = s.tiers.trial.bundle_credits * s.usd_per_credit_payg;
+  const trialBundle = Math.round(trialGrantUsd / cp);
+  const jobCredits = Math.max(1, Math.ceil((base * (1 + baseMarkup)) / cp));
+
   const users: Record<string, number> = {
     trial: inp.trial, payg: inp.payg, starter: inp.starter, creator: inp.creator, pro: inp.pro,
   };
@@ -71,13 +82,13 @@ function projectYear(s: FinancialsSummary, inp: ProjInputs): ProjRow[] {
     const total = Object.values(users).reduce((a, b) => a + b, 0);
     const mrr = paid.reduce((a, t) => a + users[t] * s.tiers[t].price, 0);
     const paygJobs = users.payg * inp.jobs;
-    const paygRev = paygJobs * ((base * (1 + s.tiers.payg.markup)) * inp.creditPrice + s.payg_open_fee_standard);
+    const paygRev = paygJobs * jobCredits * cp;
     const revenue = mrr + paygRev;
 
     let provider = 0;
-    for (const t of paid) provider += (users[t] * s.tiers[t].credits * util) / (1 + s.tiers[t].markup);
+    for (const t of paid) provider += users[t] * bundle(t) * util * costBasis;
     provider += paygJobs * base;
-    provider += (users.trial * s.tiers.trial.credits) / (1 + s.tiers.trial.markup);
+    provider += users.trial * trialBundle * costBasis;
     const infra = s.infra.railway_compute_monthly + s.infra.fixed_monthly + total * s.infra.variable_per_user;
     const cogs = provider + infra;
 
@@ -117,7 +128,7 @@ export function FinancialsTab({ teamId, accessToken }: FinancialsTabProps) {
           churn: ((a.monthly_churn_rate as number) ?? 0.05) * 100,
           jobs: (a.jobs_per_user_per_month as number) ?? 4,
           utilization: ((a.credit_utilization as number) ?? 0.7) * 100,
-          creditPrice: res.summary.credit_sale_price,
+          paygCreditPrice: res.summary.usd_per_credit_payg,
           months: (a.months as number) ?? 12,
         });
       })
@@ -166,7 +177,7 @@ export function FinancialsTab({ teamId, accessToken }: FinancialsTabProps) {
               className={`team-console-pill ${view === v ? 'is-active' : ''}`}
               style={{ cursor: 'pointer', background: view === v ? '#14223A' : undefined, color: view === v ? '#fff' : undefined }}
             >
-              {v === 'overview' ? 'Overview & audit' : 'Projections'}
+              {v === 'overview' ? 'Overview' : 'Projections'}
             </button>
           ))}
         </div>
@@ -180,21 +191,22 @@ export function FinancialsTab({ teamId, accessToken }: FinancialsTabProps) {
 
       {view === 'overview' ? (
         <>
-          {/* Audit callout */}
-          <div className="team-console-card" style={{ borderLeft: '4px solid #D64545' }}>
+          {/* Model summary callout */}
+          <div className="team-console-card" style={{ borderLeft: '4px solid #2563EB' }}>
             <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <AlertTriangle size={18} color="#D64545" /> Margin audit
+              <Coins size={18} color="#2563EB" /> Credit economics
             </h3>
             <p>
-              Jobs are charged <strong>cost × (1 + markup)</strong> credits, but credits sell at
-              ~{usd2(s.credit_sale_price)} each. A job only profits when the credit price exceeds
-              <strong> 1 / (1 + markup)</strong>. At today&apos;s pricing, higher tiers lose money per job.
+              1 credit = <strong>{usd2(s.usd_per_credit_payg)}</strong> to PAYG users; the provider cost behind a
+              consumed credit is <strong>{usd4(s.credit_cost_basis)}</strong>. Every job costs a uniform
+              {' '}<strong>{s.representative_job_cost.credits} credits</strong> (~{usd2(s.representative_job_cost.total)} raw).
+              The subscription discount is a cheaper $/credit — so realized margin per tier equals the tier markup
+              (PAYG 75% → Pro 25%). No tier loses money per job.
             </p>
             {data.baseline ? (
               <p style={{ marginTop: 6 }}>
                 Observed: a real heavy user costs <strong>{usd2(data.baseline.monthly_provider_cost_usd)}/mo</strong> in
-                provider spend ({data.baseline.monthly_usage_units.toLocaleString()} usage units/mo) — that exceeds the
-                Pro plan ({usd2(s.tiers.pro.price)}).
+                provider spend — credit/usage billing keeps that user profitable, where a flat subscription would not.
               </p>
             ) : null}
           </div>
@@ -206,35 +218,32 @@ export function FinancialsTab({ teamId, accessToken }: FinancialsTabProps) {
               <table className="team-console-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead>
                   <tr style={{ textAlign: 'left', color: '#5f6b7a' }}>
-                    <th>Tier</th><th>Monthly</th><th>Credits</th><th>Markup</th>
-                    <th>Eff. $/cr</th><th>Break-even $/cr</th><th>Job margin</th><th>Sub margin</th>
+                    <th>Tier</th><th>Monthly</th><th>Markup</th><th>$/credit</th>
+                    <th>Bundle</th><th>Job margin</th><th>Sub margin</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {Object.entries(s.tiers).map(([id, t]) => {
-                    const lossy = t.job_margin.margin_pct < 0;
-                    return (
-                      <tr key={id} style={{ borderTop: '1px solid rgba(15,23,42,0.06)', background: lossy ? '#FDECEC' : undefined }}>
-                        <td style={{ padding: '6px 4px', fontWeight: 600 }}>{t.name}</td>
-                        <td>{usd2(t.price)}</td>
-                        <td>{t.credits}</td>
-                        <td>{pct(t.markup)}</td>
-                        <td>{usd2(t.effective_credit_price)}</td>
-                        <td>{usd2(t.breakeven_credit_price)}</td>
-                        <td style={{ color: lossy ? '#D64545' : '#1F9D63', fontWeight: 700 }}>{pct(t.job_margin.margin_pct)}</td>
-                        <td style={{ color: t.per_user.gross_margin_pct < 0 ? '#D64545' : '#1F9D63', fontWeight: 600 }}>
-                          {pct(t.per_user.gross_margin_pct)}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {Object.entries(s.tiers).map(([id, t]) => (
+                    <tr key={id} style={{ borderTop: '1px solid rgba(15,23,42,0.06)' }}>
+                      <td style={{ padding: '6px 4px', fontWeight: 600 }}>{t.name}</td>
+                      <td>{t.price > 0 ? usd2(t.price) : '—'}</td>
+                      <td>{pct(t.markup)}</td>
+                      <td>{usd4(t.credit_price)}</td>
+                      <td>{t.bundle_credits > 0 ? t.bundle_credits.toLocaleString() : '—'}</td>
+                      <td style={{ color: '#1F9D63', fontWeight: 700 }}>{pct(t.job_margin.margin_pct)}</td>
+                      <td style={{ color: t.per_user.gross_margin_pct < 0 ? '#D64545' : '#1F9D63', fontWeight: 600 }}>
+                        {t.price > 0 || id === 'payg' ? pct(t.per_user.gross_margin_pct) : '—'}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
             <p style={{ color: '#5f6b7a', fontSize: 12, marginTop: 8 }}>
               Representative job provider cost: <strong>{usd2(s.representative_job_cost.total)}</strong>
               {' '}(frames {usd2(s.representative_job_cost.frames)}, video {usd2(s.representative_job_cost.video)},
-              LLM {usd2(s.representative_job_cost.llm)}).
+              LLM {usd2(s.representative_job_cost.llm)}). Subscription bundles are margin-priced, so unused credits
+              are breakage upside — utilization only raises margin above the markup floor.
             </p>
           </div>
         </>
@@ -253,8 +262,8 @@ export function FinancialsTab({ teamId, accessToken }: FinancialsTabProps) {
                 <label>Growth %/mo<br />{num(inputs.growth, (n) => setInputs({ ...inputs, growth: n }))}</label>
                 <label>Churn %/mo<br />{num(inputs.churn, (n) => setInputs({ ...inputs, churn: n }))}</label>
                 <label>Jobs/user/mo<br />{num(inputs.jobs, (n) => setInputs({ ...inputs, jobs: n }))}</label>
-                <label>Credit utilization %<br />{num(inputs.utilization, (n) => setInputs({ ...inputs, utilization: n }))}</label>
-                <label>Credit price $<br />{num(inputs.creditPrice, (n) => setInputs({ ...inputs, creditPrice: n }), 0.01)}</label>
+                <label>Bundle utilization %<br />{num(inputs.utilization, (n) => setInputs({ ...inputs, utilization: n }))}</label>
+                <label>PAYG $/credit<br />{num(inputs.paygCreditPrice, (n) => setInputs({ ...inputs, paygCreditPrice: n }), 0.05)}</label>
                 <label>Months<br />{num(inputs.months, (n) => setInputs({ ...inputs, months: Math.max(1, Math.min(36, n)) }))}</label>
               </div>
             </div>

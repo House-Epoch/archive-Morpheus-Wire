@@ -1854,22 +1854,38 @@ export async function deleteNewsPostV2(
 
 // ---- Financials (admin-only business model + projections) ----
 
+export interface FinancialsUtilizationPoint {
+  utilization: number;
+  provider_cost: number;
+  gross_margin_usd: number;
+  gross_margin_pct: number;
+}
+
 export interface FinancialsTier {
   name: string;
-  price: number;
-  credits: number;
+  price: number;          // monthly subscription price
   markup: number;
-  effective_credit_price: number;
-  breakeven_credit_price: number;
-  job_margin: { margin_pct: number; credits_charged: number; revenue_usd: number; base_cost_usd: number };
+  credit_price: number;   // tier $/credit (the subscription discount)
+  bundle_credits: number; // monthly included-credit bundle
+  job_margin: { margin_pct: number; credits_charged: number; revenue_usd: number; base_cost_usd: number; markup: number; credit_price: number };
   per_user: { provider_cost: number; infra_cost: number; total_cost: number; revenue: number; gross_margin_usd: number; gross_margin_pct: number };
+  utilization_sensitivity: FinancialsUtilizationPoint[];
+}
+
+export interface FinancialsModelCredit {
+  raw_usd: number;
+  credits: number;
+  payg_price_usd: number;
+  pro_price_usd: number;
 }
 
 export interface FinancialsSummary {
-  representative_job_cost: { frames: number; cast_location: number; video: number; llm: number; total: number };
+  usd_per_credit_payg: number;
+  credit_cost_basis: number;
+  representative_job_cost: { frames: number; cast_location: number; video: number; llm: number; total: number; credits: number };
   tiers: Record<string, FinancialsTier>;
-  payg_open_fee_standard: number;
-  credit_sale_price: number;
+  model_credit_costs: Record<string, FinancialsModelCredit>;
+  credit_packs: Record<string, { price: number; credits: number }>;
   infra: { railway_compute_monthly: number; fixed_monthly: number; variable_per_user: number };
   assumptions: Record<string, unknown>;
   projection: Array<Record<string, number>>;
