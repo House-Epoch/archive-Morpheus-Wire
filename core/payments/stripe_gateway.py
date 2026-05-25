@@ -87,7 +87,7 @@ class StripePaymentGateway(PaymentGateway):
             price_data["recurring"] = {"interval": "month"}
 
         params: dict[str, Any] = {
-            "ui_mode": "embedded",
+            "ui_mode": "embedded_page",
             "mode": "subscription" if request.recurring else "payment",
             "line_items": [{"price_data": price_data, "quantity": 1}],
             "redirect_on_completion": "never",

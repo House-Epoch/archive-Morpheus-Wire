@@ -347,8 +347,12 @@ class Economy(Usage):
         order_id: str,
         fields: dict[str, Any],
     ) -> dict[str, Any]:
-        payload = {"id": order_id, "updated_at": _utc_now(), **fields}
-        rows = await self.upsert_rows(PAYMENT_ORDERS_TABLE, payload, on_conflict="id")
+        payload = {"updated_at": _utc_now(), **fields}
+        rows = await self.update_rows(
+            PAYMENT_ORDERS_TABLE,
+            filters={"id": f"eq.{order_id}"},
+            payload=payload,
+        )
         return rows[0]
 
     # -- Sum job cost for settlement -------------------------------------------
