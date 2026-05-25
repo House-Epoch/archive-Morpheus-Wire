@@ -13,7 +13,7 @@ Prompt construction:
   "Additional direction: ...".
 
 Duration:
-- The user can pass ``duration_seconds`` (clamped 2..10 by the model's
+- The user can pass ``duration_seconds`` (4..15 by the model's
   acceptable range). Passing ``-1`` lets the model choose ("-1 time" in
   the original spec) — we forward ``-1`` verbatim; if the upstream
   rejects, the user gets a clear 502 from Replicate and we adjust.
@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
 from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local_sync
@@ -64,10 +64,16 @@ class TransitionClipsInput(BaseModel):
     right_clip: MediaRef
     duration_seconds: float = Field(
         default=-1.0,
-        description="-1 lets the model choose; otherwise clamped 2..10 by the API",
+        description="-1 lets the model choose; otherwise 4..15 seconds by the API",
     )
     user_prompt: str = Field(default="", description="Optional additional direction")
     output_rel_path: str | None = None
+
+    @model_validator(mode="after")
+    def validate_duration_seconds(self) -> "TransitionClipsInput":
+        if self.duration_seconds != -1.0 and not 4 <= self.duration_seconds <= 15:
+            raise ValueError("duration_seconds must be -1 or between 4 and 15 seconds")
+        return self
 
 
 class TransitionClipsResult(BaseModel):

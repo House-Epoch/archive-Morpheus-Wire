@@ -30,9 +30,10 @@ from pipeline.agent.skills.media_tools.revert_media import (
     RevertMediaInput,
     run_revert_media,
 )
+from pipeline.agent.skills.media_tools.transition_clips import TransitionClipsInput
 from persistence.media_revisions import archive_head
 from web.routes import media_tools as media_tools_routes
-from web.routes.media_tools import RevertFrameRequest
+from web.routes.media_tools import RevertFrameRequest, TransitionClipsRequest
 
 
 class FakeXAIClient:
@@ -183,6 +184,50 @@ def test_revert_request_accepts_only_one_step_swap() -> None:
         )
     with pytest.raises(ValidationError):
         RevertFrameRequest(steps_back=2)
+
+
+def test_transition_duration_validation_matches_seedance_contract() -> None:
+    left = MediaRef(
+        project_id="project-1",
+        media_id="frame:f_001",
+        kind="video",
+        rel_path="video/clips/f_001.mp4",
+    )
+    right = MediaRef(
+        project_id="project-1",
+        media_id="frame:f_002",
+        kind="video",
+        rel_path="video/clips/f_002.mp4",
+    )
+
+    assert TransitionClipsRequest(
+        left_frame_id="f_001",
+        right_frame_id="f_002",
+        duration_seconds=-1,
+    ).duration_seconds == -1
+    assert TransitionClipsRequest(
+        left_frame_id="f_001",
+        right_frame_id="f_002",
+        duration_seconds=4,
+    ).duration_seconds == 4
+    assert TransitionClipsInput(
+        left_clip=left,
+        right_clip=right,
+        duration_seconds=15,
+    ).duration_seconds == 15
+
+    with pytest.raises(ValidationError):
+        TransitionClipsRequest(
+            left_frame_id="f_001",
+            right_frame_id="f_002",
+            duration_seconds=2,
+        )
+    with pytest.raises(ValidationError):
+        TransitionClipsInput(
+            left_clip=left,
+            right_clip=right,
+            duration_seconds=16,
+        )
 
 
 def test_one_step_revert_toggles_head_with_latest_revision(tmp_path: Path) -> None:
@@ -345,9 +390,36 @@ async def test_add_frame_syncs_generated_image_and_spliced_manifest(
         tmp_path,
         output_rel_path="frames/composed/f_007_gen.png",
         inserted_in_manifest=True,
+        inserted_in_graph=False,
     )
 
     assert synced == ["frames/composed/f_007_gen.png", "project_manifest.json"]
+
+
+@pytest.mark.asyncio
+async def test_add_frame_syncs_graph_projection_when_spliced(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    synced: list[str] = []
+
+    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
+        synced.append(rel_path)
+
+    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
+
+    await media_tools_routes._sync_add_frame_outputs(
+        tmp_path,
+        output_rel_path="frames/composed/f_007_gen.png",
+        inserted_in_manifest=True,
+        inserted_in_graph=True,
+    )
+
+    assert synced == [
+        "frames/composed/f_007_gen.png",
+        "project_manifest.json",
+        "graph/narrative_graph.json",
+    ]
 
 
 @pytest.mark.asyncio
@@ -366,6 +438,7 @@ async def test_add_frame_without_manifest_splice_syncs_only_generated_image(
         tmp_path,
         output_rel_path="frames/composed/f_007_gen.png",
         inserted_in_manifest=False,
+        inserted_in_graph=False,
     )
 
     assert synced == ["frames/composed/f_007_gen.png"]
@@ -389,6 +462,52 @@ async def test_transition_output_is_synced_to_storage(
     )
 
     assert synced == ["video/transitions/f_001_to_f_002_20260525123456.mp4"]
+
+
+@pytest.mark.asyncio
+async def test_transition_commit_syncs_promoted_heads_and_raw_transition(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    synced: list[str] = []
+
+    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
+        synced.append(rel_path)
+
+    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
+
+    left_head = tmp_path / "video/clips/f_001.mp4"
+    right_head = tmp_path / "video/clips/f_002.mp4"
+    new_left = tmp_path / "video/clips/f_001_with_xfade_20260525123456.mp4"
+    new_right = tmp_path / "video/clips/f_002_with_xfade_20260525123456.mp4"
+    raw_transition = tmp_path / "video/transitions/f_001_to_f_002_20260525123456.mp4"
+    for path, content in (
+        (left_head, b"old-left"),
+        (right_head, b"old-right"),
+        (new_left, b"new-left"),
+        (new_right, b"new-right"),
+        (raw_transition, b"transition"),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+    outcome = await media_tools_routes._commit_and_sync_transition_outputs(
+        tmp_path,
+        left_head_rel_path="video/clips/f_001.mp4",
+        right_head_rel_path="video/clips/f_002.mp4",
+        new_left_rel_path="video/clips/f_001_with_xfade_20260525123456.mp4",
+        new_right_rel_path="video/clips/f_002_with_xfade_20260525123456.mp4",
+        transition_rel_path="video/transitions/f_001_to_f_002_20260525123456.mp4",
+    )
+
+    assert outcome.failed_pairs == []
+    assert left_head.read_bytes() == b"new-left"
+    assert right_head.read_bytes() == b"new-right"
+    assert synced == [
+        "video/clips/f_001.mp4",
+        "video/clips/f_002.mp4",
+        "video/transitions/f_001_to_f_002_20260525123456.mp4",
+    ]
 
 
 def test_commit_chunk_edits_preflights_missing_artifacts_without_partial_commit(

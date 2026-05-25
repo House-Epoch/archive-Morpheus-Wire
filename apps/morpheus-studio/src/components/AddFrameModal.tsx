@@ -1,7 +1,6 @@
-// AddFrameModal — gap-tool F action. Generates a candidate image at
-// the chosen timeline gap. v1 produces a standalone file in
-// additions/ — manifest splicing (assigning a new frame_id + sequence
-// re-numbering) is a follow-up.
+// AddFrameModal — gap-tool F action. Generates a frame image at the
+// chosen timeline gap and asks the bridge to splice it into the local
+// manifest/graph projections.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 

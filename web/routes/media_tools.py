@@ -34,7 +34,7 @@ from typing import Any, Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from media.paths import frame_image_path, frame_video_path
 from pipeline.agent.context.read_creative_brief import read_creative_brief  # noqa: F401  (kept for symmetry)
@@ -77,6 +77,11 @@ from pipeline.agent.skills.media_tools.revert_media import (
     RevertMediaInput,
     run_revert_media,
 )
+from pipeline.agent.skills.media_tools.transform_media import (
+    TransformMediaInput,
+    TransformMediaResult,
+    run_transform_media,
+)
 from persistence.media_revisions_audit import record_revision_event
 from web.workspace_state import invalidate_workspace_snapshot_cache
 
@@ -114,14 +119,41 @@ async def _sync_add_frame_outputs(
     *,
     output_rel_path: str,
     inserted_in_manifest: bool,
+    inserted_in_graph: bool,
 ) -> None:
     await _sync_committed_head(project_dir, output_rel_path)
     if inserted_in_manifest:
         await _sync_committed_head(project_dir, "project_manifest.json")
+    if inserted_in_graph:
+        await _sync_committed_head(project_dir, "graph/narrative_graph.json")
 
 
 async def _sync_transition_output(project_dir: Path, output_rel_path: str) -> None:
     await _sync_committed_head(project_dir, output_rel_path)
+
+
+async def _commit_and_sync_transition_outputs(
+    project_dir: Path,
+    *,
+    left_head_rel_path: str,
+    right_head_rel_path: str,
+    new_left_rel_path: str,
+    new_right_rel_path: str,
+    transition_rel_path: str,
+) -> Any:
+    outcome = commit_chunk_edits(
+        project_dir,
+        [
+            EditPair(head_rel_path=left_head_rel_path, new_artifact_rel_path=new_left_rel_path),
+            EditPair(head_rel_path=right_head_rel_path, new_artifact_rel_path=new_right_rel_path),
+        ],
+    )
+    if outcome.failed_pairs:
+        raise RuntimeError("; ".join(reason for _, reason in outcome.failed_pairs))
+    await _sync_committed_head(project_dir, left_head_rel_path)
+    await _sync_committed_head(project_dir, right_head_rel_path)
+    await _sync_transition_output(project_dir, transition_rel_path)
+    return outcome
 
 
 class MassEditBridgeRequest(BaseModel):
@@ -172,8 +204,41 @@ class TransitionClipsRequest(BaseModel):
 
     left_frame_id: str
     right_frame_id: str
-    duration_seconds: float = Field(default=-1.0, description="-1 lets seedance choose")
+    duration_seconds: float = Field(default=-1.0, description="-1 lets seedance choose; otherwise 4..15 seconds")
     user_prompt: str = Field(default="", description="Optional additional direction; hidden instruction is baked in")
+
+    @model_validator(mode="after")
+    def validate_duration_seconds(self) -> "TransitionClipsRequest":
+        if self.duration_seconds != -1.0 and not 4 <= self.duration_seconds <= 15:
+            raise ValueError("duration_seconds must be -1 or between 4 and 15 seconds")
+        return self
+
+
+class TransformMediaRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Source: choose ONE of frame_id (resolves to head image/video) or
+    # source_rel_path (any file under project_dir). Frame mode is the
+    # studio UX; rel_path is for ad-hoc transforms via the agent.
+    frame_id: str | None = None
+    source_rel_path: str | None = None
+    kind: Literal[
+        "aspect_ratio", "video_codec", "image_format",
+        "thumbnail", "strip_audio", "extract_audio",
+    ]
+
+    # Kind-specific options (all optional; defaults match the skill)
+    target_aspect: str | None = None
+    aspect_mode: Literal["pad", "crop", "stretch"] = "pad"
+    pad_color: str = "black"
+    target_video_codec: Literal["h264", "h265", "vp9", "prores"] = "h264"
+    keep_audio: bool = True
+    target_audio_codec: Literal["aac", "mp3", "wav", "opus"] = "aac"
+    target_image_format: Literal["png", "jpg", "jpeg", "webp"] = "webp"
+    image_quality: int = Field(default=85, ge=1, le=100)
+    thumbnail_at_seconds: float = Field(default=0.0, ge=0.0)
+    thumbnail_width: int | None = Field(default=None, ge=1, le=4096)
+    media_kind: Literal["image", "video"] = "image"  # used when frame_id is provided
 
 
 def register_media_tools_routes(app: FastAPI) -> None:
@@ -577,6 +642,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
             project_dir,
             output_rel_path=result.output_rel_path,
             inserted_in_manifest=result.inserted_in_manifest,
+            inserted_in_graph=result.inserted_in_graph,
         )
         return {
             "frame_id": result.frame_id,
@@ -588,6 +654,81 @@ def register_media_tools_routes(app: FastAPI) -> None:
             "after_frame_id": result.after_frame_id,
             "before_frame_id": result.before_frame_id,
             "inserted_in_manifest": result.inserted_in_manifest,
+            "inserted_in_graph": result.inserted_in_graph,
+        }
+
+    @app.post("/bridge/projects/{project_id}/media/transform")
+    async def bridge_transform_media(
+        project_id: str,
+        request: Request,
+        body: TransformMediaRequest,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        # Resolve the source ref. Two input modes:
+        #   - frame_id + media_kind  → conventional head path
+        #   - source_rel_path        → any file under project_dir
+        if body.frame_id:
+            rel_path = (
+                frame_image_path(body.frame_id)
+                if body.media_kind == "image"
+                else frame_video_path(body.frame_id)
+            )
+            media_id = f"frame:{body.frame_id}"
+            media_kind = body.media_kind
+        elif body.source_rel_path:
+            rel_path = body.source_rel_path
+            media_id = f"path:{body.source_rel_path}"
+            media_kind = body.media_kind
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="either frame_id or source_rel_path is required",
+            )
+
+        await _require_media_head(project_dir, rel_path, f"source missing: {rel_path}")
+        source_ref = MediaRef(
+            project_id=project_id,
+            media_id=media_id,
+            kind=media_kind,
+            rel_path=rel_path,
+        )
+        try:
+            result: TransformMediaResult = run_transform_media(
+                inp=TransformMediaInput(
+                    media_ref=source_ref,
+                    kind=body.kind,
+                    target_aspect=body.target_aspect,
+                    aspect_mode=body.aspect_mode,
+                    pad_color=body.pad_color,
+                    target_video_codec=body.target_video_codec,
+                    keep_audio=body.keep_audio,
+                    target_audio_codec=body.target_audio_codec,
+                    target_image_format=body.target_image_format,
+                    image_quality=body.image_quality,
+                    thumbnail_at_seconds=body.thumbnail_at_seconds,
+                    thumbnail_width=body.thumbnail_width,
+                ),
+                project_dir=project_dir,
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except RuntimeError as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+        await _sync_committed_head(project_dir, result.output_rel_path)
+        return {
+            "kind": result.kind,
+            "source_rel_path": source_ref.rel_path,
+            "output_rel_path": result.output_rel_path,
+            "output_size_bytes": result.output_size_bytes,
+            "output_media_id": result.output_media_ref.media_id,
+            "output_media_kind": result.output_media_ref.kind,
         }
 
     @app.post("/bridge/projects/{project_id}/clips/transition")
@@ -637,21 +778,20 @@ def register_media_tools_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=404, detail=str(exc))
         # Commit both source clips with their woven halves so the
         # transition material now sits in between them in the timeline.
-        outcome = commit_chunk_edits(
-            project_dir,
-            [
-                EditPair(head_rel_path=left_rel, new_artifact_rel_path=result.new_left_rel_path),
-                EditPair(head_rel_path=right_rel, new_artifact_rel_path=result.new_right_rel_path),
-            ],
-        )
-        if outcome.failed_pairs:
+        try:
+            outcome = await _commit_and_sync_transition_outputs(
+                project_dir,
+                left_head_rel_path=left_rel,
+                right_head_rel_path=right_rel,
+                new_left_rel_path=result.new_left_rel_path,
+                new_right_rel_path=result.new_right_rel_path,
+                transition_rel_path=result.transition_rel_path,
+            )
+        except RuntimeError as exc:
             raise HTTPException(
                 status_code=500,
-                detail=f"transition commit failed: {outcome.failed_pairs[0][1]}",
-            )
-        await _sync_committed_head(project_dir, left_rel)
-        await _sync_committed_head(project_dir, right_rel)
-        await _sync_transition_output(project_dir, result.transition_rel_path)
+                detail=f"transition commit failed: {exc}",
+            ) from exc
         # Audit-log both displaced heads — one event per source clip.
         for frame_id, head_rel in (
             (body.left_frame_id, left_rel),
@@ -670,7 +810,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 origin="media_tools",
             )
         return {
+            "output_rel_path": result.transition_rel_path,
             "transition_rel_path": result.transition_rel_path,
+            "left_head_rel_path": left_rel,
+            "right_head_rel_path": right_rel,
             "new_left_rel_path": result.new_left_rel_path,
             "new_right_rel_path": result.new_right_rel_path,
             "prediction_id": result.prediction_id,

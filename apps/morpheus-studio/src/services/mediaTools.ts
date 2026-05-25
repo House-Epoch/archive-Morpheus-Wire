@@ -152,7 +152,10 @@ export async function extendClip(
 }
 
 export interface TransitionClipsResultPayload {
+  output_rel_path?: string;       // backwards-compatible alias for transition_rel_path
   transition_rel_path: string;     // raw seedance clip, preserved for audit
+  left_head_rel_path?: string;     // canonical left clip head after commit
+  right_head_rel_path?: string;    // canonical right clip head after commit
   new_left_rel_path: string;       // versioned left clip with woven first half
   new_right_rel_path: string;      // versioned right clip with woven second half
   prediction_id?: string | null;
@@ -174,6 +177,7 @@ export interface AddFrameResultPayload {
   after_frame_id?: string | null;
   before_frame_id?: string | null;
   inserted_in_manifest: boolean;
+  inserted_in_graph?: boolean;
 }
 
 export async function addFrame(
@@ -196,6 +200,50 @@ export async function addFrame(
         size: body.size ?? 'landscape_16_9',
       }),
     },
+  );
+}
+
+export type TransformKind =
+  | 'aspect_ratio'
+  | 'video_codec'
+  | 'image_format'
+  | 'thumbnail'
+  | 'strip_audio'
+  | 'extract_audio';
+
+export interface TransformMediaRequest {
+  frame_id?: string;
+  source_rel_path?: string;
+  kind: TransformKind;
+  target_aspect?: string;
+  aspect_mode?: 'pad' | 'crop' | 'stretch';
+  pad_color?: string;
+  target_video_codec?: 'h264' | 'h265' | 'vp9' | 'prores';
+  keep_audio?: boolean;
+  target_audio_codec?: 'aac' | 'mp3' | 'wav' | 'opus';
+  target_image_format?: 'png' | 'jpg' | 'jpeg' | 'webp';
+  image_quality?: number;
+  thumbnail_at_seconds?: number;
+  thumbnail_width?: number;
+  media_kind?: 'image' | 'video';
+}
+
+export interface TransformMediaResult {
+  kind: TransformKind;
+  source_rel_path: string;
+  output_rel_path: string;
+  output_size_bytes: number;
+  output_media_id: string;
+  output_media_kind: 'image' | 'video';
+}
+
+export async function transformMedia(
+  projectId: string,
+  body: TransformMediaRequest,
+): Promise<TransformMediaResult> {
+  return bridgeFetch<TransformMediaResult>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/media/transform`,
+    { method: 'POST', body: JSON.stringify(body) },
   );
 }
 

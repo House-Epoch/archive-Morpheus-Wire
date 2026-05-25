@@ -212,7 +212,7 @@ _MUTATING_PROJECT_TOOLS = {
     "regenerate_prop_reference",
     "write_project_file",
     "append_project_file",
-    # Media-Tools surface — chat agent's mutating bindings (slice D)
+    # Media-Tools surface — chat agent's mutating bindings (slice D + transforms)
     "edit_frame",
     "regenerate_frame",
     "extend_clip",
@@ -221,6 +221,7 @@ _MUTATING_PROJECT_TOOLS = {
     "transition_clips",
     "add_frame",
     "run_mass_edit",
+    "transform_media",
 }
 
 

@@ -612,9 +612,19 @@ Landed in sub-slices E-1 through E-8:
   a per-project cache; mutating routes currently rely on the next
   natural rehydrate. Explicit invalidation after mutating routes
   is a small follow-up.
-- Server-side media-format transforms beyond what existing `media/`
-  modules cover
-- Multi-user collaborative edit conflict resolution
+- ~~**Server-side media-format transforms**~~ — **DONE**. New
+  `media/format_transforms.py` exports six pure ffmpeg/ffprobe
+  helpers: `convert_aspect_ratio` (pad/crop/stretch to a target
+  ratio), `convert_video_codec` (h264/h265/vp9/prores re-encode),
+  `convert_image_format` (png/jpg/webp with quality), `extract_thumbnail`
+  (still pull at a timestamp with optional width), `strip_audio`, and
+  `extract_audio` (mp3/wav/aac/opus). The `transform_media` skill
+  wraps these in a single schema-first surface, the bridge route
+  `POST /bridge/projects/{p}/media/transform` exposes them with auth
+  + project sandboxing, the studio service has `transformMedia()`,
+  and the chat agent gets a 13th tool. Round-trip verified live with
+  ffmpeg-generated test inputs across all six transforms (9 tests).
+- Multi-user collaborative edit conflict resolution (not planned).
 
 ## Verification
 

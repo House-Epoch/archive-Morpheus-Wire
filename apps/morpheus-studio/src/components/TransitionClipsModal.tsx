@@ -21,9 +21,9 @@ interface Props {
 
 export function TransitionClipsModal({ projectId, leftFrameId, rightFrameId, onSuccess, onClose }: Props) {
   // -1 = let seedance choose ("recommended time" from the hidden prompt).
-  // Otherwise clamp 2..10 — the model's accepted range.
+  // Otherwise clamp 4..15 — the model's accepted range.
   const [autoDuration, setAutoDuration] = useState(true);
-  const [seconds, setSeconds] = useState(5);
+  const [seconds, setSeconds] = useState(6);
   const [userPrompt, setUserPrompt] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,16 +85,16 @@ export function TransitionClipsModal({ projectId, leftFrameId, rightFrameId, onS
               <span className="extend-clip-field-label">Seconds</span>
               <input
                 type="number"
-                min={2}
-                max={10}
+                min={4}
+                max={15}
                 step={1}
                 value={seconds}
-                onChange={(e) => setSeconds(Math.max(2, Math.min(10, Number(e.target.value) || 5)))}
+                onChange={(e) => setSeconds(Math.max(4, Math.min(15, Number(e.target.value) || 6)))}
                 disabled={busy}
                 data-testid="transition-clips-seconds"
                 className="extend-clip-seconds-input"
               />
-              <span className="extend-clip-field-hint">2–10 s</span>
+              <span className="extend-clip-field-hint">4–15 s</span>
             </label>
           ) : null}
           <textarea

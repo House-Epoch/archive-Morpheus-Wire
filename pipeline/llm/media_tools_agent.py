@@ -196,6 +196,53 @@ def build_media_tools_agent_tools() -> list[dict[str, Any]]:
                 "required": [],
             },
         },
+        {
+            "type": "function",
+            "name": "transform_media",
+            "description": (
+                "Server-side ffmpeg transform on a frame's head media. Pick kind: "
+                "aspect_ratio (pad/crop/stretch to a target ratio like '9:16'), "
+                "video_codec (h264/h265/vp9/prores re-encode), "
+                "image_format (png/jpg/webp re-encode at quality), "
+                "thumbnail (extract a still from a video at a timestamp), "
+                "strip_audio (remove the audio track from a video), "
+                "extract_audio (pull the audio track to mp3/wav/aac/opus). "
+                "Always additive: writes a new versioned sibling next to the source."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "media_kind": {"type": "string", "enum": ["image", "video"]},
+                    "kind": {
+                        "type": "string",
+                        "enum": [
+                            "aspect_ratio", "video_codec", "image_format",
+                            "thumbnail", "strip_audio", "extract_audio",
+                        ],
+                    },
+                    "target_aspect": {"type": "string", "description": "e.g. '16:9', '9:16', '1:1'"},
+                    "aspect_mode": {"type": "string", "enum": ["pad", "crop", "stretch"]},
+                    "target_video_codec": {
+                        "type": "string",
+                        "enum": ["h264", "h265", "vp9", "prores"],
+                    },
+                    "target_image_format": {
+                        "type": "string",
+                        "enum": ["png", "jpg", "jpeg", "webp"],
+                    },
+                    "target_audio_codec": {
+                        "type": "string",
+                        "enum": ["aac", "mp3", "wav", "opus"],
+                    },
+                    "image_quality": {"type": "integer", "minimum": 1, "maximum": 100},
+                    "thumbnail_at_seconds": {"type": "number", "minimum": 0},
+                    "thumbnail_width": {"type": "integer", "minimum": 1, "maximum": 4096},
+                    "keep_audio": {"type": "boolean"},
+                },
+                "required": ["frame_id", "kind"],
+            },
+        },
     ]
 
 
@@ -249,6 +296,9 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
     )
     from pipeline.agent.skills.media_tools.revert_media import (
         RevertMediaInput, run_revert_media,
+    )
+    from pipeline.agent.skills.media_tools.transform_media import (
+        TransformMediaInput, run_transform_media,
     )
     from pipeline.agent.skills.media_tools.transition_clips import (
         TransitionClipsInput, run_transition_clips,
@@ -480,6 +530,37 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
             }
         return asyncio.run(go())
 
+    def _transform_media(
+        *, frame_id: str, kind: str, media_kind: str = "image", **opts: Any,
+    ) -> dict[str, Any]:
+        media_ref = _media_ref_for_frame(frame_id, kind=media_kind)
+        payload: dict[str, Any] = {"media_ref": media_ref, "kind": kind}
+        # Forward only the kind-relevant options to keep the call lean.
+        for key in (
+            "target_aspect", "aspect_mode", "pad_color",
+            "target_video_codec", "keep_audio", "target_audio_codec",
+            "target_image_format", "image_quality",
+            "thumbnail_at_seconds", "thumbnail_width",
+        ):
+            if key in opts and opts[key] is not None:
+                payload[key] = opts[key]
+        try:
+            result = run_transform_media(
+                inp=TransformMediaInput(**payload),
+                project_dir=project_dir,
+            )
+        except FileNotFoundError as exc:
+            return {"error": str(exc)}
+        except ValueError as exc:
+            return {"error": str(exc)}
+        return {
+            "kind": result.kind,
+            "source_rel_path": result.source_media_ref.rel_path,
+            "output_rel_path": result.output_rel_path,
+            "output_size_bytes": result.output_size_bytes,
+            "output_media_kind": result.output_media_ref.kind,
+        }
+
     def _run_mass_edit(
         *, frame_ids: list[str] | None = None, chunk_size: int = 8,
     ) -> dict[str, Any]:
@@ -537,5 +618,20 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
         "run_mass_edit": lambda **kw: _run_mass_edit(
             frame_ids=kw.get("frame_ids"),
             chunk_size=int(kw.get("chunk_size", 8)),
+        ),
+        "transform_media": lambda **kw: _transform_media(
+            frame_id=str(kw["frame_id"]),
+            kind=str(kw["kind"]),
+            media_kind=str(kw.get("media_kind") or "image"),
+            target_aspect=kw.get("target_aspect"),
+            aspect_mode=kw.get("aspect_mode"),
+            pad_color=kw.get("pad_color"),
+            target_video_codec=kw.get("target_video_codec"),
+            keep_audio=kw.get("keep_audio"),
+            target_audio_codec=kw.get("target_audio_codec"),
+            target_image_format=kw.get("target_image_format"),
+            image_quality=kw.get("image_quality"),
+            thumbnail_at_seconds=kw.get("thumbnail_at_seconds"),
+            thumbnail_width=kw.get("thumbnail_width"),
         ),
     }
