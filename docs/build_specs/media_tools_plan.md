@@ -215,7 +215,7 @@ one backend bridge route.
 pipeline/agent/skills/media_tools/
   __init__.py                        (new — exports MEDIA_TOOL_SKILLS list for the registry)
   _schema.py                         (new — shared types: MediaRef, ProjectRef, TimelineIndex, RevertCursor)
-  edit_media.py                      (new — schema: media_ref + user_prompt + enrichment_context + optional reference_media_refs[]; calls POST /bridge/.../edit. **v1 limitation:** reference_media_refs is accepted by the schema but NOT forwarded to the edit backend — `web/routes/internal.py:177-179` dispatches via `web/sidecar_internal_generation.py:321-378` which hardcodes Replicate `image_input` to a single source URI. Multi-input requires verifying the upstream Replicate model accepts a list and extending `EditImageRequest`; tracked as a follow-up. Route logs `reference_media_refs` when present so the data isn't lost.)
+  edit_media.py                      (new — schema: media_ref + user_prompt + enrichment_context + optional reference_media_refs[]; calls POST /bridge/.../edit. Slice E-8 wired reference forwarding end-to-end: `EditImageRequest.reference_images` carries absolute paths, the sidecar uploads each to Replicate and appends to `image_input` alongside the source.)
   regenerate_media.py                (new — schema: media_ref + reuse_seed flag; calls POST /bridge/.../regenerate)
   extend_clip.py                     (new — schema: clip_ref + extend_seconds + direction; calls POST /bridge/.../timeline/extend)
   add_frame.py                       (new — schema: timeline_index + source_frame_ref; calls POST /bridge/.../timeline/add-frame)
@@ -498,27 +498,93 @@ Files in the first commit of Slice B:
 
 ### Slice E — Remaining skills + revert history + remaining frontend
 
-- `regenerate`, `extend`, `add_frame`, `transition`, `revert` skills + their bridge routes
-- `persistence/media_revisions.py` + Supabase migration for 3-deep revert stack
-- Remaining timeline UI (gap-tool cursor, context menus, edit modal, revert history menu)
+Landed in sub-slices E-1 through E-8:
 
-## Out of scope for this branch
+- **E-1** — `regenerate_media` + `revert_media` skills + per-frame
+  sync bridge routes (`POST /bridge/projects/{p}/frames/{f}/edit`,
+  `/regenerate`, `/revert`)
+- **E-2** — `ClipContextMenu` (E/G/R) + `EditMediaModal` + select-tool
+  right-click wiring
+- **E-3** — `timelineToolMode` ('select' | 'gap') in store, Sel/Gap
+  icon-only tool pills (cursor + I-beam), `GapContextMenu` (E/F/T),
+  half-thumb gap detection in select-tool-mode handler, col-resize
+  cursor in gap mode
+- **E-4** — `extend_clip` skill + `POST /bridge/projects/{p}/clips/{f}/extend`
+  against existing `/internal/extend-video` + `ExtendClipModal`
+- **E-5** — `add_frame` skill + `POST /bridge/projects/{p}/frames/add`
+  + `AddFrameModal`. v1 scope: produces a candidate image at
+  `additions/{ts}_{anchor}.png` without mutating the manifest.
+  Manifest splicing (assign new frame_id, sequence renumber, graph
+  node insert) is a follow-up tracked in the out-of-scope list.
+- **E-6** — `transition_clips` skill + `POST /bridge/projects/{p}/clips/transition`
+  using ffmpeg xfade filter + `TransitionClipsModal` (8 kinds,
+  100-2000ms duration). v1 produces a standalone preview clip at
+  `video/transitions/`; in-timeline splicing is a follow-up.
+- **E-7** — `restore_revision_at_index` primitive (rotation, not
+  swap) + `GET /bridge/projects/{p}/frames/{f}/revisions` (returns
+  base64 data URLs for ≤3 thumbnails) + `POST /bridge/projects/{p}/frames/{f}/revisions/{index}/restore`
+  + `RevertHistoryMenu` modal with 3-up thumbnail grid, wired as
+  `H` in `ClipContextMenu`.
+- **E-8** — `reference_media_refs` forwarding: `EditImageRequest`
+  gains `reference_images: list[str]`, sidecar `edit_image`
+  uploads each to Replicate and appends to `image_input`, skill
+  body replaces the no-op log with real forwarding. `mass_edit`'s
+  evaluator-emitted `reference_frame_ids` now actually reach the
+  edit model.
 
-- Concrete operation definitions (Morpheus agent skill bundles) — user
-  drives the process design in chat; transcribed into `operations/` once
-  finalized, in this branch or a follow-up depending on timing
-- MCP packaging of skills or context tools — deferred per section above
-- Server-side media-format transforms beyond what existing `media/` modules cover
+## Out of scope for this branch (deferred to follow-up PRs)
+
+- **`add_frame` manifest splicing** — the v1 candidate generation
+  in slice E-5 produces a standalone PNG at `additions/`. True
+  insertion (assigning a new `frame_id`, renumbering `sequence`
+  fields, updating scene packs + graph nodes) is real pipeline-team
+  work that needs its own design pass.
+- **`transition_clips` in-timeline integration** — slice E-6 produces
+  a standalone preview clip at `video/transitions/`. Splitting the
+  xfade back into per-clip tails/heads OR rewiring the manifest's
+  two-slot structure into a single merged clip needs the same
+  pipeline plumbing as `add_frame`.
+- **Slice D — agent chat integration** — registering the new tool
+  groups (`MEDIA_TOOL_SKILLS`, `CONTEXT_QUERY_TOOLS`, `EVALUATORS`,
+  per-frame mutation skills, operations) in
+  `pipeline/llm/project_tools.py` so the Morpheus chat agent can
+  invoke them via natural-language tool calls. v1 of every action
+  is reachable from the studio UI; chat-driven invocation is a
+  separate slice.
+- **MCP packaging** of skills / context tools / operations — deferred
+  per spec; revisit when a non-agent caller (CLI, external agent)
+  needs them.
+- **Cloud `media_revisions` audit table** — v1 revision stack is
+  file-only at `frames/composed/.revisions/{frame_id}/`. A Supabase
+  table mirroring the stack for cross-device durability + audit
+  trail is a follow-up.
+- **Tests** — every slice was verified live (real LLM, real Replicate
+  edit, REP-Box browser) per the "no mocks" contract. Unit tests
+  with HTTP-boundary mocks are a follow-up, including the
+  AST-enforced import rule tests called out in the spec.
+- **Workspace cache invalidation** — `build_workspace_snapshot` has
+  a per-project cache; mutating routes currently rely on the next
+  natural rehydrate. Explicit invalidation after mutating routes
+  is a small follow-up.
+- Server-side media-format transforms beyond what existing `media/`
+  modules cover
 - Multi-user collaborative edit conflict resolution
-- Pre-commit lint rule for the forbidden-import test (covered by unit test
-  in this branch; lint promotion is a follow-up)
 
 ## Verification
 
-**Plan consolidation status (this commit):**
+**Branch state at plan completion (PR #99):**
 
-1. `git log --oneline Media-Tools ^dev` shows five commits — working-tree plan → schema-first refactor → read/write split + context layer → mass_edit + evaluators → this consolidation
-2. `git diff --stat dev..Media-Tools` shows only `docs/build_specs/media_tools_plan.md` changed across all five commits (plan-only branch state)
+- 5 plan commits + 17 code commits across 5 backend slices (B-1a/b/c, B-2, B-3) and 8 frontend+follow-up slices (C, E-1..E-8)
+- All slices live-verified against real Supabase + real xAI vision + real Replicate edit + REP-Box browser sandbox per the "no mocks" contract
+- 10 media-tools bridge routes mounted: `POST` for mass_edit dispatch, `GET` for mass_edit status, per-frame `edit/regenerate/revert`, per-clip `extend`, project-level `clips/transition` + `frames/add`, revisions `list + restore`
+- Studio timeline header row: `[↖SEL] [I-beam GAP] [Mass edit] [IMAGE] [PROMPT] [VIDEO] [DISPLAY DIALOGUE]`
+- Select-tool: right-click frame → `E` Edit · `G` Regenerate · `R` Revert · `H` History
+- Gap-tool: click between frames → `E` Extend left · `F` Add frame · `T` Transition
+
+**Plan consolidation status (earlier commit):**
+
+1. `git log --oneline Media-Tools ^dev` showed five commits — working-tree plan → schema-first refactor → read/write split + context layer → mass_edit + evaluators → this consolidation
+2. `git diff --stat dev..Media-Tools` showed only `docs/build_specs/media_tools_plan.md` changed across all five commits (plan-only branch state)
 3. The spec doc now covers everything previously held only in chat:
    - Toolbar trigger + multi-frame selection + agent-driven invocation UX (Operation invocation surface section)
    - xAI vision client extension (`generate_json_with_images`)
