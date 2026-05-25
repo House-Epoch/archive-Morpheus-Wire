@@ -1,12 +1,11 @@
-// TimelineToolbar — surface for one-click multi-frame operations.
-// v1 surfaces a single action: Mass edit. The button is enabled when ≥1
-// timeline frame is multi-selected (Shift-click in TimelineBar). On click,
-// it POSTs the operation and polls status every 2s until terminal, showing
-// per-chunk progress inline next to the button.
+// TimelineToolbar — inline Mass-edit pill that sits inside the timeline's
+// media-type pill group, left of the IMAGE / PROMPT / VIDEO toggles.
+// Renders no wrapper of its own; the parent .timeline-media-toggle
+// container provides spacing and the pill row.
 
+import { Layers } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { Button } from '@/components/ui/button';
 import {
   getOperationStatus,
   runMassEdit,
@@ -16,6 +15,7 @@ import { useMorpheusStore } from '../store';
 
 
 const POLL_INTERVAL_MS = 2000;
+const AUTO_DISMISS_MS = 6000;
 
 interface JobState {
   jobId: string;
@@ -31,21 +31,38 @@ export function TimelineToolbar() {
   const { currentProject, selectedItems, clearSelection } = useMorpheusStore();
   const [job, setJob] = useState<JobState | null>(null);
   const pollTimer = useRef<number | null>(null);
+  const dismissTimer = useRef<number | null>(null);
 
   const selectedFrameIds = selectedItems
     .filter((item) => item.type === 'frame')
     .map((item) => item.id);
+  const selectionCount = selectedFrameIds.length;
 
   const isJobActive = job !== null && (job.status === 'queued' || job.status === 'running');
+  const isJobTerminal = job !== null && (job.status === 'complete' || job.status === 'error');
 
   useEffect(() => {
     return () => {
-      if (pollTimer.current !== null) {
-        window.clearTimeout(pollTimer.current);
-        pollTimer.current = null;
-      }
+      if (pollTimer.current !== null) window.clearTimeout(pollTimer.current);
+      if (dismissTimer.current !== null) window.clearTimeout(dismissTimer.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (job?.status === 'complete') {
+      if (dismissTimer.current !== null) window.clearTimeout(dismissTimer.current);
+      dismissTimer.current = window.setTimeout(() => {
+        setJob(null);
+        dismissTimer.current = null;
+      }, AUTO_DISMISS_MS);
+    }
+    return () => {
+      if (dismissTimer.current !== null) {
+        window.clearTimeout(dismissTimer.current);
+        dismissTimer.current = null;
+      }
+    };
+  }, [job?.status]);
 
   const pollOnce = useCallback(
     async (projectId: string, jobId: string) => {
@@ -77,10 +94,7 @@ export function TimelineToolbar() {
   );
 
   const handleRun = useCallback(async () => {
-    if (!currentProject) return;
-    if (selectedFrameIds.length === 0) return;
-    if (isJobActive) return;
-
+    if (!currentProject || selectionCount === 0 || isJobActive) return;
     setJob({
       jobId: '',
       status: 'queued',
@@ -89,7 +103,6 @@ export function TimelineToolbar() {
       result: null,
       error: null,
     });
-
     try {
       const resp = await runMassEdit(currentProject.id, {
         scope: { frame_ids: selectedFrameIds },
@@ -114,74 +127,66 @@ export function TimelineToolbar() {
         error: err instanceof Error ? err.message : String(err),
       });
     }
-  }, [currentProject, selectedFrameIds, isJobActive, pollOnce]);
+  }, [currentProject, selectionCount, selectedFrameIds, isJobActive, pollOnce]);
 
   const handleDismiss = useCallback(() => {
-    if (pollTimer.current !== null) {
-      window.clearTimeout(pollTimer.current);
-      pollTimer.current = null;
-    }
+    if (pollTimer.current !== null) window.clearTimeout(pollTimer.current);
+    if (dismissTimer.current !== null) window.clearTimeout(dismissTimer.current);
     setJob(null);
   }, []);
 
-  if (!currentProject) {
-    return null;
-  }
+  if (!currentProject) return null;
 
-  const buttonLabel =
-    selectedFrameIds.length > 0
-      ? `Mass edit (${selectedFrameIds.length})`
+  const editedCount =
+    job?.result && typeof job.result === 'object' && 'total_frames_edited' in job.result
+      ? Number((job.result as { total_frames_edited?: number }).total_frames_edited ?? 0)
+      : 0;
+
+  const pillLabel = isJobActive
+    ? `Mass edit · ${job?.progress ?? 0}%`
+    : selectionCount > 0
+      ? `Mass edit (${selectionCount})`
       : 'Mass edit';
 
   return (
-    <div className="timeline-toolbar" data-testid="timeline-toolbar">
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={handleRun}
-        disabled={selectedFrameIds.length === 0 || isJobActive}
+    <>
+      <button
+        type="button"
         data-testid="timeline-toolbar-mass-edit"
+        data-job-status={job?.status ?? 'idle'}
+        onClick={handleRun}
+        disabled={selectionCount === 0 || isJobActive}
+        className={`timeline-media-pill timeline-mass-edit-pill ${
+          selectionCount > 0 || isJobActive ? 'active' : ''
+        }`}
       >
-        {buttonLabel}
-      </Button>
-      {selectedFrameIds.length > 0 && !isJobActive ? (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={clearSelection}
+        <Layers size={12} />
+        {pillLabel}
+      </button>
+      {selectionCount > 0 && !isJobActive && !isJobTerminal ? (
+        <button
+          type="button"
           data-testid="timeline-toolbar-clear-selection"
+          onClick={clearSelection}
+          className="timeline-media-pill timeline-mass-edit-clear"
         >
           Clear
-        </Button>
+        </button>
       ) : null}
-      {job ? (
-        <div
-          className={`timeline-toolbar-status timeline-toolbar-status-${job.status}`}
+      {isJobTerminal ? (
+        <button
+          type="button"
           data-testid="timeline-toolbar-status"
-          data-status={job.status}
+          data-status={job?.status}
+          onClick={handleDismiss}
+          className={`timeline-media-pill timeline-mass-edit-status timeline-mass-edit-status-${job?.status}`}
+          title={job?.error || job?.message || ''}
         >
-          <span className="timeline-toolbar-status-label">{job.status}</span>
-          {job.status === 'running' || job.status === 'queued' ? (
-            <span className="timeline-toolbar-status-progress">{job.progress}%</span>
-          ) : null}
-          {job.message ? (
-            <span className="timeline-toolbar-status-message">{job.message}</span>
-          ) : null}
-          {job.error ? (
-            <span className="timeline-toolbar-status-error">{job.error}</span>
-          ) : null}
-          {job.status === 'complete' || job.status === 'error' ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={handleDismiss}
-              data-testid="timeline-toolbar-status-dismiss"
-            >
-              Dismiss
-            </Button>
-          ) : null}
-        </div>
+          {job?.status === 'complete'
+            ? `Done · ${editedCount} edited`
+            : `Error · ${job?.error || job?.message || 'failed'}`}
+        </button>
       ) : null}
-    </div>
+    </>
   );
 }

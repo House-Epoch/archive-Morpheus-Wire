@@ -14839,54 +14839,28 @@ button.outline-section-item {
   }
 }
 
-/* Media-Tools — TimelineToolbar (slice C) */
-.timeline-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 12px;
-  background: rgba(0, 0, 0, 0.18);
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  flex-wrap: wrap;
-  min-height: 36px;
-  font-size: 12px;
+/* Media-Tools — Mass-edit pill (slice C, relocated into timeline-media-toggle) */
+.timeline-mass-edit-pill:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
-.timeline-toolbar-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06);
-  font-size: 12px;
+.timeline-mass-edit-pill[data-job-status="running"],
+.timeline-mass-edit-pill[data-job-status="queued"] {
+  background: linear-gradient(135deg, rgba(101, 211, 255, 0.32), rgba(101, 211, 255, 0.18));
+  color: var(--text-primary);
+  opacity: 1;
 }
-.timeline-toolbar-status-queued,
-.timeline-toolbar-status-running {
-  background: rgba(101, 211, 255, 0.14);
-  color: rgba(190, 230, 255, 0.95);
+.timeline-mass-edit-clear {
+  color: rgba(255, 180, 180, 0.85);
 }
-.timeline-toolbar-status-complete {
-  background: rgba(58, 196, 130, 0.18);
-  color: rgba(200, 245, 215, 0.95);
+.timeline-mass-edit-status {
+  cursor: pointer;
 }
-.timeline-toolbar-status-error {
-  background: rgba(244, 90, 90, 0.18);
-  color: rgba(255, 210, 210, 0.95);
+.timeline-mass-edit-status-complete {
+  background: linear-gradient(135deg, rgba(58, 196, 130, 0.45), rgba(58, 196, 130, 0.22));
+  color: rgba(220, 250, 230, 0.98);
 }
-.timeline-toolbar-status-label {
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  font-weight: 600;
-}
-.timeline-toolbar-status-progress {
-  font-variant-numeric: tabular-nums;
-  opacity: 0.85;
-}
-.timeline-toolbar-status-message,
-.timeline-toolbar-status-error {
-  max-width: 320px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.timeline-mass-edit-status-error {
+  background: linear-gradient(135deg, rgba(244, 90, 90, 0.45), rgba(244, 90, 90, 0.22));
+  color: rgba(255, 220, 220, 0.98);
 }

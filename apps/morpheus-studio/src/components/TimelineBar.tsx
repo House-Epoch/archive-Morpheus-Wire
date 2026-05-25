@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { TimelineFrame, DialogueBlock } from '../types';
 import { MediaImage } from './MediaImage';
+import { TimelineToolbar } from './TimelineToolbar';
 import { dialogueCaptionForFrame, dialoguesForFrame } from '../lib/dialogueDisplay';
 
 const PX_PER_SECOND = 50;
@@ -1684,6 +1685,7 @@ export function TimelineBar() {
         </div>
 
         <div className="timeline-media-toggle">
+          <TimelineToolbar />
           {(['image', 'prompt', 'video'] as const).map((view) => (
             <button
               key={view}
