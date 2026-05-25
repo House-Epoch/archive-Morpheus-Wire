@@ -40,9 +40,11 @@ from pipeline.agent.skills.media_tools.edit_media import (
 )
 from pipeline.llm.xai_client import XAIClient
 
+from .commit import EditPair, commit_chunk_edits
 from .schema import (
     ChunkEvaluationForm,
     ChunkResult,
+    ChunkStatus,
     FrameEditDirective,
     MassEditInput,
     MassEditResult,
@@ -236,16 +238,42 @@ async def run_mass_edit(
                 await _notify(result.chunks[-1])
                 break
 
+            # Build commit pairs: each skill_result's MediaRef has the
+            # rendered (new) artifact at output_rel_path; the head we want
+            # to displace is the directive's source frame head.
+            edit_pairs = [
+                EditPair(
+                    head_rel_path=media_by_frame[d.frame_id]["rel_path"],
+                    new_artifact_rel_path=sr.output_rel_path,
+                )
+                for d, sr in zip(edit_directives, skill_results, strict=True)
+            ]
+            outcome = commit_chunk_edits(project_dir, edit_pairs)
+
+            chunk_status: ChunkStatus = (
+                "committed" if not outcome.failed_pairs else "failed"
+            )
+            failure_reason = (
+                None
+                if not outcome.failed_pairs
+                else "; ".join(reason for _, reason in outcome.failed_pairs)
+            )
+
             result.chunks.append(
                 ChunkResult(
                     chunk_index=chunk_index,
                     evaluation=form,
                     skill_results=list(skill_results),
-                    manifest_commit_id=None,  # B-2 wires the real commit
-                    status="committed",
+                    manifest_commit_id=outcome.commit_id,
+                    status=chunk_status,
+                    failure_reason=failure_reason,
                 )
             )
-            result.total_frames_edited += len(skill_results)
+            result.total_frames_edited += len(outcome.committed_pairs)
+            if outcome.failed_pairs:
+                result.halted_at_chunk_index = chunk_index
+                await _notify(result.chunks[-1])
+                break
             await _notify(result.chunks[-1])
     finally:
         if own_http:
