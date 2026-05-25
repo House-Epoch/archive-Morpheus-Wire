@@ -119,3 +119,17 @@ export function readAuthLocationState(): AuthLocationState {
     isResetPath: pathname === AUTH_RESET_PATH,
   };
 }
+
+export const LEGAL_PATH_PREFIX = '/legal/';
+
+export function readLegalDoc(): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  const { pathname } = window.location;
+  if (!pathname.startsWith(LEGAL_PATH_PREFIX)) {
+    return null;
+  }
+  const slug = pathname.slice(LEGAL_PATH_PREFIX.length).replace(/\/+$/, '').toLowerCase();
+  return slug || null;
+}

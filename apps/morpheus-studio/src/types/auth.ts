@@ -54,8 +54,18 @@ export interface AuthViewerState {
   canEditPermissions: boolean;
 }
 
+export interface ConsentStatus {
+  version: string;
+  required: string[];
+  accepted: Record<string, string>;
+  outstanding: string[];
+  satisfied: boolean;
+  enforced: boolean;
+}
+
 export interface AuthBootstrapPayload {
   authenticated: boolean;
   supportEmail: string;
   viewer: AuthViewerState;
+  consent?: ConsentStatus | null;
 }
