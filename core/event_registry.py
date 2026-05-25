@@ -227,6 +227,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "video_extended",
     "video_generated",
     "video_generation_failed",
+    "video_transition_generated",
     "websocket_failed",
     "worker_correlation_bound",
     "worker_graph_snapshot_fetch_failed",
