@@ -39,15 +39,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from media.paths import frame_image_path, frame_video_path
 from pipeline.agent.context.read_creative_brief import read_creative_brief  # noqa: F401  (kept for symmetry)
 from pipeline.agent.context.read_timeline_state import read_timeline_state
-from persistence.media_revisions import (
-    restore_revision_at_index,
-    revision_paths,
-)
 from pipeline.agent.operations.mass_edit.commit import EditPair, commit_chunk_edits
 from pipeline.agent.operations.mass_edit.runner import (
     dispatch_mass_edit_job,
     get_mass_edit_job,
 )
+from pipeline.agent.operations.media_tools.revisions import (
+    restore_revision_at_index,
+    revision_paths,
+)
+from pipeline.agent.operations.media_tools.sidecar import resolve_sidecar_url
 from pipeline.agent.operations.mass_edit.schema import FrameScope, MassEditInput
 from pipeline.agent.skills.media_tools._schema import MediaRef
 from pipeline.agent.skills.media_tools.edit_media import (
@@ -77,10 +78,7 @@ from pipeline.agent.skills.media_tools.revert_media import (
 
 
 async def _resolve_sidecar_url(project_id: str, project_dir: Path) -> str:
-    from web.gateway_app import runtime_manager
-
-    port = await runtime_manager.ensure_backend(project_id, project_root=project_dir)
-    return f"http://127.0.0.1:{port}"
+    return await resolve_sidecar_url(project_id, project_dir)
 
 
 def _frame_prompt_from_timeline(project_id: str, project_dir: Path, frame_id: str) -> str | None:

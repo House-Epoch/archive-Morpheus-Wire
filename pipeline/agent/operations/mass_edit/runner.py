@@ -24,6 +24,7 @@ import httpx
 
 from persistence import get_pipeline_jobs_persistence
 from pipeline.llm.xai_client import XAIClient
+from pipeline.agent.operations.media_tools.sidecar import resolve_sidecar_url
 
 from .operation import run_mass_edit
 from .schema import ChunkResult, MassEditInput, MassEditResult
@@ -42,15 +43,6 @@ _LIVE_JOBS: dict[str, asyncio.Task[None]] = {}
 
 def _new_job_key() -> str:
     return f"{JOB_KEY_PREFIX}{uuid.uuid4().hex}"
-
-
-async def _resolve_sidecar_url(project_id: str, project_dir: Path) -> str:
-    # Import here to avoid circular import: gateway_app imports many routes
-    # at module load; runner stays import-light until first call.
-    from web.gateway_app import runtime_manager
-
-    port = await runtime_manager.ensure_backend(project_id, project_root=project_dir)
-    return f"http://127.0.0.1:{port}"
 
 
 async def dispatch_mass_edit_job(
@@ -116,7 +108,7 @@ async def _run_mass_edit_background(
             message="mass_edit started",
         )
 
-        sidecar_url = await _resolve_sidecar_url(inp.project_id, project_dir)
+        sidecar_url = await resolve_sidecar_url(inp.project_id, project_dir)
         xai = XAIClient()
 
         async def _on_chunk_complete(
