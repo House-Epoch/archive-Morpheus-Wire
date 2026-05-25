@@ -369,7 +369,7 @@ async def bridge_list_projects(
                     manifest_summary={
                         **((row.get("manifest_summary") or {}) if isinstance(row.get("manifest_summary"), dict) else {}),
                         "description": str(summary.get("description") or ""),
-                        "coverSummary": summary.get("coverSummary"),
+                        **({"coverSummary": summary["coverSummary"]} if summary.get("coverSummary") is not None else {}),
                     },
                 )
             except Exception as exc:
