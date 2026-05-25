@@ -1,6 +1,6 @@
 # Architecture Summary
 
-- Generated at: `2026-05-25T06:31:23.100070+00:00`
+- Generated at: `2026-05-25T07:00:56.421478+00:00`
 - Repo root: `REPO_ROOT`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
@@ -58,11 +58,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260525T063118Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260525T063118Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260525T063118Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260525T063118Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260525T063118Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260525T070051Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260525T070051Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260525T070051Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260525T070051Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260525T070051Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 
