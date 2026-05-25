@@ -220,7 +220,7 @@ async def test_media_head_hydrates_from_cloud_when_local_head_is_absent(tmp_path
         persistence=persistence,
     )
 
-    assert hydrated == tmp_path / ".cache" / "supabase_mirror" / rel_path
+    assert hydrated == tmp_path / rel_path
     assert hydrated.read_bytes() == b"remote-frame"
 
 
@@ -244,7 +244,7 @@ async def test_mass_edit_resolves_cloud_backed_heads_for_evaluator(
 
     assert snapshots[0].body["local_exists"] is True
     assert snapshots[0].body["local_abs_path"].endswith(
-        ".cache/supabase_mirror/frames/composed/f_001_gen.png"
+        "frames/composed/f_001_gen.png"
     )
 
 
@@ -290,6 +290,42 @@ def test_commit_chunk_edits_refreshes_graph_head_path(tmp_path: Path) -> None:
         assert refreshed.frames["f_001"].composed_image_path == head_rel_path
     finally:
         persistence_runtime.schedule_graph_snapshot_sync = original_schedule
+
+
+def test_commit_chunk_edits_archives_prior_head_for_revert(tmp_path: Path) -> None:
+    head_rel_path = "frames/composed/f_001_gen.png"
+    new_rel_path = "frames/composed/f_001_gen_edit.png"
+    head_path = tmp_path / head_rel_path
+    new_path = tmp_path / new_rel_path
+    head_path.parent.mkdir(parents=True, exist_ok=True)
+    head_path.write_text("old")
+    new_path.write_text("new")
+
+    outcome = commit_chunk_edits(
+        tmp_path,
+        [EditPair(head_rel_path=head_rel_path, new_artifact_rel_path=new_rel_path)],
+    )
+
+    assert outcome.failed_pairs == []
+    assert head_path.read_text() == "new"
+    assert (tmp_path / "frames/composed/.revisions/f_001_gen/f_001_rev_0.png").read_text() == "old"
+
+
+@pytest.mark.asyncio
+async def test_ensure_media_head_local_hydrates_canonical_head_path(
+    tmp_path: Path,
+) -> None:
+    head_rel_path = "frames/composed/f_001_gen.png"
+    persistence = FakeAssetsPersistence({head_rel_path: b"remote-head"})
+
+    result = await ensure_media_head_local(
+        tmp_path,
+        head_rel_path,
+        persistence=persistence,
+    )
+
+    assert result == tmp_path / head_rel_path
+    assert result.read_bytes() == b"remote-head"
 
 
 def test_commit_chunk_edits_preflights_missing_artifacts_without_partial_commit(

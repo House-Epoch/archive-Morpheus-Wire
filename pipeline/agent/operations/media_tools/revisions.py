@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -70,7 +71,11 @@ async def ensure_media_head_local(
     assets = persistence or get_assets_persistence()
     if assets is None:
         raise FileNotFoundError(rel_path)
-    return await assets.mirror_remote_asset_to_cache(project_dir, rel_path)
+    mirrored = await assets.mirror_remote_asset_to_cache(project_dir, rel_path)
+    if mirrored != target:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(mirrored, target)
+    return target
 
 
 def ensure_media_head_local_sync(project_dir: Path, rel_path: str) -> Path:

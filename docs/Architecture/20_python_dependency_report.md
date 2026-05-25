@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-25T08:20:51.965847+00:00`
+- Generated at: `2026-05-25T08:54:17.624951+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `546`
 - Internal dependency edges: `1163`
@@ -19,20 +19,20 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `20` internal imports
 - `web.routes.media_tools` -> `16` internal imports
-- `tests.test_media_tools_review_regressions` -> `14` internal imports
-- `tests.test_team_console_split` -> `14` internal imports
 - `web.workspace_snapshot` -> `14` internal imports
+- `tests.test_team_console_split` -> `14` internal imports
+- `tests.test_media_tools_review_regressions` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
-- `persistence.runtime` -> `12` internal imports
 - `persistence` -> `12` internal imports
-- `pipeline.handlers.base` -> `11` internal imports
+- `persistence.runtime` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
+- `pipeline.handlers.base` -> `11` internal imports
 - `pipeline.agent.operations.mass_edit.operation` -> `10` internal imports
-- `pipeline.quality_gates` -> `9` internal imports
 - `tests.test_state_continuity_audit` -> `9` internal imports
+- `pipeline.quality_gates` -> `9` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `scripts.verify_json_dsl_replacement` -> `8` internal imports
+- `tests.test_entity_media_canonicalization` -> `8` internal imports
 
 ## Highest Fan-In Modules
 
@@ -50,12 +50,12 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.gateway_app` <- `13` internal dependents
 - `core.project_paths` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
-- `core.logging` <- `11` internal dependents
 - `core.screenwire_contracts` <- `11` internal dependents
-- `web.workspace_utils` <- `11` internal dependents
 - `persistence.runtime` <- `11` internal dependents
-- `pipeline.graph.frame_dialogue` <- `10` internal dependents
+- `web.workspace_utils` <- `11` internal dependents
+- `core.logging` <- `11` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
+- `web.workspace_assets` <- `10` internal dependents
 
 ## Standard Library Modules
 
@@ -77,7 +77,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `argparse` referenced `25` time(s)
 - `types` referenced `19` time(s)
 - `urllib` referenced `17` time(s)
-- `shutil` referenced `14` time(s)
+- `shutil` referenced `15` time(s)
 - `contextvars` referenced `11` time(s)
 - `base64` referenced `10` time(s)
 - `mimetypes` referenced `10` time(s)
