@@ -1,6 +1,6 @@
-"""Media-tools bridge routes — operation dispatch + status polling.
+"""Media-tools bridge routes — operation dispatch + per-frame actions.
 
-v1 surface:
+Operation surface (long-running, job-dispatch):
   POST /bridge/projects/{project_id}/operations/mass_edit
        body: MassEditBridgeRequest (scope, chunk_size)
        returns 202 {job_id, status_url}
@@ -8,22 +8,71 @@ v1 surface:
   GET  /bridge/projects/{project_id}/operations/{job_id}
        returns {status, progress, message, result, ...} from pipeline_jobs
 
+Per-frame surface (sync, single-frame ops complete in seconds):
+  POST /bridge/projects/{project_id}/frames/{frame_id}/edit
+       body: {user_prompt}
+       returns 200 EditMediaResult (committed to head, prior archived)
+
+  POST /bridge/projects/{project_id}/frames/{frame_id}/regenerate
+       body: {prompt?, reuse_seed?}
+       returns 200 EditMediaResult (committed)
+
+  POST /bridge/projects/{project_id}/frames/{frame_id}/revert
+       body: {steps_back?}
+       returns 200 {head_rel_path, revisions_remaining, reverted}
+
 Auth and ownership follow the same pattern as the cover bridge:
 require_authenticated_user → resolve_authorized_project_dir.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Literal
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from media.paths import frame_image_path
+from pipeline.agent.context.read_creative_brief import read_creative_brief  # noqa: F401  (kept for symmetry)
+from pipeline.agent.context.read_timeline_state import read_timeline_state
+from pipeline.agent.operations.mass_edit.commit import EditPair, commit_chunk_edits
 from pipeline.agent.operations.mass_edit.runner import (
     dispatch_mass_edit_job,
     get_mass_edit_job,
 )
 from pipeline.agent.operations.mass_edit.schema import FrameScope, MassEditInput
+from pipeline.agent.skills.media_tools._schema import MediaRef
+from pipeline.agent.skills.media_tools.edit_media import (
+    EditMediaInput,
+    run_edit_media,
+)
+from pipeline.agent.skills.media_tools.regenerate_media import (
+    RegenerateMediaInput,
+    run_regenerate_media,
+)
+from pipeline.agent.skills.media_tools.revert_media import (
+    RevertMediaInput,
+    run_revert_media,
+)
+
+
+async def _resolve_sidecar_url(project_id: str, project_dir: Path) -> str:
+    from web.gateway_app import runtime_manager
+
+    port = await runtime_manager.ensure_backend(project_id, project_root=project_dir)
+    return f"http://127.0.0.1:{port}"
+
+
+def _frame_prompt_from_timeline(project_id: str, project_dir: Path, frame_id: str) -> str | None:
+    snap = read_timeline_state(project_id, project_dir)
+    for frame in snap.body.get("frames") or []:
+        fid = frame.get("id") or frame.get("frameId") or frame.get("frame_id")
+        if fid == frame_id:
+            prompt = frame.get("prompt") or frame.get("prompt_text") or ""
+            return prompt or None
+    return None
 
 
 class MassEditBridgeRequest(BaseModel):
@@ -31,6 +80,26 @@ class MassEditBridgeRequest(BaseModel):
 
     scope: Literal["all_frames"] | FrameScope = "all_frames"
     chunk_size: int = Field(default=8, ge=1, le=8)
+
+
+class EditFrameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_prompt: str = Field(min_length=1)
+
+
+class RegenerateFrameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str | None = None
+    reuse_seed: bool = False
+    seed: int | None = None
+
+
+class RevertFrameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    steps_back: int = Field(default=1, ge=1, le=3)
 
 
 def register_media_tools_routes(app: FastAPI) -> None:
@@ -105,4 +174,148 @@ def register_media_tools_routes(app: FastAPI) -> None:
             "result": row.get("result") or {},
             "updated_at": row.get("updated_at"),
             "completed_at": row.get("completed_at"),
+        }
+
+    @app.post("/bridge/projects/{project_id}/frames/{frame_id}/edit")
+    async def bridge_edit_frame(
+        project_id: str,
+        frame_id: str,
+        request: Request,
+        body: EditFrameRequest,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        head_rel = frame_image_path(frame_id)
+        if not (project_dir / head_rel).exists():
+            raise HTTPException(status_code=404, detail=f"frame {frame_id} has no head image on disk")
+
+        sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
+        media_ref = MediaRef(
+            project_id=project_id,
+            media_id=f"frame:{frame_id}",
+            kind="image",
+            rel_path=head_rel,
+        )
+        async with httpx.AsyncClient(timeout=300.0) as http_client:
+            skill_result = await run_edit_media(
+                inp=EditMediaInput(media_ref=media_ref, user_prompt=body.user_prompt),
+                project_dir=project_dir,
+                sidecar_url=sidecar_url,
+                http_client=http_client,
+            )
+        outcome = commit_chunk_edits(
+            project_dir,
+            [EditPair(head_rel_path=head_rel, new_artifact_rel_path=skill_result.output_rel_path)],
+        )
+        if outcome.failed_pairs:
+            raise HTTPException(
+                status_code=500,
+                detail=f"commit failed: {outcome.failed_pairs[0][1]}",
+            )
+        return {
+            "frame_id": frame_id,
+            "head_rel_path": head_rel,
+            "artifact_id": skill_result.artifact_id,
+            "prediction_id": skill_result.prediction_id,
+            "model": skill_result.model,
+            "manifest_commit_id": outcome.commit_id,
+        }
+
+    @app.post("/bridge/projects/{project_id}/frames/{frame_id}/regenerate")
+    async def bridge_regenerate_frame(
+        project_id: str,
+        frame_id: str,
+        request: Request,
+        body: RegenerateFrameRequest,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        head_rel = frame_image_path(frame_id)
+        if not (project_dir / head_rel).exists():
+            raise HTTPException(status_code=404, detail=f"frame {frame_id} has no head image on disk")
+
+        prompt = body.prompt or _frame_prompt_from_timeline(project_id, project_dir, frame_id)
+        if not prompt:
+            raise HTTPException(
+                status_code=400,
+                detail=f"frame {frame_id} has no prompt; pass prompt explicitly in the request body",
+            )
+
+        sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
+        media_ref = MediaRef(
+            project_id=project_id,
+            media_id=f"frame:{frame_id}",
+            kind="image",
+            rel_path=head_rel,
+        )
+        async with httpx.AsyncClient(timeout=300.0) as http_client:
+            skill_result = await run_regenerate_media(
+                inp=RegenerateMediaInput(
+                    media_ref=media_ref,
+                    prompt=prompt,
+                    reuse_seed=body.reuse_seed,
+                    seed=body.seed,
+                ),
+                project_dir=project_dir,
+                sidecar_url=sidecar_url,
+                http_client=http_client,
+            )
+        outcome = commit_chunk_edits(
+            project_dir,
+            [EditPair(head_rel_path=head_rel, new_artifact_rel_path=skill_result.output_rel_path)],
+        )
+        if outcome.failed_pairs:
+            raise HTTPException(
+                status_code=500,
+                detail=f"commit failed: {outcome.failed_pairs[0][1]}",
+            )
+        return {
+            "frame_id": frame_id,
+            "head_rel_path": head_rel,
+            "artifact_id": skill_result.artifact_id,
+            "prediction_id": skill_result.prediction_id,
+            "model": skill_result.model,
+            "manifest_commit_id": outcome.commit_id,
+            "prompt_used": prompt,
+        }
+
+    @app.post("/bridge/projects/{project_id}/frames/{frame_id}/revert")
+    async def bridge_revert_frame(
+        project_id: str,
+        frame_id: str,
+        request: Request,
+        body: RevertFrameRequest,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        head_rel = frame_image_path(frame_id)
+        media_ref = MediaRef(
+            project_id=project_id,
+            media_id=f"frame:{frame_id}",
+            kind="image",
+            rel_path=head_rel,
+        )
+        result = run_revert_media(
+            inp=RevertMediaInput(media_ref=media_ref, steps_back=body.steps_back),
+            project_dir=project_dir,
+        )
+        if not result.reverted:
+            raise HTTPException(status_code=404, detail="no revisions available to revert")
+        return {
+            "frame_id": frame_id,
+            "head_rel_path": result.head_rel_path,
+            "revisions_remaining": result.revisions_remaining,
+            "reverted": True,
         }
