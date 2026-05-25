@@ -115,7 +115,7 @@ class RegenerateFrameRequest(BaseModel):
 class RevertFrameRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    steps_back: int = Field(default=1, ge=1, le=3)
+    steps_back: int = Field(default=1, ge=1, le=1)
 
 
 class ExtendClipRequest(BaseModel):

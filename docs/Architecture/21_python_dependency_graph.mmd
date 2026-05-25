@@ -43,6 +43,7 @@ graph TD
     persistence_client["persistence.client"]
     persistence_grants["persistence.grants"]
     persistence_graph_snapshots["persistence.graph_snapshots"]
+    persistence_media_revisions["persistence.media_revisions"]
     persistence_pipeline_events["persistence.pipeline_events"]
     persistence_pipeline_jobs["persistence.pipeline_jobs"]
     persistence_pipeline_reports["persistence.pipeline_reports"]
@@ -53,8 +54,34 @@ graph TD
     persistence_usage["persistence.usage"]
     pipeline["pipeline"]
     pipeline_agent["pipeline.agent"]
+    pipeline_agent_context["pipeline.agent.context"]
+    pipeline_agent_context__envelope["pipeline.agent.context._envelope"]
+    pipeline_agent_context_read_creative_brief["pipeline.agent.context.read_creative_brief"]
+    pipeline_agent_context_read_media_metadata["pipeline.agent.context.read_media_metadata"]
+    pipeline_agent_context_read_timeline_state["pipeline.agent.context.read_timeline_state"]
+    pipeline_agent_evaluators["pipeline.agent.evaluators"]
+    pipeline_agent_evaluators__envelope["pipeline.agent.evaluators._envelope"]
+    pipeline_agent_evaluators_visual_consistency_chunk["pipeline.agent.evaluators.visual_consistency_chunk"]
+    pipeline_agent_operations["pipeline.agent.operations"]
+    pipeline_agent_operations__envelope["pipeline.agent.operations._envelope"]
+    pipeline_agent_operations_mass_edit["pipeline.agent.operations.mass_edit"]
+    pipeline_agent_operations_mass_edit_commit["pipeline.agent.operations.mass_edit.commit"]
+    pipeline_agent_operations_mass_edit_operation["pipeline.agent.operations.mass_edit.operation"]
+    pipeline_agent_operations_mass_edit_runner["pipeline.agent.operations.mass_edit.runner"]
+    pipeline_agent_operations_mass_edit_schema["pipeline.agent.operations.mass_edit.schema"]
+    pipeline_agent_operations_media_tools["pipeline.agent.operations.media_tools"]
+    pipeline_agent_operations_media_tools_revisions["pipeline.agent.operations.media_tools.revisions"]
+    pipeline_agent_operations_media_tools_sidecar["pipeline.agent.operations.media_tools.sidecar"]
     pipeline_agent_runner["pipeline.agent.runner"]
     pipeline_agent_skills["pipeline.agent.skills"]
+    pipeline_agent_skills_media_tools["pipeline.agent.skills.media_tools"]
+    pipeline_agent_skills_media_tools__schema["pipeline.agent.skills.media_tools._schema"]
+    pipeline_agent_skills_media_tools_add_frame["pipeline.agent.skills.media_tools.add_frame"]
+    pipeline_agent_skills_media_tools_edit_media["pipeline.agent.skills.media_tools.edit_media"]
+    pipeline_agent_skills_media_tools_extend_clip["pipeline.agent.skills.media_tools.extend_clip"]
+    pipeline_agent_skills_media_tools_regenerate_media["pipeline.agent.skills.media_tools.regenerate_media"]
+    pipeline_agent_skills_media_tools_revert_media["pipeline.agent.skills.media_tools.revert_media"]
+    pipeline_agent_skills_media_tools_transition_clips["pipeline.agent.skills.media_tools.transition_clips"]
     pipeline_cast_identity_quality["pipeline.cast_identity_quality"]
     pipeline_frame_compose["pipeline.frame_compose"]
     pipeline_frame_continuity["pipeline.frame_continuity"]
@@ -434,6 +461,7 @@ graph TD
     web_routes_health["web.routes.health"]
     web_routes_images["web.routes.images"]
     web_routes_internal["web.routes.internal"]
+    web_routes_media_tools["web.routes.media_tools"]
     web_routes_project_files["web.routes.project_files"]
     web_routes_project_ws["web.routes.project_ws"]
     web_routes_r2v["web.routes.r2v"]
@@ -570,8 +598,45 @@ graph TD
     persistence_teams --> persistence_grants
     persistence_teams --> persistence_projects
     persistence_usage --> persistence_teams
+    pipeline_agent_context_read_creative_brief --> pipeline_agent_context__envelope
+    pipeline_agent_context_read_creative_brief --> web_workspace_snapshot
+    pipeline_agent_context_read_media_metadata --> media_paths
+    pipeline_agent_context_read_media_metadata --> persistence
+    pipeline_agent_context_read_media_metadata --> pipeline_agent_context__envelope
+    pipeline_agent_context_read_timeline_state --> pipeline_agent_context__envelope
+    pipeline_agent_context_read_timeline_state --> web_workspace_snapshot
+    pipeline_agent_evaluators_visual_consistency_chunk --> pipeline_agent_context__envelope
+    pipeline_agent_evaluators_visual_consistency_chunk --> pipeline_agent_evaluators__envelope
+    pipeline_agent_evaluators_visual_consistency_chunk --> pipeline_agent_operations_mass_edit_schema
+    pipeline_agent_evaluators_visual_consistency_chunk --> pipeline_llm_xai_client
+    pipeline_agent_operations__envelope --> pipeline_agent_context__envelope
+    pipeline_agent_operations_mass_edit_commit --> persistence_media_revisions
+    pipeline_agent_operations_mass_edit_operation --> pipeline_agent_context_read_creative_brief
+    pipeline_agent_operations_mass_edit_operation --> pipeline_agent_context_read_media_metadata
+    pipeline_agent_operations_mass_edit_operation --> pipeline_agent_context_read_timeline_state
+    pipeline_agent_operations_mass_edit_operation --> pipeline_agent_evaluators_visual_consistency_chunk
+    pipeline_agent_operations_mass_edit_operation --> pipeline_agent_operations_mass_edit_commit
+    pipeline_agent_operations_mass_edit_operation --> pipeline_agent_operations_mass_edit_schema
+    pipeline_agent_operations_mass_edit_operation --> pipeline_agent_skills_media_tools__schema
+    pipeline_agent_operations_mass_edit_operation --> pipeline_agent_skills_media_tools_edit_media
+    pipeline_agent_operations_mass_edit_operation --> pipeline_llm_xai_client
+    pipeline_agent_operations_mass_edit_runner --> persistence
+    pipeline_agent_operations_mass_edit_runner --> pipeline_agent_operations_mass_edit_operation
+    pipeline_agent_operations_mass_edit_runner --> pipeline_agent_operations_mass_edit_schema
+    pipeline_agent_operations_mass_edit_runner --> pipeline_agent_operations_media_tools_sidecar
+    pipeline_agent_operations_mass_edit_runner --> pipeline_llm_xai_client
+    pipeline_agent_operations_mass_edit_schema --> pipeline_agent_skills_media_tools__schema
+    pipeline_agent_operations_media_tools_revisions --> persistence_media_revisions
     pipeline_agent_runner --> pipeline_llm_project_tools
     pipeline_agent_runner --> pipeline_llm_xai_client
+    pipeline_agent_skills_media_tools_add_frame --> pipeline_agent_skills_media_tools__schema
+    pipeline_agent_skills_media_tools_edit_media --> pipeline_agent_skills_media_tools__schema
+    pipeline_agent_skills_media_tools_extend_clip --> pipeline_agent_skills_media_tools__schema
+    pipeline_agent_skills_media_tools_regenerate_media --> pipeline_agent_skills_media_tools__schema
+    pipeline_agent_skills_media_tools_revert_media --> persistence_media_revisions
+    pipeline_agent_skills_media_tools_revert_media --> pipeline_agent_skills_media_tools__schema
+    pipeline_agent_skills_media_tools_transition_clips --> media_ffmpeg_runner
+    pipeline_agent_skills_media_tools_transition_clips --> pipeline_agent_skills_media_tools__schema
     pipeline_frame_continuity --> media_paths
     pipeline_graph_api --> observability_otel_setup
     pipeline_graph_api --> pipeline_graph_errors
@@ -1296,6 +1361,7 @@ graph TD
     web_gateway_app --> persistence_runtime
     web_gateway_app --> persistence_supabase_cache
     web_gateway_app --> pipeline
+    web_gateway_app --> pipeline_agent_operations_media_tools_sidecar
     web_gateway_app --> pipeline_graph_api
     web_gateway_app --> pipeline_project_cover
     web_gateway_app --> web
@@ -1316,6 +1382,7 @@ graph TD
     web_gateway_app --> web_routes_gateway_health
     web_gateway_app --> web_routes_gateway_public
     web_gateway_app --> web_routes_gateway_static
+    web_gateway_app --> web_routes_media_tools
     web_gateway_app --> web_security_headers
     web_gateway_app --> web_team_console_api
     web_gateway_app --> web_workspace_api
@@ -1333,6 +1400,22 @@ graph TD
     web_routes_gateway_health --> core_gateway_metrics
     web_routes_gateway_health --> observability_pii_redactor
     web_routes_gateway_public --> web_workspace_timeline
+    web_routes_media_tools --> media_paths
+    web_routes_media_tools --> pipeline_agent_context_read_creative_brief
+    web_routes_media_tools --> pipeline_agent_context_read_timeline_state
+    web_routes_media_tools --> pipeline_agent_operations_mass_edit_commit
+    web_routes_media_tools --> pipeline_agent_operations_mass_edit_runner
+    web_routes_media_tools --> pipeline_agent_operations_mass_edit_schema
+    web_routes_media_tools --> pipeline_agent_operations_media_tools_revisions
+    web_routes_media_tools --> pipeline_agent_operations_media_tools_sidecar
+    web_routes_media_tools --> pipeline_agent_skills_media_tools__schema
+    web_routes_media_tools --> pipeline_agent_skills_media_tools_add_frame
+    web_routes_media_tools --> pipeline_agent_skills_media_tools_edit_media
+    web_routes_media_tools --> pipeline_agent_skills_media_tools_extend_clip
+    web_routes_media_tools --> pipeline_agent_skills_media_tools_regenerate_media
+    web_routes_media_tools --> pipeline_agent_skills_media_tools_revert_media
+    web_routes_media_tools --> pipeline_agent_skills_media_tools_transition_clips
+    web_routes_media_tools --> web_gateway_app
     web_sidecar --> web_sidecar_app
     web_sidecar_app --> core_logging
     web_sidecar_app --> core_project_paths

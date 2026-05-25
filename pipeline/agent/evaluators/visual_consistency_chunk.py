@@ -82,10 +82,12 @@ async def evaluate_visual_consistency_chunk(
         raise ValueError(f"expected creative_brief snapshot, got {creative_brief.kind}")
 
     frame_ids: list[str] = [snap.body["frame_id"] for snap in media_snapshots]
+    attached_frame_ids: list[str] = []
     image_paths: list[str] = []
     missing_frame_ids: list[str] = []
     for snap in media_snapshots:
         if snap.body.get("local_exists"):
+            attached_frame_ids.append(snap.body["frame_id"])
             image_paths.append(str(snap.body["local_abs_path"]))
         else:
             missing_frame_ids.append(snap.body["frame_id"])
@@ -111,7 +113,7 @@ async def evaluate_visual_consistency_chunk(
         )
 
     schema = ChunkEvaluationForm.model_json_schema()
-    user_prompt = _build_user_prompt(chunk_index, frame_ids, creative_brief.body)
+    user_prompt = _build_user_prompt(chunk_index, attached_frame_ids, creative_brief.body)
 
     raw = await xai_client.generate_json_with_images(
         image_paths=image_paths,
@@ -121,7 +123,19 @@ async def evaluate_visual_consistency_chunk(
         schema_name="chunk_evaluation_form",
     )
 
-    form = ChunkEvaluationForm.model_validate(raw)
+    attached_form = ChunkEvaluationForm.model_validate(raw)
+    directives_by_frame_id = {
+        directive.frame_id: directive for directive in attached_form.directives
+    }
+    form = ChunkEvaluationForm(
+        chunk_index=chunk_index,
+        frame_ids=frame_ids,
+        directives=[
+            directives_by_frame_id.get(frame_id)
+            or FrameEditDirective(frame_id=frame_id, needs_edit=False)
+            for frame_id in frame_ids
+        ],
+    )
 
     return EvaluatorResult(
         kind="visual_consistency_chunk",

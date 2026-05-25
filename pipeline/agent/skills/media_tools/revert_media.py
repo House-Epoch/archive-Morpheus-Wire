@@ -25,7 +25,7 @@ class RevertMediaInput(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     media_ref: MediaRef
-    steps_back: int = Field(default=1, ge=1, le=3)
+    steps_back: int = Field(default=1, ge=1, le=1)
 
 
 class RevertMediaResult(BaseModel):
