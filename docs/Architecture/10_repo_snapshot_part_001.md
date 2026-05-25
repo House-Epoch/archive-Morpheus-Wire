@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-25T05:55:54.077713+00:00`
+- Generated at: `2026-05-25T06:31:22.998520+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `912`
 - Text files embedded: `872`
 - Binary files summarized: `40`
-- Total bytes scanned: `12656423`
+- Total bytes scanned: `12657643`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -97411,6 +97411,7 @@ class Assets(Usage):
         projects_root: Path,
         *,
         scaffold_only: bool = False,
+        asset_kinds: tuple[str, ...] | list[str] | None = None,
         force_refresh: bool = False,
     ) -> Path:
         """Mirror Supabase `screenwire_project_assets` rows into a local dir.
@@ -97421,6 +97422,11 @@ class Assets(Usage):
         browser loads those via signed URLs direct from the Supabase CDN.
         This is the default for web-side callers so the Railway volume
         on `web` stays small enough to detach.
+
+        When `asset_kinds` is provided, it overrides both ``scaffold_only``
+        and the full-download default — only the listed kinds are fetched.
+        Used by cover regeneration to pull creative-output files and entity
+        reference images without downloading frames or video clips.
 
         When `force_refresh=True`, re-downloads scaffold files even when
         they already exist on disk. Used on the web read path so every
@@ -97461,7 +97467,12 @@ class Assets(Usage):
         async with lock:
             project_dir = projects_root / project_id
             project_dir.mkdir(parents=True, exist_ok=True)
-            kinds = list(self._SCAFFOLD_ASSET_KINDS) if scaffold_only else None
+            if asset_kinds is not None:
+                kinds = list(asset_kinds)
+            elif scaffold_only:
+                kinds = list(self._SCAFFOLD_ASSET_KINDS)
+            else:
+                kinds = None
             assets = await self.list_project_assets(project_id, asset_kinds=kinds)
 
             # Parallelize the downloads. Scaffold hydrate for an in-flight
@@ -219649,7 +219660,34 @@ def read_json_if_exists(path: Path, fallback: Any) -> Any:
     return _gateway_project_summary.read_json_if_exists(path, fallback)
 
 
+_COVER_REGENERATION_ASSET_KINDS = (
+    "source_file",
+    "creative_output",
+    "graph_artifact",
+    "project_file",
+    "cast_asset",
+    "location_asset",
+    "prop_asset",
+)
+
+
 async def regenerate_project_cover_for_bridge(project_id: str, project_dir: Path) -> dict[str, Any]:
+    persistence = get_assets_persistence(None)
+    if persistence is not None:
+        try:
+            await persistence.hydrate_project_tree(
+                project_id,
+                project_dir.parent,
+                asset_kinds=_COVER_REGENERATION_ASSET_KINDS,
+            )
+        except Exception as exc:  # noqa: BLE001
+            gateway_log(
+                logging.WARNING,
+                "bridge_cover_regenerate_hydrate_warn",
+                project_id=project_id,
+                error=str(exc)[:300],
+            )
+
     run_id = current_correlation_id() or generate_run_id()
 
     def cover_log(level: int, event: str, message: str) -> None:
