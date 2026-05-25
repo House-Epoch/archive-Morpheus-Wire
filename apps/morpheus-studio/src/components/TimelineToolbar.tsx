@@ -3,7 +3,7 @@
 // Renders no wrapper of its own; the parent .timeline-media-toggle
 // container provides spacing and the pill row.
 
-import { Layers, MousePointer2, MoveHorizontal } from 'lucide-react';
+import { Layers, MousePointer2, TextCursor } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
@@ -143,9 +143,9 @@ export function TimelineToolbar() {
 
   if (!currentProject) return null;
 
-  const toolPills: Array<{ mode: 'select' | 'gap'; label: string; Icon: typeof MousePointer2 }> = [
-    { mode: 'select', label: 'Sel', Icon: MousePointer2 },
-    { mode: 'gap',    label: 'Gap', Icon: MoveHorizontal },
+  const toolPills: Array<{ mode: 'select' | 'gap'; title: string; aria: string; Icon: typeof MousePointer2 }> = [
+    { mode: 'select', title: 'Select tool',                 aria: 'Select tool',                 Icon: MousePointer2 },
+    { mode: 'gap',    title: 'Gap tool (between frames)',   aria: 'Gap tool — insert between frames', Icon: TextCursor    },
   ];
 
   const editedCount =
@@ -161,19 +161,19 @@ export function TimelineToolbar() {
 
   return (
     <>
-      {toolPills.map(({ mode, label, Icon }) => (
+      {toolPills.map(({ mode, title, aria, Icon }) => (
         <button
           key={mode}
           type="button"
           data-testid={`timeline-toolbar-tool-${mode}`}
           onClick={() => setTimelineToolMode(mode)}
-          className={`timeline-media-pill timeline-tool-mode-pill ${
+          className={`timeline-media-pill timeline-tool-mode-pill timeline-tool-mode-pill-icon ${
             timelineToolMode === mode ? 'active' : ''
           }`}
-          title={mode === 'select' ? 'Select tool' : 'Gap tool (between frames)'}
+          title={title}
+          aria-label={aria}
         >
-          <Icon size={12} />
-          {label}
+          <Icon size={14} />
         </button>
       ))}
       <button

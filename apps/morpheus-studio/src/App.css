@@ -15063,6 +15063,13 @@ button.outline-section-item {
 .timeline-tool-mode-pill.active {
   opacity: 1;
 }
+.timeline-tool-mode-pill-icon {
+  padding: 0;
+  width: 34px;
+  min-width: 34px;
+  justify-content: center;
+  gap: 0;
+}
 
 /* In gap mode, the timeline strip uses a column-resize cursor so the
    user sees they're aiming at a vertical insertion point, not a frame. */
