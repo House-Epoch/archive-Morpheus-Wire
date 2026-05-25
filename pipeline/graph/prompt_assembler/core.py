@@ -40,6 +40,7 @@ from pipeline.graph.reference_collector import (
 )
 
 from pipeline.graph.store import GraphStore
+from core.screenwire_contracts import normalize_creative_freedom_tier
 from core.telemetry import current_run_id
 from media.paths import (
     cast_age_identity_path,
@@ -2679,6 +2680,10 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "style_prefix_used": style_prefix,
         "dialogue_present": _frame_dialogue_present(frame),
         "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
+        "creative_freedom": normalize_creative_freedom_tier(
+            getattr(graph.project, "creative_freedom", "")
+        ),
+        "dialogue_policy": str(getattr(graph.project, "dialogue_policy", "") or ""),
         "directing": {},
         "assembled_from": "frame_prompt_node",
     }
@@ -3149,6 +3154,10 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "camera_motion": camera_movement,
         "dialogue_present": dialogue_present,
         "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
+        "creative_freedom": normalize_creative_freedom_tier(
+            getattr(graph.project, "creative_freedom", "")
+        ),
+        "dialogue_policy": str(getattr(graph.project, "dialogue_policy", "") or ""),
         "duration_allocation_details": duration_allocation_details,
         "duration_model_min_seconds": MIN_VIDEO_DURATION_SECONDS,
         "duration_model_max_seconds": MAX_VIDEO_DURATION_SECONDS,

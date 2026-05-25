@@ -216,6 +216,27 @@ def iter_frame_dialogue_records(
         yield legacy_dialogue_record(dialogue_id, dialogue)
 
 
+def _frame_in_span(
+    graph: NarrativeGraph,
+    frame_id: str,
+    start_frame: str,
+    end_frame: str,
+) -> bool:
+    """True if ``frame_id`` falls within the inclusive [start, end] frame span."""
+    if not start_frame or not end_frame:
+        return False
+    if frame_id in (start_frame, end_frame):
+        return True
+    order = graph.frame_order
+    try:
+        fi = order.index(frame_id)
+        si = order.index(start_frame)
+        ei = order.index(end_frame)
+    except ValueError:
+        return False
+    return si <= fi <= ei
+
+
 def frame_dialogue_records(
     graph: NarrativeGraph,
     frame_id: str,
@@ -234,6 +255,12 @@ def frame_dialogue_records(
         or record.get("frame_id") == frame_id
         or record.get("primary_visual_frame") == frame_id
         or frame_id in set(record.get("reaction_frame_ids") or [])
+        or _frame_in_span(
+            graph,
+            frame_id,
+            str(record.get("start_frame") or ""),
+            str(record.get("end_frame") or ""),
+        )
     ]
 
 

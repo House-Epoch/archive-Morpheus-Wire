@@ -10,6 +10,7 @@ from pipeline.graph.api import (
     trace_provenance,
     upsert_node,
 )
+from pipeline.graph.frame_dialogue import frame_dialogue_records
 from pipeline.graph.materializer import materialize_dialogue
 from pipeline.graph.prompt_assembler import assemble_video_prompt
 from pipeline.graph.schema import (
@@ -260,3 +261,58 @@ def test_dialogue_ordering_accepts_frame_owned_dialogue() -> None:
     graph = _frame_dialogue_graph()
 
     assert check_dialogue_ordering(graph) == []
+
+
+def _span_dialogue_graph() -> NarrativeGraph:
+    """Graph with a dialogue line spanning f_001..f_003 (f_004 is outside)."""
+    graph = NarrativeGraph(
+        project=ProjectNode(project_id="span-dialogue", title="Span Dialogue"),
+        beats={
+            "beat_1": BeatNode(
+                beat_id="beat_1",
+                provenance=Provenance(source_prose_chunk="beat", generated_by="test"),
+            )
+        },
+        frames={
+            fid: FrameNode(
+                frame_id=fid,
+                scene_id="beat_1",
+                parent_beat_id="beat_1",
+                sequence_index=idx,
+                provenance=Provenance(source_prose_chunk="frame", generated_by="test"),
+            )
+            for idx, fid in enumerate(["f_001", "f_002", "f_003", "f_004"])
+        },
+        frame_order=["f_001", "f_002", "f_003", "f_004"],
+        beat_order=["beat_1"],
+    )
+    # Legacy-style record carrying an explicit multi-frame span. f_002 is an
+    # intermediate frame with no dialogue_ids link, not the primary visual
+    # frame, and not a reaction frame.
+    graph.dialogue["dlg_span_01"] = {
+        "dialogue_id": "dlg_span_01",
+        "beat_id": "beat_1",
+        "scene_id": "beat_1",
+        "speaker": "Nova",
+        "cast_id": "cast_nova",
+        "line": "Hold the line until I say.",
+        "raw_line": "Hold the line until I say.",
+        "start_frame": "f_001",
+        "end_frame": "f_003",
+        "primary_visual_frame": "f_001",
+    }
+    return graph
+
+
+def test_frame_dialogue_records_fill_intermediate_span_frames() -> None:
+    graph = _span_dialogue_graph()
+
+    def ids(frame_id: str) -> list[str]:
+        return [r["dialogue_id"] for r in frame_dialogue_records(graph, frame_id)]
+
+    # Start, intermediate, and end frames all carry the spanning line.
+    assert "dlg_span_01" in ids("f_001")
+    assert "dlg_span_01" in ids("f_002")  # regression: intermediate frame
+    assert "dlg_span_01" in ids("f_003")
+    # A frame outside the span must not receive it.
+    assert "dlg_span_01" not in ids("f_004")
