@@ -29,6 +29,7 @@ import { GapContextMenu } from './GapContextMenu';
 import { RevertHistoryMenu } from './RevertHistoryMenu';
 import { TransitionClipsModal } from './TransitionClipsModal';
 import {
+  listFrameRevisions,
   regenerateFrame as mediaToolsRegenerateFrame,
   revertFrame as mediaToolsRevertFrame,
 } from '../services/mediaTools';
@@ -809,6 +810,7 @@ export function TimelineBar() {
   const [historyFrameId, setHistoryFrameId] = useState<string | null>(null);
   const [addFrameModal, setAddFrameModal] = useState<{ afterFrameId: string | null; beforeFrameId: string | null } | null>(null);
   const [actionStatus, setActionStatus] = useState<string | null>(null);
+  const [revisionAvailability, setRevisionAvailability] = useState<Record<string, boolean>>({});
 
   const projectId = currentProject?.id ?? null;
 
@@ -861,6 +863,8 @@ export function TimelineBar() {
     }
   }, [projectId, hydrateWorkspace]);
 
+  const hasClipMenuRevisions = clipMenu ? revisionAvailability[clipMenu.frameId] === true : false;
+
   const handleClipMenuChoose = useCallback(
     async (action: 'edit' | 'regenerate' | 'revert' | 'history') => {
       if (!clipMenu || !projectId) return;
@@ -872,6 +876,11 @@ export function TimelineBar() {
       }
       if (action === 'history') {
         setHistoryFrameId(frameId);
+        return;
+      }
+      if (action === 'revert' && revisionAvailability[frameId] !== true) {
+        setActionStatus('revert unavailable: no prior revisions');
+        window.setTimeout(() => setActionStatus(null), 4000);
         return;
       }
       setActionStatus(`${action}…`);
@@ -889,8 +898,34 @@ export function TimelineBar() {
         window.setTimeout(() => setActionStatus(null), 4000);
       }
     },
-    [clipMenu, projectId, refreshAfterMutation],
+    [clipMenu, projectId, refreshAfterMutation, revisionAvailability],
   );
+
+  useEffect(() => {
+    if (!clipMenu || !projectId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const result = await listFrameRevisions(projectId, clipMenu.frameId);
+        if (!cancelled) {
+          setRevisionAvailability((current) => ({
+            ...current,
+            [clipMenu.frameId]: result.revisions.some((rev) => !rev.error),
+          }));
+        }
+      } catch {
+        if (!cancelled) {
+          setRevisionAvailability((current) => ({
+            ...current,
+            [clipMenu.frameId]: false,
+          }));
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [clipMenu, projectId]);
 
   const editModalFrame = editModalFrameId
     ? timelineFrames.find((f) => f.id === editModalFrameId)
@@ -1936,7 +1971,7 @@ export function TimelineBar() {
         <ClipContextMenu
           position={{ x: clipMenu.x, y: clipMenu.y }}
           frameId={clipMenu.frameId}
-          hasRevisions={true}
+          hasRevisions={hasClipMenuRevisions}
           onChoose={handleClipMenuChoose}
           onDismiss={dismissClipMenu}
         />
