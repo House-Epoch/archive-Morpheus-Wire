@@ -15055,3 +15055,33 @@ button.outline-section-item {
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
+
+/* Media-Tools — Tool mode pills (slice E-3) */
+.timeline-tool-mode-pill {
+  opacity: 0.55;
+}
+.timeline-tool-mode-pill.active {
+  opacity: 1;
+}
+
+/* In gap mode, the timeline strip uses a column-resize cursor so the
+   user sees they're aiming at a vertical insertion point, not a frame. */
+.timeline-linear-strip.is-gap-tool {
+  cursor: col-resize;
+}
+.timeline-linear-strip.is-gap-tool .timeline-frame-thumb {
+  cursor: col-resize;
+}
+
+/* GapContextMenu — extra header line above the action items showing the
+   detected gap context (e.g. "f_002 ↔ f_003" or "after f_010"). */
+.gap-context-menu-gap-label {
+  padding: 6px 12px 4px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  margin-bottom: 4px;
+}

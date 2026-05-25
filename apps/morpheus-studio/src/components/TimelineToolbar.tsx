@@ -3,7 +3,7 @@
 // Renders no wrapper of its own; the parent .timeline-media-toggle
 // container provides spacing and the pill row.
 
-import { Layers } from 'lucide-react';
+import { Layers, MousePointer2, MoveHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
@@ -28,7 +28,13 @@ interface JobState {
 
 
 export function TimelineToolbar() {
-  const { currentProject, selectedItems, clearSelection } = useMorpheusStore();
+  const {
+    currentProject,
+    selectedItems,
+    clearSelection,
+    timelineToolMode,
+    setTimelineToolMode,
+  } = useMorpheusStore();
   const [job, setJob] = useState<JobState | null>(null);
   const pollTimer = useRef<number | null>(null);
   const dismissTimer = useRef<number | null>(null);
@@ -137,6 +143,11 @@ export function TimelineToolbar() {
 
   if (!currentProject) return null;
 
+  const toolPills: Array<{ mode: 'select' | 'gap'; label: string; Icon: typeof MousePointer2 }> = [
+    { mode: 'select', label: 'Sel', Icon: MousePointer2 },
+    { mode: 'gap',    label: 'Gap', Icon: MoveHorizontal },
+  ];
+
   const editedCount =
     job?.result && typeof job.result === 'object' && 'total_frames_edited' in job.result
       ? Number((job.result as { total_frames_edited?: number }).total_frames_edited ?? 0)
@@ -150,6 +161,21 @@ export function TimelineToolbar() {
 
   return (
     <>
+      {toolPills.map(({ mode, label, Icon }) => (
+        <button
+          key={mode}
+          type="button"
+          data-testid={`timeline-toolbar-tool-${mode}`}
+          onClick={() => setTimelineToolMode(mode)}
+          className={`timeline-media-pill timeline-tool-mode-pill ${
+            timelineToolMode === mode ? 'active' : ''
+          }`}
+          title={mode === 'select' ? 'Select tool' : 'Gap tool (between frames)'}
+        >
+          <Icon size={12} />
+          {label}
+        </button>
+      ))}
       <button
         type="button"
         data-testid="timeline-toolbar-mass-edit"

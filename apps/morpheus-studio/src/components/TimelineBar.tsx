@@ -23,6 +23,7 @@ import { MediaImage } from './MediaImage';
 import { TimelineToolbar } from './TimelineToolbar';
 import { ClipContextMenu } from './ClipContextMenu';
 import { EditMediaModal } from './EditMediaModal';
+import { GapContextMenu } from './GapContextMenu';
 import {
   regenerateFrame as mediaToolsRegenerateFrame,
   revertFrame as mediaToolsRevertFrame,
@@ -320,6 +321,7 @@ export function TimelineBar() {
     toggleItemSelection,
     isItemSelected,
     injectFocusToChat,
+    timelineToolMode,
   } = useMorpheusStore();
   const { height: windowHeight } = useWindowSize();
 
@@ -748,6 +750,26 @@ export function TimelineBar() {
   }, [activePlayableIndex, playableFrames.length, setTimelineSelection, videoClipSegments]);
 
   const handleFrameClick = (frameId: string, event: React.MouseEvent) => {
+    if (timelineToolMode === 'gap') {
+      // Snap to the nearest gap edge based on click position within the
+      // thumb. Left half → gap before this frame; right half → gap after.
+      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+      const clickedLeftHalf = event.clientX - rect.left < rect.width / 2;
+      const frameIndex = timelineFrames.findIndex((f) => f.id === frameId);
+      const leftFrame = clickedLeftHalf
+        ? (timelineFrames[frameIndex - 1]?.id ?? null)
+        : frameId;
+      const rightFrame = clickedLeftHalf
+        ? frameId
+        : (timelineFrames[frameIndex + 1]?.id ?? null);
+      setGapMenu({
+        x: event.clientX,
+        y: event.clientY,
+        leftFrameId: leftFrame,
+        rightFrameId: rightFrame,
+      });
+      return;
+    }
     const isShiftClick = event.shiftKey;
     if (isShiftClick) {
       const frame = timelineFrames.find((item) => item.id === frameId);
@@ -768,17 +790,31 @@ export function TimelineBar() {
   };
 
   const handleFrameContextMenu = (frameId: string, event: React.MouseEvent) => {
+    if (timelineToolMode === 'gap') return; // gap-tool uses plain click; right-click is select-tool only
     event.preventDefault();
     setClipMenu({ frameId, x: event.clientX, y: event.clientY });
   };
 
   const [clipMenu, setClipMenu] = useState<{ frameId: string; x: number; y: number } | null>(null);
+  const [gapMenu, setGapMenu] = useState<
+    { x: number; y: number; leftFrameId: string | null; rightFrameId: string | null } | null
+  >(null);
   const [editModalFrameId, setEditModalFrameId] = useState<string | null>(null);
   const [actionStatus, setActionStatus] = useState<string | null>(null);
 
   const projectId = currentProject?.id ?? null;
 
   const dismissClipMenu = useCallback(() => setClipMenu(null), []);
+  const dismissGapMenu = useCallback(() => setGapMenu(null), []);
+
+  const handleGapMenuChoose = useCallback(
+    (action: 'extend' | 'add_frame' | 'transition') => {
+      setGapMenu(null);
+      setActionStatus(`${action} — coming in slice E-4`);
+      window.setTimeout(() => setActionStatus(null), 4000);
+    },
+    [],
+  );
 
   const refreshAfterMutation = useCallback(async () => {
     if (!projectId) return;
@@ -1842,8 +1878,9 @@ export function TimelineBar() {
           onMouseLeave={stopEdgeHoverScroll}
         >
           <div
-            className={`timeline-rail timeline-linear-strip ${mediaView === 'video' ? 'is-video-strip' : 'is-frame-strip'}`}
+            className={`timeline-rail timeline-linear-strip ${mediaView === 'video' ? 'is-video-strip' : 'is-frame-strip'} ${timelineToolMode === 'gap' ? 'is-gap-tool' : ''}`}
             data-testid="timeline-linear-strip"
+            data-tool-mode={timelineToolMode}
           >
             {mediaView === 'video'
               ? (
@@ -1863,6 +1900,15 @@ export function TimelineBar() {
           hasRevisions={true}
           onChoose={handleClipMenuChoose}
           onDismiss={dismissClipMenu}
+        />
+      ) : null}
+      {gapMenu ? (
+        <GapContextMenu
+          position={{ x: gapMenu.x, y: gapMenu.y }}
+          leftFrameId={gapMenu.leftFrameId}
+          rightFrameId={gapMenu.rightFrameId}
+          onChoose={handleGapMenuChoose}
+          onDismiss={dismissGapMenu}
         />
       ) : null}
       {editModalFrameId && projectId ? (

@@ -217,6 +217,10 @@ interface MorpheusState {
   toggleItemSelection: (item: SelectedItem, isShiftClick: boolean) => void;
   clearSelection: () => void;
   isItemSelected: (id: string) => boolean;
+
+  // Media-Tools timeline cursor mode (slice E-3)
+  timelineToolMode: 'select' | 'gap';
+  setTimelineToolMode: (mode: 'select' | 'gap') => void;
 }
 
 type PersistedMorpheusState = Partial<MorpheusState>;
@@ -650,6 +654,9 @@ export const useMorpheusStore = create<MorpheusState>()(
       isItemSelected: (id) => {
         return get().selectedItems.some((i) => i.id === id);
       },
+
+      timelineToolMode: 'select',
+      setTimelineToolMode: (mode) => set({ timelineToolMode: mode }),
     }),
     {
       name: 'morpheus-storage',
