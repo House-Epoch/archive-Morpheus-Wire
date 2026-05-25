@@ -14864,3 +14864,194 @@ button.outline-section-item {
   background: linear-gradient(135deg, rgba(244, 90, 90, 0.45), rgba(244, 90, 90, 0.22));
   color: rgba(255, 220, 220, 0.98);
 }
+
+/* Media-Tools — ClipContextMenu (slice E-2) */
+.clip-context-menu {
+  position: fixed;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(7, 12, 18, 0.96);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--text-primary);
+}
+.clip-context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.clip-context-menu-item:hover:not(:disabled) {
+  background: rgba(101, 211, 255, 0.18);
+}
+.clip-context-menu-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.clip-context-menu-key {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 4px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+.clip-context-menu-label {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+/* Media-Tools — EditMediaModal */
+.edit-media-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: rgba(2, 5, 9, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.edit-media-modal {
+  width: 520px;
+  max-width: calc(100vw - 48px);
+  background: rgba(10, 14, 20, 0.98);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  color: var(--text-primary);
+  font-family: 'IBM Plex Sans', sans-serif;
+}
+.edit-media-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.edit-media-modal-title {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-secondary);
+}
+.edit-media-modal-close {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 2px 8px;
+}
+.edit-media-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+.edit-media-modal-thumbnail {
+  width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.4);
+}
+.edit-media-modal-thumbnail-empty {
+  height: 160px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.edit-media-modal-prompt {
+  width: 100%;
+  resize: vertical;
+  min-height: 100px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.edit-media-modal-prompt:focus {
+  outline: none;
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 3px rgba(101, 211, 255, 0.14);
+}
+.edit-media-modal-error {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(244, 90, 90, 0.18);
+  color: rgba(255, 220, 220, 0.95);
+  font-size: 12px;
+}
+.edit-media-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.edit-media-modal-cancel,
+.edit-media-modal-apply {
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+}
+.edit-media-modal-apply {
+  background: linear-gradient(135deg, var(--accent-strong), var(--accent));
+  color: #061019;
+  border-color: transparent;
+}
+.edit-media-modal-apply:disabled,
+.edit-media-modal-cancel:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Media-Tools — Inline action status (post-edit toast) */
+.timeline-action-status {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 9998;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(7, 12, 18, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}

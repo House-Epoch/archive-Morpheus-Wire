@@ -79,3 +79,53 @@ export async function getOperationStatus(
     `/bridge/projects/${encodeURIComponent(projectId)}/operations/${encodeURIComponent(jobId)}`,
   );
 }
+
+export interface FrameMutationResult {
+  frame_id: string;
+  head_rel_path: string;
+  artifact_id?: string;
+  prediction_id?: string | null;
+  model?: string | null;
+  manifest_commit_id?: string;
+  prompt_used?: string;
+}
+
+export interface FrameRevertResult {
+  frame_id: string;
+  head_rel_path: string;
+  revisions_remaining: number;
+  reverted: boolean;
+}
+
+export async function editFrame(
+  projectId: string,
+  frameId: string,
+  userPrompt: string,
+): Promise<FrameMutationResult> {
+  return bridgeFetch<FrameMutationResult>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/edit`,
+    { method: 'POST', body: JSON.stringify({ user_prompt: userPrompt }) },
+  );
+}
+
+export async function regenerateFrame(
+  projectId: string,
+  frameId: string,
+  options: { prompt?: string; reuse_seed?: boolean; seed?: number } = {},
+): Promise<FrameMutationResult> {
+  return bridgeFetch<FrameMutationResult>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/regenerate`,
+    { method: 'POST', body: JSON.stringify(options) },
+  );
+}
+
+export async function revertFrame(
+  projectId: string,
+  frameId: string,
+  stepsBack = 1,
+): Promise<FrameRevertResult> {
+  return bridgeFetch<FrameRevertResult>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/revert`,
+    { method: 'POST', body: JSON.stringify({ steps_back: stepsBack }) },
+  );
+}

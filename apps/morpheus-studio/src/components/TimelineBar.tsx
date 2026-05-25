@@ -21,6 +21,12 @@ import {
 import type { TimelineFrame, DialogueBlock } from '../types';
 import { MediaImage } from './MediaImage';
 import { TimelineToolbar } from './TimelineToolbar';
+import { ClipContextMenu } from './ClipContextMenu';
+import { EditMediaModal } from './EditMediaModal';
+import {
+  regenerateFrame as mediaToolsRegenerateFrame,
+  revertFrame as mediaToolsRevertFrame,
+} from '../services/mediaTools';
 import { dialogueCaptionForFrame, dialoguesForFrame } from '../lib/dialogueDisplay';
 
 const PX_PER_SECOND = 50;
@@ -761,6 +767,63 @@ export function TimelineBar() {
     }
   };
 
+  const handleFrameContextMenu = (frameId: string, event: React.MouseEvent) => {
+    event.preventDefault();
+    setClipMenu({ frameId, x: event.clientX, y: event.clientY });
+  };
+
+  const [clipMenu, setClipMenu] = useState<{ frameId: string; x: number; y: number } | null>(null);
+  const [editModalFrameId, setEditModalFrameId] = useState<string | null>(null);
+  const [actionStatus, setActionStatus] = useState<string | null>(null);
+
+  const projectId = currentProject?.id ?? null;
+
+  const dismissClipMenu = useCallback(() => setClipMenu(null), []);
+
+  const refreshAfterMutation = useCallback(async () => {
+    if (!projectId) return;
+    try {
+      const snapshot = await API.workspace.get(projectId);
+      hydrateWorkspace(snapshot);
+    } catch {
+      // Non-fatal — workspace will reconcile on next natural refresh.
+    }
+  }, [projectId, hydrateWorkspace]);
+
+  const handleClipMenuChoose = useCallback(
+    async (action: 'edit' | 'regenerate' | 'revert') => {
+      if (!clipMenu || !projectId) return;
+      const { frameId } = clipMenu;
+      setClipMenu(null);
+      if (action === 'edit') {
+        setEditModalFrameId(frameId);
+        return;
+      }
+      setActionStatus(`${action}…`);
+      try {
+        if (action === 'regenerate') {
+          await mediaToolsRegenerateFrame(projectId, frameId);
+        } else {
+          await mediaToolsRevertFrame(projectId, frameId);
+        }
+        await refreshAfterMutation();
+        setActionStatus(`${action} ✓`);
+      } catch (err) {
+        setActionStatus(`${action} failed: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        window.setTimeout(() => setActionStatus(null), 4000);
+      }
+    },
+    [clipMenu, projectId, refreshAfterMutation],
+  );
+
+  const editModalFrame = editModalFrameId
+    ? timelineFrames.find((f) => f.id === editModalFrameId)
+    : null;
+  const editModalThumb = editModalFrame
+    ? (editModalFrame.imageUrl as string | null) ?? null
+    : null;
+
   useEffect(() => {
     const preloadFrames = timelineFrames.slice(timelineMediaStart, timelineMediaEnd + 1);
     preloadMediaWindow(
@@ -1232,6 +1295,7 @@ export function TimelineBar() {
               isResizing ? 'is-resizing' : ''
             }`}
             onClick={(event) => handleFrameClick(frame.id, event)}
+            onContextMenu={(event) => handleFrameContextMenu(frame.id, event)}
             onDoubleClick={() => setShowFrameMenu(showFrameMenu === frame.id ? null : frame.id)}
             style={{
               position: 'relative',
@@ -1792,6 +1856,34 @@ export function TimelineBar() {
         </div>
       )}
       {clipModal}
+      {clipMenu ? (
+        <ClipContextMenu
+          position={{ x: clipMenu.x, y: clipMenu.y }}
+          frameId={clipMenu.frameId}
+          hasRevisions={true}
+          onChoose={handleClipMenuChoose}
+          onDismiss={dismissClipMenu}
+        />
+      ) : null}
+      {editModalFrameId && projectId ? (
+        <EditMediaModal
+          projectId={projectId}
+          frameId={editModalFrameId}
+          thumbnailUrl={editModalThumb}
+          onSuccess={() => {
+            setEditModalFrameId(null);
+            setActionStatus('edit ✓');
+            void refreshAfterMutation();
+            window.setTimeout(() => setActionStatus(null), 4000);
+          }}
+          onClose={() => setEditModalFrameId(null)}
+        />
+      ) : null}
+      {actionStatus ? (
+        <div className="timeline-action-status" data-testid="timeline-action-status">
+          {actionStatus}
+        </div>
+      ) : null}
     </div>
   );
 }
