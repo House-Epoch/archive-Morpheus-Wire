@@ -129,3 +129,24 @@ export async function revertFrame(
     { method: 'POST', body: JSON.stringify({ steps_back: stepsBack }) },
   );
 }
+
+export interface ExtendClipResultPayload {
+  frame_id: string;
+  head_rel_path: string;
+  artifact_id?: string;
+  prediction_id?: string | null;
+  model?: string | null;
+  added_seconds?: number;
+  manifest_commit_id?: string;
+}
+
+export async function extendClip(
+  projectId: string,
+  frameId: string,
+  options: { extend_seconds: number; prompt?: string },
+): Promise<ExtendClipResultPayload> {
+  return bridgeFetch<ExtendClipResultPayload>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/clips/${encodeURIComponent(frameId)}/extend`,
+    { method: 'POST', body: JSON.stringify({ extend_seconds: options.extend_seconds, prompt: options.prompt ?? '' }) },
+  );
+}

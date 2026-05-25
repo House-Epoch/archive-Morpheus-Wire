@@ -34,7 +34,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from media.paths import frame_image_path
+from media.paths import frame_image_path, frame_video_path
 from pipeline.agent.context.read_creative_brief import read_creative_brief  # noqa: F401  (kept for symmetry)
 from pipeline.agent.context.read_timeline_state import read_timeline_state
 from pipeline.agent.operations.mass_edit.commit import EditPair, commit_chunk_edits
@@ -47,6 +47,10 @@ from pipeline.agent.skills.media_tools._schema import MediaRef
 from pipeline.agent.skills.media_tools.edit_media import (
     EditMediaInput,
     run_edit_media,
+)
+from pipeline.agent.skills.media_tools.extend_clip import (
+    ExtendClipInput,
+    run_extend_clip,
 )
 from pipeline.agent.skills.media_tools.regenerate_media import (
     RegenerateMediaInput,
@@ -100,6 +104,13 @@ class RevertFrameRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     steps_back: int = Field(default=1, ge=1, le=3)
+
+
+class ExtendClipRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    extend_seconds: float = Field(gt=0, le=15)
+    prompt: str = ""
 
 
 def register_media_tools_routes(app: FastAPI) -> None:
@@ -318,4 +329,58 @@ def register_media_tools_routes(app: FastAPI) -> None:
             "head_rel_path": result.head_rel_path,
             "revisions_remaining": result.revisions_remaining,
             "reverted": True,
+        }
+
+    @app.post("/bridge/projects/{project_id}/clips/{frame_id}/extend")
+    async def bridge_extend_clip(
+        project_id: str,
+        frame_id: str,
+        request: Request,
+        body: ExtendClipRequest,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        head_rel = frame_video_path(frame_id)
+        if not (project_dir / head_rel).exists():
+            raise HTTPException(status_code=404, detail=f"clip {frame_id} has no head video on disk")
+
+        sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
+        media_ref = MediaRef(
+            project_id=project_id,
+            media_id=f"frame:{frame_id}",
+            kind="video",
+            rel_path=head_rel,
+        )
+        async with httpx.AsyncClient(timeout=600.0) as http_client:
+            skill_result = await run_extend_clip(
+                inp=ExtendClipInput(
+                    media_ref=media_ref,
+                    extend_seconds=body.extend_seconds,
+                    prompt=body.prompt,
+                ),
+                project_dir=project_dir,
+                sidecar_url=sidecar_url,
+                http_client=http_client,
+            )
+        outcome = commit_chunk_edits(
+            project_dir,
+            [EditPair(head_rel_path=head_rel, new_artifact_rel_path=skill_result.output_rel_path)],
+        )
+        if outcome.failed_pairs:
+            raise HTTPException(
+                status_code=500,
+                detail=f"commit failed: {outcome.failed_pairs[0][1]}",
+            )
+        return {
+            "frame_id": frame_id,
+            "head_rel_path": head_rel,
+            "artifact_id": skill_result.artifact_id,
+            "prediction_id": skill_result.prediction_id,
+            "model": skill_result.model,
+            "added_seconds": skill_result.added_seconds,
+            "manifest_commit_id": outcome.commit_id,
         }

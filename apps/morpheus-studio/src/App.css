@@ -15092,3 +15092,37 @@ button.outline-section-item {
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   margin-bottom: 4px;
 }
+
+/* Media-Tools — ExtendClipModal seconds field (slice E-4) */
+.extend-clip-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+}
+.extend-clip-field-label {
+  min-width: 110px;
+}
+.extend-clip-field-hint {
+  opacity: 0.6;
+  font-size: 10px;
+}
+.extend-clip-seconds-input {
+  width: 80px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13px;
+}
+.extend-clip-hint {
+  font-size: 11px;
+  color: var(--text-secondary);
+  opacity: 0.7;
+}

@@ -23,6 +23,7 @@ import { MediaImage } from './MediaImage';
 import { TimelineToolbar } from './TimelineToolbar';
 import { ClipContextMenu } from './ClipContextMenu';
 import { EditMediaModal } from './EditMediaModal';
+import { ExtendClipModal } from './ExtendClipModal';
 import { GapContextMenu } from './GapContextMenu';
 import {
   regenerateFrame as mediaToolsRegenerateFrame,
@@ -800,6 +801,7 @@ export function TimelineBar() {
     { x: number; y: number; leftFrameId: string | null; rightFrameId: string | null } | null
   >(null);
   const [editModalFrameId, setEditModalFrameId] = useState<string | null>(null);
+  const [extendModalFrameId, setExtendModalFrameId] = useState<string | null>(null);
   const [actionStatus, setActionStatus] = useState<string | null>(null);
 
   const projectId = currentProject?.id ?? null;
@@ -809,11 +811,24 @@ export function TimelineBar() {
 
   const handleGapMenuChoose = useCallback(
     (action: 'extend' | 'add_frame' | 'transition') => {
+      const gap = gapMenu;
       setGapMenu(null);
-      setActionStatus(`${action} — coming in slice E-4`);
+      if (action === 'extend') {
+        // Extend the LEFT clip of the gap. If the click was before the
+        // first frame, fall back to the right frame.
+        const target = gap?.leftFrameId ?? gap?.rightFrameId ?? null;
+        if (!target) {
+          setActionStatus('extend: no clip to the left of this gap');
+          window.setTimeout(() => setActionStatus(null), 4000);
+          return;
+        }
+        setExtendModalFrameId(target);
+        return;
+      }
+      setActionStatus(`${action} — coming in a follow-up slice`);
       window.setTimeout(() => setActionStatus(null), 4000);
     },
-    [],
+    [gapMenu],
   );
 
   const refreshAfterMutation = useCallback(async () => {
@@ -1923,6 +1938,19 @@ export function TimelineBar() {
             window.setTimeout(() => setActionStatus(null), 4000);
           }}
           onClose={() => setEditModalFrameId(null)}
+        />
+      ) : null}
+      {extendModalFrameId && projectId ? (
+        <ExtendClipModal
+          projectId={projectId}
+          frameId={extendModalFrameId}
+          onSuccess={(_commit, added) => {
+            setExtendModalFrameId(null);
+            setActionStatus(`extend ✓ +${added}s`);
+            void refreshAfterMutation();
+            window.setTimeout(() => setActionStatus(null), 5000);
+          }}
+          onClose={() => setExtendModalFrameId(null)}
         />
       ) : null}
       {actionStatus ? (
