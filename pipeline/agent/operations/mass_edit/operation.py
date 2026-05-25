@@ -23,7 +23,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 import httpx
 
@@ -110,6 +110,9 @@ async def _run_one_edit(
     )
 
 
+OnChunkComplete = Callable[[int, int, "ChunkResult"], Awaitable[None]]
+
+
 async def run_mass_edit(
     *,
     inp: MassEditInput,
@@ -117,6 +120,7 @@ async def run_mass_edit(
     sidecar_url: str,
     xai_client: XAIClient,
     http_client: httpx.AsyncClient | None = None,
+    on_chunk_complete: OnChunkComplete | None = None,
 ) -> MassEditResult:
     timeline_snapshot = read_timeline_state(inp.project_id, project_dir)
     timeline_frames = timeline_snapshot.body.get("frames") or []
@@ -138,9 +142,21 @@ async def run_mass_edit(
     brief_snapshot = read_creative_brief(inp.project_id, project_dir)
 
     chunks = _chunks(selected, inp.chunk_size)
+    total_chunks = len(chunks)
     own_http = http_client is None
     client = http_client or httpx.AsyncClient(timeout=180.0)
     result = MassEditResult(project_id=inp.project_id)
+
+    async def _notify(chunk_result: ChunkResult) -> None:
+        if on_chunk_complete is None:
+            return
+        try:
+            await on_chunk_complete(chunk_result.chunk_index, total_chunks, chunk_result)
+        except Exception:
+            logger.exception(
+                "mass_edit: on_chunk_complete callback raised; continuing chunk loop"
+            )
+
     try:
         for chunk_index, chunk_frame_ids in enumerate(chunks):
             media_snapshots = await _resolve_chunk_media_refs(
@@ -175,6 +191,7 @@ async def run_mass_edit(
                     )
                 )
                 result.halted_at_chunk_index = chunk_index
+                await _notify(result.chunks[-1])
                 break
 
             form = ChunkEvaluationForm.model_validate(eval_result.body)
@@ -188,6 +205,7 @@ async def run_mass_edit(
                         status="skipped_no_edits",
                     )
                 )
+                await _notify(result.chunks[-1])
                 continue
 
             try:
@@ -215,6 +233,7 @@ async def run_mass_edit(
                     )
                 )
                 result.halted_at_chunk_index = chunk_index
+                await _notify(result.chunks[-1])
                 break
 
             result.chunks.append(
@@ -227,6 +246,7 @@ async def run_mass_edit(
                 )
             )
             result.total_frames_edited += len(skill_results)
+            await _notify(result.chunks[-1])
     finally:
         if own_http:
             await client.aclose()

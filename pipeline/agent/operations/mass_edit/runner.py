@@ -26,7 +26,7 @@ from persistence import get_pipeline_jobs_persistence
 from pipeline.llm.xai_client import XAIClient
 
 from .operation import run_mass_edit
-from .schema import MassEditInput, MassEditResult
+from .schema import ChunkResult, MassEditInput, MassEditResult
 
 
 logger = logging.getLogger("agent.operations.mass_edit.runner")
@@ -119,6 +119,23 @@ async def _run_mass_edit_background(
         sidecar_url = await _resolve_sidecar_url(inp.project_id, project_dir)
         xai = XAIClient()
 
+        async def _on_chunk_complete(
+            chunk_index: int, total_chunks: int, chunk_result: ChunkResult
+        ) -> None:
+            # Reserve 100 for the terminal write; cap mid-flight at 99.
+            done = chunk_index + 1
+            progress = min(99, max(2, int(done / max(total_chunks, 1) * 99)))
+            await jobs.update_pipeline_job(
+                project_id=inp.project_id,
+                job_key=job_key,
+                status="running",
+                progress=progress,
+                message=(
+                    f"chunk {done}/{total_chunks} {chunk_result.status}"
+                    f" ({len(chunk_result.skill_results)} edits)"
+                ),
+            )
+
         async with httpx.AsyncClient(timeout=300.0) as http_client:
             result: MassEditResult = await run_mass_edit(
                 inp=inp,
@@ -126,6 +143,7 @@ async def _run_mass_edit_background(
                 sidecar_url=sidecar_url,
                 xai_client=xai,
                 http_client=http_client,
+                on_chunk_complete=_on_chunk_complete,
             )
 
         terminal_status = (
