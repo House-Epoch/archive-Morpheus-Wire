@@ -18,6 +18,7 @@ COMPOSITION_OR_LEGACY_ROOTS = {
     "web.sidecar",
     "web.sidecar_app",
     "web.team_console_api",
+    "web.economy_api",
     "web.workspace_api",
 }
 
@@ -26,6 +27,12 @@ COMPOSITION_OR_LEGACY_ROOTS = {
 KNOWN_TRANSITIONAL_EDGES = {
     ("core.quotas", "persistence"),
     ("core.usage_tracking", "persistence"),
+    # Economy subsystem reads/writes its ledger through the persistence layer,
+    # like core.quotas/core.usage_tracking, until a context-dep seam exists.
+    ("core.economy", "persistence"),
+    ("core.economy_subscriptions", "persistence"),
+    ("core.economy_settlement", "persistence"),
+    ("core.economy_orders", "persistence"),
     ("pipeline.llm.project_tools", "web"),
     ("workers.supabase_pipeline_worker", "web"),
 }
