@@ -278,9 +278,13 @@ def _prop_state_media_path(prop: object | None, state_tag: str) -> str:
         text = str(value or "").strip()
         if text:
             return text
-    if tag == "base":
-        return str(getattr(prop, "image_path", "") or "").strip()
-    return ""
+    # No media for this state. The base image is the natural fallback for the
+    # synthetic "base" state, but it also serves a non-base state whose variant
+    # was declared yet never generated: returning "" there drops the prop from
+    # the reference pack entirely, so the prop vanishes from the frame. Falling
+    # back to the base image keeps the prop's identity reference present while
+    # the desired state stays carried in the prompt text.
+    return str(getattr(prop, "image_path", "") or "").strip()
 
 
 def _location_media_path(location: object | None) -> str:
@@ -676,10 +680,17 @@ def save_graph_projection(
     store: GraphStore | None = None,
 ) -> Path:
     """Persist the canonical graph and refresh the manifest projection."""
+    from .frame_dialogue import (
+        backfill_frame_dialogue_cast_ids,
+        propagate_dialogue_environment_continuity,
+    )
+
     project_path = Path(project_dir)
     graph_store = store or GraphStore(project_path)
     propagate_cast_state_continuity(graph)
     propagate_prop_state_continuity(graph)
+    backfill_frame_dialogue_cast_ids(graph)
+    propagate_dialogue_environment_continuity(graph)
     refresh_frame_cast_media_paths(graph)
     refresh_frame_prop_media_paths(graph)
     refresh_frame_location_media_paths(graph)

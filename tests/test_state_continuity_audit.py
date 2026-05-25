@@ -12,15 +12,32 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+from pipeline.graph.frame_dialogue import (
+    backfill_frame_dialogue_cast_ids,
+    propagate_dialogue_environment_continuity,
+)
 from pipeline.graph.parser.core import _prompt_style_fields
 from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX
 from pipeline.graph.reference_collector import pose_state_from_cast_state
 from pipeline.graph.runtime_state import (
+    _prop_state_media_path,
     propagate_cast_state_continuity,
     propagate_prop_state_continuity,
 )
-from pipeline.graph.schema import FrameNode, NarrativeGraph, ProjectNode, VisualDirection
-from pipeline.graph.schema_support import FrameCastVisible, FramePropVisible
+from pipeline.graph.schema import (
+    CastNode,
+    FrameNode,
+    NarrativeGraph,
+    PropNode,
+    ProjectNode,
+    VisualDirection,
+)
+from pipeline.graph.schema_support import (
+    FrameCastVisible,
+    FrameDialogueEnvironment,
+    FrameDialogueTurn,
+    FramePropVisible,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -215,3 +232,111 @@ def test_video_packet_names_all_speakers_for_multi_turn_frame(tmp_path: Path) ->
 
     assert "Nova" in result["speaker_tag"]
     assert "Ed" in result["speaker_tag"]
+
+
+# --- B3: prop reference falls back to the base image ------------------------
+
+
+def test_prop_state_media_path_falls_back_to_base_image_for_missing_variant() -> None:
+    prop = PropNode.model_construct(
+        prop_id="locket", image_path="props/generated/locket.png", state_variants={}
+    )
+    # A non-base state with no generated variant must not vanish; it falls back
+    # to the prop's base image so the prop keeps an identity reference.
+    assert _prop_state_media_path(prop, "glowing_blue") == "props/generated/locket.png"
+
+
+def test_prop_state_media_path_prefers_variant_when_present() -> None:
+    from pipeline.graph.schema_support import PropStateVariant
+
+    prop = PropNode.model_construct(
+        prop_id="locket",
+        image_path="props/generated/locket.png",
+        state_variants={
+            "glowing_blue": PropStateVariant.model_construct(
+                state_tag="glowing_blue", media_path="props/variants/locket_glowing_blue.png"
+            )
+        },
+    )
+    assert _prop_state_media_path(prop, "glowing_blue") == "props/variants/locket_glowing_blue.png"
+
+
+# --- D2: speaker cast_id back-filled from speaker_tag -----------------------
+
+
+def test_backfill_dialogue_cast_id_from_speaker_name() -> None:
+    graph = NarrativeGraph.model_construct()
+    graph.cast = {"cast_nova": CastNode.model_construct(cast_id="cast_nova", name="Nova")}
+    graph.frames = {
+        "f1": _frame("f1", "s1", 1, dialogue=[
+            FrameDialogueTurn(speaker_tag="Nova", text="They moved the drop."),
+        ]),
+    }
+    graph.frame_order = ["f1"]
+
+    changed = backfill_frame_dialogue_cast_ids(graph)
+
+    assert changed == 1
+    assert graph.frames["f1"].dialogue[0].cast_id == "cast_nova"
+
+
+def test_backfill_dialogue_cast_id_accepts_speaker_tag_that_is_an_id() -> None:
+    graph = NarrativeGraph.model_construct()
+    graph.cast = {"cast_nova": CastNode.model_construct(cast_id="cast_nova", name="Nova")}
+    graph.frames = {
+        "f1": _frame("f1", "s1", 1, dialogue=[FrameDialogueTurn(speaker_tag="cast_nova", text="Hi")]),
+    }
+    graph.frame_order = ["f1"]
+
+    backfill_frame_dialogue_cast_ids(graph)
+
+    assert graph.frames["f1"].dialogue[0].cast_id == "cast_nova"
+
+
+def test_backfill_dialogue_cast_id_skips_ambiguous_names() -> None:
+    graph = NarrativeGraph.model_construct()
+    graph.cast = {
+        "cast_a": CastNode.model_construct(cast_id="cast_a", name="Sam"),
+        "cast_b": CastNode.model_construct(cast_id="cast_b", name="Sam"),
+    }
+    graph.frames = {
+        "f1": _frame("f1", "s1", 1, dialogue=[FrameDialogueTurn(speaker_tag="Sam", text="Hi")]),
+    }
+    graph.frame_order = ["f1"]
+
+    changed = backfill_frame_dialogue_cast_ids(graph)
+
+    assert changed == 0
+    assert graph.frames["f1"].dialogue[0].cast_id == ""
+
+
+# --- D3: dialogue-environment continuity ------------------------------------
+
+
+def _medium_of(frame: FrameNode) -> str:
+    return frame.dialogue_environment.medium or ""
+
+
+def test_dialogue_environment_medium_forward_fills_within_scene() -> None:
+    graph = NarrativeGraph.model_construct()
+    graph.frames = {
+        "f1": _frame("f1", "s1", 1,
+                     dialogue=[FrameDialogueTurn(speaker_tag="Nova", text="Pick up.")],
+                     dialogue_environment=FrameDialogueEnvironment(medium="phone")),
+        "f2": _frame("f2", "s1", 2,
+                     dialogue=[FrameDialogueTurn(speaker_tag="Nova", text="Still there?")],
+                     dialogue_environment=FrameDialogueEnvironment()),
+        "f3": _frame("f3", "s2", 3,
+                     dialogue=[FrameDialogueTurn(speaker_tag="Nova", text="New scene.")],
+                     dialogue_environment=FrameDialogueEnvironment()),
+    }
+    graph.frame_order = ["f1", "f2", "f3"]
+
+    changed = propagate_dialogue_environment_continuity(graph)
+
+    assert changed == 1
+    assert _medium_of(graph.frames["f1"]) == "phone"
+    # f2 omits the medium but the phone call persists within the scene.
+    assert _medium_of(graph.frames["f2"]) == "phone"
+    # New scene resets to neutral (unspecified).
+    assert _medium_of(graph.frames["f3"]) == ""
