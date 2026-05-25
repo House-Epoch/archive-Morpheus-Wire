@@ -512,14 +512,31 @@ Landed in sub-slices E-1 through E-8:
 - **E-4** — `extend_clip` skill + `POST /bridge/projects/{p}/clips/{f}/extend`
   against existing `/internal/extend-video` + `ExtendClipModal`
 - **E-5** — `add_frame` skill + `POST /bridge/projects/{p}/frames/add`
-  + `AddFrameModal`. v1 scope: produces a candidate image at
-  `additions/{ts}_{anchor}.png` without mutating the manifest.
-  Manifest splicing (assign new frame_id, sequence renumber, graph
-  node insert) is a follow-up tracked in the out-of-scope list.
+  + `AddFrameModal`. **v2 now splices into the manifest**: derives
+  the next free `f_NNN` id, generates the image at the conventional
+  `frames/composed/{new}_gen.png`, then atomically rewrites
+  `project_manifest.json` — finds the insertion index from the
+  after / before anchors, bumps subsequent `sequenceIndex` by +1,
+  inherits `beatId`/`sceneId`/`locationId`/`castIds`/`propIds` from
+  the neighbor, writes the user prompt into `narrativeBeat`, and
+  invalidates the workspace-snapshot cache so the timeline shows
+  the new frame on the next refresh. Scene-pack graph nodes / cast
+  bible updates / prompt-sheet generation stay out of scope — those
+  are pipeline-phase concerns that re-populate on the next run.
 - **E-6** — `transition_clips` skill + `POST /bridge/projects/{p}/clips/transition`
-  using ffmpeg xfade filter + `TransitionClipsModal` (8 kinds,
-  100-2000ms duration). v1 produces a standalone preview clip at
-  `video/transitions/`; in-timeline splicing is a follow-up.
+  + `TransitionClipsModal`. **v2 now dispatches Replicate
+  `bytedance/seedance-2.0-fast`** instead of running a local ffmpeg
+  xfade. The skill ffmpeg-extracts the last frame of the left clip
+  and first frame of the right clip as anchor stills, uploads both
+  via `/internal/upload-to-replicate`, and POSTs to seedance with
+  `image` = first anchor, `last_frame_image` = last anchor,
+  `duration` = caller's seconds (or `-1` for "let model choose"),
+  and a baked-in HIDDEN_PROMPT instructing organic flow + natural
+  motion + lighting/color/camera match across the seam. Optional
+  user direction is appended as "Additional direction: …". Output
+  lands at `video/transitions/{left}_to_{right}_{ts}.mp4`. In-
+  timeline splicing of the result (replacing both source clips with
+  the merged take) is a follow-up.
 - **E-7** — `restore_revision_at_index` primitive (rotation, not
   swap) + `GET /bridge/projects/{p}/frames/{f}/revisions` (returns
   base64 data URLs for ≤3 thumbnails) + `POST /bridge/projects/{p}/frames/{f}/revisions/{index}/restore`
@@ -534,16 +551,17 @@ Landed in sub-slices E-1 through E-8:
 
 ## Out of scope for this branch (deferred to follow-up PRs)
 
-- **`add_frame` manifest splicing** — the v1 candidate generation
-  in slice E-5 produces a standalone PNG at `additions/`. True
-  insertion (assigning a new `frame_id`, renumbering `sequence`
-  fields, updating scene packs + graph nodes) is real pipeline-team
-  work that needs its own design pass.
-- **`transition_clips` in-timeline integration** — slice E-6 produces
-  a standalone preview clip at `video/transitions/`. Splitting the
-  xfade back into per-clip tails/heads OR rewiring the manifest's
-  two-slot structure into a single merged clip needs the same
-  pipeline plumbing as `add_frame`.
+- **`add_frame` scene-pack / graph integration** — E-5 v2 splices
+  the new frame into the manifest's `frames[]` and bumps sequence
+  numbers. Graph nodes (`graph.frames[<id>].cast_visible`), scene
+  packs, and prompt sheets are still populated by the pipeline's
+  phase-3 build; if a pipeline run is then triggered, those fields
+  will reconcile. Auto-populating them at splice time is a follow-up.
+- **`transition_clips` in-timeline integration** — E-6 v2 produces
+  the AI transition clip at `video/transitions/`. Either replacing
+  the two source clip slots with the merged seedance output, or
+  splitting it back into per-clip tail/head pieces, still needs the
+  same scene-pack plumbing as `add_frame`.
 - **Slice D — agent chat integration** — registering the new tool
   groups (`MEDIA_TOOL_SKILLS`, `CONTEXT_QUERY_TOOLS`, `EVALUATORS`,
   per-frame mutation skills, operations) in
