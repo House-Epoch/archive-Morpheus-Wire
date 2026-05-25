@@ -1,11 +1,11 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-24T22:13:44.803060+00:00`
+- Generated at: `2026-05-25T04:42:56.433324+00:00`
 - Repo root: `REPO_ROOT`
-- Python modules indexed: `520`
-- Internal dependency edges: `1079`
+- Python modules indexed: `525`
+- Internal dependency edges: `1094`
 - Standard-library modules referenced: `56`
-- Third-party packages referenced: `20`
+- Third-party packages referenced: `21`
 
 ## Mermaid Graph
 
@@ -18,28 +18,28 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.gateway_app` -> `46` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `20` internal imports
-- `tests.test_team_console_split` -> `14` internal imports
-- `web.workspace_snapshot` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `14` internal imports
+- `web.workspace_snapshot` -> `14` internal imports
+- `tests.test_team_console_split` -> `14` internal imports
 - `persistence` -> `13` internal imports
 - `persistence.runtime` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
 - `pipeline.handlers.base` -> `11` internal imports
 - `pipeline.quality_gates` -> `9` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `scripts.verify_json_dsl_replacement` -> `8` internal imports
+- `tests.test_entity_media_canonicalization` -> `8` internal imports
+- `pipeline.graph.validators.continuity` -> `7` internal imports
+- `pipeline.manifest_language` -> `7` internal imports
 - `web.workspace_phase_status` -> `7` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `7` internal imports
-- `pipeline.handlers` -> `7` internal imports
-- `pipeline.manifest_language` -> `7` internal imports
 
 ## Highest Fan-In Modules
 
 - `web.workspace_api` <- `32` internal dependents
-- `pipeline.graph.schema` <- `30` internal dependents
-- `persistence` <- `30` internal dependents
+- `persistence` <- `31` internal dependents
 - `media.paths` <- `30` internal dependents
+- `pipeline.graph.schema` <- `30` internal dependents
 - `pipeline.graph.store` <- `25` internal dependents
 - `web` <- `24` internal dependents
 - `pipeline` <- `23` internal dependents
@@ -47,27 +47,27 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.llm.xai_client` <- `16` internal dependents
 - `pipeline.graph.api` <- `14` internal dependents
 - `core.project_paths` <- `13` internal dependents
+- `web.gateway_app` <- `13` internal dependents
 - `pipeline.graph.prompt_assembler` <- `13` internal dependents
-- `web.gateway_app` <- `12` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
 - `core.screenwire_contracts` <- `11` internal dependents
-- `web.workspace_utils` <- `11` internal dependents
 - `core.logging` <- `11` internal dependents
+- `web.workspace_utils` <- `11` internal dependents
 - `persistence.runtime` <- `10` internal dependents
 - `core.telemetry` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `458` time(s)
+- `__future__` referenced `463` time(s)
+- `typing` referenced `323` time(s)
 - `pathlib` referenced `323` time(s)
-- `typing` referenced `320` time(s)
 - `json` referenced `148` time(s)
-- `dataclasses` referenced `119` time(s)
-- `os` referenced `98` time(s)
-- `logging` referenced `97` time(s)
-- `asyncio` referenced `97` time(s)
-- `datetime` referenced `95` time(s)
+- `dataclasses` referenced `120` time(s)
+- `os` referenced `100` time(s)
+- `logging` referenced `99` time(s)
+- `asyncio` referenced `98` time(s)
+- `datetime` referenced `96` time(s)
 - `collections` referenced `78` time(s)
 - `re` referenced `75` time(s)
 - `sys` referenced `57` time(s)
@@ -85,8 +85,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `contextlib` referenced `9` time(s)
 - `mimetypes` referenced `9` time(s)
 - `threading` referenced `7` time(s)
+- `uuid` referenced `7` time(s)
 - `io` referenced `7` time(s)
-- `uuid` referenced `6` time(s)
 - `importlib` referenced `5` time(s)
 - `ast` referenced `5` time(s)
 - `textwrap` referenced `4` time(s)
@@ -94,16 +94,16 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `enum` referenced `3` time(s)
 - `concurrent` referenced `3` time(s)
 - `socket` referenced `3` time(s)
+- `abc` referenced `2` time(s)
 - `atexit` referenced `2` time(s)
 - `signal` referenced `2` time(s)
 - `queue` referenced `2` time(s)
 - `traceback` referenced `2` time(s)
-- `secrets` referenced `2` time(s)
 
 ## Third-Party Packages
 
 - `fastapi` referenced `162` time(s)
-- `pytest` referenced `45` time(s)
+- `pytest` referenced `46` time(s)
 - `httpx` referenced `32` time(s)
 - `PIL` referenced `24` time(s)
 - `pydantic` referenced `19` time(s)
@@ -114,6 +114,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `opentelemetry` referenced `7` time(s)
 - `fpdf` referenced `3` time(s)
 - `uvicorn` referenced `3` time(s)
+- `stripe` referenced `2` time(s)
 - `tenacity` referenced `2` time(s)
 - `fitz` referenced `2` time(s)
 - `openai` referenced `2` time(s)
@@ -137,6 +138,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.alerts` -> `core/alerts.py`
 - `core.circuit_breaker` -> `core/circuit_breaker.py`
 - `core.economy` -> `core/economy.py`
+- `core.economy_orders` -> `core/economy_orders.py`
 - `core.economy_settlement` -> `core/economy_settlement.py`
 - `core.economy_subscriptions` -> `core/economy_subscriptions.py`
 - `core.event_registry` -> `core/event_registry.py`
@@ -144,6 +146,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.idempotency` -> `core/idempotency.py`
 - `core.logging` -> `core/logging.py`
 - `core.media_safety` -> `core/media_safety.py`
+- `core.payments` -> `core/payments/__init__.py`
+- `core.payments.gateway` -> `core/payments/gateway.py`
+- `core.payments.stripe_gateway` -> `core/payments/stripe_gateway.py`
 - `core.project_paths` -> `core/project_paths.py`
 - `core.quotas` -> `core/quotas.py`
 - `core.screenwire_contracts` -> `core/screenwire_contracts.py`
@@ -328,6 +333,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_core_trace_cache` -> `tests/test_core_trace_cache.py`
 - `tests.test_core_usage_tracking` -> `tests/test_core_usage_tracking.py`
 - `tests.test_dialogue_extension_tracking` -> `tests/test_dialogue_extension_tracking.py`
+- `tests.test_economy_orders` -> `tests/test_economy_orders.py`
 - `tests.test_entity_media_canonicalization` -> `tests/test_entity_media_canonicalization.py`
 - `tests.test_event_name_registry` -> `tests/test_event_name_registry.py`
 - `tests.test_frame_continuity_ladder` -> `tests/test_frame_continuity_ladder.py`
@@ -649,11 +655,18 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 ## Internal Dependency Edges
 
 - `core.economy` -> `persistence`
+- `core.economy_orders` -> `core`
+- `core.economy_orders` -> `core.economy_subscriptions`
+- `core.economy_orders` -> `core.payments`
+- `core.economy_orders` -> `persistence`
 - `core.economy_settlement` -> `core.economy`
 - `core.economy_settlement` -> `persistence`
 - `core.economy_subscriptions` -> `persistence`
 - `core.logging` -> `observability`
 - `core.logging` -> `observability.pii_redactor`
+- `core.payments` -> `core.payments.gateway`
+- `core.payments` -> `core.payments.stripe_gateway`
+- `core.payments.stripe_gateway` -> `core.payments.gateway`
 - `core.quotas` -> `core.alerts`
 - `core.quotas` -> `core.usage_tracking`
 - `core.quotas` -> `persistence`
@@ -1042,6 +1055,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_dialogue_extension_tracking` -> `pipeline`
 - `tests.test_dialogue_extension_tracking` -> `pipeline.phase6_dialogue_extension`
 - `tests.test_dialogue_extension_tracking` -> `pipeline.whisper_check`
+- `tests.test_economy_orders` -> `core`
+- `tests.test_economy_orders` -> `core.economy_orders`
+- `tests.test_economy_orders` -> `core.economy_subscriptions`
+- `tests.test_economy_orders` -> `core.payments.gateway`
 - `tests.test_entity_media_canonicalization` -> `pipeline.graph.prompt_assembler`
 - `tests.test_entity_media_canonicalization` -> `pipeline.graph.runtime_state`
 - `tests.test_entity_media_canonicalization` -> `pipeline.graph.schema`
@@ -1414,9 +1431,13 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.admin_console.trials` -> `web.admin_console.postgrest`
 - `web.admin_console.trials` -> `web.admin_console.state`
 - `web.admin_console.trials` -> `web.gateway_app`
+- `web.economy_api` -> `core`
 - `web.economy_api` -> `core.economy`
+- `web.economy_api` -> `core.economy_orders`
 - `web.economy_api` -> `core.economy_subscriptions`
+- `web.economy_api` -> `core.payments`
 - `web.economy_api` -> `persistence`
+- `web.economy_api` -> `web.gateway_app`
 - `web.error_responses` -> `pipeline.graph.api`
 - `web.gateway` -> `web.gateway_app`
 - `web.gateway_app` -> `access.tiers`

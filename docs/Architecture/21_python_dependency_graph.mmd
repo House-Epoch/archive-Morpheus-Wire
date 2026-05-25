@@ -11,6 +11,7 @@ graph TD
     core_alerts["core.alerts"]
     core_circuit_breaker["core.circuit_breaker"]
     core_economy["core.economy"]
+    core_economy_orders["core.economy_orders"]
     core_economy_settlement["core.economy_settlement"]
     core_economy_subscriptions["core.economy_subscriptions"]
     core_event_registry["core.event_registry"]
@@ -18,6 +19,9 @@ graph TD
     core_idempotency["core.idempotency"]
     core_logging["core.logging"]
     core_media_safety["core.media_safety"]
+    core_payments["core.payments"]
+    core_payments_gateway["core.payments.gateway"]
+    core_payments_stripe_gateway["core.payments.stripe_gateway"]
     core_project_paths["core.project_paths"]
     core_quotas["core.quotas"]
     core_screenwire_contracts["core.screenwire_contracts"]
@@ -202,6 +206,7 @@ graph TD
     tests_test_core_trace_cache["tests.test_core_trace_cache"]
     tests_test_core_usage_tracking["tests.test_core_usage_tracking"]
     tests_test_dialogue_extension_tracking["tests.test_dialogue_extension_tracking"]
+    tests_test_economy_orders["tests.test_economy_orders"]
     tests_test_entity_media_canonicalization["tests.test_entity_media_canonicalization"]
     tests_test_event_name_registry["tests.test_event_name_registry"]
     tests_test_frame_continuity_ladder["tests.test_frame_continuity_ladder"]
@@ -520,11 +525,18 @@ graph TD
     web_ws["web.ws"]
     workers_supabase_pipeline_worker["workers.supabase_pipeline_worker"]
     core_economy --> persistence
+    core_economy_orders --> core
+    core_economy_orders --> core_economy_subscriptions
+    core_economy_orders --> core_payments
+    core_economy_orders --> persistence
     core_economy_settlement --> core_economy
     core_economy_settlement --> persistence
     core_economy_subscriptions --> persistence
     core_logging --> observability
     core_logging --> observability_pii_redactor
+    core_payments --> core_payments_gateway
+    core_payments --> core_payments_stripe_gateway
+    core_payments_stripe_gateway --> core_payments_gateway
     core_quotas --> core_alerts
     core_quotas --> core_usage_tracking
     core_quotas --> persistence
@@ -913,6 +925,10 @@ graph TD
     tests_test_dialogue_extension_tracking --> pipeline
     tests_test_dialogue_extension_tracking --> pipeline_phase6_dialogue_extension
     tests_test_dialogue_extension_tracking --> pipeline_whisper_check
+    tests_test_economy_orders --> core
+    tests_test_economy_orders --> core_economy_orders
+    tests_test_economy_orders --> core_economy_subscriptions
+    tests_test_economy_orders --> core_payments_gateway
     tests_test_entity_media_canonicalization --> pipeline_graph_prompt_assembler
     tests_test_entity_media_canonicalization --> pipeline_graph_runtime_state
     tests_test_entity_media_canonicalization --> pipeline_graph_schema
@@ -1285,9 +1301,13 @@ graph TD
     web_admin_console_trials --> web_admin_console_postgrest
     web_admin_console_trials --> web_admin_console_state
     web_admin_console_trials --> web_gateway_app
+    web_economy_api --> core
     web_economy_api --> core_economy
+    web_economy_api --> core_economy_orders
     web_economy_api --> core_economy_subscriptions
+    web_economy_api --> core_payments
     web_economy_api --> persistence
+    web_economy_api --> web_gateway_app
     web_error_responses --> pipeline_graph_api
     web_gateway --> web_gateway_app
     web_gateway_app --> access_tiers
