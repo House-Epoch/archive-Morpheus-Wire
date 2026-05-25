@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-25T04:42:56.351158+00:00`
+- Generated at: `2026-05-25T05:37:06.507539+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `930`
 - Text files embedded: `890`
 - Binary files summarized: `40`
-- Total bytes scanned: `12827097`
+- Total bytes scanned: `12827661`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -87010,7 +87010,7 @@ class StripePaymentGateway(PaymentGateway):
             price_data["recurring"] = {"interval": "month"}
 
         params: dict[str, Any] = {
-            "ui_mode": "embedded",
+            "ui_mode": "embedded_page",
             "mode": "subscription" if request.recurring else "payment",
             "line_items": [{"price_data": price_data, "quantity": 1}],
             "redirect_on_completion": "never",
@@ -101263,6 +101263,23 @@ class SupabaseClient:
         data = response.json()
         return data if isinstance(data, list) else [data]
 
+    async def update_rows(
+        self,
+        table: str,
+        filters: dict[str, str],
+        payload: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        headers = self._headers({"Prefer": "return=representation"})
+        response = await self._request(
+            "PATCH",
+            f"/rest/v1/{table}",
+            params=filters,
+            headers=headers,
+            json=payload,
+        )
+        data = response.json()
+        return data if isinstance(data, list) else [data]
+
     async def select_rows(
         self,
         table: str,
@@ -101646,8 +101663,12 @@ class Economy(Usage):
         order_id: str,
         fields: dict[str, Any],
     ) -> dict[str, Any]:
-        payload = {"id": order_id, "updated_at": _utc_now(), **fields}
-        rows = await self.upsert_rows(PAYMENT_ORDERS_TABLE, payload, on_conflict="id")
+        payload = {"updated_at": _utc_now(), **fields}
+        rows = await self.update_rows(
+            PAYMENT_ORDERS_TABLE,
+            filters={"id": f"eq.{order_id}"},
+            payload=payload,
+        )
         return rows[0]
 
     # -- Sum job cost for settlement -------------------------------------------

@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-25T04:42:56.433324+00:00`
+- Generated at: `2026-05-25T05:37:06.596061+00:00`
 - Repo root: `REPO_ROOT`
 - Python modules indexed: `525`
 - Internal dependency edges: `1094`
@@ -18,9 +18,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.gateway_app` -> `46` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `20` internal imports
+- `tests.test_team_console_split` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `14` internal imports
 - `web.workspace_snapshot` -> `14` internal imports
-- `tests.test_team_console_split` -> `14` internal imports
 - `persistence` -> `13` internal imports
 - `persistence.runtime` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
@@ -29,10 +29,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.llm.project_tools` -> `9` internal imports
 - `scripts.verify_json_dsl_replacement` -> `8` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
-- `pipeline.graph.validators.continuity` -> `7` internal imports
 - `pipeline.manifest_language` -> `7` internal imports
-- `web.workspace_phase_status` -> `7` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `7` internal imports
+- `web.economy_api` -> `7` internal imports
+- `pipeline.graph.validators.continuity` -> `7` internal imports
 
 ## Highest Fan-In Modules
 
@@ -46,16 +46,16 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.workspace_state` <- `19` internal dependents
 - `pipeline.llm.xai_client` <- `16` internal dependents
 - `pipeline.graph.api` <- `14` internal dependents
-- `core.project_paths` <- `13` internal dependents
 - `web.gateway_app` <- `13` internal dependents
+- `core.project_paths` <- `13` internal dependents
 - `pipeline.graph.prompt_assembler` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
 - `core.screenwire_contracts` <- `11` internal dependents
 - `core.logging` <- `11` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
-- `persistence.runtime` <- `10` internal dependents
 - `core.telemetry` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
+- `web.workspace_assets` <- `10` internal dependents
 
 ## Standard Library Modules
 
