@@ -25,6 +25,7 @@ import { ClipContextMenu } from './ClipContextMenu';
 import { EditMediaModal } from './EditMediaModal';
 import { ExtendClipModal } from './ExtendClipModal';
 import { GapContextMenu } from './GapContextMenu';
+import { RevertHistoryMenu } from './RevertHistoryMenu';
 import { TransitionClipsModal } from './TransitionClipsModal';
 import {
   regenerateFrame as mediaToolsRegenerateFrame,
@@ -804,6 +805,7 @@ export function TimelineBar() {
   const [editModalFrameId, setEditModalFrameId] = useState<string | null>(null);
   const [extendModalFrameId, setExtendModalFrameId] = useState<string | null>(null);
   const [transitionModal, setTransitionModal] = useState<{ leftFrameId: string; rightFrameId: string } | null>(null);
+  const [historyFrameId, setHistoryFrameId] = useState<string | null>(null);
   const [actionStatus, setActionStatus] = useState<string | null>(null);
 
   const projectId = currentProject?.id ?? null;
@@ -851,12 +853,16 @@ export function TimelineBar() {
   }, [projectId, hydrateWorkspace]);
 
   const handleClipMenuChoose = useCallback(
-    async (action: 'edit' | 'regenerate' | 'revert') => {
+    async (action: 'edit' | 'regenerate' | 'revert' | 'history') => {
       if (!clipMenu || !projectId) return;
       const { frameId } = clipMenu;
       setClipMenu(null);
       if (action === 'edit') {
         setEditModalFrameId(frameId);
+        return;
+      }
+      if (action === 'history') {
+        setHistoryFrameId(frameId);
         return;
       }
       setActionStatus(`${action}…`);
@@ -1973,6 +1979,19 @@ export function TimelineBar() {
             window.setTimeout(() => setActionStatus(null), 6000);
           }}
           onClose={() => setTransitionModal(null)}
+        />
+      ) : null}
+      {historyFrameId && projectId ? (
+        <RevertHistoryMenu
+          projectId={projectId}
+          frameId={historyFrameId}
+          onRestored={(idx) => {
+            setHistoryFrameId(null);
+            setActionStatus(`restored rev_${idx} ✓`);
+            void refreshAfterMutation();
+            window.setTimeout(() => setActionStatus(null), 5000);
+          }}
+          onClose={() => setHistoryFrameId(null)}
         />
       ) : null}
       {actionStatus ? (

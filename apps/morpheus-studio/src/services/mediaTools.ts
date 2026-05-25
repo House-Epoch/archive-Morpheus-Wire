@@ -164,6 +164,34 @@ export interface TransitionClipsResultPayload {
   transition_duration_seconds: number;
 }
 
+export interface FrameRevisionEntry {
+  index: number;
+  rel_path?: string;
+  preview_data_url?: string;
+  size_bytes?: number;
+  error?: string;
+}
+
+export async function listFrameRevisions(
+  projectId: string,
+  frameId: string,
+): Promise<{ frame_id: string; revisions: FrameRevisionEntry[] }> {
+  return bridgeFetch(
+    `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/revisions`,
+  );
+}
+
+export async function restoreFrameRevision(
+  projectId: string,
+  frameId: string,
+  index: number,
+): Promise<{ frame_id: string; head_rel_path: string; restored_index: number }> {
+  return bridgeFetch(
+    `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/revisions/${index}/restore`,
+    { method: 'POST', body: '{}' },
+  );
+}
+
 export async function transitionClips(
   projectId: string,
   body: { left_frame_id: string; right_frame_id: string; kind: TransitionKind; duration_ms: number },

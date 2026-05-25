@@ -107,6 +107,72 @@ def promote_artifact_to_head(
     return abs_head
 
 
+def restore_revision_at_index(
+    project_dir: Path,
+    head_rel_path: str,
+    index: int,
+) -> Path | None:
+    """Rotate rev_{index} into the head slot, preserving prior stack content.
+
+    Used by the RevertHistoryMenu when the user picks a specific prior
+    revision instead of the implicit one-step undo (pop_revision_to_head).
+
+    Semantics (rotation, not swap):
+        Before: head=X,  rev_0=A,  rev_1=B,  rev_2=C
+        After restore index=2: head=C,  rev_0=X,  rev_1=A,  rev_2=B
+
+    Each call moves rev_{index} to the head and pushes the displaced
+    head onto rev_0, shifting the intermediate revisions. Nothing is
+    dropped unless the stack was already full before the rotation —
+    which is fine, the slot was already capped at MAX_REVISIONS.
+
+    Returns the new head path, or None when rev_{index} is empty.
+    """
+
+    if index < 0 or index >= MAX_REVISIONS:
+        raise ValueError(f"index must be in 0..{MAX_REVISIONS - 1}, got {index}")
+
+    head_path = Path(head_rel_path)
+    rev_dir = _revisions_dir(project_dir, head_rel_path)
+    abs_head = project_dir / head_rel_path
+
+    rev_files = [
+        rev_dir / _revision_filename(head_path.stem, head_path.suffix, i)
+        for i in range(MAX_REVISIONS)
+    ]
+    if not rev_files[index].exists():
+        return None
+
+    # Read all relevant bytes into memory (revisions are small images).
+    head_bytes = abs_head.read_bytes() if abs_head.exists() else None
+    rev_bytes = [p.read_bytes() if p.exists() else None for p in rev_files]
+
+    # Build new arrangement: new_head = rev[index]; new_rev_0 = head;
+    # then prior rev_0..rev_{index-1} shift to rev_1..rev_index; rev_{index+1}..
+    # rev_2 stay in place.
+    new_head = rev_bytes[index]
+    new_revs: list[bytes | None] = [None] * MAX_REVISIONS
+    new_revs[0] = head_bytes
+    for i in range(index):
+        new_revs[i + 1] = rev_bytes[i]
+    for i in range(index + 1, MAX_REVISIONS):
+        new_revs[i] = rev_bytes[i]
+
+    abs_head.parent.mkdir(parents=True, exist_ok=True)
+    rev_dir.mkdir(parents=True, exist_ok=True)
+    if new_head is not None:
+        abs_head.write_bytes(new_head)
+    elif abs_head.exists():
+        abs_head.unlink()
+    for path, content in zip(rev_files, new_revs):
+        if content is None:
+            if path.exists():
+                path.unlink()
+        else:
+            path.write_bytes(content)
+    return abs_head
+
+
 def pop_revision_to_head(project_dir: Path, head_rel_path: str) -> Path | None:
     """Swap rev_0 with the current head.
 

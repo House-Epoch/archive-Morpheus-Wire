@@ -15126,3 +15126,73 @@ button.outline-section-item {
   color: var(--text-secondary);
   opacity: 0.7;
 }
+
+/* Media-Tools — RevertHistoryMenu (slice E-7) */
+.revert-history-modal {
+  width: 680px;
+  max-width: calc(100vw - 48px);
+}
+.revert-history-body {
+  min-height: 200px;
+}
+.revert-history-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.revert-history-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--text-primary);
+  text-align: left;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.revert-history-card:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: rgba(101, 211, 255, 0.08);
+}
+.revert-history-card:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.revert-history-card.busy {
+  border-color: rgba(101, 211, 255, 0.5);
+}
+.revert-history-thumb {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.4);
+}
+.revert-history-thumb-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.revert-history-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+}
+.revert-history-card-label {
+  color: var(--text-primary);
+}
+.revert-history-card-busy {
+  color: var(--accent);
+}

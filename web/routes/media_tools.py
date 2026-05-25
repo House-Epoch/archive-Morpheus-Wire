@@ -27,6 +27,8 @@ require_authenticated_user → resolve_authorized_project_dir.
 
 from __future__ import annotations
 
+import base64
+import mimetypes
 from pathlib import Path
 from typing import Any, Literal
 
@@ -37,6 +39,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from media.paths import frame_image_path, frame_video_path
 from pipeline.agent.context.read_creative_brief import read_creative_brief  # noqa: F401  (kept for symmetry)
 from pipeline.agent.context.read_timeline_state import read_timeline_state
+from persistence.media_revisions import (
+    restore_revision_at_index,
+    revision_paths,
+)
 from pipeline.agent.operations.mass_edit.commit import EditPair, commit_chunk_edits
 from pipeline.agent.operations.mass_edit.runner import (
     dispatch_mass_edit_job,
@@ -399,6 +405,60 @@ def register_media_tools_routes(app: FastAPI) -> None:
             "model": skill_result.model,
             "added_seconds": skill_result.added_seconds,
             "manifest_commit_id": outcome.commit_id,
+        }
+
+    @app.get("/bridge/projects/{project_id}/frames/{frame_id}/revisions")
+    async def bridge_list_frame_revisions(
+        project_id: str,
+        frame_id: str,
+        request: Request,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+        head_rel = frame_image_path(frame_id)
+        revs = revision_paths(project_dir, head_rel)
+        items: list[dict[str, Any]] = []
+        for i, p in enumerate(revs):
+            try:
+                data = p.read_bytes()
+            except OSError as exc:
+                items.append({"index": i, "error": str(exc)})
+                continue
+            mime = mimetypes.guess_type(str(p))[0] or "image/png"
+            b64 = base64.b64encode(data).decode("ascii")
+            items.append({
+                "index": i,
+                "rel_path": str(p.relative_to(project_dir)),
+                "preview_data_url": f"data:{mime};base64,{b64}",
+                "size_bytes": len(data),
+            })
+        return {"frame_id": frame_id, "revisions": items}
+
+    @app.post("/bridge/projects/{project_id}/frames/{frame_id}/revisions/{index}/restore")
+    async def bridge_restore_revision(
+        project_id: str,
+        frame_id: str,
+        index: int,
+        request: Request,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        if index < 0 or index >= 3:
+            raise HTTPException(status_code=400, detail="index must be 0..2")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+        head_rel = frame_image_path(frame_id)
+        result = restore_revision_at_index(project_dir, head_rel, index)
+        if result is None:
+            raise HTTPException(status_code=404, detail=f"rev_{index} not present")
+        return {
+            "frame_id": frame_id,
+            "head_rel_path": head_rel,
+            "restored_index": index,
         }
 
     @app.post("/bridge/projects/{project_id}/clips/transition")

@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 
-type MenuAction = 'edit' | 'regenerate' | 'revert';
+type MenuAction = 'edit' | 'regenerate' | 'revert' | 'history';
 
 interface Position {
   x: number;
@@ -24,6 +24,7 @@ const ITEMS: Array<{ action: MenuAction; key: string; label: string; needsRevisi
   { action: 'edit',       key: 'e', label: 'Edit',       needsRevisions: false },
   { action: 'regenerate', key: 'g', label: 'Regenerate', needsRevisions: false },
   { action: 'revert',     key: 'r', label: 'Revert',     needsRevisions: true  },
+  { action: 'history',    key: 'h', label: 'History…',   needsRevisions: false },
 ];
 
 
