@@ -39,6 +39,9 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from pipeline.agent.skills.media_tools._schema import MediaRef
+from pipeline.graph.runtime_state import save_graph_projection
+from pipeline.graph.schema import FrameNode
+from pipeline.graph.store import GraphStore
 from web.workspace_state import invalidate_workspace_snapshot_cache
 
 
@@ -77,6 +80,7 @@ class AddFrameResult(BaseModel):
     after_frame_id: str | None
     before_frame_id: str | None
     inserted_in_manifest: bool
+    inserted_in_graph: bool = False
 
 
 def _next_frame_id(existing_ids: list[str]) -> str:
@@ -184,6 +188,80 @@ def _splice_into_manifest(
     return sequence_index
 
 
+def _splice_into_graph(
+    project_dir: Path,
+    new_frame_id: str,
+    sequence_index: int,
+    user_prompt: str,
+    composed_image_rel: str,
+    after_frame_id: str | None,
+    before_frame_id: str | None,
+) -> bool:
+    """Create a FrameNode for the new frame in the project graph.
+
+    Inherits scene_id / parent_beat_id / cast bindings / location from
+    the neighbor so the new node slots into the same scene/beat
+    grouping. Bumps sequence_index of every existing frame at or after
+    the insertion point by +1 (mirrors the manifest splice). Returns
+    True on success, False if the graph store is absent or the write
+    fails (best-effort; the manifest splice is already committed).
+    """
+
+    store = GraphStore(project_dir)
+    if not store.exists():
+        return False
+    try:
+        graph = store.load()
+    except Exception:
+        logger.exception("add_frame: graph load failed; skipping graph splice")
+        return False
+
+    # Inherit from neighbor (prefer after_frame_id since the new frame
+    # "continues from" it).
+    inherit_frame_id = after_frame_id or before_frame_id
+    inherit: FrameNode | None = None
+    if inherit_frame_id:
+        inherit = graph.frames.get(inherit_frame_id)
+
+    # Bump sequence_index of frames at or after the insertion point.
+    for fnode in graph.frames.values():
+        try:
+            current = int(fnode.sequence_index)
+        except (TypeError, ValueError):
+            continue
+        if current >= sequence_index:
+            fnode.sequence_index = current + 1
+
+    try:
+        new_node = FrameNode(
+            frame_id=new_frame_id,
+            scene_id=(inherit.scene_id if inherit else ""),
+            sequence_index=sequence_index,
+            parent_beat_id=(inherit.parent_beat_id if inherit else ""),
+            cast_visible=list(inherit.cast_visible) if inherit else [],
+            cast_ids=list(inherit.cast_ids) if inherit else [],
+            prop_visible=list(inherit.prop_visible) if inherit else [],
+            prop_ids=list(inherit.prop_ids) if inherit else [],
+            location_id=(inherit.location_id if inherit else None),
+            time_of_day=(inherit.time_of_day if inherit else None),
+            narrative_beat=user_prompt,
+            shot_description="",
+            composed_image_path=composed_image_rel,
+            status="image_composed",
+        )
+    except Exception:
+        logger.exception("add_frame: FrameNode validation failed")
+        return False
+
+    graph.frames[new_frame_id] = new_node
+    try:
+        save_graph_projection(graph, project_dir, store=store)
+    except Exception:
+        logger.exception("add_frame: save_graph_projection failed")
+        return False
+    return True
+
+
 async def run_add_frame(
     *,
     inp: AddFrameInput,
@@ -232,6 +310,7 @@ async def run_add_frame(
     output_rel_resolved = os.path.relpath(output_path_from_result, project_dir_str)
 
     inserted = False
+    inserted_in_graph = False
     sequence_index = -1
     if manifest_path.exists():
         try:
@@ -245,6 +324,20 @@ async def run_add_frame(
                 "add_frame: manifest splice failed; image was generated at %s",
                 output_abs,
             )
+
+    if inserted and sequence_index >= 0:
+        try:
+            inserted_in_graph = _splice_into_graph(
+                project_dir,
+                new_frame_id=new_frame_id,
+                sequence_index=sequence_index,
+                user_prompt=inp.prompt,
+                composed_image_rel=output_rel_resolved,
+                after_frame_id=inp.after_frame_id,
+                before_frame_id=inp.before_frame_id,
+            )
+        except Exception:
+            logger.exception("add_frame: graph splice raised; manifest entry already committed")
 
     media_ref = MediaRef(
         project_id=inp.project_id,
@@ -263,4 +356,5 @@ async def run_add_frame(
         after_frame_id=inp.after_frame_id,
         before_frame_id=inp.before_frame_id,
         inserted_in_manifest=inserted,
+        inserted_in_graph=inserted_in_graph,
     )

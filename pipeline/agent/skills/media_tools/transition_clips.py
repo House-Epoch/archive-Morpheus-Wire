@@ -73,12 +73,20 @@ class TransitionClipsInput(BaseModel):
 class TransitionClipsResult(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    output_rel_path: str
+    # The raw seedance-generated transition clip, preserved for audit.
+    transition_rel_path: str
+    # The two versioned source clips that now embed the transition
+    # halves (left clip gains first half as a tail; right clip gains
+    # second half as a head). Each is a new versioned artifact ready
+    # for commit_chunk_edits to swap in as the new head of its slot.
+    new_left_rel_path: str
+    new_right_rel_path: str
     prediction_id: str | None
     model: str
     duration_seconds_requested: float
     left_duration_seconds: float
     right_duration_seconds: float
+    transition_duration_seconds: float
 
 
 def _probe_duration(abs_path: str) -> float:
@@ -179,6 +187,51 @@ def _build_prompt(user_prompt: str) -> str:
     return HIDDEN_PROMPT
 
 
+def _ffmpeg_trim(input_abs: str, start_s: float, end_s: float, output_abs: str) -> None:
+    """Trim [start_s, end_s) of input_abs, re-encoding so concat is safe."""
+    args = [
+        "-y",
+        "-ss", f"{max(0.0, start_s):.3f}",
+        "-to", f"{end_s:.3f}",
+        "-i", input_abs,
+        # Re-encode rather than -c copy: source codecs may differ from
+        # the seedance output, and stream-copy at non-keyframe boundaries
+        # leaves blank leading frames. libx264 + aac is the studio's
+        # default video output codec set.
+        "-c:v", "libx264",
+        "-preset", "veryfast",
+        "-pix_fmt", "yuv420p",
+        "-an",  # transition has no audio (HIDDEN_PROMPT path strips it)
+        output_abs,
+    ]
+    result = run_ffmpeg(args, step_label="transition_clips_trim")
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg trim failed: {(result.stderr or '').strip()[:400]}")
+
+
+def _ffmpeg_concat(left_abs: str, right_abs: str, output_abs: str) -> None:
+    """Concat left_abs + right_abs into output_abs via filter_complex.
+
+    Filter-complex concat (vs. concat demuxer) re-encodes the boundary
+    so mismatched codecs don't cause stream errors.
+    """
+    args = [
+        "-y",
+        "-i", left_abs,
+        "-i", right_abs,
+        "-filter_complex", "[0:v:0][1:v:0]concat=n=2:v=1:a=0[outv]",
+        "-map", "[outv]",
+        "-c:v", "libx264",
+        "-preset", "veryfast",
+        "-pix_fmt", "yuv420p",
+        "-an",
+        output_abs,
+    ]
+    result = run_ffmpeg(args, step_label="transition_clips_concat")
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg concat failed: {(result.stderr or '').strip()[:400]}")
+
+
 async def run_transition_clips(
     *,
     inp: TransitionClipsInput,
@@ -266,11 +319,54 @@ async def run_transition_clips(
         except OSError:
             pass
 
+    # Split-and-weave: probe the seedance output's actual duration,
+    # split at the midpoint, and concat each half into its neighbor.
+    # The transition material now "sits in between" the two source
+    # clips — left clip ends with the first half of the fade, right
+    # clip starts with the second half. Playing them back-to-back
+    # shows the seedance fade exactly once.
+    trans_dur = _probe_duration(output_abs)
+    midpoint = trans_dur / 2.0
+    weave_tmp = Path(project_dir_str) / "video" / "transitions" / f".weave_{left_id}_{right_id}_{ts}"
+    weave_tmp.mkdir(parents=True, exist_ok=True)
+    first_half = str(weave_tmp / "first.mp4")
+    second_half = str(weave_tmp / "second.mp4")
+    _ffmpeg_trim(output_abs, 0.0, midpoint, first_half)
+    _ffmpeg_trim(output_abs, midpoint, trans_dur, second_half)
+
+    new_left_rel = (
+        f"video/clips/{left_id}_with_xfade_{ts}.mp4"
+    )
+    new_right_rel = (
+        f"video/clips/{right_id}_with_xfade_{ts}.mp4"
+    )
+    new_left_abs = os.path.join(project_dir_str, new_left_rel)
+    new_right_abs = os.path.join(project_dir_str, new_right_rel)
+    os.makedirs(os.path.dirname(new_left_abs), exist_ok=True)
+    _ffmpeg_concat(left_abs, first_half, new_left_abs)
+    _ffmpeg_concat(second_half, right_abs, new_right_abs)
+
+    # Clean up weave temps; keep the raw transition clip at output_rel
+    # for audit (the user may want to inspect what seedance produced).
+    for p in (first_half, second_half):
+        try:
+            if os.path.exists(p):
+                os.unlink(p)
+        except OSError:
+            pass
+    try:
+        weave_tmp.rmdir()
+    except OSError:
+        pass
+
     return TransitionClipsResult(
-        output_rel_path=output_rel,
+        transition_rel_path=output_rel,
+        new_left_rel_path=new_left_rel,
+        new_right_rel_path=new_right_rel,
         prediction_id=prediction_id,
         model=SEEDANCE_MODEL,
         duration_seconds_requested=inp.duration_seconds,
         left_duration_seconds=left_dur,
         right_duration_seconds=right_dur,
+        transition_duration_seconds=trans_dur,
     )

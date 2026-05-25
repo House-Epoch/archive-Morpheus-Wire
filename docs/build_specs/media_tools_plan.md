@@ -388,12 +388,14 @@ JSON schema. The LLM form-fills the schema; pydantic validation runs
 before return; no retries inside the evaluator (surfaces to the operation,
 which records `status="failed"` for that chunk and halts).
 
-### Deferred: MCP packaging
+### MCP packaging: out of scope
 
-Packaging the media-tools bridge (or the context-query layer) as an MCP
-server is **deferred**. Revisit once skills accumulate **and** a non-agent
-caller — CLI script, external agent, another service — needs them. For v1,
-direct in-process registration via `build_project_tools` is sufficient.
+Per a direction call after slice D shipped, MCP packaging is **not
+planned** for this branch or any follow-up. The chat agent reaches
+the media tools directly via `build_project_tools` (slice D); the
+studio reaches them via the bridge routes. There is no in-flight
+need for an external (non-agent, non-studio) caller, so the MCP
+boundary stays unbuilt.
 
 ### Morpheus agent integration — `pipeline/llm/`
 
@@ -551,17 +553,33 @@ Landed in sub-slices E-1 through E-8:
 
 ## Out of scope for this branch (deferred to follow-up PRs)
 
-- **`add_frame` scene-pack / graph integration** — E-5 v2 splices
-  the new frame into the manifest's `frames[]` and bumps sequence
-  numbers. Graph nodes (`graph.frames[<id>].cast_visible`), scene
-  packs, and prompt sheets are still populated by the pipeline's
-  phase-3 build; if a pipeline run is then triggered, those fields
-  will reconcile. Auto-populating them at splice time is a follow-up.
-- **`transition_clips` in-timeline integration** — E-6 v2 produces
-  the AI transition clip at `video/transitions/`. Either replacing
-  the two source clip slots with the merged seedance output, or
-  splitting it back into per-clip tail/head pieces, still needs the
-  same scene-pack plumbing as `add_frame`.
+- ~~**`add_frame` scene-pack / graph integration**~~ — **DONE**.
+  After the manifest splice, add_frame now also creates a
+  `FrameNode` in the project graph via `GraphStore.load()` →
+  `graph.frames[new_id]` → `save_graph_projection(...)`. The new
+  node inherits `scene_id` / `parent_beat_id` / `cast_visible` /
+  `cast_ids` / `prop_visible` / `prop_ids` / `location_id` /
+  `time_of_day` from the after_frame neighbor (or before_frame
+  fallback). `sequence_index` on every existing frame at or after
+  the insertion point is bumped by +1 to mirror the manifest. The
+  new node's `composed_image_path` points at the freshly written
+  PNG and status is set to `image_composed`. Live-verified against
+  the demo project graph: f_011 lands at seq=3 with the right
+  scene_id and cast_ids; downstream seqs all shift correctly.
+- ~~**`transition_clips` in-timeline integration**~~ — **DONE**.
+  After seedance generates the in-between clip, the skill now
+  splits the output at its midpoint and concats each half into its
+  neighbor (left clip gains the first half as a tail, right clip
+  gains the second half as a head). Both source clips become
+  versioned heads via `commit_chunk_edits` so the prior clips ride
+  the revert stack just like any other edit. Net effect: the
+  transition material "sits in between" the two clips in the
+  timeline — playing them back-to-back shows the seedance fade
+  exactly once. ffmpeg trim + concat re-encodes through libx264
+  for codec safety. The raw seedance clip is preserved at
+  `video/transitions/` for audit. Bridge route returns
+  `{transition_rel_path, new_left_rel_path, new_right_rel_path,
+  manifest_commit_id}` and logs one audit row per displaced clip.
 - ~~**Slice D — agent chat integration**~~ — **DONE**. New module
   `pipeline/llm/media_tools_agent.py` exports
   `build_media_tools_agent_tools()` (12 OpenAI-style tool specs) and
@@ -578,9 +596,10 @@ Landed in sub-slices E-1 through E-8:
   Live-verified: 12/12 tools register, 4/4 in read-only mode, three
   read tools (timeline / brief / revisions) fire end-to-end through
   the executor with proper morpheus_tool_call telemetry.
-- **MCP packaging** of skills / context tools / operations — deferred
-  per spec; revisit when a non-agent caller (CLI, external agent)
-  needs them.
+- ~~**MCP packaging**~~ — explicitly dropped from scope (no planned
+  non-agent / non-studio caller). The chat agent talks to the tools
+  via `build_project_tools` and the studio via the bridge routes;
+  that's the complete invocation surface.
 - **Cloud `media_revisions` audit table** — v1 revision stack is
   file-only at `frames/composed/.revisions/{frame_id}/`. A Supabase
   table mirroring the stack for cross-device durability + audit

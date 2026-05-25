@@ -109,6 +109,21 @@ async def _sync_committed_head(project_dir: Path, rel_path: str) -> None:
         return
 
 
+async def _sync_add_frame_outputs(
+    project_dir: Path,
+    *,
+    output_rel_path: str,
+    inserted_in_manifest: bool,
+) -> None:
+    await _sync_committed_head(project_dir, output_rel_path)
+    if inserted_in_manifest:
+        await _sync_committed_head(project_dir, "project_manifest.json")
+
+
+async def _sync_transition_output(project_dir: Path, output_rel_path: str) -> None:
+    await _sync_committed_head(project_dir, output_rel_path)
+
+
 class MassEditBridgeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -558,6 +573,11 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 sidecar_url=sidecar_url,
                 http_client=http_client,
             )
+        await _sync_add_frame_outputs(
+            project_dir,
+            output_rel_path=result.output_rel_path,
+            inserted_in_manifest=result.inserted_in_manifest,
+        )
         return {
             "frame_id": result.frame_id,
             "output_rel_path": result.output_rel_path,
@@ -615,11 +635,49 @@ def register_media_tools_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=500, detail=str(exc))
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc))
+        # Commit both source clips with their woven halves so the
+        # transition material now sits in between them in the timeline.
+        outcome = commit_chunk_edits(
+            project_dir,
+            [
+                EditPair(head_rel_path=left_rel, new_artifact_rel_path=result.new_left_rel_path),
+                EditPair(head_rel_path=right_rel, new_artifact_rel_path=result.new_right_rel_path),
+            ],
+        )
+        if outcome.failed_pairs:
+            raise HTTPException(
+                status_code=500,
+                detail=f"transition commit failed: {outcome.failed_pairs[0][1]}",
+            )
+        await _sync_committed_head(project_dir, left_rel)
+        await _sync_committed_head(project_dir, right_rel)
+        await _sync_transition_output(project_dir, result.transition_rel_path)
+        # Audit-log both displaced heads — one event per source clip.
+        for frame_id, head_rel in (
+            (body.left_frame_id, left_rel),
+            (body.right_frame_id, right_rel),
+        ):
+            await record_revision_event(
+                project_id=project_id,
+                media_id=f"frame:{frame_id}",
+                head_rel_path=head_rel,
+                owner_user_id=owner_user_id,
+                local_rel_path=head_rel,
+                prompt=body.user_prompt or None,
+                model=result.model,
+                prediction_id=result.prediction_id,
+                manifest_commit_id=outcome.commit_id,
+                origin="media_tools",
+            )
         return {
-            "output_rel_path": result.output_rel_path,
+            "transition_rel_path": result.transition_rel_path,
+            "new_left_rel_path": result.new_left_rel_path,
+            "new_right_rel_path": result.new_right_rel_path,
             "prediction_id": result.prediction_id,
             "model": result.model,
             "duration_seconds_requested": result.duration_seconds_requested,
+            "transition_duration_seconds": result.transition_duration_seconds,
             "left_duration_seconds": result.left_duration_seconds,
             "right_duration_seconds": result.right_duration_seconds,
+            "manifest_commit_id": outcome.commit_id,
         }

@@ -47,7 +47,7 @@ export function TransitionClipsModal({ projectId, leftFrameId, rightFrameId, onS
         duration_seconds: autoDuration ? -1 : seconds,
         user_prompt: userPrompt.trim() || undefined,
       });
-      onSuccess(result.output_rel_path);
+      onSuccess(result.transition_rel_path);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -113,7 +113,7 @@ export function TransitionClipsModal({ projectId, leftFrameId, rightFrameId, onS
             <div className="extend-clip-hint">Seedance is generating the transition — usually 30–90s.</div>
           ) : (
             <div className="extend-clip-hint">
-              Renders an AI transition via <code>bytedance/seedance-2.0-fast</code> using the last frame of the left clip and the first frame of the right clip as anchors. Lands at <code>video/transitions/…</code>.
+              Renders an AI transition via <code>bytedance/seedance-2.0-fast</code> using the last frame of the left clip and the first frame of the right clip as anchors. The output is split at the midpoint and woven into both source clips so the transition sits in between them in the timeline (left clip gains the first half as a tail, right clip gains the second half as a head). The original clips are archived to the revert stack.
             </div>
           )}
         </div>

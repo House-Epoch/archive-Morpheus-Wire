@@ -152,12 +152,16 @@ export async function extendClip(
 }
 
 export interface TransitionClipsResultPayload {
-  output_rel_path: string;
+  transition_rel_path: string;     // raw seedance clip, preserved for audit
+  new_left_rel_path: string;       // versioned left clip with woven first half
+  new_right_rel_path: string;      // versioned right clip with woven second half
   prediction_id?: string | null;
   model: string;
   duration_seconds_requested: number;
+  transition_duration_seconds: number;
   left_duration_seconds: number;
   right_duration_seconds: number;
+  manifest_commit_id?: string;
 }
 
 export interface AddFrameResultPayload {
