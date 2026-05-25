@@ -1,0 +1,222 @@
+"""Order lifecycle tests for the payment flow.
+
+These exercise core.economy_orders with an in-memory persistence and a fake
+PaymentGateway, so no Stripe network calls happen. They cover the seam that
+matters most: an order is fulfilled exactly once, whether fulfillment is driven
+by polling (get_order_status) or by a webhook (handle_webhook).
+"""
+from __future__ import annotations
+
+import asyncio
+import uuid
+
+import pytest
+
+from core import economy_orders, economy_subscriptions
+from core.payments.gateway import CheckoutSession, CheckoutStatus, WebhookEvent
+
+
+class FakeGateway:
+    name = "fake"
+
+    def __init__(self, *, paid: bool = False) -> None:
+        self.paid = paid
+        self.created: list[str] = []
+
+    @property
+    def publishable_key(self) -> str:
+        return "pk_test_fake"
+
+    async def create_checkout(self, request):
+        self.created.append(request.order_id)
+        return CheckoutSession(
+            session_id=f"cs_test_{request.order_id}",
+            client_secret=f"secret_{request.order_id}",
+            url=None,
+        )
+
+    async def retrieve_checkout(self, session_id):
+        return CheckoutStatus(
+            session_id=session_id,
+            paid=self.paid,
+            payment_id="pi_test_1" if self.paid else None,
+            customer_id="cus_test_1" if self.paid else None,
+            status="paid" if self.paid else "unpaid",
+        )
+
+    def verify_webhook(self, payload, signature):
+        return WebhookEvent(
+            event_type="checkout.session.completed",
+            session_id=payload.decode(),
+            payment_id="pi_test_wh",
+            customer_id="cus_test_wh",
+            paid=True,
+        )
+
+
+class FakePersistence:
+    def __init__(self) -> None:
+        self.packs = {
+            "blaze": {"id": "blaze", "name": "Blaze", "price_usd": 24.99, "credits": 35.0, "active": True}
+        }
+        self.tiers = {
+            "creator": {
+                "id": "creator", "name": "Creator", "monthly_price_usd": 44.99,
+                "included_credits": 65.0, "api_markup_rate": 0.35, "active": True,
+            }
+        }
+        self.orders: dict[str, dict] = {}
+        self.wallet = {"balance_credits": 0.0, "lifetime_purchased": 0.0, "lifetime_granted": 0.0}
+        self.subs: list[dict] = []
+        self.credit_calls = 0
+
+    async def get_credit_pack(self, pack_id):
+        return self.packs.get(pack_id)
+
+    async def get_subscription_tier(self, tier_id):
+        return self.tiers.get(tier_id)
+
+    async def get_active_subscription(self, user_id):
+        return self.subs[-1] if self.subs else None
+
+    async def create_payment_order(
+        self, user_id, order_type, target_id, *, amount_usd, credits,
+        provider="stripe", currency="usd", idempotency_key=None, metadata=None,
+    ):
+        oid = str(uuid.uuid4())
+        row = {
+            "id": oid, "user_id": user_id, "order_type": order_type, "target_id": target_id,
+            "provider": provider, "amount_usd": amount_usd, "credits": credits,
+            "status": "pending", "metadata": metadata or {}, "provider_session_id": None,
+            "provider_payment_id": None, "provider_customer_id": None, "credits_granted": None,
+        }
+        self.orders[oid] = row
+        return dict(row)
+
+    async def get_payment_order(self, order_id):
+        row = self.orders.get(order_id)
+        return dict(row) if row else None
+
+    async def get_payment_order_by_session(self, session_id):
+        for row in self.orders.values():
+            if row.get("provider_session_id") == session_id:
+                return dict(row)
+        return None
+
+    async def update_payment_order(self, order_id, fields):
+        self.orders[order_id].update(fields)
+        return dict(self.orders[order_id])
+
+    async def credit_credits(
+        self, user_id, credits, kind, *, reference_id=None, reference_kind=None,
+        tier_id=None, description=None, metadata=None,
+    ):
+        self.credit_calls += 1
+        self.wallet["balance_credits"] += credits
+        if kind == "pack_purchase":
+            self.wallet["lifetime_purchased"] += credits
+        else:
+            self.wallet["lifetime_granted"] += credits
+        return {"id": str(uuid.uuid4()), "balance_after": self.wallet["balance_credits"]}
+
+    async def create_subscription(
+        self, user_id, tier_id, *, period_end, status="active",
+        stripe_subscription_id=None, stripe_customer_id=None, metadata=None,
+    ):
+        sub = {"id": str(uuid.uuid4()), "user_id": user_id, "tier_id": tier_id, "status": status,
+               "stripe_subscription_id": stripe_subscription_id, "stripe_customer_id": stripe_customer_id}
+        self.subs.append(sub)
+        return sub
+
+
+@pytest.fixture
+def wired(monkeypatch):
+    persistence = FakePersistence()
+    gateway = FakeGateway(paid=False)
+
+    monkeypatch.setattr(economy_orders, "get_economy_persistence", lambda: persistence)
+    monkeypatch.setattr(economy_orders, "get_payment_gateway", lambda: gateway)
+    monkeypatch.setattr(economy_subscriptions, "get_economy_persistence", lambda: persistence)
+    return persistence, gateway
+
+
+def test_pack_checkout_creates_processing_order(wired):
+    persistence, gateway = wired
+    result = asyncio.run(economy_orders.create_checkout_order("user-1", "pack", "blaze"))
+
+    assert result["client_secret"] == f"secret_{result['order_id']}"
+    assert result["publishable_key"] == "pk_test_fake"
+    assert result["amount_usd"] == 24.99
+    order = persistence.orders[result["order_id"]]
+    assert order["status"] == "processing"
+    assert order["provider_session_id"] == f"cs_test_{result['order_id']}"
+    assert persistence.wallet["balance_credits"] == 0.0  # not granted until paid
+
+
+def test_pack_fulfillment_grants_credits_and_is_idempotent(wired):
+    persistence, gateway = wired
+    result = asyncio.run(economy_orders.create_checkout_order("user-1", "pack", "blaze"))
+    order_id = result["order_id"]
+
+    gateway.paid = True
+    final = asyncio.run(economy_orders.get_order_status("user-1", order_id))
+    assert final["status"] == "succeeded"
+    assert persistence.wallet["balance_credits"] == 35.0
+    assert persistence.credit_calls == 1
+
+    # Re-poll and re-fulfill must not double-credit.
+    asyncio.run(economy_orders.get_order_status("user-1", order_id))
+    asyncio.run(economy_orders.fulfill_order(order_id))
+    assert persistence.wallet["balance_credits"] == 35.0
+    assert persistence.credit_calls == 1
+
+
+def test_unpaid_order_stays_processing(wired):
+    persistence, gateway = wired
+    result = asyncio.run(economy_orders.create_checkout_order("user-1", "pack", "blaze"))
+    status = asyncio.run(economy_orders.get_order_status("user-1", result["order_id"]))
+    assert status["status"] == "processing"
+    assert persistence.wallet["balance_credits"] == 0.0
+
+
+def test_subscription_fulfillment_starts_subscription(wired):
+    persistence, gateway = wired
+    result = asyncio.run(economy_orders.create_checkout_order("user-1", "subscription", "creator"))
+    gateway.paid = True
+    final = asyncio.run(economy_orders.get_order_status("user-1", result["order_id"]))
+
+    assert final["status"] == "succeeded"
+    assert len(persistence.subs) == 1
+    sub = persistence.subs[0]
+    assert sub["tier_id"] == "creator"
+    assert sub["stripe_subscription_id"] == "pi_test_1"  # subscription id captured from checkout
+    assert persistence.wallet["balance_credits"] == 65.0  # included credits granted by subscribe()
+
+
+def test_webhook_fulfills_order(wired):
+    persistence, gateway = wired
+    result = asyncio.run(economy_orders.create_checkout_order("user-1", "pack", "blaze"))
+    session_id = persistence.orders[result["order_id"]]["provider_session_id"]
+
+    out = asyncio.run(economy_orders.handle_webhook(session_id.encode(), "sig"))
+    assert out["handled"] is True
+    assert persistence.orders[result["order_id"]]["status"] == "succeeded"
+    assert persistence.wallet["balance_credits"] == 35.0
+
+
+def test_non_purchasable_target_raises(wired):
+    persistence, _ = wired
+    persistence.packs["free"] = {"id": "free", "name": "Free", "price_usd": 0.0, "credits": 0.0, "active": True}
+    with pytest.raises(economy_orders.OrderError):
+        asyncio.run(economy_orders.create_checkout_order("user-1", "pack", "free"))
+
+
+def test_unknown_pack_raises_not_found(wired):
+    with pytest.raises(economy_orders.OrderNotFound):
+        asyncio.run(economy_orders.create_checkout_order("user-1", "pack", "nope"))
+
+
+def test_order_ownership_enforced(wired):
+    result = asyncio.run(economy_orders.create_checkout_order("user-1", "pack", "blaze"))
+    with pytest.raises(economy_orders.OrderForbidden):
+        asyncio.run(economy_orders.get_order_status("intruder", result["order_id"]))

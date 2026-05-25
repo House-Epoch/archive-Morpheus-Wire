@@ -1,6 +1,6 @@
 // Services Index - Export all backend integration services
 
-export { API, wsService, WebSocketService, configureBackendBase, setApiAccessToken, setApiBaseUrl, setAuthRefreshHandler, setWsBaseUrl, backendConfig } from './api';
+export { API, wsService, WebSocketService, configureBackendBase, setApiAccessToken, getApiAccessToken, setApiBaseUrl, setAuthRefreshHandler, setWsBaseUrl, backendConfig } from './api';
 export type { WebSocketMessage } from './api';
 export { bridgeService, setBridgeAccessToken } from './bridge';
 

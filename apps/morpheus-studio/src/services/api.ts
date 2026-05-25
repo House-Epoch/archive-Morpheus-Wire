@@ -228,6 +228,10 @@ export function setApiAccessToken(token: string | null): void {
   apiAccessToken = token && token.trim() ? token.trim() : null;
 }
 
+export function getApiAccessToken(): string | null {
+  return apiAccessToken;
+}
+
 // Token-refresh bridge. App.tsx installs a handler that calls
 // `supabaseClient.auth.refreshSession()` and returns the next access
 // token (or null if refresh failed / the user is signed out). fetchApi

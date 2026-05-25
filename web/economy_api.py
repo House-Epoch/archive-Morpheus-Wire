@@ -18,18 +18,43 @@ from core.economy import (
     FALLBACK_MARKUP_RATES,
     PAYG_OPEN_FEES,
 )
-from core.economy_subscriptions import cancel, subscribe
+from core.economy_subscriptions import cancel
+from core import economy_orders
+from core.payments import payments_enabled, stripe_publishable_key
 
 logger = logging.getLogger("web.economy_api")
 
 router = APIRouter(prefix="/api/economy", tags=["economy"])
 
 
-def _bearer_user_id(request: Request) -> str:
-    """Extract user_id from the gateway-forwarded header."""
-    user_id = request.headers.get("x-screenwire-user-id", "").strip()
+async def _require_user(request: Request) -> str:
+    """Resolve the authenticated user's id from the bearer token.
+
+    Any signed-in user may purchase, so this validates the Supabase session
+    directly (no console role gate). Lazy-imports the gateway auth helpers to
+    avoid a circular import at module load.
+    """
+    from web.gateway_app import (
+        SupabaseAuthTransientError,
+        auth_enabled,
+        bearer_token_from_request,
+        fetch_supabase_user,
+    )
+
+    if not auth_enabled():
+        raise HTTPException(status_code=503, detail="auth_not_configured")
+    token = bearer_token_from_request(request)
+    if not token:
+        raise HTTPException(status_code=401, detail="Missing bearer token")
+    try:
+        user = await fetch_supabase_user(token)
+    except SupabaseAuthTransientError as exc:
+        raise HTTPException(
+            status_code=503, detail="auth_backend_transient", headers={"Retry-After": "2"}
+        ) from exc
+    user_id = str((user or {}).get("id") or "").strip()
     if not user_id:
-        raise HTTPException(status_code=401, detail="Missing user identity")
+        raise HTTPException(status_code=401, detail="Unauthenticated")
     return user_id
 
 
@@ -56,7 +81,7 @@ async def list_packs() -> JSONResponse:
 @router.get("/balance")
 async def get_balance(request: Request) -> JSONResponse:
     """Get the viewer's wallet balance and current tier."""
-    user_id = _bearer_user_id(request)
+    user_id = await _require_user(request)
     persistence = get_economy_persistence()
     if persistence is None:
         return JSONResponse(content={"balance_credits": 0, "tier_id": "payg", "markup_rate": 0.75})
@@ -81,7 +106,7 @@ async def list_transactions(
     kind: str | None = Query(default=None),
 ) -> JSONResponse:
     """Paginated ledger history for the viewer."""
-    user_id = _bearer_user_id(request)
+    user_id = await _require_user(request)
     persistence = get_economy_persistence()
     if persistence is None:
         return JSONResponse(content=[])
@@ -96,7 +121,7 @@ async def cost_estimate(
     base_cost_usd: float = Query(default=0.50),
 ) -> JSONResponse:
     """Pre-launch cost estimate at the viewer's tier."""
-    user_id = _bearer_user_id(request)
+    user_id = await _require_user(request)
     tier_id, markup_rate = await resolve_user_tier(user_id)
     estimated = estimate_job_cost(base_cost_usd, markup_rate, tier_id=tier_id, project_profile=profile)
     return JSONResponse(content={
@@ -109,65 +134,94 @@ async def cost_estimate(
     })
 
 
+@router.get("/config")
+async def payment_config() -> JSONResponse:
+    """Public payment config for the browser checkout (publishable key only)."""
+    return JSONResponse(content={
+        "enabled": payments_enabled(),
+        "provider": "stripe",
+        "publishable_key": stripe_publishable_key() if payments_enabled() else "",
+    })
+
+
+def _order_error_status(exc: economy_orders.OrderError) -> int:
+    if isinstance(exc, economy_orders.OrderNotFound):
+        return 404
+    if isinstance(exc, economy_orders.OrderForbidden):
+        return 403
+    return 400
+
+
+@router.post("/purchase-pack")
+async def purchase_pack(request: Request) -> JSONResponse:
+    """Open a checkout for a credit pack. Returns the embedded checkout secret."""
+    user_id = await _require_user(request)
+    body = await request.json()
+    pack_id = str(body.get("pack_id") or "").strip()
+    if not pack_id:
+        raise HTTPException(status_code=400, detail="pack_id is required")
+    try:
+        result = await economy_orders.create_checkout_order(user_id, "pack", pack_id)
+    except economy_orders.OrderError as exc:
+        raise HTTPException(status_code=_order_error_status(exc), detail=str(exc)) from exc
+    return JSONResponse(content=result)
+
+
 @router.post("/subscribe")
 async def subscribe_endpoint(request: Request) -> JSONResponse:
-    """Start or change a subscription (Stripe integration deferred)."""
-    user_id = _bearer_user_id(request)
+    """Open a checkout to start/upgrade a subscription. Returns checkout secret."""
+    user_id = await _require_user(request)
     body = await request.json()
     tier_id = str(body.get("tier_id") or "").strip()
     if not tier_id:
         raise HTTPException(status_code=400, detail="tier_id is required")
-    sub = await subscribe(user_id, tier_id)
-    if sub is None:
-        raise HTTPException(status_code=503, detail="Economy service unavailable")
-    return JSONResponse(content=sub)
+    try:
+        result = await economy_orders.create_checkout_order(user_id, "subscription", tier_id)
+    except economy_orders.OrderError as exc:
+        raise HTTPException(status_code=_order_error_status(exc), detail=str(exc)) from exc
+    return JSONResponse(content=result)
+
+
+@router.get("/orders/{order_id}")
+async def get_order(order_id: str, request: Request) -> JSONResponse:
+    """Poll an order's status; reconciles with the provider and fulfills if paid."""
+    user_id = await _require_user(request)
+    try:
+        order = await economy_orders.get_order_status(user_id, order_id)
+    except economy_orders.OrderError as exc:
+        raise HTTPException(status_code=_order_error_status(exc), detail=str(exc)) from exc
+    return JSONResponse(content={
+        "order_id": str(order.get("id")),
+        "status": order.get("status"),
+        "order_type": order.get("order_type"),
+        "target_id": order.get("target_id"),
+        "credits_granted": order.get("credits_granted"),
+        "failure_reason": order.get("failure_reason"),
+    })
 
 
 @router.post("/cancel-subscription")
 async def cancel_subscription_endpoint(request: Request) -> JSONResponse:
     """Cancel the active subscription."""
-    user_id = _bearer_user_id(request)
+    user_id = await _require_user(request)
     sub = await cancel(user_id)
     if sub is None:
         raise HTTPException(status_code=404, detail="No active subscription found")
     return JSONResponse(content={"cancelled": True, "subscription_id": sub.get("id")})
 
 
-@router.post("/purchase-pack")
-async def purchase_pack(request: Request) -> JSONResponse:
-    """Buy a credit pack (Stripe deferred — currently admin-granted)."""
-    user_id = _bearer_user_id(request)
-    body = await request.json()
-    pack_id = str(body.get("pack_id") or "").strip()
-    if not pack_id:
-        raise HTTPException(status_code=400, detail="pack_id is required")
+@router.post("/webhooks/stripe")
+async def stripe_webhook(request: Request) -> JSONResponse:
+    """Provider webhook receiver (production push path).
 
-    persistence = get_economy_persistence()
-    if persistence is None:
-        raise HTTPException(status_code=503, detail="Economy service unavailable")
-
-    pack = await persistence.get_credit_pack(pack_id)
-    if not pack or not pack.get("active"):
-        raise HTTPException(status_code=404, detail=f"Credit pack '{pack_id}' not found")
-
-    credits = float(pack.get("credits") or 0)
-    if credits <= 0:
-        raise HTTPException(status_code=400, detail="Invalid credit pack")
-
-    # TODO: Stripe charge goes here in Phase 2
-    await persistence.credit_credits(
-        user_id,
-        credits,
-        "pack_purchase",
-        reference_id=pack_id,
-        reference_kind="credit_pack",
-        description=f"Purchased {pack.get('name', pack_id)} pack",
-    )
-
-    wallet = await persistence.get_wallet(user_id)
-    return JSONResponse(content={
-        "purchased": True,
-        "pack_id": pack_id,
-        "credits_added": credits,
-        "new_balance": float(wallet.get("balance_credits") or 0) if wallet else credits,
-    })
+    No user auth — authenticity comes from the Stripe signature. In ephemeral
+    environments without a public URL this is never called; fulfillment instead
+    happens via order polling (GET /orders/{id}).
+    """
+    payload = await request.body()
+    signature = request.headers.get("stripe-signature", "")
+    try:
+        result = await economy_orders.handle_webhook(payload, signature)
+    except economy_orders.OrderError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return JSONResponse(content=result)

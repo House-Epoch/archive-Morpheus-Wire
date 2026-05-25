@@ -100,6 +100,7 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
     reports,
     pipelineBlocked,
     workers,
+    openCheckout,
   } = useMorpheusStore();
   // Suppress the "blocked" banner while a worker is actively running.
   // Reasoning: when the pipeline auto-heals (Phase 2 schema coerce,
@@ -369,22 +370,34 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
                     <span>Watermark off</span>
                     <em>Premium</em>
                   </button>
-                  <button type="button" className="nav-profile-row" role="menuitem" onClick={() => window.open('/api/economy/tiers', '_blank')}>
-                    <CreditCard size={14} />
-                    <span>Billing</span>
+                  <button
+                    type="button"
+                    className="nav-profile-row"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      openCheckout('credits');
+                    }}
+                  >
+                    <BadgeDollarSign size={14} />
+                    <span>Buy credits</span>
                   </button>
-                  <button type="button" className="nav-profile-row" role="menuitem" onClick={() => window.open('/api/economy/tiers', '_blank')}>
-                    <Shield size={14} />
-                    <span>Subscription manage</span>
+                  <button
+                    type="button"
+                    className="nav-profile-row"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      openCheckout('plan');
+                    }}
+                  >
+                    <CreditCard size={14} />
+                    <span>Upgrade plan</span>
                   </button>
                   <button type="button" className="nav-profile-row is-disabled" role="menuitem" disabled>
                     <Settings size={14} />
                     <span>Preferences</span>
                     <em>Coming soon</em>
-                  </button>
-                  <button type="button" className="nav-profile-row" role="menuitem" onClick={() => window.open('/api/economy/balance', '_blank')}>
-                    <BadgeDollarSign size={14} />
-                    <span>Balance</span>
                   </button>
                   <button
                     type="button"

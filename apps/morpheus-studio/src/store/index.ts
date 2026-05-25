@@ -200,6 +200,10 @@ interface MorpheusState {
   setIsTimelineCollapsed: (collapsed: boolean) => void;
   isExportWizardOpen: boolean;
   setIsExportWizardOpen: (open: boolean) => void;
+  // Credit purchase / plan upgrade checkout modal.
+  checkoutModal: { open: boolean; tab: 'credits' | 'plan' };
+  openCheckout: (tab?: 'credits' | 'plan') => void;
+  closeCheckout: () => void;
   mediaView: 'prompt' | 'image' | 'video';
   setMediaView: (view: 'prompt' | 'image' | 'video') => void;
   
@@ -607,6 +611,9 @@ export const useMorpheusStore = create<MorpheusState>()(
       setIsTimelineCollapsed: (collapsed) => set({ isTimelineCollapsed: collapsed }),
       isExportWizardOpen: false,
       setIsExportWizardOpen: (open) => set({ isExportWizardOpen: open }),
+      checkoutModal: { open: false, tab: 'credits' },
+      openCheckout: (tab = 'credits') => set({ checkoutModal: { open: true, tab } }),
+      closeCheckout: () => set((state) => ({ checkoutModal: { ...state.checkoutModal, open: false } })),
       mediaView: 'image',
       setMediaView: (view) => set({ mediaView: view }),
       

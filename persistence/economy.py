@@ -16,6 +16,14 @@ USER_SUBSCRIPTIONS_TABLE = "screenwire_user_subscriptions"
 CREDIT_WALLETS_TABLE = "screenwire_credit_wallets"
 CREDIT_TRANSACTIONS_TABLE = "screenwire_credit_transactions"
 CREDIT_HOLDS_TABLE = "screenwire_credit_holds"
+PAYMENT_ORDERS_TABLE = "morpheus_payment_orders"
+
+PAYMENT_ORDER_COLUMNS = (
+    "id,user_id,order_type,target_id,provider,provider_session_id,"
+    "provider_payment_id,provider_customer_id,idempotency_key,amount_usd,"
+    "currency,credits,status,failure_reason,credits_granted,fulfillment_txn_id,"
+    "metadata,created_at,updated_at,completed_at"
+)
 
 WALLET_COLUMNS = "user_id,balance_credits,lifetime_purchased,lifetime_spent,lifetime_granted,updated_at"
 TRANSACTION_COLUMNS = (
@@ -284,6 +292,64 @@ class Economy(Usage):
             },
             on_conflict="id",
         )
+
+    # -- Payment orders (purchase lifecycle) -----------------------------------
+
+    async def create_payment_order(
+        self,
+        user_id: str,
+        order_type: str,
+        target_id: str,
+        *,
+        amount_usd: float,
+        credits: float,
+        provider: str = "stripe",
+        currency: str = "usd",
+        idempotency_key: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        rows = await self.upsert_rows(
+            PAYMENT_ORDERS_TABLE,
+            {
+                "user_id": user_id,
+                "order_type": order_type,
+                "target_id": target_id,
+                "provider": provider,
+                "currency": currency,
+                "amount_usd": amount_usd,
+                "credits": credits,
+                "idempotency_key": idempotency_key,
+                "status": "pending",
+                "metadata": metadata or {},
+            },
+            on_conflict="id",
+        )
+        return rows[0]
+
+    async def get_payment_order(self, order_id: str) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            PAYMENT_ORDERS_TABLE,
+            filters={"id": f"eq.{order_id}", "limit": "1"},
+            columns=PAYMENT_ORDER_COLUMNS,
+        )
+        return rows[0] if rows else None
+
+    async def get_payment_order_by_session(self, session_id: str) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            PAYMENT_ORDERS_TABLE,
+            filters={"provider_session_id": f"eq.{session_id}", "limit": "1"},
+            columns=PAYMENT_ORDER_COLUMNS,
+        )
+        return rows[0] if rows else None
+
+    async def update_payment_order(
+        self,
+        order_id: str,
+        fields: dict[str, Any],
+    ) -> dict[str, Any]:
+        payload = {"id": order_id, "updated_at": _utc_now(), **fields}
+        rows = await self.upsert_rows(PAYMENT_ORDERS_TABLE, payload, on_conflict="id")
+        return rows[0]
 
     # -- Sum job cost for settlement -------------------------------------------
 
