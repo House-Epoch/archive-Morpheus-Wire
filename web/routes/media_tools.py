@@ -77,6 +77,7 @@ from pipeline.agent.skills.media_tools.revert_media import (
     RevertMediaInput,
     run_revert_media,
 )
+from persistence.media_revisions_audit import record_revision_event
 from web.workspace_state import invalidate_workspace_snapshot_cache
 
 
@@ -274,6 +275,18 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
         await _sync_committed_head(project_dir, head_rel)
+        await record_revision_event(
+            project_id=project_id,
+            media_id=f"frame:{frame_id}",
+            head_rel_path=head_rel,
+            owner_user_id=owner_user_id,
+            local_rel_path=head_rel,
+            prompt=body.user_prompt,
+            model=skill_result.model,
+            prediction_id=skill_result.prediction_id,
+            manifest_commit_id=outcome.commit_id,
+            origin="media_tools",
+        )
         return {
             "frame_id": frame_id,
             "head_rel_path": head_rel,
@@ -335,6 +348,18 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
         await _sync_committed_head(project_dir, head_rel)
+        await record_revision_event(
+            project_id=project_id,
+            media_id=f"frame:{frame_id}",
+            head_rel_path=head_rel,
+            owner_user_id=owner_user_id,
+            local_rel_path=head_rel,
+            prompt=prompt,
+            model=skill_result.model,
+            prediction_id=skill_result.prediction_id,
+            manifest_commit_id=outcome.commit_id,
+            origin="media_tools",
+        )
         return {
             "frame_id": frame_id,
             "head_rel_path": head_rel,
@@ -427,6 +452,18 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
         await _sync_committed_head(project_dir, head_rel)
+        await record_revision_event(
+            project_id=project_id,
+            media_id=f"frame:{frame_id}",
+            head_rel_path=head_rel,
+            owner_user_id=owner_user_id,
+            local_rel_path=head_rel,
+            prompt=body.prompt,
+            model=skill_result.model,
+            prediction_id=skill_result.prediction_id,
+            manifest_commit_id=outcome.commit_id,
+            origin="media_tools",
+        )
         return {
             "frame_id": frame_id,
             "head_rel_path": head_rel,
