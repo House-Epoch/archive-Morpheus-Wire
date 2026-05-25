@@ -11,6 +11,7 @@ import {
   ScrollText,
   Search,
   ShieldCheck,
+  TrendingUp,
   Users,
 } from 'lucide-react';
 import type { AuthViewerState } from '../types/auth';
@@ -19,6 +20,7 @@ import { ProjectsTab } from './team-console/ProjectsTab';
 import { StaffTab } from './team-console/StaffTab';
 import { MembersTab } from './team-console/MembersTab';
 import { CostsTab } from './team-console/CostsTab';
+import { FinancialsTab } from './team-console/FinancialsTab';
 import { NewsPostsTab } from './team-console/NewsPostsTab';
 import { OperationsLogTab } from './team-console/OperationsLogTab';
 import { listTeams } from '../lib/teamConsoleApi';
@@ -29,6 +31,7 @@ type ConsoleTabId =
   | 'staff'
   | 'members'
   | 'costs'
+  | 'financials'
   | 'news_posts'
   | 'operations_log';
 
@@ -36,6 +39,7 @@ interface ConsoleTabDef {
   id: ConsoleTabId;
   label: string;
   icon: typeof Activity;
+  adminOnly?: boolean;
 }
 
 const TABS: ConsoleTabDef[] = [
@@ -44,6 +48,7 @@ const TABS: ConsoleTabDef[] = [
   { id: 'staff', label: 'Staff', icon: ShieldCheck },
   { id: 'members', label: 'Members', icon: Users },
   { id: 'costs', label: 'Costs', icon: DollarSign },
+  { id: 'financials', label: 'Financials', icon: TrendingUp, adminOnly: true },
   { id: 'news_posts', label: 'News & Posts', icon: Newspaper },
   { id: 'operations_log', label: 'Operations Log', icon: ScrollText },
 ];
@@ -83,8 +88,10 @@ export function TeamConsoleWorkspace({
     };
   }, [accessToken]);
 
-  const currentTab = TABS.find((t) => t.id === activeTab) ?? TABS[0];
-  
+  const canSeeFinancials = viewer.isSuperAdmin || viewer.isAdmin;
+  const visibleTabs = TABS.filter((t) => !t.adminOnly || canSeeFinancials);
+  const currentTab = visibleTabs.find((t) => t.id === activeTab) ?? visibleTabs[0];
+
 
   return (
     <section className="team-console-shell">
@@ -109,7 +116,7 @@ export function TeamConsoleWorkspace({
         </div>
 
         <nav className="team-console-nav">
-          {TABS.map((tab) => {
+          {visibleTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = tab.id === activeTab;
             return (
@@ -213,6 +220,8 @@ function TabContent({
       return <MembersTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
     case 'costs':
       return <CostsTab teamId={teamId} accessToken={accessToken} />;
+    case 'financials':
+      return <FinancialsTab teamId={teamId} accessToken={accessToken} />;
     case 'news_posts':
       return <NewsPostsTab teamId={teamId} accessToken={accessToken} />;
     case 'operations_log':

@@ -1851,3 +1851,62 @@ export async function deleteNewsPostV2(
     method: 'DELETE',
   });
 }
+
+// ---- Financials (admin-only business model + projections) ----
+
+export interface FinancialsTier {
+  name: string;
+  price: number;
+  credits: number;
+  markup: number;
+  effective_credit_price: number;
+  breakeven_credit_price: number;
+  job_margin: { margin_pct: number; credits_charged: number; revenue_usd: number; base_cost_usd: number };
+  per_user: { provider_cost: number; infra_cost: number; total_cost: number; revenue: number; gross_margin_usd: number; gross_margin_pct: number };
+}
+
+export interface FinancialsSummary {
+  representative_job_cost: { frames: number; cast_location: number; video: number; llm: number; total: number };
+  tiers: Record<string, FinancialsTier>;
+  payg_open_fee_standard: number;
+  credit_sale_price: number;
+  infra: { railway_compute_monthly: number; fixed_monthly: number; variable_per_user: number };
+  assumptions: Record<string, unknown>;
+  projection: Array<Record<string, number>>;
+}
+
+export interface FinancialsBaseline {
+  monthly_provider_cost_usd: number;
+  monthly_usage_units: number;
+  monthly_jobs: number;
+  months_active: number;
+  first: string;
+  last: string;
+}
+
+export interface FinancialsResponse {
+  summary: FinancialsSummary;
+  baseline: FinancialsBaseline | null;
+  generated_at: string;
+}
+
+export async function fetchFinancials(teamId: string, opts: TeamConsoleApiOptions): Promise<FinancialsResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/financials`, opts);
+}
+
+export async function downloadFinancialsXlsx(teamId: string, opts: TeamConsoleApiOptions): Promise<void> {
+  const res = await fetch(`/api/team/${encodeURIComponent(teamId)}/financials/export.xlsx`, {
+    headers: { Authorization: `Bearer ${opts.accessToken}` },
+    signal: opts.signal,
+  });
+  if (!res.ok) throw new Error(`Export failed (${res.status})`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'morpheus_wire_financials.xlsx';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
