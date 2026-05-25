@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any
 
 os.environ["SCREENWIRE_LOG_DIR"] = str(Path.cwd() / ".test-artifacts/runtime/logs")
 os.environ["SCREENWIRE_PROJECTS_ROOT"] = str(Path.cwd() / ".test-artifacts/runtime/projects")
@@ -16,6 +17,12 @@ from pipeline.agent.context._envelope import ContextSnapshot
 from pipeline.agent.evaluators.visual_consistency_chunk import (
     evaluate_visual_consistency_chunk,
 )
+from pipeline.agent.operations.mass_edit.commit import (
+    EditPair,
+    commit_chunk_edits,
+)
+from pipeline.agent.operations.mass_edit.operation import _resolve_chunk_media_refs
+from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local
 from pipeline.agent.operations.mass_edit.schema import FrameEditDirective, FrameIssue
 from pipeline.agent.skills.media_tools._schema import MediaRef
 from pipeline.agent.skills.media_tools.revert_media import (
@@ -65,6 +72,42 @@ def _media_snapshot(frame_id: str, image_path: Path | None) -> ContextSnapshot:
             "local_abs_path": str(image_path) if image_path else "",
         },
     )
+
+
+class FakeAssetsPersistence:
+    def __init__(self, remote_bytes: dict[str, bytes] | None = None) -> None:
+        self.remote_bytes = remote_bytes or {}
+        self.synced: list[tuple[Path, str, Path | None]] = []
+
+    async def mirror_remote_asset_to_cache(self, project_dir: Path, rel_path: str) -> Path:
+        content = self.remote_bytes.get(rel_path)
+        if content is None:
+            raise FileNotFoundError(rel_path)
+        target = project_dir / ".cache" / "supabase_mirror" / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+        return target
+
+    async def ensure_asset_synced(
+        self,
+        project_dir: Path,
+        rel_path: str,
+        *,
+        local_path: Path | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        self.synced.append((project_dir, rel_path, local_path))
+        return {"logical_path": rel_path}
+
+    async def get_asset_by_rel_path(self, project_id: str, rel_path: str) -> dict[str, Any] | None:
+        if rel_path not in self.remote_bytes:
+            return None
+        return {
+            "id": f"asset:{project_id}:{rel_path}",
+            "storage_bucket": "test-bucket",
+            "storage_object_path": f"{project_id}/{rel_path}",
+            "checksum_sha256": "test-checksum",
+        }
 
 
 @pytest.mark.asyncio
@@ -163,3 +206,86 @@ def test_one_step_revert_toggles_head_with_latest_revision(tmp_path: Path) -> No
     assert result.reverted is True
     assert result.revisions_remaining == 1
     assert head_path.read_text() == "original"
+
+
+@pytest.mark.asyncio
+async def test_media_head_hydrates_from_cloud_when_local_head_is_absent(tmp_path: Path) -> None:
+    rel_path = "frames/composed/f_001_gen.png"
+    persistence = FakeAssetsPersistence({rel_path: b"remote-frame"})
+
+    hydrated = await ensure_media_head_local(
+        tmp_path,
+        rel_path,
+        persistence=persistence,
+    )
+
+    assert hydrated == tmp_path / ".cache" / "supabase_mirror" / rel_path
+    assert hydrated.read_bytes() == b"remote-frame"
+
+
+@pytest.mark.asyncio
+async def test_mass_edit_resolves_cloud_backed_heads_for_evaluator(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    rel_path = "frames/composed/f_001_gen.png"
+    persistence = FakeAssetsPersistence({rel_path: b"remote-frame"})
+    monkeypatch.setattr(
+        "pipeline.agent.operations.media_tools.revisions.get_assets_persistence",
+        lambda: persistence,
+    )
+    monkeypatch.setattr(
+        "pipeline.agent.context.read_media_metadata.get_assets_persistence",
+        lambda: persistence,
+    )
+
+    snapshots = await _resolve_chunk_media_refs("project-1", tmp_path, ["f_001"])
+
+    assert snapshots[0].body["local_exists"] is True
+    assert snapshots[0].body["local_abs_path"].endswith(
+        ".cache/supabase_mirror/frames/composed/f_001_gen.png"
+    )
+
+
+def test_commit_chunk_edits_refreshes_graph_head_path(tmp_path: Path) -> None:
+    from pipeline.graph.schema import FrameNode, NarrativeGraph, ProjectNode
+    from pipeline.graph.schema_support import Provenance
+    from pipeline.graph.store import GraphStore
+    import persistence.runtime as persistence_runtime
+
+    original_schedule = persistence_runtime.schedule_graph_snapshot_sync
+    persistence_runtime.schedule_graph_snapshot_sync = lambda *_args, **_kwargs: None
+    provenance = Provenance(source_prose_chunk="test source", generated_by="test")
+    try:
+        graph = NarrativeGraph(
+            project=ProjectNode(project_id="project-1", title="Project 1"),
+            frames={
+                "f_001": FrameNode(
+                    frame_id="f_001",
+                    scene_id="scene-1",
+                    sequence_index=1,
+                    provenance=provenance,
+                )
+            },
+        )
+        store = GraphStore(tmp_path)
+        store.save(graph)
+        head_rel_path = "frames/composed/f_001_gen.png"
+        new_rel_path = "frames/composed/f_001_gen_edit.png"
+        head_path = tmp_path / head_rel_path
+        new_path = tmp_path / new_rel_path
+        head_path.parent.mkdir(parents=True, exist_ok=True)
+        head_path.write_text("old")
+        new_path.write_text("new")
+
+        outcome = commit_chunk_edits(
+            tmp_path,
+            [EditPair(head_rel_path=head_rel_path, new_artifact_rel_path=new_rel_path)],
+        )
+
+        assert outcome.failed_pairs == []
+        assert head_path.read_text() == "new"
+        refreshed = store.load()
+        assert refreshed.frames["f_001"].composed_image_path == head_rel_path
+    finally:
+        persistence_runtime.schedule_graph_snapshot_sync = original_schedule

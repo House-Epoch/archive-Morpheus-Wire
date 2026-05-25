@@ -33,6 +33,10 @@ from pipeline.agent.context.read_timeline_state import read_timeline_state
 from pipeline.agent.evaluators.visual_consistency_chunk import (
     evaluate_visual_consistency_chunk,
 )
+from pipeline.agent.operations.media_tools.revisions import (
+    ensure_media_head_local,
+    sync_media_head_to_cloud,
+)
 from pipeline.agent.skills.media_tools._schema import MediaRef
 from pipeline.agent.skills.media_tools.edit_media import (
     EditMediaInput,
@@ -67,6 +71,18 @@ async def _resolve_chunk_media_refs(
     snapshots = await asyncio.gather(
         *(read_media_metadata(project_id, project_dir, fid) for fid in frame_ids)
     )
+    for snap in snapshots:
+        if snap.body.get("local_exists"):
+            continue
+        rel_path = str(snap.body.get("rel_path") or "")
+        if not rel_path:
+            continue
+        try:
+            local_path = await ensure_media_head_local(project_dir, rel_path)
+        except FileNotFoundError:
+            continue
+        snap.body["local_abs_path"] = str(local_path)
+        snap.body["local_exists"] = True
     return list(snapshots)
 
 
@@ -270,6 +286,14 @@ async def run_mass_edit(
                 )
             )
             result.total_frames_edited += len(outcome.committed_pairs)
+            for pair in outcome.committed_pairs:
+                try:
+                    await sync_media_head_to_cloud(project_dir, pair.head_rel_path)
+                except FileNotFoundError:
+                    logger.warning(
+                        "mass_edit: committed head missing before cloud sync: %s",
+                        pair.head_rel_path,
+                    )
             if outcome.failed_pairs:
                 result.halted_at_chunk_index = chunk_index
                 await _notify(result.chunks[-1])

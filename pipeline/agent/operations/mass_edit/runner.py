@@ -117,15 +117,19 @@ async def _run_mass_edit_background(
             # Reserve 100 for the terminal write; cap mid-flight at 99.
             done = chunk_index + 1
             progress = min(99, max(2, int(done / max(total_chunks, 1) * 99)))
+            status = "error" if chunk_result.status == "failed" else "running"
+            message = (
+                f"chunk {done}/{total_chunks} failed: {chunk_result.failure_reason}"
+                if chunk_result.status == "failed"
+                else f"chunk {done}/{total_chunks} {chunk_result.status}"
+                f" ({len(chunk_result.skill_results)} edits)"
+            )
             await jobs.update_pipeline_job(
                 project_id=inp.project_id,
                 job_key=job_key,
-                status="running",
+                status=status,
                 progress=progress,
-                message=(
-                    f"chunk {done}/{total_chunks} {chunk_result.status}"
-                    f" ({len(chunk_result.skill_results)} edits)"
-                ),
+                message=message,
             )
 
         async with httpx.AsyncClient(timeout=300.0) as http_client:

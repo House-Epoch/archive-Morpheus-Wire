@@ -17,12 +17,14 @@ from __future__ import annotations
 import logging
 import os
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from pipeline.agent.skills.media_tools._schema import EditMediaResult, MediaRef
+from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local
 
 
 logger = logging.getLogger("agent.skills.media_tools.edit_media")
@@ -89,7 +91,8 @@ async def run_edit_media(
     sidecar_url = (sidecar_url or os.environ.get("SW_SERVER_URL", "http://127.0.0.1:8000")).rstrip("/")
 
     project_dir_str = str(project_dir)
-    input_abs = os.path.join(project_dir_str, inp.media_ref.rel_path)
+    input_path = await ensure_media_head_local(Path(project_dir), inp.media_ref.rel_path)
+    input_abs = str(input_path)
     output_rel = inp.output_rel_path or _derive_versioned_output(inp.media_ref.rel_path, inp.output_format)
     output_abs = os.path.join(project_dir_str, output_rel)
     os.makedirs(os.path.dirname(output_abs), exist_ok=True)
@@ -98,11 +101,12 @@ async def run_edit_media(
     # The sidecar uploads each to Replicate and appends to image_input.
     reference_abs: list[str] = []
     for ref in inp.reference_media_refs:
-        abs_ref = os.path.join(project_dir_str, ref.rel_path)
-        if not os.path.exists(abs_ref):
-            logger.warning("edit_media skipping missing reference: %s", abs_ref)
+        try:
+            abs_ref = await ensure_media_head_local(Path(project_dir), ref.rel_path)
+        except FileNotFoundError:
+            logger.warning("edit_media skipping missing reference: %s", ref.rel_path)
             continue
-        reference_abs.append(abs_ref)
+        reference_abs.append(str(abs_ref))
 
     body: dict[str, Any] = {
         "input_path": input_abs,

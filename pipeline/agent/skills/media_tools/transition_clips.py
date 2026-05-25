@@ -25,6 +25,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
+from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local_sync
 from pipeline.agent.skills.media_tools._schema import MediaRef
 
 
@@ -90,11 +91,8 @@ def run_transition_clips(
     if inp.left_clip.kind != "video" or inp.right_clip.kind != "video":
         raise ValueError("transition_clips requires both MediaRefs of kind=video")
     project_dir_str = str(project_dir)
-    left_abs = os.path.join(project_dir_str, inp.left_clip.rel_path)
-    right_abs = os.path.join(project_dir_str, inp.right_clip.rel_path)
-    for p in (left_abs, right_abs):
-        if not os.path.exists(p):
-            raise FileNotFoundError(f"source clip missing: {p}")
+    left_abs = str(ensure_media_head_local_sync(project_dir, inp.left_clip.rel_path))
+    right_abs = str(ensure_media_head_local_sync(project_dir, inp.right_clip.rel_path))
 
     left_dur = _probe_duration(left_abs)
     right_dur = _probe_duration(right_abs)

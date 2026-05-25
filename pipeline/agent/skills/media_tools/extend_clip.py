@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local
 from pipeline.agent.skills.media_tools._schema import MediaRef
 
 
@@ -67,7 +68,8 @@ async def run_extend_clip(
 
     sidecar_url = (sidecar_url or os.environ.get("SW_SERVER_URL", "http://127.0.0.1:8000")).rstrip("/")
     project_dir_str = str(project_dir)
-    input_abs = os.path.join(project_dir_str, inp.media_ref.rel_path)
+    input_path = await ensure_media_head_local(project_dir, inp.media_ref.rel_path)
+    input_abs = str(input_path)
     output_rel = inp.output_rel_path or _derive_versioned_output(inp.media_ref.rel_path)
     output_abs = os.path.join(project_dir_str, output_rel)
     os.makedirs(os.path.dirname(output_abs), exist_ok=True)

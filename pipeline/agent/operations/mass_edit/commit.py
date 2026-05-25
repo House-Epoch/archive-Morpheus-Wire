@@ -24,13 +24,41 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+from media.paths import frame_id_from_frame_image_path
 from persistence.media_revisions import (
     archive_head,
     promote_artifact_to_head,
 )
+from pipeline.graph.store import GraphStore
+from pipeline.graph.runtime_state import mark_frame_composed, save_graph_projection
 
 
 logger = logging.getLogger("agent.operations.mass_edit.commit")
+
+
+def _refresh_graph_after_frame_edits(
+    project_dir: Path,
+    committed_pairs: list["EditPair"],
+) -> None:
+    if not committed_pairs:
+        return
+    store = GraphStore(project_dir)
+    if not store.exists():
+        return
+    graph = store.load()
+    touched = False
+    for pair in committed_pairs:
+        frame_id = frame_id_from_frame_image_path(pair.head_rel_path)
+        mark_frame_composed(
+            graph,
+            frame_id,
+            pair.head_rel_path,
+            actor="media_tools",
+            phase="media_tools",
+        )
+        touched = True
+    if touched:
+        save_graph_projection(graph, project_dir, store=store)
 
 
 @dataclass(frozen=True)
@@ -70,6 +98,11 @@ def commit_chunk_edits(
                 pair.head_rel_path,
             )
             failed.append((pair, f"{type(exc).__name__}: {exc}"))
+
+    try:
+        _refresh_graph_after_frame_edits(project_dir, committed)
+    except Exception:
+        logger.exception("commit_chunk_edits: failed refreshing graph projection")
 
     return CommitOutcome(
         commit_id=commit_id,

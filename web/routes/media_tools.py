@@ -45,8 +45,10 @@ from pipeline.agent.operations.mass_edit.runner import (
     get_mass_edit_job,
 )
 from pipeline.agent.operations.media_tools.revisions import (
+    ensure_media_head_local,
     restore_revision_at_index,
     revision_paths,
+    sync_media_head_to_cloud,
 )
 from pipeline.agent.operations.media_tools.sidecar import resolve_sidecar_url
 from pipeline.agent.operations.mass_edit.schema import FrameScope, MassEditInput
@@ -89,6 +91,20 @@ def _frame_prompt_from_timeline(project_id: str, project_dir: Path, frame_id: st
             prompt = frame.get("prompt") or frame.get("prompt_text") or ""
             return prompt or None
     return None
+
+
+async def _require_media_head(project_dir: Path, rel_path: str, missing_detail: str) -> Path:
+    try:
+        return await ensure_media_head_local(project_dir, rel_path)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=missing_detail) from exc
+
+
+async def _sync_committed_head(project_dir: Path, rel_path: str) -> None:
+    try:
+        await sync_media_head_to_cloud(project_dir, rel_path)
+    except FileNotFoundError:
+        return
 
 
 class MassEditBridgeRequest(BaseModel):
@@ -234,8 +250,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
         project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
         head_rel = frame_image_path(frame_id)
-        if not (project_dir / head_rel).exists():
-            raise HTTPException(status_code=404, detail=f"frame {frame_id} has no head image on disk")
+        await _require_media_head(project_dir, head_rel, f"frame {frame_id} has no head image")
 
         sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
         media_ref = MediaRef(
@@ -260,6 +275,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 status_code=500,
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
+        await _sync_committed_head(project_dir, head_rel)
         return {
             "frame_id": frame_id,
             "head_rel_path": head_rel,
@@ -283,8 +299,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
         project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
         head_rel = frame_image_path(frame_id)
-        if not (project_dir / head_rel).exists():
-            raise HTTPException(status_code=404, detail=f"frame {frame_id} has no head image on disk")
+        await _require_media_head(project_dir, head_rel, f"frame {frame_id} has no head image")
 
         prompt = body.prompt or _frame_prompt_from_timeline(project_id, project_dir, frame_id)
         if not prompt:
@@ -321,6 +336,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 status_code=500,
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
+        await _sync_committed_head(project_dir, head_rel)
         return {
             "frame_id": frame_id,
             "head_rel_path": head_rel,
@@ -357,6 +373,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
         )
         if not result.reverted:
             raise HTTPException(status_code=404, detail="no revisions available to revert")
+        await _sync_committed_head(project_dir, result.head_rel_path)
         return {
             "frame_id": frame_id,
             "head_rel_path": result.head_rel_path,
@@ -378,8 +395,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
         project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
         head_rel = frame_video_path(frame_id)
-        if not (project_dir / head_rel).exists():
-            raise HTTPException(status_code=404, detail=f"clip {frame_id} has no head video on disk")
+        await _require_media_head(project_dir, head_rel, f"clip {frame_id} has no head video")
 
         sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
         media_ref = MediaRef(
@@ -408,6 +424,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 status_code=500,
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
+        await _sync_committed_head(project_dir, head_rel)
         return {
             "frame_id": frame_id,
             "head_rel_path": head_rel,
@@ -466,6 +483,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
         result = restore_revision_at_index(project_dir, head_rel, index)
         if result is None:
             raise HTTPException(status_code=404, detail=f"rev_{index} not present")
+        await _sync_committed_head(project_dir, head_rel)
         return {
             "frame_id": frame_id,
             "head_rel_path": head_rel,
@@ -522,8 +540,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
         left_rel = frame_video_path(body.left_frame_id)
         right_rel = frame_video_path(body.right_frame_id)
         for rel in (left_rel, right_rel):
-            if not (project_dir / rel).exists():
-                raise HTTPException(status_code=404, detail=f"clip missing: {rel}")
+            await _require_media_head(project_dir, rel, f"clip missing: {rel}")
 
         left_ref = MediaRef(
             project_id=project_id, media_id=f"frame:{body.left_frame_id}",
