@@ -2178,6 +2178,8 @@ _gateway_bridge_jobs.register_gateway_bridge_job_routes(app, _gateway_bridge_job
 _gateway_bridge_covers.register_gateway_bridge_cover_routes(app, _gateway_bridge_cover_dependencies)
 _gateway_bridge_media.register_gateway_bridge_media_routes(app, _gateway_bridge_media_dependencies)
 _gateway_bridge_projects.register_gateway_bridge_project_routes(app, _gateway_bridge_project_dependencies)
+from web.routes.media_tools import register_media_tools_routes as _register_media_tools_routes
+_register_media_tools_routes(app)
 
 
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
