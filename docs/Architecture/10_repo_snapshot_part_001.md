@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-24T18:31:43.920600+00:00`
+- Generated at: `2026-05-25T05:55:54.077713+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `911`
-- Text files embedded: `871`
+- Included files: `912`
+- Text files embedded: `872`
 - Binary files summarized: `40`
-- Total bytes scanned: `12638107`
+- Total bytes scanned: `12656423`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -8350,6 +8350,146 @@ Place these images in the `public/` directory:
   },
   "registries": {}
 }
+```
+
+## `apps/morpheus-studio/e2e/landing-walkthrough.spec.ts`
+
+```typescript
+import { expect, test } from '@playwright/test';
+
+const demoManifest = {
+  version: 1,
+  title: 'The Test Gambit',
+  summary: 'A compact public project demo used to verify the landing walkthrough.',
+  mediaStyle: 'live_clear',
+  counts: { cast: 4, locations: 1, props: 1, frames: 2 },
+  entities: {
+    cast: [
+      {
+        id: 'cast_1',
+        name: 'Ada',
+        role: 'cast',
+        imageUrl: '/cast-01.jpg',
+        thumbnailUrl: '/cast-01.jpg',
+        imageKind: 'reference',
+      },
+      {
+        id: 'cast_2',
+        name: 'Bela',
+        role: 'cast',
+        imageUrl: '/cast-02.jpg',
+        thumbnailUrl: '/cast-02.jpg',
+        imageKind: 'reference',
+      },
+      {
+        id: 'cast_3',
+        name: 'Cy',
+        role: 'cast',
+        imageUrl: '/cast-03.jpg',
+        thumbnailUrl: '/cast-03.jpg',
+        imageKind: 'reference',
+      },
+      {
+        id: 'cast_4',
+        name: 'Dee',
+        role: 'cast',
+        imageUrl: '/storyboard-01.jpg',
+        thumbnailUrl: '/storyboard-01.jpg',
+        imageKind: 'reference',
+      },
+    ],
+    locations: [
+      {
+        id: 'loc_1',
+        name: 'Stage',
+        role: 'locations',
+        imageUrl: '/location-01.jpg',
+        thumbnailUrl: '/location-01.jpg',
+        imageKind: 'reference',
+      },
+    ],
+    props: [
+      {
+        id: 'prop_1',
+        name: 'Letter',
+        role: 'props',
+        imageUrl: '/storyboard-02.jpg',
+        thumbnailUrl: '/storyboard-02.jpg',
+        imageKind: 'reference',
+      },
+    ],
+  },
+  timeline: [
+    {
+      id: 'f_001',
+      sequence: 1,
+      label: 'Frame 001',
+      beat: 'Opening frame for the public walkthrough.',
+      imageUrl: '/timeline-01.jpg',
+      thumbnailUrl: '/timeline-01.jpg',
+      duration: 4,
+      castIds: ['cast_1'],
+      locationId: 'loc_1',
+      propIds: ['prop_1'],
+      emotion: 'focused',
+      dialogue: [],
+      videoPath: 'demo/clip-001.mp4',
+      videoUrl: '/demo/clip-001.mp4',
+    },
+    {
+      id: 'f_002',
+      sequence: 2,
+      label: 'Frame 002',
+      beat: 'Second frame for the public walkthrough.',
+      imageUrl: '/timeline-02.jpg',
+      thumbnailUrl: '/timeline-02.jpg',
+      duration: 4,
+      castIds: ['cast_2'],
+      locationId: 'loc_1',
+      propIds: [],
+      emotion: 'resolved',
+      dialogue: [{ speakerTag: 'Ada', text: 'Keep the frame and line connected.' }],
+      videoPath: 'demo/clip-002.mp4',
+      videoUrl: '/demo/clip-002.mp4',
+    },
+  ],
+  overviewVideoUrl: '/demo/clip-001.mp4',
+  coverImageUrl: '/closing-bg.jpg',
+  posterUrl: '/timeline-01.jpg',
+};
+
+test.describe('landing featured demo walkthrough', () => {
+  test('keeps reference upload animation active and defers offscreen video clips', async ({ page }) => {
+    await page.route('**/api/demo/featured', (route) => route.fulfill({ json: demoManifest }));
+    await page.route('**/demo/featured/manifest.json', (route) => route.fulfill({ json: demoManifest }));
+
+    await page.goto('/?surface=studio');
+    await expect(page.getByText('The Test Gambit').first()).toBeVisible();
+
+    const generatedSlots = page.locator(
+      '.featured-demo-tour-reference-grid .featured-demo-card-generating .overflow-media-slot',
+    );
+    await expect(generatedSlots).toHaveCount(3);
+    await expect(generatedSlots.first()).toHaveCSS('animation-name', 'featuredDemoGeneratedImage');
+
+    const receivingSlot = page.locator(
+      '.featured-demo-tour-reference-grid .featured-demo-card-receiving .overflow-media-slot',
+    );
+    await expect(receivingSlot).toHaveCSS('animation-name', 'featuredDemoReceiveImage');
+
+    const generatedImagesLoaded = await generatedSlots.evaluateAll((slots) =>
+      slots.every((slot) => {
+        const image = slot.querySelector('img');
+        return Boolean(image?.complete && image.naturalWidth > 0);
+      }),
+    );
+    expect(generatedImagesLoaded).toBe(true);
+
+    const offscreenVideo = page.getByTestId('featured-demo-video-playthrough').last();
+    await expect(offscreenVideo).toHaveAttribute('preload', 'none');
+    await expect(offscreenVideo).not.toHaveAttribute('src', /clip-/);
+  });
+});
 ```
 
 ## `apps/morpheus-studio/e2e/smoke.spec.ts`
@@ -21802,13 +21942,6 @@ if __name__ == "__main__":
 
 .featured-demo-card-generating .entity-card-overlay {
   animation-delay: var(--featured-demo-generation-delay, 0s);
-}
-
-.featured-demo-tour-reference-grid .featured-demo-card-receiving .overflow-media-slot,
-.featured-demo-tour-reference-grid .featured-demo-card-generating .overflow-media-slot {
-  opacity: 1;
-  transform: none;
-  animation: none;
 }
 
 .featured-demo-generating-state {
@@ -39481,7 +39614,7 @@ function FeaturedDemoCoverBlock({
           <div className="featured-demo-tour-copy">
             <span className="access-section-eyebrow">Project timeline</span>
             <h2 className="access-section-title">
-              See how its built. <em>{demo.title}</em>
+              See how it's built. <em>{demo.title}</em>
             </h2>
             <div className="access-section-lede">
               Follow one project from cover art into references, frames, dialogue and motion.
@@ -161221,9 +161354,24 @@ def _path_is_cast_identity_reference(path_value: str) -> bool:
     return path.startswith("cast/composites/") or "/cast/composites/" in path
 
 
-def _path_is_cast_state_reference(path_value: str) -> bool:
-    path = str(path_value or "").replace("\\", "/")
-    return path.startswith("cast/variants/") or "/cast/variants/" in path
+def _reference_path_text(path_value: str | Path) -> str:
+    return str(path_value or "").replace("\\", "/").lstrip("/")
+
+
+def _path_basename_matches_id(path_value: str | Path, entity_id: str) -> bool:
+    if not entity_id:
+        return True
+    stem = Path(_reference_path_text(path_value)).stem
+    return stem == entity_id or stem.startswith(f"{entity_id}_")
+
+
+def _path_is_cast_state_reference(path_value: str, cast_id: str = "") -> bool:
+    path = _reference_path_text(path_value)
+    return (
+        ("cast/variants/" in path or "cast/states/" in path)
+        and "cast/composites/" not in path
+        and _path_basename_matches_id(path, cast_id)
+    )
 
 
 def _existing_project_rel_path(project_dir: Path, path_value: str) -> str | None:
@@ -161271,7 +161419,7 @@ def _frame_cast_state_tags(graph: dict[str, Any], cast_id: str) -> set[str]:
                 continue
             if str(state.get("cast_id") or "").strip() != cast_id:
                 continue
-            for key in ("active_state_tag", "state_tag", "clothing_state"):
+            for key in ("active_state_tag", "state_tag", "state", "clothing_state"):
                 tag = str(state.get(key) or "").strip()
                 if tag:
                     tags.add(tag)
@@ -161298,7 +161446,7 @@ def _cast_state_reference_candidates(
         source: str,
     ) -> None:
         rel = _existing_project_rel_path(project_dir, path_value)
-        if not rel or not _path_is_cast_state_reference(rel) or rel in seen_paths:
+        if not rel or not _path_is_cast_state_reference(rel, cast_id) or rel in seen_paths:
             return
         seen_paths.add(rel)
         candidates.append(
@@ -161338,7 +161486,7 @@ def _cast_state_reference_candidates(
         for state_tag in sorted(_frame_cast_state_tags(graph, cast_id) or {"base"}):
             add_variant_paths(state_tag, {}, source="frame_cast_state")
 
-    if payload_image_path and _path_is_cast_state_reference(payload_image_path):
+    if payload_image_path and _path_is_cast_state_reference(payload_image_path, cast_id):
         add_candidate(payload_image_path, state_tag="payload", source="payload")
 
     return candidates
@@ -185998,7 +186146,7 @@ def test_bridge_regenerate_project_cover_updates_listing_metadata(tmp_path: Path
     assert calls["regenerated"][0] == "project_1"
     assert calls["touch"][0] == ("owner_1", "project_1")
     assert calls["touch"][1]["cover_image_url"] == result["coverImageUrl"]
-    assert "manifest_summary" not in calls["touch"][1]
+    assert calls["touch"][1]["manifest_summary"] == {"coverSummary": "Fresh cover."}
 
 
 def test_bridge_upload_project_cover_persists_and_updates_listing_metadata(tmp_path: Path) -> None:
@@ -186036,6 +186184,7 @@ def test_bridge_upload_project_cover_persists_and_updates_listing_metadata(tmp_p
     assert gateway_bridge_covers.json.loads(meta_path.read_text(encoding="utf-8"))["generationStatus"] == "uploaded"
     assert calls["touch"][0] == ("owner_1", "project_1")
     assert calls["touch"][1]["cover_image_url"] == result["coverImageUrl"]
+    assert calls["touch"][1]["manifest_summary"] == {"coverSummary": "User uploaded project cover."}
 
 
 def test_bridge_regenerate_project_cover_writes_fallback_when_generator_fails(tmp_path: Path) -> None:
@@ -186068,6 +186217,98 @@ def test_bridge_regenerate_project_cover_writes_fallback_when_generator_fails(tm
     assert cover_path.exists()
     assert gateway_bridge_covers.bridge_cover_is_valid(cover_path.parent.parent)
     assert calls["touch"][0] == ("owner_1", "project_1")
+
+
+def test_bridge_list_projects_preserves_cover_summary_when_disk_returns_none(tmp_path: Path) -> None:
+    """When the web replica hasn't hydrated cover_meta, coverSummary from disk
+    is None.  bridge_list_projects must not overwrite the existing DB value."""
+    from web.routes import gateway_bridge_projects
+
+    touch_calls: list[tuple[Any, ...]] = []
+
+    async def require_authenticated_user(_request):
+        return {"id": "owner_1"}
+
+    async def fetch_user_projects_rows(_owner):
+        return [{
+            "id": "project_1",
+            "name": "My Project",
+            "status": "onboarding",
+            "manifest_summary": {"description": "desc", "coverSummary": "Existing summary from regen"},
+        }]
+
+    def user_project_dir(owner, pid):
+        d = tmp_path / owner / pid
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "project_manifest.json").write_text("{}", encoding="utf-8")
+        return d
+
+    def build_project_summary_scoped(_owner, _pid, user_project_row=None):
+        return {
+            "id": "project_1",
+            "name": "My Project",
+            "description": "desc from disk",
+            "status": "onboarding",
+            "progress": 0,
+            "currentGate": None,
+            "coverImageUrl": None,
+            "coverSummary": None,  # cover_meta not hydrated on replica
+        }
+
+    async def touch_user_project_row(*args, **kwargs):
+        touch_calls.append((args, kwargs))
+
+    async def noop_hydrate(*_a, **_kw):
+        pass
+
+    deps = gateway_bridge_projects.GatewayBridgeProjectDependencies(
+        require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=lambda *_a: None,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        user_project_dir=user_project_dir,
+        hydrate_project_assets_for_replica=noop_hydrate,
+        build_project_summary_scoped=build_project_summary_scoped,
+        touch_user_project_row=touch_user_project_row,
+        current_gate_for_status=lambda _s: None,
+        get_projects_persistence=lambda _c: None,
+        http_client=None,
+        auth_enabled=lambda: False,
+        supabase_rest_write=lambda *_a, **_kw: None,
+        supabase_rest_select=lambda *_a, **_kw: None,
+        runtime_stop_project=lambda *_a: None,
+        media_mirror=None,
+        get_http_client=lambda: None,
+        supabase_url="",
+        supabase_service_role_key="",
+        should_force_cloud_scaffold=lambda: False,
+        ensure_runtime_backend=lambda *_a, **_kw: None,
+        current_correlation_id=lambda: None,
+        projects_root=tmp_path,
+        app_dir=tmp_path,
+        template_root=tmp_path,
+        create_project_script=tmp_path / "create.sh",
+        slugify_project_id=lambda s: s,
+        normalize_creativity=lambda _c: "balanced",
+        update_onboarding_description=lambda _p, _d: None,
+        upsert_user_project_row=lambda *_a, **_kw: None,
+        read_json_if_exists=lambda _p, fb: fb,
+        get_assets_persistence=lambda _c: None,
+        delete_user_project_row=lambda *_a: None,
+        normalize_email=lambda e: e or "",
+        super_admin_emails=set(),
+        gateway_log=lambda *_a, **_kw: None,
+    )
+
+    import asyncio
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_list_projects(object(), deps=deps)
+    )
+
+    assert len(result["items"]) == 1
+    assert len(touch_calls) == 1
+    patched_summary = touch_calls[0][1]["manifest_summary"]
+    assert patched_summary["description"] == "desc from disk"
+    assert patched_summary["coverSummary"] == "Existing summary from regen"
 
 
 def test_bridge_project_cover_missing_returns_not_available(tmp_path: Path) -> None:
@@ -187137,6 +187378,68 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
     assert payload["coverImageUrl"] == "/api/demo/featured/file/reports/project_cover.png"
     assert payload["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/composed/f_001_gen.png"
     assert payload["timeline"][0]["videoUrl"] == "/api/demo/featured/file/video/clips/f_001.mp4"
+
+
+def test_public_featured_demo_project_includes_fallback_cover(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_fallback_cover"
+    project_dir = tmp_path / owner_id / project_id
+    reports_dir = project_dir / "reports"
+    reports_dir.mkdir(parents=True)
+    (reports_dir / "project_cover.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (reports_dir / "project_cover_meta.json").write_text(
+        json.dumps({"generationStatus": "fallback", "model": "local/fallback-poster"}),
+        encoding="utf-8",
+    )
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Fallback Cover Demo",
+                "frames": [
+                    {
+                        "frameId": "f_001",
+                        "sequenceIndex": 1,
+                        "generatedImagePath": "frames/composed/f_001_gen.png",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def project_asset_urls(selected_project_id: str, logical_paths: list[str] | None = None) -> dict[str, str]:
+        assert selected_project_id == project_id
+        assert logical_paths is not None
+        assert "reports/project_cover.png" in logical_paths
+        assert "frames/composed/f_001_gen.png" in logical_paths
+        return {
+            "reports/project_cover.png#cover": "https://cdn.example.test/cover-fallback.webp",
+            "frames/composed/f_001_gen.png#frame": "https://cdn.example.test/frame-large.webp",
+            "frames/composed/f_001_gen.png#thumb": "https://cdn.example.test/frame-thumb.webp",
+        }
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Fallback Cover Demo",
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+        project_asset_urls=project_asset_urls,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["coverImageUrl"] == "https://cdn.example.test/cover-fallback.webp"
+    assert payload["posterUrl"] == "https://cdn.example.test/frame-large.webp"
+    assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame-large.webp"
 
 
 def test_public_featured_demo_project_uses_graph_frames_when_manifest_frames_empty(tmp_path: Path) -> None:
@@ -201403,6 +201706,168 @@ def test_project_cover_entity_candidates_never_use_cast_identity_reference(tmp_p
     assert candidates[0]["entityType"] == "cast"
     assert candidates[0]["imagePath"] == "cast/variants/cast_nova_base.png"
     assert candidates[0]["imageKind"] == "cast_state"
+
+
+def test_project_cover_generation_rejects_stale_payload_state_from_other_cast(tmp_path: Path) -> None:
+    state_path = tmp_path / "cast" / "variants" / "cast_mei_ceremony.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
+    other_state_path = tmp_path / "cast" / "variants" / "cast_other_base.png"
+    other_state_path.write_bytes(b"other cast state image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {
+                    "f_001": {
+                        "cast_visible": [
+                            {
+                                "cast_id": "cast_mei",
+                                "frame_id": "f_001",
+                                "active_state_tag": "ceremony",
+                            }
+                        ]
+                    }
+                },
+                "cast": {
+                    "cast_mei": {
+                        "display_name": "Mei",
+                        "state_variants": {
+                            "ceremony": {
+                                "state_tag": "ceremony",
+                                "media_path": "cast/variants/cast_mei_ceremony.png",
+                            }
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        ref_arg = cmd[cmd.index("--ref-images") + 1]
+        assert str(state_path) in ref_arg
+        assert str(other_state_path) not in ref_arg
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
+        with out_path.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    payload = {
+        "projectName": "State Matched Cover",
+        "summary": "Mei enters the ceremony.",
+        "topEntities": [
+            {
+                "name": "Mei",
+                "entityType": "cast",
+                "entityId": "cast_mei",
+                "frameCount": 1,
+                "imagePath": "cast/variants/cast_other_base.png",
+            }
+        ],
+    }
+
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        force_reference_refresh=True,
+        context=_cover_context(tmp_path, fake_stream_subprocess, summary=payload),
+    )
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert meta["referenceImagePaths"] == ["cast/variants/cast_mei_ceremony.png"]
+    assert meta["topEntities"][0]["imageKind"] == "cast_state"
+    assert meta["topEntities"][0]["stateTag"] == "ceremony"
+
+
+def test_project_cover_generation_drops_cast_identity_when_no_state_reference_exists(tmp_path: Path) -> None:
+    identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
+    identity_path.parent.mkdir(parents=True)
+    identity_path.write_bytes(b"identity image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {
+                    "f_001": {
+                        "cast_visible": [{"cast_id": "cast_mei", "frame_id": "f_001"}],
+                    }
+                },
+                "cast": {"cast_mei": {"display_name": "Mei"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        assert "--ref-images" not in cmd
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
+        with out_path.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    payload = {
+        "projectName": "Identity Only Cover",
+        "summary": "Mei enters the ceremony.",
+        "topEntities": [
+            {
+                "name": "Mei",
+                "entityType": "cast",
+                "entityId": "cast_mei",
+                "frameCount": 1,
+                "imagePath": "cast/composites/cast_mei_ref.png",
+            }
+        ],
+    }
+
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        force_reference_refresh=True,
+        context=_cover_context(tmp_path, fake_stream_subprocess, summary=payload),
+    )
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert meta["referenceImagePaths"] == []
+    assert "imagePath" not in meta["topEntities"][0]
+    assert meta["topEntities"][0].get("imageKind") != "cast_state"
+
+
+def test_project_cover_entity_candidates_read_frame_state_key_for_cast_variants(tmp_path: Path) -> None:
+    state_path = tmp_path / "cast" / "variants" / "cast_nova_battle.png"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_bytes(b"state image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {
+                    "f_001": {
+                        "cast_visible": [
+                            {"cast_id": "cast_nova", "frame_id": "f_001", "state": "battle"}
+                        ]
+                    }
+                },
+                "cast": {
+                    "cast_nova": {
+                        "display_name": "Nova",
+                        "identity": {"hair": "black bob", "eyes": "brown"},
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    candidates = project_cover_entity_candidates(tmp_path)
+
+    assert candidates[0]["entityType"] == "cast"
+    assert candidates[0]["imagePath"] == "cast/variants/cast_nova_battle.png"
+    assert candidates[0]["imageKind"] == "cast_state"
+    assert candidates[0]["stateTag"] == "battle"
 
 
 def test_phase_four_cover_generation_skips_existing_generated_cover(tmp_path: Path, monkeypatch) -> None:
@@ -223655,7 +224120,7 @@ def bridge_cover_heal_allowed(project_dir: Path, *, deps: GatewayBridgeCoverDepe
         completion = deps.phase_completion_state(project_dir, manifest)
         if completion.get(4):
             return True
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         pass
     return False
 
@@ -223740,7 +224205,7 @@ def bridge_cover_font(size: int, *, bold: bool = False) -> ImageFont.ImageFont:
     for name in names:
         try:
             return ImageFont.truetype(name, size=size)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             continue
     return ImageFont.load_default()
 
@@ -224012,14 +224477,18 @@ async def touch_bridge_project_cover_row(
     project_id: str,
     image_url: str,
     *,
+    cover_summary: str | None = None,
     deps: GatewayBridgeCoverDependencies,
     event_name: str,
 ) -> None:
     try:
+        kwargs: dict[str, Any] = {"cover_image_url": image_url}
+        if cover_summary is not None:
+            kwargs["manifest_summary"] = {"coverSummary": cover_summary}
         await deps.touch_user_project_row(
             owner_user_id,
             project_id,
-            cover_image_url=image_url,
+            **kwargs,
         )
     except Exception as exc:
         deps.gateway_log(
@@ -224146,6 +224615,7 @@ async def bridge_upload_project_cover(
         owner_user_id,
         project_id,
         str(response["coverImageUrl"]),
+        cover_summary=response.get("coverSummary"),
         deps=deps,
         event_name="bridge_cover_upload_project_row_patch_failed",
     )
@@ -224200,6 +224670,7 @@ async def bridge_regenerate_project_cover(
         owner_user_id,
         project_id,
         str(response["coverImageUrl"]),
+        cover_summary=response.get("coverSummary"),
         deps=deps,
         event_name="bridge_cover_regenerate_project_row_patch_failed",
     )
@@ -224990,7 +225461,7 @@ async def bridge_list_projects(
                     manifest_summary={
                         **((row.get("manifest_summary") or {}) if isinstance(row.get("manifest_summary"), dict) else {}),
                         "description": str(summary.get("description") or ""),
-                        "coverSummary": summary.get("coverSummary"),
+                        **({"coverSummary": summary["coverSummary"]} if summary.get("coverSummary") is not None else {}),
                     },
                 )
             except Exception as exc:
@@ -225840,6 +226311,7 @@ VIDEO_SUFFIX_ORDER = (".webm", ".mp4", ".mov")
 DEMO_VIDEO_PREFIXES = ("reports/demo/", "video/demo/", "demo/")
 DEMO_CLIP_VIDEO_PREFIXES = ("video/clips/",)
 REMOTE_ASSET_PROFILE_SEPARATOR = "#"
+FALLBACK_COVER_STATUSES = {"fallback", "healed_fallback", "regenerate_fallback"}
 
 
 def remote_asset_profile_key(rel: str, profile: str | None = None) -> str:
@@ -226039,6 +226511,32 @@ def _overview_video_candidates(manifest: dict[str, Any]) -> list[str | None]:
         str(manifest.get("finalVideoPath") or "").strip() or None,
         str(manifest.get("videoPath") or "").strip() or None,
     ]
+
+
+def _manifest_cover_status(manifest: dict[str, Any]) -> str:
+    cover = manifest.get("cover")
+    cover = cover if isinstance(cover, dict) else {}
+    project = manifest.get("project")
+    project = project if isinstance(project, dict) else {}
+    project_cover = project.get("cover")
+    project_cover = project_cover if isinstance(project_cover, dict) else {}
+    for value in (
+        cover.get("generationStatus"),
+        project_cover.get("generationStatus"),
+        manifest.get("coverGenerationStatus"),
+    ):
+        status = str(value or "").strip().lower()
+        if status:
+            return status
+    return ""
+
+
+def _cover_is_generated_placeholder(manifest: dict[str, Any], cover_meta: dict[str, Any]) -> bool:
+    status = str(cover_meta.get("generationStatus") or "").strip().lower()
+    if not status:
+        status = _manifest_cover_status(manifest)
+    model = str(cover_meta.get("model") or "").strip().lower()
+    return status in FALLBACK_COVER_STATUSES or "fallback" in status or "fallback-poster" in model
 
 
 def _cover_image_candidates(manifest: dict[str, Any], cover_meta: dict[str, Any]) -> list[str | None]:
