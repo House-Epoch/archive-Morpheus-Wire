@@ -1,23 +1,13 @@
-// TransitionClipsModal — gap-tool T action. Renders an ffmpeg xfade
-// preview between the two adjacent clips. Produces a standalone preview
-// file in video/transitions/ — does not modify the source clips or
-// timeline manifest (integration is a follow-up).
+// TransitionClipsModal — gap-tool T action.
+// Dispatches Replicate bytedance/seedance-2.0-fast to generate an
+// AI-driven organic transition between two adjacent clips, using the
+// last frame of the left and first frame of the right as anchors. A
+// hidden instruction prompt is baked in by the skill; this modal only
+// surfaces optional additional direction + the duration choice.
 
 import { useCallback, useEffect, useState } from 'react';
 
-import { transitionClips, type TransitionKind } from '../services/mediaTools';
-
-
-const KINDS: Array<{ value: TransitionKind; label: string }> = [
-  { value: 'fade',         label: 'Fade'          },
-  { value: 'fadeblack',    label: 'Fade to black' },
-  { value: 'fadewhite',    label: 'Fade to white' },
-  { value: 'dissolve',     label: 'Dissolve'      },
-  { value: 'circleopen',   label: 'Circle open'   },
-  { value: 'circleclose',  label: 'Circle close'  },
-  { value: 'wipeleft',     label: 'Wipe left'     },
-  { value: 'wiperight',    label: 'Wipe right'    },
-];
+import { transitionClips } from '../services/mediaTools';
 
 
 interface Props {
@@ -30,8 +20,11 @@ interface Props {
 
 
 export function TransitionClipsModal({ projectId, leftFrameId, rightFrameId, onSuccess, onClose }: Props) {
-  const [kind, setKind] = useState<TransitionKind>('fade');
-  const [durationMs, setDurationMs] = useState(500);
+  // -1 = let seedance choose ("recommended time" from the hidden prompt).
+  // Otherwise clamp 2..10 — the model's accepted range.
+  const [autoDuration, setAutoDuration] = useState(true);
+  const [seconds, setSeconds] = useState(5);
+  const [userPrompt, setUserPrompt] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,8 +44,8 @@ export function TransitionClipsModal({ projectId, leftFrameId, rightFrameId, onS
       const result = await transitionClips(projectId, {
         left_frame_id: leftFrameId,
         right_frame_id: rightFrameId,
-        kind,
-        duration_ms: durationMs,
+        duration_seconds: autoDuration ? -1 : seconds,
+        user_prompt: userPrompt.trim() || undefined,
       });
       onSuccess(result.output_rel_path);
     } catch (err) {
@@ -60,7 +53,7 @@ export function TransitionClipsModal({ projectId, leftFrameId, rightFrameId, onS
     } finally {
       setBusy(false);
     }
-  }, [projectId, leftFrameId, rightFrameId, kind, durationMs, busy, onSuccess]);
+  }, [projectId, leftFrameId, rightFrameId, autoDuration, seconds, userPrompt, busy, onSuccess]);
 
   return (
     <div
@@ -75,43 +68,52 @@ export function TransitionClipsModal({ projectId, leftFrameId, rightFrameId, onS
         </div>
         <div className="edit-media-modal-body">
           <label className="extend-clip-field">
-            <span className="extend-clip-field-label">Kind</span>
-            <select
-              value={kind}
-              onChange={(e) => setKind(e.target.value as TransitionKind)}
-              disabled={busy}
-              data-testid="transition-clips-kind"
-              className="extend-clip-seconds-input"
-              style={{ width: 180 }}
-            >
-              {KINDS.map((k) => (
-                <option key={k.value} value={k.value}>{k.label}</option>
-              ))}
-            </select>
+            <span className="extend-clip-field-label">Duration</span>
+            <label className="transition-auto-toggle">
+              <input
+                type="checkbox"
+                checked={autoDuration}
+                onChange={(e) => setAutoDuration(e.target.checked)}
+                disabled={busy}
+                data-testid="transition-clips-auto-duration"
+              />
+              <span>Let model choose (recommended)</span>
+            </label>
           </label>
-          <label className="extend-clip-field">
-            <span className="extend-clip-field-label">Duration (ms)</span>
-            <input
-              type="number"
-              min={100}
-              max={2000}
-              step={50}
-              value={durationMs}
-              onChange={(e) => setDurationMs(Math.max(100, Math.min(2000, Number(e.target.value) || 500)))}
-              disabled={busy}
-              data-testid="transition-clips-duration"
-              className="extend-clip-seconds-input"
-            />
-            <span className="extend-clip-field-hint">100–2000 ms</span>
-          </label>
+          {!autoDuration ? (
+            <label className="extend-clip-field">
+              <span className="extend-clip-field-label">Seconds</span>
+              <input
+                type="number"
+                min={2}
+                max={10}
+                step={1}
+                value={seconds}
+                onChange={(e) => setSeconds(Math.max(2, Math.min(10, Number(e.target.value) || 5)))}
+                disabled={busy}
+                data-testid="transition-clips-seconds"
+                className="extend-clip-seconds-input"
+              />
+              <span className="extend-clip-field-hint">2–10 s</span>
+            </label>
+          ) : null}
+          <textarea
+            className="edit-media-modal-prompt"
+            data-testid="transition-clips-prompt"
+            value={userPrompt}
+            onChange={(e) => setUserPrompt(e.target.value)}
+            placeholder="Optional additional direction (e.g. 'hold the eye-line', 'drift camera left'). The base prompt about organic flow is already baked in."
+            disabled={busy}
+            rows={4}
+          />
           {error ? (
             <div className="edit-media-modal-error" data-testid="transition-clips-error">{error}</div>
           ) : null}
           {busy ? (
-            <div className="extend-clip-hint">Rendering the crossfade with ffmpeg…</div>
+            <div className="extend-clip-hint">Seedance is generating the transition — usually 30–90s.</div>
           ) : (
             <div className="extend-clip-hint">
-              Produces a preview clip at <code>video/transitions/…</code>. Timeline integration is a follow-up.
+              Renders an AI transition via <code>bytedance/seedance-2.0-fast</code> using the last frame of the left clip and the first frame of the right clip as anchors. Lands at <code>video/transitions/…</code>.
             </div>
           )}
         </div>
@@ -123,7 +125,7 @@ export function TransitionClipsModal({ projectId, leftFrameId, rightFrameId, onS
             data-testid="transition-clips-apply"
             onClick={apply}
             disabled={busy}
-          >{busy ? 'Rendering…' : 'Render preview'}</button>
+          >{busy ? 'Generating…' : 'Generate transition'}</button>
         </div>
       </div>
     </div>

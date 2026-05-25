@@ -151,27 +151,25 @@ export async function extendClip(
   );
 }
 
-export type TransitionKind =
-  | 'fade' | 'fadeblack' | 'fadewhite' | 'dissolve'
-  | 'circleopen' | 'circleclose' | 'wipeleft' | 'wiperight';
-
 export interface TransitionClipsResultPayload {
   output_rel_path: string;
-  output_duration_seconds: number;
+  prediction_id?: string | null;
+  model: string;
+  duration_seconds_requested: number;
   left_duration_seconds: number;
   right_duration_seconds: number;
-  transition_kind: TransitionKind;
-  transition_duration_seconds: number;
 }
 
 export interface AddFrameResultPayload {
+  frame_id: string;
   output_rel_path: string;
+  sequence_index: number;
   artifact_id?: string;
   prediction_id?: string | null;
   model?: string | null;
   after_frame_id?: string | null;
   before_frame_id?: string | null;
-  note?: string;
+  inserted_in_manifest: boolean;
 }
 
 export async function addFrame(
@@ -227,10 +225,23 @@ export async function restoreFrameRevision(
 
 export async function transitionClips(
   projectId: string,
-  body: { left_frame_id: string; right_frame_id: string; kind: TransitionKind; duration_ms: number },
+  body: {
+    left_frame_id: string;
+    right_frame_id: string;
+    duration_seconds?: number; // -1 lets seedance choose
+    user_prompt?: string;
+  },
 ): Promise<TransitionClipsResultPayload> {
   return bridgeFetch<TransitionClipsResultPayload>(
     `/bridge/projects/${encodeURIComponent(projectId)}/clips/transition`,
-    { method: 'POST', body: JSON.stringify(body) },
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        left_frame_id: body.left_frame_id,
+        right_frame_id: body.right_frame_id,
+        duration_seconds: body.duration_seconds ?? -1,
+        user_prompt: body.user_prompt ?? '',
+      }),
+    },
   );
 }

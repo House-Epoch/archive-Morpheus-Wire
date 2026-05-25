@@ -12,7 +12,7 @@ interface Props {
   projectId: string;
   afterFrameId: string | null;
   beforeFrameId: string | null;
-  onSuccess: (outputRelPath: string) => void;
+  onSuccess: (result: { frame_id: string; sequence_index: number; inserted_in_manifest: boolean }) => void;
   onClose: () => void;
 }
 
@@ -47,7 +47,11 @@ export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSucces
         after_frame_id: afterFrameId,
         before_frame_id: beforeFrameId,
       });
-      onSuccess(result.output_rel_path);
+      onSuccess({
+        frame_id: result.frame_id,
+        sequence_index: result.sequence_index,
+        inserted_in_manifest: result.inserted_in_manifest,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -90,8 +94,9 @@ export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSucces
             <div className="edit-media-modal-error" data-testid="add-frame-error">{error}</div>
           ) : null}
           <div className="extend-clip-hint">
-            v1 produces a candidate at <code>additions/…</code>. Splicing into the timeline
-            (new frame_id + sequence shuffle) is a follow-up.
+            Generates a candidate at <code>frames/composed/f_NNN_gen.png</code>, splices a new
+            entry into <code>project_manifest.json</code> with the shuffled sequenceIndex, and
+            invalidates the workspace cache so the timeline shows the new frame on the next refresh.
           </div>
         </div>
         <div className="edit-media-modal-footer">

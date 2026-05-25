@@ -15196,3 +15196,20 @@ button.outline-section-item {
 .revert-history-card-busy {
   color: var(--accent);
 }
+
+/* Media-Tools — transition auto-duration toggle */
+.transition-auto-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-primary);
+  font-family: 'IBM Plex Sans', sans-serif;
+}
+.transition-auto-toggle input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+}

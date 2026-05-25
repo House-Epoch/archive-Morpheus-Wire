@@ -155,11 +155,8 @@ class TransitionClipsRequest(BaseModel):
 
     left_frame_id: str
     right_frame_id: str
-    kind: Literal[
-        "fade", "fadeblack", "fadewhite", "dissolve",
-        "circleopen", "circleclose", "wipeleft", "wiperight",
-    ] = "fade"
-    duration_ms: int = Field(default=500, ge=100, le=2000)
+    duration_seconds: float = Field(default=-1.0, description="-1 lets seedance choose")
+    user_prompt: str = Field(default="", description="Optional additional direction; hidden instruction is baked in")
 
 
 def register_media_tools_routes(app: FastAPI) -> None:
@@ -516,13 +513,15 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 http_client=http_client,
             )
         return {
+            "frame_id": result.frame_id,
             "output_rel_path": result.output_rel_path,
+            "sequence_index": result.sequence_index,
             "artifact_id": result.artifact_id,
             "prediction_id": result.prediction_id,
             "model": result.model,
             "after_frame_id": result.after_frame_id,
             "before_frame_id": result.before_frame_id,
-            "note": result.note,
+            "inserted_in_manifest": result.inserted_in_manifest,
         }
 
     @app.post("/bridge/projects/{project_id}/clips/transition")
@@ -550,16 +549,20 @@ def register_media_tools_routes(app: FastAPI) -> None:
             project_id=project_id, media_id=f"frame:{body.right_frame_id}",
             kind="video", rel_path=right_rel,
         )
+        sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
         try:
-            result = run_transition_clips(
-                inp=TransitionClipsInput(
-                    left_clip=left_ref,
-                    right_clip=right_ref,
-                    kind=body.kind,
-                    duration_ms=body.duration_ms,
-                ),
-                project_dir=project_dir,
-            )
+            async with httpx.AsyncClient(timeout=900.0) as http_client:
+                result = await run_transition_clips(
+                    inp=TransitionClipsInput(
+                        left_clip=left_ref,
+                        right_clip=right_ref,
+                        duration_seconds=body.duration_seconds,
+                        user_prompt=body.user_prompt,
+                    ),
+                    project_dir=project_dir,
+                    sidecar_url=sidecar_url,
+                    http_client=http_client,
+                )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         except RuntimeError as exc:
@@ -568,9 +571,9 @@ def register_media_tools_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=404, detail=str(exc))
         return {
             "output_rel_path": result.output_rel_path,
-            "output_duration_seconds": result.output_duration_seconds,
+            "prediction_id": result.prediction_id,
+            "model": result.model,
+            "duration_seconds_requested": result.duration_seconds_requested,
             "left_duration_seconds": result.left_duration_seconds,
             "right_duration_seconds": result.right_duration_seconds,
-            "transition_kind": result.transition_kind,
-            "transition_duration_seconds": result.transition_duration_seconds,
         }

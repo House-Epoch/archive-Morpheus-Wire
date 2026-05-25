@@ -2043,9 +2043,14 @@ export function TimelineBar() {
           projectId={projectId}
           afterFrameId={addFrameModal.afterFrameId}
           beforeFrameId={addFrameModal.beforeFrameId}
-          onSuccess={(outputRel) => {
+          onSuccess={(res) => {
             setAddFrameModal(null);
-            setActionStatus(`candidate ✓ → ${outputRel}`);
+            if (res.inserted_in_manifest) {
+              setActionStatus(`frame ✓ ${res.frame_id} @ seq ${res.sequence_index}`);
+              void refreshAfterMutation();
+            } else {
+              setActionStatus(`frame ✓ ${res.frame_id} (file only — manifest splice failed)`);
+            }
             window.setTimeout(() => setActionStatus(null), 6000);
           }}
           onClose={() => setAddFrameModal(null)}
