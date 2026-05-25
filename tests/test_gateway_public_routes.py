@@ -165,7 +165,7 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
     assert payload["timeline"][0]["videoUrl"] == "/api/demo/featured/file/video/clips/f_001.mp4"
 
 
-def test_public_featured_demo_project_skips_generated_placeholder_cover(tmp_path: Path) -> None:
+def test_public_featured_demo_project_includes_fallback_cover(tmp_path: Path) -> None:
     owner_id = "00000000-0000-0000-0000-000000000001"
     project_id = "staff_project_fallback_cover"
     project_dir = tmp_path / owner_id / project_id
@@ -195,9 +195,10 @@ def test_public_featured_demo_project_skips_generated_placeholder_cover(tmp_path
     async def project_asset_urls(selected_project_id: str, logical_paths: list[str] | None = None) -> dict[str, str]:
         assert selected_project_id == project_id
         assert logical_paths is not None
-        assert "reports/project_cover.png" not in logical_paths
+        assert "reports/project_cover.png" in logical_paths
         assert "frames/composed/f_001_gen.png" in logical_paths
         return {
+            "reports/project_cover.png#cover": "https://cdn.example.test/cover-fallback.webp",
             "frames/composed/f_001_gen.png#frame": "https://cdn.example.test/frame-large.webp",
             "frames/composed/f_001_gen.png#thumb": "https://cdn.example.test/frame-thumb.webp",
         }
@@ -221,7 +222,7 @@ def test_public_featured_demo_project_skips_generated_placeholder_cover(tmp_path
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["coverImageUrl"] is None
+    assert payload["coverImageUrl"] == "https://cdn.example.test/cover-fallback.webp"
     assert payload["posterUrl"] == "https://cdn.example.test/frame-large.webp"
     assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame-large.webp"
 

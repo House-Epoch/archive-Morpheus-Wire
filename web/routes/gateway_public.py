@@ -263,8 +263,6 @@ def _cover_is_generated_placeholder(manifest: dict[str, Any], cover_meta: dict[s
 
 
 def _cover_image_candidates(manifest: dict[str, Any], cover_meta: dict[str, Any]) -> list[str | None]:
-    if _cover_is_generated_placeholder(manifest, cover_meta):
-        return []
     return [
         str(cover_meta.get("imagePath") or "").strip() or None,
         _manifest_project_cover_path(manifest),

@@ -1327,6 +1327,7 @@ class Assets(Usage):
         projects_root: Path,
         *,
         scaffold_only: bool = False,
+        asset_kinds: tuple[str, ...] | list[str] | None = None,
         force_refresh: bool = False,
     ) -> Path:
         """Mirror Supabase `screenwire_project_assets` rows into a local dir.
@@ -1337,6 +1338,11 @@ class Assets(Usage):
         browser loads those via signed URLs direct from the Supabase CDN.
         This is the default for web-side callers so the Railway volume
         on `web` stays small enough to detach.
+
+        When `asset_kinds` is provided, it overrides both ``scaffold_only``
+        and the full-download default — only the listed kinds are fetched.
+        Used by cover regeneration to pull creative-output files and entity
+        reference images without downloading frames or video clips.
 
         When `force_refresh=True`, re-downloads scaffold files even when
         they already exist on disk. Used on the web read path so every
@@ -1377,7 +1383,12 @@ class Assets(Usage):
         async with lock:
             project_dir = projects_root / project_id
             project_dir.mkdir(parents=True, exist_ok=True)
-            kinds = list(self._SCAFFOLD_ASSET_KINDS) if scaffold_only else None
+            if asset_kinds is not None:
+                kinds = list(asset_kinds)
+            elif scaffold_only:
+                kinds = list(self._SCAFFOLD_ASSET_KINDS)
+            else:
+                kinds = None
             assets = await self.list_project_assets(project_id, asset_kinds=kinds)
 
             # Parallelize the downloads. Scaffold hydrate for an in-flight

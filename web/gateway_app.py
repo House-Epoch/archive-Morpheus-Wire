@@ -523,7 +523,34 @@ def read_json_if_exists(path: Path, fallback: Any) -> Any:
     return _gateway_project_summary.read_json_if_exists(path, fallback)
 
 
+_COVER_REGENERATION_ASSET_KINDS = (
+    "source_file",
+    "creative_output",
+    "graph_artifact",
+    "project_file",
+    "cast_asset",
+    "location_asset",
+    "prop_asset",
+)
+
+
 async def regenerate_project_cover_for_bridge(project_id: str, project_dir: Path) -> dict[str, Any]:
+    persistence = get_assets_persistence(None)
+    if persistence is not None:
+        try:
+            await persistence.hydrate_project_tree(
+                project_id,
+                project_dir.parent,
+                asset_kinds=_COVER_REGENERATION_ASSET_KINDS,
+            )
+        except Exception as exc:  # noqa: BLE001
+            gateway_log(
+                logging.WARNING,
+                "bridge_cover_regenerate_hydrate_warn",
+                project_id=project_id,
+                error=str(exc)[:300],
+            )
+
     run_id = current_correlation_id() or generate_run_id()
 
     def cover_log(level: int, event: str, message: str) -> None:
