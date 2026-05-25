@@ -62,6 +62,7 @@ class GatewayAuthDependencies:
     bearer_token_from_request: Callable[[Request], str | None]
     fetch_supabase_user: Callable[[str | None], Awaitable[dict[str, Any] | None]]
     resolve_viewer_from_email: Callable[[str], Awaitable[dict[str, Any]]]
+    fetch_consent_status: Callable[[str, str], Awaitable[dict[str, Any]]]
     gateway_log: Callable[..., None]
 
 
@@ -240,9 +241,13 @@ async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> 
         }
 
     viewer = await deps.resolve_viewer_from_email(str(user["email"]))
+    consent = await deps.fetch_consent_status(
+        str(user.get("id") or ""), deps.normalize_email(str(user.get("email") or ""))
+    )
     return {
         "authenticated": True,
         "viewer": viewer,
+        "consent": consent,
         "supportEmail": deps.support_email,
     }
 
