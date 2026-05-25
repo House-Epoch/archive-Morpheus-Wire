@@ -1,0 +1,81 @@
+// Media-tools bridge — operation dispatch + status polling.
+// Mirrors the backend surface in web/routes/media_tools.py.
+
+import { bridgeFetch } from './bridge';
+
+export type MassEditScope =
+  | 'all_frames'
+  | { frame_ids: string[] };
+
+export interface RunMassEditRequest {
+  scope?: MassEditScope;
+  chunk_size?: number;
+}
+
+export interface RunMassEditResponse {
+  job_id: string;
+  status_url: string;
+}
+
+export type OperationStatus = 'queued' | 'running' | 'complete' | 'error';
+
+export interface ChunkResultSummary {
+  chunk_index: number;
+  status: 'committed' | 'failed' | 'skipped_no_edits';
+  skill_results?: Array<{ output_rel_path?: string; prediction_id?: string | null }>;
+  failure_reason?: string | null;
+  evaluation?: {
+    chunk_index: number;
+    frame_ids: string[];
+    directives: Array<{
+      frame_id: string;
+      needs_edit: boolean;
+      edit_prompt?: string | null;
+      issues?: Array<{ kind: string; description: string }>;
+      reference_frame_ids?: string[];
+    }>;
+  };
+}
+
+export interface MassEditResultBody {
+  project_id: string;
+  chunks: ChunkResultSummary[];
+  total_frames_edited: number;
+  halted_at_chunk_index: number | null;
+}
+
+export interface OperationStatusResponse {
+  job_id: string;
+  project_id: string;
+  status: OperationStatus;
+  progress: number;
+  message: string;
+  result: MassEditResultBody | Record<string, unknown>;
+  updated_at?: string | null;
+  completed_at?: string | null;
+}
+
+export async function runMassEdit(
+  projectId: string,
+  body: RunMassEditRequest,
+): Promise<RunMassEditResponse> {
+  return bridgeFetch<RunMassEditResponse>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/operations/mass_edit`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        scope: body.scope ?? 'all_frames',
+        chunk_size: body.chunk_size ?? 8,
+      }),
+    },
+  );
+}
+
+export async function getOperationStatus(
+  projectId: string,
+  jobId: string,
+): Promise<OperationStatusResponse> {
+  return bridgeFetch<OperationStatusResponse>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/operations/${encodeURIComponent(jobId)}`,
+  );
+}

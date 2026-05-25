@@ -56,7 +56,7 @@ export function withBridgeAccessToken(url: string | null | undefined): string | 
   return url;
 }
 
-async function bridgeFetch<T>(path: string, options: RequestInit = {}, allowRetry = true): Promise<T> {
+export async function bridgeFetch<T>(path: string, options: RequestInit = {}, allowRetry = true): Promise<T> {
   const authHeaders: Record<string, string> = bridgeAccessToken
     ? { Authorization: `Bearer ${bridgeAccessToken}` }
     : {};

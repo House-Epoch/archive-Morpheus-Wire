@@ -14838,3 +14838,55 @@ button.outline-section-item {
     transform: none !important;
   }
 }
+
+/* Media-Tools — TimelineToolbar (slice C) */
+.timeline-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  background: rgba(0, 0, 0, 0.18);
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  flex-wrap: wrap;
+  min-height: 36px;
+  font-size: 12px;
+}
+.timeline-toolbar-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 12px;
+}
+.timeline-toolbar-status-queued,
+.timeline-toolbar-status-running {
+  background: rgba(101, 211, 255, 0.14);
+  color: rgba(190, 230, 255, 0.95);
+}
+.timeline-toolbar-status-complete {
+  background: rgba(58, 196, 130, 0.18);
+  color: rgba(200, 245, 215, 0.95);
+}
+.timeline-toolbar-status-error {
+  background: rgba(244, 90, 90, 0.18);
+  color: rgba(255, 210, 210, 0.95);
+}
+.timeline-toolbar-status-label {
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  font-weight: 600;
+}
+.timeline-toolbar-status-progress {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+.timeline-toolbar-status-message,
+.timeline-toolbar-status-error {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

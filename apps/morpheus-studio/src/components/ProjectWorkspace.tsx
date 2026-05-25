@@ -5,6 +5,7 @@ import { DetailPanel } from './DetailPanel';
 import { AgentChat } from './AgentChat';
 import { PageLoader } from './PageLoader';
 import { TimelineBar } from './TimelineBar';
+import { TimelineToolbar } from './TimelineToolbar';
 import { WorkerOverlay } from './WorkerOverlay';
 import { MobileAgentChat } from './MobileAgentChat';
 import { MobileTimelineTray } from './MobileTimelineTray';
@@ -590,6 +591,7 @@ export function ProjectWorkspace() {
           <DetailPanel />
           <AgentChat />
         </div>
+        <TimelineToolbar />
         <TimelineBar />
       </div>
     </div>
