@@ -15213,3 +15213,46 @@ button.outline-section-item {
   height: 14px;
   accent-color: var(--accent);
 }
+
+/* Media-Tools — gap-tool snap indicator (vertical I-beam line between clips) */
+.timeline-linear-strip { position: relative; }
+.timeline-gap-snap-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px; /* center on the snap point */
+  background: linear-gradient(to bottom,
+    rgba(101, 211, 255, 0.95) 0%,
+    rgba(101, 211, 255, 0.6) 50%,
+    rgba(101, 211, 255, 0.95) 100%);
+  box-shadow:
+    0 0 8px rgba(101, 211, 255, 0.6),
+    0 0 14px rgba(101, 211, 255, 0.25);
+  pointer-events: none;
+  z-index: 5;
+  animation: gap-snap-pulse 1.2s ease-in-out infinite;
+}
+.timeline-gap-snap-line::before,
+.timeline-gap-snap-line::after {
+  content: "";
+  position: absolute;
+  left: -7px;
+  width: 16px;
+  height: 2px;
+  background: rgba(101, 211, 255, 0.9);
+  box-shadow: 0 0 6px rgba(101, 211, 255, 0.6);
+}
+.timeline-gap-snap-line::before { top: 0; }
+.timeline-gap-snap-line::after { bottom: 0; }
+@keyframes gap-snap-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+/* Open-upward context menus: anchor switches from top to bottom, so add
+   a touch of margin-bottom so they don't sit flush against the clicked
+   point — the cursor lands inside the menu's footprint otherwise. */
+.clip-context-menu.opens-upward {
+  margin-bottom: 6px;
+}

@@ -755,24 +755,11 @@ export function TimelineBar() {
   }, [activePlayableIndex, playableFrames.length, setTimelineSelection, videoClipSegments]);
 
   const handleFrameClick = (frameId: string, event: React.MouseEvent) => {
+    // In gap mode, the thumb's left-click is a no-op — the gap-tool
+    // surface is right-click on the strip (handled below at the strip
+    // level). The snap indicator + GapContextMenu only fire on a true
+    // contextmenu event so accidental left-clicks don't shuffle slots.
     if (timelineToolMode === 'gap') {
-      // Snap to the nearest gap edge based on click position within the
-      // thumb. Left half → gap before this frame; right half → gap after.
-      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-      const clickedLeftHalf = event.clientX - rect.left < rect.width / 2;
-      const frameIndex = timelineFrames.findIndex((f) => f.id === frameId);
-      const leftFrame = clickedLeftHalf
-        ? (timelineFrames[frameIndex - 1]?.id ?? null)
-        : frameId;
-      const rightFrame = clickedLeftHalf
-        ? frameId
-        : (timelineFrames[frameIndex + 1]?.id ?? null);
-      setGapMenu({
-        x: event.clientX,
-        y: event.clientY,
-        leftFrameId: leftFrame,
-        rightFrameId: rightFrame,
-      });
       return;
     }
     const isShiftClick = event.shiftKey;
@@ -804,6 +791,10 @@ export function TimelineBar() {
   const [gapMenu, setGapMenu] = useState<
     { x: number; y: number; leftFrameId: string | null; rightFrameId: string | null } | null
   >(null);
+  const [gapSnap, setGapSnap] = useState<
+    { x: number; leftFrameId: string | null; rightFrameId: string | null } | null
+  >(null);
+  const linearStripRef = useRef<HTMLDivElement | null>(null);
   const [editModalFrameId, setEditModalFrameId] = useState<string | null>(null);
   const [extendModalFrameId, setExtendModalFrameId] = useState<string | null>(null);
   const [transitionModal, setTransitionModal] = useState<{ leftFrameId: string; rightFrameId: string } | null>(null);
@@ -816,6 +807,128 @@ export function TimelineBar() {
 
   const dismissClipMenu = useCallback(() => setClipMenu(null), []);
   const dismissGapMenu = useCallback(() => setGapMenu(null), []);
+
+  // Gap-tool snap calculation. Walks the rendered frame thumbs and picks
+  // the nearest gap edge to the cursor — between thumbs (canonical gap),
+  // before the first thumb, or after the last. Each gap is anchored to
+  // the visible boundary in the DOM so variable-width thumbs work too.
+  const handleStripMouseMove = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (timelineToolMode !== 'gap') {
+        if (gapSnap) setGapSnap(null);
+        return;
+      }
+      const strip = linearStripRef.current;
+      if (!strip) return;
+      const stripRect = strip.getBoundingClientRect();
+      const thumbs = Array.from(
+        strip.querySelectorAll<HTMLElement>('[data-frame-id]'),
+      );
+      if (thumbs.length === 0) {
+        if (gapSnap) setGapSnap(null);
+        return;
+      }
+      type Snap = { x: number; leftFrameId: string | null; rightFrameId: string | null };
+      const snaps: Snap[] = [];
+      const firstRect = thumbs[0].getBoundingClientRect();
+      snaps.push({
+        x: firstRect.left,
+        leftFrameId: null,
+        rightFrameId: thumbs[0].getAttribute('data-frame-id'),
+      });
+      for (let i = 0; i < thumbs.length - 1; i++) {
+        const a = thumbs[i].getBoundingClientRect();
+        const b = thumbs[i + 1].getBoundingClientRect();
+        snaps.push({
+          x: (a.right + b.left) / 2,
+          leftFrameId: thumbs[i].getAttribute('data-frame-id'),
+          rightFrameId: thumbs[i + 1].getAttribute('data-frame-id'),
+        });
+      }
+      const lastRect = thumbs[thumbs.length - 1].getBoundingClientRect();
+      snaps.push({
+        x: lastRect.right,
+        leftFrameId: thumbs[thumbs.length - 1].getAttribute('data-frame-id'),
+        rightFrameId: null,
+      });
+      let nearest = snaps[0];
+      let minDist = Math.abs(event.clientX - nearest.x);
+      for (let i = 1; i < snaps.length; i++) {
+        const dist = Math.abs(event.clientX - snaps[i].x);
+        if (dist < minDist) { minDist = dist; nearest = snaps[i]; }
+      }
+      const nextX = nearest.x - stripRect.left + strip.scrollLeft;
+      if (
+        !gapSnap
+        || gapSnap.leftFrameId !== nearest.leftFrameId
+        || gapSnap.rightFrameId !== nearest.rightFrameId
+        || Math.abs(gapSnap.x - nextX) > 0.5
+      ) {
+        setGapSnap({
+          x: nextX,
+          leftFrameId: nearest.leftFrameId,
+          rightFrameId: nearest.rightFrameId,
+        });
+      }
+    },
+    [timelineToolMode, gapSnap],
+  );
+
+  const handleStripMouseLeave = useCallback(() => {
+    if (gapSnap) setGapSnap(null);
+  }, [gapSnap]);
+
+  const handleStripContextMenu = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (timelineToolMode !== 'gap') return;
+      event.preventDefault();
+      // Snap state may not be set yet if the user right-clicked without
+      // moving the mouse first; resolve a snap from the click position.
+      let snap = gapSnap;
+      if (!snap && linearStripRef.current) {
+        // Synthesize from the current cursor — same logic as mousemove
+        // but inlined to avoid re-running it via React state.
+        const strip = linearStripRef.current;
+        const thumbs = Array.from(strip.querySelectorAll<HTMLElement>('[data-frame-id]'));
+        if (thumbs.length > 0) {
+          const stripRect = strip.getBoundingClientRect();
+          const candidates: Array<{ x: number; leftFrameId: string | null; rightFrameId: string | null }> = [];
+          const firstRect = thumbs[0].getBoundingClientRect();
+          candidates.push({ x: firstRect.left, leftFrameId: null, rightFrameId: thumbs[0].getAttribute('data-frame-id') });
+          for (let i = 0; i < thumbs.length - 1; i++) {
+            const a = thumbs[i].getBoundingClientRect();
+            const b = thumbs[i + 1].getBoundingClientRect();
+            candidates.push({
+              x: (a.right + b.left) / 2,
+              leftFrameId: thumbs[i].getAttribute('data-frame-id'),
+              rightFrameId: thumbs[i + 1].getAttribute('data-frame-id'),
+            });
+          }
+          const lastRect = thumbs[thumbs.length - 1].getBoundingClientRect();
+          candidates.push({ x: lastRect.right, leftFrameId: thumbs[thumbs.length - 1].getAttribute('data-frame-id'), rightFrameId: null });
+          let nearest = candidates[0];
+          let minDist = Math.abs(event.clientX - nearest.x);
+          for (let i = 1; i < candidates.length; i++) {
+            const dist = Math.abs(event.clientX - candidates[i].x);
+            if (dist < minDist) { minDist = dist; nearest = candidates[i]; }
+          }
+          snap = {
+            x: nearest.x - stripRect.left + strip.scrollLeft,
+            leftFrameId: nearest.leftFrameId,
+            rightFrameId: nearest.rightFrameId,
+          };
+        }
+      }
+      if (!snap) return;
+      setGapMenu({
+        x: event.clientX,
+        y: event.clientY,
+        leftFrameId: snap.leftFrameId,
+        rightFrameId: snap.rightFrameId,
+      });
+    },
+    [timelineToolMode, gapSnap],
+  );
 
   const handleGapMenuChoose = useCallback(
     (action: 'extend' | 'add_frame' | 'transition') => {
@@ -1952,9 +2065,13 @@ export function TimelineBar() {
           onMouseLeave={stopEdgeHoverScroll}
         >
           <div
+            ref={linearStripRef}
             className={`timeline-rail timeline-linear-strip ${mediaView === 'video' ? 'is-video-strip' : 'is-frame-strip'} ${timelineToolMode === 'gap' ? 'is-gap-tool' : ''}`}
             data-testid="timeline-linear-strip"
             data-tool-mode={timelineToolMode}
+            onMouseMove={handleStripMouseMove}
+            onMouseLeave={handleStripMouseLeave}
+            onContextMenu={handleStripContextMenu}
           >
             {mediaView === 'video'
               ? (
@@ -1963,6 +2080,15 @@ export function TimelineBar() {
                     : <div className="timeline-empty-slot">No generated clips yet</div>
                 )
               : timelineFrames.map((frame, index) => renderFrame(frame, index))}
+            {timelineToolMode === 'gap' && gapSnap ? (
+              <div
+                className="timeline-gap-snap-line"
+                data-testid="timeline-gap-snap-line"
+                data-left-frame-id={gapSnap.leftFrameId ?? ''}
+                data-right-frame-id={gapSnap.rightFrameId ?? ''}
+                style={{ left: gapSnap.x }}
+              />
+            ) : null}
           </div>
         </div>
       )}

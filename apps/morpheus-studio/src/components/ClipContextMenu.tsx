@@ -60,13 +60,17 @@ export function ClipContextMenu({ position, frameId, hasRevisions, onChoose, onD
     [hasRevisions, onChoose],
   );
 
+  // Open upward — anchor the menu's bottom at the click point so it
+  // grows toward the top of the screen. Avoids clipping under the
+  // timeline at the bottom of the viewport.
+  const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 0;
   return (
     <div
       ref={ref}
-      className="clip-context-menu"
+      className="clip-context-menu opens-upward"
       data-testid="clip-context-menu"
       data-frame-id={frameId}
-      style={{ left: position.x, top: position.y }}
+      style={{ left: position.x, bottom: Math.max(0, viewportHeight - position.y) }}
     >
       {ITEMS.map((item) => {
         const disabled = item.needsRevisions && !hasRevisions;

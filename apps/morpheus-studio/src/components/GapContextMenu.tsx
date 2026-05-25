@@ -63,14 +63,16 @@ export function GapContextMenu({ position, leftFrameId, rightFrameId, onChoose, 
           ? `before ${rightFrameId}`
           : 'gap';
 
+  // Open upward — see ClipContextMenu for rationale.
+  const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 0;
   return (
     <div
       ref={ref}
-      className="clip-context-menu gap-context-menu"
+      className="clip-context-menu gap-context-menu opens-upward"
       data-testid="gap-context-menu"
       data-left-frame-id={leftFrameId ?? ''}
       data-right-frame-id={rightFrameId ?? ''}
-      style={{ left: position.x, top: position.y }}
+      style={{ left: position.x, bottom: Math.max(0, viewportHeight - position.y) }}
     >
       <div className="gap-context-menu-gap-label">{gapLabel}</div>
       {ITEMS.map((item) => (
