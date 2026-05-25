@@ -1,0 +1,5 @@
+# Test and audit tooling used by CI (see .github/workflows/ci.yml).
+# Kept separate from requirements.txt so production/runtime images stay lean.
+pytest
+pytest-asyncio
+pip-audit

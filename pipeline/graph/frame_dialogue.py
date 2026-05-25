@@ -243,3 +243,84 @@ def dialogue_records_by_id(graph: NarrativeGraph) -> dict[str, dict[str, Any]]:
         for record in iter_frame_dialogue_records(graph)
         if record.get("dialogue_id")
     }
+
+
+def _norm_name(value: Any) -> str:
+    return _compact(str(value or "")).casefold()
+
+
+def backfill_frame_dialogue_cast_ids(graph: NarrativeGraph) -> int:
+    """Resolve a dialogue turn's `cast_id` from its `speaker_tag`.
+
+    `speaker_tag` (a display name) and `cast_id` (an id) both default to "", and
+    writers often author only the name. Downstream consumers disagree on the
+    result: coverage keys the speaker on `cast_id` (so an empty id makes the
+    speaker count as not-visible and every cast a listener), while the prompt
+    prose prints the name. Filling `cast_id` from an unambiguous case-insensitive
+    name match (or a `speaker_tag` that is already a cast id) keeps both readers
+    in agreement. Ambiguous or unmatched names are left untouched.
+    """
+    cast = getattr(graph, "cast", {}) or {}
+    by_name: dict[str, str] = {}
+    ambiguous: set[str] = set()
+    for cast_id, node in cast.items():
+        name = _norm_name(getattr(node, "name", "") or "")
+        if not name:
+            continue
+        if name in by_name and by_name[name] != cast_id:
+            ambiguous.add(name)
+        else:
+            by_name[name] = cast_id
+    for name in ambiguous:
+        by_name.pop(name, None)
+
+    changed = 0
+    for frame in (getattr(graph, "frames", {}) or {}).values():
+        for turn in getattr(frame, "dialogue", []) or []:
+            if _compact(_value(turn, "cast_id", "")):
+                continue
+            tag = _compact(_value(turn, "speaker_tag", ""))
+            if not tag:
+                continue
+            resolved = tag if tag in cast else by_name.get(_norm_name(tag), "")
+            if resolved and hasattr(turn, "cast_id"):
+                turn.cast_id = resolved
+                changed += 1
+    return changed
+
+
+def propagate_dialogue_environment_continuity(graph: NarrativeGraph) -> int:
+    """Forward-fill dialogue-environment medium/intensity across a scene.
+
+    `FrameDialogueEnvironment.medium`/`intensity` default to None and are only
+    authored on the frame where the medium (phone, radio, intercom) begins.
+    Later same-scene frames that carry dialogue but omit the medium otherwise
+    revert to a neutral delivery — the same omission->default reversion the cast
+    and prop state passes correct. Scope is per-scene, matching those passes.
+    """
+    changed = 0
+    last_medium = ""
+    last_intensity = ""
+    current_scene: object = object()  # sentinel: differs from any real scene_id
+    for _frame_id, frame in _frame_sequence(graph):
+        scene_id = str(getattr(frame, "scene_id", "") or "")
+        if scene_id != current_scene:
+            current_scene = scene_id
+            last_medium = ""
+            last_intensity = ""
+        env = getattr(frame, "dialogue_environment", None)
+        if env is None or not (getattr(frame, "dialogue", []) or []):
+            continue
+        medium = _compact(getattr(env, "medium", "") or "")
+        if medium:
+            last_medium = medium
+        elif last_medium:
+            env.medium = last_medium
+            changed += 1
+        intensity = _compact(getattr(env, "intensity", "") or "")
+        if intensity:
+            last_intensity = intensity
+        elif last_intensity:
+            env.intensity = last_intensity
+            changed += 1
+    return changed

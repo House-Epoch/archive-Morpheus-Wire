@@ -45,6 +45,7 @@ from pipeline.graph.schema_support import (
     cast_state_composite_id,
     landmark_composite_id,
     prop_state_composite_id,
+    resolve_cast_state_tag,
     sublocation_composite_id,
 )
 
@@ -103,9 +104,9 @@ def _resolve_active_state_for_cast(
     summary = ""
 
     if frame_cv is not None:
-        state_tag = (
-            (getattr(frame_cv, "active_state_tag", None) or "").strip()
-            or (getattr(frame_cv, "state", None) or "").strip()
+        state_tag = resolve_cast_state_tag(
+            getattr(frame_cv, "active_state_tag", None) or "",
+            getattr(frame_cv, "state", None) or "",
         )
         explicit_age = (getattr(frame_cv, "active_age", None) or "").strip()
         if explicit_age:

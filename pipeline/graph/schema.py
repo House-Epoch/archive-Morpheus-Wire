@@ -70,6 +70,7 @@ from pipeline.graph.schema_support import (
     SpeciesRecord,
     VideoPromptDialogueTurn,
     canonical_edge_id,
+    resolve_cast_state_tag,
 )
 
 
