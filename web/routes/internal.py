@@ -31,6 +31,7 @@ class EditImageRequest(BaseModel):
     google_search: bool = False
     run_id: Optional[str] = None
     phase: str = ""
+    reference_images: list[str] = Field(default_factory=list)
 
 
 class FreshGenerationRequest(BaseModel):

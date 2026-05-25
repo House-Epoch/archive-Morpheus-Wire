@@ -94,11 +94,15 @@ async def run_edit_media(
     output_abs = os.path.join(project_dir_str, output_rel)
     os.makedirs(os.path.dirname(output_abs), exist_ok=True)
 
-    if inp.reference_media_refs:
-        logger.info(
-            "edit_media reference_media_refs accepted but not forwarded (v1 limitation); refs=%s",
-            [r.rel_path for r in inp.reference_media_refs],
-        )
+    # Slice E-8: reference_media_refs are now forwarded as absolute paths.
+    # The sidecar uploads each to Replicate and appends to image_input.
+    reference_abs: list[str] = []
+    for ref in inp.reference_media_refs:
+        abs_ref = os.path.join(project_dir_str, ref.rel_path)
+        if not os.path.exists(abs_ref):
+            logger.warning("edit_media skipping missing reference: %s", abs_ref)
+            continue
+        reference_abs.append(abs_ref)
 
     body: dict[str, Any] = {
         "input_path": input_abs,
@@ -106,6 +110,7 @@ async def run_edit_media(
         "size": inp.size,
         "output_path": output_abs,
         "output_format": inp.output_format,
+        "reference_images": reference_abs,
     }
     if inp.seed is not None:
         body["seed"] = inp.seed
