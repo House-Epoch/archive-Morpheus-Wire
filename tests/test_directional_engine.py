@@ -9,7 +9,7 @@ from pipeline.graph.directional import (
 from pipeline.graph.parser.core import extract_frame_markers
 from pipeline.graph.prompt_assembler import assemble_image_prompt
 from pipeline.graph.prompt_assembler.core import _resolve_world_position
-from pipeline.graph.schema import BeatNode, FrameCastVisible
+from pipeline.graph.schema import BeatNode, FrameCastVisible, FrameNode
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -71,6 +71,24 @@ def test_parser_threads_cam_direction_into_structured_camera_facing() -> None:
     # The free-text "camera facing X" prefix is gone; structured field owns it.
     assert "camera facing" not in frame.background_visual_description.lower()
     assert "gulls wheel overhead" in frame.background_visual_description
+
+
+def test_legacy_nested_background_promotes_structured_camera_facing() -> None:
+    frame = FrameNode.model_validate(
+        {
+            "frame_id": "frame_1",
+            "scene_id": "beat_1",
+            "sequence_index": 0,
+            "background": {
+                "visible_description": "metal corridor",
+                "camera_facing": "West",
+            },
+        }
+    )
+    # Legacy nested background.camera_facing now drives the structured field
+    # (normalized), so migrated snapshots feed the directional engine.
+    assert frame.camera_facing == "west"
+    assert "background" not in frame.model_dump()
 
 
 def test_prompt_assembler_injects_directional_view_and_world_position(tmp_path: Path) -> None:
