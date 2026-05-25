@@ -87,7 +87,11 @@ class StripePaymentGateway(PaymentGateway):
             price_data["recurring"] = {"interval": "month"}
 
         params: dict[str, Any] = {
-            "ui_mode": "embedded_page",
+            # 'embedded' is the value the default Stripe API version accepts and
+            # that @stripe/react-stripe-js EmbeddedCheckout expects. 'embedded_page'
+            # is only valid under API version 2026-03-25.dahlia (which we do not
+            # pin), where the live API rejects it — verified against the sandbox.
+            "ui_mode": "embedded",
             "mode": "subscription" if request.recurring else "payment",
             "line_items": [{"price_data": price_data, "quantity": 1}],
             "redirect_on_completion": "never",
