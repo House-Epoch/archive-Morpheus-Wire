@@ -320,6 +320,13 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
         )
 
     def _sidecar_url() -> str:
+        # The chat agent runs in the per-project sidecar's own process,
+        # so SW_SERVER_URL already points at the local sidecar. Use it
+        # if set. Fall back to the gateway's runtime resolver (only
+        # available in gateway context).
+        env_url = os.environ.get("SW_SERVER_URL")
+        if env_url:
+            return env_url.rstrip("/")
         return asyncio.run(resolve_sidecar_url(project_id, project_dir))
 
     # ---- Read tools (pure sync where possible) ----
@@ -354,7 +361,8 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
     def _edit_frame(*, frame_id: str, user_prompt: str) -> dict[str, Any]:
         head_rel = frame_image_path(frame_id)
         async def go() -> dict[str, Any]:
-            sidecar_url = await resolve_sidecar_url(project_id, project_dir)
+            env_url = os.environ.get("SW_SERVER_URL")
+            sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
             async with httpx.AsyncClient(timeout=300.0) as http:
                 result = await run_edit_media(
                     inp=EditMediaInput(
@@ -397,7 +405,8 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                         break
             if not effective_prompt:
                 return {"error": f"frame {frame_id} has no prompt; pass one explicitly"}
-            sidecar_url = await resolve_sidecar_url(project_id, project_dir)
+            env_url = os.environ.get("SW_SERVER_URL")
+            sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
             async with httpx.AsyncClient(timeout=300.0) as http:
                 result = await run_regenerate_media(
                     inp=RegenerateMediaInput(
@@ -428,7 +437,8 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
     def _extend_clip(*, frame_id: str, extend_seconds: float, prompt: str = "") -> dict[str, Any]:
         head_rel = frame_video_path(frame_id)
         async def go() -> dict[str, Any]:
-            sidecar_url = await resolve_sidecar_url(project_id, project_dir)
+            env_url = os.environ.get("SW_SERVER_URL")
+            sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
             async with httpx.AsyncClient(timeout=600.0) as http:
                 result = await run_extend_clip(
                     inp=ExtendClipInput(
@@ -479,7 +489,8 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
         duration_seconds: float = -1.0, user_prompt: str = "",
     ) -> dict[str, Any]:
         async def go() -> dict[str, Any]:
-            sidecar_url = await resolve_sidecar_url(project_id, project_dir)
+            env_url = os.environ.get("SW_SERVER_URL")
+            sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
             async with httpx.AsyncClient(timeout=900.0) as http:
                 result = await run_transition_clips(
                     inp=TransitionClipsInput(
@@ -506,7 +517,8 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
         before_frame_id: str | None = None, size: str = "landscape_16_9",
     ) -> dict[str, Any]:
         async def go() -> dict[str, Any]:
-            sidecar_url = await resolve_sidecar_url(project_id, project_dir)
+            env_url = os.environ.get("SW_SERVER_URL")
+            sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
             async with httpx.AsyncClient(timeout=180.0) as http:
                 result = await run_add_frame(
                     inp=AddFrameInput(
@@ -569,7 +581,8 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
             project_id=project_id, scope=scope, chunk_size=int(chunk_size),
         )
         async def go() -> dict[str, Any]:
-            sidecar_url = await resolve_sidecar_url(project_id, project_dir)
+            env_url = os.environ.get("SW_SERVER_URL")
+            sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
             xai = XAIClient()
             async with httpx.AsyncClient(timeout=900.0) as http:
                 result = await run_mass_edit(

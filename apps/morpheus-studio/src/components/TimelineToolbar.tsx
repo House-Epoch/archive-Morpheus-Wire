@@ -16,6 +16,11 @@ import { useMorpheusStore } from '../store';
 
 const POLL_INTERVAL_MS = 2000;
 const AUTO_DISMISS_MS = 6000;
+// Mass-edit operation is wired end-to-end but the per-chunk loop has
+// open issues that need a separate pass. Hide the pill from the
+// toolbar until the operation is reliable. Backend routes stay live
+// for testing; flipping this constant back to true re-enables the UI.
+const MASS_EDIT_UI_ENABLED = false;
 
 interface JobState {
   jobId: string;
@@ -176,42 +181,46 @@ export function TimelineToolbar() {
           <Icon size={14} />
         </button>
       ))}
-      <button
-        type="button"
-        data-testid="timeline-toolbar-mass-edit"
-        data-job-status={job?.status ?? 'idle'}
-        onClick={handleRun}
-        disabled={selectionCount === 0 || isJobActive}
-        className={`timeline-media-pill timeline-mass-edit-pill ${
-          selectionCount > 0 || isJobActive ? 'active' : ''
-        }`}
-      >
-        <Layers size={12} />
-        {pillLabel}
-      </button>
-      {selectionCount > 0 && !isJobActive && !isJobTerminal ? (
-        <button
-          type="button"
-          data-testid="timeline-toolbar-clear-selection"
-          onClick={clearSelection}
-          className="timeline-media-pill timeline-mass-edit-clear"
-        >
-          Clear
-        </button>
-      ) : null}
-      {isJobTerminal ? (
-        <button
-          type="button"
-          data-testid="timeline-toolbar-status"
-          data-status={job?.status}
-          onClick={handleDismiss}
-          className={`timeline-media-pill timeline-mass-edit-status timeline-mass-edit-status-${job?.status}`}
-          title={job?.error || job?.message || ''}
-        >
-          {job?.status === 'complete'
-            ? `Done · ${editedCount} edited`
-            : `Error · ${job?.error || job?.message || 'failed'}`}
-        </button>
+      {MASS_EDIT_UI_ENABLED ? (
+        <>
+          <button
+            type="button"
+            data-testid="timeline-toolbar-mass-edit"
+            data-job-status={job?.status ?? 'idle'}
+            onClick={handleRun}
+            disabled={selectionCount === 0 || isJobActive}
+            className={`timeline-media-pill timeline-mass-edit-pill ${
+              selectionCount > 0 || isJobActive ? 'active' : ''
+            }`}
+          >
+            <Layers size={12} />
+            {pillLabel}
+          </button>
+          {selectionCount > 0 && !isJobActive && !isJobTerminal ? (
+            <button
+              type="button"
+              data-testid="timeline-toolbar-clear-selection"
+              onClick={clearSelection}
+              className="timeline-media-pill timeline-mass-edit-clear"
+            >
+              Clear
+            </button>
+          ) : null}
+          {isJobTerminal ? (
+            <button
+              type="button"
+              data-testid="timeline-toolbar-status"
+              data-status={job?.status}
+              onClick={handleDismiss}
+              className={`timeline-media-pill timeline-mass-edit-status timeline-mass-edit-status-${job?.status}`}
+              title={job?.error || job?.message || ''}
+            >
+              {job?.status === 'complete'
+                ? `Done · ${editedCount} edited`
+                : `Error · ${job?.error || job?.message || 'failed'}`}
+            </button>
+          ) : null}
+        </>
       ) : null}
     </>
   );
