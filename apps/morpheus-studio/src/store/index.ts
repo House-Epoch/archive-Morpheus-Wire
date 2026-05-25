@@ -204,6 +204,10 @@ interface MorpheusState {
   checkoutModal: { open: boolean; tab: 'credits' | 'plan' };
   openCheckout: (tab?: 'credits' | 'plan') => void;
   closeCheckout: () => void;
+  // Economy panel (wallet, shop, subscription management).
+  economyPanel: { open: boolean; view: 'wallet' | 'shop' | 'subscription' };
+  openEconomyPanel: (view?: 'wallet' | 'shop' | 'subscription') => void;
+  closeEconomyPanel: () => void;
   mediaView: 'prompt' | 'image' | 'video';
   setMediaView: (view: 'prompt' | 'image' | 'video') => void;
   
@@ -614,6 +618,9 @@ export const useMorpheusStore = create<MorpheusState>()(
       checkoutModal: { open: false, tab: 'credits' },
       openCheckout: (tab = 'credits') => set({ checkoutModal: { open: true, tab } }),
       closeCheckout: () => set((state) => ({ checkoutModal: { ...state.checkoutModal, open: false } })),
+      economyPanel: { open: false, view: 'wallet' },
+      openEconomyPanel: (view = 'wallet') => set({ economyPanel: { open: true, view } }),
+      closeEconomyPanel: () => set((state) => ({ economyPanel: { ...state.economyPanel, open: false } })),
       mediaView: 'image',
       setMediaView: (view) => set({ mediaView: view }),
       

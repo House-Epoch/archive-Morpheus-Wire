@@ -98,6 +98,27 @@ async def get_balance(request: Request) -> JSONResponse:
     })
 
 
+@router.get("/subscription")
+async def get_subscription(request: Request) -> JSONResponse:
+    """Return the viewer's active subscription (if any)."""
+    user_id = await _require_user(request)
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return JSONResponse(content=None)
+    sub = await persistence.get_active_subscription(user_id)
+    if not sub:
+        return JSONResponse(content=None)
+    return JSONResponse(content={
+        "id": sub.get("id"),
+        "tier_id": sub.get("tier_id"),
+        "status": sub.get("status"),
+        "current_period_start": sub.get("current_period_start"),
+        "current_period_end": sub.get("current_period_end"),
+        "stripe_subscription_id": sub.get("stripe_subscription_id"),
+        "created_at": sub.get("created_at"),
+    })
+
+
 @router.get("/transactions")
 async def list_transactions(
     request: Request,

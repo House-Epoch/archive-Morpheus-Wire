@@ -112,3 +112,65 @@ export function createSubscriptionCheckout(tierId: string, opts: EconomyApiOptio
 export function getOrder(orderId: string, opts: EconomyApiOptions): Promise<PaymentOrder> {
   return request(`/api/economy/orders/${encodeURIComponent(orderId)}`, opts);
 }
+
+export interface ActiveSubscription {
+  id: string;
+  tier_id: string;
+  status: string;
+  current_period_start: string;
+  current_period_end: string;
+  stripe_subscription_id: string | null;
+  created_at: string;
+}
+
+export interface CreditTransaction {
+  id: string;
+  user_id: string;
+  kind: string;
+  credits: number;
+  balance_after: number;
+  reference_id: string | null;
+  reference_kind: string | null;
+  tier_id: string | null;
+  api_markup_rate: number | null;
+  description: string | null;
+  created_at: string;
+}
+
+export function getSubscription(opts: EconomyApiOptions): Promise<ActiveSubscription | null> {
+  return request('/api/economy/subscription', opts);
+}
+
+export function listTransactions(
+  opts: EconomyApiOptions,
+  params?: { limit?: number; offset?: number; kind?: string },
+): Promise<CreditTransaction[]> {
+  const query = new URLSearchParams();
+  if (params?.limit) query.set('limit', String(params.limit));
+  if (params?.offset) query.set('offset', String(params.offset));
+  if (params?.kind) query.set('kind', params.kind);
+  const qs = query.toString();
+  return request(`/api/economy/transactions${qs ? `?${qs}` : ''}`, opts);
+}
+
+export function cancelSubscription(opts: EconomyApiOptions): Promise<{ cancelled: boolean; subscription_id: string }> {
+  return request('/api/economy/cancel-subscription', opts, { method: 'POST' });
+}
+
+export function getCostEstimate(
+  opts: EconomyApiOptions,
+  params?: { profile?: string; base_cost_usd?: number },
+): Promise<{
+  tier_id: string;
+  markup_rate: number;
+  base_cost_usd: number;
+  estimated_credits: number;
+  open_fee: number;
+  profile: string;
+}> {
+  const query = new URLSearchParams();
+  if (params?.profile) query.set('profile', params.profile);
+  if (params?.base_cost_usd != null) query.set('base_cost_usd', String(params.base_cost_usd));
+  const qs = query.toString();
+  return request(`/api/economy/estimate${qs ? `?${qs}` : ''}`, opts);
+}

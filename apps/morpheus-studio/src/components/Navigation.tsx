@@ -8,6 +8,7 @@ import {
   BadgeDollarSign,
   ChevronLeft,
   CreditCard,
+  Crown,
   HelpCircle,
   Loader2,
   LogOut,
@@ -15,8 +16,10 @@ import {
   Plus,
   Settings,
   Shield,
+  Store,
   ToggleLeft,
   UserCircle,
+  Wallet,
 } from 'lucide-react';
 import { WorkerNavStrip } from './WorkerActivity';
 import { Wordmark } from './MorpheusLogo';
@@ -101,6 +104,7 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
     pipelineBlocked,
     workers,
     openCheckout,
+    openEconomyPanel,
   } = useMorpheusStore();
   // Suppress the "blocked" banner while a worker is actively running.
   // Reasoning: when the pipeline auto-heals (Phase 2 schema coerce,
@@ -369,6 +373,42 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
                     <ToggleLeft size={14} />
                     <span>Watermark off</span>
                     <em>Premium</em>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-profile-row"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      openEconomyPanel('wallet');
+                    }}
+                  >
+                    <Wallet size={14} />
+                    <span>Wallet</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-profile-row"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      openEconomyPanel('shop');
+                    }}
+                  >
+                    <Store size={14} />
+                    <span>Shop</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-profile-row"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      openEconomyPanel('subscription');
+                    }}
+                  >
+                    <Crown size={14} />
+                    <span>Subscription</span>
                   </button>
                   <button
                     type="button"
