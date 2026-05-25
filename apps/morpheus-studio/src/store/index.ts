@@ -200,14 +200,10 @@ interface MorpheusState {
   setIsTimelineCollapsed: (collapsed: boolean) => void;
   isExportWizardOpen: boolean;
   setIsExportWizardOpen: (open: boolean) => void;
-  // Credit purchase / plan upgrade checkout modal.
-  checkoutModal: { open: boolean; tab: 'credits' | 'plan' };
-  openCheckout: (tab?: 'credits' | 'plan') => void;
-  closeCheckout: () => void;
-  // Economy panel (wallet, shop, subscription management).
-  economyPanel: { open: boolean; view: 'wallet' | 'shop' | 'subscription' };
-  openEconomyPanel: (view?: 'wallet' | 'shop' | 'subscription') => void;
-  closeEconomyPanel: () => void;
+  // Unified Billing & Credits modal — wallet, buy credits, plan management.
+  billing: { open: boolean; tab: 'wallet' | 'credits' | 'plan' };
+  openBilling: (tab?: 'wallet' | 'credits' | 'plan') => void;
+  closeBilling: () => void;
   mediaView: 'prompt' | 'image' | 'video';
   setMediaView: (view: 'prompt' | 'image' | 'video') => void;
   
@@ -615,12 +611,9 @@ export const useMorpheusStore = create<MorpheusState>()(
       setIsTimelineCollapsed: (collapsed) => set({ isTimelineCollapsed: collapsed }),
       isExportWizardOpen: false,
       setIsExportWizardOpen: (open) => set({ isExportWizardOpen: open }),
-      checkoutModal: { open: false, tab: 'credits' },
-      openCheckout: (tab = 'credits') => set({ checkoutModal: { open: true, tab } }),
-      closeCheckout: () => set((state) => ({ checkoutModal: { ...state.checkoutModal, open: false } })),
-      economyPanel: { open: false, view: 'wallet' },
-      openEconomyPanel: (view = 'wallet') => set({ economyPanel: { open: true, view } }),
-      closeEconomyPanel: () => set((state) => ({ economyPanel: { ...state.economyPanel, open: false } })),
+      billing: { open: false, tab: 'wallet' },
+      openBilling: (tab = 'wallet') => set({ billing: { open: true, tab } }),
+      closeBilling: () => set((state) => ({ billing: { ...state.billing, open: false } })),
       mediaView: 'image',
       setMediaView: (view) => set({ mediaView: view }),
       

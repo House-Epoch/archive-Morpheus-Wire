@@ -20,10 +20,7 @@ const TeamConsoleWorkspace = lazy(() =>
 const VideoExportWizard = lazy(() =>
   import('./components/VideoExportWizard').then((m) => ({ default: m.VideoExportWizard })),
 );
-const StripeCheckoutModal = lazy(() => import('./components/StripeCheckoutModal'));
-const WalletPanel = lazy(() => import('./components/WalletPanel'));
-const ShopPage = lazy(() => import('./components/ShopPage'));
-const SubscriptionManager = lazy(() => import('./components/SubscriptionManager'));
+const BillingModal = lazy(() => import('./components/BillingModal'));
 const OnboardingWizard = lazy(() =>
   import('./components/OnboardingWizard').then((m) => ({ default: m.OnboardingWizard })),
 );
@@ -512,16 +509,7 @@ function StudioRuntime({
         <VideoExportWizard />
       </Suspense>
       <Suspense fallback={null}>
-        <StripeCheckoutModal />
-      </Suspense>
-      <Suspense fallback={null}>
-        <WalletPanel />
-      </Suspense>
-      <Suspense fallback={null}>
-        <ShopPage />
-      </Suspense>
-      <Suspense fallback={null}>
-        <SubscriptionManager />
+        <BillingModal />
       </Suspense>
       {/* CONCURRENCY_ROADMAP E3 — minimal build-version footer.
           Reads the commit sha vite stamped at build time so "what's

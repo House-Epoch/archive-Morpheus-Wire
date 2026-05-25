@@ -5,10 +5,7 @@ import { bridgeService } from '../services';
 import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
 import {
   AtSign,
-  BadgeDollarSign,
   ChevronLeft,
-  CreditCard,
-  Crown,
   HelpCircle,
   Loader2,
   LogOut,
@@ -16,7 +13,6 @@ import {
   Plus,
   Settings,
   Shield,
-  Store,
   ToggleLeft,
   UserCircle,
   Wallet,
@@ -103,8 +99,7 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
     reports,
     pipelineBlocked,
     workers,
-    openCheckout,
-    openEconomyPanel,
+    openBilling,
   } = useMorpheusStore();
   // Suppress the "blocked" banner while a worker is actively running.
   // Reasoning: when the pipeline auto-heals (Phase 2 schema coerce,
@@ -380,59 +375,11 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
                     role="menuitem"
                     onClick={() => {
                       setProfileOpen(false);
-                      openEconomyPanel('wallet');
+                      openBilling('wallet');
                     }}
                   >
                     <Wallet size={14} />
-                    <span>Wallet</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-profile-row"
-                    role="menuitem"
-                    onClick={() => {
-                      setProfileOpen(false);
-                      openEconomyPanel('shop');
-                    }}
-                  >
-                    <Store size={14} />
-                    <span>Shop</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-profile-row"
-                    role="menuitem"
-                    onClick={() => {
-                      setProfileOpen(false);
-                      openEconomyPanel('subscription');
-                    }}
-                  >
-                    <Crown size={14} />
-                    <span>Subscription</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-profile-row"
-                    role="menuitem"
-                    onClick={() => {
-                      setProfileOpen(false);
-                      openCheckout('credits');
-                    }}
-                  >
-                    <BadgeDollarSign size={14} />
-                    <span>Buy credits</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-profile-row"
-                    role="menuitem"
-                    onClick={() => {
-                      setProfileOpen(false);
-                      openCheckout('plan');
-                    }}
-                  >
-                    <CreditCard size={14} />
-                    <span>Upgrade plan</span>
+                    <span>Billing &amp; Credits</span>
                   </button>
                   <button type="button" className="nav-profile-row is-disabled" role="menuitem" disabled>
                     <Settings size={14} />
