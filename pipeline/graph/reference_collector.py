@@ -25,6 +25,7 @@ from .api import (
     get_frame_prop_records,
 )
 from .schema import CastFrameRole, FrameCastVisible, NarrativeGraph
+from .schema_support import resolve_cast_state_tag
 from .store import GraphStore
 from core.telemetry import current_run_id
 
@@ -215,6 +216,13 @@ def pose_state_from_cast_state(
     elif posture_token == "standing":
         pose_parts.append("neutral")
 
+    # Resolve the state from whichever carrier holds it; reading
+    # active_state_tag alone misses the manifest `/:cast_visible` path that
+    # authors into `state`, which would drop the state from the reference
+    # modifiers while the prompt/variant paths still apply it.
+    resolved_state_tag = resolve_cast_state_tag(
+        cast_state.active_state_tag, getattr(cast_state, "state", "")
+    )
     modifiers: list[str] = []
     for key, value in (
         ("action", cast_state.action),
@@ -227,7 +235,7 @@ def pose_state_from_cast_state(
         ("movement", getattr(cast_state, "movement", None)),
         ("acting_cue", getattr(cast_state, "acting_cue", None)),
         ("voice_quality", getattr(cast_state, "voice_quality", None)),
-        ("state_tag", cast_state.active_state_tag if cast_state.active_state_tag != "base" else ""),
+        ("state_tag", resolved_state_tag if resolved_state_tag != "base" else ""),
         ("clothing_state", cast_state.clothing_state if cast_state.clothing_state != "base" else ""),
     ):
         if value:
