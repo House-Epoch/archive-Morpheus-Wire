@@ -23,6 +23,7 @@ import { MediaImage } from './MediaImage';
 import { TimelineToolbar } from './TimelineToolbar';
 import { ClipContextMenu } from './ClipContextMenu';
 import { EditMediaModal } from './EditMediaModal';
+import { AddFrameModal } from './AddFrameModal';
 import { ExtendClipModal } from './ExtendClipModal';
 import { GapContextMenu } from './GapContextMenu';
 import { RevertHistoryMenu } from './RevertHistoryMenu';
@@ -806,6 +807,7 @@ export function TimelineBar() {
   const [extendModalFrameId, setExtendModalFrameId] = useState<string | null>(null);
   const [transitionModal, setTransitionModal] = useState<{ leftFrameId: string; rightFrameId: string } | null>(null);
   const [historyFrameId, setHistoryFrameId] = useState<string | null>(null);
+  const [addFrameModal, setAddFrameModal] = useState<{ afterFrameId: string | null; beforeFrameId: string | null } | null>(null);
   const [actionStatus, setActionStatus] = useState<string | null>(null);
 
   const projectId = currentProject?.id ?? null;
@@ -836,7 +838,14 @@ export function TimelineBar() {
         setTransitionModal({ leftFrameId: gap.leftFrameId, rightFrameId: gap.rightFrameId });
         return;
       }
-      setActionStatus(`${action} — coming in a follow-up slice`);
+      if (action === 'add_frame') {
+        setAddFrameModal({
+          afterFrameId: gap?.leftFrameId ?? null,
+          beforeFrameId: gap?.rightFrameId ?? null,
+        });
+        return;
+      }
+      setActionStatus(`${action} — not yet wired`);
       window.setTimeout(() => setActionStatus(null), 4000);
     },
     [gapMenu],
@@ -1992,6 +2001,19 @@ export function TimelineBar() {
             window.setTimeout(() => setActionStatus(null), 5000);
           }}
           onClose={() => setHistoryFrameId(null)}
+        />
+      ) : null}
+      {addFrameModal && projectId ? (
+        <AddFrameModal
+          projectId={projectId}
+          afterFrameId={addFrameModal.afterFrameId}
+          beforeFrameId={addFrameModal.beforeFrameId}
+          onSuccess={(outputRel) => {
+            setAddFrameModal(null);
+            setActionStatus(`candidate ✓ → ${outputRel}`);
+            window.setTimeout(() => setActionStatus(null), 6000);
+          }}
+          onClose={() => setAddFrameModal(null)}
         />
       ) : null}
       {actionStatus ? (

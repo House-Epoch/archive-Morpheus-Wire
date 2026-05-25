@@ -58,6 +58,10 @@ from pipeline.agent.skills.media_tools.extend_clip import (
     ExtendClipInput,
     run_extend_clip,
 )
+from pipeline.agent.skills.media_tools.add_frame import (
+    AddFrameInput,
+    run_add_frame,
+)
 from pipeline.agent.skills.media_tools.transition_clips import (
     TransitionClipsInput,
     run_transition_clips,
@@ -121,6 +125,15 @@ class ExtendClipRequest(BaseModel):
 
     extend_seconds: float = Field(gt=0, le=15)
     prompt: str = ""
+
+
+class AddFrameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str = Field(min_length=1)
+    after_frame_id: str | None = None
+    before_frame_id: str | None = None
+    size: str = "landscape_16_9"
 
 
 class TransitionClipsRequest(BaseModel):
@@ -459,6 +472,41 @@ def register_media_tools_routes(app: FastAPI) -> None:
             "frame_id": frame_id,
             "head_rel_path": head_rel,
             "restored_index": index,
+        }
+
+    @app.post("/bridge/projects/{project_id}/frames/add")
+    async def bridge_add_frame(
+        project_id: str,
+        request: Request,
+        body: AddFrameRequest,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+        sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
+        async with httpx.AsyncClient(timeout=180.0) as http_client:
+            result = await run_add_frame(
+                inp=AddFrameInput(
+                    project_id=project_id,
+                    prompt=body.prompt,
+                    after_frame_id=body.after_frame_id,
+                    before_frame_id=body.before_frame_id,
+                    size=body.size,
+                ),
+                project_dir=project_dir,
+                sidecar_url=sidecar_url,
+                http_client=http_client,
+            )
+        return {
+            "output_rel_path": result.output_rel_path,
+            "artifact_id": result.artifact_id,
+            "prediction_id": result.prediction_id,
+            "model": result.model,
+            "after_frame_id": result.after_frame_id,
+            "before_frame_id": result.before_frame_id,
+            "note": result.note,
         }
 
     @app.post("/bridge/projects/{project_id}/clips/transition")

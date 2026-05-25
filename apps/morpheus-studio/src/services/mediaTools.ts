@@ -164,6 +164,39 @@ export interface TransitionClipsResultPayload {
   transition_duration_seconds: number;
 }
 
+export interface AddFrameResultPayload {
+  output_rel_path: string;
+  artifact_id?: string;
+  prediction_id?: string | null;
+  model?: string | null;
+  after_frame_id?: string | null;
+  before_frame_id?: string | null;
+  note?: string;
+}
+
+export async function addFrame(
+  projectId: string,
+  body: {
+    prompt: string;
+    after_frame_id?: string | null;
+    before_frame_id?: string | null;
+    size?: string;
+  },
+): Promise<AddFrameResultPayload> {
+  return bridgeFetch<AddFrameResultPayload>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/frames/add`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        prompt: body.prompt,
+        after_frame_id: body.after_frame_id ?? null,
+        before_frame_id: body.before_frame_id ?? null,
+        size: body.size ?? 'landscape_16_9',
+      }),
+    },
+  );
+}
+
 export interface FrameRevisionEntry {
   index: number;
   rel_path?: string;
