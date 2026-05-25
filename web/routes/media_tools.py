@@ -77,6 +77,7 @@ from pipeline.agent.skills.media_tools.revert_media import (
     RevertMediaInput,
     run_revert_media,
 )
+from web.workspace_state import invalidate_workspace_snapshot_cache
 
 
 async def _resolve_sidecar_url(project_id: str, project_dir: Path) -> str:
@@ -371,6 +372,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
         if not result.reverted:
             raise HTTPException(status_code=404, detail="no revisions available to revert")
         await _sync_committed_head(project_dir, result.head_rel_path)
+        try:
+            invalidate_workspace_snapshot_cache(project_dir)
+        except Exception:
+            pass
         return {
             "frame_id": frame_id,
             "head_rel_path": result.head_rel_path,
@@ -481,6 +486,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
         if result is None:
             raise HTTPException(status_code=404, detail=f"rev_{index} not present")
         await _sync_committed_head(project_dir, head_rel)
+        try:
+            invalidate_workspace_snapshot_cache(project_dir)
+        except Exception:
+            pass
         return {
             "frame_id": frame_id,
             "head_rel_path": head_rel,

@@ -32,6 +32,7 @@ from persistence.media_revisions import (
 )
 from pipeline.graph.store import GraphStore
 from pipeline.graph.runtime_state import mark_frame_composed, save_graph_projection
+from web.workspace_state import invalidate_workspace_snapshot_cache
 
 
 logger = logging.getLogger("agent.operations.mass_edit.commit")
@@ -187,6 +188,16 @@ def commit_chunk_edits(
         _refresh_graph_after_frame_edits(project_dir, committed)
     except Exception:
         logger.exception("commit_chunk_edits: failed refreshing graph projection")
+
+    # Workspace snapshot cache holds the timeline + media URLs for the
+    # studio. Mutating routes that flow through commit_chunk_edits
+    # (edit, regenerate, extend, mass_edit per-chunk) all need this so
+    # the next /api/projects/{id}/workspace call re-materializes with
+    # the new heads rather than serving stale URLs.
+    try:
+        invalidate_workspace_snapshot_cache(project_dir)
+    except Exception:
+        logger.warning("commit_chunk_edits: workspace cache invalidation failed; UI may need a manual refresh")
 
     return CommitOutcome(
         commit_id=commit_id,
