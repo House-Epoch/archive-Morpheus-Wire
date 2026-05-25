@@ -827,14 +827,7 @@ class ReferenceImageCollector:
             )
             return None
 
-        background = getattr(frame, "background", None)
-        camera_facing = ""
-        if background is not None:
-            camera_facing = (
-                getattr(background, "camera_facing", None)
-                or (background.get("camera_facing") if isinstance(background, dict) else "")
-                or ""
-            )
+        camera_facing = str(getattr(frame, "camera_facing", "") or "").strip()
         primary_path: Optional[Path] = None
         location_media_path = (
             str(getattr(loc, "media_path", "") or "").strip()
