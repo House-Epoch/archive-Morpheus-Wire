@@ -84,24 +84,26 @@ def test_runtime_proxy_route_forwards_auth_context_and_strips_hop_headers(tmp_pa
     assert response.headers["x-upstream"] == "yes"
     assert response.headers["x-lease"] == "owned"
     assert "keep-alive" not in response.headers.get("connection", "")
-    assert fake_client.calls == [
-        {
-            "method": "POST",
-            "url": "http://127.0.0.1:4321/api/projects/project-a/frames?mode=test",
-            "headers": {
-                "accept": "*/*",
-                "accept-encoding": "gzip, deflate, br, zstd",
-                "user-agent": "testclient",
-                "x-screenwire-session-id": "session-a",
-                "X-Screenwire-User-Id": "user-a",
-                "X-Screenwire-User-Email": "user@example.com",
-                "X-Screenwire-Session-Id": "session-a",
-                "x-correlation-id": "cid-1",
-            },
-            "content": b"payload",
-            "timeout": None,
-        }
-    ]
+    assert len(fake_client.calls) == 1
+    call = fake_client.calls[0]
+    assert call["method"] == "POST"
+    assert call["url"] == "http://127.0.0.1:4321/api/projects/project-a/frames?mode=test"
+    assert call["content"] == b"payload"
+    assert call["timeout"] is None
+    forwarded = call["headers"]
+    # Auth context is injected and the inbound session id is forwarded upstream.
+    assert forwarded["X-Screenwire-User-Id"] == "user-a"
+    assert forwarded["X-Screenwire-User-Email"] == "user@example.com"
+    assert forwarded["X-Screenwire-Session-Id"] == "session-a"
+    assert forwarded["x-screenwire-session-id"] == "session-a"
+    assert forwarded["x-correlation-id"] == "cid-1"
+    # Hop-by-hop headers are stripped. (accept-encoding is intentionally not
+    # asserted: its value depends on which optional codecs — brotli/zstd — httpx
+    # can decode in the running env, which is irrelevant to proxy behavior.)
+    lowercased = {key.lower() for key in forwarded}
+    assert "connection" not in lowercased
+    assert "host" not in lowercased
+    assert "content-length" not in lowercased
     assert lease_calls == [
         {
             "args": ("project-a", "user-a", "user@example.com", "session-a"),

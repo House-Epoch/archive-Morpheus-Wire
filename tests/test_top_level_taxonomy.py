@@ -31,6 +31,7 @@ ALLOWED_TRACKED_TOP_LEVEL = {
     "observability",
     "persistence",
     "pipeline",
+    "pytest.ini",
     "railway.json",
     "requirements.txt",
     "scripts",
