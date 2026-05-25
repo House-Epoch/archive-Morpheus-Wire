@@ -16,24 +16,30 @@ def test_representative_job_cost_is_frame_dominated():
 
 def test_credit_unit_anchors():
     a = fin.Assumptions()
-    # PAYG sells credits at $0.50; the COGS behind a consumed credit is price/(1+markup).
-    assert abs(a.usd_per_credit_payg - 0.50) < 1e-9
-    assert abs(fin.credit_cost_basis() - 0.50 / 1.75) < 1e-9
+    # PAYG sells credits at $0.06; the COGS behind a consumed credit is price/(1+markup).
+    assert abs(a.usd_per_credit_payg - 0.06) < 1e-9
+    assert abs(fin.credit_cost_basis() - a.usd_per_credit_payg / 1.75) < 1e-9
     # p-image (cheapest action) floors to exactly 1 credit.
     assert fin.job_credits_billed(fin.MODEL_COSTS["prunaai/p-image"]["usd"]) == 1
 
 
 def test_nano_banana_marked_up_prices_match_spec():
-    # nano-banana-2 = $0.07 raw -> $0.13 at +75% (PAYG), $0.09 at +25% (Pro).
+    # nano-banana-2 = $0.07 raw -> $0.13 at PAYG +75%; Pro price tracks Pro markup.
     mc = fin.model_credit_cost("google/nano-banana-2")
     assert abs(mc["raw_usd"] - 0.07) < 1e-9
     assert abs(mc["payg_price_usd"] - 0.1225) < 1e-6   # ~ $0.13
-    assert abs(mc["pro_price_usd"] - 0.0875) < 1e-6     # ~ $0.09
+    assert abs(mc["pro_price_usd"] - round(0.07 * (1 + fin.TIER_MARKUPS["pro"]), 4)) < 1e-9
+
+
+def test_pro_lands_at_25pct_gross_margin():
+    a = fin.Assumptions()
+    base = fin.representative_job_cost(a)["total"]
+    assert abs(fin.job_margin("pro", base, a)["margin_pct"] - 0.25) < 1e-6
 
 
 def test_tier_credit_price_is_discounted_for_subscribers():
-    # PAYG pays full $0.50; higher tiers pay strictly less per credit.
-    assert abs(fin.tier_credit_price("payg") - 0.50) < 1e-9
+    # PAYG pays the full anchor price; higher tiers pay strictly less per credit.
+    assert abs(fin.tier_credit_price("payg") - fin.USD_PER_CREDIT_PAYG) < 1e-9
     prices = [fin.tier_credit_price(t) for t in ("payg", "starter", "creator", "pro")]
     assert prices == sorted(prices, reverse=True)  # monotonically cheaper
     assert prices[-1] < prices[0]
@@ -73,8 +79,9 @@ def test_utilization_sensitivity_rises_as_use_falls():
 
 def test_credit_packs_round_at_payg_price():
     packs = fin.credit_packs()
-    assert packs["spark"]["credits"] == 10    # $4.99 / $0.50
-    assert packs["supernova"]["credits"] == 200  # $99.99 / $0.50
+    payg = fin.USD_PER_CREDIT_PAYG
+    assert packs["spark"]["credits"] == round(4.99 / payg)
+    assert packs["supernova"]["credits"] == round(99.99 / payg)
 
 
 def test_project_year_shape_and_growth():

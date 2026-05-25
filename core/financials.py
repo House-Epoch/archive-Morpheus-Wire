@@ -38,18 +38,19 @@ from typing import Any
 # ---------------------------------------------------------------------------
 
 # What a PAYG user pays per credit. The single anchor the rest derives from.
-USD_PER_CREDIT_PAYG = 0.50
+USD_PER_CREDIT_PAYG = 0.06
 
 # The base markup baked into the (uniform) per-job credit count. PAYG margin.
 BASE_MARKUP = 0.75
 
-# Per-tier markup = the realized gross margin on jobs/credits for that tier.
+# Per-tier markup (on provider cost). Realized gross margin = markup / (1 + markup).
+# Pro is set to 1/3 so the highest sub tier lands at exactly 25% gross margin.
 TIER_MARKUPS: dict[str, float] = {
     "payg": 0.75,
     "trial": 0.75,
     "starter": 0.50,
     "creator": 0.35,
-    "pro": 0.25,
+    "pro": 1.0 / 3.0,
 }
 
 # Monthly subscription price (USD). PAYG/trial have no recurring fee.

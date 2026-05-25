@@ -165,14 +165,24 @@ def build(out_dir: str, with_png: bool = True) -> tuple[str, str | None]:
     r += 1
     ws.cell(row=r, column=1, value="How the model works").font = H2
     r += 1
+    cppayg = a.usd_per_credit_payg
+    basem = a.base_markup
+    cbasis = summary["credit_cost_basis"]
+    tprices = {t: summary["tiers"][t]["credit_price"] for t in summary["tiers"]}
+    tmargin = {t: summary["tiers"][t]["job_margin"]["margin_pct"] for t in summary["tiers"]}
+    trial_cost = round(summary["tiers"]["trial"]["bundle_credits"] * cbasis, 2)
     findings = [
-        "1 credit = $0.50 to PAYG users. Credits embed the markup; the COGS behind a consumed credit is $0.50 / 1.75 = $0.286.",
-        "Every job consumes a UNIFORM credit count (raw_cost x 1.75 / $0.50). The cheapest action (p-image) floors to 1 credit.",
-        "The subscription discount is a lower $/credit, not fewer credits: Starter $0.43, Creator $0.39, Pro $0.36 vs PAYG $0.50.",
-        "Realized gross margin per tier = the tier markup: PAYG 75%, Starter 50%, Creator 35%, Pro 25%. No tier loses money per job.",
+        f"1 credit = ${cppayg:.2f} to PAYG users. Credits embed the markup; the COGS behind a consumed credit is "
+        f"${cppayg:.2f} / {1 + basem:.2f} = ${cbasis:.4f}.",
+        f"Every job consumes a UNIFORM credit count (raw_cost x {1 + basem:.2f} / ${cppayg:.2f}). The cheapest action "
+        "(p-image) floors to 1 credit.",
+        f"The subscription discount is a lower $/credit, not fewer credits: Starter ${tprices['starter']:.4f}, "
+        f"Creator ${tprices['creator']:.4f}, Pro ${tprices['pro']:.4f} vs PAYG ${tprices['payg']:.4f}.",
+        f"Realized gross margin per tier: PAYG {tmargin['payg']*100:.0f}%, Starter {tmargin['starter']*100:.0f}%, "
+        f"Creator {tmargin['creator']*100:.0f}%, Pro {tmargin['pro']*100:.0f}% (the highest sub tier is set to land at 25%).",
         "Subscribers get a monthly bundle (= monthly price / tier $/credit) priced at the tier rate, plus reduced-price top-ups.",
         "Bundles are margin-priced, so utilization only moves margin UP from the markup floor — unused credits are breakage upside.",
-        "Trials are a controlled cost: capped at the $5 free grant (~$2.86 of provider cost).",
+        f"Trials are a controlled cost: capped at the ${fin.TRIAL_GRANT_USD:.0f} free grant (~${trial_cost:.2f} of provider cost).",
     ]
     for f in findings:
         cell = ws.cell(row=r, column=1, value="•  " + f)
@@ -292,7 +302,7 @@ def build(out_dir: str, with_png: bool = True) -> tuple[str, str | None]:
     # ======================= 3. Model Costs =======================
     mc = wb.create_sheet("Model Costs")
     _title(mc, "AI model unit costs (what we pay) + credit pricing",
-           "Replicate image/video + xAI grok-4.3 tokens. Credits = ROUNDUP(raw x 1.75 / $0.50).")
+           f"Replicate image/video + xAI grok-4.3 tokens. Credits = ROUNDUP(raw x {1 + a.base_markup:.2f} / ${a.usd_per_credit_payg:.2f}).")
     _header_row(mc, 4, ["Model", "Unit", "USD / unit", "Credits", "PAYG $ (+75%)", "Pro $ (+25%)", "Used for"])
     rr = 5
     mcredits = summary["model_credit_costs"]
@@ -484,7 +494,7 @@ def _build_png(out_dir: str, summary: dict) -> str:
     colors = ["#1F9D63" if m >= 0 else "#D64545" for m in job_margins]
     ax2.bar(names, job_margins, color=colors)
     ax2.axhline(0, color="#14223A", lw=1)
-    ax2.set_title("Per-job gross margin by tier (= tier markup)"); ax2.set_ylabel("Margin %")
+    ax2.set_title("Per-job gross margin by tier"); ax2.set_ylabel("Margin %")
     for i, m in enumerate(job_margins):
         ax2.text(i, m + 1, f"{m:.0f}%", ha="center", fontweight="bold")
 
