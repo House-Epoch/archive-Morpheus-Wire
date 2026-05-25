@@ -112,8 +112,10 @@ Manifest-agent ledger rules apply here:
   another `cast_<id>` (must also be in frame OR off-screen),
   a `prop_<id>` in frame, `camera`, `off_screen`, or a generic
   noun ("crowd", "horizon", "distance").
-- Vary the camera direction across frames within the scene — same
-  direction for >2 consecutive frames is a craft failure.
+- Vary the camera direction on EVERY frame within the scene: no two
+  consecutive frames may share `cam_direction`. A deterministic post-pass
+  enforces this and will rotate any repeat, but author distinct,
+  motivated angles so the enforced value is the one you intended.
 - Vary which cast holds primary visual focus; don't keep the same
   cast as `[0]` of `cast_in_frame` for the entire scene.
 

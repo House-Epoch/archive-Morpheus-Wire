@@ -7,6 +7,7 @@ from pipeline.graph.directional import (
     resolve_directional_view,
 )
 from pipeline.graph.parser.core import extract_frame_markers
+from pipeline.graph.phase2_node_rep import _enforce_camera_movement
 from pipeline.graph.prompt_assembler import assemble_image_prompt
 from pipeline.graph.prompt_assembler.core import _resolve_world_position
 from pipeline.graph.schema import BeatNode, FrameCastVisible, FrameNode
@@ -51,6 +52,34 @@ def test_resolve_world_position_combines_facing_and_screen_side() -> None:
     # No facing or no screen side -> no anchor.
     assert _resolve_world_position("", "frame_left_third") is None
     assert _resolve_world_position("north", "frame_center") is None
+
+
+def test_enforce_camera_movement_breaks_locked_camera() -> None:
+    markers = [
+        {"local_frame": 1, "cam_direction": "north"},
+        {"local_frame": 2, "cam_direction": "north"},
+        {"local_frame": 3, "cam_direction": "north"},
+        {"local_frame": 4, "cam_direction": "north"},
+        {"local_frame": 5, "cam_direction": "north"},
+    ]
+    adjusted = _enforce_camera_movement(markers)
+    cams = [m["cam_direction"] for m in markers]
+    # No two consecutive frames share a camera facing — the core guarantee.
+    assert all(a != b for a, b in zip(cams, cams[1:])), cams
+    assert adjusted > 0
+    # First frame's intended angle is preserved.
+    assert cams[0] == "north"
+
+
+def test_enforce_camera_movement_leaves_varied_sequence_untouched() -> None:
+    markers = [
+        {"local_frame": 1, "cam_direction": "east"},
+        {"local_frame": 2, "cam_direction": "north"},
+        {"local_frame": 3, "cam_direction": "west"},
+    ]
+    adjusted = _enforce_camera_movement(markers)
+    assert adjusted == 0
+    assert [m["cam_direction"] for m in markers] == ["east", "north", "west"]
 
 
 def test_parser_threads_cam_direction_into_structured_camera_facing() -> None:

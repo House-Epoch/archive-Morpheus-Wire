@@ -1620,6 +1620,35 @@ def _normalize_cam_direction(value: Any, fallback_index: int = 0) -> str:
     return CAM_DIRECTION_VOCAB[fallback_index % len(CAM_DIRECTION_VOCAB)]
 
 
+def _enforce_camera_movement(markers: list[dict[str, Any]]) -> int:
+    """Guarantee the camera moves on every frame within a scene.
+
+    Walks the scene's markers in local_frame order; whenever a frame repeats
+    the previous frame's cam_direction it is rotated to the next distinct
+    cardinal so no two consecutive frames share a camera facing. Returns the
+    number of cam_directions adjusted. Mutates markers in place.
+    """
+    ordered = sorted(markers, key=lambda m: m.get("local_frame", 0))
+    adjusted = 0
+    prev: Optional[str] = None
+    for marker in ordered:
+        cam = _normalize_cam_direction(
+            marker.get("cam_direction"), int(marker.get("local_frame") or 1) - 1
+        )
+        if prev is not None and cam == prev:
+            start = CAM_DIRECTION_VOCAB.index(cam)
+            for step in range(1, len(CAM_DIRECTION_VOCAB) + 1):
+                candidate = CAM_DIRECTION_VOCAB[(start + step) % len(CAM_DIRECTION_VOCAB)]
+                if candidate != prev:
+                    cam = candidate
+                    break
+            adjusted += 1
+        if cam != marker.get("cam_direction"):
+            marker["cam_direction"] = cam
+        prev = cam
+    return adjusted
+
+
 def _parse_assignment_map(raw: Any) -> dict[str, str]:
     out: dict[str, str] = {}
     text = str(raw or "").strip()
@@ -5268,6 +5297,14 @@ async def run_phase2_node_rep(
 
     dialogue_turns_bound = _apply_dialogue_plan_to_stagers(spawn, prose_results, stager_results)
     summary["dialogue_turns_bound"] = dialogue_turns_bound
+
+    # Force camera movement: no two consecutive frames within a scene may
+    # share a cam_direction. The stager LLM is only instructed to vary, so a
+    # degenerate/locked sequence would otherwise pass straight through.
+    cams_adjusted = 0
+    for s_result in stager_results:
+        cams_adjusted += _enforce_camera_movement(s_result.get("markers") or [])
+    summary["camera_moves_enforced"] = cams_adjusted
 
     # ── TIER 2: Per-frame contract shells ────────────────────────────
     # Walk stager outputs in scene order to build the frame spawn list
