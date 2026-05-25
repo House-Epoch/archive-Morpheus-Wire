@@ -31,6 +31,7 @@ from pipeline.agent.skills.media_tools.revert_media import (
     run_revert_media,
 )
 from persistence.media_revisions import archive_head
+from web.routes import media_tools as media_tools_routes
 from web.routes.media_tools import RevertFrameRequest
 
 
@@ -326,6 +327,68 @@ async def test_ensure_media_head_local_hydrates_canonical_head_path(
 
     assert result == tmp_path / head_rel_path
     assert result.read_bytes() == b"remote-head"
+
+
+@pytest.mark.asyncio
+async def test_add_frame_syncs_generated_image_and_spliced_manifest(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    synced: list[str] = []
+
+    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
+        synced.append(rel_path)
+
+    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
+
+    await media_tools_routes._sync_add_frame_outputs(
+        tmp_path,
+        output_rel_path="frames/composed/f_007_gen.png",
+        inserted_in_manifest=True,
+    )
+
+    assert synced == ["frames/composed/f_007_gen.png", "project_manifest.json"]
+
+
+@pytest.mark.asyncio
+async def test_add_frame_without_manifest_splice_syncs_only_generated_image(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    synced: list[str] = []
+
+    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
+        synced.append(rel_path)
+
+    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
+
+    await media_tools_routes._sync_add_frame_outputs(
+        tmp_path,
+        output_rel_path="frames/composed/f_007_gen.png",
+        inserted_in_manifest=False,
+    )
+
+    assert synced == ["frames/composed/f_007_gen.png"]
+
+
+@pytest.mark.asyncio
+async def test_transition_output_is_synced_to_storage(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    synced: list[str] = []
+
+    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
+        synced.append(rel_path)
+
+    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
+
+    await media_tools_routes._sync_transition_output(
+        tmp_path,
+        "video/transitions/f_001_to_f_002_20260525123456.mp4",
+    )
+
+    assert synced == ["video/transitions/f_001_to_f_002_20260525123456.mp4"]
 
 
 def test_commit_chunk_edits_preflights_missing_artifacts_without_partial_commit(
