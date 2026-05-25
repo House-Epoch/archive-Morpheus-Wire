@@ -562,13 +562,22 @@ Landed in sub-slices E-1 through E-8:
   the two source clip slots with the merged seedance output, or
   splitting it back into per-clip tail/head pieces, still needs the
   same scene-pack plumbing as `add_frame`.
-- **Slice D — agent chat integration** — registering the new tool
-  groups (`MEDIA_TOOL_SKILLS`, `CONTEXT_QUERY_TOOLS`, `EVALUATORS`,
-  per-frame mutation skills, operations) in
-  `pipeline/llm/project_tools.py` so the Morpheus chat agent can
-  invoke them via natural-language tool calls. v1 of every action
-  is reachable from the studio UI; chat-driven invocation is a
-  separate slice.
+- ~~**Slice D — agent chat integration**~~ — **DONE**. New module
+  `pipeline/llm/media_tools_agent.py` exports
+  `build_media_tools_agent_tools()` (12 OpenAI-style tool specs) and
+  `make_media_tools_agent_handlers(project_root=...)` (sync handlers
+  that wrap the async skill/operation entrypoints via `asyncio.run`).
+  Wired into `pipeline/llm/project_tools.py:build_project_tools` and
+  `make_project_tool_executor`. `_MUTATING_PROJECT_TOOLS` extended
+  with the 8 mutating media tools (edit_frame, regenerate_frame,
+  extend_clip, revert_frame, restore_frame_revision, transition_clips,
+  add_frame, run_mass_edit) so the existing `allow_mutations=False`
+  read-only mode correctly drops them and keeps only the 4 read
+  tools (read_timeline_state, read_creative_brief, read_frame_media,
+  list_frame_revisions). Owner derived from `project_root.parent.name`.
+  Live-verified: 12/12 tools register, 4/4 in read-only mode, three
+  read tools (timeline / brief / revisions) fire end-to-end through
+  the executor with proper morpheus_tool_call telemetry.
 - **MCP packaging** of skills / context tools / operations — deferred
   per spec; revisit when a non-agent caller (CLI, external agent)
   needs them.

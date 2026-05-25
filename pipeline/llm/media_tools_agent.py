@@ -1,0 +1,541 @@
+"""Morpheus chat-agent bindings for the Media-Tools surface.
+
+Surfaces every media-tool operation, skill, and read primitive as a
+function-calling tool the chat agent can invoke via natural language.
+Read tools are pure synchronous calls into the persistence-backed
+context layer. Mutating tools wrap the async skill / operation
+entrypoints with ``asyncio.run`` — the executor is sync (the chat
+agent loop is not inside an event loop), so this is safe.
+
+Surface, in the same grouping the spec defines:
+
+Read (context-query layer):
+    read_timeline_state      → ordered frame list + per-slot media refs
+    read_creative_brief      → project's creative brief snapshot
+    read_frame_media         → per-frame head image metadata
+    list_frame_revisions     → 0..3 prior versions of a frame (size + path)
+
+Mutate (skills):
+    edit_frame               → single-frame edit + commit
+    regenerate_frame         → re-render from stored prompt + commit
+    extend_clip              → extend a video clip + commit
+    revert_frame             → swap head ↔ rev_0
+    restore_frame_revision   → rotate any rev_N into the head slot
+    transition_clips         → seedance AI transition (standalone preview)
+    add_frame                → generate candidate + manifest splice
+
+Operation:
+    run_mass_edit            → dispatch the chunked operation; returns
+                               MassEditResult inline (the agent waits)
+
+The chat agent owns the framing — these tools just do the mechanical
+work. No LLM reasoning lives inside any tool body.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from pathlib import Path
+from typing import Any, Callable
+
+import httpx
+
+
+logger = logging.getLogger("pipeline.llm.media_tools_agent")
+
+
+def build_media_tools_agent_tools() -> list[dict[str, Any]]:
+    """OpenAI-style tool specs for the chat agent's function-calling surface."""
+    return [
+        {
+            "type": "function",
+            "name": "read_timeline_state",
+            "description": "Return the project's timeline as an ordered list of frames with per-slot media references. Use this to ground reasoning before suggesting any frame-level edit.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+        {
+            "type": "function",
+            "name": "read_creative_brief",
+            "description": "Return the project's creative brief (title, logline, synopsis, tone, genre, source documents).",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+        {
+            "type": "function",
+            "name": "read_frame_media",
+            "description": "Return head-image metadata for a single frame: rel_path, local_abs_path, local_exists, storage_object_path, checksum_sha256. Use to confirm a frame's media is local before triggering an edit.",
+            "parameters": {
+                "type": "object",
+                "properties": {"frame_id": {"type": "string"}},
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "list_frame_revisions",
+            "description": "Return the ≤3 retained prior revisions of a frame as {index, rel_path, size_bytes}. Use to decide whether revert/restore is available.",
+            "parameters": {
+                "type": "object",
+                "properties": {"frame_id": {"type": "string"}},
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "edit_frame",
+            "description": "Apply a user-style edit prompt to a frame's head image. The prior bytes are archived to the 3-deep revision stack and the new render becomes the new head. Returns the new artifact + commit_id.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "user_prompt": {"type": "string", "minLength": 1},
+                },
+                "required": ["frame_id", "user_prompt"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_frame",
+            "description": "Re-render a frame from its stored prompt (clean re-roll). Optional override prompt + seed. Same commit semantics as edit_frame.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "prompt": {"type": "string"},
+                    "reuse_seed": {"type": "boolean"},
+                    "seed": {"type": "integer"},
+                },
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "extend_clip",
+            "description": "Extend a video clip by N seconds (1..15) via /internal/extend-video. Optional motion / mood prompt biases the continuation.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "extend_seconds": {"type": "number", "minimum": 0.5, "maximum": 15},
+                    "prompt": {"type": "string"},
+                },
+                "required": ["frame_id", "extend_seconds"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "revert_frame",
+            "description": "One-step undo. Swaps the current head with rev_0. Calling twice returns to the original state.",
+            "parameters": {
+                "type": "object",
+                "properties": {"frame_id": {"type": "string"}},
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "restore_frame_revision",
+            "description": "Rotate a specific revision (index 0..2) back into the head slot. The displaced head moves to rev_0; intermediate revisions shift down.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "index": {"type": "integer", "minimum": 0, "maximum": 2},
+                },
+                "required": ["frame_id", "index"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "transition_clips",
+            "description": "Generate an AI transition between two adjacent video clips via Replicate bytedance/seedance-2.0-fast. Uses the last frame of the left clip and first frame of the right clip as anchors plus a baked-in organic-flow prompt. Returns the path of the new transition preview clip (timeline integration is manual).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "left_frame_id": {"type": "string"},
+                    "right_frame_id": {"type": "string"},
+                    "duration_seconds": {
+                        "type": "number",
+                        "description": "-1 lets the model choose; otherwise 2..10",
+                    },
+                    "user_prompt": {"type": "string", "description": "Optional additional direction"},
+                },
+                "required": ["left_frame_id", "right_frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "add_frame",
+            "description": "Generate a new candidate image from a prompt and splice it into project_manifest.json between the chosen anchors. Bumps subsequent sequenceIndex and inherits scene/cast/location from the neighbor.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prompt": {"type": "string", "minLength": 1},
+                    "after_frame_id": {"type": "string"},
+                    "before_frame_id": {"type": "string"},
+                    "size": {"type": "string"},
+                },
+                "required": ["prompt"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "run_mass_edit",
+            "description": "Dispatch the chunked mass_edit operation: vision-evaluator pass across ≤8-frame chunks, per-frame edit_media fan-out, per-chunk atomic manifest commit. Runs inline and returns the full MassEditResult when complete. Use for sweeping a project for visual consistency.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Scope. Omit to apply to all timeline frames.",
+                    },
+                    "chunk_size": {"type": "integer", "minimum": 1, "maximum": 8},
+                },
+                "required": [],
+            },
+        },
+    ]
+
+
+def _owner_user_id_from(project_root: Path) -> str:
+    # PROJECTS_ROOT / {owner_user_id} / {project_id}
+    try:
+        return project_root.resolve().parent.name
+    except Exception:
+        return ""
+
+
+def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable[..., Any]]:
+    """Sync handlers the executor's tool_map merges in.
+
+    Each handler accepts **kwargs (matching the project_tools.py
+    convention), runs the underlying async skill / operation via
+    ``asyncio.run``, and returns a JSON-serializable dict.
+    """
+
+    # Local imports keep optional deps out of the project_tools.py
+    # critical path until an agent actually invokes a media tool.
+    from pipeline.agent.context.read_creative_brief import read_creative_brief
+    from pipeline.agent.context.read_media_metadata import read_media_metadata
+    from pipeline.agent.context.read_timeline_state import read_timeline_state
+    from pipeline.agent.operations.mass_edit.commit import (
+        EditPair, commit_chunk_edits,
+    )
+    from pipeline.agent.operations.mass_edit.operation import run_mass_edit
+    from pipeline.agent.operations.mass_edit.schema import (
+        FrameScope, MassEditInput,
+    )
+    from pipeline.agent.operations.media_tools.revisions import (
+        restore_revision_at_index,
+        revision_paths,
+    )
+    from pipeline.agent.operations.media_tools.sidecar import (
+        resolve_sidecar_url,
+    )
+    from pipeline.agent.skills.media_tools._schema import MediaRef
+    from pipeline.agent.skills.media_tools.add_frame import (
+        AddFrameInput, run_add_frame,
+    )
+    from pipeline.agent.skills.media_tools.edit_media import (
+        EditMediaInput, run_edit_media,
+    )
+    from pipeline.agent.skills.media_tools.extend_clip import (
+        ExtendClipInput, run_extend_clip,
+    )
+    from pipeline.agent.skills.media_tools.regenerate_media import (
+        RegenerateMediaInput, run_regenerate_media,
+    )
+    from pipeline.agent.skills.media_tools.revert_media import (
+        RevertMediaInput, run_revert_media,
+    )
+    from pipeline.agent.skills.media_tools.transition_clips import (
+        TransitionClipsInput, run_transition_clips,
+    )
+    from media.paths import frame_image_path, frame_video_path
+    from pipeline.llm.xai_client import XAIClient
+
+    project_dir = project_root.resolve()
+    project_id = project_dir.name
+    owner_user_id = _owner_user_id_from(project_dir)
+
+    def _media_ref_for_frame(frame_id: str, kind: str = "image") -> MediaRef:
+        rel = frame_image_path(frame_id) if kind == "image" else frame_video_path(frame_id)
+        return MediaRef(
+            project_id=project_id,
+            media_id=f"frame:{frame_id}",
+            kind=kind,
+            rel_path=rel,
+        )
+
+    def _sidecar_url() -> str:
+        return asyncio.run(resolve_sidecar_url(project_id, project_dir))
+
+    # ---- Read tools (pure sync where possible) ----
+
+    def _read_timeline() -> dict[str, Any]:
+        return read_timeline_state(project_id, project_dir).body
+
+    def _read_brief() -> dict[str, Any]:
+        return read_creative_brief(project_id, project_dir).body
+
+    def _read_frame_media(*, frame_id: str) -> dict[str, Any]:
+        snap = asyncio.run(read_media_metadata(project_id, project_dir, frame_id))
+        return snap.body
+
+    def _list_frame_revisions(*, frame_id: str) -> dict[str, Any]:
+        head_rel = frame_image_path(frame_id)
+        revs = revision_paths(project_dir, head_rel)
+        return {
+            "frame_id": frame_id,
+            "revisions": [
+                {
+                    "index": i,
+                    "rel_path": str(p.relative_to(project_dir)),
+                    "size_bytes": p.stat().st_size if p.exists() else 0,
+                }
+                for i, p in enumerate(revs)
+            ],
+        }
+
+    # ---- Mutating skills (async-wrapped) ----
+
+    def _edit_frame(*, frame_id: str, user_prompt: str) -> dict[str, Any]:
+        head_rel = frame_image_path(frame_id)
+        async def go() -> dict[str, Any]:
+            sidecar_url = await resolve_sidecar_url(project_id, project_dir)
+            async with httpx.AsyncClient(timeout=300.0) as http:
+                result = await run_edit_media(
+                    inp=EditMediaInput(
+                        media_ref=_media_ref_for_frame(frame_id),
+                        user_prompt=user_prompt,
+                    ),
+                    project_dir=project_dir,
+                    sidecar_url=sidecar_url,
+                    http_client=http,
+                )
+            outcome = commit_chunk_edits(
+                project_dir,
+                [EditPair(head_rel_path=head_rel, new_artifact_rel_path=result.output_rel_path)],
+            )
+            return {
+                "frame_id": frame_id,
+                "head_rel_path": head_rel,
+                "artifact_id": result.artifact_id,
+                "prediction_id": result.prediction_id,
+                "model": result.model,
+                "manifest_commit_id": outcome.commit_id,
+                "committed": not outcome.failed_pairs,
+                "failure": outcome.failed_pairs[0][1] if outcome.failed_pairs else None,
+            }
+        return asyncio.run(go())
+
+    def _regenerate_frame(
+        *, frame_id: str, prompt: str | None = None,
+        reuse_seed: bool = False, seed: int | None = None,
+    ) -> dict[str, Any]:
+        head_rel = frame_image_path(frame_id)
+        async def go() -> dict[str, Any]:
+            effective_prompt = prompt
+            if not effective_prompt:
+                snap = read_timeline_state(project_id, project_dir)
+                for frame in snap.body.get("frames") or []:
+                    fid = frame.get("id") or frame.get("frameId") or frame.get("frame_id")
+                    if fid == frame_id:
+                        effective_prompt = frame.get("prompt") or frame.get("prompt_text") or ""
+                        break
+            if not effective_prompt:
+                return {"error": f"frame {frame_id} has no prompt; pass one explicitly"}
+            sidecar_url = await resolve_sidecar_url(project_id, project_dir)
+            async with httpx.AsyncClient(timeout=300.0) as http:
+                result = await run_regenerate_media(
+                    inp=RegenerateMediaInput(
+                        media_ref=_media_ref_for_frame(frame_id),
+                        prompt=effective_prompt,
+                        reuse_seed=reuse_seed,
+                        seed=seed,
+                    ),
+                    project_dir=project_dir,
+                    sidecar_url=sidecar_url,
+                    http_client=http,
+                )
+            outcome = commit_chunk_edits(
+                project_dir,
+                [EditPair(head_rel_path=head_rel, new_artifact_rel_path=result.output_rel_path)],
+            )
+            return {
+                "frame_id": frame_id,
+                "head_rel_path": head_rel,
+                "prediction_id": result.prediction_id,
+                "model": result.model,
+                "manifest_commit_id": outcome.commit_id,
+                "prompt_used": effective_prompt,
+                "committed": not outcome.failed_pairs,
+            }
+        return asyncio.run(go())
+
+    def _extend_clip(*, frame_id: str, extend_seconds: float, prompt: str = "") -> dict[str, Any]:
+        head_rel = frame_video_path(frame_id)
+        async def go() -> dict[str, Any]:
+            sidecar_url = await resolve_sidecar_url(project_id, project_dir)
+            async with httpx.AsyncClient(timeout=600.0) as http:
+                result = await run_extend_clip(
+                    inp=ExtendClipInput(
+                        media_ref=_media_ref_for_frame(frame_id, kind="video"),
+                        extend_seconds=extend_seconds,
+                        prompt=prompt,
+                    ),
+                    project_dir=project_dir,
+                    sidecar_url=sidecar_url,
+                    http_client=http,
+                )
+            outcome = commit_chunk_edits(
+                project_dir,
+                [EditPair(head_rel_path=head_rel, new_artifact_rel_path=result.output_rel_path)],
+            )
+            return {
+                "frame_id": frame_id,
+                "head_rel_path": head_rel,
+                "added_seconds": result.added_seconds,
+                "prediction_id": result.prediction_id,
+                "model": result.model,
+                "manifest_commit_id": outcome.commit_id,
+                "committed": not outcome.failed_pairs,
+            }
+        return asyncio.run(go())
+
+    def _revert_frame(*, frame_id: str) -> dict[str, Any]:
+        result = run_revert_media(
+            inp=RevertMediaInput(media_ref=_media_ref_for_frame(frame_id), steps_back=1),
+            project_dir=project_dir,
+        )
+        return {
+            "frame_id": frame_id,
+            "head_rel_path": result.head_rel_path,
+            "reverted": result.reverted,
+            "revisions_remaining": result.revisions_remaining,
+        }
+
+    def _restore_frame_revision(*, frame_id: str, index: int) -> dict[str, Any]:
+        head_rel = frame_image_path(frame_id)
+        out = restore_revision_at_index(project_dir, head_rel, int(index))
+        if out is None:
+            return {"frame_id": frame_id, "restored": False, "reason": f"rev_{index} not present"}
+        return {"frame_id": frame_id, "restored": True, "restored_index": int(index)}
+
+    def _transition_clips(
+        *, left_frame_id: str, right_frame_id: str,
+        duration_seconds: float = -1.0, user_prompt: str = "",
+    ) -> dict[str, Any]:
+        async def go() -> dict[str, Any]:
+            sidecar_url = await resolve_sidecar_url(project_id, project_dir)
+            async with httpx.AsyncClient(timeout=900.0) as http:
+                result = await run_transition_clips(
+                    inp=TransitionClipsInput(
+                        left_clip=_media_ref_for_frame(left_frame_id, kind="video"),
+                        right_clip=_media_ref_for_frame(right_frame_id, kind="video"),
+                        duration_seconds=duration_seconds,
+                        user_prompt=user_prompt,
+                    ),
+                    project_dir=project_dir,
+                    sidecar_url=sidecar_url,
+                    http_client=http,
+                )
+            return {
+                "output_rel_path": result.output_rel_path,
+                "prediction_id": result.prediction_id,
+                "model": result.model,
+                "left_duration_seconds": result.left_duration_seconds,
+                "right_duration_seconds": result.right_duration_seconds,
+            }
+        return asyncio.run(go())
+
+    def _add_frame(
+        *, prompt: str, after_frame_id: str | None = None,
+        before_frame_id: str | None = None, size: str = "landscape_16_9",
+    ) -> dict[str, Any]:
+        async def go() -> dict[str, Any]:
+            sidecar_url = await resolve_sidecar_url(project_id, project_dir)
+            async with httpx.AsyncClient(timeout=180.0) as http:
+                result = await run_add_frame(
+                    inp=AddFrameInput(
+                        project_id=project_id,
+                        prompt=prompt,
+                        after_frame_id=after_frame_id,
+                        before_frame_id=before_frame_id,
+                        size=size,
+                    ),
+                    project_dir=project_dir,
+                    sidecar_url=sidecar_url,
+                    http_client=http,
+                )
+            return {
+                "frame_id": result.frame_id,
+                "output_rel_path": result.output_rel_path,
+                "sequence_index": result.sequence_index,
+                "inserted_in_manifest": result.inserted_in_manifest,
+                "prediction_id": result.prediction_id,
+                "model": result.model,
+            }
+        return asyncio.run(go())
+
+    def _run_mass_edit(
+        *, frame_ids: list[str] | None = None, chunk_size: int = 8,
+    ) -> dict[str, Any]:
+        scope: Any = "all_frames" if not frame_ids else FrameScope(frame_ids=list(frame_ids))
+        inp = MassEditInput(
+            project_id=project_id, scope=scope, chunk_size=int(chunk_size),
+        )
+        async def go() -> dict[str, Any]:
+            sidecar_url = await resolve_sidecar_url(project_id, project_dir)
+            xai = XAIClient()
+            async with httpx.AsyncClient(timeout=900.0) as http:
+                result = await run_mass_edit(
+                    inp=inp, project_dir=project_dir, sidecar_url=sidecar_url,
+                    xai_client=xai, http_client=http,
+                )
+            return result.model_dump(mode="json")
+        return asyncio.run(go())
+
+    return {
+        "read_timeline_state": lambda **_: _read_timeline(),
+        "read_creative_brief": lambda **_: _read_brief(),
+        "read_frame_media": lambda **kw: _read_frame_media(frame_id=str(kw["frame_id"])),
+        "list_frame_revisions": lambda **kw: _list_frame_revisions(frame_id=str(kw["frame_id"])),
+        "edit_frame": lambda **kw: _edit_frame(
+            frame_id=str(kw["frame_id"]), user_prompt=str(kw["user_prompt"]),
+        ),
+        "regenerate_frame": lambda **kw: _regenerate_frame(
+            frame_id=str(kw["frame_id"]),
+            prompt=kw.get("prompt"),
+            reuse_seed=bool(kw.get("reuse_seed", False)),
+            seed=kw.get("seed"),
+        ),
+        "extend_clip": lambda **kw: _extend_clip(
+            frame_id=str(kw["frame_id"]),
+            extend_seconds=float(kw["extend_seconds"]),
+            prompt=str(kw.get("prompt") or ""),
+        ),
+        "revert_frame": lambda **kw: _revert_frame(frame_id=str(kw["frame_id"])),
+        "restore_frame_revision": lambda **kw: _restore_frame_revision(
+            frame_id=str(kw["frame_id"]),
+            index=int(kw["index"]),
+        ),
+        "transition_clips": lambda **kw: _transition_clips(
+            left_frame_id=str(kw["left_frame_id"]),
+            right_frame_id=str(kw["right_frame_id"]),
+            duration_seconds=float(kw.get("duration_seconds", -1.0)),
+            user_prompt=str(kw.get("user_prompt") or ""),
+        ),
+        "add_frame": lambda **kw: _add_frame(
+            prompt=str(kw["prompt"]),
+            after_frame_id=kw.get("after_frame_id"),
+            before_frame_id=kw.get("before_frame_id"),
+            size=str(kw.get("size") or "landscape_16_9"),
+        ),
+        "run_mass_edit": lambda **kw: _run_mass_edit(
+            frame_ids=kw.get("frame_ids"),
+            chunk_size=int(kw.get("chunk_size", 8)),
+        ),
+    }

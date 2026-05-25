@@ -212,6 +212,15 @@ _MUTATING_PROJECT_TOOLS = {
     "regenerate_prop_reference",
     "write_project_file",
     "append_project_file",
+    # Media-Tools surface — chat agent's mutating bindings (slice D)
+    "edit_frame",
+    "regenerate_frame",
+    "extend_clip",
+    "revert_frame",
+    "restore_frame_revision",
+    "transition_clips",
+    "add_frame",
+    "run_mass_edit",
 }
 
 
@@ -920,6 +929,11 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
                 },
             },
         ])
+    # Media-Tools surface (slice D): append read + mutating bindings for
+    # the chat agent. The mutating subset is gated by allow_mutations
+    # below — read tools stay regardless.
+    from pipeline.llm.media_tools_agent import build_media_tools_agent_tools
+    tools.extend(build_media_tools_agent_tools())
     if not allow_mutations:
         tools = [tool for tool in tools if str(tool.get("name") or "") not in _MUTATING_PROJECT_TOOLS]
     return tools
@@ -2971,6 +2985,10 @@ def make_project_tool_executor(
             force=bool(kwargs.get("force", False)),
         ),
     }
+
+    # Media-Tools surface (slice D): merge in the chat-agent bindings.
+    from pipeline.llm.media_tools_agent import make_media_tools_agent_handlers
+    tool_map.update(make_media_tools_agent_handlers(project_root=project_root))
 
     def _execute(name: str, arguments_json: str) -> str:
         if name not in tool_map:
