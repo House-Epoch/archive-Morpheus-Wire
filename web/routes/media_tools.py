@@ -27,16 +27,23 @@ require_authenticated_user → resolve_authorized_project_dir.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import mimetypes
+import re
 from pathlib import Path
+from pathlib import PurePosixPath
 from typing import Any, Literal
+from uuid import uuid4
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request, status
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile, status
+from PIL import Image as PILImage
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from media.paths import frame_image_path, frame_video_path
+from media.paths import frame_image_path, frame_video_path, safe_media_filename
+from pipeline.graph.reference_collector import ReferenceImageCollector
+from pipeline.graph.schema import NarrativeGraph
 from pipeline.agent.context.read_creative_brief import read_creative_brief  # noqa: F401  (kept for symmetry)
 from pipeline.agent.context.read_timeline_state import read_timeline_state
 from pipeline.agent.operations.mass_edit.commit import EditPair, commit_chunk_edits
@@ -82,8 +89,43 @@ from pipeline.agent.skills.media_tools.transform_media import (
     TransformMediaResult,
     run_transform_media,
 )
+from persistence import get_assets_persistence
 from persistence.media_revisions_audit import record_revision_event
+from web.workspace_assets import project_file_url
+from web.workspace_graph import load_graph
 from web.workspace_state import invalidate_workspace_snapshot_cache
+
+
+_REFERENCE_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+_REFERENCE_ASSET_DIRS = (
+    "cast",
+    "locations",
+    "props",
+    "frames/composed",
+    "media_tools/references",
+)
+_REFERENCE_REMOTE_ASSET_KINDS = (
+    "cast_asset",
+    "location_asset",
+    "prop_asset",
+    "frame_image",
+    "project_file",
+)
+_REFERENCE_ASSET_SKIP_PARTS = {
+    ".cache",
+    ".revisions",
+    "__pycache__",
+    "node_modules",
+}
+_MEDIA_SIZE_RATIO_TARGETS = {
+    "square": 1.0,
+    "landscape_4_3": 4 / 3,
+    "landscape_3_2": 3 / 2,
+    "landscape_16_9": 16 / 9,
+    "portrait_3_4": 3 / 4,
+    "portrait_2_3": 2 / 3,
+    "portrait_9_16": 9 / 16,
+}
 
 
 async def _resolve_sidecar_url(project_id: str, project_dir: Path) -> str:
@@ -100,6 +142,400 @@ def _frame_prompt_from_timeline(project_id: str, project_dir: Path, frame_id: st
     return None
 
 
+def _normalize_reference_rel_path(raw: str) -> str:
+    text = str(raw or "").strip().replace("\\", "/")
+    if not text or text.startswith("/") or "://" in text:
+        raise HTTPException(status_code=400, detail=f"invalid reference path: {raw!r}")
+    pure = PurePosixPath(text)
+    if any(part in {"", ".", ".."} for part in pure.parts):
+        raise HTTPException(status_code=400, detail=f"invalid reference path: {raw!r}")
+    rel = pure.as_posix()
+    if Path(rel).suffix.lower() not in _REFERENCE_IMAGE_SUFFIXES:
+        raise HTTPException(status_code=400, detail=f"unsupported reference media type: {raw!r}")
+    if rel.startswith("cast/") and not _is_state_targeted_cast_reference_rel_path(rel):
+        raise HTTPException(status_code=400, detail=f"cast reference must target a non-base state asset: {raw!r}")
+    return rel
+
+
+def _reference_media_refs(project_id: str, rel_paths: list[str]) -> list[MediaRef]:
+    refs: list[MediaRef] = []
+    seen: set[str] = set()
+    for raw in rel_paths:
+        rel = _normalize_reference_rel_path(raw)
+        if rel in seen:
+            continue
+        seen.add(rel)
+        refs.append(
+            MediaRef(
+                project_id=project_id,
+                media_id=f"reference:{rel}",
+                kind="image",
+                rel_path=rel,
+            )
+        )
+    return refs
+
+
+def _project_child_path(project_dir: Path, rel_path: str) -> Path:
+    root = project_dir.resolve()
+    target = (root / rel_path).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"invalid reference path: {rel_path!r}") from exc
+    return target
+
+
+def _reference_asset_kind(rel_path: str) -> str:
+    if rel_path.startswith("cast/"):
+        return "cast"
+    if rel_path.startswith("locations/"):
+        return "location"
+    if rel_path.startswith("props/"):
+        return "prop"
+    if rel_path.startswith("frames/composed/"):
+        return "frame"
+    if rel_path.startswith("media_tools/references/"):
+        return "custom"
+    return "image"
+
+
+def _reference_asset_label(rel_path: str) -> str:
+    stem = Path(rel_path).stem
+    cleaned = re.sub(r"[_-]+", " ", stem).strip()
+    return cleaned or Path(rel_path).name
+
+
+def _is_reference_asset_rel_path(rel_path: str) -> bool:
+    rel = str(rel_path or "").strip().replace("\\", "/").lstrip("./")
+    if not rel or rel.startswith("/") or "://" in rel:
+        return False
+    pure = PurePosixPath(rel)
+    if any(part in {"", ".", ".."} for part in pure.parts):
+        return False
+    if Path(pure.as_posix()).suffix.lower() not in _REFERENCE_IMAGE_SUFFIXES:
+        return False
+    if any(part in _REFERENCE_ASSET_SKIP_PARTS for part in pure.parts):
+        return False
+    normalized = pure.as_posix()
+    if normalized.startswith("cast/") and not _is_state_targeted_cast_reference_rel_path(normalized):
+        return False
+    for prefix in _REFERENCE_ASSET_DIRS:
+        prefix_norm = prefix.rstrip("/")
+        if normalized == prefix_norm or normalized.startswith(f"{prefix_norm}/"):
+            return True
+    return False
+
+
+def _is_state_targeted_cast_reference_rel_path(rel_path: str) -> bool:
+    normalized = str(rel_path or "").strip().replace("\\", "/").lstrip("./")
+    if not normalized.startswith(("cast/variants/", "cast/states/")):
+        return False
+    stem = Path(normalized).stem.lower()
+    if stem.endswith("_base") or stem.endswith("_default") or stem.endswith("_default_base"):
+        return False
+    return True
+
+
+def _media_size_for_dimensions(width: int, height: int, *, fallback: str = "landscape_16_9") -> str:
+    if width <= 0 or height <= 0:
+        return fallback
+    ratio = width / height
+    return min(
+        _MEDIA_SIZE_RATIO_TARGETS,
+        key=lambda name: abs(ratio - _MEDIA_SIZE_RATIO_TARGETS[name]) / _MEDIA_SIZE_RATIO_TARGETS[name],
+    )
+
+
+def _media_size_for_image_path(path: Path, *, fallback: str = "landscape_16_9") -> str:
+    try:
+        with PILImage.open(path) as image:
+            width, height = image.size
+    except Exception:
+        return fallback
+    return _media_size_for_dimensions(int(width), int(height), fallback=fallback)
+
+
+def _reference_asset_thumbnail_url(project_dir: Path, rel_path: str) -> str:
+    rel = PurePosixPath(str(rel_path or "").replace("\\", "/").lstrip("./")).as_posix()
+    url = f"/api/projects/{project_dir.name}/thumbnail/{rel}?w=180&h=120&fit=contain&format=webp&q=82"
+    target = (project_dir / rel).resolve()
+    try:
+        target.relative_to(project_dir.resolve())
+    except ValueError:
+        return url
+    if target.exists() and target.is_file():
+        return f"{url}&v={target.stat().st_mtime_ns}"
+    return url
+
+
+def _reference_frame_segment(frame_id: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9_-]+", "_", str(frame_id or "").strip()).strip("_") or "frame"
+
+
+def _add_frame_reference_context(after_frame_id: str | None, before_frame_id: str | None) -> str:
+    after = _reference_frame_segment(after_frame_id or "start")
+    before = _reference_frame_segment(before_frame_id or "end")
+    return f"add_{after}_to_{before}"
+
+
+async def _reference_asset_image_url(project_dir: Path, rel_path: str, *, persistence: Any | None = None) -> str:
+    assets = persistence or get_assets_persistence(None)
+    if assets is not None:
+        try:
+            row = await assets.get_asset_by_rel_path(project_dir.name, rel_path)
+            if row and row.get("storage_bucket") and row.get("storage_object_path"):
+                return await assets.create_signed_url(
+                    str(row["storage_bucket"]),
+                    str(row["storage_object_path"]),
+                    expires_in=3600,
+                    response_content_type=str(row.get("content_type") or "") or None,
+                    width=360,
+                    height=240,
+                    resize="contain",
+                    quality=82,
+                    output_format="webp",
+                )
+        except Exception:
+            pass
+    return _reference_asset_thumbnail_url(project_dir, rel_path)
+
+
+async def _reference_asset_payload(
+    project_dir: Path,
+    rel_path: str,
+    *,
+    active: bool = False,
+    persistence: Any | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": rel_path,
+        "rel_path": rel_path,
+        "image_url": await _reference_asset_image_url(project_dir, rel_path, persistence=persistence),
+        "thumbnail_url": _reference_asset_thumbnail_url(project_dir, rel_path),
+        "full_image_url": project_file_url(project_dir, rel_path),
+        "label": _reference_asset_label(rel_path),
+        "kind": _reference_asset_kind(rel_path),
+        "active": active,
+    }
+
+
+async def _reference_asset_payloads(
+    project_dir: Path,
+    rel_paths: list[str],
+    *,
+    active_set: set[str],
+) -> list[dict[str, Any]]:
+    persistence = get_assets_persistence(None)
+    return await asyncio.gather(
+        *[
+            _reference_asset_payload(
+                project_dir,
+                rel,
+                active=rel in active_set,
+                persistence=persistence,
+            )
+            for rel in rel_paths
+        ]
+    )
+
+
+async def _active_reference_rel_paths(project_dir: Path, frame_id: str) -> list[str]:
+    rels: list[str] = []
+    root = project_dir.resolve()
+    head_rel = frame_image_path(frame_id)
+    try:
+        await ensure_media_head_local(project_dir, head_rel)
+    except FileNotFoundError:
+        pass
+    else:
+        rels.append(head_rel)
+
+    try:
+        raw_graph = load_graph(project_dir)
+        if not raw_graph:
+            paths: list[Path] = []
+        else:
+            graph = NarrativeGraph.model_validate(raw_graph)
+            refs = ReferenceImageCollector(graph, project_dir).get_frame_references(frame_id)
+            paths = []
+            if refs.previous_frame:
+                paths.append(refs.previous_frame)
+            paths.extend(refs.cast_composites)
+            if refs.location_primary:
+                paths.append(refs.location_primary)
+            paths.extend(refs.props)
+    except Exception:
+        paths = []
+
+    for path in paths:
+        try:
+            rel = path.resolve().relative_to(root).as_posix()
+        except ValueError:
+            continue
+        if Path(rel).suffix.lower() not in _REFERENCE_IMAGE_SUFFIXES:
+            continue
+        if not _is_reference_asset_rel_path(rel):
+            continue
+        try:
+            await ensure_media_head_local(project_dir, rel)
+        except FileNotFoundError:
+            continue
+        if rel not in rels:
+            rels.append(rel)
+
+    custom_dir = root / "media_tools" / "references" / _reference_frame_segment(frame_id)
+    if custom_dir.exists():
+        for path in sorted(custom_dir.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in _REFERENCE_IMAGE_SUFFIXES:
+                continue
+            try:
+                rel = path.resolve().relative_to(root).as_posix()
+            except ValueError:
+                continue
+            if rel not in rels:
+                rels.append(rel)
+    return rels
+
+
+def _custom_reference_rel_paths(project_dir: Path, context_id: str) -> list[str]:
+    rels: list[str] = []
+    root = project_dir.resolve()
+    custom_dir = root / "media_tools" / "references" / _reference_frame_segment(context_id)
+    if custom_dir.exists():
+        for path in sorted(custom_dir.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in _REFERENCE_IMAGE_SUFFIXES:
+                continue
+            try:
+                rel = path.resolve().relative_to(root).as_posix()
+            except ValueError:
+                continue
+            if rel not in rels:
+                rels.append(rel)
+    return rels
+
+
+async def _add_frame_default_reference_rel_paths(
+    project_dir: Path,
+    *,
+    after_frame_id: str | None,
+    before_frame_id: str | None,
+) -> list[str]:
+    rels: list[str] = []
+    for frame_id in (after_frame_id, before_frame_id):
+        if not frame_id:
+            continue
+        head_rel = frame_image_path(frame_id)
+        try:
+            await ensure_media_head_local(project_dir, head_rel)
+        except FileNotFoundError:
+            pass
+        else:
+            rels.append(head_rel)
+        for rel in await _active_reference_rel_paths(project_dir, frame_id):
+            if rel not in rels:
+                rels.append(rel)
+
+    context_id = _add_frame_reference_context(after_frame_id, before_frame_id)
+    for rel in _custom_reference_rel_paths(project_dir, context_id):
+        if rel not in rels:
+            rels.append(rel)
+    return rels
+
+
+def _local_reference_rel_paths(project_dir: Path) -> list[str]:
+    rels: list[str] = []
+    root = project_dir.resolve()
+    for folder in _REFERENCE_ASSET_DIRS:
+        base = root / folder
+        if not base.exists():
+            continue
+        for path in base.rglob("*"):
+            if not path.is_file():
+                continue
+            if path.suffix.lower() not in _REFERENCE_IMAGE_SUFFIXES:
+                continue
+            try:
+                rel = path.resolve().relative_to(root).as_posix()
+            except ValueError:
+                continue
+            if not _is_reference_asset_rel_path(rel):
+                continue
+            if rel not in rels:
+                rels.append(rel)
+    return rels
+
+
+async def _remote_reference_rel_paths(project_dir: Path) -> list[str]:
+    persistence = get_assets_persistence(None)
+    if persistence is None:
+        return []
+    try:
+        rows = await persistence.list_project_assets(
+            project_dir.name,
+            asset_kinds=list(_REFERENCE_REMOTE_ASSET_KINDS),
+        )
+    except TypeError:
+        rows = []
+        for asset_kind in _REFERENCE_REMOTE_ASSET_KINDS:
+            try:
+                rows.extend(
+                    await persistence.list_project_assets(
+                        project_dir.name,
+                        asset_kind=asset_kind,
+                        limit=5000,
+                    )
+                )
+            except Exception:
+                continue
+    except Exception:
+        return []
+
+    rels: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        rel = str(row.get("logical_path") or "").strip().replace("\\", "/").lstrip("./")
+        if not _is_reference_asset_rel_path(rel):
+            continue
+        if rel not in rels:
+            rels.append(rel)
+    return rels
+
+
+async def _available_reference_rel_paths(project_dir: Path) -> list[str]:
+    rels: list[str] = []
+    for rel in _local_reference_rel_paths(project_dir):
+        if rel not in rels:
+            rels.append(rel)
+    for rel in await _remote_reference_rel_paths(project_dir):
+        if rel not in rels:
+            rels.append(rel)
+    return sorted(rels, key=lambda item: (_reference_asset_kind(item), _reference_asset_label(item), item))
+
+
+async def _store_reference_upload(project_dir: Path, context_id: str, image: UploadFile) -> dict[str, Any]:
+    raw_name = safe_media_filename(image.filename or "reference.png")
+    suffix = Path(raw_name).suffix.lower()
+    if suffix not in _REFERENCE_IMAGE_SUFFIXES:
+        guessed = mimetypes.guess_extension(image.content_type or "") or ""
+        suffix = ".jpg" if guessed == ".jpe" else guessed.lower()
+    if suffix not in _REFERENCE_IMAGE_SUFFIXES:
+        raise HTTPException(status_code=400, detail="upload must be an image reference")
+
+    stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", Path(raw_name).stem).strip("_") or "reference"
+    rel_path = f"media_tools/references/{_reference_frame_segment(context_id)}/{stem}_{uuid4().hex[:10]}{suffix}"
+    target = _project_child_path(project_dir, rel_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    data = await image.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="uploaded reference image is empty")
+    target.write_bytes(data)
+    await sync_media_head_to_cloud(project_dir, rel_path, local_path=target)
+    return await _reference_asset_payload(project_dir, rel_path, active=True)
+
+
 async def _require_media_head(project_dir: Path, rel_path: str, missing_detail: str) -> Path:
     try:
         return await ensure_media_head_local(project_dir, rel_path)
@@ -112,6 +548,33 @@ async def _sync_committed_head(project_dir: Path, rel_path: str) -> None:
         await sync_media_head_to_cloud(project_dir, rel_path)
     except FileNotFoundError:
         return
+
+
+def _frame_mutation_response(
+    *,
+    project_dir: Path,
+    frame_id: str,
+    head_rel: str,
+    artifact_id: str,
+    prediction_id: str | None,
+    model: str | None,
+    manifest_commit_id: str,
+    prompt_used: str | None = None,
+) -> dict[str, Any]:
+    image_url = project_file_url(project_dir, head_rel)
+    payload: dict[str, Any] = {
+        "frame_id": frame_id,
+        "head_rel_path": head_rel,
+        "artifact_id": artifact_id,
+        "prediction_id": prediction_id,
+        "model": model,
+        "manifest_commit_id": manifest_commit_id,
+        "image_url": image_url,
+        "thumbnail_url": image_url,
+    }
+    if prompt_used is not None:
+        payload["prompt_used"] = prompt_used
+    return payload
 
 
 async def _sync_add_frame_outputs(
@@ -167,6 +630,7 @@ class EditFrameRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     user_prompt: str = Field(min_length=1)
+    reference_rel_paths: list[str] = Field(default_factory=list, max_length=12)
 
 
 class RegenerateFrameRequest(BaseModel):
@@ -175,6 +639,7 @@ class RegenerateFrameRequest(BaseModel):
     prompt: str | None = None
     reuse_seed: bool = False
     seed: int | None = None
+    reference_rel_paths: list[str] = Field(default_factory=list, max_length=12)
 
 
 class RevertFrameRequest(BaseModel):
@@ -197,6 +662,7 @@ class AddFrameRequest(BaseModel):
     after_frame_id: str | None = None
     before_frame_id: str | None = None
     size: str = "landscape_16_9"
+    reference_rel_paths: list[str] = Field(default_factory=list, max_length=12)
 
 
 class TransitionClipsRequest(BaseModel):
@@ -315,6 +781,116 @@ def register_media_tools_routes(app: FastAPI) -> None:
             "completed_at": row.get("completed_at"),
         }
 
+    @app.get("/bridge/projects/{project_id}/frames/{frame_id}/reference-assets")
+    async def bridge_list_frame_reference_assets(
+        project_id: str,
+        frame_id: str,
+        request: Request,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        active_rels = await _active_reference_rel_paths(project_dir, frame_id)
+        active_set = set(active_rels)
+        available_rels = await _available_reference_rel_paths(project_dir)
+        for rel in active_rels:
+            if rel not in available_rels:
+                available_rels.append(rel)
+
+        return {
+            "frame_id": frame_id,
+            "active": await _reference_asset_payloads(
+                project_dir,
+                active_rels,
+                active_set=active_set,
+            ),
+            "available": await _reference_asset_payloads(
+                project_dir,
+                available_rels,
+                active_set=active_set,
+            ),
+        }
+
+    @app.post("/bridge/projects/{project_id}/frames/{frame_id}/reference-assets/upload")
+    async def bridge_upload_frame_reference_asset(
+        project_id: str,
+        frame_id: str,
+        request: Request,
+        image: UploadFile = File(...),
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        return {
+            "frame_id": frame_id,
+            "asset": await _store_reference_upload(project_dir, frame_id, image),
+        }
+
+    @app.get("/bridge/projects/{project_id}/add-frame/reference-assets")
+    async def bridge_list_add_frame_reference_assets(
+        project_id: str,
+        request: Request,
+        after_frame_id: str | None = None,
+        before_frame_id: str | None = None,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        active_rels = await _add_frame_default_reference_rel_paths(
+            project_dir,
+            after_frame_id=after_frame_id,
+            before_frame_id=before_frame_id,
+        )
+        active_set = set(active_rels)
+        available_rels = await _available_reference_rel_paths(project_dir)
+        for rel in active_rels:
+            if rel not in available_rels:
+                available_rels.append(rel)
+
+        return {
+            "context_id": _add_frame_reference_context(after_frame_id, before_frame_id),
+            "after_frame_id": after_frame_id,
+            "before_frame_id": before_frame_id,
+            "active": await _reference_asset_payloads(
+                project_dir,
+                active_rels,
+                active_set=active_set,
+            ),
+            "available": await _reference_asset_payloads(
+                project_dir,
+                available_rels,
+                active_set=active_set,
+            ),
+        }
+
+    @app.post("/bridge/projects/{project_id}/add-frame/reference-assets/upload")
+    async def bridge_upload_add_frame_reference_asset(
+        project_id: str,
+        request: Request,
+        after_frame_id: str | None = None,
+        before_frame_id: str | None = None,
+        image: UploadFile = File(...),
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+        context_id = _add_frame_reference_context(after_frame_id, before_frame_id)
+        return {
+            "context_id": context_id,
+            "asset": await _store_reference_upload(project_dir, context_id, image),
+        }
+
     @app.post("/bridge/projects/{project_id}/frames/{frame_id}/edit")
     async def bridge_edit_frame(
         project_id: str,
@@ -329,7 +905,8 @@ def register_media_tools_routes(app: FastAPI) -> None:
         project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
         head_rel = frame_image_path(frame_id)
-        await _require_media_head(project_dir, head_rel, f"frame {frame_id} has no head image")
+        head_path = await _require_media_head(project_dir, head_rel, f"frame {frame_id} has no head image")
+        replacement_size = _media_size_for_image_path(head_path)
 
         sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
         media_ref = MediaRef(
@@ -340,7 +917,12 @@ def register_media_tools_routes(app: FastAPI) -> None:
         )
         async with httpx.AsyncClient(timeout=300.0) as http_client:
             skill_result = await run_edit_media(
-                inp=EditMediaInput(media_ref=media_ref, user_prompt=body.user_prompt),
+                inp=EditMediaInput(
+                    media_ref=media_ref,
+                    user_prompt=body.user_prompt,
+                    reference_media_refs=_reference_media_refs(project_id, body.reference_rel_paths),
+                    size=replacement_size,
+                ),
                 project_dir=project_dir,
                 sidecar_url=sidecar_url,
                 http_client=http_client,
@@ -367,14 +949,15 @@ def register_media_tools_routes(app: FastAPI) -> None:
             manifest_commit_id=outcome.commit_id,
             origin="media_tools",
         )
-        return {
-            "frame_id": frame_id,
-            "head_rel_path": head_rel,
-            "artifact_id": skill_result.artifact_id,
-            "prediction_id": skill_result.prediction_id,
-            "model": skill_result.model,
-            "manifest_commit_id": outcome.commit_id,
-        }
+        return _frame_mutation_response(
+            project_dir=project_dir,
+            frame_id=frame_id,
+            head_rel=head_rel,
+            artifact_id=skill_result.artifact_id,
+            prediction_id=skill_result.prediction_id,
+            model=skill_result.model,
+            manifest_commit_id=outcome.commit_id,
+        )
 
     @app.post("/bridge/projects/{project_id}/frames/{frame_id}/regenerate")
     async def bridge_regenerate_frame(
@@ -390,7 +973,8 @@ def register_media_tools_routes(app: FastAPI) -> None:
         project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
         head_rel = frame_image_path(frame_id)
-        await _require_media_head(project_dir, head_rel, f"frame {frame_id} has no head image")
+        head_path = await _require_media_head(project_dir, head_rel, f"frame {frame_id} has no head image")
+        replacement_size = _media_size_for_image_path(head_path)
 
         prompt = body.prompt or _frame_prompt_from_timeline(project_id, project_dir, frame_id)
         if not prompt:
@@ -413,6 +997,8 @@ def register_media_tools_routes(app: FastAPI) -> None:
                     prompt=prompt,
                     reuse_seed=body.reuse_seed,
                     seed=body.seed,
+                    reference_media_refs=_reference_media_refs(project_id, body.reference_rel_paths),
+                    size=replacement_size,
                 ),
                 project_dir=project_dir,
                 sidecar_url=sidecar_url,
@@ -440,15 +1026,16 @@ def register_media_tools_routes(app: FastAPI) -> None:
             manifest_commit_id=outcome.commit_id,
             origin="media_tools",
         )
-        return {
-            "frame_id": frame_id,
-            "head_rel_path": head_rel,
-            "artifact_id": skill_result.artifact_id,
-            "prediction_id": skill_result.prediction_id,
-            "model": skill_result.model,
-            "manifest_commit_id": outcome.commit_id,
-            "prompt_used": prompt,
-        }
+        return _frame_mutation_response(
+            project_dir=project_dir,
+            frame_id=frame_id,
+            head_rel=head_rel,
+            artifact_id=skill_result.artifact_id,
+            prediction_id=skill_result.prediction_id,
+            model=skill_result.model,
+            manifest_commit_id=outcome.commit_id,
+            prompt_used=prompt,
+        )
 
     @app.post("/bridge/projects/{project_id}/frames/{frame_id}/revert")
     async def bridge_revert_frame(
@@ -633,6 +1220,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
                     after_frame_id=body.after_frame_id,
                     before_frame_id=body.before_frame_id,
                     size=body.size,
+                    reference_media_refs=_reference_media_refs(project_id, body.reference_rel_paths),
                 ),
                 project_dir=project_dir,
                 sidecar_url=sidecar_url,

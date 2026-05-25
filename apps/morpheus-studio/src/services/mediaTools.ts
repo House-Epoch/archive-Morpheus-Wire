@@ -1,7 +1,7 @@
 // Media-tools bridge — operation dispatch + status polling.
 // Mirrors the backend surface in web/routes/media_tools.py.
 
-import { bridgeFetch } from './bridge';
+import { bridgeFetch, withBridgeAccessToken } from './bridge';
 
 export type MassEditScope =
   | 'all_frames'
@@ -88,6 +88,43 @@ export interface FrameMutationResult {
   model?: string | null;
   manifest_commit_id?: string;
   prompt_used?: string;
+  image_url?: string | null;
+  thumbnail_url?: string | null;
+}
+
+export interface FrameReferenceAsset {
+  id: string;
+  rel_path: string;
+  image_url: string | null;
+  thumbnail_url?: string | null;
+  full_image_url?: string | null;
+  label: string;
+  kind: string;
+  active?: boolean;
+}
+
+function normalizeFrameMutationResult(result: FrameMutationResult): FrameMutationResult {
+  return {
+    ...result,
+    image_url: withBridgeAccessToken(result.image_url),
+    thumbnail_url: withBridgeAccessToken(result.thumbnail_url || result.image_url),
+  };
+}
+
+export interface FrameReferenceAssetsResponse {
+  frame_id?: string;
+  context_id?: string;
+  active: FrameReferenceAsset[];
+  available: FrameReferenceAsset[];
+}
+
+export interface FrameReferenceUploadResponse {
+  frame_id: string;
+  asset: FrameReferenceAsset;
+}
+
+export interface FrameReferenceMutationOptions {
+  referenceRelPaths?: string[];
 }
 
 export interface FrameRevertResult {
@@ -97,26 +134,120 @@ export interface FrameRevertResult {
   reverted: boolean;
 }
 
+function normalizeFrameReferenceAsset(asset: FrameReferenceAsset): FrameReferenceAsset {
+  return {
+    ...asset,
+    image_url: withBridgeAccessToken(asset.image_url),
+    thumbnail_url: withBridgeAccessToken(asset.thumbnail_url),
+    full_image_url: withBridgeAccessToken(asset.full_image_url),
+  };
+}
+
+function normalizeFrameReferenceAssetsResponse(payload: FrameReferenceAssetsResponse): FrameReferenceAssetsResponse {
+  return {
+    ...payload,
+    active: payload.active.map(normalizeFrameReferenceAsset),
+    available: payload.available.map(normalizeFrameReferenceAsset),
+  };
+}
+
+function normalizeFrameReferenceUploadResponse(payload: FrameReferenceUploadResponse): FrameReferenceUploadResponse {
+  return {
+    ...payload,
+    asset: normalizeFrameReferenceAsset(payload.asset),
+  };
+}
+
+export async function listFrameReferenceAssets(
+  projectId: string,
+  frameId: string,
+): Promise<FrameReferenceAssetsResponse> {
+  const payload = await bridgeFetch<FrameReferenceAssetsResponse>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/reference-assets`,
+  );
+  return normalizeFrameReferenceAssetsResponse(payload);
+}
+
+export async function uploadFrameReferenceAsset(
+  projectId: string,
+  frameId: string,
+  file: File,
+): Promise<FrameReferenceUploadResponse> {
+  const form = new FormData();
+  form.append('image', file);
+  const payload = await bridgeFetch<FrameReferenceUploadResponse>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/reference-assets/upload`,
+    { method: 'POST', body: form },
+  );
+  return normalizeFrameReferenceUploadResponse(payload);
+}
+
+function addFrameReferenceQuery(options: { afterFrameId?: string | null; beforeFrameId?: string | null }): string {
+  const params = new URLSearchParams();
+  if (options.afterFrameId) params.set('after_frame_id', options.afterFrameId);
+  if (options.beforeFrameId) params.set('before_frame_id', options.beforeFrameId);
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
+
+export async function listAddFrameReferenceAssets(
+  projectId: string,
+  options: { afterFrameId?: string | null; beforeFrameId?: string | null },
+): Promise<FrameReferenceAssetsResponse> {
+  const payload = await bridgeFetch<FrameReferenceAssetsResponse>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/add-frame/reference-assets${addFrameReferenceQuery(options)}`,
+  );
+  return normalizeFrameReferenceAssetsResponse(payload);
+}
+
+export async function uploadAddFrameReferenceAsset(
+  projectId: string,
+  options: { afterFrameId?: string | null; beforeFrameId?: string | null; file: File },
+): Promise<FrameReferenceUploadResponse> {
+  const form = new FormData();
+  form.append('image', options.file);
+  const payload = await bridgeFetch<FrameReferenceUploadResponse>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/add-frame/reference-assets/upload${addFrameReferenceQuery(options)}`,
+    { method: 'POST', body: form },
+  );
+  return normalizeFrameReferenceUploadResponse(payload);
+}
+
 export async function editFrame(
   projectId: string,
   frameId: string,
   userPrompt: string,
+  options: FrameReferenceMutationOptions = {},
 ): Promise<FrameMutationResult> {
   return bridgeFetch<FrameMutationResult>(
     `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/edit`,
-    { method: 'POST', body: JSON.stringify({ user_prompt: userPrompt }) },
-  );
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        user_prompt: userPrompt,
+        reference_rel_paths: options.referenceRelPaths ?? [],
+      }),
+    },
+  ).then(normalizeFrameMutationResult);
 }
 
 export async function regenerateFrame(
   projectId: string,
   frameId: string,
-  options: { prompt?: string; reuse_seed?: boolean; seed?: number } = {},
+  options: { prompt?: string; reuse_seed?: boolean; seed?: number; referenceRelPaths?: string[] } = {},
 ): Promise<FrameMutationResult> {
   return bridgeFetch<FrameMutationResult>(
     `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/regenerate`,
-    { method: 'POST', body: JSON.stringify(options) },
-  );
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        prompt: options.prompt,
+        reuse_seed: options.reuse_seed,
+        seed: options.seed,
+        reference_rel_paths: options.referenceRelPaths ?? [],
+      }),
+    },
+  ).then(normalizeFrameMutationResult);
 }
 
 export async function revertFrame(
@@ -187,6 +318,7 @@ export async function addFrame(
     after_frame_id?: string | null;
     before_frame_id?: string | null;
     size?: string;
+    referenceRelPaths?: string[];
   },
 ): Promise<AddFrameResultPayload> {
   return bridgeFetch<AddFrameResultPayload>(
@@ -198,6 +330,7 @@ export async function addFrame(
         after_frame_id: body.after_frame_id ?? null,
         before_frame_id: body.before_frame_id ?? null,
         size: body.size ?? 'landscape_16_9',
+        reference_rel_paths: body.referenceRelPaths ?? [],
       }),
     },
   );

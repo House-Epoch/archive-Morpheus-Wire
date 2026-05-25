@@ -38,6 +38,7 @@ from pipeline.graph.frame_dialogue import (
 from pipeline.graph.reference_collector import (
     ReferenceImageCollector,
     cast_bible_snapshot_for_frame,
+    resolve_cast_state_reference_path,
 )
 
 from pipeline.graph.store import GraphStore
@@ -688,7 +689,7 @@ def _is_single_subject_dialogue_coverage(packet, mode: str) -> bool:
 
 
 def _is_group_cast_frame(packet, mode: str) -> bool:
-    return mode == "standard" and _effective_subject_count(packet, mode) >= 3
+    return mode == "standard" and _effective_subject_count(packet, mode) > 5
 
 
 def _cast_name_tokens(graph: NarrativeGraph) -> set[str]:
@@ -774,7 +775,7 @@ def _image_location_lines(packet, *, mode: str, single_subject_dialogue: bool) -
 
 
 def _is_large_group_cast_frame(packet, mode: str) -> bool:
-    return _is_group_cast_frame(packet, mode) and _effective_subject_count(packet, mode) >= 6
+    return _is_group_cast_frame(packet, mode)
 
 
 def _image_cast_lines(packet, *, mode: str) -> list[str]:
@@ -2400,9 +2401,11 @@ def _frame_reference_images(
             None,
         )
         before = len(reference_images)
-        cast_ref = (
-            ((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else "")
-            or getattr(visible_item, "media_path", "")
+        cast_ref = resolve_cast_state_reference_path(
+            graph.cast.get(cast_id),
+            visible_item,
+            prompt_media_path=((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else ""),
+            project_dir=project_dir,
         )
         if not _prompt_is_cast_state_reference(cast_ref, cast_id):
             continue

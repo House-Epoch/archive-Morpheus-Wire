@@ -37,6 +37,24 @@ export function setBridgeAccessToken(token: string | null): void {
   bridgeAccessToken = token && token.trim() ? token : null;
 }
 
+function bridgeUrlBase(): string {
+  if (bridgeBaseUrl && /^https?:\/\//i.test(bridgeBaseUrl)) {
+    return bridgeBaseUrl;
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return 'http://localhost';
+}
+
+function shouldAttachBridgeAccessToken(pathname: string): boolean {
+  return (
+    pathname.startsWith('/bridge/') ||
+    /^\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(pathname) ||
+    /^\/runtime\/[^/]+\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(pathname)
+  );
+}
+
 export function withBridgeAccessToken(url: string | null | undefined): string | null {
   if (!url) {
     return null;
@@ -45,8 +63,8 @@ export function withBridgeAccessToken(url: string | null | undefined): string | 
     return url;
   }
   try {
-    const parsed = new URL(url, bridgeBaseUrl);
-    if (parsed.pathname.startsWith('/bridge/')) {
+    const parsed = new URL(url, bridgeUrlBase());
+    if (shouldAttachBridgeAccessToken(parsed.pathname) && !parsed.searchParams.has('access_token')) {
       parsed.searchParams.set('access_token', bridgeAccessToken);
       return parsed.toString();
     }

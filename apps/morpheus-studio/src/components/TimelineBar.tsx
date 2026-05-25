@@ -5,9 +5,6 @@ import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
 import { useWindowSize } from '../hooks/useWindowSize';
 import {
-  Plus,
-  Trash2,
-  RefreshCw,
   Image,
   FileText,
   Play,
@@ -16,12 +13,12 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Pencil,
 } from 'lucide-react';
 import type { TimelineFrame, DialogueBlock } from '../types';
 import { MediaImage } from './MediaImage';
+import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { TimelineToolbar } from './TimelineToolbar';
-import { ClipContextMenu } from './ClipContextMenu';
+import { ClipContextMenu, type ClipMenuAction, type ClipMenuVariant } from './ClipContextMenu';
 import { EditMediaModal } from './EditMediaModal';
 import { AddFrameModal } from './AddFrameModal';
 import { ExtendClipModal } from './ExtendClipModal';
@@ -30,7 +27,6 @@ import { RevertHistoryMenu } from './RevertHistoryMenu';
 import { TransitionClipsModal } from './TransitionClipsModal';
 import {
   listFrameRevisions,
-  regenerateFrame as mediaToolsRegenerateFrame,
   revertFrame as mediaToolsRevertFrame,
 } from '../services/mediaTools';
 import { dialogueCaptionForFrame, dialoguesForFrame } from '../lib/dialogueDisplay';
@@ -84,6 +80,20 @@ interface ResizeState {
   side: ResizeSide;
   lastX: number;
   segmentFrameIds?: string[];
+}
+
+interface ClipMenuState {
+  frameId: string;
+  x: number;
+  y: number;
+  variant: ClipMenuVariant;
+}
+
+interface VideoClipActionContext {
+  anchorFrameId: string;
+  afterFrameId: string | null;
+  beforeFrameId: string | null;
+  nextClipFrameId: string | null;
 }
 
 function roundTiming(value: number): number {
@@ -313,10 +323,8 @@ export function TimelineBar() {
     setSelectedFrameId,
     mediaView,
     setMediaView,
-    regenerateFrame,
-    removeFrame,
-    expandFrame,
     updateFrameDuration,
+    updateFrameImage,
     currentProject,
     hydrateWorkspace,
     isTimelineExpanded,
@@ -330,21 +338,17 @@ export function TimelineBar() {
   } = useMorpheusStore();
   const { height: windowHeight } = useWindowSize();
 
-  const [showFrameMenu, setShowFrameMenu] = useState<string | null>(null);
   const [showDialogueOverlay, setShowDialogueOverlay] = useState(true);
   const [draftTimings, setDraftTimings] = useState<Record<string, FrameTimingDraft>>({});
   const [resizeState, setResizeState] = useState<ResizeState | null>(null);
   const [timelineWindowCenterIndex, setTimelineWindowCenterIndex] = useState(0);
+  const [timelineLightboxOpen, setTimelineLightboxOpen] = useState(false);
+  const [timelineLightboxIndex, setTimelineLightboxIndex] = useState(0);
   const [edgeScrollState, setEdgeScrollState] = useState<{ direction: EdgeScrollDirection; intensity: number }>({
     direction: null,
     intensity: 0,
   });
   const [activeClipFrameId, setActiveClipFrameId] = useState<string | null>(null);
-  // Track an in-flight mutation (regen / edit / expand / remove) per frame so
-  // the menu disables itself while the request is pending. Without this, a
-  // user mashing "Regen" fires N duplicate POSTs that each cost a nano-banana
-  // call on the backend.
-  const [pendingFrameAction, setPendingFrameAction] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineScrollRef = useRef<HTMLDivElement>(null);
   const scrollRafRef = useRef<number | null>(null);
@@ -726,6 +730,34 @@ export function TimelineBar() {
     setActiveClipFrameId(segment.anchor.id);
   }, [setTimelineSelection, videoClipSegments]);
 
+  const timelineLightboxItems = useMemo<LightboxItem[]>(() => (
+    timelineFrames
+      .map((frame) => ({
+        id: frame.id,
+        name: `Frame ${frame.sequence ?? frame.id}`,
+        imageUrl: frame.imageUrl || frame.thumbnailUrl || null,
+        subtitle: frame.prompt || frame.status || '',
+      }))
+      .filter((item) => Boolean(item.imageUrl))
+  ), [timelineFrames]);
+
+  const timelineLightboxIndexByFrameId = useMemo(() => {
+    const indexes = new Map<string, number>();
+    timelineLightboxItems.forEach((item, index) => {
+      indexes.set(item.id, index);
+    });
+    return indexes;
+  }, [timelineLightboxItems]);
+
+  const openFrameLightbox = useCallback((frameId: string) => {
+    const index = timelineLightboxIndexByFrameId.get(frameId);
+    if (index === undefined) {
+      return;
+    }
+    setTimelineLightboxIndex(index);
+    setTimelineLightboxOpen(true);
+  }, [timelineLightboxIndexByFrameId]);
+
   const closeClipModal = useCallback(() => {
     setActiveClipFrameId(null);
   }, []);
@@ -754,6 +786,30 @@ export function TimelineBar() {
     setActiveClipFrameId(nextSegment.anchor.id);
   }, [activePlayableIndex, playableFrames.length, setTimelineSelection, videoClipSegments]);
 
+  const getVideoClipActionContext = useCallback((frameId: string): VideoClipActionContext | null => {
+    const segmentIndex = videoClipSegments.findIndex((item) => item.frameIds.includes(frameId));
+    const segment = segmentIndex >= 0 ? videoClipSegments[segmentIndex] : null;
+    if (!segment) {
+      const frameIndex = timelineFrames.findIndex((item) => item.id === frameId);
+      if (frameIndex < 0) {
+        return null;
+      }
+      return {
+        anchorFrameId: frameId,
+        afterFrameId: frameId,
+        beforeFrameId: timelineFrames[frameIndex + 1]?.id ?? null,
+        nextClipFrameId: null,
+      };
+    }
+
+    return {
+      anchorFrameId: segment.anchor.id,
+      afterFrameId: timelineFrames[segment.endIndex]?.id ?? segment.anchor.id,
+      beforeFrameId: timelineFrames[segment.endIndex + 1]?.id ?? null,
+      nextClipFrameId: videoClipSegments[segmentIndex + 1]?.anchor.id ?? null,
+    };
+  }, [timelineFrames, videoClipSegments]);
+
   const handleFrameClick = (frameId: string, event: React.MouseEvent) => {
     // In gap mode, the thumb's left-click is a no-op — the gap-tool
     // surface is right-click on the strip (handled below at the strip
@@ -781,13 +837,26 @@ export function TimelineBar() {
     }
   };
 
-  const handleFrameContextMenu = (frameId: string, event: React.MouseEvent) => {
+  const handleFrameContextMenu = (
+    frameId: string,
+    event: React.MouseEvent,
+    variantOverride?: ClipMenuVariant,
+  ) => {
     if (timelineToolMode === 'gap') return; // gap-tool uses plain click; right-click is select-tool only
     event.preventDefault();
-    setClipMenu({ frameId, x: event.clientX, y: event.clientY });
+    const variant = variantOverride ?? (mediaView === 'video' ? 'clip' : 'frame');
+    const clipContext = variant === 'clip' ? getVideoClipActionContext(frameId) : null;
+    const targetFrameId = clipContext?.anchorFrameId ?? frameId;
+    setTimelineSelection(targetFrameId);
+    setClipMenu({
+      frameId: targetFrameId,
+      x: event.clientX,
+      y: event.clientY,
+      variant,
+    });
   };
 
-  const [clipMenu, setClipMenu] = useState<{ frameId: string; x: number; y: number } | null>(null);
+  const [clipMenu, setClipMenu] = useState<ClipMenuState | null>(null);
   const [gapMenu, setGapMenu] = useState<
     { x: number; y: number; leftFrameId: string | null; rightFrameId: string | null } | null
   >(null);
@@ -796,6 +865,7 @@ export function TimelineBar() {
   >(null);
   const linearStripRef = useRef<HTMLDivElement | null>(null);
   const [editModalFrameId, setEditModalFrameId] = useState<string | null>(null);
+  const [regenerateModalFrameId, setRegenerateModalFrameId] = useState<string | null>(null);
   const [extendModalFrameId, setExtendModalFrameId] = useState<string | null>(null);
   const [transitionModal, setTransitionModal] = useState<{ leftFrameId: string; rightFrameId: string } | null>(null);
   const [historyFrameId, setHistoryFrameId] = useState<string | null>(null);
@@ -976,15 +1046,51 @@ export function TimelineBar() {
     }
   }, [projectId, hydrateWorkspace]);
 
-  const hasClipMenuRevisions = clipMenu ? revisionAvailability[clipMenu.frameId] === true : false;
+  const hasClipMenuRevisions =
+    clipMenu?.variant === 'frame'
+      ? revisionAvailability[clipMenu.frameId] === true
+      : false;
+  const clipMenuVideoContext =
+    clipMenu?.variant === 'clip'
+      ? getVideoClipActionContext(clipMenu.frameId)
+      : null;
 
   const handleClipMenuChoose = useCallback(
-    async (action: 'edit' | 'regenerate' | 'revert' | 'history') => {
+    async (action: ClipMenuAction) => {
       if (!clipMenu || !projectId) return;
       const { frameId } = clipMenu;
       setClipMenu(null);
+      if (action === 'extend_clip') {
+        setExtendModalFrameId(frameId);
+        return;
+      }
+      if (action === 'add_frame_after') {
+        const context = getVideoClipActionContext(frameId);
+        setAddFrameModal({
+          afterFrameId: context?.afterFrameId ?? frameId,
+          beforeFrameId: context?.beforeFrameId ?? null,
+        });
+        return;
+      }
+      if (action === 'transition_after') {
+        const context = getVideoClipActionContext(frameId);
+        if (!context?.nextClipFrameId) {
+          setActionStatus('transition: requires another video clip after this one');
+          window.setTimeout(() => setActionStatus(null), 4000);
+          return;
+        }
+        setTransitionModal({
+          leftFrameId: context.anchorFrameId,
+          rightFrameId: context.nextClipFrameId,
+        });
+        return;
+      }
       if (action === 'edit') {
         setEditModalFrameId(frameId);
+        return;
+      }
+      if (action === 'regenerate') {
+        setRegenerateModalFrameId(frameId);
         return;
       }
       if (action === 'history') {
@@ -998,11 +1104,7 @@ export function TimelineBar() {
       }
       setActionStatus(`${action}…`);
       try {
-        if (action === 'regenerate') {
-          await mediaToolsRegenerateFrame(projectId, frameId);
-        } else {
-          await mediaToolsRevertFrame(projectId, frameId);
-        }
+        await mediaToolsRevertFrame(projectId, frameId);
         await refreshAfterMutation();
         setActionStatus(`${action} ✓`);
       } catch (err) {
@@ -1011,11 +1113,11 @@ export function TimelineBar() {
         window.setTimeout(() => setActionStatus(null), 4000);
       }
     },
-    [clipMenu, projectId, refreshAfterMutation, revisionAvailability],
+    [clipMenu, getVideoClipActionContext, projectId, refreshAfterMutation, revisionAvailability],
   );
 
   useEffect(() => {
-    if (!clipMenu || !projectId) return;
+    if (!clipMenu || !projectId || clipMenu.variant !== 'frame') return;
     let cancelled = false;
     void (async () => {
       try {
@@ -1045,6 +1147,12 @@ export function TimelineBar() {
     : null;
   const editModalThumb = editModalFrame
     ? (editModalFrame.imageUrl as string | null) ?? null
+    : null;
+  const regenerateModalFrame = regenerateModalFrameId
+    ? timelineFrames.find((f) => f.id === regenerateModalFrameId)
+    : null;
+  const regenerateModalThumb = regenerateModalFrame
+    ? (regenerateModalFrame.imageUrl as string | null) ?? null
     : null;
 
   useEffect(() => {
@@ -1229,7 +1337,7 @@ export function TimelineBar() {
   ) => {
     event.preventDefault();
     event.stopPropagation();
-    setShowFrameMenu(null);
+    dismissClipMenu();
     setResizeState({
       frameId,
       side,
@@ -1251,93 +1359,6 @@ export function TimelineBar() {
       toast.error('Frame upload failed', {
         description: error instanceof Error ? error.message : undefined,
       });
-    }
-  };
-
-  const handleRegenerateFrame = async (frameId: string) => {
-    if (pendingFrameAction) return;
-    if (!currentProject) {
-      regenerateFrame(frameId);
-      return;
-    }
-    setPendingFrameAction(frameId);
-    try {
-      await API.timeline.regenerateFrame(currentProject.id, frameId);
-      const snapshot = await API.workspace.get(currentProject.id);
-      hydrateWorkspace(snapshot);
-    } catch (error) {
-      console.error('Failed to regenerate frame:', error);
-      toast.error('Frame regeneration failed', {
-        description: error instanceof Error ? error.message : undefined,
-      });
-    } finally {
-      setPendingFrameAction(null);
-    }
-  };
-
-  const handleEditFrame = async (frameId: string) => {
-    if (pendingFrameAction) return;
-    if (!currentProject) {
-      return;
-    }
-    const prompt = window.prompt('Describe the image edit you want Morpheus to apply to this frame.');
-    if (!prompt?.trim()) {
-      return;
-    }
-    setPendingFrameAction(frameId);
-    try {
-      await API.timeline.editFrame(currentProject.id, frameId, prompt.trim());
-      const snapshot = await API.workspace.get(currentProject.id);
-      hydrateWorkspace(snapshot);
-    } catch (error) {
-      console.error('Failed to edit frame:', error);
-      toast.error('Frame edit failed', {
-        description: error instanceof Error ? error.message : undefined,
-      });
-    } finally {
-      setPendingFrameAction(null);
-    }
-  };
-
-  const handleRemoveFrame = async (frameId: string) => {
-    if (pendingFrameAction) return;
-    if (!currentProject) {
-      removeFrame(frameId);
-      return;
-    }
-    setPendingFrameAction(frameId);
-    try {
-      await API.timeline.removeFrame(currentProject.id, frameId);
-      const snapshot = await API.workspace.get(currentProject.id);
-      hydrateWorkspace(snapshot);
-    } catch (error) {
-      console.error('Failed to remove frame:', error);
-      toast.error('Could not remove frame', {
-        description: error instanceof Error ? error.message : undefined,
-      });
-    } finally {
-      setPendingFrameAction(null);
-    }
-  };
-
-  const handleExpandFrame = async (frameId: string, direction: 'before' | 'after') => {
-    if (pendingFrameAction) return;
-    if (!currentProject) {
-      expandFrame(frameId, direction);
-      return;
-    }
-    setPendingFrameAction(frameId);
-    try {
-      await API.timeline.expandFrame(currentProject.id, frameId, direction);
-      const snapshot = await API.workspace.get(currentProject.id);
-      hydrateWorkspace(snapshot);
-    } catch (error) {
-      console.error('Failed to expand frame:', error);
-      toast.error('Could not expand frame', {
-        description: error instanceof Error ? error.message : undefined,
-      });
-    } finally {
-      setPendingFrameAction(null);
     }
   };
 
@@ -1519,7 +1540,17 @@ export function TimelineBar() {
             }`}
             onClick={(event) => handleFrameClick(frame.id, event)}
             onContextMenu={(event) => handleFrameContextMenu(frame.id, event)}
-            onDoubleClick={() => setShowFrameMenu(showFrameMenu === frame.id ? null : frame.id)}
+            onDoubleClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              dismissClipMenu();
+              setTimelineSelection(frame.id);
+              if (mediaView === 'video') {
+                openClipModal(frame.id);
+              } else {
+                openFrameLightbox(frame.id);
+              }
+            }}
             style={{
               position: 'relative',
               width: '100%',
@@ -1554,129 +1585,6 @@ export function TimelineBar() {
               </div>
             ) : null}
 
-            {showFrameMenu === frame.id ? (
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: '100%',
-                  left: '50%',
-                  transform: 'translateX(-50%)',
-                  marginBottom: '8px',
-                  background: 'var(--bg-secondary)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '6px',
-                  padding: '4px',
-                  zIndex: 100,
-                  minWidth: '90px',
-                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.3)',
-                }}
-              >
-                <button
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void handleRegenerateFrame(frame.id);
-                    setShowFrameMenu(null);
-                  }}
-                  disabled={pendingFrameAction !== null}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 8px',
-                    width: '100%',
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--text-primary)',
-                    fontSize: '10px',
-                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
-                    opacity: pendingFrameAction !== null ? 0.5 : 1,
-                    borderRadius: '3px',
-                    textAlign: 'left',
-                  }}
-                >
-                  <RefreshCw size={10} />
-                  Regen
-                </button>
-                <button
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void handleEditFrame(frame.id);
-                    setShowFrameMenu(null);
-                  }}
-                  disabled={pendingFrameAction !== null}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 8px',
-                    width: '100%',
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--text-primary)',
-                    fontSize: '10px',
-                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
-                    opacity: pendingFrameAction !== null ? 0.5 : 1,
-                    borderRadius: '3px',
-                    textAlign: 'left',
-                  }}
-                >
-                  <Pencil size={10} />
-                  Edit
-                </button>
-                <button
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void handleExpandFrame(frame.id, 'before');
-                    setShowFrameMenu(null);
-                  }}
-                  disabled={pendingFrameAction !== null}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 8px',
-                    width: '100%',
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--text-primary)',
-                    fontSize: '10px',
-                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
-                    opacity: pendingFrameAction !== null ? 0.5 : 1,
-                    borderRadius: '3px',
-                    textAlign: 'left',
-                  }}
-                >
-                  <Plus size={10} />
-                  Add
-                </button>
-                <button
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void handleRemoveFrame(frame.id);
-                    setShowFrameMenu(null);
-                  }}
-                  disabled={pendingFrameAction !== null}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 8px',
-                    width: '100%',
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--error)',
-                    fontSize: '10px',
-                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
-                    opacity: pendingFrameAction !== null ? 0.5 : 1,
-                    borderRadius: '3px',
-                    textAlign: 'left',
-                  }}
-                >
-                  <Trash2 size={10} />
-                  Del
-                </button>
-              </div>
-            ) : null}
           </div>
         </div>
 
@@ -1743,6 +1651,7 @@ export function TimelineBar() {
               isResizingSegment ? 'is-resizing' : ''
             }`}
             onClick={() => openClipModal(segment.anchor.id)}
+            onContextMenu={(event) => handleFrameContextMenu(segment.anchor.id, event, 'clip')}
             aria-label={`Play ${segmentKind.toLowerCase()} ${segmentLabel}`}
           >
             <div className="timeline-video-segment-media">
@@ -2093,11 +2002,19 @@ export function TimelineBar() {
         </div>
       )}
       {clipModal}
+      <MediaLightbox
+        items={timelineLightboxItems}
+        startIndex={timelineLightboxIndex}
+        isOpen={timelineLightboxOpen}
+        onClose={() => setTimelineLightboxOpen(false)}
+      />
       {clipMenu ? (
         <ClipContextMenu
           position={{ x: clipMenu.x, y: clipMenu.y }}
           frameId={clipMenu.frameId}
           hasRevisions={hasClipMenuRevisions}
+          variant={clipMenu.variant}
+          canTransitionAfter={Boolean(clipMenuVideoContext?.nextClipFrameId)}
           onChoose={handleClipMenuChoose}
           onDismiss={dismissClipMenu}
         />
@@ -2116,13 +2033,36 @@ export function TimelineBar() {
           projectId={projectId}
           frameId={editModalFrameId}
           thumbnailUrl={editModalThumb}
-          onSuccess={() => {
+          mode="edit"
+          onSuccess={(result) => {
             setEditModalFrameId(null);
+            if (result.image_url) {
+              updateFrameImage(result.frame_id, result.image_url, result.thumbnail_url);
+            }
             setActionStatus('edit ✓');
             void refreshAfterMutation();
             window.setTimeout(() => setActionStatus(null), 4000);
           }}
           onClose={() => setEditModalFrameId(null)}
+        />
+      ) : null}
+      {regenerateModalFrameId && projectId ? (
+        <EditMediaModal
+          projectId={projectId}
+          frameId={regenerateModalFrameId}
+          thumbnailUrl={regenerateModalThumb}
+          mode="regenerate"
+          initialPrompt={regenerateModalFrame?.prompt ?? ''}
+          onSuccess={(result) => {
+            setRegenerateModalFrameId(null);
+            if (result.image_url) {
+              updateFrameImage(result.frame_id, result.image_url, result.thumbnail_url);
+            }
+            setActionStatus('regenerate ✓');
+            void refreshAfterMutation();
+            window.setTimeout(() => setActionStatus(null), 4000);
+          }}
+          onClose={() => setRegenerateModalFrameId(null)}
         />
       ) : null}
       {extendModalFrameId && projectId ? (

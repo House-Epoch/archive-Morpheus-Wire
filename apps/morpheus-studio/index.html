@@ -20,6 +20,74 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      (function () {
+        var RESET_PARAM = 'reset_app_state';
+        var url = new URL(window.location.href);
+        if (url.searchParams.get(RESET_PARAM) === '1') {
+          try {
+            localStorage.removeItem('morpheus-storage');
+            sessionStorage.clear();
+          } catch (_) {}
+          try {
+            if ('caches' in window) {
+              caches.keys().then(function (keys) {
+                keys.forEach(function (key) { caches.delete(key); });
+              });
+            }
+          } catch (_) {}
+          url.searchParams.delete(RESET_PARAM);
+          window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+        }
+
+        function showBootFallback() {
+          var root = document.getElementById('root');
+          if (!root) return;
+          var hasRenderedNode = root.children.length > 0;
+          var hasVisibleText = (document.body.innerText || '').trim().length > 0;
+          if (hasRenderedNode && hasVisibleText) return;
+          if (document.getElementById('morpheus-boot-fallback')) return;
+
+          var panel = document.createElement('div');
+          panel.id = 'morpheus-boot-fallback';
+          panel.setAttribute('role', 'alert');
+          panel.style.cssText = [
+            'position:fixed',
+            'inset:0',
+            'z-index:2147483647',
+            'display:flex',
+            'align-items:center',
+            'justify-content:center',
+            'padding:32px',
+            'background:#0B0E14',
+            'color:#F8FAFC',
+            'font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif',
+          ].join(';');
+          panel.innerHTML = [
+            '<div style="max-width:560px;width:100%;line-height:1.45">',
+            '<div style="font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#7dd3fc;margin-bottom:12px">Morpheus Wire</div>',
+            '<h1 style="font-size:22px;margin:0 0 10px">The studio did not finish rendering.</h1>',
+            '<p style="margin:0 0 18px;color:#CBD5E1">The local server is reachable, but the browser produced an empty page. Try a hard reload first. If it stays blank, reset the stored studio state and reload.</p>',
+            '<div style="display:flex;gap:10px;flex-wrap:wrap">',
+            '<button id="morpheus-boot-reload" type="button" style="border:0;border-radius:8px;padding:10px 14px;background:#F8FAFC;color:#0B0E14;font-weight:700;cursor:pointer">Hard reload</button>',
+            '<button id="morpheus-boot-reset" type="button" style="border:1px solid rgba(248,250,252,.22);border-radius:8px;padding:10px 14px;background:transparent;color:#F8FAFC;font-weight:700;cursor:pointer">Reset app state</button>',
+            '</div>',
+            '</div>',
+          ].join('');
+          document.body.appendChild(panel);
+          document.getElementById('morpheus-boot-reload').onclick = function () {
+            window.location.reload();
+          };
+          document.getElementById('morpheus-boot-reset').onclick = function () {
+            var resetUrl = new URL(window.location.href);
+            resetUrl.searchParams.set(RESET_PARAM, '1');
+            window.location.href = resetUrl.toString();
+          };
+        }
+
+        window.setTimeout(showBootFallback, 4500);
+      })();
+    </script>
     <!--
       A5 (CONCURRENCY_ROADMAP.md) — stale-bundle autoreload.
       Vite stamps content-hashed asset URLs into this HTML at build

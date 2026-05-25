@@ -25,6 +25,7 @@ graph TD
     core_visual_references["core.visual_references"]
     media_downsample["media.downsample"]
     media_ffmpeg_runner["media.ffmpeg_runner"]
+    media_format_transforms["media.format_transforms"]
     media_image_tagger["media.image_tagger"]
     media_mirror["media.mirror"]
     media_paths["media.paths"]
@@ -44,6 +45,7 @@ graph TD
     persistence_grants["persistence.grants"]
     persistence_graph_snapshots["persistence.graph_snapshots"]
     persistence_media_revisions["persistence.media_revisions"]
+    persistence_media_revisions_audit["persistence.media_revisions_audit"]
     persistence_pipeline_events["persistence.pipeline_events"]
     persistence_pipeline_jobs["persistence.pipeline_jobs"]
     persistence_pipeline_reports["persistence.pipeline_reports"]
@@ -81,6 +83,7 @@ graph TD
     pipeline_agent_skills_media_tools_extend_clip["pipeline.agent.skills.media_tools.extend_clip"]
     pipeline_agent_skills_media_tools_regenerate_media["pipeline.agent.skills.media_tools.regenerate_media"]
     pipeline_agent_skills_media_tools_revert_media["pipeline.agent.skills.media_tools.revert_media"]
+    pipeline_agent_skills_media_tools_transform_media["pipeline.agent.skills.media_tools.transform_media"]
     pipeline_agent_skills_media_tools_transition_clips["pipeline.agent.skills.media_tools.transition_clips"]
     pipeline_cast_identity_quality["pipeline.cast_identity_quality"]
     pipeline_frame_compose["pipeline.frame_compose"]
@@ -138,6 +141,7 @@ graph TD
     pipeline_legacy_runner["pipeline.legacy_runner"]
     pipeline_llm["pipeline.llm"]
     pipeline_llm__prompt_trace["pipeline.llm._prompt_trace"]
+    pipeline_llm_media_tools_agent["pipeline.llm.media_tools_agent"]
     pipeline_llm_morpheus_agent["pipeline.llm.morpheus_agent"]
     pipeline_llm_project_tools["pipeline.llm.project_tools"]
     pipeline_llm_xai_client["pipeline.llm.xai_client"]
@@ -256,7 +260,11 @@ graph TD
     tests_test_manifest_v3_validation["tests.test_manifest_v3_validation"]
     tests_test_media_content_types["tests.test_media_content_types"]
     tests_test_media_generation_cost_tracking["tests.test_media_generation_cost_tracking"]
+    tests_test_media_tools_format_transforms["tests.test_media_tools_format_transforms"]
+    tests_test_media_tools_import_rules["tests.test_media_tools_import_rules"]
     tests_test_media_tools_review_regressions["tests.test_media_tools_review_regressions"]
+    tests_test_media_tools_revisions_and_splice["tests.test_media_tools_revisions_and_splice"]
+    tests_test_media_tools_schemas["tests.test_media_tools_schemas"]
     tests_test_module_boundaries["tests.test_module_boundaries"]
     tests_test_morpheus_agent_tools["tests.test_morpheus_agent_tools"]
     tests_test_outline_sections["tests.test_outline_sections"]
@@ -552,6 +560,7 @@ graph TD
     core_quotas --> persistence
     core_usage_tracking --> persistence
     core_usage_tracking --> persistence_usage
+    media_format_transforms --> media_ffmpeg_runner
     media_image_tagger --> media_paths
     media_mirror --> media_paths
     observability_audit_log --> web_team_console_api
@@ -579,6 +588,7 @@ graph TD
     persistence_client --> core_logging
     persistence_grants --> persistence_pipeline_reports
     persistence_graph_snapshots --> persistence_projects
+    persistence_media_revisions_audit --> persistence
     persistence_pipeline_events --> core_logging
     persistence_pipeline_events --> persistence_pipeline_jobs
     persistence_pipeline_jobs --> persistence_graph_snapshots
@@ -617,6 +627,7 @@ graph TD
     pipeline_agent_operations_mass_edit_commit --> persistence_media_revisions
     pipeline_agent_operations_mass_edit_commit --> pipeline_graph_runtime_state
     pipeline_agent_operations_mass_edit_commit --> pipeline_graph_store
+    pipeline_agent_operations_mass_edit_commit --> web_workspace_state
     pipeline_agent_operations_mass_edit_operation --> pipeline_agent_context_read_creative_brief
     pipeline_agent_operations_mass_edit_operation --> pipeline_agent_context_read_media_metadata
     pipeline_agent_operations_mass_edit_operation --> pipeline_agent_context_read_timeline_state
@@ -639,14 +650,22 @@ graph TD
     pipeline_agent_operations_media_tools_revisions --> persistence_media_revisions
     pipeline_agent_runner --> pipeline_llm_project_tools
     pipeline_agent_runner --> pipeline_llm_xai_client
+    pipeline_agent_skills_media_tools_add_frame --> pipeline_agent_operations_media_tools_revisions
     pipeline_agent_skills_media_tools_add_frame --> pipeline_agent_skills_media_tools__schema
+    pipeline_agent_skills_media_tools_add_frame --> pipeline_graph_runtime_state
+    pipeline_agent_skills_media_tools_add_frame --> pipeline_graph_schema
+    pipeline_agent_skills_media_tools_add_frame --> pipeline_graph_store
+    pipeline_agent_skills_media_tools_add_frame --> web_workspace_state
     pipeline_agent_skills_media_tools_edit_media --> pipeline_agent_operations_media_tools_revisions
     pipeline_agent_skills_media_tools_edit_media --> pipeline_agent_skills_media_tools__schema
     pipeline_agent_skills_media_tools_extend_clip --> pipeline_agent_operations_media_tools_revisions
     pipeline_agent_skills_media_tools_extend_clip --> pipeline_agent_skills_media_tools__schema
+    pipeline_agent_skills_media_tools_regenerate_media --> pipeline_agent_operations_media_tools_revisions
     pipeline_agent_skills_media_tools_regenerate_media --> pipeline_agent_skills_media_tools__schema
     pipeline_agent_skills_media_tools_revert_media --> persistence_media_revisions
     pipeline_agent_skills_media_tools_revert_media --> pipeline_agent_skills_media_tools__schema
+    pipeline_agent_skills_media_tools_transform_media --> media_format_transforms
+    pipeline_agent_skills_media_tools_transform_media --> pipeline_agent_skills_media_tools__schema
     pipeline_agent_skills_media_tools_transition_clips --> media_ffmpeg_runner
     pipeline_agent_skills_media_tools_transition_clips --> pipeline_agent_operations_media_tools_revisions
     pipeline_agent_skills_media_tools_transition_clips --> pipeline_agent_skills_media_tools__schema
@@ -702,6 +721,7 @@ graph TD
     pipeline_graph_prompt_pair_validator --> pipeline_graph_validators
     pipeline_graph_prompt_pair_validator --> pipeline_graph_validators_prompt_pair
     pipeline_graph_reference_collector --> core_telemetry
+    pipeline_graph_reference_collector --> media_paths
     pipeline_graph_reference_collector --> pipeline_graph_api
     pipeline_graph_reference_collector --> pipeline_graph_schema
     pipeline_graph_reference_collector --> pipeline_graph_schema_support
@@ -711,6 +731,7 @@ graph TD
     pipeline_graph_runtime_state --> media_paths
     pipeline_graph_runtime_state --> pipeline_graph_frame_dialogue
     pipeline_graph_runtime_state --> pipeline_graph_materializer
+    pipeline_graph_runtime_state --> pipeline_graph_reference_collector
     pipeline_graph_runtime_state --> pipeline_graph_schema
     pipeline_graph_runtime_state --> pipeline_graph_schema_support
     pipeline_graph_runtime_state --> pipeline_graph_store
@@ -850,6 +871,24 @@ graph TD
     pipeline_legacy_runner --> web_workspace_api
     pipeline_llm --> pipeline_llm_morpheus_agent
     pipeline_llm --> pipeline_llm_xai_client
+    pipeline_llm_media_tools_agent --> media_paths
+    pipeline_llm_media_tools_agent --> pipeline_agent_context_read_creative_brief
+    pipeline_llm_media_tools_agent --> pipeline_agent_context_read_media_metadata
+    pipeline_llm_media_tools_agent --> pipeline_agent_context_read_timeline_state
+    pipeline_llm_media_tools_agent --> pipeline_agent_operations_mass_edit_commit
+    pipeline_llm_media_tools_agent --> pipeline_agent_operations_mass_edit_operation
+    pipeline_llm_media_tools_agent --> pipeline_agent_operations_mass_edit_schema
+    pipeline_llm_media_tools_agent --> pipeline_agent_operations_media_tools_revisions
+    pipeline_llm_media_tools_agent --> pipeline_agent_operations_media_tools_sidecar
+    pipeline_llm_media_tools_agent --> pipeline_agent_skills_media_tools__schema
+    pipeline_llm_media_tools_agent --> pipeline_agent_skills_media_tools_add_frame
+    pipeline_llm_media_tools_agent --> pipeline_agent_skills_media_tools_edit_media
+    pipeline_llm_media_tools_agent --> pipeline_agent_skills_media_tools_extend_clip
+    pipeline_llm_media_tools_agent --> pipeline_agent_skills_media_tools_regenerate_media
+    pipeline_llm_media_tools_agent --> pipeline_agent_skills_media_tools_revert_media
+    pipeline_llm_media_tools_agent --> pipeline_agent_skills_media_tools_transform_media
+    pipeline_llm_media_tools_agent --> pipeline_agent_skills_media_tools_transition_clips
+    pipeline_llm_media_tools_agent --> pipeline_llm_xai_client
     pipeline_llm_morpheus_agent --> core_usage_tracking
     pipeline_llm_morpheus_agent --> pipeline_llm_project_tools
     pipeline_llm_morpheus_agent --> pipeline_llm_xai_client
@@ -859,6 +898,7 @@ graph TD
     pipeline_llm_project_tools --> pipeline_graph_prompt_assembler
     pipeline_llm_project_tools --> pipeline_graph_runtime_state
     pipeline_llm_project_tools --> pipeline_graph_store
+    pipeline_llm_project_tools --> pipeline_llm_media_tools_agent
     pipeline_llm_project_tools --> pipeline_llm_xai_client
     pipeline_llm_project_tools --> pipeline_video_prompt_projection
     pipeline_llm_project_tools --> web_workspace_api
@@ -1059,6 +1099,9 @@ graph TD
     tests_test_media_content_types --> web_security_headers
     tests_test_media_generation_cost_tracking --> pipeline_handlers
     tests_test_media_generation_cost_tracking --> pipeline_handlers_base
+    tests_test_media_tools_format_transforms --> media_format_transforms
+    tests_test_media_tools_format_transforms --> pipeline_agent_skills_media_tools__schema
+    tests_test_media_tools_format_transforms --> pipeline_agent_skills_media_tools_transform_media
     tests_test_media_tools_review_regressions --> persistence_media_revisions
     tests_test_media_tools_review_regressions --> persistence_runtime
     tests_test_media_tools_review_regressions --> pipeline_agent_context__envelope
@@ -1068,11 +1111,23 @@ graph TD
     tests_test_media_tools_review_regressions --> pipeline_agent_operations_mass_edit_schema
     tests_test_media_tools_review_regressions --> pipeline_agent_operations_media_tools_revisions
     tests_test_media_tools_review_regressions --> pipeline_agent_skills_media_tools__schema
+    tests_test_media_tools_review_regressions --> pipeline_agent_skills_media_tools_add_frame
+    tests_test_media_tools_review_regressions --> pipeline_agent_skills_media_tools_edit_media
+    tests_test_media_tools_review_regressions --> pipeline_agent_skills_media_tools_regenerate_media
     tests_test_media_tools_review_regressions --> pipeline_agent_skills_media_tools_revert_media
+    tests_test_media_tools_review_regressions --> pipeline_agent_skills_media_tools_transition_clips
     tests_test_media_tools_review_regressions --> pipeline_graph_schema
     tests_test_media_tools_review_regressions --> pipeline_graph_schema_support
     tests_test_media_tools_review_regressions --> pipeline_graph_store
+    tests_test_media_tools_review_regressions --> web_routes
     tests_test_media_tools_review_regressions --> web_routes_media_tools
+    tests_test_media_tools_revisions_and_splice --> persistence_media_revisions
+    tests_test_media_tools_revisions_and_splice --> pipeline_agent_skills_media_tools_add_frame
+    tests_test_media_tools_schemas --> pipeline_agent_context__envelope
+    tests_test_media_tools_schemas --> pipeline_agent_evaluators__envelope
+    tests_test_media_tools_schemas --> pipeline_agent_operations__envelope
+    tests_test_media_tools_schemas --> pipeline_agent_operations_mass_edit_schema
+    tests_test_media_tools_schemas --> pipeline_agent_skills_media_tools__schema
     tests_test_morpheus_agent_tools --> persistence_runtime
     tests_test_morpheus_agent_tools --> pipeline_graph_store
     tests_test_morpheus_agent_tools --> pipeline_llm_morpheus_agent
@@ -1447,6 +1502,8 @@ graph TD
     web_routes_gateway_health --> observability_pii_redactor
     web_routes_gateway_public --> web_workspace_timeline
     web_routes_media_tools --> media_paths
+    web_routes_media_tools --> persistence
+    web_routes_media_tools --> persistence_media_revisions_audit
     web_routes_media_tools --> pipeline_agent_context_read_creative_brief
     web_routes_media_tools --> pipeline_agent_context_read_timeline_state
     web_routes_media_tools --> pipeline_agent_operations_mass_edit_commit
@@ -1460,8 +1517,14 @@ graph TD
     web_routes_media_tools --> pipeline_agent_skills_media_tools_extend_clip
     web_routes_media_tools --> pipeline_agent_skills_media_tools_regenerate_media
     web_routes_media_tools --> pipeline_agent_skills_media_tools_revert_media
+    web_routes_media_tools --> pipeline_agent_skills_media_tools_transform_media
     web_routes_media_tools --> pipeline_agent_skills_media_tools_transition_clips
+    web_routes_media_tools --> pipeline_graph_reference_collector
+    web_routes_media_tools --> pipeline_graph_schema
     web_routes_media_tools --> web_gateway_app
+    web_routes_media_tools --> web_workspace_assets
+    web_routes_media_tools --> web_workspace_graph
+    web_routes_media_tools --> web_workspace_state
     web_sidecar --> web_sidecar_app
     web_sidecar_app --> core_logging
     web_sidecar_app --> core_project_paths

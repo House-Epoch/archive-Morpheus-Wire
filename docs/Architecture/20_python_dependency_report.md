@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-25T08:54:17.624951+00:00`
+- Generated at: `2026-05-25T23:37:53.305011+00:00`
 - Repo root: `REPO_ROOT`
-- Python modules indexed: `546`
-- Internal dependency edges: `1163`
+- Python modules indexed: `554`
+- Internal dependency edges: `1218`
 - Standard-library modules referenced: `56`
 - Third-party packages referenced: `20`
 
@@ -16,79 +16,79 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_app` -> `70` internal imports
 - `pipeline.legacy_runner` -> `56` internal imports
 - `web.gateway_app` -> `47` internal imports
+- `web.routes.media_tools` -> `24` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `20` internal imports
-- `web.routes.media_tools` -> `16` internal imports
-- `web.workspace_snapshot` -> `14` internal imports
+- `tests.test_media_tools_review_regressions` -> `19` internal imports
+- `pipeline.llm.media_tools_agent` -> `18` internal imports
 - `tests.test_team_console_split` -> `14` internal imports
-- `tests.test_media_tools_review_regressions` -> `14` internal imports
+- `web.workspace_snapshot` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
-- `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
+- `persistence` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `11` internal imports
 - `pipeline.handlers.base` -> `11` internal imports
+- `pipeline.llm.project_tools` -> `10` internal imports
 - `pipeline.agent.operations.mass_edit.operation` -> `10` internal imports
 - `tests.test_state_continuity_audit` -> `9` internal imports
 - `pipeline.quality_gates` -> `9` internal imports
-- `pipeline.llm.project_tools` -> `9` internal imports
 - `scripts.verify_json_dsl_replacement` -> `8` internal imports
-- `tests.test_entity_media_canonicalization` -> `8` internal imports
 
 ## Highest Fan-In Modules
 
-- `pipeline.graph.schema` <- `33` internal dependents
-- `media.paths` <- `33` internal dependents
+- `pipeline.graph.schema` <- `35` internal dependents
+- `media.paths` <- `35` internal dependents
 - `web.workspace_api` <- `32` internal dependents
-- `persistence` <- `29` internal dependents
-- `pipeline.graph.store` <- `28` internal dependents
+- `persistence` <- `31` internal dependents
+- `pipeline.graph.store` <- `29` internal dependents
 - `web` <- `24` internal dependents
 - `pipeline` <- `23` internal dependents
-- `web.workspace_state` <- `19` internal dependents
-- `pipeline.llm.xai_client` <- `19` internal dependents
+- `web.workspace_state` <- `22` internal dependents
+- `pipeline.llm.xai_client` <- `20` internal dependents
 - `pipeline.graph.prompt_assembler` <- `15` internal dependents
+- `pipeline.agent.skills.media_tools._schema` <- `14` internal dependents
 - `pipeline.graph.api` <- `14` internal dependents
-- `web.gateway_app` <- `13` internal dependents
 - `core.project_paths` <- `13` internal dependents
+- `web.gateway_app` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
-- `core.screenwire_contracts` <- `11` internal dependents
-- `persistence.runtime` <- `11` internal dependents
+- `web.workspace_assets` <- `11` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
 - `core.logging` <- `11` internal dependents
-- `pipeline.graph.parser` <- `10` internal dependents
-- `web.workspace_assets` <- `10` internal dependents
+- `pipeline.graph.runtime_state` <- `11` internal dependents
+- `persistence.runtime` <- `11` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `484` time(s)
-- `pathlib` referenced `342` time(s)
-- `typing` referenced `334` time(s)
-- `json` referenced `148` time(s)
+- `__future__` referenced `492` time(s)
+- `pathlib` referenced `348` time(s)
+- `typing` referenced `338` time(s)
+- `json` referenced `151` time(s)
 - `dataclasses` referenced `119` time(s)
-- `logging` referenced `104` time(s)
-- `os` referenced `104` time(s)
-- `asyncio` referenced `101` time(s)
+- `logging` referenced `108` time(s)
+- `os` referenced `108` time(s)
+- `asyncio` referenced `104` time(s)
 - `datetime` referenced `95` time(s)
 - `collections` referenced `79` time(s)
-- `re` referenced `75` time(s)
-- `time` referenced `57` time(s)
+- `re` referenced `77` time(s)
+- `time` referenced `58` time(s)
 - `sys` referenced `57` time(s)
-- `subprocess` referenced `33` time(s)
+- `subprocess` referenced `34` time(s)
 - `hashlib` referenced `26` time(s)
 - `argparse` referenced `25` time(s)
 - `types` referenced `19` time(s)
 - `urllib` referenced `17` time(s)
-- `shutil` referenced `15` time(s)
+- `shutil` referenced `17` time(s)
+- `tempfile` referenced `12` time(s)
 - `contextvars` referenced `11` time(s)
 - `base64` referenced `10` time(s)
+- `uuid` referenced `10` time(s)
 - `mimetypes` referenced `10` time(s)
 - `math` referenced `10` time(s)
-- `tempfile` referenced `10` time(s)
 - `contextlib` referenced `9` time(s)
-- `uuid` referenced `9` time(s)
 - `threading` referenced `7` time(s)
 - `io` referenced `7` time(s)
 - `importlib` referenced `6` time(s)
-- `ast` referenced `5` time(s)
+- `ast` referenced `6` time(s)
 - `textwrap` referenced `4` time(s)
 - `random` referenced `3` time(s)
 - `enum` referenced `3` time(s)
@@ -102,11 +102,11 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Third-Party Packages
 
-- `fastapi` referenced `161` time(s)
-- `pytest` referenced `46` time(s)
-- `httpx` referenced `40` time(s)
-- `pydantic` referenced `32` time(s)
-- `PIL` referenced `24` time(s)
+- `fastapi` referenced `162` time(s)
+- `pytest` referenced `50` time(s)
+- `httpx` referenced `42` time(s)
+- `pydantic` referenced `34` time(s)
+- `PIL` referenced `26` time(s)
 - `starlette` referenced `10` time(s)
 - `watchdog` referenced `10` time(s)
 - `dotenv` referenced `9` time(s)
@@ -151,6 +151,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.visual_references` -> `core/visual_references.py`
 - `media.downsample` -> `media/downsample.py`
 - `media.ffmpeg_runner` -> `media/ffmpeg_runner.py`
+- `media.format_transforms` -> `media/format_transforms.py`
 - `media.image_tagger` -> `media/image_tagger.py`
 - `media.mirror` -> `media/mirror.py`
 - `media.paths` -> `media/paths.py`
@@ -170,6 +171,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence.grants` -> `persistence/grants.py`
 - `persistence.graph_snapshots` -> `persistence/graph_snapshots.py`
 - `persistence.media_revisions` -> `persistence/media_revisions.py`
+- `persistence.media_revisions_audit` -> `persistence/media_revisions_audit.py`
 - `persistence.pipeline_events` -> `persistence/pipeline_events.py`
 - `persistence.pipeline_jobs` -> `persistence/pipeline_jobs.py`
 - `persistence.pipeline_reports` -> `persistence/pipeline_reports.py`
@@ -207,6 +209,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.agent.skills.media_tools.extend_clip` -> `pipeline/agent/skills/media_tools/extend_clip.py`
 - `pipeline.agent.skills.media_tools.regenerate_media` -> `pipeline/agent/skills/media_tools/regenerate_media.py`
 - `pipeline.agent.skills.media_tools.revert_media` -> `pipeline/agent/skills/media_tools/revert_media.py`
+- `pipeline.agent.skills.media_tools.transform_media` -> `pipeline/agent/skills/media_tools/transform_media.py`
 - `pipeline.agent.skills.media_tools.transition_clips` -> `pipeline/agent/skills/media_tools/transition_clips.py`
 - `pipeline.cast_identity_quality` -> `pipeline/cast_identity_quality.py`
 - `pipeline.frame_compose` -> `pipeline/frame_compose.py`
@@ -264,6 +267,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.legacy_runner` -> `pipeline/legacy_runner.py`
 - `pipeline.llm` -> `pipeline/llm/__init__.py`
 - `pipeline.llm._prompt_trace` -> `pipeline/llm/_prompt_trace.py`
+- `pipeline.llm.media_tools_agent` -> `pipeline/llm/media_tools_agent.py`
 - `pipeline.llm.morpheus_agent` -> `pipeline/llm/morpheus_agent.py`
 - `pipeline.llm.project_tools` -> `pipeline/llm/project_tools.py`
 - `pipeline.llm.xai_client` -> `pipeline/llm/xai_client.py`
@@ -382,7 +386,11 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_manifest_v3_validation` -> `tests/test_manifest_v3_validation.py`
 - `tests.test_media_content_types` -> `tests/test_media_content_types.py`
 - `tests.test_media_generation_cost_tracking` -> `tests/test_media_generation_cost_tracking.py`
+- `tests.test_media_tools_format_transforms` -> `tests/test_media_tools_format_transforms.py`
+- `tests.test_media_tools_import_rules` -> `tests/test_media_tools_import_rules.py`
 - `tests.test_media_tools_review_regressions` -> `tests/test_media_tools_review_regressions.py`
+- `tests.test_media_tools_revisions_and_splice` -> `tests/test_media_tools_revisions_and_splice.py`
+- `tests.test_media_tools_schemas` -> `tests/test_media_tools_schemas.py`
 - `tests.test_module_boundaries` -> `tests/test_module_boundaries.py`
 - `tests.test_morpheus_agent_tools` -> `tests/test_morpheus_agent_tools.py`
 - `tests.test_outline_sections` -> `tests/test_outline_sections.py`
@@ -681,6 +689,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.quotas` -> `persistence`
 - `core.usage_tracking` -> `persistence`
 - `core.usage_tracking` -> `persistence.usage`
+- `media.format_transforms` -> `media.ffmpeg_runner`
 - `media.image_tagger` -> `media.paths`
 - `media.mirror` -> `media.paths`
 - `observability.audit_log` -> `web.team_console_api`
@@ -708,6 +717,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence.client` -> `core.logging`
 - `persistence.grants` -> `persistence.pipeline_reports`
 - `persistence.graph_snapshots` -> `persistence.projects`
+- `persistence.media_revisions_audit` -> `persistence`
 - `persistence.pipeline_events` -> `core.logging`
 - `persistence.pipeline_events` -> `persistence.pipeline_jobs`
 - `persistence.pipeline_jobs` -> `persistence.graph_snapshots`
@@ -746,6 +756,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.agent.operations.mass_edit.commit` -> `persistence.media_revisions`
 - `pipeline.agent.operations.mass_edit.commit` -> `pipeline.graph.runtime_state`
 - `pipeline.agent.operations.mass_edit.commit` -> `pipeline.graph.store`
+- `pipeline.agent.operations.mass_edit.commit` -> `web.workspace_state`
 - `pipeline.agent.operations.mass_edit.operation` -> `pipeline.agent.context.read_creative_brief`
 - `pipeline.agent.operations.mass_edit.operation` -> `pipeline.agent.context.read_media_metadata`
 - `pipeline.agent.operations.mass_edit.operation` -> `pipeline.agent.context.read_timeline_state`
@@ -768,14 +779,22 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.agent.operations.media_tools.revisions` -> `persistence.media_revisions`
 - `pipeline.agent.runner` -> `pipeline.llm.project_tools`
 - `pipeline.agent.runner` -> `pipeline.llm.xai_client`
+- `pipeline.agent.skills.media_tools.add_frame` -> `pipeline.agent.operations.media_tools.revisions`
 - `pipeline.agent.skills.media_tools.add_frame` -> `pipeline.agent.skills.media_tools._schema`
+- `pipeline.agent.skills.media_tools.add_frame` -> `pipeline.graph.runtime_state`
+- `pipeline.agent.skills.media_tools.add_frame` -> `pipeline.graph.schema`
+- `pipeline.agent.skills.media_tools.add_frame` -> `pipeline.graph.store`
+- `pipeline.agent.skills.media_tools.add_frame` -> `web.workspace_state`
 - `pipeline.agent.skills.media_tools.edit_media` -> `pipeline.agent.operations.media_tools.revisions`
 - `pipeline.agent.skills.media_tools.edit_media` -> `pipeline.agent.skills.media_tools._schema`
 - `pipeline.agent.skills.media_tools.extend_clip` -> `pipeline.agent.operations.media_tools.revisions`
 - `pipeline.agent.skills.media_tools.extend_clip` -> `pipeline.agent.skills.media_tools._schema`
+- `pipeline.agent.skills.media_tools.regenerate_media` -> `pipeline.agent.operations.media_tools.revisions`
 - `pipeline.agent.skills.media_tools.regenerate_media` -> `pipeline.agent.skills.media_tools._schema`
 - `pipeline.agent.skills.media_tools.revert_media` -> `persistence.media_revisions`
 - `pipeline.agent.skills.media_tools.revert_media` -> `pipeline.agent.skills.media_tools._schema`
+- `pipeline.agent.skills.media_tools.transform_media` -> `media.format_transforms`
+- `pipeline.agent.skills.media_tools.transform_media` -> `pipeline.agent.skills.media_tools._schema`
 - `pipeline.agent.skills.media_tools.transition_clips` -> `media.ffmpeg_runner`
 - `pipeline.agent.skills.media_tools.transition_clips` -> `pipeline.agent.operations.media_tools.revisions`
 - `pipeline.agent.skills.media_tools.transition_clips` -> `pipeline.agent.skills.media_tools._schema`
@@ -831,6 +850,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.prompt_pair_validator` -> `pipeline.graph.validators`
 - `pipeline.graph.prompt_pair_validator` -> `pipeline.graph.validators.prompt_pair`
 - `pipeline.graph.reference_collector` -> `core.telemetry`
+- `pipeline.graph.reference_collector` -> `media.paths`
 - `pipeline.graph.reference_collector` -> `pipeline.graph.api`
 - `pipeline.graph.reference_collector` -> `pipeline.graph.schema`
 - `pipeline.graph.reference_collector` -> `pipeline.graph.schema_support`
@@ -840,6 +860,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.runtime_state` -> `media.paths`
 - `pipeline.graph.runtime_state` -> `pipeline.graph.frame_dialogue`
 - `pipeline.graph.runtime_state` -> `pipeline.graph.materializer`
+- `pipeline.graph.runtime_state` -> `pipeline.graph.reference_collector`
 - `pipeline.graph.runtime_state` -> `pipeline.graph.schema`
 - `pipeline.graph.runtime_state` -> `pipeline.graph.schema_support`
 - `pipeline.graph.runtime_state` -> `pipeline.graph.store`
@@ -979,6 +1000,24 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.legacy_runner` -> `web.workspace_api`
 - `pipeline.llm` -> `pipeline.llm.morpheus_agent`
 - `pipeline.llm` -> `pipeline.llm.xai_client`
+- `pipeline.llm.media_tools_agent` -> `media.paths`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.context.read_creative_brief`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.context.read_media_metadata`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.context.read_timeline_state`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.operations.mass_edit.commit`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.operations.mass_edit.operation`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.operations.mass_edit.schema`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.operations.media_tools.revisions`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.operations.media_tools.sidecar`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.skills.media_tools._schema`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.skills.media_tools.add_frame`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.skills.media_tools.edit_media`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.skills.media_tools.extend_clip`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.skills.media_tools.regenerate_media`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.skills.media_tools.revert_media`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.skills.media_tools.transform_media`
+- `pipeline.llm.media_tools_agent` -> `pipeline.agent.skills.media_tools.transition_clips`
+- `pipeline.llm.media_tools_agent` -> `pipeline.llm.xai_client`
 - `pipeline.llm.morpheus_agent` -> `core.usage_tracking`
 - `pipeline.llm.morpheus_agent` -> `pipeline.llm.project_tools`
 - `pipeline.llm.morpheus_agent` -> `pipeline.llm.xai_client`
@@ -988,6 +1027,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.llm.project_tools` -> `pipeline.graph.prompt_assembler`
 - `pipeline.llm.project_tools` -> `pipeline.graph.runtime_state`
 - `pipeline.llm.project_tools` -> `pipeline.graph.store`
+- `pipeline.llm.project_tools` -> `pipeline.llm.media_tools_agent`
 - `pipeline.llm.project_tools` -> `pipeline.llm.xai_client`
 - `pipeline.llm.project_tools` -> `pipeline.video_prompt_projection`
 - `pipeline.llm.project_tools` -> `web.workspace_api`
@@ -1188,6 +1228,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_media_content_types` -> `web.security_headers`
 - `tests.test_media_generation_cost_tracking` -> `pipeline.handlers`
 - `tests.test_media_generation_cost_tracking` -> `pipeline.handlers.base`
+- `tests.test_media_tools_format_transforms` -> `media.format_transforms`
+- `tests.test_media_tools_format_transforms` -> `pipeline.agent.skills.media_tools._schema`
+- `tests.test_media_tools_format_transforms` -> `pipeline.agent.skills.media_tools.transform_media`
 - `tests.test_media_tools_review_regressions` -> `persistence.media_revisions`
 - `tests.test_media_tools_review_regressions` -> `persistence.runtime`
 - `tests.test_media_tools_review_regressions` -> `pipeline.agent.context._envelope`
@@ -1197,11 +1240,23 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_media_tools_review_regressions` -> `pipeline.agent.operations.mass_edit.schema`
 - `tests.test_media_tools_review_regressions` -> `pipeline.agent.operations.media_tools.revisions`
 - `tests.test_media_tools_review_regressions` -> `pipeline.agent.skills.media_tools._schema`
+- `tests.test_media_tools_review_regressions` -> `pipeline.agent.skills.media_tools.add_frame`
+- `tests.test_media_tools_review_regressions` -> `pipeline.agent.skills.media_tools.edit_media`
+- `tests.test_media_tools_review_regressions` -> `pipeline.agent.skills.media_tools.regenerate_media`
 - `tests.test_media_tools_review_regressions` -> `pipeline.agent.skills.media_tools.revert_media`
+- `tests.test_media_tools_review_regressions` -> `pipeline.agent.skills.media_tools.transition_clips`
 - `tests.test_media_tools_review_regressions` -> `pipeline.graph.schema`
 - `tests.test_media_tools_review_regressions` -> `pipeline.graph.schema_support`
 - `tests.test_media_tools_review_regressions` -> `pipeline.graph.store`
+- `tests.test_media_tools_review_regressions` -> `web.routes`
 - `tests.test_media_tools_review_regressions` -> `web.routes.media_tools`
+- `tests.test_media_tools_revisions_and_splice` -> `persistence.media_revisions`
+- `tests.test_media_tools_revisions_and_splice` -> `pipeline.agent.skills.media_tools.add_frame`
+- `tests.test_media_tools_schemas` -> `pipeline.agent.context._envelope`
+- `tests.test_media_tools_schemas` -> `pipeline.agent.evaluators._envelope`
+- `tests.test_media_tools_schemas` -> `pipeline.agent.operations._envelope`
+- `tests.test_media_tools_schemas` -> `pipeline.agent.operations.mass_edit.schema`
+- `tests.test_media_tools_schemas` -> `pipeline.agent.skills.media_tools._schema`
 - `tests.test_morpheus_agent_tools` -> `persistence.runtime`
 - `tests.test_morpheus_agent_tools` -> `pipeline.graph.store`
 - `tests.test_morpheus_agent_tools` -> `pipeline.llm.morpheus_agent`
@@ -1576,6 +1631,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.routes.gateway_health` -> `observability.pii_redactor`
 - `web.routes.gateway_public` -> `web.workspace_timeline`
 - `web.routes.media_tools` -> `media.paths`
+- `web.routes.media_tools` -> `persistence`
+- `web.routes.media_tools` -> `persistence.media_revisions_audit`
 - `web.routes.media_tools` -> `pipeline.agent.context.read_creative_brief`
 - `web.routes.media_tools` -> `pipeline.agent.context.read_timeline_state`
 - `web.routes.media_tools` -> `pipeline.agent.operations.mass_edit.commit`
@@ -1589,8 +1646,14 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.routes.media_tools` -> `pipeline.agent.skills.media_tools.extend_clip`
 - `web.routes.media_tools` -> `pipeline.agent.skills.media_tools.regenerate_media`
 - `web.routes.media_tools` -> `pipeline.agent.skills.media_tools.revert_media`
+- `web.routes.media_tools` -> `pipeline.agent.skills.media_tools.transform_media`
 - `web.routes.media_tools` -> `pipeline.agent.skills.media_tools.transition_clips`
+- `web.routes.media_tools` -> `pipeline.graph.reference_collector`
+- `web.routes.media_tools` -> `pipeline.graph.schema`
 - `web.routes.media_tools` -> `web.gateway_app`
+- `web.routes.media_tools` -> `web.workspace_assets`
+- `web.routes.media_tools` -> `web.workspace_graph`
+- `web.routes.media_tools` -> `web.workspace_state`
 - `web.sidecar` -> `web.sidecar_app`
 - `web.sidecar_app` -> `core.logging`
 - `web.sidecar_app` -> `core.project_paths`

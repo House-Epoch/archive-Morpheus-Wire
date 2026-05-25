@@ -8,6 +8,7 @@ from media.paths import validate_graph_media_path
 from core.telemetry import iso_now
 
 from .materializer import materialize_manifest
+from .reference_collector import resolve_cast_state_reference_path
 from .schema import NarrativeGraph, Provenance
 from .schema_support import resolve_cast_state_tag
 from .store import GraphStore
@@ -222,33 +223,19 @@ def _is_cast_state_reference_path(value: object, cast_id: str = "") -> bool:
     )
 
 
-def _cast_state_media_path(cast: object | None, state_tag: str, *, age_tag: str = "") -> str:
-    if cast is None:
-        return ""
-    cast_id = str(getattr(cast, "cast_id", "") or "").strip()
-    tag = _state_tag_text(state_tag)
-    age = str(age_tag or "").strip()
-    age_variant = None
-    age_variant = (getattr(cast, "age_variants", None) or {}).get(age or "default")
-    variant = (getattr(age_variant, "states", None) or {}).get(tag) if age_variant is not None else None
-    if variant is None:
-        variant = (getattr(cast, "state_variants", None) or {}).get(tag)
-    for value in (
-        getattr(variant, "media_path", None) if variant is not None else None,
-        getattr(variant, "image_path", None) if variant is not None else None,
-    ):
-        text = str(value or "").strip()
-        if text and _is_cast_state_reference_path(text, cast_id):
-            return text
-    if age_variant is not None and tag == "base":
-        for value in (
-            getattr(age_variant, "media_path", None),
-            getattr(age_variant, "image_path", None),
-        ):
-            text = str(value or "").strip()
-            if text and _is_cast_state_reference_path(text, cast_id):
-                return text
-    return ""
+def _cast_state_media_path(
+    cast: object | None,
+    state_tag: str,
+    *,
+    age_tag: str = "",
+    project_dir: str | Path | None = None,
+) -> str:
+    return resolve_cast_state_reference_path(
+        cast,
+        state_tag=_state_tag_text(state_tag),
+        age_tag=age_tag,
+        project_dir=project_dir,
+    )
 
 
 def _prop_state_tag(prop: object | None, visible: object) -> str:
@@ -414,7 +401,11 @@ def propagate_prop_state_continuity(graph: NarrativeGraph) -> int:
     return changed
 
 
-def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
+def refresh_frame_cast_media_paths(
+    graph: NarrativeGraph,
+    *,
+    project_dir: str | Path | None = None,
+) -> int:
     """Fill frame-owned cast reference paths from active cast state variants.
 
     Frame generation reads `FrameCastVisible.media_path` and
@@ -441,7 +432,7 @@ def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
             )
             age_tag = str(getattr(visible, "active_age", "") or "").strip()
             cast = (getattr(graph, "cast", {}) or {}).get(cast_id)
-            desired = _cast_state_media_path(cast, state_tag, age_tag=age_tag)
+            desired = _cast_state_media_path(cast, state_tag, age_tag=age_tag, project_dir=project_dir)
             current = str(getattr(visible, "media_path", "") or "").strip()
             if not desired:
                 if current.startswith("cast/composites/"):
@@ -450,12 +441,7 @@ def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
                 if prompt_node is not None and prompt_cast_paths.pop(cast_id, None):
                     changed += 1
                 continue
-            should_replace = (
-                not current
-                or current == str(getattr(cast, "composite_path", "") or "").strip()
-                or current.startswith("cast/composites/")
-            )
-            if current != desired and should_replace:
+            if current != desired:
                 visible.media_path = desired
                 current = desired
                 changed += 1
@@ -691,7 +677,7 @@ def save_graph_projection(
     propagate_prop_state_continuity(graph)
     backfill_frame_dialogue_cast_ids(graph)
     propagate_dialogue_environment_continuity(graph)
-    refresh_frame_cast_media_paths(graph)
+    refresh_frame_cast_media_paths(graph, project_dir=project_path)
     refresh_frame_prop_media_paths(graph)
     refresh_frame_location_media_paths(graph)
     graph_store.save(graph)

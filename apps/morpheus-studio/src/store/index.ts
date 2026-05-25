@@ -108,6 +108,7 @@ interface MorpheusState {
   regenerateFrame: (id: string) => void;
   removeFrame: (id: string) => void;
   expandFrame: (id: string, direction: 'before' | 'after') => void;
+  updateFrameImage: (id: string, imageUrl: string, thumbnailUrl?: string | null) => void;
   updateFrameDuration: (id: string, duration: number) => void;
   approveTimeline: () => void;
   linkFrameToDialogue: (frameId: string, dialogueId: string) => void;
@@ -376,6 +377,21 @@ export const useMorpheusStore = create<MorpheusState>()(
       expandFrame: (id, direction) => {
         console.log('Expanding frame:', id, direction);
         // In real implementation, this would add new frames
+      },
+      updateFrameImage: (id, imageUrl, thumbnailUrl) => {
+        const nextThumbnail = thumbnailUrl || imageUrl;
+        set((state) => ({
+          storyboardFrames: state.storyboardFrames.map((frame) =>
+            frame.id === id
+              ? { ...frame, imageUrl, thumbnailUrl: nextThumbnail, status: 'complete' }
+              : frame
+          ),
+          timelineFrames: state.timelineFrames.map((frame) =>
+            frame.id === id
+              ? { ...frame, imageUrl, thumbnailUrl: nextThumbnail, status: 'complete' }
+              : frame
+          ),
+        }));
       },
       updateFrameDuration: (id, duration) => {
         set((state) => ({

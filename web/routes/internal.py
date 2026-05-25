@@ -14,6 +14,7 @@ class GenerateImageRequest(BaseModel):
     output_path: str
     seed: Optional[int] = None
     output_format: str = "png"
+    reference_images: list[str] = Field(default_factory=list)
     cast_id: Optional[str] = None
     media_style: Optional[str] = None
     run_id: Optional[str] = None

@@ -1,42 +1,82 @@
-// ClipContextMenu — appears at the frame click position with single-letter
-// shortcuts for per-frame actions. Letter shortcuts (e, g, r) fire only
-// while the menu is open, per the original spec ("keypress handler scoped
-// to menu-open state only").
+// ClipContextMenu — appears at the timeline item click position with
+// single-letter shortcuts scoped to the menu-open state only.
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 
-type MenuAction = 'edit' | 'regenerate' | 'revert' | 'history';
+export type ClipMenuVariant = 'frame' | 'clip';
+export type ClipMenuAction =
+  | 'edit'
+  | 'regenerate'
+  | 'revert'
+  | 'history'
+  | 'extend_clip'
+  | 'add_frame_after'
+  | 'transition_after';
 
 interface Position {
   x: number;
   y: number;
 }
 
+interface MenuItem {
+  action: ClipMenuAction;
+  key: string;
+  label: string;
+  needsRevisions?: boolean;
+  disabled?: boolean;
+  title?: string;
+}
+
 interface Props {
   position: Position;
   frameId: string;
   hasRevisions: boolean;          // only show Revert when revisions exist
-  onChoose: (action: MenuAction) => void;
+  variant?: ClipMenuVariant;
+  canTransitionAfter?: boolean;
+  onChoose: (action: ClipMenuAction) => void;
   onDismiss: () => void;
 }
 
-const ITEMS: Array<{ action: MenuAction; key: string; label: string; needsRevisions: boolean }> = [
-  { action: 'edit',       key: 'e', label: 'Edit',       needsRevisions: false },
-  { action: 'regenerate', key: 'g', label: 'Regenerate', needsRevisions: false },
-  { action: 'revert',     key: 'r', label: 'Revert',     needsRevisions: true  },
-  { action: 'history',    key: 'h', label: 'History…',   needsRevisions: false },
+const FRAME_ITEMS: MenuItem[] = [
+  { action: 'edit',       key: 'e', label: 'Edit'       },
+  { action: 'regenerate', key: 'g', label: 'Regenerate' },
+  { action: 'revert',     key: 'r', label: 'Revert', needsRevisions: true },
+  { action: 'history',    key: 'h', label: 'History...' },
 ];
 
+const clipItems = (canTransitionAfter: boolean): MenuItem[] => [
+  { action: 'extend_clip',      key: 'e', label: 'Extend clip' },
+  { action: 'add_frame_after',  key: 'f', label: 'Add frame after' },
+  {
+    action: 'transition_after',
+    key: 't',
+    label: 'Transition to next',
+    disabled: !canTransitionAfter,
+    title: canTransitionAfter ? undefined : 'Requires another video clip after this one',
+  },
+];
 
-export function ClipContextMenu({ position, frameId, hasRevisions, onChoose, onDismiss }: Props) {
+export function ClipContextMenu({
+  position,
+  frameId,
+  hasRevisions,
+  variant = 'frame',
+  canTransitionAfter = false,
+  onChoose,
+  onDismiss,
+}: Props) {
   const ref = useRef<HTMLDivElement | null>(null);
+  const items = useMemo(
+    () => (variant === 'clip' ? clipItems(canTransitionAfter) : FRAME_ITEMS),
+    [canTransitionAfter, variant],
+  );
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); onDismiss(); return; }
-      const match = ITEMS.find((item) => item.key === e.key.toLowerCase());
+      const match = items.find((item) => item.key === e.key.toLowerCase());
       if (!match) return;
-      if (match.needsRevisions && !hasRevisions) return;
+      if (match.disabled || (match.needsRevisions && !hasRevisions)) return;
       e.preventDefault();
       e.stopPropagation();
       onChoose(match.action);
@@ -50,11 +90,12 @@ export function ClipContextMenu({ position, frameId, hasRevisions, onChoose, onD
       window.removeEventListener('keydown', handleKey, true);
       window.removeEventListener('mousedown', handleOutside, true);
     };
-  }, [hasRevisions, onChoose, onDismiss]);
+  }, [hasRevisions, items, onChoose, onDismiss]);
 
   const choose = useCallback(
-    (action: MenuAction) => {
-      if (action === 'revert' && !hasRevisions) return;
+    (item: MenuItem) => {
+      if (item.disabled || (item.needsRevisions && !hasRevisions)) return;
+      const { action } = item;
       onChoose(action);
     },
     [hasRevisions, onChoose],
@@ -70,10 +111,11 @@ export function ClipContextMenu({ position, frameId, hasRevisions, onChoose, onD
       className="clip-context-menu opens-upward"
       data-testid="clip-context-menu"
       data-frame-id={frameId}
+      data-variant={variant}
       style={{ left: position.x, bottom: Math.max(0, viewportHeight - position.y) }}
     >
-      {ITEMS.map((item) => {
-        const disabled = item.needsRevisions && !hasRevisions;
+      {items.map((item) => {
+        const disabled = item.disabled || (item.needsRevisions && !hasRevisions);
         return (
           <button
             key={item.action}
@@ -81,7 +123,8 @@ export function ClipContextMenu({ position, frameId, hasRevisions, onChoose, onD
             className="clip-context-menu-item"
             data-testid={`clip-context-menu-${item.action}`}
             disabled={disabled}
-            onClick={() => choose(item.action)}
+            title={item.title}
+            onClick={() => choose(item)}
           >
             <span className="clip-context-menu-key">{item.key.toUpperCase()}</span>
             <span className="clip-context-menu-label">{item.label}</span>

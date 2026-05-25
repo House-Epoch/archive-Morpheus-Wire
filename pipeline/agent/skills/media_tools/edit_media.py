@@ -4,12 +4,8 @@ Schema-first: the LLM (or operation) form-fills EditMediaInput; the body
 validates the schema, builds an EditImageRequest, POSTs it to the per-
 project sidecar, and returns a typed EditMediaResult.
 
-v1 limitation: `reference_media_refs` is accepted by the schema but NOT
-forwarded to the edit backend. /internal/edit-image dispatches via
-web/sidecar_internal_generation.py which hardcodes Replicate image_input
-to a single source URI. Multi-input requires verifying the upstream model
-accepts a list; tracked as a follow-up. Refs are logged so the data is
-not lost.
+`reference_media_refs` are resolved to local files and forwarded to the
+edit backend so the sidecar can append them to the image input list.
 """
 
 from __future__ import annotations
@@ -100,11 +96,14 @@ async def run_edit_media(
     # Slice E-8: reference_media_refs are now forwarded as absolute paths.
     # The sidecar uploads each to Replicate and appends to image_input.
     reference_abs: list[str] = []
+    input_resolved = input_path.resolve()
     for ref in inp.reference_media_refs:
         try:
             abs_ref = await ensure_media_head_local(Path(project_dir), ref.rel_path)
         except FileNotFoundError:
             logger.warning("edit_media skipping missing reference: %s", ref.rel_path)
+            continue
+        if abs_ref.resolve() == input_resolved:
             continue
         reference_abs.append(str(abs_ref))
 

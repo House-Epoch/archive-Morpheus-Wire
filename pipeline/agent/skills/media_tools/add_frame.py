@@ -3,7 +3,7 @@ project manifest so the new frame shows up in the studio timeline at
 the chosen gap.
 
 v2 scope:
-1. Generate the image via /internal/generate-image with the user prompt.
+1. Generate the image via /internal/fresh-generation with the user prompt.
 2. Save at frames/composed/{new_frame_id}_gen.png (conventional head
    path so workspace_media's resolver picks it up).
 3. Pick a fresh frame_id by parsing existing f_NNN ids and incrementing
@@ -38,6 +38,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local
 from pipeline.agent.skills.media_tools._schema import MediaRef
 from pipeline.graph.runtime_state import save_graph_projection
 from pipeline.graph.schema import FrameNode
@@ -65,6 +66,7 @@ class AddFrameInput(BaseModel):
     )
     size: str = "landscape_16_9"
     output_format: str = "png"
+    reference_media_refs: list[MediaRef] = Field(default_factory=list)
 
 
 class AddFrameResult(BaseModel):
@@ -295,11 +297,20 @@ async def run_add_frame(
         "output_path": output_abs,
         "output_format": inp.output_format,
     }
+    reference_abs: list[str] = []
+    for ref in inp.reference_media_refs:
+        try:
+            abs_ref = await ensure_media_head_local(project_dir, ref.rel_path)
+        except FileNotFoundError:
+            logger.warning("add_frame skipping missing reference: %s", ref.rel_path)
+            continue
+        reference_abs.append(str(abs_ref))
+    body["reference_images"] = reference_abs
 
     own = http_client is None
     client = http_client or httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_SECONDS)
     try:
-        response = await client.post(f"{sidecar_url}/internal/generate-image", json=body)
+        response = await client.post(f"{sidecar_url}/internal/fresh-generation", json=body)
         response.raise_for_status()
         result = response.json()
     finally:

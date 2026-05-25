@@ -11,6 +11,8 @@ os.environ["TMP"] = str(Path.cwd() / ".test-artifacts/runtime/tmp")
 os.environ["TEMP"] = str(Path.cwd() / ".test-artifacts/runtime/tmp")
 
 import pytest
+from fastapi import HTTPException
+from PIL import Image
 from pydantic import ValidationError
 
 import pipeline.agent.operations.mass_edit.commit as commit_module
@@ -26,6 +28,12 @@ from pipeline.agent.operations.mass_edit.operation import _resolve_chunk_media_r
 from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local
 from pipeline.agent.operations.mass_edit.schema import FrameEditDirective, FrameIssue
 from pipeline.agent.skills.media_tools._schema import MediaRef
+from pipeline.agent.skills.media_tools.add_frame import AddFrameInput, run_add_frame
+from pipeline.agent.skills.media_tools.edit_media import EditMediaInput, run_edit_media
+from pipeline.agent.skills.media_tools.regenerate_media import (
+    RegenerateMediaInput,
+    run_regenerate_media,
+)
 from pipeline.agent.skills.media_tools.revert_media import (
     RevertMediaInput,
     run_revert_media,
@@ -111,6 +119,168 @@ class FakeAssetsPersistence:
             "storage_object_path": f"{project_id}/{rel_path}",
             "checksum_sha256": "test-checksum",
         }
+
+
+class CapturingMediaToolResponse:
+    def __init__(self, output_path: Path) -> None:
+        self.output_path = output_path
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> dict[str, Any]:
+        return {
+            "path": str(self.output_path),
+            "prediction_id": "pred-1",
+            "model": "test-model",
+        }
+
+
+class CapturingMediaToolClient:
+    def __init__(self, output_path: Path) -> None:
+        self.output_path = output_path
+        self.posts: list[tuple[str, dict[str, Any]]] = []
+
+    async def post(self, url: str, json: dict[str, Any]) -> CapturingMediaToolResponse:
+        self.posts.append((url, json))
+        return CapturingMediaToolResponse(self.output_path)
+
+
+def test_reference_asset_boundary_allows_only_non_base_cast_state_assets() -> None:
+    assert media_tools_routes._is_reference_asset_rel_path("cast/variants/cast_nova_rain.png")
+    assert media_tools_routes._is_reference_asset_rel_path("cast/states/cast_nova_alert.webp")
+    assert not media_tools_routes._is_reference_asset_rel_path("cast/variants/cast_nova_base.png")
+    assert not media_tools_routes._is_reference_asset_rel_path("cast/composites/cast_nova_rain.png")
+
+    with pytest.raises(HTTPException):
+        media_tools_routes._normalize_reference_rel_path("cast/composites/cast_nova_rain.png")
+
+
+def test_replacement_media_size_comes_from_current_head_dimensions(tmp_path: Path) -> None:
+    landscape = tmp_path / "f_landscape.png"
+    portrait = tmp_path / "f_portrait.png"
+    square = tmp_path / "f_square.png"
+    Image.new("RGB", (160, 90), (20, 40, 60)).save(landscape, format="PNG")
+    Image.new("RGB", (96, 128), (20, 40, 60)).save(portrait, format="PNG")
+    Image.new("RGB", (96, 96), (20, 40, 60)).save(square, format="PNG")
+
+    assert media_tools_routes._media_size_for_image_path(landscape) == "landscape_16_9"
+    assert media_tools_routes._media_size_for_image_path(portrait) == "portrait_3_4"
+    assert media_tools_routes._media_size_for_image_path(square) == "square"
+
+
+def test_frame_mutation_response_includes_versioned_head_url(tmp_path: Path) -> None:
+    head_rel = "frames/composed/f_001_gen.png"
+    head = tmp_path / head_rel
+    head.parent.mkdir(parents=True)
+    head.write_bytes(b"new-head")
+
+    payload = media_tools_routes._frame_mutation_response(
+        project_dir=tmp_path,
+        frame_id="f_001",
+        head_rel=head_rel,
+        artifact_id="artifact-1",
+        prediction_id="pred-1",
+        model="google/nano-banana-2",
+        manifest_commit_id="commit-1",
+    )
+
+    assert payload["image_url"].startswith(f"/api/projects/{tmp_path.name}/file/{head_rel}?v=")
+    assert payload["thumbnail_url"] == payload["image_url"]
+
+
+@pytest.mark.asyncio
+async def test_edit_media_uses_current_frame_as_source_without_duplicate_reference(tmp_path: Path) -> None:
+    head_rel = "frames/composed/f_001_gen.png"
+    ref_rel = "cast/variants/cast_nova_rain.png"
+    head = tmp_path / head_rel
+    ref = tmp_path / ref_rel
+    head.parent.mkdir(parents=True)
+    ref.parent.mkdir(parents=True)
+    head.write_bytes(b"head")
+    ref.write_bytes(b"ref")
+    client = CapturingMediaToolClient(tmp_path / "frames/composed/f_001_gen_edit.png")
+
+    await run_edit_media(
+        inp=EditMediaInput(
+            media_ref=MediaRef(project_id="project-1", media_id="frame:f_001", kind="image", rel_path=head_rel),
+            user_prompt="surface edit",
+            reference_media_refs=[
+                MediaRef(project_id="project-1", media_id="reference:head", kind="image", rel_path=head_rel),
+                MediaRef(project_id="project-1", media_id="reference:cast", kind="image", rel_path=ref_rel),
+            ],
+        ),
+        project_dir=tmp_path,
+        sidecar_url="http://sidecar",
+        http_client=client,  # type: ignore[arg-type]
+    )
+
+    assert client.posts[0][0] == "http://sidecar/internal/edit-image"
+    body = client.posts[0][1]
+    assert body["input_path"] == str(head)
+    assert body["reference_images"] == [str(ref)]
+
+
+@pytest.mark.asyncio
+async def test_regenerate_media_sends_current_frame_then_chosen_assets(tmp_path: Path) -> None:
+    head_rel = "frames/composed/f_001_gen.png"
+    ref_rel = "cast/variants/cast_nova_rain.png"
+    head = tmp_path / head_rel
+    ref = tmp_path / ref_rel
+    head.parent.mkdir(parents=True)
+    ref.parent.mkdir(parents=True)
+    head.write_bytes(b"head")
+    ref.write_bytes(b"ref")
+    client = CapturingMediaToolClient(tmp_path / "frames/composed/f_001_gen_regen.png")
+
+    await run_regenerate_media(
+        inp=RegenerateMediaInput(
+            media_ref=MediaRef(project_id="project-1", media_id="frame:f_001", kind="image", rel_path=head_rel),
+            prompt="surface regenerate",
+            reference_media_refs=[
+                MediaRef(project_id="project-1", media_id="reference:head", kind="image", rel_path=head_rel),
+                MediaRef(project_id="project-1", media_id="reference:cast", kind="image", rel_path=ref_rel),
+            ],
+        ),
+        project_dir=tmp_path,
+        sidecar_url="http://sidecar",
+        http_client=client,  # type: ignore[arg-type]
+    )
+
+    assert client.posts[0][0] == "http://sidecar/internal/fresh-generation"
+    body = client.posts[0][1]
+    assert body["reference_images"] == [str(head), str(ref)]
+
+
+@pytest.mark.asyncio
+async def test_add_frame_uses_fresh_generation_nano_track(tmp_path: Path) -> None:
+    (tmp_path / "project_manifest.json").write_text(
+        '{"frames":[{"frameId":"f_001","sequenceIndex":0,"sceneId":"scene_1"}]}',
+        encoding="utf-8",
+    )
+    ref_rel = "cast/variants/cast_nova_rain.png"
+    ref = tmp_path / ref_rel
+    ref.parent.mkdir(parents=True)
+    ref.write_bytes(b"ref")
+    client = CapturingMediaToolClient(tmp_path / "frames/composed/f_002_gen.png")
+
+    await run_add_frame(
+        inp=AddFrameInput(
+            project_id="project-1",
+            prompt="new frame prompt",
+            after_frame_id="f_001",
+            reference_media_refs=[
+                MediaRef(project_id="project-1", media_id="reference:cast", kind="image", rel_path=ref_rel),
+            ],
+        ),
+        project_dir=tmp_path,
+        sidecar_url="http://sidecar",
+        http_client=client,  # type: ignore[arg-type]
+    )
+
+    assert client.posts[0][0] == "http://sidecar/internal/fresh-generation"
+    body = client.posts[0][1]
+    assert body["reference_images"] == [str(ref)]
 
 
 @pytest.mark.asyncio

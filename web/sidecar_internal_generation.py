@@ -34,6 +34,12 @@ from pipeline.video_api_audit import (
 )
 
 
+NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN = [
+    "google/nano-banana-2",
+    "google/nano-banana-pro",
+]
+
+
 @dataclass(frozen=True)
 class InternalGenerationUtilityDependencies:
     project_dir: Callable[[], Path]
@@ -375,6 +381,7 @@ async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -
             [],
             aspect_ratio,
             t0,
+            model_chain=NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN,
         )
 
     grounding = []
@@ -429,7 +436,7 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
             pred_input["image_input"] = image_input
 
     requested_model = str(getattr(req, "model", "") or "").strip()
-    model_chain = [requested_model] if requested_model else None
+    model_chain = [requested_model] if requested_model else NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN
 
     headers = {
         "Authorization": f"Bearer {deps.replicate_api_token()}",
@@ -471,10 +478,6 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
         if audit_path:
             deps.log("VideoApiInputAudit", f"replicate_fresh_generation_prediction_input -> {audit_path}")
 
-    fallback_kwargs: dict[str, Any] = {}
-    if model_chain:
-        fallback_kwargs["model_chain"] = model_chain
-
     with activate_run_context(run_id=req.run_id or "", phase=req.phase):
         result = await deps.generate_with_fallback(
             pred_input,
@@ -484,7 +487,7 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
             reference_images,
             aspect_ratio,
             t0,
-            **fallback_kwargs,
+            model_chain=model_chain,
         )
 
     grounding = []

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-25T08:54:17.532360+00:00`
+- Generated at: `2026-05-25T23:37:53.263123+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `954`
-- Text files embedded: `914`
+- Included files: `964`
+- Text files embedded: `924`
 - Binary files summarized: `40`
-- Total bytes scanned: `12896881`
+- Total bytes scanned: `13121111`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -9034,6 +9034,108 @@ async function mountHomeScreen(page: Page) {
   });
 }
 
+async function mountTimelineBar(page: Page) {
+  await page.route('**/', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: `<!doctype html>
+        <html>
+          <head>
+            <title>E2E timeline</title>
+            <script type="module">
+              import RefreshRuntime from '/@react-refresh';
+              RefreshRuntime.injectIntoGlobalHook(window);
+              window.$RefreshReg$ = () => {};
+              window.$RefreshSig$ = () => (type) => type;
+              window.__vite_plugin_react_preamble_installed__ = true;
+            </script>
+          </head>
+          <body><div id="e2e-root"></div></body>
+        </html>`,
+    });
+  });
+  await page.route('**/bridge/projects/proj-e2e-context-menu/frames/*/revisions', async (route) => {
+    const frameId = route.request().url().match(/\/frames\/([^/]+)\/revisions/)?.[1] ?? 'unknown';
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ frame_id: frameId, revisions: [] }),
+    });
+  });
+  await page.goto('/');
+  await page.unroute('**/');
+  await page.evaluate(async () => {
+    const ReactModule = await import('/node_modules/.vite/deps/react.js');
+    const React = ReactModule.default || ReactModule;
+    const ReactDOMClient = await import('/node_modules/.vite/deps/react-dom_client.js');
+    const createRoot = ReactDOMClient.createRoot || ReactDOMClient.default?.createRoot;
+
+    window.localStorage.clear();
+
+    await import('/src/App.css');
+    const { TimelineBar } = await import('/src/components/TimelineBar.tsx');
+    const storeModuleUrl =
+      performance
+        .getEntriesByType('resource')
+        .map((entry) => entry.name)
+        .find((name) => name.includes('/src/store/index.ts')) || '/src/store/index.ts';
+    const { useMorpheusStore } = await import(storeModuleUrl);
+    (window as Window & { __morpheusStore?: typeof useMorpheusStore }).__morpheusStore = useMorpheusStore;
+
+    useMorpheusStore.setState({
+      currentProject: {
+        id: 'proj-e2e-context-menu',
+        name: 'E2E Context Menu',
+        description: 'Timeline context menu regression project.',
+        status: 'timeline_review',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        creativityLevel: 'balanced',
+        generationMode: 'assisted',
+        progress: 80,
+      },
+      mediaView: 'image',
+      timelineToolMode: 'select',
+      selectedFrameId: null,
+      dialogueBlocks: [],
+      selectedItems: [],
+      timelineFrames: [
+        {
+          id: 'f_001',
+          storyboardId: 'f_001',
+          sceneId: 'scene-e2e',
+          sequence: 1,
+          prompt: 'First clip.',
+          status: 'complete',
+          duration: 4,
+          imageUrl: '/timeline-01.jpg',
+          thumbnailUrl: '/timeline-01.jpg',
+          videoPath: 'video/clips/f_001.mp4',
+          videoUrl: '/demo/featured/clips/silent-overview.mp4?clip=1',
+        },
+        {
+          id: 'f_002',
+          storyboardId: 'f_002',
+          sceneId: 'scene-e2e',
+          sequence: 2,
+          prompt: 'Second clip.',
+          status: 'complete',
+          duration: 4,
+          imageUrl: '/timeline-02.jpg',
+          thumbnailUrl: '/timeline-02.jpg',
+          videoPath: 'video/clips/f_002.mp4',
+          videoUrl: '/demo/featured/clips/silent-overview.mp4?clip=2',
+        },
+      ],
+    });
+
+    createRoot(document.getElementById('e2e-root')).render(React.createElement(TimelineBar));
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+  });
+  await expect(page.getByTestId('timeline-bar')).toBeVisible();
+}
+
 test.describe('@smoke new project workspace rendering', () => {
   test('script review avoids duplicate raw text and cast tab renders deduped state cards', async ({ page }) => {
     await mountNewProjectWorkspace(page);
@@ -9074,6 +9176,274 @@ test.describe('@smoke new project workspace rendering', () => {
     await expect(page.getByTestId('video-export-wizard')).toBeVisible();
     await expect(page.getByText('Final video', { exact: true })).toBeVisible();
     await expect(page.getByText('Individual clips ZIP', { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('@smoke timeline media-tools context menus', () => {
+  test('select-tool menu follows the visible media item type', async ({ page }) => {
+    await mountTimelineBar(page);
+
+    await page.locator('.timeline-frame-thumb').first().click({ button: 'right' });
+    await expect(page.getByTestId('clip-context-menu')).toHaveAttribute('data-variant', 'frame');
+    await expect(page.getByTestId('clip-context-menu-edit')).toBeVisible();
+    await expect(page.getByTestId('clip-context-menu-regenerate')).toBeVisible();
+    await expect(page.getByTestId('clip-context-menu-extend_clip')).toHaveCount(0);
+
+    await page.keyboard.press('Escape');
+    await page.getByTestId('timeline-media-toggle-video').click();
+    await page.locator('.timeline-video-segment-card').first().click({ button: 'right' });
+
+    await expect(page.getByTestId('clip-context-menu')).toHaveAttribute('data-variant', 'clip');
+    await expect(page.getByTestId('clip-context-menu-extend_clip')).toBeVisible();
+    await expect(page.getByTestId('clip-context-menu-add_frame_after')).toBeVisible();
+    await expect(page.getByTestId('clip-context-menu-transition_after')).toBeVisible();
+    await expect(page.getByTestId('clip-context-menu-edit')).toHaveCount(0);
+
+    await page.keyboard.press('e');
+    await expect(page.getByTestId('extend-clip-modal')).toBeVisible();
+  });
+
+  test('double-left opens the frame media viewer while right-click owns actions', async ({ page }) => {
+    await mountTimelineBar(page);
+
+    await page.locator('.timeline-frame-thumb').first().dblclick();
+    await expect(page.getByRole('dialog', { name: /Media viewer/i })).toBeVisible();
+    await expect(page.getByTestId('clip-context-menu')).toHaveCount(0);
+
+    await page.keyboard.press('Escape');
+    await page.locator('.timeline-frame-thumb').first().click({ button: 'right' });
+    await expect(page.getByTestId('clip-context-menu')).toHaveAttribute('data-variant', 'frame');
+    await expect(page.getByTestId('clip-context-menu-regenerate')).toBeVisible();
+  });
+
+  test('regenerate modal submits selected and uploaded reference assets', async ({ page }) => {
+    let regeneratePayload: { prompt?: string; reference_rel_paths?: string[] } | null = null;
+
+    await page.route('**/bridge/projects/proj-e2e-context-menu/frames/f_001/reference-assets', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          frame_id: 'f_001',
+          active: [
+            {
+              id: 'frames/composed/f_001_gen.png',
+              rel_path: 'frames/composed/f_001_gen.png',
+              image_url: '/api/projects/proj-e2e-context-menu/thumbnail/frames/composed/f_001_gen.png?w=180&h=120&fit=contain&format=webp&q=82',
+              label: 'Frame 001',
+              kind: 'frame',
+              active: true,
+            },
+            {
+              id: 'cast/variants/cast_nova_rain.png',
+              rel_path: 'cast/variants/cast_nova_rain.png',
+              image_url: '/refs/nova-rain.png',
+              label: 'Nova rain',
+              kind: 'cast',
+              active: true,
+            },
+          ],
+          available: [
+            {
+              id: 'frames/composed/f_001_gen.png',
+              rel_path: 'frames/composed/f_001_gen.png',
+              image_url: '/api/projects/proj-e2e-context-menu/thumbnail/frames/composed/f_001_gen.png?w=180&h=120&fit=contain&format=webp&q=82',
+              label: 'Frame 001',
+              kind: 'frame',
+              active: true,
+            },
+            {
+              id: 'cast/variants/cast_nova_rain.png',
+              rel_path: 'cast/variants/cast_nova_rain.png',
+              image_url: '/refs/nova-rain.png',
+              label: 'Nova rain',
+              kind: 'cast',
+              active: true,
+            },
+            {
+              id: 'locations/primary/loc_platform.png',
+              rel_path: 'locations/primary/loc_platform.png',
+              image_url: '/refs/platform.png',
+              label: 'Platform wet',
+              kind: 'location',
+              active: false,
+            },
+          ],
+        }),
+      });
+    });
+    await page.route('**/bridge/projects/proj-e2e-context-menu/frames/f_001/reference-assets/upload', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          frame_id: 'f_001',
+          asset: {
+            id: 'media_tools/references/f_001/custom_pose.png',
+            rel_path: 'media_tools/references/f_001/custom_pose.png',
+            image_url: '/refs/custom-pose.png',
+            label: 'Custom pose',
+            kind: 'custom',
+            active: true,
+          },
+        }),
+      });
+    });
+    await page.route('**/bridge/projects/proj-e2e-context-menu/frames/f_001/regenerate', async (route) => {
+      regeneratePayload = route.request().postDataJSON() as { prompt?: string; reference_rel_paths?: string[] };
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          frame_id: 'f_001',
+          head_rel_path: 'frames/composed/f_001_gen.png',
+          manifest_commit_id: 'commit-regenerate',
+          prompt_used: regeneratePayload.prompt,
+        }),
+      });
+    });
+
+    await mountTimelineBar(page);
+
+    await page.locator('.timeline-frame-thumb').first().click({ button: 'right' });
+    await page.getByTestId('clip-context-menu-regenerate').click();
+
+    await expect(page.getByTestId('edit-media-modal')).toHaveAttribute('data-mode', 'regenerate');
+    await expect(page.getByTestId('edit-media-modal-prompt')).toHaveValue('First clip.');
+    await expect(page.getByTestId('edit-media-reference-active').getByText('Frame 001')).toBeVisible();
+    await expect(page.getByTestId('edit-media-reference-active').getByText('Nova rain')).toBeVisible();
+
+    await expect(page.getByTestId('edit-media-reference-tab-location')).toBeVisible();
+    await expect(page.getByTestId('edit-media-reference-library').getByText('Platform wet')).toBeVisible();
+    await page.getByTestId('edit-media-reference-tab-cast').click();
+    await expect(page.getByTestId('edit-media-reference-library').getByText('Nova rain')).toHaveCount(0);
+    await page.getByLabel('Use Platform wet').click();
+    await page.getByTestId('edit-media-reference-upload-input').setInputFiles({
+      name: 'custom-pose.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=',
+        'base64',
+      ),
+    });
+    await expect(page.getByTestId('edit-media-reference-active').getByText('Custom pose')).toBeVisible();
+
+    await page.getByTestId('edit-media-modal-prompt').fill('Regenerate with the correct wet coat');
+    await page.getByTestId('edit-media-modal-apply').click();
+
+    await expect.poll(() => regeneratePayload).not.toBeNull();
+    expect(regeneratePayload).toMatchObject({
+      prompt: 'Regenerate with the correct wet coat',
+      reference_rel_paths: [
+        'frames/composed/f_001_gen.png',
+        'cast/variants/cast_nova_rain.png',
+        'locations/primary/loc_platform.png',
+        'media_tools/references/f_001/custom_pose.png',
+      ],
+    });
+  });
+
+  test('add frame modal uses surrounding references and submits selected assets', async ({ page }) => {
+    let addFramePayload: { prompt?: string; reference_rel_paths?: string[] } | null = null;
+
+    await page.route('**/bridge/projects/proj-e2e-context-menu/add-frame/reference-assets**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          context_id: 'add_f_002_to_end',
+          active: [
+            {
+              id: 'frames/composed/f_002_gen.png',
+              rel_path: 'frames/composed/f_002_gen.png',
+              image_url: '/refs/f002.png',
+              label: 'Frame 002',
+              kind: 'frame',
+              active: true,
+            },
+            {
+              id: 'cast/variants/cast_nova_rain.png',
+              rel_path: 'cast/variants/cast_nova_rain.png',
+              image_url: '/refs/nova-rain.png',
+              label: 'Nova rain',
+              kind: 'cast',
+              active: true,
+            },
+          ],
+          available: [
+            {
+              id: 'frames/composed/f_002_gen.png',
+              rel_path: 'frames/composed/f_002_gen.png',
+              image_url: '/refs/f002.png',
+              label: 'Frame 002',
+              kind: 'frame',
+              active: true,
+            },
+            {
+              id: 'cast/variants/cast_nova_rain.png',
+              rel_path: 'cast/variants/cast_nova_rain.png',
+              image_url: '/refs/nova-rain.png',
+              label: 'Nova rain',
+              kind: 'cast',
+              active: true,
+            },
+            {
+              id: 'props/generated/signal_relay.png',
+              rel_path: 'props/generated/signal_relay.png',
+              image_url: '/refs/signal-relay.png',
+              label: 'Signal relay',
+              kind: 'prop',
+              active: false,
+            },
+          ],
+        }),
+      });
+    });
+    await page.route('**/bridge/projects/proj-e2e-context-menu/frames/add', async (route) => {
+      addFramePayload = route.request().postDataJSON() as { prompt?: string; reference_rel_paths?: string[] };
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          frame_id: 'f_003',
+          output_rel_path: 'frames/composed/f_003_gen.png',
+          sequence_index: 2,
+          artifact_id: 'frame:f_003',
+          after_frame_id: 'f_002',
+          before_frame_id: null,
+          inserted_in_manifest: true,
+          inserted_in_graph: true,
+        }),
+      });
+    });
+
+    await mountTimelineBar(page);
+
+    await page.getByTestId('timeline-media-toggle-video').click();
+    await page.locator('.timeline-video-segment-card').first().click({ button: 'right' });
+    await page.getByTestId('clip-context-menu-add_frame_after').click();
+
+    await expect(page.getByTestId('add-frame-modal')).toBeVisible();
+    await expect(page.getByTestId('add-frame-reference-active').getByText('Frame 002')).toBeVisible();
+    await expect(page.getByTestId('add-frame-reference-active').getByText('Nova rain')).toBeVisible();
+
+    await expect(page.getByTestId('add-frame-reference-tab-prop')).toBeVisible();
+    await expect(page.getByTestId('add-frame-reference-library').getByText('Signal relay')).toBeVisible();
+    await page.getByTestId('add-frame-reference-tab-cast').click();
+    await expect(page.getByTestId('add-frame-reference-library').getByText('Nova rain')).toHaveCount(0);
+    await page.getByLabel('Use Signal relay').click();
+    await page.getByTestId('add-frame-prompt').fill('Insert a close-up of the relay sparking');
+    await page.getByTestId('add-frame-apply').click();
+
+    await expect.poll(() => addFramePayload).not.toBeNull();
+    expect(addFramePayload).toMatchObject({
+      prompt: 'Insert a close-up of the relay sparking',
+      reference_rel_paths: [
+        'frames/composed/f_002_gen.png',
+        'cast/variants/cast_nova_rain.png',
+        'props/generated/signal_relay.png',
+      ],
+    });
   });
 });
 
@@ -9502,6 +9872,74 @@ export default defineConfig([
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      (function () {
+        var RESET_PARAM = 'reset_app_state';
+        var url = new URL(window.location.href);
+        if (url.searchParams.get(RESET_PARAM) === '1') {
+          try {
+            localStorage.removeItem('morpheus-storage');
+            sessionStorage.clear();
+          } catch (_) {}
+          try {
+            if ('caches' in window) {
+              caches.keys().then(function (keys) {
+                keys.forEach(function (key) { caches.delete(key); });
+              });
+            }
+          } catch (_) {}
+          url.searchParams.delete(RESET_PARAM);
+          window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+        }
+
+        function showBootFallback() {
+          var root = document.getElementById('root');
+          if (!root) return;
+          var hasRenderedNode = root.children.length > 0;
+          var hasVisibleText = (document.body.innerText || '').trim().length > 0;
+          if (hasRenderedNode && hasVisibleText) return;
+          if (document.getElementById('morpheus-boot-fallback')) return;
+
+          var panel = document.createElement('div');
+          panel.id = 'morpheus-boot-fallback';
+          panel.setAttribute('role', 'alert');
+          panel.style.cssText = [
+            'position:fixed',
+            'inset:0',
+            'z-index:2147483647',
+            'display:flex',
+            'align-items:center',
+            'justify-content:center',
+            'padding:32px',
+            'background:#0B0E14',
+            'color:#F8FAFC',
+            'font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif',
+          ].join(';');
+          panel.innerHTML = [
+            '<div style="max-width:560px;width:100%;line-height:1.45">',
+            '<div style="font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#7dd3fc;margin-bottom:12px">Morpheus Wire</div>',
+            '<h1 style="font-size:22px;margin:0 0 10px">The studio did not finish rendering.</h1>',
+            '<p style="margin:0 0 18px;color:#CBD5E1">The local server is reachable, but the browser produced an empty page. Try a hard reload first. If it stays blank, reset the stored studio state and reload.</p>',
+            '<div style="display:flex;gap:10px;flex-wrap:wrap">',
+            '<button id="morpheus-boot-reload" type="button" style="border:0;border-radius:8px;padding:10px 14px;background:#F8FAFC;color:#0B0E14;font-weight:700;cursor:pointer">Hard reload</button>',
+            '<button id="morpheus-boot-reset" type="button" style="border:1px solid rgba(248,250,252,.22);border-radius:8px;padding:10px 14px;background:transparent;color:#F8FAFC;font-weight:700;cursor:pointer">Reset app state</button>',
+            '</div>',
+            '</div>',
+          ].join('');
+          document.body.appendChild(panel);
+          document.getElementById('morpheus-boot-reload').onclick = function () {
+            window.location.reload();
+          };
+          document.getElementById('morpheus-boot-reset').onclick = function () {
+            var resetUrl = new URL(window.location.href);
+            resetUrl.searchParams.set(RESET_PARAM, '1');
+            window.location.href = resetUrl.toString();
+          };
+        }
+
+        window.setTimeout(showBootFallback, 4500);
+      })();
+    </script>
     <!--
       A5 (CONCURRENCY_ROADMAP.md) — stale-bundle autoreload.
       Vite stamps content-hashed asset URLs into this HTML at build
@@ -34831,6 +35269,297 @@ button.outline-section-item {
   opacity: 0.45;
   cursor: not-allowed;
 }
+.edit-media-reference-modal {
+  width: min(1120px, calc(100vw - 40px));
+  max-height: min(760px, calc(100vh - 40px));
+  overflow: hidden;
+}
+.edit-media-reference-body {
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) minmax(220px, 1fr) minmax(280px, 1.2fr);
+  gap: 12px;
+  min-height: 0;
+  overflow: hidden;
+}
+.edit-media-reference-prompt-panel,
+.edit-media-reference-panel {
+  min-height: 0;
+}
+.edit-media-reference-prompt-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.edit-media-reference-prompt-panel .edit-media-modal-thumbnail {
+  height: 190px;
+  max-height: 190px;
+}
+.edit-media-reference-prompt-panel .edit-media-modal-prompt {
+  flex: 1;
+  min-height: 180px;
+}
+.edit-media-reference-panel {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  overflow: hidden;
+}
+.edit-media-reference-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  min-height: 42px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.edit-media-reference-library-panel .edit-media-reference-panel-header {
+  flex-wrap: wrap;
+}
+.edit-media-reference-header-controls {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.edit-media-reference-filter {
+  flex: 1 1 118px;
+  width: 132px;
+  min-width: 112px;
+  max-width: 42vw;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(7, 12, 18, 0.92);
+  color: var(--text-primary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.edit-media-reference-list,
+.edit-media-reference-grid {
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+}
+.edit-media-reference-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.edit-media-reference-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.edit-media-reference-category {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.edit-media-reference-category-tab {
+  width: 100%;
+  min-height: 34px;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  text-align: left;
+}
+.edit-media-reference-category-tab:hover {
+  background: rgba(101, 211, 255, 0.12);
+  border-color: rgba(101, 211, 255, 0.26);
+}
+.edit-media-reference-category-count {
+  color: var(--text-tertiary, rgba(255, 255, 255, 0.44));
+}
+.edit-media-reference-category-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  align-content: start;
+  gap: 10px;
+}
+.edit-media-reference-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 8px;
+  min-height: 72px;
+  padding: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.24);
+}
+.edit-media-reference-card.is-active {
+  border-color: rgba(101, 211, 255, 0.45);
+  background: rgba(101, 211, 255, 0.08);
+}
+.edit-media-reference-grid .edit-media-reference-card {
+  grid-template-columns: 1fr 28px;
+  grid-template-rows: auto auto;
+  align-items: start;
+}
+.edit-media-reference-grid .edit-media-reference-thumb {
+  grid-column: 1 / 3;
+  justify-self: center;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 220px;
+}
+.edit-media-reference-thumb {
+  width: 64px;
+  height: 58px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.36);
+}
+.edit-media-reference-thumb-empty {
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+}
+.edit-media-reference-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.edit-media-reference-label,
+.edit-media-reference-kind {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.edit-media-reference-label {
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.25;
+}
+.edit-media-reference-kind {
+  color: var(--text-tertiary, rgba(255, 255, 255, 0.44));
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.edit-media-reference-icon-button {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.edit-media-reference-icon-button:hover:not(:disabled),
+.edit-media-reference-upload:hover:not(:disabled) {
+  background: rgba(101, 211, 255, 0.14);
+  border-color: rgba(101, 211, 255, 0.3);
+}
+.edit-media-reference-icon-button:disabled,
+.edit-media-reference-upload:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.edit-media-reference-upload {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.edit-media-reference-upload span {
+  white-space: nowrap;
+}
+.edit-media-reference-file-input {
+  display: none;
+}
+.edit-media-reference-empty {
+  grid-column: 1 / -1;
+  min-height: 92px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  color: var(--text-tertiary, rgba(255, 255, 255, 0.44));
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.edit-media-reference-spinner {
+  animation: edit-media-reference-spin 900ms linear infinite;
+}
+.edit-media-reference-submit-summary {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+@keyframes edit-media-reference-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 920px) {
+  .edit-media-modal-backdrop {
+    align-items: stretch;
+    padding: 12px;
+  }
+  .edit-media-reference-modal {
+    width: 100%;
+    max-width: 100%;
+    max-height: none;
+  }
+  .edit-media-reference-body {
+    grid-template-columns: 1fr;
+    overflow: auto;
+  }
+  .edit-media-reference-panel {
+    min-height: 240px;
+  }
+}
 
 /* Media-Tools — Inline action status (post-edit toast) */
 .timeline-action-status {
@@ -34989,6 +35718,66 @@ button.outline-section-item {
 .revert-history-card-busy {
   color: var(--accent);
 }
+
+/* Media-Tools — transition auto-duration toggle */
+.transition-auto-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-primary);
+  font-family: 'IBM Plex Sans', sans-serif;
+}
+.transition-auto-toggle input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+}
+
+/* Media-Tools — gap-tool snap indicator (vertical I-beam line between clips) */
+.timeline-linear-strip { position: relative; }
+.timeline-gap-snap-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px; /* center on the snap point */
+  background: linear-gradient(to bottom,
+    rgba(101, 211, 255, 0.95) 0%,
+    rgba(101, 211, 255, 0.6) 50%,
+    rgba(101, 211, 255, 0.95) 100%);
+  box-shadow:
+    0 0 8px rgba(101, 211, 255, 0.6),
+    0 0 14px rgba(101, 211, 255, 0.25);
+  pointer-events: none;
+  z-index: 5;
+  animation: gap-snap-pulse 1.2s ease-in-out infinite;
+}
+.timeline-gap-snap-line::before,
+.timeline-gap-snap-line::after {
+  content: "";
+  position: absolute;
+  left: -7px;
+  width: 16px;
+  height: 2px;
+  background: rgba(101, 211, 255, 0.9);
+  box-shadow: 0 0 6px rgba(101, 211, 255, 0.6);
+}
+.timeline-gap-snap-line::before { top: 0; }
+.timeline-gap-snap-line::after { bottom: 0; }
+@keyframes gap-snap-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+/* Open-upward context menus: anchor switches from top to bottom, so add
+   a touch of margin-bottom so they don't sit flush against the clicked
+   point — the cursor lands inside the menu's footprint otherwise. */
+.clip-context-menu.opens-upward {
+  margin-bottom: 6px;
+}
 ```
 
 ## `apps/morpheus-studio/src/App.tsx`
@@ -35065,6 +35854,7 @@ import './App.css';
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
 type AppSurface = 'studio' | 'team_console' | 'landing' | 'news_more';
 const STUDIO_PROJECT_HISTORY_VIEW = 'project';
+const STUDIO_PROJECT_PAGE_LIMIT = 100;
 
 function formatAuthRedirectError() {
   const location = readAuthLocationState();
@@ -35299,8 +36089,8 @@ function StudioRuntime({
         const [backendState, projectPage] = await Promise.all([
           bridgeService.getBackendState().catch(() => null),
           bridgeService
-            .listProjects()
-            .catch(() => ({ items: [], total: 0, limit: 20, offset: 0, nextOffset: null })),
+            .listProjects({ limit: STUDIO_PROJECT_PAGE_LIMIT })
+            .catch(() => ({ items: [], total: 0, limit: STUDIO_PROJECT_PAGE_LIMIT, offset: 0, nextOffset: null })),
         ]);
         if (cancelled) {
           return;
@@ -36344,30 +37134,67 @@ declare const __APP_COMMIT__: string;
 ## `apps/morpheus-studio/src/components/AddFrameModal.tsx`
 
 ```tsx
-// AddFrameModal — gap-tool F action. Generates a candidate image at
-// the chosen timeline gap. v1 produces a standalone file in
-// additions/ — manifest splicing (assigning a new frame_id + sequence
-// re-numbering) is a follow-up.
+// AddFrameModal — gap-tool F action. Collects a prompt plus active
+// reference images from the surrounding frames before generating and
+// splicing a candidate frame into the workspace.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { Check, ChevronDown, ChevronRight, Loader2, Plus, Upload, X } from 'lucide-react';
 
-import { addFrame } from '../services/mediaTools';
+import {
+  addFrame,
+  listAddFrameReferenceAssets,
+  uploadAddFrameReferenceAsset,
+  type FrameReferenceAsset,
+} from '../services/mediaTools';
+import {
+  DEFAULT_EXPANDED_REFERENCE_CATEGORIES,
+  groupedReferenceAssets,
+  REFERENCE_LIBRARY_CATEGORIES,
+  type ReferenceLibraryCategory,
+} from './referenceAssetFilters';
 
 
 interface Props {
   projectId: string;
   afterFrameId: string | null;
   beforeFrameId: string | null;
-  onSuccess: (outputRelPath: string) => void;
+  onSuccess: (result: { frame_id: string; sequence_index: number; inserted_in_manifest: boolean }) => void;
   onClose: () => void;
+}
+
+const DRAG_MIME = 'application/x-morpheus-reference-asset';
+
+function assetKey(asset: FrameReferenceAsset): string {
+  return asset.id || asset.rel_path;
+}
+
+function mergeReferenceAssets(items: FrameReferenceAsset[]): FrameReferenceAsset[] {
+  const seen = new Set<string>();
+  const merged: FrameReferenceAsset[] = [];
+  for (const item of items) {
+    const key = assetKey(item);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
+  }
+  return merged;
 }
 
 
 export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSuccess, onClose }: Props) {
   const [prompt, setPrompt] = useState('');
+  const [assets, setAssets] = useState<FrameReferenceAsset[]>([]);
+  const [activeIds, setActiveIds] = useState<string[]>([]);
+  const [expandedCategories, setExpandedCategories] = useState<Set<ReferenceLibraryCategory>>(
+    () => new Set(DEFAULT_EXPANDED_REFERENCE_CATEGORIES),
+  );
   const [busy, setBusy] = useState(false);
+  const [referencesBusy, setReferencesBusy] = useState(false);
+  const [uploadBusy, setUploadBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ta = useRef<HTMLTextAreaElement | null>(null);
+  const fileInput = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const t = window.setTimeout(() => ta.current?.focus(), 0);
@@ -36382,6 +37209,130 @@ export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSucces
     return () => window.removeEventListener('keydown', handleKey);
   }, [busy, onClose]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setReferencesBusy(true);
+    setError(null);
+    void (async () => {
+      try {
+        const payload = await listAddFrameReferenceAssets(projectId, {
+          afterFrameId,
+          beforeFrameId,
+        });
+        if (cancelled) return;
+        const merged = mergeReferenceAssets([...payload.active, ...payload.available]);
+        const nextActive = (payload.active.length > 0 ? payload.active : payload.available.filter((asset) => asset.active))
+          .map(assetKey)
+          .filter(Boolean);
+        setAssets(merged);
+        setActiveIds(Array.from(new Set(nextActive)));
+      } catch (err) {
+        if (!cancelled) {
+          setError(`Reference load failed: ${err instanceof Error ? err.message : String(err)}`);
+          setAssets([]);
+          setActiveIds([]);
+        }
+      } finally {
+        if (!cancelled) setReferencesBusy(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [afterFrameId, beforeFrameId, projectId]);
+
+  const assetsById = useMemo(() => {
+    const map = new Map<string, FrameReferenceAsset>();
+    for (const asset of assets) {
+      map.set(assetKey(asset), asset);
+    }
+    return map;
+  }, [assets]);
+
+  const activeAssets = useMemo(
+    () => activeIds.map((id) => assetsById.get(id)).filter((asset): asset is FrameReferenceAsset => Boolean(asset)),
+    [activeIds, assetsById],
+  );
+
+  const activeRelPaths = useMemo(
+    () => activeAssets.map((asset) => asset.rel_path).filter(Boolean),
+    [activeAssets],
+  );
+
+  const libraryAssetGroups = useMemo(
+    () => groupedReferenceAssets(assets),
+    [assets],
+  );
+
+  const toggleReferenceCategory = useCallback((category: ReferenceLibraryCategory) => {
+    setExpandedCategories((current) => {
+      const next = new Set(current);
+      if (next.has(category)) {
+        next.delete(category);
+      } else {
+        next.add(category);
+      }
+      return next;
+    });
+  }, []);
+
+  const addActiveAsset = useCallback((id: string) => {
+    if (!id || !assetsById.has(id)) return;
+    setActiveIds((current) => (current.includes(id) ? current : [...current, id]));
+  }, [assetsById]);
+
+  const removeActiveAsset = useCallback((id: string) => {
+    setActiveIds((current) => current.filter((item) => item !== id));
+  }, []);
+
+  const dragAssetId = useCallback((event: DragEvent<HTMLElement>) => {
+    return event.dataTransfer.getData(DRAG_MIME) || event.dataTransfer.getData('text/plain');
+  }, []);
+
+  const handleDragStart = useCallback((id: string, event: DragEvent<HTMLElement>) => {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData(DRAG_MIME, id);
+    event.dataTransfer.setData('text/plain', id);
+  }, []);
+
+  const allowDrop = useCallback((event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+  }, []);
+
+  const dropIntoActive = useCallback((event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    addActiveAsset(dragAssetId(event));
+  }, [addActiveAsset, dragAssetId]);
+
+  const dropIntoLibrary = useCallback((event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    removeActiveAsset(dragAssetId(event));
+  }, [dragAssetId, removeActiveAsset]);
+
+  const handleUpload = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || busy || uploadBusy) return;
+    setUploadBusy(true);
+    setError(null);
+    try {
+      const result = await uploadAddFrameReferenceAsset(projectId, {
+        afterFrameId,
+        beforeFrameId,
+        file,
+      });
+      const uploaded = result.asset;
+      const id = assetKey(uploaded);
+      setAssets((current) => mergeReferenceAssets([uploaded, ...current]));
+      setActiveIds((current) => (current.includes(id) ? current : [...current, id]));
+    } catch (err) {
+      setError(`Upload failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setUploadBusy(false);
+    }
+  }, [afterFrameId, beforeFrameId, busy, projectId, uploadBusy]);
+
   const apply = useCallback(async () => {
     const trimmed = prompt.trim();
     if (!trimmed || busy) return;
@@ -36392,23 +37343,124 @@ export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSucces
         prompt: trimmed,
         after_frame_id: afterFrameId,
         before_frame_id: beforeFrameId,
+        referenceRelPaths: activeRelPaths,
       });
-      onSuccess(result.output_rel_path);
+      onSuccess({
+        frame_id: result.frame_id,
+        sequence_index: result.sequence_index,
+        inserted_in_manifest: result.inserted_in_manifest,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
-  }, [projectId, afterFrameId, beforeFrameId, prompt, busy, onSuccess]);
+  }, [activeRelPaths, projectId, afterFrameId, beforeFrameId, prompt, busy, onSuccess]);
 
   const anchorLabel =
     afterFrameId && beforeFrameId
-      ? `${afterFrameId} → ${beforeFrameId}`
+      ? `${afterFrameId} -> ${beforeFrameId}`
       : afterFrameId
         ? `after ${afterFrameId}`
         : beforeFrameId
           ? `before ${beforeFrameId}`
           : 'unanchored';
+
+  const renderAssetCard = (asset: FrameReferenceAsset, active: boolean) => {
+    const id = assetKey(asset);
+    return (
+      <div
+        key={id}
+        className={`edit-media-reference-card${active ? ' is-active' : ''}`}
+        draggable={!busy}
+        onDragStart={(event) => handleDragStart(id, event)}
+        data-testid={`add-frame-reference-card-${id}`}
+      >
+        {asset.image_url ? (
+          <img
+            src={asset.image_url}
+            alt={asset.label}
+            className="edit-media-reference-thumb"
+            draggable={false}
+            onError={(event) => {
+              const img = event.currentTarget;
+              if (asset.full_image_url && img.src !== asset.full_image_url) {
+                img.src = asset.full_image_url;
+                return;
+              }
+              if (asset.thumbnail_url && img.src !== asset.thumbnail_url) {
+                img.src = asset.thumbnail_url;
+              }
+            }}
+          />
+        ) : (
+          <div className="edit-media-reference-thumb edit-media-reference-thumb-empty" />
+        )}
+        <div className="edit-media-reference-meta">
+          <span className="edit-media-reference-label" title={asset.label}>{asset.label}</span>
+          <span className="edit-media-reference-kind">{asset.kind}</span>
+        </div>
+        {active ? (
+          <button
+            type="button"
+            className="edit-media-reference-icon-button"
+            onClick={() => removeActiveAsset(id)}
+            disabled={busy}
+            aria-label={`Remove ${asset.label}`}
+          >
+            <X size={14} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="edit-media-reference-icon-button"
+            onClick={() => addActiveAsset(id)}
+            disabled={busy}
+            aria-label={`Use ${asset.label}`}
+          >
+            <Plus size={14} />
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const renderLibraryCategory = (category: { value: ReferenceLibraryCategory; label: string }) => {
+    const categoryAssets = libraryAssetGroups[category.value] || [];
+    if (categoryAssets.length === 0) return null;
+    const expanded = expandedCategories.has(category.value);
+    const categoryId = `add-frame-reference-tab-${category.value}`;
+    return (
+      <section
+        key={category.value}
+        className="edit-media-reference-category"
+        data-testid={`add-frame-reference-section-${category.value}`}
+      >
+        <button
+          type="button"
+          id={categoryId}
+          className="edit-media-reference-category-tab"
+          onClick={() => toggleReferenceCategory(category.value)}
+          aria-expanded={expanded}
+          aria-controls={`${categoryId}-panel`}
+          data-testid={categoryId}
+        >
+          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          <span>{category.label}</span>
+          <span className="edit-media-reference-category-count">{categoryAssets.length}</span>
+        </button>
+        {expanded ? (
+          <div
+            id={`${categoryId}-panel`}
+            className="edit-media-reference-category-grid"
+            aria-labelledby={categoryId}
+          >
+            {categoryAssets.map((asset) => renderAssetCard(asset, activeIds.includes(assetKey(asset))))}
+          </div>
+        ) : null}
+      </section>
+    );
+  };
 
   return (
     <div
@@ -36416,31 +37468,101 @@ export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSucces
       data-testid="add-frame-modal"
       onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
     >
-      <div className="edit-media-modal">
+      <div className="edit-media-modal edit-media-reference-modal">
         <div className="edit-media-modal-header">
           <span className="edit-media-modal-title">Add frame · {anchorLabel}</span>
-          <button type="button" className="edit-media-modal-close" onClick={onClose} disabled={busy}>✕</button>
+          <button type="button" className="edit-media-modal-close" onClick={onClose} disabled={busy} aria-label="Close">
+            <X size={16} />
+          </button>
         </div>
-        <div className="edit-media-modal-body">
-          <textarea
-            ref={ta}
-            className="edit-media-modal-prompt"
-            data-testid="add-frame-prompt"
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Describe the new frame. e.g. 'wide reverse shot, dusk, the reception desk empty'"
-            disabled={busy}
-            rows={5}
-          />
-          {error ? (
-            <div className="edit-media-modal-error" data-testid="add-frame-error">{error}</div>
-          ) : null}
-          <div className="extend-clip-hint">
-            v1 produces a candidate at <code>additions/…</code>. Splicing into the timeline
-            (new frame_id + sequence shuffle) is a follow-up.
-          </div>
+        <div className="edit-media-modal-body edit-media-reference-body">
+          <section className="edit-media-reference-prompt-panel">
+            <textarea
+              ref={ta}
+              className="edit-media-modal-prompt"
+              data-testid="add-frame-prompt"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder="Describe the new frame."
+              disabled={busy}
+              rows={12}
+            />
+            {error ? (
+              <div className="edit-media-modal-error" data-testid="add-frame-error">{error}</div>
+            ) : null}
+          </section>
+          <section
+            className="edit-media-reference-panel edit-media-reference-active-panel"
+            onDragOver={allowDrop}
+            onDrop={dropIntoActive}
+            data-testid="add-frame-reference-active"
+          >
+            <div className="edit-media-reference-panel-header">
+              <span>Active references</span>
+              <span>{activeAssets.length}</span>
+            </div>
+            <div className="edit-media-reference-list">
+              {referencesBusy ? (
+                <div className="edit-media-reference-empty">
+                  <Loader2 size={16} className="edit-media-reference-spinner" />
+                  Loading
+                </div>
+              ) : activeAssets.length > 0 ? (
+                activeAssets.map((asset) => renderAssetCard(asset, true))
+              ) : (
+                <div className="edit-media-reference-empty">No active references</div>
+              )}
+            </div>
+          </section>
+          <section
+            className="edit-media-reference-panel edit-media-reference-library-panel"
+            onDragOver={allowDrop}
+            onDrop={dropIntoLibrary}
+            data-testid="add-frame-reference-library"
+          >
+            <div className="edit-media-reference-panel-header">
+              <span>Asset library</span>
+              <div className="edit-media-reference-header-controls">
+                <button
+                  type="button"
+                  className="edit-media-reference-upload"
+                  onClick={() => fileInput.current?.click()}
+                  disabled={busy || uploadBusy}
+                  data-testid="add-frame-reference-upload"
+                >
+                  {uploadBusy ? <Loader2 size={14} className="edit-media-reference-spinner" /> : <Upload size={14} />}
+                  <span>{uploadBusy ? 'Uploading...' : 'Upload'}</span>
+                </button>
+              </div>
+              <input
+                ref={fileInput}
+                type="file"
+                accept="image/*"
+                className="edit-media-reference-file-input"
+                onChange={handleUpload}
+                disabled={busy || uploadBusy}
+                data-testid="add-frame-reference-upload-input"
+              />
+            </div>
+            <div className="edit-media-reference-grid">
+              {referencesBusy ? (
+                <div className="edit-media-reference-empty">
+                  <Loader2 size={16} className="edit-media-reference-spinner" />
+                  Loading
+                </div>
+              ) : assets.length > 0 ? (
+                REFERENCE_LIBRARY_CATEGORIES.map(renderLibraryCategory)
+              ) : (
+                <div className="edit-media-reference-empty">No reference assets</div>
+              )}
+            </div>
+          </section>
         </div>
         <div className="edit-media-modal-footer">
+          <span className="edit-media-reference-submit-summary">
+            <Check size={13} />
+            {activeAssets.length} selected
+          </span>
           <button type="button" className="edit-media-modal-cancel" onClick={onClose} disabled={busy}>Cancel</button>
           <button
             type="button"
@@ -36448,7 +37570,7 @@ export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSucces
             data-testid="add-frame-apply"
             onClick={apply}
             disabled={busy || !prompt.trim()}
-          >{busy ? 'Generating…' : 'Generate candidate'}</button>
+          >{busy ? 'Generating...' : 'Generate candidate'}</button>
         </div>
       </div>
     </div>
@@ -37659,45 +38781,85 @@ export function ChatVisualAttachments({ attachments }: ChatVisualAttachmentsProp
 ## `apps/morpheus-studio/src/components/ClipContextMenu.tsx`
 
 ```tsx
-// ClipContextMenu — appears at the frame click position with single-letter
-// shortcuts for per-frame actions. Letter shortcuts (e, g, r) fire only
-// while the menu is open, per the original spec ("keypress handler scoped
-// to menu-open state only").
+// ClipContextMenu — appears at the timeline item click position with
+// single-letter shortcuts scoped to the menu-open state only.
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 
-type MenuAction = 'edit' | 'regenerate' | 'revert' | 'history';
+export type ClipMenuVariant = 'frame' | 'clip';
+export type ClipMenuAction =
+  | 'edit'
+  | 'regenerate'
+  | 'revert'
+  | 'history'
+  | 'extend_clip'
+  | 'add_frame_after'
+  | 'transition_after';
 
 interface Position {
   x: number;
   y: number;
 }
 
+interface MenuItem {
+  action: ClipMenuAction;
+  key: string;
+  label: string;
+  needsRevisions?: boolean;
+  disabled?: boolean;
+  title?: string;
+}
+
 interface Props {
   position: Position;
   frameId: string;
   hasRevisions: boolean;          // only show Revert when revisions exist
-  onChoose: (action: MenuAction) => void;
+  variant?: ClipMenuVariant;
+  canTransitionAfter?: boolean;
+  onChoose: (action: ClipMenuAction) => void;
   onDismiss: () => void;
 }
 
-const ITEMS: Array<{ action: MenuAction; key: string; label: string; needsRevisions: boolean }> = [
-  { action: 'edit',       key: 'e', label: 'Edit',       needsRevisions: false },
-  { action: 'regenerate', key: 'g', label: 'Regenerate', needsRevisions: false },
-  { action: 'revert',     key: 'r', label: 'Revert',     needsRevisions: true  },
-  { action: 'history',    key: 'h', label: 'History…',   needsRevisions: false },
+const FRAME_ITEMS: MenuItem[] = [
+  { action: 'edit',       key: 'e', label: 'Edit'       },
+  { action: 'regenerate', key: 'g', label: 'Regenerate' },
+  { action: 'revert',     key: 'r', label: 'Revert', needsRevisions: true },
+  { action: 'history',    key: 'h', label: 'History...' },
 ];
 
+const clipItems = (canTransitionAfter: boolean): MenuItem[] => [
+  { action: 'extend_clip',      key: 'e', label: 'Extend clip' },
+  { action: 'add_frame_after',  key: 'f', label: 'Add frame after' },
+  {
+    action: 'transition_after',
+    key: 't',
+    label: 'Transition to next',
+    disabled: !canTransitionAfter,
+    title: canTransitionAfter ? undefined : 'Requires another video clip after this one',
+  },
+];
 
-export function ClipContextMenu({ position, frameId, hasRevisions, onChoose, onDismiss }: Props) {
+export function ClipContextMenu({
+  position,
+  frameId,
+  hasRevisions,
+  variant = 'frame',
+  canTransitionAfter = false,
+  onChoose,
+  onDismiss,
+}: Props) {
   const ref = useRef<HTMLDivElement | null>(null);
+  const items = useMemo(
+    () => (variant === 'clip' ? clipItems(canTransitionAfter) : FRAME_ITEMS),
+    [canTransitionAfter, variant],
+  );
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); onDismiss(); return; }
-      const match = ITEMS.find((item) => item.key === e.key.toLowerCase());
+      const match = items.find((item) => item.key === e.key.toLowerCase());
       if (!match) return;
-      if (match.needsRevisions && !hasRevisions) return;
+      if (match.disabled || (match.needsRevisions && !hasRevisions)) return;
       e.preventDefault();
       e.stopPropagation();
       onChoose(match.action);
@@ -37711,26 +38873,32 @@ export function ClipContextMenu({ position, frameId, hasRevisions, onChoose, onD
       window.removeEventListener('keydown', handleKey, true);
       window.removeEventListener('mousedown', handleOutside, true);
     };
-  }, [hasRevisions, onChoose, onDismiss]);
+  }, [hasRevisions, items, onChoose, onDismiss]);
 
   const choose = useCallback(
-    (action: MenuAction) => {
-      if (action === 'revert' && !hasRevisions) return;
+    (item: MenuItem) => {
+      if (item.disabled || (item.needsRevisions && !hasRevisions)) return;
+      const { action } = item;
       onChoose(action);
     },
     [hasRevisions, onChoose],
   );
 
+  // Open upward — anchor the menu's bottom at the click point so it
+  // grows toward the top of the screen. Avoids clipping under the
+  // timeline at the bottom of the viewport.
+  const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 0;
   return (
     <div
       ref={ref}
-      className="clip-context-menu"
+      className="clip-context-menu opens-upward"
       data-testid="clip-context-menu"
       data-frame-id={frameId}
-      style={{ left: position.x, top: position.y }}
+      data-variant={variant}
+      style={{ left: position.x, bottom: Math.max(0, viewportHeight - position.y) }}
     >
-      {ITEMS.map((item) => {
-        const disabled = item.needsRevisions && !hasRevisions;
+      {items.map((item) => {
+        const disabled = item.disabled || (item.needsRevisions && !hasRevisions);
         return (
           <button
             key={item.action}
@@ -37738,7 +38906,8 @@ export function ClipContextMenu({ position, frameId, hasRevisions, onChoose, onD
             className="clip-context-menu-item"
             data-testid={`clip-context-menu-${item.action}`}
             disabled={disabled}
-            onClick={() => choose(item.action)}
+            title={item.title}
+            onClick={() => choose(item)}
           >
             <span className="clip-context-menu-key">{item.key.toUpperCase()}</span>
             <span className="clip-context-menu-label">{item.label}</span>
@@ -39138,30 +40307,81 @@ export function DetailPanel() {
 ## `apps/morpheus-studio/src/components/EditMediaModal.tsx`
 
 ```tsx
-// EditMediaModal — preview thumbnail + prompt textarea for single-frame
-// edits. Wraps the editFrame service. On Apply, hits the backend, shows
-// a working state, and surfaces success/error inline. The parent decides
-// when to close (auto-close on success, leave open on error).
+// EditMediaModal — prompt + selectable reference images for single-frame
+// edit/regenerate operations. The active reference panel is the payload sent
+// to the media-tools bridge.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { Check, ChevronDown, ChevronRight, Loader2, Plus, Upload, X } from 'lucide-react';
 
-import { editFrame } from '../services/mediaTools';
+import {
+  editFrame,
+  listFrameReferenceAssets,
+  regenerateFrame,
+  uploadFrameReferenceAsset,
+  type FrameReferenceAsset,
+  type FrameMutationResult,
+} from '../services/mediaTools';
+import {
+  DEFAULT_EXPANDED_REFERENCE_CATEGORIES,
+  groupedReferenceAssets,
+  REFERENCE_LIBRARY_CATEGORIES,
+  type ReferenceLibraryCategory,
+} from './referenceAssetFilters';
+
+type EditMediaMode = 'edit' | 'regenerate';
 
 
 interface Props {
   projectId: string;
   frameId: string;
   thumbnailUrl: string | null;
-  onSuccess: (commitId: string | null) => void;
+  mode?: EditMediaMode;
+  initialPrompt?: string;
+  onSuccess: (result: FrameMutationResult) => void;
   onClose: () => void;
 }
 
+const DRAG_MIME = 'application/x-morpheus-reference-asset';
 
-export function EditMediaModal({ projectId, frameId, thumbnailUrl, onSuccess, onClose }: Props) {
-  const [prompt, setPrompt] = useState('');
+function assetKey(asset: FrameReferenceAsset): string {
+  return asset.id || asset.rel_path;
+}
+
+function mergeReferenceAssets(items: FrameReferenceAsset[]): FrameReferenceAsset[] {
+  const seen = new Set<string>();
+  const merged: FrameReferenceAsset[] = [];
+  for (const item of items) {
+    const key = assetKey(item);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
+  }
+  return merged;
+}
+
+
+export function EditMediaModal({
+  projectId,
+  frameId,
+  thumbnailUrl,
+  mode = 'edit',
+  initialPrompt = '',
+  onSuccess,
+  onClose,
+}: Props) {
+  const [prompt, setPrompt] = useState(initialPrompt);
+  const [assets, setAssets] = useState<FrameReferenceAsset[]>([]);
+  const [activeIds, setActiveIds] = useState<string[]>([]);
+  const [expandedCategories, setExpandedCategories] = useState<Set<ReferenceLibraryCategory>>(
+    () => new Set(DEFAULT_EXPANDED_REFERENCE_CATEGORIES),
+  );
   const [busy, setBusy] = useState(false);
+  const [referencesBusy, setReferencesBusy] = useState(false);
+  const [uploadBusy, setUploadBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ta = useRef<HTMLTextAreaElement | null>(null);
+  const fileInput = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     // Focus textarea on open. Defer one tick to avoid the click that opened
@@ -39181,72 +40401,377 @@ export function EditMediaModal({ projectId, frameId, thumbnailUrl, onSuccess, on
     return () => window.removeEventListener('keydown', handleKey);
   }, [busy, onClose]);
 
+  useEffect(() => {
+    setPrompt(initialPrompt);
+  }, [frameId, initialPrompt]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setReferencesBusy(true);
+    setError(null);
+    void (async () => {
+      try {
+        const payload = await listFrameReferenceAssets(projectId, frameId);
+        if (cancelled) return;
+        const merged = mergeReferenceAssets([...payload.active, ...payload.available]);
+        const nextActive = (payload.active.length > 0 ? payload.active : payload.available.filter((asset) => asset.active))
+          .map(assetKey)
+          .filter(Boolean);
+        setAssets(merged);
+        setActiveIds(Array.from(new Set(nextActive)));
+      } catch (err) {
+        if (!cancelled) {
+          setError(`Reference load failed: ${err instanceof Error ? err.message : String(err)}`);
+          setAssets([]);
+          setActiveIds([]);
+        }
+      } finally {
+        if (!cancelled) setReferencesBusy(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, frameId]);
+
+  const assetsById = useMemo(() => {
+    const map = new Map<string, FrameReferenceAsset>();
+    for (const asset of assets) {
+      map.set(assetKey(asset), asset);
+    }
+    return map;
+  }, [assets]);
+
+  const activeAssets = useMemo(
+    () => activeIds.map((id) => assetsById.get(id)).filter((asset): asset is FrameReferenceAsset => Boolean(asset)),
+    [activeIds, assetsById],
+  );
+
+  const activeRelPaths = useMemo(
+    () => activeAssets.map((asset) => asset.rel_path).filter(Boolean),
+    [activeAssets],
+  );
+
+  const libraryAssetGroups = useMemo(
+    () => groupedReferenceAssets(assets),
+    [assets],
+  );
+
+  const toggleReferenceCategory = useCallback((category: ReferenceLibraryCategory) => {
+    setExpandedCategories((current) => {
+      const next = new Set(current);
+      if (next.has(category)) {
+        next.delete(category);
+      } else {
+        next.add(category);
+      }
+      return next;
+    });
+  }, []);
+
+  const addActiveAsset = useCallback((id: string) => {
+    if (!id || !assetsById.has(id)) return;
+    setActiveIds((current) => (current.includes(id) ? current : [...current, id]));
+  }, [assetsById]);
+
+  const removeActiveAsset = useCallback((id: string) => {
+    setActiveIds((current) => current.filter((item) => item !== id));
+  }, []);
+
+  const dragAssetId = useCallback((event: DragEvent<HTMLElement>) => {
+    return event.dataTransfer.getData(DRAG_MIME) || event.dataTransfer.getData('text/plain');
+  }, []);
+
+  const handleDragStart = useCallback((id: string, event: DragEvent<HTMLElement>) => {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData(DRAG_MIME, id);
+    event.dataTransfer.setData('text/plain', id);
+  }, []);
+
+  const allowDrop = useCallback((event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+  }, []);
+
+  const dropIntoActive = useCallback((event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    addActiveAsset(dragAssetId(event));
+  }, [addActiveAsset, dragAssetId]);
+
+  const dropIntoLibrary = useCallback((event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    removeActiveAsset(dragAssetId(event));
+  }, [dragAssetId, removeActiveAsset]);
+
+  const handleUpload = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || busy || uploadBusy) return;
+    setUploadBusy(true);
+    setError(null);
+    try {
+      const result = await uploadFrameReferenceAsset(projectId, frameId, file);
+      const uploaded = result.asset;
+      const id = assetKey(uploaded);
+      setAssets((current) => mergeReferenceAssets([uploaded, ...current]));
+      setActiveIds((current) => (current.includes(id) ? current : [...current, id]));
+    } catch (err) {
+      setError(`Upload failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setUploadBusy(false);
+    }
+  }, [busy, frameId, projectId, uploadBusy]);
+
   const apply = useCallback(async () => {
     const trimmed = prompt.trim();
     if (!trimmed || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await editFrame(projectId, frameId, trimmed);
-      onSuccess(result.manifest_commit_id ?? null);
+      const result = mode === 'regenerate'
+        ? await regenerateFrame(projectId, frameId, {
+          prompt: trimmed,
+          referenceRelPaths: activeRelPaths,
+        })
+        : await editFrame(projectId, frameId, trimmed, {
+          referenceRelPaths: activeRelPaths,
+        });
+      onSuccess(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
-  }, [projectId, frameId, prompt, busy, onSuccess]);
+  }, [activeRelPaths, projectId, frameId, prompt, busy, mode, onSuccess]);
+
+  const title = mode === 'regenerate' ? `Regenerate frame ${frameId}` : `Edit frame ${frameId}`;
+  const promptPlaceholder = mode === 'regenerate'
+    ? 'Describe the regenerated frame.'
+    : "Describe the change. e.g. 'warmer light, tighten composition on the left third'";
+  const submitLabel = mode === 'regenerate' ? 'Regenerate' : 'Apply';
+  const busyLabel = mode === 'regenerate' ? 'Regenerating...' : 'Editing...';
+
+  const renderAssetCard = (asset: FrameReferenceAsset, active: boolean) => {
+    const id = assetKey(asset);
+    return (
+      <div
+        key={id}
+        className={`edit-media-reference-card${active ? ' is-active' : ''}`}
+        draggable={!busy}
+        onDragStart={(event) => handleDragStart(id, event)}
+        data-testid={`edit-media-reference-card-${id}`}
+      >
+        {asset.image_url ? (
+          <img
+            src={asset.image_url}
+            alt={asset.label}
+            className="edit-media-reference-thumb"
+            draggable={false}
+            onError={(event) => {
+              const img = event.currentTarget;
+              if (asset.full_image_url && img.src !== asset.full_image_url) {
+                img.src = asset.full_image_url;
+                return;
+              }
+              if (asset.thumbnail_url && img.src !== asset.thumbnail_url) {
+                img.src = asset.thumbnail_url;
+              }
+            }}
+          />
+        ) : (
+          <div className="edit-media-reference-thumb edit-media-reference-thumb-empty" />
+        )}
+        <div className="edit-media-reference-meta">
+          <span className="edit-media-reference-label" title={asset.label}>{asset.label}</span>
+          <span className="edit-media-reference-kind">{asset.kind}</span>
+        </div>
+        {active ? (
+          <button
+            type="button"
+            className="edit-media-reference-icon-button"
+            onClick={() => removeActiveAsset(id)}
+            disabled={busy}
+            aria-label={`Remove ${asset.label}`}
+          >
+            <X size={14} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="edit-media-reference-icon-button"
+            onClick={() => addActiveAsset(id)}
+            disabled={busy}
+            aria-label={`Use ${asset.label}`}
+          >
+            <Plus size={14} />
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const renderLibraryCategory = (category: { value: ReferenceLibraryCategory; label: string }) => {
+    const categoryAssets = libraryAssetGroups[category.value] || [];
+    if (categoryAssets.length === 0) return null;
+    const expanded = expandedCategories.has(category.value);
+    const categoryId = `edit-media-reference-tab-${category.value}`;
+    return (
+      <section
+        key={category.value}
+        className="edit-media-reference-category"
+        data-testid={`edit-media-reference-section-${category.value}`}
+      >
+        <button
+          type="button"
+          id={categoryId}
+          className="edit-media-reference-category-tab"
+          onClick={() => toggleReferenceCategory(category.value)}
+          aria-expanded={expanded}
+          aria-controls={`${categoryId}-panel`}
+          data-testid={categoryId}
+        >
+          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          <span>{category.label}</span>
+          <span className="edit-media-reference-category-count">{categoryAssets.length}</span>
+        </button>
+        {expanded ? (
+          <div
+            id={`${categoryId}-panel`}
+            className="edit-media-reference-category-grid"
+            aria-labelledby={categoryId}
+          >
+            {categoryAssets.map((asset) => renderAssetCard(asset, activeIds.includes(assetKey(asset))))}
+          </div>
+        ) : null}
+      </section>
+    );
+  };
 
   return (
     <div
       className="edit-media-modal-backdrop"
       data-testid="edit-media-modal"
+      data-mode={mode}
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
-      <div className="edit-media-modal">
+      <div className="edit-media-modal edit-media-reference-modal">
         <div className="edit-media-modal-header">
-          <span className="edit-media-modal-title">Edit frame {frameId}</span>
+          <span className="edit-media-modal-title">{title}</span>
           <button
             type="button"
             className="edit-media-modal-close"
             onClick={onClose}
             disabled={busy}
             data-testid="edit-media-modal-close"
+            aria-label="Close"
           >
-            ✕
+            <X size={16} />
           </button>
         </div>
-        <div className="edit-media-modal-body">
-          {thumbnailUrl ? (
-            <img
-              src={thumbnailUrl}
-              alt={`Frame ${frameId} preview`}
-              className="edit-media-modal-thumbnail"
-              data-testid="edit-media-modal-thumbnail"
+        <div className="edit-media-modal-body edit-media-reference-body">
+          <section className="edit-media-reference-prompt-panel">
+            {thumbnailUrl ? (
+              <img
+                src={thumbnailUrl}
+                alt={`Frame ${frameId} preview`}
+                className="edit-media-modal-thumbnail"
+                data-testid="edit-media-modal-thumbnail"
+              />
+            ) : (
+              <div className="edit-media-modal-thumbnail edit-media-modal-thumbnail-empty">
+                no preview
+              </div>
+            )}
+            <textarea
+              ref={ta}
+              className="edit-media-modal-prompt"
+              data-testid="edit-media-modal-prompt"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder={promptPlaceholder}
+              disabled={busy}
+              rows={8}
             />
-          ) : (
-            <div className="edit-media-modal-thumbnail edit-media-modal-thumbnail-empty">
-              no preview
+            {error ? (
+              <div className="edit-media-modal-error" data-testid="edit-media-modal-error">
+                {error}
+              </div>
+            ) : null}
+          </section>
+          <section
+            className="edit-media-reference-panel edit-media-reference-active-panel"
+            onDragOver={allowDrop}
+            onDrop={dropIntoActive}
+            data-testid="edit-media-reference-active"
+          >
+            <div className="edit-media-reference-panel-header">
+              <span>Active references</span>
+              <span>{activeAssets.length}</span>
             </div>
-          )}
-          <textarea
-            ref={ta}
-            className="edit-media-modal-prompt"
-            data-testid="edit-media-modal-prompt"
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Describe the change. e.g. 'warmer light, tighten composition on the left third'"
-            disabled={busy}
-            rows={5}
-          />
-          {error ? (
-            <div className="edit-media-modal-error" data-testid="edit-media-modal-error">
-              {error}
+            <div className="edit-media-reference-list">
+              {referencesBusy ? (
+                <div className="edit-media-reference-empty">
+                  <Loader2 size={16} className="edit-media-reference-spinner" />
+                  Loading
+                </div>
+              ) : activeAssets.length > 0 ? (
+                activeAssets.map((asset) => renderAssetCard(asset, true))
+              ) : (
+                <div className="edit-media-reference-empty">No active references</div>
+              )}
             </div>
-          ) : null}
+          </section>
+          <section
+            className="edit-media-reference-panel edit-media-reference-library-panel"
+            onDragOver={allowDrop}
+            onDrop={dropIntoLibrary}
+            data-testid="edit-media-reference-library"
+          >
+            <div className="edit-media-reference-panel-header">
+              <span>Asset library</span>
+              <div className="edit-media-reference-header-controls">
+                <button
+                  type="button"
+                  className="edit-media-reference-upload"
+                  onClick={() => fileInput.current?.click()}
+                  disabled={busy || uploadBusy}
+                  data-testid="edit-media-reference-upload"
+                >
+                  {uploadBusy ? <Loader2 size={14} className="edit-media-reference-spinner" /> : <Upload size={14} />}
+                  <span>{uploadBusy ? 'Uploading...' : 'Upload'}</span>
+                </button>
+              </div>
+              <input
+                ref={fileInput}
+                type="file"
+                accept="image/*"
+                className="edit-media-reference-file-input"
+                onChange={handleUpload}
+                disabled={busy || uploadBusy}
+                data-testid="edit-media-reference-upload-input"
+              />
+            </div>
+            <div className="edit-media-reference-grid">
+              {referencesBusy ? (
+                <div className="edit-media-reference-empty">
+                  <Loader2 size={16} className="edit-media-reference-spinner" />
+                  Loading
+                </div>
+              ) : assets.length > 0 ? (
+                REFERENCE_LIBRARY_CATEGORIES.map(renderLibraryCategory)
+              ) : (
+                <div className="edit-media-reference-empty">No reference assets</div>
+              )}
+            </div>
+          </section>
         </div>
         <div className="edit-media-modal-footer">
+          <span className="edit-media-reference-submit-summary">
+            <Check size={13} />
+            {activeAssets.length} selected
+          </span>
           <button
             type="button"
             className="edit-media-modal-cancel"
@@ -39262,7 +40787,7 @@ export function EditMediaModal({ projectId, frameId, thumbnailUrl, onSuccess, on
             onClick={apply}
             disabled={busy || !prompt.trim()}
           >
-            {busy ? 'Editing…' : 'Apply'}
+            {busy ? busyLabel : submitLabel}
           </button>
         </div>
       </div>
@@ -41263,14 +42788,16 @@ export function GapContextMenu({ position, leftFrameId, rightFrameId, onChoose, 
           ? `before ${rightFrameId}`
           : 'gap';
 
+  // Open upward — see ClipContextMenu for rationale.
+  const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 0;
   return (
     <div
       ref={ref}
-      className="clip-context-menu gap-context-menu"
+      className="clip-context-menu gap-context-menu opens-upward"
       data-testid="gap-context-menu"
       data-left-frame-id={leftFrameId ?? ''}
       data-right-frame-id={rightFrameId ?? ''}
-      style={{ left: position.x, top: position.y }}
+      style={{ left: position.x, bottom: Math.max(0, viewportHeight - position.y) }}
     >
       <div className="gap-context-menu-gap-label">{gapLabel}</div>
       {ITEMS.map((item) => (
@@ -41581,6 +43108,7 @@ const LAST_OPENED_PROJECT_KEY = 'morpheus-last-opened-project-id';
 const RECENT_PROJECT_LIMIT = 4;
 const HOME_PROJECT_REFRESH_VISIBLE_MS = 20000;
 const HOME_PROJECT_REFRESH_HIDDEN_MS = 60000;
+const HOME_PROJECT_PAGE_LIMIT = 100;
 
 function getStoredProjectId(key: string): string | null {
   if (typeof window === 'undefined') {
@@ -41840,7 +43368,7 @@ export function HomeScreen() {
         return;
       }
       try {
-        const page = await bridgeService.listProjects();
+        const page = await bridgeService.listProjects({ limit: HOME_PROJECT_PAGE_LIMIT });
         if (!cancelled) {
           setDisplayProjects(page.items);
           setIsInitialProjectListLoading(false);
@@ -41851,7 +43379,7 @@ export function HomeScreen() {
           if (surfaceErrors) {
             setActionError('Failed to load web projects.');
           }
-          setDisplayProjects(projects);
+          setDisplayProjects(bridgeService.isAvailable() ? [] : projects);
           setIsInitialProjectListLoading(false);
         }
       }
@@ -50057,6 +51585,7 @@ type WorkspaceLoadState = 'initial' | 'loading' | 'ready' | 'error';
 const ACTIVE_REFRESH_INTERVAL_MS = 5000;
 const IDLE_REFRESH_INTERVAL_MS = 15000;
 const HIDDEN_REFRESH_INTERVAL_MS = 60000;
+const WORKSPACE_PROJECT_PAGE_LIMIT = 100;
 
 /**
  * Derive the current polling action from project status and worker state.
@@ -50109,6 +51638,11 @@ const REVIEW_STATUSES = new Set<ProjectStatus>([
   'timeline_review',
 ]);
 
+function isProjectNotFoundError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error || '');
+  return /project not found|http 404/i.test(message);
+}
+
 export function ProjectWorkspace() {
   const {
     currentProject,
@@ -50121,6 +51655,8 @@ export function ProjectWorkspace() {
     updateProjectStatus,
     updateProjectProgress,
     addMessage,
+    selectProject,
+    setCurrentView,
   } = useMorpheusStore();
   const { isMobile } = useWindowSize();
   const projectId = currentProject?.id ?? null;
@@ -50374,10 +51910,12 @@ export function ProjectWorkspace() {
       // reflects the live backend status/progress. Reconcile just those two
       // fields so the Continue gate and progress bar don't stay frozen on
       // the last successful snapshot.
+      let liveProjectFound = false;
       try {
-        const bridgeList = await bridgeService.listProjects({ limit: 100 });
+        const bridgeList = await bridgeService.listProjects({ limit: WORKSPACE_PROJECT_PAGE_LIMIT });
         if (!controller.signal.aborted && isStillTargetProject()) {
           const liveProject = bridgeList.items.find((item) => item.id === projectId);
+          liveProjectFound = Boolean(liveProject);
           if (liveProject) {
             if (liveProject.status) {
               updateProjectStatus(projectId, liveProject.status);
@@ -50389,6 +51927,26 @@ export function ProjectWorkspace() {
         }
       } catch (fallbackError) {
         console.warn('Bridge projects fallback failed:', fallbackError);
+      }
+
+      if (
+        isInitialLoadForProject &&
+        isProjectNotFoundError(lastError) &&
+        !liveProjectFound &&
+        isStillTargetProject()
+      ) {
+        const message = showFullErrorToast(
+          'Could not open workspace',
+          'This project is no longer available for the signed-in Supabase account. Returning to the project directory.',
+          {
+            id: `workspace-open:${projectId}`,
+          },
+        );
+        setLoadState('error');
+        setLoadError(message);
+        selectProject(null);
+        setCurrentView('home');
+        return;
       }
 
       if (isInitialLoadForProject && isStillTargetProject()) {
@@ -50423,7 +51981,14 @@ export function ProjectWorkspace() {
         }
       }
     }
-  }, [projectId, hydrateWorkspace, updateProjectStatus, updateProjectProgress]);
+  }, [
+    projectId,
+    hydrateWorkspace,
+    updateProjectStatus,
+    updateProjectProgress,
+    selectProject,
+    setCurrentView,
+  ]);
 
   // refreshWorkspaceRef lets the in-flight handler's trailing-edge branch
   // call through to the latest callback without taking a closure on the
@@ -52056,9 +53621,6 @@ import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
 import { useWindowSize } from '../hooks/useWindowSize';
 import {
-  Plus,
-  Trash2,
-  RefreshCw,
   Image,
   FileText,
   Play,
@@ -52067,12 +53629,12 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Pencil,
 } from 'lucide-react';
 import type { TimelineFrame, DialogueBlock } from '../types';
 import { MediaImage } from './MediaImage';
+import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { TimelineToolbar } from './TimelineToolbar';
-import { ClipContextMenu } from './ClipContextMenu';
+import { ClipContextMenu, type ClipMenuAction, type ClipMenuVariant } from './ClipContextMenu';
 import { EditMediaModal } from './EditMediaModal';
 import { AddFrameModal } from './AddFrameModal';
 import { ExtendClipModal } from './ExtendClipModal';
@@ -52081,7 +53643,6 @@ import { RevertHistoryMenu } from './RevertHistoryMenu';
 import { TransitionClipsModal } from './TransitionClipsModal';
 import {
   listFrameRevisions,
-  regenerateFrame as mediaToolsRegenerateFrame,
   revertFrame as mediaToolsRevertFrame,
 } from '../services/mediaTools';
 import { dialogueCaptionForFrame, dialoguesForFrame } from '../lib/dialogueDisplay';
@@ -52135,6 +53696,20 @@ interface ResizeState {
   side: ResizeSide;
   lastX: number;
   segmentFrameIds?: string[];
+}
+
+interface ClipMenuState {
+  frameId: string;
+  x: number;
+  y: number;
+  variant: ClipMenuVariant;
+}
+
+interface VideoClipActionContext {
+  anchorFrameId: string;
+  afterFrameId: string | null;
+  beforeFrameId: string | null;
+  nextClipFrameId: string | null;
 }
 
 function roundTiming(value: number): number {
@@ -52364,10 +53939,8 @@ export function TimelineBar() {
     setSelectedFrameId,
     mediaView,
     setMediaView,
-    regenerateFrame,
-    removeFrame,
-    expandFrame,
     updateFrameDuration,
+    updateFrameImage,
     currentProject,
     hydrateWorkspace,
     isTimelineExpanded,
@@ -52381,21 +53954,17 @@ export function TimelineBar() {
   } = useMorpheusStore();
   const { height: windowHeight } = useWindowSize();
 
-  const [showFrameMenu, setShowFrameMenu] = useState<string | null>(null);
   const [showDialogueOverlay, setShowDialogueOverlay] = useState(true);
   const [draftTimings, setDraftTimings] = useState<Record<string, FrameTimingDraft>>({});
   const [resizeState, setResizeState] = useState<ResizeState | null>(null);
   const [timelineWindowCenterIndex, setTimelineWindowCenterIndex] = useState(0);
+  const [timelineLightboxOpen, setTimelineLightboxOpen] = useState(false);
+  const [timelineLightboxIndex, setTimelineLightboxIndex] = useState(0);
   const [edgeScrollState, setEdgeScrollState] = useState<{ direction: EdgeScrollDirection; intensity: number }>({
     direction: null,
     intensity: 0,
   });
   const [activeClipFrameId, setActiveClipFrameId] = useState<string | null>(null);
-  // Track an in-flight mutation (regen / edit / expand / remove) per frame so
-  // the menu disables itself while the request is pending. Without this, a
-  // user mashing "Regen" fires N duplicate POSTs that each cost a nano-banana
-  // call on the backend.
-  const [pendingFrameAction, setPendingFrameAction] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineScrollRef = useRef<HTMLDivElement>(null);
   const scrollRafRef = useRef<number | null>(null);
@@ -52777,6 +54346,34 @@ export function TimelineBar() {
     setActiveClipFrameId(segment.anchor.id);
   }, [setTimelineSelection, videoClipSegments]);
 
+  const timelineLightboxItems = useMemo<LightboxItem[]>(() => (
+    timelineFrames
+      .map((frame) => ({
+        id: frame.id,
+        name: `Frame ${frame.sequence ?? frame.id}`,
+        imageUrl: frame.imageUrl || frame.thumbnailUrl || null,
+        subtitle: frame.prompt || frame.status || '',
+      }))
+      .filter((item) => Boolean(item.imageUrl))
+  ), [timelineFrames]);
+
+  const timelineLightboxIndexByFrameId = useMemo(() => {
+    const indexes = new Map<string, number>();
+    timelineLightboxItems.forEach((item, index) => {
+      indexes.set(item.id, index);
+    });
+    return indexes;
+  }, [timelineLightboxItems]);
+
+  const openFrameLightbox = useCallback((frameId: string) => {
+    const index = timelineLightboxIndexByFrameId.get(frameId);
+    if (index === undefined) {
+      return;
+    }
+    setTimelineLightboxIndex(index);
+    setTimelineLightboxOpen(true);
+  }, [timelineLightboxIndexByFrameId]);
+
   const closeClipModal = useCallback(() => {
     setActiveClipFrameId(null);
   }, []);
@@ -52805,25 +54402,36 @@ export function TimelineBar() {
     setActiveClipFrameId(nextSegment.anchor.id);
   }, [activePlayableIndex, playableFrames.length, setTimelineSelection, videoClipSegments]);
 
+  const getVideoClipActionContext = useCallback((frameId: string): VideoClipActionContext | null => {
+    const segmentIndex = videoClipSegments.findIndex((item) => item.frameIds.includes(frameId));
+    const segment = segmentIndex >= 0 ? videoClipSegments[segmentIndex] : null;
+    if (!segment) {
+      const frameIndex = timelineFrames.findIndex((item) => item.id === frameId);
+      if (frameIndex < 0) {
+        return null;
+      }
+      return {
+        anchorFrameId: frameId,
+        afterFrameId: frameId,
+        beforeFrameId: timelineFrames[frameIndex + 1]?.id ?? null,
+        nextClipFrameId: null,
+      };
+    }
+
+    return {
+      anchorFrameId: segment.anchor.id,
+      afterFrameId: timelineFrames[segment.endIndex]?.id ?? segment.anchor.id,
+      beforeFrameId: timelineFrames[segment.endIndex + 1]?.id ?? null,
+      nextClipFrameId: videoClipSegments[segmentIndex + 1]?.anchor.id ?? null,
+    };
+  }, [timelineFrames, videoClipSegments]);
+
   const handleFrameClick = (frameId: string, event: React.MouseEvent) => {
+    // In gap mode, the thumb's left-click is a no-op — the gap-tool
+    // surface is right-click on the strip (handled below at the strip
+    // level). The snap indicator + GapContextMenu only fire on a true
+    // contextmenu event so accidental left-clicks don't shuffle slots.
     if (timelineToolMode === 'gap') {
-      // Snap to the nearest gap edge based on click position within the
-      // thumb. Left half → gap before this frame; right half → gap after.
-      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-      const clickedLeftHalf = event.clientX - rect.left < rect.width / 2;
-      const frameIndex = timelineFrames.findIndex((f) => f.id === frameId);
-      const leftFrame = clickedLeftHalf
-        ? (timelineFrames[frameIndex - 1]?.id ?? null)
-        : frameId;
-      const rightFrame = clickedLeftHalf
-        ? frameId
-        : (timelineFrames[frameIndex + 1]?.id ?? null);
-      setGapMenu({
-        x: event.clientX,
-        y: event.clientY,
-        leftFrameId: leftFrame,
-        rightFrameId: rightFrame,
-      });
       return;
     }
     const isShiftClick = event.shiftKey;
@@ -52845,17 +54453,35 @@ export function TimelineBar() {
     }
   };
 
-  const handleFrameContextMenu = (frameId: string, event: React.MouseEvent) => {
+  const handleFrameContextMenu = (
+    frameId: string,
+    event: React.MouseEvent,
+    variantOverride?: ClipMenuVariant,
+  ) => {
     if (timelineToolMode === 'gap') return; // gap-tool uses plain click; right-click is select-tool only
     event.preventDefault();
-    setClipMenu({ frameId, x: event.clientX, y: event.clientY });
+    const variant = variantOverride ?? (mediaView === 'video' ? 'clip' : 'frame');
+    const clipContext = variant === 'clip' ? getVideoClipActionContext(frameId) : null;
+    const targetFrameId = clipContext?.anchorFrameId ?? frameId;
+    setTimelineSelection(targetFrameId);
+    setClipMenu({
+      frameId: targetFrameId,
+      x: event.clientX,
+      y: event.clientY,
+      variant,
+    });
   };
 
-  const [clipMenu, setClipMenu] = useState<{ frameId: string; x: number; y: number } | null>(null);
+  const [clipMenu, setClipMenu] = useState<ClipMenuState | null>(null);
   const [gapMenu, setGapMenu] = useState<
     { x: number; y: number; leftFrameId: string | null; rightFrameId: string | null } | null
   >(null);
+  const [gapSnap, setGapSnap] = useState<
+    { x: number; leftFrameId: string | null; rightFrameId: string | null } | null
+  >(null);
+  const linearStripRef = useRef<HTMLDivElement | null>(null);
   const [editModalFrameId, setEditModalFrameId] = useState<string | null>(null);
+  const [regenerateModalFrameId, setRegenerateModalFrameId] = useState<string | null>(null);
   const [extendModalFrameId, setExtendModalFrameId] = useState<string | null>(null);
   const [transitionModal, setTransitionModal] = useState<{ leftFrameId: string; rightFrameId: string } | null>(null);
   const [historyFrameId, setHistoryFrameId] = useState<string | null>(null);
@@ -52867,6 +54493,128 @@ export function TimelineBar() {
 
   const dismissClipMenu = useCallback(() => setClipMenu(null), []);
   const dismissGapMenu = useCallback(() => setGapMenu(null), []);
+
+  // Gap-tool snap calculation. Walks the rendered frame thumbs and picks
+  // the nearest gap edge to the cursor — between thumbs (canonical gap),
+  // before the first thumb, or after the last. Each gap is anchored to
+  // the visible boundary in the DOM so variable-width thumbs work too.
+  const handleStripMouseMove = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (timelineToolMode !== 'gap') {
+        if (gapSnap) setGapSnap(null);
+        return;
+      }
+      const strip = linearStripRef.current;
+      if (!strip) return;
+      const stripRect = strip.getBoundingClientRect();
+      const thumbs = Array.from(
+        strip.querySelectorAll<HTMLElement>('[data-frame-id]'),
+      );
+      if (thumbs.length === 0) {
+        if (gapSnap) setGapSnap(null);
+        return;
+      }
+      type Snap = { x: number; leftFrameId: string | null; rightFrameId: string | null };
+      const snaps: Snap[] = [];
+      const firstRect = thumbs[0].getBoundingClientRect();
+      snaps.push({
+        x: firstRect.left,
+        leftFrameId: null,
+        rightFrameId: thumbs[0].getAttribute('data-frame-id'),
+      });
+      for (let i = 0; i < thumbs.length - 1; i++) {
+        const a = thumbs[i].getBoundingClientRect();
+        const b = thumbs[i + 1].getBoundingClientRect();
+        snaps.push({
+          x: (a.right + b.left) / 2,
+          leftFrameId: thumbs[i].getAttribute('data-frame-id'),
+          rightFrameId: thumbs[i + 1].getAttribute('data-frame-id'),
+        });
+      }
+      const lastRect = thumbs[thumbs.length - 1].getBoundingClientRect();
+      snaps.push({
+        x: lastRect.right,
+        leftFrameId: thumbs[thumbs.length - 1].getAttribute('data-frame-id'),
+        rightFrameId: null,
+      });
+      let nearest = snaps[0];
+      let minDist = Math.abs(event.clientX - nearest.x);
+      for (let i = 1; i < snaps.length; i++) {
+        const dist = Math.abs(event.clientX - snaps[i].x);
+        if (dist < minDist) { minDist = dist; nearest = snaps[i]; }
+      }
+      const nextX = nearest.x - stripRect.left + strip.scrollLeft;
+      if (
+        !gapSnap
+        || gapSnap.leftFrameId !== nearest.leftFrameId
+        || gapSnap.rightFrameId !== nearest.rightFrameId
+        || Math.abs(gapSnap.x - nextX) > 0.5
+      ) {
+        setGapSnap({
+          x: nextX,
+          leftFrameId: nearest.leftFrameId,
+          rightFrameId: nearest.rightFrameId,
+        });
+      }
+    },
+    [timelineToolMode, gapSnap],
+  );
+
+  const handleStripMouseLeave = useCallback(() => {
+    if (gapSnap) setGapSnap(null);
+  }, [gapSnap]);
+
+  const handleStripContextMenu = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (timelineToolMode !== 'gap') return;
+      event.preventDefault();
+      // Snap state may not be set yet if the user right-clicked without
+      // moving the mouse first; resolve a snap from the click position.
+      let snap = gapSnap;
+      if (!snap && linearStripRef.current) {
+        // Synthesize from the current cursor — same logic as mousemove
+        // but inlined to avoid re-running it via React state.
+        const strip = linearStripRef.current;
+        const thumbs = Array.from(strip.querySelectorAll<HTMLElement>('[data-frame-id]'));
+        if (thumbs.length > 0) {
+          const stripRect = strip.getBoundingClientRect();
+          const candidates: Array<{ x: number; leftFrameId: string | null; rightFrameId: string | null }> = [];
+          const firstRect = thumbs[0].getBoundingClientRect();
+          candidates.push({ x: firstRect.left, leftFrameId: null, rightFrameId: thumbs[0].getAttribute('data-frame-id') });
+          for (let i = 0; i < thumbs.length - 1; i++) {
+            const a = thumbs[i].getBoundingClientRect();
+            const b = thumbs[i + 1].getBoundingClientRect();
+            candidates.push({
+              x: (a.right + b.left) / 2,
+              leftFrameId: thumbs[i].getAttribute('data-frame-id'),
+              rightFrameId: thumbs[i + 1].getAttribute('data-frame-id'),
+            });
+          }
+          const lastRect = thumbs[thumbs.length - 1].getBoundingClientRect();
+          candidates.push({ x: lastRect.right, leftFrameId: thumbs[thumbs.length - 1].getAttribute('data-frame-id'), rightFrameId: null });
+          let nearest = candidates[0];
+          let minDist = Math.abs(event.clientX - nearest.x);
+          for (let i = 1; i < candidates.length; i++) {
+            const dist = Math.abs(event.clientX - candidates[i].x);
+            if (dist < minDist) { minDist = dist; nearest = candidates[i]; }
+          }
+          snap = {
+            x: nearest.x - stripRect.left + strip.scrollLeft,
+            leftFrameId: nearest.leftFrameId,
+            rightFrameId: nearest.rightFrameId,
+          };
+        }
+      }
+      if (!snap) return;
+      setGapMenu({
+        x: event.clientX,
+        y: event.clientY,
+        leftFrameId: snap.leftFrameId,
+        rightFrameId: snap.rightFrameId,
+      });
+    },
+    [timelineToolMode, gapSnap],
+  );
 
   const handleGapMenuChoose = useCallback(
     (action: 'extend' | 'add_frame' | 'transition') => {
@@ -52914,15 +54662,51 @@ export function TimelineBar() {
     }
   }, [projectId, hydrateWorkspace]);
 
-  const hasClipMenuRevisions = clipMenu ? revisionAvailability[clipMenu.frameId] === true : false;
+  const hasClipMenuRevisions =
+    clipMenu?.variant === 'frame'
+      ? revisionAvailability[clipMenu.frameId] === true
+      : false;
+  const clipMenuVideoContext =
+    clipMenu?.variant === 'clip'
+      ? getVideoClipActionContext(clipMenu.frameId)
+      : null;
 
   const handleClipMenuChoose = useCallback(
-    async (action: 'edit' | 'regenerate' | 'revert' | 'history') => {
+    async (action: ClipMenuAction) => {
       if (!clipMenu || !projectId) return;
       const { frameId } = clipMenu;
       setClipMenu(null);
+      if (action === 'extend_clip') {
+        setExtendModalFrameId(frameId);
+        return;
+      }
+      if (action === 'add_frame_after') {
+        const context = getVideoClipActionContext(frameId);
+        setAddFrameModal({
+          afterFrameId: context?.afterFrameId ?? frameId,
+          beforeFrameId: context?.beforeFrameId ?? null,
+        });
+        return;
+      }
+      if (action === 'transition_after') {
+        const context = getVideoClipActionContext(frameId);
+        if (!context?.nextClipFrameId) {
+          setActionStatus('transition: requires another video clip after this one');
+          window.setTimeout(() => setActionStatus(null), 4000);
+          return;
+        }
+        setTransitionModal({
+          leftFrameId: context.anchorFrameId,
+          rightFrameId: context.nextClipFrameId,
+        });
+        return;
+      }
       if (action === 'edit') {
         setEditModalFrameId(frameId);
+        return;
+      }
+      if (action === 'regenerate') {
+        setRegenerateModalFrameId(frameId);
         return;
       }
       if (action === 'history') {
@@ -52936,11 +54720,7 @@ export function TimelineBar() {
       }
       setActionStatus(`${action}…`);
       try {
-        if (action === 'regenerate') {
-          await mediaToolsRegenerateFrame(projectId, frameId);
-        } else {
-          await mediaToolsRevertFrame(projectId, frameId);
-        }
+        await mediaToolsRevertFrame(projectId, frameId);
         await refreshAfterMutation();
         setActionStatus(`${action} ✓`);
       } catch (err) {
@@ -52949,11 +54729,11 @@ export function TimelineBar() {
         window.setTimeout(() => setActionStatus(null), 4000);
       }
     },
-    [clipMenu, projectId, refreshAfterMutation, revisionAvailability],
+    [clipMenu, getVideoClipActionContext, projectId, refreshAfterMutation, revisionAvailability],
   );
 
   useEffect(() => {
-    if (!clipMenu || !projectId) return;
+    if (!clipMenu || !projectId || clipMenu.variant !== 'frame') return;
     let cancelled = false;
     void (async () => {
       try {
@@ -52983,6 +54763,12 @@ export function TimelineBar() {
     : null;
   const editModalThumb = editModalFrame
     ? (editModalFrame.imageUrl as string | null) ?? null
+    : null;
+  const regenerateModalFrame = regenerateModalFrameId
+    ? timelineFrames.find((f) => f.id === regenerateModalFrameId)
+    : null;
+  const regenerateModalThumb = regenerateModalFrame
+    ? (regenerateModalFrame.imageUrl as string | null) ?? null
     : null;
 
   useEffect(() => {
@@ -53167,7 +54953,7 @@ export function TimelineBar() {
   ) => {
     event.preventDefault();
     event.stopPropagation();
-    setShowFrameMenu(null);
+    dismissClipMenu();
     setResizeState({
       frameId,
       side,
@@ -53189,93 +54975,6 @@ export function TimelineBar() {
       toast.error('Frame upload failed', {
         description: error instanceof Error ? error.message : undefined,
       });
-    }
-  };
-
-  const handleRegenerateFrame = async (frameId: string) => {
-    if (pendingFrameAction) return;
-    if (!currentProject) {
-      regenerateFrame(frameId);
-      return;
-    }
-    setPendingFrameAction(frameId);
-    try {
-      await API.timeline.regenerateFrame(currentProject.id, frameId);
-      const snapshot = await API.workspace.get(currentProject.id);
-      hydrateWorkspace(snapshot);
-    } catch (error) {
-      console.error('Failed to regenerate frame:', error);
-      toast.error('Frame regeneration failed', {
-        description: error instanceof Error ? error.message : undefined,
-      });
-    } finally {
-      setPendingFrameAction(null);
-    }
-  };
-
-  const handleEditFrame = async (frameId: string) => {
-    if (pendingFrameAction) return;
-    if (!currentProject) {
-      return;
-    }
-    const prompt = window.prompt('Describe the image edit you want Morpheus to apply to this frame.');
-    if (!prompt?.trim()) {
-      return;
-    }
-    setPendingFrameAction(frameId);
-    try {
-      await API.timeline.editFrame(currentProject.id, frameId, prompt.trim());
-      const snapshot = await API.workspace.get(currentProject.id);
-      hydrateWorkspace(snapshot);
-    } catch (error) {
-      console.error('Failed to edit frame:', error);
-      toast.error('Frame edit failed', {
-        description: error instanceof Error ? error.message : undefined,
-      });
-    } finally {
-      setPendingFrameAction(null);
-    }
-  };
-
-  const handleRemoveFrame = async (frameId: string) => {
-    if (pendingFrameAction) return;
-    if (!currentProject) {
-      removeFrame(frameId);
-      return;
-    }
-    setPendingFrameAction(frameId);
-    try {
-      await API.timeline.removeFrame(currentProject.id, frameId);
-      const snapshot = await API.workspace.get(currentProject.id);
-      hydrateWorkspace(snapshot);
-    } catch (error) {
-      console.error('Failed to remove frame:', error);
-      toast.error('Could not remove frame', {
-        description: error instanceof Error ? error.message : undefined,
-      });
-    } finally {
-      setPendingFrameAction(null);
-    }
-  };
-
-  const handleExpandFrame = async (frameId: string, direction: 'before' | 'after') => {
-    if (pendingFrameAction) return;
-    if (!currentProject) {
-      expandFrame(frameId, direction);
-      return;
-    }
-    setPendingFrameAction(frameId);
-    try {
-      await API.timeline.expandFrame(currentProject.id, frameId, direction);
-      const snapshot = await API.workspace.get(currentProject.id);
-      hydrateWorkspace(snapshot);
-    } catch (error) {
-      console.error('Failed to expand frame:', error);
-      toast.error('Could not expand frame', {
-        description: error instanceof Error ? error.message : undefined,
-      });
-    } finally {
-      setPendingFrameAction(null);
     }
   };
 
@@ -53457,7 +55156,17 @@ export function TimelineBar() {
             }`}
             onClick={(event) => handleFrameClick(frame.id, event)}
             onContextMenu={(event) => handleFrameContextMenu(frame.id, event)}
-            onDoubleClick={() => setShowFrameMenu(showFrameMenu === frame.id ? null : frame.id)}
+            onDoubleClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              dismissClipMenu();
+              setTimelineSelection(frame.id);
+              if (mediaView === 'video') {
+                openClipModal(frame.id);
+              } else {
+                openFrameLightbox(frame.id);
+              }
+            }}
             style={{
               position: 'relative',
               width: '100%',
@@ -53492,129 +55201,6 @@ export function TimelineBar() {
               </div>
             ) : null}
 
-            {showFrameMenu === frame.id ? (
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: '100%',
-                  left: '50%',
-                  transform: 'translateX(-50%)',
-                  marginBottom: '8px',
-                  background: 'var(--bg-secondary)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '6px',
-                  padding: '4px',
-                  zIndex: 100,
-                  minWidth: '90px',
-                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.3)',
-                }}
-              >
-                <button
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void handleRegenerateFrame(frame.id);
-                    setShowFrameMenu(null);
-                  }}
-                  disabled={pendingFrameAction !== null}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 8px',
-                    width: '100%',
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--text-primary)',
-                    fontSize: '10px',
-                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
-                    opacity: pendingFrameAction !== null ? 0.5 : 1,
-                    borderRadius: '3px',
-                    textAlign: 'left',
-                  }}
-                >
-                  <RefreshCw size={10} />
-                  Regen
-                </button>
-                <button
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void handleEditFrame(frame.id);
-                    setShowFrameMenu(null);
-                  }}
-                  disabled={pendingFrameAction !== null}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 8px',
-                    width: '100%',
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--text-primary)',
-                    fontSize: '10px',
-                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
-                    opacity: pendingFrameAction !== null ? 0.5 : 1,
-                    borderRadius: '3px',
-                    textAlign: 'left',
-                  }}
-                >
-                  <Pencil size={10} />
-                  Edit
-                </button>
-                <button
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void handleExpandFrame(frame.id, 'before');
-                    setShowFrameMenu(null);
-                  }}
-                  disabled={pendingFrameAction !== null}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 8px',
-                    width: '100%',
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--text-primary)',
-                    fontSize: '10px',
-                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
-                    opacity: pendingFrameAction !== null ? 0.5 : 1,
-                    borderRadius: '3px',
-                    textAlign: 'left',
-                  }}
-                >
-                  <Plus size={10} />
-                  Add
-                </button>
-                <button
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void handleRemoveFrame(frame.id);
-                    setShowFrameMenu(null);
-                  }}
-                  disabled={pendingFrameAction !== null}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 8px',
-                    width: '100%',
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--error)',
-                    fontSize: '10px',
-                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
-                    opacity: pendingFrameAction !== null ? 0.5 : 1,
-                    borderRadius: '3px',
-                    textAlign: 'left',
-                  }}
-                >
-                  <Trash2 size={10} />
-                  Del
-                </button>
-              </div>
-            ) : null}
           </div>
         </div>
 
@@ -53681,6 +55267,7 @@ export function TimelineBar() {
               isResizingSegment ? 'is-resizing' : ''
             }`}
             onClick={() => openClipModal(segment.anchor.id)}
+            onContextMenu={(event) => handleFrameContextMenu(segment.anchor.id, event, 'clip')}
             aria-label={`Play ${segmentKind.toLowerCase()} ${segmentLabel}`}
           >
             <div className="timeline-video-segment-media">
@@ -54003,9 +55590,13 @@ export function TimelineBar() {
           onMouseLeave={stopEdgeHoverScroll}
         >
           <div
+            ref={linearStripRef}
             className={`timeline-rail timeline-linear-strip ${mediaView === 'video' ? 'is-video-strip' : 'is-frame-strip'} ${timelineToolMode === 'gap' ? 'is-gap-tool' : ''}`}
             data-testid="timeline-linear-strip"
             data-tool-mode={timelineToolMode}
+            onMouseMove={handleStripMouseMove}
+            onMouseLeave={handleStripMouseLeave}
+            onContextMenu={handleStripContextMenu}
           >
             {mediaView === 'video'
               ? (
@@ -54014,15 +55605,32 @@ export function TimelineBar() {
                     : <div className="timeline-empty-slot">No generated clips yet</div>
                 )
               : timelineFrames.map((frame, index) => renderFrame(frame, index))}
+            {timelineToolMode === 'gap' && gapSnap ? (
+              <div
+                className="timeline-gap-snap-line"
+                data-testid="timeline-gap-snap-line"
+                data-left-frame-id={gapSnap.leftFrameId ?? ''}
+                data-right-frame-id={gapSnap.rightFrameId ?? ''}
+                style={{ left: gapSnap.x }}
+              />
+            ) : null}
           </div>
         </div>
       )}
       {clipModal}
+      <MediaLightbox
+        items={timelineLightboxItems}
+        startIndex={timelineLightboxIndex}
+        isOpen={timelineLightboxOpen}
+        onClose={() => setTimelineLightboxOpen(false)}
+      />
       {clipMenu ? (
         <ClipContextMenu
           position={{ x: clipMenu.x, y: clipMenu.y }}
           frameId={clipMenu.frameId}
           hasRevisions={hasClipMenuRevisions}
+          variant={clipMenu.variant}
+          canTransitionAfter={Boolean(clipMenuVideoContext?.nextClipFrameId)}
           onChoose={handleClipMenuChoose}
           onDismiss={dismissClipMenu}
         />
@@ -54041,13 +55649,36 @@ export function TimelineBar() {
           projectId={projectId}
           frameId={editModalFrameId}
           thumbnailUrl={editModalThumb}
-          onSuccess={() => {
+          mode="edit"
+          onSuccess={(result) => {
             setEditModalFrameId(null);
+            if (result.image_url) {
+              updateFrameImage(result.frame_id, result.image_url, result.thumbnail_url);
+            }
             setActionStatus('edit ✓');
             void refreshAfterMutation();
             window.setTimeout(() => setActionStatus(null), 4000);
           }}
           onClose={() => setEditModalFrameId(null)}
+        />
+      ) : null}
+      {regenerateModalFrameId && projectId ? (
+        <EditMediaModal
+          projectId={projectId}
+          frameId={regenerateModalFrameId}
+          thumbnailUrl={regenerateModalThumb}
+          mode="regenerate"
+          initialPrompt={regenerateModalFrame?.prompt ?? ''}
+          onSuccess={(result) => {
+            setRegenerateModalFrameId(null);
+            if (result.image_url) {
+              updateFrameImage(result.frame_id, result.image_url, result.thumbnail_url);
+            }
+            setActionStatus('regenerate ✓');
+            void refreshAfterMutation();
+            window.setTimeout(() => setActionStatus(null), 4000);
+          }}
+          onClose={() => setRegenerateModalFrameId(null)}
         />
       ) : null}
       {extendModalFrameId && projectId ? (
@@ -54094,9 +55725,14 @@ export function TimelineBar() {
           projectId={projectId}
           afterFrameId={addFrameModal.afterFrameId}
           beforeFrameId={addFrameModal.beforeFrameId}
-          onSuccess={(outputRel) => {
+          onSuccess={(res) => {
             setAddFrameModal(null);
-            setActionStatus(`candidate ✓ → ${outputRel}`);
+            if (res.inserted_in_manifest) {
+              setActionStatus(`frame ✓ ${res.frame_id} @ seq ${res.sequence_index}`);
+              void refreshAfterMutation();
+            } else {
+              setActionStatus(`frame ✓ ${res.frame_id} (file only — manifest splice failed)`);
+            }
             window.setTimeout(() => setActionStatus(null), 6000);
           }}
           onClose={() => setAddFrameModal(null)}
@@ -54122,13 +55758,12 @@ import {
   ChevronDown,
   Scissors,
   Plus,
-  Trash2,
-  RefreshCw,
   Image,
   FileText,
   Play
 } from 'lucide-react';
 import { dialogueCaptionEntriesForFrame } from '../lib/dialogueDisplay';
+import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 
 export function TimelinePanel() {
   const {
@@ -54140,22 +55775,33 @@ export function TimelinePanel() {
     setIsTimelineExpanded,
     mediaView,
     setMediaView,
-    regenerateFrame,
-    removeFrame,
-    expandFrame,
     updateFrameDuration,
   } = useMorpheusStore();
 
-  const [showFrameMenu, setShowFrameMenu] = useState<string | null>(null);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState(0);
 
   const totalDuration = timelineFrames.reduce((acc, f) => acc + f.duration, 0);
+  const lightboxItems: LightboxItem[] = timelineFrames
+    .map((frame) => ({
+      id: frame.id,
+      name: `Frame ${frame.sequence ?? frame.id}`,
+      imageUrl: frame.imageUrl || frame.thumbnailUrl || null,
+      subtitle: frame.prompt || frame.status || '',
+    }))
+    .filter((item) => Boolean(item.imageUrl));
 
   const handleFrameClick = (frameId: string) => {
     setSelectedFrameId(frameId);
   };
 
   const handleFrameDoubleClick = (frameId: string) => {
-    setShowFrameMenu(showFrameMenu === frameId ? null : frameId);
+    setSelectedFrameId(frameId);
+    const index = lightboxItems.findIndex((item) => item.id === frameId);
+    if (index >= 0) {
+      setLightboxIndex(index);
+      setLightboxOpen(true);
+    }
   };
 
   const renderDialogueForFrame = (frame: typeof timelineFrames[0]) => {
@@ -54398,123 +56044,6 @@ export function TimelinePanel() {
                 style={{ position: 'relative' }}
               >
                 {renderMediaContent(frame)}
-
-                {/* Frame Menu */}
-                {showFrameMenu === frame.id && (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      top: '100%',
-                      left: '50%',
-                      transform: 'translateX(-50%)',
-                      marginTop: '8px',
-                      background: 'var(--bg-secondary)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '8px',
-                      zIndex: 100,
-                      minWidth: '140px',
-                      boxShadow: '0 4px 20px rgba(0, 0, 0, 0.3)'
-                    }}
-                  >
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        regenerateFrame(frame.id);
-                        setShowFrameMenu(null);
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '8px 12px',
-                        width: '100%',
-                        background: 'none',
-                        border: 'none',
-                        color: 'var(--text-primary)',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                        borderRadius: '4px',
-                        textAlign: 'left'
-                      }}
-                    >
-                      <RefreshCw size={14} />
-                      Regenerate
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        expandFrame(frame.id, 'before');
-                        setShowFrameMenu(null);
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '8px 12px',
-                        width: '100%',
-                        background: 'none',
-                        border: 'none',
-                        color: 'var(--text-primary)',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                        borderRadius: '4px',
-                        textAlign: 'left'
-                      }}
-                    >
-                      <Plus size={14} />
-                      Add Before
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        expandFrame(frame.id, 'after');
-                        setShowFrameMenu(null);
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '8px 12px',
-                        width: '100%',
-                        background: 'none',
-                        border: 'none',
-                        color: 'var(--text-primary)',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                        borderRadius: '4px',
-                        textAlign: 'left'
-                      }}
-                    >
-                      <Plus size={14} />
-                      Add After
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeFrame(frame.id);
-                        setShowFrameMenu(null);
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '8px 12px',
-                        width: '100%',
-                        background: 'none',
-                        border: 'none',
-                        color: 'var(--error)',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                        borderRadius: '4px',
-                        textAlign: 'left'
-                      }}
-                    >
-                      <Trash2 size={14} />
-                      Remove
-                    </button>
-                  </div>
-                )}
               </div>
 
               <div className="timeline-frame-meta">
@@ -54547,6 +56076,12 @@ export function TimelinePanel() {
           <div className="trim-handle" style={{ position: 'absolute', right: 0, top: 0, bottom: 0 }} />
         </div>
       </div>
+      <MediaLightbox
+        items={lightboxItems}
+        startIndex={lightboxIndex}
+        isOpen={lightboxOpen}
+        onClose={() => setLightboxOpen(false)}
+      />
     </div>
   );
 }
@@ -54573,6 +56108,11 @@ import { useMorpheusStore } from '../store';
 
 const POLL_INTERVAL_MS = 2000;
 const AUTO_DISMISS_MS = 6000;
+// Mass-edit operation is wired end-to-end but the per-chunk loop has
+// open issues that need a separate pass. Hide the pill from the
+// toolbar until the operation is reliable. Backend routes stay live
+// for testing; flipping this constant back to true re-enables the UI.
+const MASS_EDIT_UI_ENABLED = false;
 
 interface JobState {
   jobId: string;
@@ -54733,42 +56273,46 @@ export function TimelineToolbar() {
           <Icon size={14} />
         </button>
       ))}
-      <button
-        type="button"
-        data-testid="timeline-toolbar-mass-edit"
-        data-job-status={job?.status ?? 'idle'}
-        onClick={handleRun}
-        disabled={selectionCount === 0 || isJobActive}
-        className={`timeline-media-pill timeline-mass-edit-pill ${
-          selectionCount > 0 || isJobActive ? 'active' : ''
-        }`}
-      >
-        <Layers size={12} />
-        {pillLabel}
-      </button>
-      {selectionCount > 0 && !isJobActive && !isJobTerminal ? (
-        <button
-          type="button"
-          data-testid="timeline-toolbar-clear-selection"
-          onClick={clearSelection}
-          className="timeline-media-pill timeline-mass-edit-clear"
-        >
-          Clear
-        </button>
-      ) : null}
-      {isJobTerminal ? (
-        <button
-          type="button"
-          data-testid="timeline-toolbar-status"
-          data-status={job?.status}
-          onClick={handleDismiss}
-          className={`timeline-media-pill timeline-mass-edit-status timeline-mass-edit-status-${job?.status}`}
-          title={job?.error || job?.message || ''}
-        >
-          {job?.status === 'complete'
-            ? `Done · ${editedCount} edited`
-            : `Error · ${job?.error || job?.message || 'failed'}`}
-        </button>
+      {MASS_EDIT_UI_ENABLED ? (
+        <>
+          <button
+            type="button"
+            data-testid="timeline-toolbar-mass-edit"
+            data-job-status={job?.status ?? 'idle'}
+            onClick={handleRun}
+            disabled={selectionCount === 0 || isJobActive}
+            className={`timeline-media-pill timeline-mass-edit-pill ${
+              selectionCount > 0 || isJobActive ? 'active' : ''
+            }`}
+          >
+            <Layers size={12} />
+            {pillLabel}
+          </button>
+          {selectionCount > 0 && !isJobActive && !isJobTerminal ? (
+            <button
+              type="button"
+              data-testid="timeline-toolbar-clear-selection"
+              onClick={clearSelection}
+              className="timeline-media-pill timeline-mass-edit-clear"
+            >
+              Clear
+            </button>
+          ) : null}
+          {isJobTerminal ? (
+            <button
+              type="button"
+              data-testid="timeline-toolbar-status"
+              data-status={job?.status}
+              onClick={handleDismiss}
+              className={`timeline-media-pill timeline-mass-edit-status timeline-mass-edit-status-${job?.status}`}
+              title={job?.error || job?.message || ''}
+            >
+              {job?.status === 'complete'
+                ? `Done · ${editedCount} edited`
+                : `Error · ${job?.error || job?.message || 'failed'}`}
+            </button>
+          ) : null}
+        </>
       ) : null}
     </>
   );
@@ -54778,26 +56322,16 @@ export function TimelineToolbar() {
 ## `apps/morpheus-studio/src/components/TransitionClipsModal.tsx`
 
 ```tsx
-// TransitionClipsModal — gap-tool T action. Renders an ffmpeg xfade
-// preview between the two adjacent clips. Produces a standalone preview
-// file in video/transitions/ — does not modify the source clips or
-// timeline manifest (integration is a follow-up).
+// TransitionClipsModal — gap-tool T action.
+// Dispatches Replicate bytedance/seedance-2.0-fast to generate an
+// AI-driven organic transition between two adjacent clips, using the
+// last frame of the left and first frame of the right as anchors. A
+// hidden instruction prompt is baked in by the skill; this modal only
+// surfaces optional additional direction + the duration choice.
 
 import { useCallback, useEffect, useState } from 'react';
 
-import { transitionClips, type TransitionKind } from '../services/mediaTools';
-
-
-const KINDS: Array<{ value: TransitionKind; label: string }> = [
-  { value: 'fade',         label: 'Fade'          },
-  { value: 'fadeblack',    label: 'Fade to black' },
-  { value: 'fadewhite',    label: 'Fade to white' },
-  { value: 'dissolve',     label: 'Dissolve'      },
-  { value: 'circleopen',   label: 'Circle open'   },
-  { value: 'circleclose',  label: 'Circle close'  },
-  { value: 'wipeleft',     label: 'Wipe left'     },
-  { value: 'wiperight',    label: 'Wipe right'    },
-];
+import { transitionClips } from '../services/mediaTools';
 
 
 interface Props {
@@ -54810,8 +56344,11 @@ interface Props {
 
 
 export function TransitionClipsModal({ projectId, leftFrameId, rightFrameId, onSuccess, onClose }: Props) {
-  const [kind, setKind] = useState<TransitionKind>('fade');
-  const [durationMs, setDurationMs] = useState(500);
+  // -1 = let seedance choose ("recommended time" from the hidden prompt).
+  // Otherwise clamp 4..15 — the model's accepted range.
+  const [autoDuration, setAutoDuration] = useState(true);
+  const [seconds, setSeconds] = useState(6);
+  const [userPrompt, setUserPrompt] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -54831,16 +56368,16 @@ export function TransitionClipsModal({ projectId, leftFrameId, rightFrameId, onS
       const result = await transitionClips(projectId, {
         left_frame_id: leftFrameId,
         right_frame_id: rightFrameId,
-        kind,
-        duration_ms: durationMs,
+        duration_seconds: autoDuration ? -1 : seconds,
+        user_prompt: userPrompt.trim() || undefined,
       });
-      onSuccess(result.output_rel_path);
+      onSuccess(result.transition_rel_path);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
-  }, [projectId, leftFrameId, rightFrameId, kind, durationMs, busy, onSuccess]);
+  }, [projectId, leftFrameId, rightFrameId, autoDuration, seconds, userPrompt, busy, onSuccess]);
 
   return (
     <div
@@ -54855,43 +56392,52 @@ export function TransitionClipsModal({ projectId, leftFrameId, rightFrameId, onS
         </div>
         <div className="edit-media-modal-body">
           <label className="extend-clip-field">
-            <span className="extend-clip-field-label">Kind</span>
-            <select
-              value={kind}
-              onChange={(e) => setKind(e.target.value as TransitionKind)}
-              disabled={busy}
-              data-testid="transition-clips-kind"
-              className="extend-clip-seconds-input"
-              style={{ width: 180 }}
-            >
-              {KINDS.map((k) => (
-                <option key={k.value} value={k.value}>{k.label}</option>
-              ))}
-            </select>
+            <span className="extend-clip-field-label">Duration</span>
+            <label className="transition-auto-toggle">
+              <input
+                type="checkbox"
+                checked={autoDuration}
+                onChange={(e) => setAutoDuration(e.target.checked)}
+                disabled={busy}
+                data-testid="transition-clips-auto-duration"
+              />
+              <span>Let model choose (recommended)</span>
+            </label>
           </label>
-          <label className="extend-clip-field">
-            <span className="extend-clip-field-label">Duration (ms)</span>
-            <input
-              type="number"
-              min={100}
-              max={2000}
-              step={50}
-              value={durationMs}
-              onChange={(e) => setDurationMs(Math.max(100, Math.min(2000, Number(e.target.value) || 500)))}
-              disabled={busy}
-              data-testid="transition-clips-duration"
-              className="extend-clip-seconds-input"
-            />
-            <span className="extend-clip-field-hint">100–2000 ms</span>
-          </label>
+          {!autoDuration ? (
+            <label className="extend-clip-field">
+              <span className="extend-clip-field-label">Seconds</span>
+              <input
+                type="number"
+                min={4}
+                max={15}
+                step={1}
+                value={seconds}
+                onChange={(e) => setSeconds(Math.max(4, Math.min(15, Number(e.target.value) || 6)))}
+                disabled={busy}
+                data-testid="transition-clips-seconds"
+                className="extend-clip-seconds-input"
+              />
+              <span className="extend-clip-field-hint">4–15 s</span>
+            </label>
+          ) : null}
+          <textarea
+            className="edit-media-modal-prompt"
+            data-testid="transition-clips-prompt"
+            value={userPrompt}
+            onChange={(e) => setUserPrompt(e.target.value)}
+            placeholder="Optional additional direction (e.g. 'hold the eye-line', 'drift camera left'). The base prompt about organic flow is already baked in."
+            disabled={busy}
+            rows={4}
+          />
           {error ? (
             <div className="edit-media-modal-error" data-testid="transition-clips-error">{error}</div>
           ) : null}
           {busy ? (
-            <div className="extend-clip-hint">Rendering the crossfade with ffmpeg…</div>
+            <div className="extend-clip-hint">Seedance is generating the transition — usually 30–90s.</div>
           ) : (
             <div className="extend-clip-hint">
-              Produces a preview clip at <code>video/transitions/…</code>. Timeline integration is a follow-up.
+              Renders an AI transition via <code>bytedance/seedance-2.0-fast</code> using the last frame of the left clip and the first frame of the right clip as anchors. The output is split at the midpoint and woven into both source clips so the transition sits in between them in the timeline (left clip gains the first half as a tail, right clip gains the second half as a head). The original clips are archived to the revert stack.
             </div>
           )}
         </div>
@@ -54903,7 +56449,7 @@ export function TransitionClipsModal({ projectId, leftFrameId, rightFrameId, onS
             data-testid="transition-clips-apply"
             onClick={apply}
             disabled={busy}
-          >{busy ? 'Rendering…' : 'Render preview'}</button>
+          >{busy ? 'Generating…' : 'Generate transition'}</button>
         </div>
       </div>
     </div>
@@ -81006,6 +82552,24 @@ export function setBridgeAccessToken(token: string | null): void {
   bridgeAccessToken = token && token.trim() ? token : null;
 }
 
+function bridgeUrlBase(): string {
+  if (bridgeBaseUrl && /^https?:\/\//i.test(bridgeBaseUrl)) {
+    return bridgeBaseUrl;
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return 'http://localhost';
+}
+
+function shouldAttachBridgeAccessToken(pathname: string): boolean {
+  return (
+    pathname.startsWith('/bridge/') ||
+    /^\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(pathname) ||
+    /^\/runtime\/[^/]+\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(pathname)
+  );
+}
+
 export function withBridgeAccessToken(url: string | null | undefined): string | null {
   if (!url) {
     return null;
@@ -81014,8 +82578,8 @@ export function withBridgeAccessToken(url: string | null | undefined): string | 
     return url;
   }
   try {
-    const parsed = new URL(url, bridgeBaseUrl);
-    if (parsed.pathname.startsWith('/bridge/')) {
+    const parsed = new URL(url, bridgeUrlBase());
+    if (shouldAttachBridgeAccessToken(parsed.pathname) && !parsed.searchParams.has('access_token')) {
       parsed.searchParams.set('access_token', bridgeAccessToken);
       return parsed.toString();
     }
@@ -81319,7 +82883,7 @@ export {
 // Media-tools bridge — operation dispatch + status polling.
 // Mirrors the backend surface in web/routes/media_tools.py.
 
-import { bridgeFetch } from './bridge';
+import { bridgeFetch, withBridgeAccessToken } from './bridge';
 
 export type MassEditScope =
   | 'all_frames'
@@ -81406,6 +82970,43 @@ export interface FrameMutationResult {
   model?: string | null;
   manifest_commit_id?: string;
   prompt_used?: string;
+  image_url?: string | null;
+  thumbnail_url?: string | null;
+}
+
+export interface FrameReferenceAsset {
+  id: string;
+  rel_path: string;
+  image_url: string | null;
+  thumbnail_url?: string | null;
+  full_image_url?: string | null;
+  label: string;
+  kind: string;
+  active?: boolean;
+}
+
+function normalizeFrameMutationResult(result: FrameMutationResult): FrameMutationResult {
+  return {
+    ...result,
+    image_url: withBridgeAccessToken(result.image_url),
+    thumbnail_url: withBridgeAccessToken(result.thumbnail_url || result.image_url),
+  };
+}
+
+export interface FrameReferenceAssetsResponse {
+  frame_id?: string;
+  context_id?: string;
+  active: FrameReferenceAsset[];
+  available: FrameReferenceAsset[];
+}
+
+export interface FrameReferenceUploadResponse {
+  frame_id: string;
+  asset: FrameReferenceAsset;
+}
+
+export interface FrameReferenceMutationOptions {
+  referenceRelPaths?: string[];
 }
 
 export interface FrameRevertResult {
@@ -81415,26 +83016,120 @@ export interface FrameRevertResult {
   reverted: boolean;
 }
 
+function normalizeFrameReferenceAsset(asset: FrameReferenceAsset): FrameReferenceAsset {
+  return {
+    ...asset,
+    image_url: withBridgeAccessToken(asset.image_url),
+    thumbnail_url: withBridgeAccessToken(asset.thumbnail_url),
+    full_image_url: withBridgeAccessToken(asset.full_image_url),
+  };
+}
+
+function normalizeFrameReferenceAssetsResponse(payload: FrameReferenceAssetsResponse): FrameReferenceAssetsResponse {
+  return {
+    ...payload,
+    active: payload.active.map(normalizeFrameReferenceAsset),
+    available: payload.available.map(normalizeFrameReferenceAsset),
+  };
+}
+
+function normalizeFrameReferenceUploadResponse(payload: FrameReferenceUploadResponse): FrameReferenceUploadResponse {
+  return {
+    ...payload,
+    asset: normalizeFrameReferenceAsset(payload.asset),
+  };
+}
+
+export async function listFrameReferenceAssets(
+  projectId: string,
+  frameId: string,
+): Promise<FrameReferenceAssetsResponse> {
+  const payload = await bridgeFetch<FrameReferenceAssetsResponse>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/reference-assets`,
+  );
+  return normalizeFrameReferenceAssetsResponse(payload);
+}
+
+export async function uploadFrameReferenceAsset(
+  projectId: string,
+  frameId: string,
+  file: File,
+): Promise<FrameReferenceUploadResponse> {
+  const form = new FormData();
+  form.append('image', file);
+  const payload = await bridgeFetch<FrameReferenceUploadResponse>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/reference-assets/upload`,
+    { method: 'POST', body: form },
+  );
+  return normalizeFrameReferenceUploadResponse(payload);
+}
+
+function addFrameReferenceQuery(options: { afterFrameId?: string | null; beforeFrameId?: string | null }): string {
+  const params = new URLSearchParams();
+  if (options.afterFrameId) params.set('after_frame_id', options.afterFrameId);
+  if (options.beforeFrameId) params.set('before_frame_id', options.beforeFrameId);
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
+
+export async function listAddFrameReferenceAssets(
+  projectId: string,
+  options: { afterFrameId?: string | null; beforeFrameId?: string | null },
+): Promise<FrameReferenceAssetsResponse> {
+  const payload = await bridgeFetch<FrameReferenceAssetsResponse>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/add-frame/reference-assets${addFrameReferenceQuery(options)}`,
+  );
+  return normalizeFrameReferenceAssetsResponse(payload);
+}
+
+export async function uploadAddFrameReferenceAsset(
+  projectId: string,
+  options: { afterFrameId?: string | null; beforeFrameId?: string | null; file: File },
+): Promise<FrameReferenceUploadResponse> {
+  const form = new FormData();
+  form.append('image', options.file);
+  const payload = await bridgeFetch<FrameReferenceUploadResponse>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/add-frame/reference-assets/upload${addFrameReferenceQuery(options)}`,
+    { method: 'POST', body: form },
+  );
+  return normalizeFrameReferenceUploadResponse(payload);
+}
+
 export async function editFrame(
   projectId: string,
   frameId: string,
   userPrompt: string,
+  options: FrameReferenceMutationOptions = {},
 ): Promise<FrameMutationResult> {
   return bridgeFetch<FrameMutationResult>(
     `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/edit`,
-    { method: 'POST', body: JSON.stringify({ user_prompt: userPrompt }) },
-  );
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        user_prompt: userPrompt,
+        reference_rel_paths: options.referenceRelPaths ?? [],
+      }),
+    },
+  ).then(normalizeFrameMutationResult);
 }
 
 export async function regenerateFrame(
   projectId: string,
   frameId: string,
-  options: { prompt?: string; reuse_seed?: boolean; seed?: number } = {},
+  options: { prompt?: string; reuse_seed?: boolean; seed?: number; referenceRelPaths?: string[] } = {},
 ): Promise<FrameMutationResult> {
   return bridgeFetch<FrameMutationResult>(
     `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/regenerate`,
-    { method: 'POST', body: JSON.stringify(options) },
-  );
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        prompt: options.prompt,
+        reuse_seed: options.reuse_seed,
+        seed: options.seed,
+        reference_rel_paths: options.referenceRelPaths ?? [],
+      }),
+    },
+  ).then(normalizeFrameMutationResult);
 }
 
 export async function revertFrame(
@@ -81469,27 +83164,33 @@ export async function extendClip(
   );
 }
 
-export type TransitionKind =
-  | 'fade' | 'fadeblack' | 'fadewhite' | 'dissolve'
-  | 'circleopen' | 'circleclose' | 'wipeleft' | 'wiperight';
-
 export interface TransitionClipsResultPayload {
-  output_rel_path: string;
-  output_duration_seconds: number;
+  output_rel_path?: string;       // backwards-compatible alias for transition_rel_path
+  transition_rel_path: string;     // raw seedance clip, preserved for audit
+  left_head_rel_path?: string;     // canonical left clip head after commit
+  right_head_rel_path?: string;    // canonical right clip head after commit
+  new_left_rel_path: string;       // versioned left clip with woven first half
+  new_right_rel_path: string;      // versioned right clip with woven second half
+  prediction_id?: string | null;
+  model: string;
+  duration_seconds_requested: number;
+  transition_duration_seconds: number;
   left_duration_seconds: number;
   right_duration_seconds: number;
-  transition_kind: TransitionKind;
-  transition_duration_seconds: number;
+  manifest_commit_id?: string;
 }
 
 export interface AddFrameResultPayload {
+  frame_id: string;
   output_rel_path: string;
+  sequence_index: number;
   artifact_id?: string;
   prediction_id?: string | null;
   model?: string | null;
   after_frame_id?: string | null;
   before_frame_id?: string | null;
-  note?: string;
+  inserted_in_manifest: boolean;
+  inserted_in_graph?: boolean;
 }
 
 export async function addFrame(
@@ -81499,6 +83200,7 @@ export async function addFrame(
     after_frame_id?: string | null;
     before_frame_id?: string | null;
     size?: string;
+    referenceRelPaths?: string[];
   },
 ): Promise<AddFrameResultPayload> {
   return bridgeFetch<AddFrameResultPayload>(
@@ -81510,8 +83212,53 @@ export async function addFrame(
         after_frame_id: body.after_frame_id ?? null,
         before_frame_id: body.before_frame_id ?? null,
         size: body.size ?? 'landscape_16_9',
+        reference_rel_paths: body.referenceRelPaths ?? [],
       }),
     },
+  );
+}
+
+export type TransformKind =
+  | 'aspect_ratio'
+  | 'video_codec'
+  | 'image_format'
+  | 'thumbnail'
+  | 'strip_audio'
+  | 'extract_audio';
+
+export interface TransformMediaRequest {
+  frame_id?: string;
+  source_rel_path?: string;
+  kind: TransformKind;
+  target_aspect?: string;
+  aspect_mode?: 'pad' | 'crop' | 'stretch';
+  pad_color?: string;
+  target_video_codec?: 'h264' | 'h265' | 'vp9' | 'prores';
+  keep_audio?: boolean;
+  target_audio_codec?: 'aac' | 'mp3' | 'wav' | 'opus';
+  target_image_format?: 'png' | 'jpg' | 'jpeg' | 'webp';
+  image_quality?: number;
+  thumbnail_at_seconds?: number;
+  thumbnail_width?: number;
+  media_kind?: 'image' | 'video';
+}
+
+export interface TransformMediaResult {
+  kind: TransformKind;
+  source_rel_path: string;
+  output_rel_path: string;
+  output_size_bytes: number;
+  output_media_id: string;
+  output_media_kind: 'image' | 'video';
+}
+
+export async function transformMedia(
+  projectId: string,
+  body: TransformMediaRequest,
+): Promise<TransformMediaResult> {
+  return bridgeFetch<TransformMediaResult>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/media/transform`,
+    { method: 'POST', body: JSON.stringify(body) },
   );
 }
 
@@ -81545,11 +83292,24 @@ export async function restoreFrameRevision(
 
 export async function transitionClips(
   projectId: string,
-  body: { left_frame_id: string; right_frame_id: string; kind: TransitionKind; duration_ms: number },
+  body: {
+    left_frame_id: string;
+    right_frame_id: string;
+    duration_seconds?: number; // -1 lets seedance choose
+    user_prompt?: string;
+  },
 ): Promise<TransitionClipsResultPayload> {
   return bridgeFetch<TransitionClipsResultPayload>(
     `/bridge/projects/${encodeURIComponent(projectId)}/clips/transition`,
-    { method: 'POST', body: JSON.stringify(body) },
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        left_frame_id: body.left_frame_id,
+        right_frame_id: body.right_frame_id,
+        duration_seconds: body.duration_seconds ?? -1,
+        user_prompt: body.user_prompt ?? '',
+      }),
+    },
   );
 }
 ```
@@ -81667,6 +83427,7 @@ interface MorpheusState {
   regenerateFrame: (id: string) => void;
   removeFrame: (id: string) => void;
   expandFrame: (id: string, direction: 'before' | 'after') => void;
+  updateFrameImage: (id: string, imageUrl: string, thumbnailUrl?: string | null) => void;
   updateFrameDuration: (id: string, duration: number) => void;
   approveTimeline: () => void;
   linkFrameToDialogue: (frameId: string, dialogueId: string) => void;
@@ -81935,6 +83696,21 @@ export const useMorpheusStore = create<MorpheusState>()(
       expandFrame: (id, direction) => {
         console.log('Expanding frame:', id, direction);
         // In real implementation, this would add new frames
+      },
+      updateFrameImage: (id, imageUrl, thumbnailUrl) => {
+        const nextThumbnail = thumbnailUrl || imageUrl;
+        set((state) => ({
+          storyboardFrames: state.storyboardFrames.map((frame) =>
+            frame.id === id
+              ? { ...frame, imageUrl, thumbnailUrl: nextThumbnail, status: 'complete' }
+              : frame
+          ),
+          timelineFrames: state.timelineFrames.map((frame) =>
+            frame.id === id
+              ? { ...frame, imageUrl, thumbnailUrl: nextThumbnail, status: 'complete' }
+              : frame
+          ),
+        }));
       },
       updateFrameDuration: (id, duration) => {
         set((state) => ({
@@ -91948,12 +93724,14 @@ JSON schema. The LLM form-fills the schema; pydantic validation runs
 before return; no retries inside the evaluator (surfaces to the operation,
 which records `status="failed"` for that chunk and halts).
 
-### Deferred: MCP packaging
+### MCP packaging: out of scope
 
-Packaging the media-tools bridge (or the context-query layer) as an MCP
-server is **deferred**. Revisit once skills accumulate **and** a non-agent
-caller — CLI script, external agent, another service — needs them. For v1,
-direct in-process registration via `build_project_tools` is sufficient.
+Per a direction call after slice D shipped, MCP packaging is **not
+planned** for this branch or any follow-up. The chat agent reaches
+the media tools directly via `build_project_tools` (slice D); the
+studio reaches them via the bridge routes. There is no in-flight
+need for an external (non-agent, non-studio) caller, so the MCP
+boundary stays unbuilt.
 
 ### Morpheus agent integration — `pipeline/llm/`
 
@@ -92072,14 +93850,31 @@ Landed in sub-slices E-1 through E-8:
 - **E-4** — `extend_clip` skill + `POST /bridge/projects/{p}/clips/{f}/extend`
   against existing `/internal/extend-video` + `ExtendClipModal`
 - **E-5** — `add_frame` skill + `POST /bridge/projects/{p}/frames/add`
-  + `AddFrameModal`. v1 scope: produces a candidate image at
-  `additions/{ts}_{anchor}.png` without mutating the manifest.
-  Manifest splicing (assign new frame_id, sequence renumber, graph
-  node insert) is a follow-up tracked in the out-of-scope list.
+  + `AddFrameModal`. **v2 now splices into the manifest**: derives
+  the next free `f_NNN` id, generates the image at the conventional
+  `frames/composed/{new}_gen.png`, then atomically rewrites
+  `project_manifest.json` — finds the insertion index from the
+  after / before anchors, bumps subsequent `sequenceIndex` by +1,
+  inherits `beatId`/`sceneId`/`locationId`/`castIds`/`propIds` from
+  the neighbor, writes the user prompt into `narrativeBeat`, and
+  invalidates the workspace-snapshot cache so the timeline shows
+  the new frame on the next refresh. Scene-pack graph nodes / cast
+  bible updates / prompt-sheet generation stay out of scope — those
+  are pipeline-phase concerns that re-populate on the next run.
 - **E-6** — `transition_clips` skill + `POST /bridge/projects/{p}/clips/transition`
-  using ffmpeg xfade filter + `TransitionClipsModal` (8 kinds,
-  100-2000ms duration). v1 produces a standalone preview clip at
-  `video/transitions/`; in-timeline splicing is a follow-up.
+  + `TransitionClipsModal`. **v2 now dispatches Replicate
+  `bytedance/seedance-2.0-fast`** instead of running a local ffmpeg
+  xfade. The skill ffmpeg-extracts the last frame of the left clip
+  and first frame of the right clip as anchor stills, uploads both
+  via `/internal/upload-to-replicate`, and POSTs to seedance with
+  `image` = first anchor, `last_frame_image` = last anchor,
+  `duration` = caller's seconds (or `-1` for "let model choose"),
+  and a baked-in HIDDEN_PROMPT instructing organic flow + natural
+  motion + lighting/color/camera match across the seam. Optional
+  user direction is appended as "Additional direction: …". Output
+  lands at `video/transitions/{left}_to_{right}_{ts}.mp4`. In-
+  timeline splicing of the result (replacing both source clips with
+  the merged take) is a follow-up.
 - **E-7** — `restore_revision_at_index` primitive (rotation, not
   swap) + `GET /bridge/projects/{p}/frames/{f}/revisions` (returns
   base64 data URLs for ≤3 thumbnails) + `POST /bridge/projects/{p}/frames/{f}/revisions/{index}/restore`
@@ -92094,26 +93889,53 @@ Landed in sub-slices E-1 through E-8:
 
 ## Out of scope for this branch (deferred to follow-up PRs)
 
-- **`add_frame` manifest splicing** — the v1 candidate generation
-  in slice E-5 produces a standalone PNG at `additions/`. True
-  insertion (assigning a new `frame_id`, renumbering `sequence`
-  fields, updating scene packs + graph nodes) is real pipeline-team
-  work that needs its own design pass.
-- **`transition_clips` in-timeline integration** — slice E-6 produces
-  a standalone preview clip at `video/transitions/`. Splitting the
-  xfade back into per-clip tails/heads OR rewiring the manifest's
-  two-slot structure into a single merged clip needs the same
-  pipeline plumbing as `add_frame`.
-- **Slice D — agent chat integration** — registering the new tool
-  groups (`MEDIA_TOOL_SKILLS`, `CONTEXT_QUERY_TOOLS`, `EVALUATORS`,
-  per-frame mutation skills, operations) in
-  `pipeline/llm/project_tools.py` so the Morpheus chat agent can
-  invoke them via natural-language tool calls. v1 of every action
-  is reachable from the studio UI; chat-driven invocation is a
-  separate slice.
-- **MCP packaging** of skills / context tools / operations — deferred
-  per spec; revisit when a non-agent caller (CLI, external agent)
-  needs them.
+- ~~**`add_frame` scene-pack / graph integration**~~ — **DONE**.
+  After the manifest splice, add_frame now also creates a
+  `FrameNode` in the project graph via `GraphStore.load()` →
+  `graph.frames[new_id]` → `save_graph_projection(...)`. The new
+  node inherits `scene_id` / `parent_beat_id` / `cast_visible` /
+  `cast_ids` / `prop_visible` / `prop_ids` / `location_id` /
+  `time_of_day` from the after_frame neighbor (or before_frame
+  fallback). `sequence_index` on every existing frame at or after
+  the insertion point is bumped by +1 to mirror the manifest. The
+  new node's `composed_image_path` points at the freshly written
+  PNG and status is set to `image_composed`. Live-verified against
+  the demo project graph: f_011 lands at seq=3 with the right
+  scene_id and cast_ids; downstream seqs all shift correctly.
+- ~~**`transition_clips` in-timeline integration**~~ — **DONE**.
+  After seedance generates the in-between clip, the skill now
+  splits the output at its midpoint and concats each half into its
+  neighbor (left clip gains the first half as a tail, right clip
+  gains the second half as a head). Both source clips become
+  versioned heads via `commit_chunk_edits` so the prior clips ride
+  the revert stack just like any other edit. Net effect: the
+  transition material "sits in between" the two clips in the
+  timeline — playing them back-to-back shows the seedance fade
+  exactly once. ffmpeg trim + concat re-encodes through libx264
+  for codec safety. The raw seedance clip is preserved at
+  `video/transitions/` for audit. Bridge route returns
+  `{transition_rel_path, new_left_rel_path, new_right_rel_path,
+  manifest_commit_id}` and logs one audit row per displaced clip.
+- ~~**Slice D — agent chat integration**~~ — **DONE**. New module
+  `pipeline/llm/media_tools_agent.py` exports
+  `build_media_tools_agent_tools()` (12 OpenAI-style tool specs) and
+  `make_media_tools_agent_handlers(project_root=...)` (sync handlers
+  that wrap the async skill/operation entrypoints via `asyncio.run`).
+  Wired into `pipeline/llm/project_tools.py:build_project_tools` and
+  `make_project_tool_executor`. `_MUTATING_PROJECT_TOOLS` extended
+  with the 8 mutating media tools (edit_frame, regenerate_frame,
+  extend_clip, revert_frame, restore_frame_revision, transition_clips,
+  add_frame, run_mass_edit) so the existing `allow_mutations=False`
+  read-only mode correctly drops them and keeps only the 4 read
+  tools (read_timeline_state, read_creative_brief, read_frame_media,
+  list_frame_revisions). Owner derived from `project_root.parent.name`.
+  Live-verified: 12/12 tools register, 4/4 in read-only mode, three
+  read tools (timeline / brief / revisions) fire end-to-end through
+  the executor with proper morpheus_tool_call telemetry.
+- ~~**MCP packaging**~~ — explicitly dropped from scope (no planned
+  non-agent / non-studio caller). The chat agent talks to the tools
+  via `build_project_tools` and the studio via the bridge routes;
+  that's the complete invocation surface.
 - **Cloud `media_revisions` audit table** — v1 revision stack is
   file-only at `frames/composed/.revisions/{frame_id}/`. A Supabase
   table mirroring the stack for cross-device durability + audit
@@ -92126,9 +93948,19 @@ Landed in sub-slices E-1 through E-8:
   a per-project cache; mutating routes currently rely on the next
   natural rehydrate. Explicit invalidation after mutating routes
   is a small follow-up.
-- Server-side media-format transforms beyond what existing `media/`
-  modules cover
-- Multi-user collaborative edit conflict resolution
+- ~~**Server-side media-format transforms**~~ — **DONE**. New
+  `media/format_transforms.py` exports six pure ffmpeg/ffprobe
+  helpers: `convert_aspect_ratio` (pad/crop/stretch to a target
+  ratio), `convert_video_codec` (h264/h265/vp9/prores re-encode),
+  `convert_image_format` (png/jpg/webp with quality), `extract_thumbnail`
+  (still pull at a timestamp with optional width), `strip_audio`, and
+  `extract_audio` (mp3/wav/aac/opus). The `transform_media` skill
+  wraps these in a single schema-first surface, the bridge route
+  `POST /bridge/projects/{p}/media/transform` exposes them with auth
+  + project sandboxing, the studio service has `transformMedia()`,
+  and the chat agent gets a 13th tool. Round-trip verified live with
+  ffmpeg-generated test inputs across all six transforms (9 tests).
+- Multi-user collaborative edit conflict resolution (not planned).
 
 ## Verification
 
@@ -92154,6 +93986,150 @@ Landed in sub-slices E-1 through E-8:
 4. No code, migrations, or CI changes shipped yet
 
 **Slice B verification (next phase, live, local):** see the Implementation slice plan section.
+```
+
+## `docs/build_specs/media_tools_verification_report_20260525.md`
+
+```md
+# Media Tools Verification Report - 2026-05-25
+
+## Scope
+
+Verified the currently declared Media-Tools functionality on the `Media-Tools`
+PR branch against a real test-user project through the local frontend and
+REP-Box browser sandbox.
+
+Primary project:
+
+- User id: `9835f239-5a5d-4797-a1b2-b3f8915e6e44`
+- Project id: `codex_state_probe_20260525t024541z_1779677142613_01ksegc7jnfxdtyhxt4tsg0yef`
+- Local project root: `/home/nikoles16/.morpheuse-local-data/projects/9835f239-5a5d-4797-a1b2-b3f8915e6e44/codex_state_probe_20260525t024541z_1779677142613_01ksegc7jnfxdtyhxt4tsg0yef`
+
+Runtime surface:
+
+- REP-Box browser sandbox: `http://127.0.0.1:8010`
+- Studio frontend: `http://host.docker.internal:5173/?surface=studio`
+- Gateway/web base: `http://127.0.0.1:3000`
+- Sidecar: `http://127.0.0.1:8000`
+- Frontend bridge base remains gateway-backed. In Vite dev, `/bridge/*`
+  stays relative and proxies through the gateway; it must not point directly
+  at the sidecar.
+
+## Live Checks Completed
+
+### Auth and Workspace Load
+
+- Signed into the studio as the test user through the real frontend auth flow.
+- Opened the project workspace through the project library.
+- Confirmed the timeline toolbar surfaced Select, Gap, Mass Edit, Image,
+  Prompt, Video, and Display Dialogue controls.
+
+### Frame Edit, Regenerate, Revert, and History
+
+- `f_001` edit was dispatched through the bridge and committed to the
+  conventional head path `frames/composed/f_001_gen.png`.
+- Revision history was opened from the UI and `rev_0` was restored.
+- `f_002` regenerate was triggered through the UI context menu and produced a
+  new head plus a revision entry.
+- `f_003` edit was triggered through the UI edit modal and produced a new
+  head plus a revision entry.
+- Signed URL access for mutated image heads was verified through Supabase
+  Storage probes.
+
+### Mass Edit
+
+- Dispatched a `mass_edit` operation scoped to `f_004`.
+- Job completed successfully with `mass_edit complete: 0 frames edited`.
+- The evaluator ran and returned `needs_edit: false`, so the no-op outcome was
+  expected for that frame.
+
+### Add Frame
+
+- Used the Gap tool in the UI and added a new frame at the gap after `f_004`.
+- The new frame landed as `f_007` at `sequenceIndex: 4`.
+- Local manifest grew from 6 frames to 7 frames.
+- Local output `frames/composed/f_007_gen.png` existed and was uploaded.
+
+Persistence bug found and fixed:
+
+- Initial live check showed Supabase Storage still had the old
+  `project_manifest.json` with 6 frames even though the local manifest had
+  `f_007`.
+- The bridge now syncs Add Frame outputs by uploading the generated image,
+  `project_manifest.json` when manifest splice succeeds, and
+  `graph/narrative_graph.json` when graph splice succeeds.
+- Re-checked remote Storage after repair:
+  - remote manifest frame count: `7`
+  - remote `f_007` present: `true`
+  - remote `f_007.sequenceIndex`: `4`
+  - remote `f_007.addedVia`: `media-tools.add_frame`
+  - remote `f_007` signed URL probe: `206 Partial Content`
+
+### Extend Clip
+
+- Used the Gap tool UI to open Extend for `f_006`.
+- Submitted a 1-second extension.
+- The modal entered `Extending...` and completed without surfacing an error.
+- Verified persistence after completion:
+  - local head `video/clips/f_006.mp4` exists
+  - previous head archived at `video/clips/.revisions/f_006/f_006_rev_0.mp4`
+  - local promoted head size: `2519448` bytes
+  - archived previous size: `2516021` bytes
+  - remote row size for `video/clips/f_006.mp4`: `2519448` bytes
+  - remote signed URL probe: `206 Partial Content`
+
+### Transition Clips
+
+- Used the Gap tool UI to open Transition for the adjacent `f_005 -> f_006`
+  pair.
+- The modal opened and built the expected Seedance request path.
+- A manual test with explicit `duration_seconds: 2` failed upstream with:
+  `Duration must be between 4 and 15 seconds, or -1 for intelligent duration.`
+- Confirmed the intended contract in code:
+  - default is `-1`
+  - the modal starts with "Let model choose" checked
+  - when auto duration is checked, the request sends `duration_seconds: -1`
+  - explicit manual duration is validated as `4..15`
+- A full successful transition generation was not completed after that provider
+  rejection before the verification session was interrupted.
+
+## Automated Checks
+
+Ran focused checks around the touched media-tools surface:
+
+- `python3 -m py_compile web/routes/media_tools.py pipeline/agent/skills/media_tools/add_frame.py pipeline/agent/skills/media_tools/transition_clips.py`
+- `pytest tests/test_media_tools_review_regressions.py tests/test_media_tools_revisions_and_splice.py tests/test_media_tools_import_rules.py tests/test_media_tools_schemas.py`
+  - result: `50 passed`
+- `npm run build:web` from `apps/morpheus-studio`
+  - result: TypeScript and Vite production build completed
+- Follow-up focused validator check:
+  - `pytest tests/test_media_tools_review_regressions.py -q`
+  - result: `16 passed`
+
+## Residual Findings
+
+- Project-library cover requests produced repeated `401` responses for
+  `/bridge/projects/{id}/cover` image loads. This was observed while checking
+  the media tools but is separate from the media mutation routes.
+- Workspace logs also showed missing signed-url rows for some prop variants,
+  for example `props/generated/prop_brass_locket_glowing_blue.png` and
+  `props/generated/prop_field_radio_cracked_sparking.png`.
+- After returning to the project library during the interrupted transition
+  retry, the browser showed `Runtime backend unavailable` and REP-Box recorded
+  transient `502` responses for runtime workspace/worker calls. Gateway health
+  still returned healthy from the host.
+
+## Current Assessment
+
+- Verified end-to-end through UI and Storage: edit, regenerate, restore
+  history, mass edit dispatch/status, add frame, and extend clip.
+- Add Frame cloud persistence was a real issue and is now covered by route
+  sync behavior plus regression tests.
+- Seedance transition default should remain `-1`. Explicit manual values must
+  be `4..15`; `2` is invalid per the provider response.
+- Transition still needs one clean successful live run using default `-1` or a
+  valid explicit `4..15` value to close the live verification loop for the
+  woven transition output.
 ```
 
 ## `docs/build_specs/prompts_spec.md`
@@ -94900,6 +96876,303 @@ def run_ffmpeg(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
     kwargs.setdefault("capture_output", True)
     kwargs.setdefault("text", True)
     return subprocess.run(cmd, **kwargs)
+```
+
+## `media/format_transforms.py`
+
+```python
+"""Server-side media format transforms.
+
+Mechanical ffmpeg/ffprobe wrappers for the transforms that the existing
+``media/`` modules don't cover:
+
+- ``convert_aspect_ratio`` — pad or crop to a target aspect ratio
+- ``convert_video_codec`` — re-encode video to a target codec/container
+- ``convert_image_format`` — re-encode image to a target format (png/jpg/webp)
+- ``extract_thumbnail`` — pull a still from a video at a chosen timestamp
+- ``strip_audio`` / ``extract_audio`` — remove or extract the audio track
+
+Each function is a thin layer over ``media.ffmpeg_runner.run_ffmpeg`` /
+``run_ffprobe`` plus a small amount of math. No network, no LLM. The
+caller picks input + output paths and the transform parameters; the
+function writes the output file or raises a clear RuntimeError on
+failure.
+
+These utilities are the basis of the ``transform_media`` skill but are
+also usable directly by other pipeline phases (export, social cuts,
+poster generation, audio mastering hooks) so they live under
+``media/`` rather than the agent skills tree.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from typing import Literal
+
+from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
+
+
+logger = logging.getLogger("media.format_transforms")
+
+
+AspectMode = Literal["pad", "crop", "stretch"]
+ImageFormat = Literal["png", "jpg", "jpeg", "webp"]
+VideoCodec = Literal["h264", "h265", "vp9", "prores"]
+AudioCodec = Literal["aac", "mp3", "wav", "opus"]
+
+
+# Canonical encoder mappings. We pin sensible defaults instead of letting
+# ffmpeg pick — different ffmpeg builds default to different encoders and
+# that's exactly the kind of drift we want to eliminate from the server-side
+# transform surface.
+_VIDEO_ENCODERS: dict[VideoCodec, list[str]] = {
+    "h264":   ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p"],
+    "h265":   ["-c:v", "libx265", "-preset", "veryfast", "-pix_fmt", "yuv420p"],
+    "vp9":    ["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "32", "-row-mt", "1"],
+    "prores": ["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le"],
+}
+
+_AUDIO_ENCODERS: dict[AudioCodec, list[str]] = {
+    "aac":   ["-c:a", "aac", "-b:a", "192k"],
+    "mp3":   ["-c:a", "libmp3lame", "-q:a", "2"],
+    "wav":   ["-c:a", "pcm_s16le"],
+    "opus":  ["-c:a", "libopus", "-b:a", "128k"],
+}
+
+
+def probe_dimensions(abs_path: str) -> tuple[int, int]:
+    """Return (width, height) of the first video stream in abs_path."""
+    result = run_ffprobe(
+        [
+            "-v", "error",
+            "-select_streams", "v:0",
+            "-show_entries", "stream=width,height",
+            "-of", "csv=p=0:s=x",
+            abs_path,
+        ],
+        step_label="format_transforms_probe_dims",
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"ffprobe failed: {(result.stderr or '').strip()}")
+    text = (result.stdout or "").strip()
+    if "x" not in text:
+        raise RuntimeError(f"ffprobe returned unexpected dim output: {text!r}")
+    w_str, h_str = text.split("x", 1)
+    return int(w_str), int(h_str)
+
+
+def probe_duration_seconds(abs_path: str) -> float:
+    result = run_ffprobe(
+        [
+            "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            abs_path,
+        ],
+        step_label="format_transforms_probe_duration",
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"ffprobe failed: {(result.stderr or '').strip()}")
+    return float((result.stdout or "0").strip() or 0)
+
+
+def _parse_aspect(spec: str) -> tuple[int, int]:
+    """Parse '16:9' / '9:16' / '1:1' etc. into (w_units, h_units)."""
+    if ":" not in spec:
+        raise ValueError(f"aspect ratio must be 'w:h', got {spec!r}")
+    w_str, h_str = spec.split(":", 1)
+    w, h = int(w_str), int(h_str)
+    if w <= 0 or h <= 0:
+        raise ValueError(f"aspect components must be positive, got {spec!r}")
+    return w, h
+
+
+def _ensure_dir(abs_path: str) -> None:
+    parent = os.path.dirname(abs_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+
+
+def convert_aspect_ratio(
+    input_abs: str,
+    output_abs: str,
+    target_aspect: str,
+    *,
+    mode: AspectMode = "pad",
+    pad_color: str = "black",
+    target_video_codec: VideoCodec = "h264",
+) -> None:
+    """Reframe ``input_abs`` to ``target_aspect``.
+
+    mode='pad' adds letterbox/pillarbox bars to fit the new aspect
+    without cropping the source. mode='crop' center-crops the source to
+    fill the new aspect. mode='stretch' squishes (rarely what you want
+    — included for completeness).
+    """
+    src_w, src_h = probe_dimensions(input_abs)
+    a_w, a_h = _parse_aspect(target_aspect)
+    target_w_over_h = a_w / a_h
+    src_w_over_h = src_w / src_h
+    _ensure_dir(output_abs)
+
+    if mode == "stretch":
+        # Compute new dimensions divisible by 2 (yuv420p constraint).
+        new_h = src_h
+        new_w = int(round(new_h * target_w_over_h))
+        new_w += new_w % 2
+        new_h += new_h % 2
+        filter_arg = f"scale={new_w}:{new_h}"
+    elif mode == "crop":
+        # Center-crop to fit the target aspect within the source.
+        if src_w_over_h > target_w_over_h:
+            # Source is wider — crop the sides.
+            new_h = src_h
+            new_w = int(round(new_h * target_w_over_h))
+        else:
+            # Source is taller — crop top/bottom.
+            new_w = src_w
+            new_h = int(round(new_w / target_w_over_h))
+        new_w -= new_w % 2
+        new_h -= new_h % 2
+        filter_arg = f"crop={new_w}:{new_h}"
+    elif mode == "pad":
+        # Letterbox/pillarbox the source inside the new aspect.
+        if src_w_over_h > target_w_over_h:
+            # Source is wider; pad top + bottom.
+            out_w = src_w
+            out_h = int(round(out_w / target_w_over_h))
+        else:
+            # Source is taller; pad left + right.
+            out_h = src_h
+            out_w = int(round(out_h * target_w_over_h))
+        out_w += out_w % 2
+        out_h += out_h % 2
+        filter_arg = (
+            f"pad={out_w}:{out_h}:(ow-iw)/2:(oh-ih)/2:color={pad_color}"
+        )
+    else:
+        raise ValueError(f"unknown aspect mode: {mode!r}")
+
+    encoder = _VIDEO_ENCODERS[target_video_codec]
+    args = [
+        "-y",
+        "-i", input_abs,
+        "-vf", filter_arg,
+        *encoder,
+        "-an",
+        output_abs,
+    ]
+    result = run_ffmpeg(args, step_label="format_transforms_aspect")
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg aspect convert failed: {(result.stderr or '').strip()[:500]}")
+
+
+def convert_video_codec(
+    input_abs: str,
+    output_abs: str,
+    target_codec: VideoCodec = "h264",
+    *,
+    keep_audio: bool = True,
+    target_audio_codec: AudioCodec = "aac",
+) -> None:
+    """Re-encode the video stream into target_codec, preserving audio."""
+    _ensure_dir(output_abs)
+    args: list[str] = ["-y", "-i", input_abs, *_VIDEO_ENCODERS[target_codec]]
+    if keep_audio:
+        args.extend(_AUDIO_ENCODERS[target_audio_codec])
+    else:
+        args.append("-an")
+    args.append(output_abs)
+    result = run_ffmpeg(args, step_label="format_transforms_codec")
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg codec convert failed: {(result.stderr or '').strip()[:500]}")
+
+
+def convert_image_format(
+    input_abs: str,
+    output_abs: str,
+    target_format: ImageFormat = "webp",
+    *,
+    quality: int = 85,
+) -> None:
+    """Re-encode an image to target_format with ``quality`` (1-100)."""
+    _ensure_dir(output_abs)
+    fmt = target_format.lower()
+    args: list[str] = ["-y", "-i", input_abs]
+    if fmt in ("jpg", "jpeg"):
+        # libjpeg quality is on a 2-31 scale; map 1-100 → 31-2 (inverted).
+        q = max(2, min(31, int(round(31 - (quality / 100.0) * 29))))
+        args.extend(["-q:v", str(q)])
+    elif fmt == "webp":
+        args.extend(["-c:v", "libwebp", "-quality", str(max(0, min(100, quality)))])
+    elif fmt == "png":
+        # PNG is lossless; compression_level 0-9.
+        args.extend(["-compression_level", "6"])
+    else:
+        raise ValueError(f"unknown image format: {target_format!r}")
+    args.append(output_abs)
+    result = run_ffmpeg(args, step_label="format_transforms_image")
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg image convert failed: {(result.stderr or '').strip()[:500]}")
+
+
+def extract_thumbnail(
+    input_abs: str,
+    output_abs: str,
+    *,
+    at_seconds: float = 0.0,
+    width: int | None = None,
+) -> None:
+    """Pull a single still from input_abs at ``at_seconds``.
+
+    When ``width`` is set, the still is scaled to that width preserving
+    aspect ratio (height computed by ffmpeg via -2 = "match aspect").
+    """
+    _ensure_dir(output_abs)
+    args = ["-y", "-ss", f"{max(0.0, at_seconds):.3f}", "-i", input_abs, "-vframes", "1"]
+    if width is not None and width > 0:
+        args.extend(["-vf", f"scale={int(width)}:-2"])
+    args.extend(["-q:v", "2", output_abs])
+    result = run_ffmpeg(args, step_label="format_transforms_thumbnail")
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg thumbnail failed: {(result.stderr or '').strip()[:500]}")
+    if not os.path.exists(output_abs):
+        raise RuntimeError(f"ffmpeg produced no thumbnail at {output_abs}")
+
+
+def strip_audio(input_abs: str, output_abs: str) -> None:
+    """Re-mux input_abs without its audio track (video re-copied if possible)."""
+    _ensure_dir(output_abs)
+    args = ["-y", "-i", input_abs, "-c:v", "copy", "-an", output_abs]
+    result = run_ffmpeg(args, step_label="format_transforms_strip_audio")
+    if result.returncode != 0:
+        # Fall back to re-encode if stream-copy fails (some codecs / containers
+        # mismatch on copy across MP4 boundaries).
+        args = ["-y", "-i", input_abs, *_VIDEO_ENCODERS["h264"], "-an", output_abs]
+        result = run_ffmpeg(args, step_label="format_transforms_strip_audio_reencode")
+        if result.returncode != 0:
+            raise RuntimeError(f"ffmpeg strip-audio failed: {(result.stderr or '').strip()[:500]}")
+
+
+def extract_audio(
+    input_abs: str,
+    output_abs: str,
+    *,
+    target_codec: AudioCodec = "mp3",
+) -> None:
+    """Extract the first audio stream into a standalone file."""
+    _ensure_dir(output_abs)
+    args = [
+        "-y",
+        "-i", input_abs,
+        "-vn",
+        *_AUDIO_ENCODERS[target_codec],
+        output_abs,
+    ]
+    result = run_ffmpeg(args, step_label="format_transforms_extract_audio")
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg extract-audio failed: {(result.stderr or '').strip()[:500]}")
 ```
 
 ## `media/image_tagger.py`
@@ -101111,6 +103384,132 @@ def pop_revision_to_head(project_dir: Path, head_rel_path: str) -> Path | None:
     return abs_head
 ```
 
+## `persistence/media_revisions_audit.py`
+
+```python
+"""Supabase audit trail for media-tool revisions.
+
+Each displaced head produced by edit / regenerate / extend / mass_edit
+optionally appends a row here. The local revision stack at
+frames/composed/.revisions/ remains the operational source of truth
+(restores, listings, file IO) — this table records per-event provenance
+so a user pulling the project on a different machine can recover the
+full mutation history.
+
+Writes are best-effort: failures are logged but never block the commit.
+Reads are scoped to owner_user_id via the RLS policy created in the
+20260525170000_morpheuswire_media_revisions.sql migration.
+
+Implementation note: rather than threading a dedicated MediaRevisionsAudit
+domain class through PersistenceBundle (which is frozen+slots and would
+fan out to many call sites), this module uses the existing Alpha
+persistence client directly. Alpha already exposes Usage's upsert_rows
+and select_rows via its MRO; we just call them with the right table name.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from persistence import get_persistence_client
+
+
+logger = logging.getLogger("persistence.media_revisions_audit")
+
+
+MEDIA_REVISIONS_TABLE = "morpheuswire_media_revisions"
+
+
+async def record_revision_event(
+    *,
+    project_id: str,
+    media_id: str,
+    head_rel_path: str,
+    version_idx: int = 0,
+    owner_user_id: str | None = None,
+    local_rel_path: str | None = None,
+    storage_bucket: str | None = None,
+    storage_object_path: str | None = None,
+    prompt: str | None = None,
+    model: str | None = None,
+    prediction_id: str | None = None,
+    manifest_commit_id: str | None = None,
+    origin: str = "media_tools",
+) -> dict[str, Any] | None:
+    """Best-effort insert of one revision-displacement event."""
+    if not project_id or not media_id:
+        return None
+    client = get_persistence_client()
+    if client is None:
+        logger.debug("media_revisions audit skipped: no persistence client")
+        return None
+    payload: dict[str, Any] = {
+        "project_id": project_id,
+        "media_id": media_id,
+        "head_rel_path": head_rel_path,
+        "version_idx": int(version_idx),
+        "origin": origin,
+    }
+    if owner_user_id:
+        payload["owner_user_id"] = owner_user_id
+    if local_rel_path:
+        payload["local_rel_path"] = local_rel_path
+    if storage_bucket:
+        payload["storage_bucket"] = storage_bucket
+    if storage_object_path:
+        payload["storage_object_path"] = storage_object_path
+    if prompt is not None:
+        payload["prompt"] = prompt
+    if model:
+        payload["model"] = model
+    if prediction_id:
+        payload["prediction_id"] = prediction_id
+    if manifest_commit_id:
+        payload["manifest_commit_id"] = manifest_commit_id
+    try:
+        rows = await client.upsert_rows(
+            MEDIA_REVISIONS_TABLE,
+            payload,
+            on_conflict="id",
+        )
+        return rows[0] if rows else None
+    except Exception as exc:
+        logger.warning(
+            "media_revisions audit insert failed: project=%s media=%s err=%s",
+            project_id, media_id, str(exc)[:300],
+        )
+        return None
+
+
+async def list_revision_events(
+    project_id: str,
+    media_id: str,
+    *,
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    client = get_persistence_client()
+    if client is None:
+        return []
+    try:
+        rows = await client.select_rows(
+            MEDIA_REVISIONS_TABLE,
+            filters={
+                "project_id": f"eq.{project_id}",
+                "media_id": f"eq.{media_id}",
+                "order": "created_at.desc",
+                "limit": str(limit),
+            },
+        )
+        return list(rows)
+    except Exception as exc:
+        logger.warning(
+            "media_revisions audit list failed: project=%s media=%s err=%s",
+            project_id, media_id, str(exc)[:300],
+        )
+        return []
+```
+
 ## `persistence/pipeline_events.py`
 
 ```python
@@ -103828,6 +106227,7 @@ from persistence.media_revisions import (
 )
 from pipeline.graph.store import GraphStore
 from pipeline.graph.runtime_state import mark_frame_composed, save_graph_projection
+from web.workspace_state import invalidate_workspace_snapshot_cache
 
 
 logger = logging.getLogger("agent.operations.mass_edit.commit")
@@ -103983,6 +106383,16 @@ def commit_chunk_edits(
         _refresh_graph_after_frame_edits(project_dir, committed)
     except Exception:
         logger.exception("commit_chunk_edits: failed refreshing graph projection")
+
+    # Workspace snapshot cache holds the timeline + media URLs for the
+    # studio. Mutating routes that flow through commit_chunk_edits
+    # (edit, regenerate, extend, mass_edit per-chunk) all need this so
+    # the next /api/projects/{id}/workspace call re-materializes with
+    # the new heads rather than serving stale URLs.
+    try:
+        invalidate_workspace_snapshot_cache(project_dir)
+    except Exception:
+        logger.warning("commit_chunk_edits: workspace cache invalidation failed; UI may need a manual refresh")
 
     return CommitOutcome(
         commit_id=commit_id,
@@ -108953,23 +111363,39 @@ class EditMediaResult(_Frozen):
 ## `pipeline/agent/skills/media_tools/add_frame.py`
 
 ```python
-"""add_frame skill — generate a candidate image at a chosen timeline gap.
+"""add_frame skill — generate a candidate image AND splice it into the
+project manifest so the new frame shows up in the studio timeline at
+the chosen gap.
 
-v1 scope: produces a standalone candidate image at
-``additions/{ts}_{anchor}.png`` from a user prompt. Does NOT mutate the
-project manifest — actual insertion (new frame node + sequence
-re-numbering + scene-pack updates) requires pipeline-team plumbing we
-haven't built yet and is tracked as a follow-up.
+v2 scope:
+1. Generate the image via /internal/fresh-generation with the user prompt.
+2. Save at frames/composed/{new_frame_id}_gen.png (conventional head
+   path so workspace_media's resolver picks it up).
+3. Pick a fresh frame_id by parsing existing f_NNN ids and incrementing
+   the max numeric suffix.
+4. Read project_manifest.json. Determine the insertion index from the
+   after_frame_id / before_frame_id anchors. Bump every subsequent
+   frame's sequenceIndex by 1 to make room. Insert a new frame entry
+   with the user's prompt as narrativeBeat, inheriting the neighboring
+   scene's sceneId so the timeline-layout grouping stays sensible.
+5. Atomically rewrite project_manifest.json and invalidate the
+   workspace-snapshot cache so the next /api/projects/{id}/workspace
+   call re-materializes the timeline with the new frame in place.
 
-The candidate file is real (Replicate generates it), reviewable, and
-the caller (UI/agent) can later choose to commit it into the timeline
-via the future manifest-insert primitive.
+What stays out of scope: scene-pack graph nodes, cast/prop bibles,
+prompt-sheet generation, graph-side cast_visible declarations — the
+pipeline normally produces those during phase-3 graph build, and
+populating them here would replicate too much pipeline logic.
+The studio's frame resolver tolerates missing fields gracefully, so
+the inserted frame renders cleanly with what we have.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -108977,13 +111403,19 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local
 from pipeline.agent.skills.media_tools._schema import MediaRef
+from pipeline.graph.runtime_state import save_graph_projection
+from pipeline.graph.schema import FrameNode
+from pipeline.graph.store import GraphStore
+from web.workspace_state import invalidate_workspace_snapshot_cache
 
 
 logger = logging.getLogger("agent.skills.media_tools.add_frame")
 
 
 DEFAULT_TIMEOUT_SECONDS = 180.0
+FRAME_ID_RE = re.compile(r"^f_(\d+)$")
 
 
 class AddFrameInput(BaseModel):
@@ -108992,32 +111424,209 @@ class AddFrameInput(BaseModel):
     project_id: str
     prompt: str = Field(min_length=1)
     after_frame_id: str | None = Field(
-        default=None,
-        description="Anchor — the frame this candidate would sit after in the timeline",
+        default=None, description="The frame the candidate sits after",
     )
     before_frame_id: str | None = Field(
-        default=None,
-        description="Anchor — the frame this candidate would sit before in the timeline",
+        default=None, description="The frame the candidate sits before",
     )
     size: str = "landscape_16_9"
     output_format: str = "png"
-    output_rel_path: str | None = None
+    reference_media_refs: list[MediaRef] = Field(default_factory=list)
 
 
 class AddFrameResult(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     candidate_media_ref: MediaRef
+    frame_id: str
     output_rel_path: str
+    sequence_index: int
     artifact_id: str
     prediction_id: str | None = None
     model: str | None = None
     after_frame_id: str | None
     before_frame_id: str | None
-    note: str = (
-        "Candidate generated. Manifest insertion (assigning a frame_id + "
-        "splicing into the timeline) is a follow-up."
-    )
+    inserted_in_manifest: bool
+    inserted_in_graph: bool = False
+
+
+def _next_frame_id(existing_ids: list[str]) -> str:
+    max_n = 0
+    for fid in existing_ids:
+        m = FRAME_ID_RE.match(fid or "")
+        if m:
+            try:
+                max_n = max(max_n, int(m.group(1)))
+            except ValueError:
+                pass
+    return f"f_{max_n + 1:03d}"
+
+
+def _splice_into_manifest(
+    project_dir: Path,
+    new_frame_id: str,
+    user_prompt: str,
+    after_frame_id: str | None,
+    before_frame_id: str | None,
+) -> int:
+    """Insert new_frame_id into project_manifest.json with bumped sequenceIndex.
+
+    Returns the assigned sequenceIndex. The caller has already written
+    the candidate PNG; this just slots a manifest entry in.
+    """
+
+    manifest_path = project_dir / "project_manifest.json"
+    if not manifest_path.exists():
+        raise FileNotFoundError(f"project_manifest.json missing at {manifest_path}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    frames = manifest.get("frames")
+    if not isinstance(frames, list):
+        manifest["frames"] = []
+        frames = manifest["frames"]
+
+    # Determine insertion index by frame_id anchors. Prefer after_frame_id;
+    # fall back to before_frame_id; fall back to append.
+    insert_at = len(frames)
+    if after_frame_id:
+        for i, f in enumerate(frames):
+            if isinstance(f, dict) and f.get("frameId") == after_frame_id:
+                insert_at = i + 1
+                break
+    elif before_frame_id:
+        for i, f in enumerate(frames):
+            if isinstance(f, dict) and f.get("frameId") == before_frame_id:
+                insert_at = i
+                break
+
+    # Bump sequenceIndex of frames at or after insert_at by 1.
+    for i in range(insert_at, len(frames)):
+        f = frames[i]
+        if not isinstance(f, dict):
+            continue
+        try:
+            current = int(f.get("sequenceIndex", i))
+        except (TypeError, ValueError):
+            current = i
+        f["sequenceIndex"] = current + 1
+
+    # Inherit sceneId / locationId from the neighbor that exists so the
+    # grouping stays clean. Prefer the after_frame_id neighbor since the
+    # new frame "continues" from it.
+    inherit_from: dict[str, Any] = {}
+    for ref_id in (after_frame_id, before_frame_id):
+        if not ref_id:
+            continue
+        for f in frames:
+            if isinstance(f, dict) and f.get("frameId") == ref_id:
+                inherit_from = f
+                break
+        if inherit_from:
+            break
+
+    sequence_index = insert_at  # the new frame gets the freshly vacated slot
+    new_entry: dict[str, Any] = {
+        "frameId": new_frame_id,
+        "beatId": inherit_from.get("beatId", ""),
+        "sceneId": inherit_from.get("sceneId", ""),
+        "sequenceIndex": sequence_index,
+        "castIds": list(inherit_from.get("castIds", []) or []),
+        "locationId": inherit_from.get("locationId", ""),
+        "propIds": list(inherit_from.get("propIds", []) or []),
+        "narrativeBeat": user_prompt,
+        "videoOptimizedPromptBlock": "",
+        "sourceText": "",
+        "dialogue": "",
+        "backgroundVisualDescription": "",
+        "sfxDescription": "",
+        "atmosphericSoundDescription": "",
+        "shotDescription": "",
+        "addedVia": "media-tools.add_frame",
+        "addedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    frames.insert(insert_at, new_entry)
+
+    tmp_path = manifest_path.with_suffix(manifest_path.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp_path, manifest_path)
+    try:
+        invalidate_workspace_snapshot_cache(project_dir)
+    except Exception:
+        logger.warning("invalidate_workspace_snapshot_cache failed; UI may need a manual refresh")
+    return sequence_index
+
+
+def _splice_into_graph(
+    project_dir: Path,
+    new_frame_id: str,
+    sequence_index: int,
+    user_prompt: str,
+    composed_image_rel: str,
+    after_frame_id: str | None,
+    before_frame_id: str | None,
+) -> bool:
+    """Create a FrameNode for the new frame in the project graph.
+
+    Inherits scene_id / parent_beat_id / cast bindings / location from
+    the neighbor so the new node slots into the same scene/beat
+    grouping. Bumps sequence_index of every existing frame at or after
+    the insertion point by +1 (mirrors the manifest splice). Returns
+    True on success, False if the graph store is absent or the write
+    fails (best-effort; the manifest splice is already committed).
+    """
+
+    store = GraphStore(project_dir)
+    if not store.exists():
+        return False
+    try:
+        graph = store.load()
+    except Exception:
+        logger.exception("add_frame: graph load failed; skipping graph splice")
+        return False
+
+    # Inherit from neighbor (prefer after_frame_id since the new frame
+    # "continues from" it).
+    inherit_frame_id = after_frame_id or before_frame_id
+    inherit: FrameNode | None = None
+    if inherit_frame_id:
+        inherit = graph.frames.get(inherit_frame_id)
+
+    # Bump sequence_index of frames at or after the insertion point.
+    for fnode in graph.frames.values():
+        try:
+            current = int(fnode.sequence_index)
+        except (TypeError, ValueError):
+            continue
+        if current >= sequence_index:
+            fnode.sequence_index = current + 1
+
+    try:
+        new_node = FrameNode(
+            frame_id=new_frame_id,
+            scene_id=(inherit.scene_id if inherit else ""),
+            sequence_index=sequence_index,
+            parent_beat_id=(inherit.parent_beat_id if inherit else ""),
+            cast_visible=list(inherit.cast_visible) if inherit else [],
+            cast_ids=list(inherit.cast_ids) if inherit else [],
+            prop_visible=list(inherit.prop_visible) if inherit else [],
+            prop_ids=list(inherit.prop_ids) if inherit else [],
+            location_id=(inherit.location_id if inherit else None),
+            time_of_day=(inherit.time_of_day if inherit else None),
+            narrative_beat=user_prompt,
+            shot_description="",
+            composed_image_path=composed_image_rel,
+            status="image_composed",
+        )
+    except Exception:
+        logger.exception("add_frame: FrameNode validation failed")
+        return False
+
+    graph.frames[new_frame_id] = new_node
+    try:
+        save_graph_projection(graph, project_dir, store=store)
+    except Exception:
+        logger.exception("add_frame: save_graph_projection failed")
+        return False
+    return True
 
 
 async def run_add_frame(
@@ -109029,10 +111638,21 @@ async def run_add_frame(
 ) -> AddFrameResult:
     sidecar_url = (sidecar_url or os.environ.get("SW_SERVER_URL", "http://127.0.0.1:8000")).rstrip("/")
     project_dir_str = str(project_dir)
-    ts = time.strftime("%Y%m%d%H%M%S")
-    anchor = inp.after_frame_id or inp.before_frame_id or "anywhere"
-    suffix = inp.output_format.lower().lstrip(".") or "png"
-    output_rel = inp.output_rel_path or f"additions/{ts}_{anchor}.{suffix}"
+
+    manifest_path = project_dir / "project_manifest.json"
+    existing_ids: list[str] = []
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for f in manifest.get("frames") or []:
+                if isinstance(f, dict):
+                    fid = str(f.get("frameId") or "").strip()
+                    if fid:
+                        existing_ids.append(fid)
+        except Exception:
+            logger.exception("add_frame: failed to read manifest while picking new frame id")
+    new_frame_id = _next_frame_id(existing_ids)
+    output_rel = f"frames/composed/{new_frame_id}_gen.{inp.output_format.lower().lstrip('.') or 'png'}"
     output_abs = os.path.join(project_dir_str, output_rel)
     os.makedirs(os.path.dirname(output_abs), exist_ok=True)
 
@@ -109042,11 +111662,20 @@ async def run_add_frame(
         "output_path": output_abs,
         "output_format": inp.output_format,
     }
+    reference_abs: list[str] = []
+    for ref in inp.reference_media_refs:
+        try:
+            abs_ref = await ensure_media_head_local(project_dir, ref.rel_path)
+        except FileNotFoundError:
+            logger.warning("add_frame skipping missing reference: %s", ref.rel_path)
+            continue
+        reference_abs.append(str(abs_ref))
+    body["reference_images"] = reference_abs
 
     own = http_client is None
     client = http_client or httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_SECONDS)
     try:
-        response = await client.post(f"{sidecar_url}/internal/generate-image", json=body)
+        response = await client.post(f"{sidecar_url}/internal/fresh-generation", json=body)
         response.raise_for_status()
         result = response.json()
     finally:
@@ -109055,21 +111684,55 @@ async def run_add_frame(
 
     output_path_from_result = result.get("path") or output_abs
     output_rel_resolved = os.path.relpath(output_path_from_result, project_dir_str)
-    media_id = f"candidate:{ts}_{anchor}"
+
+    inserted = False
+    inserted_in_graph = False
+    sequence_index = -1
+    if manifest_path.exists():
+        try:
+            sequence_index = _splice_into_manifest(
+                project_dir, new_frame_id, inp.prompt,
+                inp.after_frame_id, inp.before_frame_id,
+            )
+            inserted = True
+        except Exception:
+            logger.exception(
+                "add_frame: manifest splice failed; image was generated at %s",
+                output_abs,
+            )
+
+    if inserted and sequence_index >= 0:
+        try:
+            inserted_in_graph = _splice_into_graph(
+                project_dir,
+                new_frame_id=new_frame_id,
+                sequence_index=sequence_index,
+                user_prompt=inp.prompt,
+                composed_image_rel=output_rel_resolved,
+                after_frame_id=inp.after_frame_id,
+                before_frame_id=inp.before_frame_id,
+            )
+        except Exception:
+            logger.exception("add_frame: graph splice raised; manifest entry already committed")
+
     media_ref = MediaRef(
         project_id=inp.project_id,
-        media_id=media_id,
+        media_id=f"frame:{new_frame_id}",
         kind="image",
         rel_path=output_rel_resolved,
     )
     return AddFrameResult(
         candidate_media_ref=media_ref,
+        frame_id=new_frame_id,
         output_rel_path=output_rel_resolved,
-        artifact_id=str(result.get("prediction_id") or media_id),
+        sequence_index=sequence_index,
+        artifact_id=str(result.get("prediction_id") or media_ref.media_id),
         prediction_id=result.get("prediction_id"),
         model=result.get("model"),
         after_frame_id=inp.after_frame_id,
         before_frame_id=inp.before_frame_id,
+        inserted_in_manifest=inserted,
+        inserted_in_graph=inserted_in_graph,
     )
 ```
 
@@ -109082,12 +111745,8 @@ Schema-first: the LLM (or operation) form-fills EditMediaInput; the body
 validates the schema, builds an EditImageRequest, POSTs it to the per-
 project sidecar, and returns a typed EditMediaResult.
 
-v1 limitation: `reference_media_refs` is accepted by the schema but NOT
-forwarded to the edit backend. /internal/edit-image dispatches via
-web/sidecar_internal_generation.py which hardcodes Replicate image_input
-to a single source URI. Multi-input requires verifying the upstream model
-accepts a list; tracked as a follow-up. Refs are logged so the data is
-not lost.
+`reference_media_refs` are resolved to local files and forwarded to the
+edit backend so the sidecar can append them to the image input list.
 """
 
 from __future__ import annotations
@@ -109178,11 +111837,14 @@ async def run_edit_media(
     # Slice E-8: reference_media_refs are now forwarded as absolute paths.
     # The sidecar uploads each to Replicate and appends to image_input.
     reference_abs: list[str] = []
+    input_resolved = input_path.resolve()
     for ref in inp.reference_media_refs:
         try:
             abs_ref = await ensure_media_head_local(Path(project_dir), ref.rel_path)
         except FileNotFoundError:
             logger.warning("edit_media skipping missing reference: %s", ref.rel_path)
+            continue
+        if abs_ref.resolve() == input_resolved:
             continue
         reference_abs.append(str(abs_ref))
 
@@ -109347,14 +112009,14 @@ async def run_extend_clip(
 ## `pipeline/agent/skills/media_tools/regenerate_media.py`
 
 ```python
-"""regenerate_media skill — clean re-run of a frame's image from its prompt.
+"""regenerate_media skill — prompt-guided re-run of a frame image.
 
-Schema-first wrapper around POST /internal/generate-image. Pulls the
-frame's current prompt from the workspace snapshot, asks Replicate for a
-fresh render (optionally with the same seed for near-determinism), writes
-to a versioned sibling path so the original head is preserved. The
-commit step (archive + promote) happens outside this skill — the caller
-(operation runner or single-frame bridge route) decides.
+Schema-first wrapper around POST /internal/fresh-generation. Pulls the
+frame's current image head into the reference image list, adds the user's
+selected references, asks the Nano Banana 2 -> Nano Banana Pro fallback
+track for a fresh render, and writes to a versioned sibling path so the
+original head is preserved. The commit step (archive + promote) happens
+outside this skill — the caller decides.
 """
 
 from __future__ import annotations
@@ -109368,6 +112030,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local
 from pipeline.agent.skills.media_tools._schema import EditMediaResult, MediaRef
 
 
@@ -109387,6 +112050,7 @@ class RegenerateMediaInput(BaseModel):
     output_format: str = "png"
     reuse_seed: bool = False
     seed: int | None = None
+    reference_media_refs: list[MediaRef] = Field(default_factory=list)
 
 
 def _derive_versioned_output(rel_path: str, output_format: str) -> str:
@@ -109406,6 +112070,7 @@ async def run_regenerate_media(
 ) -> EditMediaResult:
     sidecar_url = (sidecar_url or os.environ.get("SW_SERVER_URL", "http://127.0.0.1:8000")).rstrip("/")
     project_dir_str = str(project_dir)
+    input_path = await ensure_media_head_local(Path(project_dir), inp.media_ref.rel_path)
     output_rel = inp.output_rel_path or _derive_versioned_output(inp.media_ref.rel_path, inp.output_format)
     output_abs = os.path.join(project_dir_str, output_rel)
     os.makedirs(os.path.dirname(output_abs), exist_ok=True)
@@ -109419,11 +112084,25 @@ async def run_regenerate_media(
     seed = inp.seed if inp.seed is not None else None
     if seed is not None and inp.reuse_seed:
         body["seed"] = seed
+    reference_abs: list[str] = [str(input_path)]
+    seen_references = {input_path.resolve()}
+    for ref in inp.reference_media_refs:
+        try:
+            abs_ref = await ensure_media_head_local(Path(project_dir), ref.rel_path)
+        except FileNotFoundError:
+            logger.warning("regenerate_media skipping missing reference: %s", ref.rel_path)
+            continue
+        resolved_ref = abs_ref.resolve()
+        if resolved_ref in seen_references:
+            continue
+        seen_references.add(resolved_ref)
+        reference_abs.append(str(abs_ref))
+    body["reference_images"] = reference_abs
 
     own = http_client is None
     client = http_client or httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_SECONDS)
     try:
-        response = await client.post(f"{sidecar_url}/internal/generate-image", json=body)
+        response = await client.post(f"{sidecar_url}/internal/fresh-generation", json=body)
         response.raise_for_status()
         result = response.json()
     finally:
@@ -109512,23 +112191,19 @@ def run_revert_media(
     )
 ```
 
-## `pipeline/agent/skills/media_tools/transition_clips.py`
+## `pipeline/agent/skills/media_tools/transform_media.py`
 
 ```python
-"""transition_clips skill — render an ffmpeg xfade preview between two clips.
+"""transform_media skill — mechanical wrapper around media.format_transforms.
 
-v1 scope: produces a standalone transition preview clip at
-``video/transitions/{left}_to_{right}_<ts>.mp4`` containing the full
-crossfaded join of the two source clips (using ffmpeg's xfade filter).
-The original left and right clips are not touched — the caller can
-preview the join and decide whether to integrate it into the timeline
-manifest in a follow-up slice.
+One skill that drives every server-side media-format transform we care
+about. Each call picks a ``kind`` (aspect_ratio / video_codec /
+image_format / thumbnail / strip_audio / extract_audio) and the kind-
+specific options. The skill writes the output to a versioned sibling of
+the source path (additive — never overwrites the original) and returns
+a typed TransformMediaResult.
 
-Why standalone: integrating a transition into the timeline-manifest
-slot structure (split the xfade into per-clip tails / heads) requires
-manifest-write plumbing we haven't built yet. Producing the preview
-file is a real, useful output without touching shared state — matches
-the surface-level / additive principle.
+No network, no LLM — pure subprocess work via media/ffmpeg_runner.
 """
 
 from __future__ import annotations
@@ -109537,9 +112212,242 @@ import logging
 import os
 import time
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from media.format_transforms import (
+    AspectMode,
+    AudioCodec,
+    ImageFormat,
+    VideoCodec,
+    convert_aspect_ratio,
+    convert_image_format,
+    convert_video_codec,
+    extract_audio,
+    extract_thumbnail,
+    strip_audio,
+)
+from pipeline.agent.skills.media_tools._schema import MediaRef
+
+
+logger = logging.getLogger("agent.skills.media_tools.transform_media")
+
+
+TransformKind = Literal[
+    "aspect_ratio",
+    "video_codec",
+    "image_format",
+    "thumbnail",
+    "strip_audio",
+    "extract_audio",
+]
+
+
+class TransformMediaInput(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    media_ref: MediaRef
+    kind: TransformKind
+
+    # Kind-specific options (only the relevant subset is honored per kind):
+    target_aspect: str | None = Field(default=None, description="e.g. '16:9', '9:16', '1:1'")
+    aspect_mode: AspectMode = "pad"
+    pad_color: str = "black"
+    target_video_codec: VideoCodec = "h264"
+    keep_audio: bool = True
+    target_audio_codec: AudioCodec = "aac"
+    target_image_format: ImageFormat = "webp"
+    image_quality: int = Field(default=85, ge=1, le=100)
+    thumbnail_at_seconds: float = Field(default=0.0, ge=0.0)
+    thumbnail_width: int | None = Field(default=None, ge=1, le=4096)
+    output_rel_path: str | None = None
+
+
+class TransformMediaResult(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source_media_ref: MediaRef
+    output_media_ref: MediaRef
+    output_rel_path: str
+    kind: TransformKind
+    output_size_bytes: int
+
+
+_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+_VIDEO_EXTS = {".mp4", ".mov", ".webm", ".mkv"}
+
+
+def _split_rel(rel_path: str) -> tuple[str, str]:
+    """Return (stem_with_dir, ext_with_dot). 'a/b/c.mp4' -> ('a/b/c', '.mp4')."""
+    base, dot, ext = rel_path.rpartition(".")
+    if not dot:
+        return rel_path, ""
+    return base, "." + ext.lower()
+
+
+def _derive_output_rel(rel_path: str, kind: TransformKind, target_ext: str | None) -> str:
+    stem, ext = _split_rel(rel_path)
+    ts = time.strftime("%Y%m%d%H%M%S")
+    final_ext = target_ext if target_ext else ext or ""
+    if not final_ext.startswith(".") and final_ext:
+        final_ext = "." + final_ext
+    return f"{stem}_{kind}_{ts}{final_ext}"
+
+
+def _extension_for_image(target_format: ImageFormat) -> str:
+    fmt = target_format.lower()
+    return ".jpg" if fmt in ("jpg", "jpeg") else f".{fmt}"
+
+
+def _extension_for_video(target_codec: VideoCodec) -> str:
+    # Keep container compatible with the codec by default.
+    return {
+        "h264": ".mp4",
+        "h265": ".mp4",
+        "vp9": ".webm",
+        "prores": ".mov",
+    }[target_codec]
+
+
+def _extension_for_audio(target_codec: AudioCodec) -> str:
+    return {
+        "aac": ".m4a",
+        "mp3": ".mp3",
+        "wav": ".wav",
+        "opus": ".opus",
+    }[target_codec]
+
+
+def run_transform_media(
+    *,
+    inp: TransformMediaInput,
+    project_dir: Path,
+) -> TransformMediaResult:
+    project_dir_str = str(project_dir)
+    input_abs = os.path.join(project_dir_str, inp.media_ref.rel_path)
+    if not os.path.exists(input_abs):
+        raise FileNotFoundError(f"source media missing: {input_abs}")
+
+    # Pick the output extension based on the transform kind / options.
+    target_ext: str | None
+    if inp.kind == "image_format":
+        target_ext = _extension_for_image(inp.target_image_format)
+    elif inp.kind == "video_codec":
+        target_ext = _extension_for_video(inp.target_video_codec)
+    elif inp.kind == "extract_audio":
+        target_ext = _extension_for_audio(inp.target_audio_codec)
+    elif inp.kind == "thumbnail":
+        # Thumbnails are JPGs by convention; caller can override via
+        # output_rel_path if they need a different format.
+        target_ext = ".jpg"
+    else:
+        target_ext = None  # keep source extension
+
+    output_rel = inp.output_rel_path or _derive_output_rel(
+        inp.media_ref.rel_path, inp.kind, target_ext,
+    )
+    output_abs = os.path.join(project_dir_str, output_rel)
+
+    if inp.kind == "aspect_ratio":
+        if not inp.target_aspect:
+            raise ValueError("aspect_ratio transform requires target_aspect (e.g. '9:16')")
+        convert_aspect_ratio(
+            input_abs, output_abs, inp.target_aspect,
+            mode=inp.aspect_mode,
+            pad_color=inp.pad_color,
+            target_video_codec=inp.target_video_codec,
+        )
+    elif inp.kind == "video_codec":
+        convert_video_codec(
+            input_abs, output_abs, inp.target_video_codec,
+            keep_audio=inp.keep_audio,
+            target_audio_codec=inp.target_audio_codec,
+        )
+    elif inp.kind == "image_format":
+        convert_image_format(
+            input_abs, output_abs, inp.target_image_format,
+            quality=inp.image_quality,
+        )
+    elif inp.kind == "thumbnail":
+        extract_thumbnail(
+            input_abs, output_abs,
+            at_seconds=inp.thumbnail_at_seconds,
+            width=inp.thumbnail_width,
+        )
+    elif inp.kind == "strip_audio":
+        strip_audio(input_abs, output_abs)
+    elif inp.kind == "extract_audio":
+        extract_audio(input_abs, output_abs, target_codec=inp.target_audio_codec)
+    else:
+        raise ValueError(f"unknown transform kind: {inp.kind!r}")
+
+    output_size = os.path.getsize(output_abs) if os.path.exists(output_abs) else 0
+    # Derive the output kind from the target extension (thumbnail/image_format/
+    # extract_audio change the media kind; everything else preserves source kind).
+    out_kind: str = inp.media_ref.kind
+    if inp.kind == "thumbnail" or inp.kind == "image_format":
+        out_kind = "image"
+    elif inp.kind == "extract_audio":
+        # AudioRef would be ideal but the existing MediaRef union is
+        # image|video; track audio as a video-kind ref pointing at the
+        # extracted file so commits/storage treat it consistently.
+        out_kind = "video"
+    output_ref = MediaRef(
+        project_id=inp.media_ref.project_id,
+        media_id=f"{inp.media_ref.media_id}@{inp.kind}_{int(time.time())}",
+        kind=out_kind,  # type: ignore[arg-type]
+        rel_path=output_rel,
+    )
+    return TransformMediaResult(
+        source_media_ref=inp.media_ref,
+        output_media_ref=output_ref,
+        output_rel_path=output_rel,
+        kind=inp.kind,
+        output_size_bytes=int(output_size),
+    )
+```
+
+## `pipeline/agent/skills/media_tools/transition_clips.py`
+
+```python
+"""transition_clips skill — AI-generated organic transition via Replicate.
+
+Sends a job to ``bytedance/seedance-2.0-fast`` with the last frame of the
+left clip as ``image`` (start anchor) and the first frame of the right
+clip as ``last_frame_image`` (end anchor). The model interpolates a
+continuous motion between the two anchor frames, producing a clip that
+splices the two source clips together organically.
+
+Prompt construction:
+- A baked-in **hidden instruction** primes the model on what the job is
+  ("organic flow / natural motion / transition in the recommended time").
+- If the caller supplies extra direction, it is appended as
+  "Additional direction: ...".
+
+Duration:
+- The user can pass ``duration_seconds`` (4..15 by the model's
+  acceptable range). Passing ``-1`` lets the model choose ("-1 time" in
+  the original spec) — we forward ``-1`` verbatim; if the upstream
+  rejects, the user gets a clear 502 from Replicate and we adjust.
+- Frame extraction always pulls the **last frame of the left clip** and
+  the **first frame of the right clip**. The "last 3s / first 3s"
+  semantics in the spec are surfaced via the prompt's "recommended time"
+  language so the model knows the regional context.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
 from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local_sync
@@ -109549,16 +112457,17 @@ from pipeline.agent.skills.media_tools._schema import MediaRef
 logger = logging.getLogger("agent.skills.media_tools.transition_clips")
 
 
-TransitionKind = Literal[
-    "fade",
-    "fadeblack",
-    "fadewhite",
-    "dissolve",
-    "circleopen",
-    "circleclose",
-    "wipeleft",
-    "wiperight",
-]
+SEEDANCE_MODEL = "bytedance/seedance-2.0-fast"
+DEFAULT_HTTP_TIMEOUT_SECONDS = 600.0
+POLL_INTERVAL_SECONDS = 3.0
+POLL_MAX_ATTEMPTS = 200  # ~10 minutes
+
+HIDDEN_PROMPT = (
+    "You are to make the in-between of these two clips organically flow "
+    "with natural motion, or transition in the recommended time. Match "
+    "lighting, color and camera momentum across the seam; preserve the "
+    "subject continuity from the first anchor to the last."
+)
 
 
 class TransitionClipsInput(BaseModel):
@@ -109566,19 +112475,36 @@ class TransitionClipsInput(BaseModel):
 
     left_clip: MediaRef
     right_clip: MediaRef
-    kind: TransitionKind = "fade"
-    duration_ms: int = Field(default=500, ge=100, le=2000)
+    duration_seconds: float = Field(
+        default=-1.0,
+        description="-1 lets the model choose; otherwise 4..15 seconds by the API",
+    )
+    user_prompt: str = Field(default="", description="Optional additional direction")
     output_rel_path: str | None = None
+
+    @model_validator(mode="after")
+    def validate_duration_seconds(self) -> "TransitionClipsInput":
+        if self.duration_seconds != -1.0 and not 4 <= self.duration_seconds <= 15:
+            raise ValueError("duration_seconds must be -1 or between 4 and 15 seconds")
+        return self
 
 
 class TransitionClipsResult(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    output_rel_path: str
-    output_duration_seconds: float
+    # The raw seedance-generated transition clip, preserved for audit.
+    transition_rel_path: str
+    # The two versioned source clips that now embed the transition
+    # halves (left clip gains first half as a tail; right clip gains
+    # second half as a head). Each is a new versioned artifact ready
+    # for commit_chunk_edits to swap in as the new head of its slot.
+    new_left_rel_path: str
+    new_right_rel_path: str
+    prediction_id: str | None
+    model: str
+    duration_seconds_requested: float
     left_duration_seconds: float
     right_duration_seconds: float
-    transition_kind: TransitionKind
     transition_duration_seconds: float
 
 
@@ -109593,79 +112519,275 @@ def _probe_duration(abs_path: str) -> float:
         step_label="transition_clips_probe",
     )
     if result.returncode != 0:
-        raise RuntimeError(f"ffprobe failed: {result.stderr.strip()}")
+        raise RuntimeError(f"ffprobe failed: {(result.stderr or '').strip()}")
     text = (result.stdout or "").strip()
     if not text:
         raise RuntimeError(f"ffprobe returned empty duration for {abs_path}")
     return float(text)
 
 
-def run_transition_clips(
+def _extract_frame_at(abs_input: str, at_seconds: float, abs_output: str) -> None:
+    args = [
+        "-y",
+        "-ss", f"{max(0.0, at_seconds):.3f}",
+        "-i", abs_input,
+        "-vframes", "1",
+        "-q:v", "2",
+        abs_output,
+    ]
+    result = run_ffmpeg(args, step_label="transition_clips_extract_frame")
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg frame extract failed: {(result.stderr or '').strip()[:400]}")
+    if not os.path.exists(abs_output):
+        raise RuntimeError(f"ffmpeg did not produce {abs_output}")
+
+
+async def _upload_via_sidecar(sidecar_url: str, abs_path: str, client: httpx.AsyncClient) -> str:
+    resp = await client.post(
+        f"{sidecar_url}/internal/upload-to-replicate",
+        json={"file_path": abs_path},
+    )
+    resp.raise_for_status()
+    payload = resp.json()
+    uri = payload.get("url") or payload.get("uri") or payload.get("file_url") or ""
+    if not isinstance(uri, str) or not uri:
+        raise RuntimeError(f"upload-to-replicate returned no URL: {payload}")
+    return uri
+
+
+async def _replicate_create_prediction(
+    *, client: httpx.AsyncClient, model: str, pred_input: dict[str, Any], token: str,
+) -> dict[str, Any]:
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+    resp = await client.post(
+        f"https://api.replicate.com/v1/models/{model}/predictions",
+        headers=headers,
+        content=json.dumps({"input": pred_input}),
+    )
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Replicate create failed {resp.status_code}: {resp.text[:500]}")
+    return resp.json()
+
+
+async def _replicate_poll(
+    *, client: httpx.AsyncClient, prediction_id: str, token: str,
+) -> dict[str, Any]:
+    headers = {"Authorization": f"Bearer {token}"}
+    for _ in range(POLL_MAX_ATTEMPTS):
+        resp = await client.get(
+            f"https://api.replicate.com/v1/predictions/{prediction_id}",
+            headers=headers,
+        )
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Replicate poll failed {resp.status_code}: {resp.text[:500]}")
+        data = resp.json()
+        if data.get("status") in ("succeeded", "failed", "canceled"):
+            return data
+        await asyncio.sleep(POLL_INTERVAL_SECONDS)
+    raise RuntimeError(f"Replicate prediction {prediction_id} did not terminate within poll budget")
+
+
+async def _download(url: str, abs_output: str, client: httpx.AsyncClient) -> None:
+    async with client.stream("GET", url) as resp:
+        resp.raise_for_status()
+        os.makedirs(os.path.dirname(abs_output), exist_ok=True)
+        with open(abs_output, "wb") as f:
+            async for chunk in resp.aiter_bytes():
+                f.write(chunk)
+
+
+def _build_prompt(user_prompt: str) -> str:
+    if user_prompt and user_prompt.strip():
+        return f"{HIDDEN_PROMPT}\n\nAdditional direction: {user_prompt.strip()}"
+    return HIDDEN_PROMPT
+
+
+def _ffmpeg_trim(input_abs: str, start_s: float, end_s: float, output_abs: str) -> None:
+    """Trim [start_s, end_s) of input_abs, re-encoding so concat is safe."""
+    args = [
+        "-y",
+        "-ss", f"{max(0.0, start_s):.3f}",
+        "-to", f"{end_s:.3f}",
+        "-i", input_abs,
+        # Re-encode rather than -c copy: source codecs may differ from
+        # the seedance output, and stream-copy at non-keyframe boundaries
+        # leaves blank leading frames. libx264 + aac is the studio's
+        # default video output codec set.
+        "-c:v", "libx264",
+        "-preset", "veryfast",
+        "-pix_fmt", "yuv420p",
+        "-an",  # transition has no audio (HIDDEN_PROMPT path strips it)
+        output_abs,
+    ]
+    result = run_ffmpeg(args, step_label="transition_clips_trim")
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg trim failed: {(result.stderr or '').strip()[:400]}")
+
+
+def _ffmpeg_concat(left_abs: str, right_abs: str, output_abs: str) -> None:
+    """Concat left_abs + right_abs into output_abs via filter_complex.
+
+    Filter-complex concat (vs. concat demuxer) re-encodes the boundary
+    so mismatched codecs don't cause stream errors.
+    """
+    args = [
+        "-y",
+        "-i", left_abs,
+        "-i", right_abs,
+        "-filter_complex", "[0:v:0][1:v:0]concat=n=2:v=1:a=0[outv]",
+        "-map", "[outv]",
+        "-c:v", "libx264",
+        "-preset", "veryfast",
+        "-pix_fmt", "yuv420p",
+        "-an",
+        output_abs,
+    ]
+    result = run_ffmpeg(args, step_label="transition_clips_concat")
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg concat failed: {(result.stderr or '').strip()[:400]}")
+
+
+async def run_transition_clips(
     *,
     inp: TransitionClipsInput,
     project_dir: Path,
+    sidecar_url: str,
+    http_client: httpx.AsyncClient | None = None,
 ) -> TransitionClipsResult:
     if inp.left_clip.kind != "video" or inp.right_clip.kind != "video":
         raise ValueError("transition_clips requires both MediaRefs of kind=video")
+    token = os.environ.get("REPLICATE_API_TOKEN") or os.environ.get("MORPHEUSWIRE_REPLICATE_API_TOKEN")
+    if not token:
+        raise RuntimeError("REPLICATE_API_TOKEN is not set; cannot dispatch seedance prediction")
+
     project_dir_str = str(project_dir)
     left_abs = str(ensure_media_head_local_sync(project_dir, inp.left_clip.rel_path))
     right_abs = str(ensure_media_head_local_sync(project_dir, inp.right_clip.rel_path))
 
     left_dur = _probe_duration(left_abs)
     right_dur = _probe_duration(right_abs)
-    t_seconds = inp.duration_ms / 1000.0
-    if t_seconds >= min(left_dur, right_dur):
-        raise ValueError(
-            f"transition duration {t_seconds}s must be shorter than both clips "
-            f"(left={left_dur:.2f}s, right={right_dur:.2f}s)"
-        )
 
+    # Extract anchor frames: literal last frame of left (or near-last to
+    # avoid trailing-blackness on poorly encoded files), literal first
+    # frame of right. The "last 3s / first 3s" framing is surfaced via
+    # the hidden prompt's "recommended time" wording — the model picks
+    # up on that without us slicing the video.
     left_id = inp.left_clip.media_id.removeprefix("frame:")
     right_id = inp.right_clip.media_id.removeprefix("frame:")
     ts = time.strftime("%Y%m%d%H%M%S")
+    tmp_dir = Path(project_dir_str) / "video" / "transitions" / f".tmp_{left_id}_{right_id}_{ts}"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    first_frame = str(tmp_dir / "first.jpg")
+    last_frame = str(tmp_dir / "last.jpg")
+    _extract_frame_at(left_abs, max(0.0, left_dur - 0.05), first_frame)
+    _extract_frame_at(right_abs, 0.0, last_frame)
+
     output_rel = (
         inp.output_rel_path
-        or f"video/transitions/{left_id}_to_{right_id}_{inp.kind}_{ts}.mp4"
+        or f"video/transitions/{left_id}_to_{right_id}_{ts}.mp4"
     )
     output_abs = os.path.join(project_dir_str, output_rel)
     os.makedirs(os.path.dirname(output_abs), exist_ok=True)
 
-    # xfade starts at (left_dur - T) in the output timeline so the left
-    # clip plays fully until T seconds before its end, then crossfades
-    # into the right clip's opening T seconds.
-    offset = left_dur - t_seconds
-    filter_complex = (
-        f"[0:v][1:v]xfade=transition={inp.kind}:duration={t_seconds:.3f}:offset={offset:.3f}"
-    )
-    args: list[str] = [
-        "-y",
-        "-i", left_abs,
-        "-i", right_abs,
-        "-filter_complex", filter_complex,
-        # Strip audio for v1 — composing audio tracks across a crossfade
-        # adds complexity we don't need for the preview.
-        "-an",
-        output_abs,
-    ]
-    result = run_ffmpeg(args, step_label="transition_clips_render")
-    if result.returncode != 0:
-        raise RuntimeError(f"ffmpeg failed: {(result.stderr or '').strip()[:500]}")
+    own_client = http_client is None
+    client = http_client or httpx.AsyncClient(timeout=DEFAULT_HTTP_TIMEOUT_SECONDS)
+    try:
+        first_uri = await _upload_via_sidecar(sidecar_url, first_frame, client)
+        last_uri = await _upload_via_sidecar(sidecar_url, last_frame, client)
 
-    output_duration = left_dur + right_dur - t_seconds
-    logger.info(
-        "transition_clips: rendered %s (%.2fs total, %s transition %dms)",
-        output_rel,
-        output_duration,
-        inp.kind,
-        inp.duration_ms,
+        pred_input: dict[str, Any] = {
+            "prompt": _build_prompt(inp.user_prompt),
+            "image": first_uri,
+            "last_frame_image": last_uri,
+            "duration": int(inp.duration_seconds) if inp.duration_seconds != -1.0 else -1,
+            "resolution": "720p",
+        }
+
+        pred = await _replicate_create_prediction(
+            client=client, model=SEEDANCE_MODEL, pred_input=pred_input, token=token,
+        )
+        prediction_id = pred.get("id")
+        if pred.get("status") not in ("succeeded", "failed", "canceled"):
+            pred = await _replicate_poll(client=client, prediction_id=prediction_id, token=token)
+        if pred.get("status") != "succeeded":
+            raise RuntimeError(f"seedance failed: {pred.get('error') or pred}")
+
+        out = pred.get("output")
+        output_url = out if isinstance(out, str) else (
+            next((item for item in out if isinstance(item, str)), "") if isinstance(out, list) else ""
+        )
+        if not output_url:
+            raise RuntimeError(f"seedance produced no output URL: {pred}")
+        await _download(output_url, output_abs, client)
+    finally:
+        if own_client:
+            await client.aclose()
+        # Best-effort cleanup of anchor frames
+        for p in (first_frame, last_frame):
+            try:
+                if os.path.exists(p):
+                    os.unlink(p)
+            except OSError:
+                pass
+        try:
+            tmp_dir.rmdir()
+        except OSError:
+            pass
+
+    # Split-and-weave: probe the seedance output's actual duration,
+    # split at the midpoint, and concat each half into its neighbor.
+    # The transition material now "sits in between" the two source
+    # clips — left clip ends with the first half of the fade, right
+    # clip starts with the second half. Playing them back-to-back
+    # shows the seedance fade exactly once.
+    trans_dur = _probe_duration(output_abs)
+    midpoint = trans_dur / 2.0
+    weave_tmp = Path(project_dir_str) / "video" / "transitions" / f".weave_{left_id}_{right_id}_{ts}"
+    weave_tmp.mkdir(parents=True, exist_ok=True)
+    first_half = str(weave_tmp / "first.mp4")
+    second_half = str(weave_tmp / "second.mp4")
+    _ffmpeg_trim(output_abs, 0.0, midpoint, first_half)
+    _ffmpeg_trim(output_abs, midpoint, trans_dur, second_half)
+
+    new_left_rel = (
+        f"video/clips/{left_id}_with_xfade_{ts}.mp4"
     )
+    new_right_rel = (
+        f"video/clips/{right_id}_with_xfade_{ts}.mp4"
+    )
+    new_left_abs = os.path.join(project_dir_str, new_left_rel)
+    new_right_abs = os.path.join(project_dir_str, new_right_rel)
+    os.makedirs(os.path.dirname(new_left_abs), exist_ok=True)
+    _ffmpeg_concat(left_abs, first_half, new_left_abs)
+    _ffmpeg_concat(second_half, right_abs, new_right_abs)
+
+    # Clean up weave temps; keep the raw transition clip at output_rel
+    # for audit (the user may want to inspect what seedance produced).
+    for p in (first_half, second_half):
+        try:
+            if os.path.exists(p):
+                os.unlink(p)
+        except OSError:
+            pass
+    try:
+        weave_tmp.rmdir()
+    except OSError:
+        pass
+
     return TransitionClipsResult(
-        output_rel_path=output_rel,
-        output_duration_seconds=output_duration,
+        transition_rel_path=output_rel,
+        new_left_rel_path=new_left_rel,
+        new_right_rel_path=new_right_rel,
+        prediction_id=prediction_id,
+        model=SEEDANCE_MODEL,
+        duration_seconds_requested=inp.duration_seconds,
         left_duration_seconds=left_dur,
         right_duration_seconds=right_dur,
-        transition_kind=inp.kind,
-        transition_duration_seconds=t_seconds,
+        transition_duration_seconds=trans_dur,
     )
 ```
 
@@ -130202,6 +133324,7 @@ from pipeline.graph.frame_dialogue import (
 from pipeline.graph.reference_collector import (
     ReferenceImageCollector,
     cast_bible_snapshot_for_frame,
+    resolve_cast_state_reference_path,
 )
 
 from pipeline.graph.store import GraphStore
@@ -130852,7 +133975,7 @@ def _is_single_subject_dialogue_coverage(packet, mode: str) -> bool:
 
 
 def _is_group_cast_frame(packet, mode: str) -> bool:
-    return mode == "standard" and _effective_subject_count(packet, mode) >= 3
+    return mode == "standard" and _effective_subject_count(packet, mode) > 5
 
 
 def _cast_name_tokens(graph: NarrativeGraph) -> set[str]:
@@ -130938,7 +134061,7 @@ def _image_location_lines(packet, *, mode: str, single_subject_dialogue: bool) -
 
 
 def _is_large_group_cast_frame(packet, mode: str) -> bool:
-    return _is_group_cast_frame(packet, mode) and _effective_subject_count(packet, mode) >= 6
+    return _is_group_cast_frame(packet, mode)
 
 
 def _image_cast_lines(packet, *, mode: str) -> list[str]:
@@ -132564,9 +135687,11 @@ def _frame_reference_images(
             None,
         )
         before = len(reference_images)
-        cast_ref = (
-            ((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else "")
-            or getattr(visible_item, "media_path", "")
+        cast_ref = resolve_cast_state_reference_path(
+            graph.cast.get(cast_id),
+            visible_item,
+            prompt_media_path=((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else ""),
+            project_dir=project_dir,
         )
         if not _prompt_is_cast_state_reference(cast_ref, cast_id):
             continue
@@ -134816,9 +137941,10 @@ from .api import (
     get_frame_prop_records,
 )
 from .schema import CastFrameRole, FrameCastVisible, NarrativeGraph
-from .schema_support import resolve_cast_state_tag
+from .schema_support import CAST_DEFAULT_AGE_TAG, resolve_cast_state_tag
 from .store import GraphStore
 from core.telemetry import current_run_id
+from media.paths import cast_variant_path
 
 logger = logging.getLogger("graph.reference_collector")
 
@@ -134844,6 +137970,128 @@ def _is_cast_state_reference_path(path: str | Path, cast_id: str = "") -> bool:
         and "cast/composites/" not in text
         and _path_basename_matches_id(path, cast_id)
     )
+
+
+def _dedupe_text(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    result: list[str] = []
+    for value in values:
+        text = str(value or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        result.append(text)
+    return result
+
+
+def _cast_reference_state_tag(cast_state: Any | None, explicit_state_tag: str = "") -> str:
+    if explicit_state_tag:
+        return _state_token(explicit_state_tag)
+    if cast_state is None:
+        return "base"
+    return _state_token(
+        resolve_cast_state_tag(
+            str(getattr(cast_state, "active_state_tag", "") or ""),
+            str(getattr(cast_state, "state", "") or ""),
+        )
+        or getattr(cast_state, "clothing_state", "")
+    )
+
+
+def _cast_reference_age_tags(cast: Any | None, cast_state: Any | None, explicit_age_tag: str = "") -> list[str]:
+    return _dedupe_text([
+        explicit_age_tag,
+        str(getattr(cast_state, "active_age", "") or "") if cast_state is not None else "",
+        str(getattr(cast, "age", "") or "") if cast is not None else "",
+        CAST_DEFAULT_AGE_TAG,
+    ])
+
+
+def _path_exists_under_project(project_dir: str | Path | None, rel_path: str) -> bool:
+    if not rel_path:
+        return False
+    if project_dir is None:
+        return False
+    path = Path(rel_path)
+    if not path.is_absolute():
+        path = Path(project_dir) / path
+    return path.exists()
+
+
+def _cast_variant_candidates(cast_id: str, state_tag: str, age_tag: str) -> list[str]:
+    if not cast_id or not state_tag:
+        return []
+    return [
+        cast_variant_path(cast_id, state_tag, suffix, age_tag=age_tag)
+        for suffix in (".png", ".jpg", ".jpeg", ".webp")
+    ]
+
+
+def resolve_cast_state_reference_path(
+    cast: Any | None,
+    cast_state: Any | None = None,
+    *,
+    prompt_media_path: str = "",
+    state_tag: str = "",
+    age_tag: str = "",
+    project_dir: str | Path | None = None,
+) -> str:
+    """Resolve the direct cast-state reference image for one frame appearance.
+
+    Frame references must target the state image addressed by the frame's
+    active state tag. Identity composites and stitched/group sheets are source
+    assets only; they are deliberately not returned here.
+    """
+    cast_id = str(
+        getattr(cast_state, "cast_id", "")
+        or getattr(cast, "cast_id", "")
+        or ""
+    ).strip()
+
+    resolved_state_tag = _cast_reference_state_tag(cast_state, state_tag)
+    age_tags = _cast_reference_age_tags(cast, cast_state, age_tag)
+
+    for age in age_tags:
+        age_variant = (getattr(cast, "age_variants", None) or {}).get(age) if cast is not None else None
+        variant = (getattr(age_variant, "states", None) or {}).get(resolved_state_tag) if age_variant is not None else None
+        for value in (
+            getattr(variant, "media_path", None) if variant is not None else None,
+            getattr(variant, "image_path", None) if variant is not None else None,
+        ):
+            text = str(value or "").strip()
+            if text and _is_cast_state_reference_path(text, cast_id):
+                return text
+
+        for candidate in _cast_variant_candidates(
+            cast_id,
+            resolved_state_tag,
+            "" if age == CAST_DEFAULT_AGE_TAG else age,
+        ):
+            if _path_exists_under_project(project_dir, candidate):
+                return candidate
+
+    variant = (getattr(cast, "state_variants", None) or {}).get(resolved_state_tag) if cast is not None else None
+    for value in (
+        getattr(variant, "media_path", None) if variant is not None else None,
+        getattr(variant, "image_path", None) if variant is not None else None,
+    ):
+        text = str(value or "").strip()
+        if text and _is_cast_state_reference_path(text, cast_id):
+            return text
+
+    for candidate in _cast_variant_candidates(cast_id, resolved_state_tag, ""):
+        if _path_exists_under_project(project_dir, candidate):
+            return candidate
+
+    for value in (
+        getattr(cast_state, "media_path", None) if cast_state is not None else None,
+        prompt_media_path,
+    ):
+        text = str(value or "").strip()
+        if text and _is_cast_state_reference_path(text, cast_id):
+            return text
+
+    return ""
 
 
 def _is_prop_state_reference_path(path: str | Path, prop_id: str = "") -> bool:
@@ -135563,26 +138811,33 @@ class ReferenceImageCollector:
                 )
                 continue
 
-            media_path = str(getattr(cs, "media_path", "") or "").strip()
-            if not media_path and prompt_node is not None:
-                media_path = str((prompt_node.cast_media_paths or {}).get(cs.cast_id) or "").strip()
+            frame_media_path = str(getattr(cs, "media_path", "") or "").strip()
+            prompt_media_path = str((prompt_node.cast_media_paths or {}).get(cs.cast_id) or "").strip() if prompt_node is not None else ""
+            media_path = resolve_cast_state_reference_path(
+                cast,
+                cs,
+                prompt_media_path=prompt_media_path,
+                project_dir=self.project_dir,
+            )
             if media_path:
-                if _is_cast_state_reference_path(media_path, cs.cast_id):
-                    entries.append((cs, self._to_absolute(media_path)))
-                else:
-                    logger.warning(
-                        "Cast '%s' in frame '%s' reference '%s' is not a cast state image; skipping",
-                        cs.cast_id,
-                        frame_id,
-                        media_path,
-                    )
+                entries.append((cs, self._to_absolute(media_path)))
                 continue
 
-            logger.warning(
-                "Cast '%s' in frame '%s' has no frame-owned media_path; skipping cast reference",
-                cs.cast_id,
-                frame_id,
-            )
+            invalid_media_path = frame_media_path or prompt_media_path
+            if invalid_media_path:
+                logger.warning(
+                    "Cast '%s' in frame '%s' reference '%s' is not a direct cast state image; skipping",
+                    cs.cast_id,
+                    frame_id,
+                    invalid_media_path,
+                )
+            else:
+                logger.warning(
+                    "Cast '%s' in frame '%s' has no direct state reference for tag '%s'; skipping cast reference",
+                    cs.cast_id,
+                    frame_id,
+                    _cast_reference_state_tag(cs),
+                )
 
         return entries
 
@@ -135795,6 +139050,7 @@ from media.paths import validate_graph_media_path
 from core.telemetry import iso_now
 
 from .materializer import materialize_manifest
+from .reference_collector import resolve_cast_state_reference_path
 from .schema import NarrativeGraph, Provenance
 from .schema_support import resolve_cast_state_tag
 from .store import GraphStore
@@ -136009,33 +139265,19 @@ def _is_cast_state_reference_path(value: object, cast_id: str = "") -> bool:
     )
 
 
-def _cast_state_media_path(cast: object | None, state_tag: str, *, age_tag: str = "") -> str:
-    if cast is None:
-        return ""
-    cast_id = str(getattr(cast, "cast_id", "") or "").strip()
-    tag = _state_tag_text(state_tag)
-    age = str(age_tag or "").strip()
-    age_variant = None
-    age_variant = (getattr(cast, "age_variants", None) or {}).get(age or "default")
-    variant = (getattr(age_variant, "states", None) or {}).get(tag) if age_variant is not None else None
-    if variant is None:
-        variant = (getattr(cast, "state_variants", None) or {}).get(tag)
-    for value in (
-        getattr(variant, "media_path", None) if variant is not None else None,
-        getattr(variant, "image_path", None) if variant is not None else None,
-    ):
-        text = str(value or "").strip()
-        if text and _is_cast_state_reference_path(text, cast_id):
-            return text
-    if age_variant is not None and tag == "base":
-        for value in (
-            getattr(age_variant, "media_path", None),
-            getattr(age_variant, "image_path", None),
-        ):
-            text = str(value or "").strip()
-            if text and _is_cast_state_reference_path(text, cast_id):
-                return text
-    return ""
+def _cast_state_media_path(
+    cast: object | None,
+    state_tag: str,
+    *,
+    age_tag: str = "",
+    project_dir: str | Path | None = None,
+) -> str:
+    return resolve_cast_state_reference_path(
+        cast,
+        state_tag=_state_tag_text(state_tag),
+        age_tag=age_tag,
+        project_dir=project_dir,
+    )
 
 
 def _prop_state_tag(prop: object | None, visible: object) -> str:
@@ -136201,7 +139443,11 @@ def propagate_prop_state_continuity(graph: NarrativeGraph) -> int:
     return changed
 
 
-def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
+def refresh_frame_cast_media_paths(
+    graph: NarrativeGraph,
+    *,
+    project_dir: str | Path | None = None,
+) -> int:
     """Fill frame-owned cast reference paths from active cast state variants.
 
     Frame generation reads `FrameCastVisible.media_path` and
@@ -136228,7 +139474,7 @@ def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
             )
             age_tag = str(getattr(visible, "active_age", "") or "").strip()
             cast = (getattr(graph, "cast", {}) or {}).get(cast_id)
-            desired = _cast_state_media_path(cast, state_tag, age_tag=age_tag)
+            desired = _cast_state_media_path(cast, state_tag, age_tag=age_tag, project_dir=project_dir)
             current = str(getattr(visible, "media_path", "") or "").strip()
             if not desired:
                 if current.startswith("cast/composites/"):
@@ -136237,12 +139483,7 @@ def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
                 if prompt_node is not None and prompt_cast_paths.pop(cast_id, None):
                     changed += 1
                 continue
-            should_replace = (
-                not current
-                or current == str(getattr(cast, "composite_path", "") or "").strip()
-                or current.startswith("cast/composites/")
-            )
-            if current != desired and should_replace:
+            if current != desired:
                 visible.media_path = desired
                 current = desired
                 changed += 1
@@ -136478,7 +139719,7 @@ def save_graph_projection(
     propagate_prop_state_continuity(graph)
     backfill_frame_dialogue_cast_ids(graph)
     propagate_dialogue_environment_continuity(graph)
-    refresh_frame_cast_media_paths(graph)
+    refresh_frame_cast_media_paths(graph, project_dir=project_path)
     refresh_frame_prop_media_paths(graph)
     refresh_frame_location_media_paths(graph)
     graph_store.save(graph)
@@ -151117,6 +154358,661 @@ def record_replicate_call(
             f.write(line + "\n")
 ```
 
+## `pipeline/llm/media_tools_agent.py`
+
+```python
+"""Morpheus chat-agent bindings for the Media-Tools surface.
+
+Surfaces every media-tool operation, skill, and read primitive as a
+function-calling tool the chat agent can invoke via natural language.
+Read tools are pure synchronous calls into the persistence-backed
+context layer. Mutating tools wrap the async skill / operation
+entrypoints with ``asyncio.run`` — the executor is sync (the chat
+agent loop is not inside an event loop), so this is safe.
+
+Surface, in the same grouping the spec defines:
+
+Read (context-query layer):
+    read_timeline_state      → ordered frame list + per-slot media refs
+    read_creative_brief      → project's creative brief snapshot
+    read_frame_media         → per-frame head image metadata
+    list_frame_revisions     → 0..3 prior versions of a frame (size + path)
+
+Mutate (skills):
+    edit_frame               → single-frame edit + commit
+    regenerate_frame         → re-render from stored prompt + commit
+    extend_clip              → extend a video clip + commit
+    revert_frame             → swap head ↔ rev_0
+    restore_frame_revision   → rotate any rev_N into the head slot
+    transition_clips         → seedance AI transition (standalone preview)
+    add_frame                → generate candidate + manifest splice
+
+Operation:
+    run_mass_edit            → dispatch the chunked operation; returns
+                               MassEditResult inline (the agent waits)
+
+The chat agent owns the framing — these tools just do the mechanical
+work. No LLM reasoning lives inside any tool body.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from pathlib import Path
+from typing import Any, Callable
+
+import httpx
+
+
+logger = logging.getLogger("pipeline.llm.media_tools_agent")
+
+
+def build_media_tools_agent_tools() -> list[dict[str, Any]]:
+    """OpenAI-style tool specs for the chat agent's function-calling surface."""
+    return [
+        {
+            "type": "function",
+            "name": "read_timeline_state",
+            "description": "Return the project's timeline as an ordered list of frames with per-slot media references. Use this to ground reasoning before suggesting any frame-level edit.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+        {
+            "type": "function",
+            "name": "read_creative_brief",
+            "description": "Return the project's creative brief (title, logline, synopsis, tone, genre, source documents).",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+        {
+            "type": "function",
+            "name": "read_frame_media",
+            "description": "Return head-image metadata for a single frame: rel_path, local_abs_path, local_exists, storage_object_path, checksum_sha256. Use to confirm a frame's media is local before triggering an edit.",
+            "parameters": {
+                "type": "object",
+                "properties": {"frame_id": {"type": "string"}},
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "list_frame_revisions",
+            "description": "Return the ≤3 retained prior revisions of a frame as {index, rel_path, size_bytes}. Use to decide whether revert/restore is available.",
+            "parameters": {
+                "type": "object",
+                "properties": {"frame_id": {"type": "string"}},
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "edit_frame",
+            "description": "Apply a user-style edit prompt to a frame's head image. The prior bytes are archived to the 3-deep revision stack and the new render becomes the new head. Returns the new artifact + commit_id.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "user_prompt": {"type": "string", "minLength": 1},
+                },
+                "required": ["frame_id", "user_prompt"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_frame",
+            "description": "Re-render a frame from its stored prompt (clean re-roll). Optional override prompt + seed. Same commit semantics as edit_frame.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "prompt": {"type": "string"},
+                    "reuse_seed": {"type": "boolean"},
+                    "seed": {"type": "integer"},
+                },
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "extend_clip",
+            "description": "Extend a video clip by N seconds (1..15) via /internal/extend-video. Optional motion / mood prompt biases the continuation.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "extend_seconds": {"type": "number", "minimum": 0.5, "maximum": 15},
+                    "prompt": {"type": "string"},
+                },
+                "required": ["frame_id", "extend_seconds"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "revert_frame",
+            "description": "One-step undo. Swaps the current head with rev_0. Calling twice returns to the original state.",
+            "parameters": {
+                "type": "object",
+                "properties": {"frame_id": {"type": "string"}},
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "restore_frame_revision",
+            "description": "Rotate a specific revision (index 0..2) back into the head slot. The displaced head moves to rev_0; intermediate revisions shift down.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "index": {"type": "integer", "minimum": 0, "maximum": 2},
+                },
+                "required": ["frame_id", "index"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "transition_clips",
+            "description": "Generate an AI transition between two adjacent video clips via Replicate bytedance/seedance-2.0-fast. Uses the last frame of the left clip and first frame of the right clip as anchors plus a baked-in organic-flow prompt. Returns the path of the new transition preview clip (timeline integration is manual).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "left_frame_id": {"type": "string"},
+                    "right_frame_id": {"type": "string"},
+                    "duration_seconds": {
+                        "type": "number",
+                        "description": "-1 lets the model choose; otherwise 2..10",
+                    },
+                    "user_prompt": {"type": "string", "description": "Optional additional direction"},
+                },
+                "required": ["left_frame_id", "right_frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "add_frame",
+            "description": "Generate a new candidate image from a prompt and splice it into project_manifest.json between the chosen anchors. Bumps subsequent sequenceIndex and inherits scene/cast/location from the neighbor.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prompt": {"type": "string", "minLength": 1},
+                    "after_frame_id": {"type": "string"},
+                    "before_frame_id": {"type": "string"},
+                    "size": {"type": "string"},
+                },
+                "required": ["prompt"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "run_mass_edit",
+            "description": "Dispatch the chunked mass_edit operation: vision-evaluator pass across ≤8-frame chunks, per-frame edit_media fan-out, per-chunk atomic manifest commit. Runs inline and returns the full MassEditResult when complete. Use for sweeping a project for visual consistency.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Scope. Omit to apply to all timeline frames.",
+                    },
+                    "chunk_size": {"type": "integer", "minimum": 1, "maximum": 8},
+                },
+                "required": [],
+            },
+        },
+        {
+            "type": "function",
+            "name": "transform_media",
+            "description": (
+                "Server-side ffmpeg transform on a frame's head media. Pick kind: "
+                "aspect_ratio (pad/crop/stretch to a target ratio like '9:16'), "
+                "video_codec (h264/h265/vp9/prores re-encode), "
+                "image_format (png/jpg/webp re-encode at quality), "
+                "thumbnail (extract a still from a video at a timestamp), "
+                "strip_audio (remove the audio track from a video), "
+                "extract_audio (pull the audio track to mp3/wav/aac/opus). "
+                "Always additive: writes a new versioned sibling next to the source."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "media_kind": {"type": "string", "enum": ["image", "video"]},
+                    "kind": {
+                        "type": "string",
+                        "enum": [
+                            "aspect_ratio", "video_codec", "image_format",
+                            "thumbnail", "strip_audio", "extract_audio",
+                        ],
+                    },
+                    "target_aspect": {"type": "string", "description": "e.g. '16:9', '9:16', '1:1'"},
+                    "aspect_mode": {"type": "string", "enum": ["pad", "crop", "stretch"]},
+                    "target_video_codec": {
+                        "type": "string",
+                        "enum": ["h264", "h265", "vp9", "prores"],
+                    },
+                    "target_image_format": {
+                        "type": "string",
+                        "enum": ["png", "jpg", "jpeg", "webp"],
+                    },
+                    "target_audio_codec": {
+                        "type": "string",
+                        "enum": ["aac", "mp3", "wav", "opus"],
+                    },
+                    "image_quality": {"type": "integer", "minimum": 1, "maximum": 100},
+                    "thumbnail_at_seconds": {"type": "number", "minimum": 0},
+                    "thumbnail_width": {"type": "integer", "minimum": 1, "maximum": 4096},
+                    "keep_audio": {"type": "boolean"},
+                },
+                "required": ["frame_id", "kind"],
+            },
+        },
+    ]
+
+
+def _owner_user_id_from(project_root: Path) -> str:
+    # PROJECTS_ROOT / {owner_user_id} / {project_id}
+    try:
+        return project_root.resolve().parent.name
+    except Exception:
+        return ""
+
+
+def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable[..., Any]]:
+    """Sync handlers the executor's tool_map merges in.
+
+    Each handler accepts **kwargs (matching the project_tools.py
+    convention), runs the underlying async skill / operation via
+    ``asyncio.run``, and returns a JSON-serializable dict.
+    """
+
+    # Local imports keep optional deps out of the project_tools.py
+    # critical path until an agent actually invokes a media tool.
+    from pipeline.agent.context.read_creative_brief import read_creative_brief
+    from pipeline.agent.context.read_media_metadata import read_media_metadata
+    from pipeline.agent.context.read_timeline_state import read_timeline_state
+    from pipeline.agent.operations.mass_edit.commit import (
+        EditPair, commit_chunk_edits,
+    )
+    from pipeline.agent.operations.mass_edit.operation import run_mass_edit
+    from pipeline.agent.operations.mass_edit.schema import (
+        FrameScope, MassEditInput,
+    )
+    from pipeline.agent.operations.media_tools.revisions import (
+        restore_revision_at_index,
+        revision_paths,
+    )
+    from pipeline.agent.operations.media_tools.sidecar import (
+        resolve_sidecar_url,
+    )
+    from pipeline.agent.skills.media_tools._schema import MediaRef
+    from pipeline.agent.skills.media_tools.add_frame import (
+        AddFrameInput, run_add_frame,
+    )
+    from pipeline.agent.skills.media_tools.edit_media import (
+        EditMediaInput, run_edit_media,
+    )
+    from pipeline.agent.skills.media_tools.extend_clip import (
+        ExtendClipInput, run_extend_clip,
+    )
+    from pipeline.agent.skills.media_tools.regenerate_media import (
+        RegenerateMediaInput, run_regenerate_media,
+    )
+    from pipeline.agent.skills.media_tools.revert_media import (
+        RevertMediaInput, run_revert_media,
+    )
+    from pipeline.agent.skills.media_tools.transform_media import (
+        TransformMediaInput, run_transform_media,
+    )
+    from pipeline.agent.skills.media_tools.transition_clips import (
+        TransitionClipsInput, run_transition_clips,
+    )
+    from media.paths import frame_image_path, frame_video_path
+    from pipeline.llm.xai_client import XAIClient
+
+    project_dir = project_root.resolve()
+    project_id = project_dir.name
+    owner_user_id = _owner_user_id_from(project_dir)
+
+    def _media_ref_for_frame(frame_id: str, kind: str = "image") -> MediaRef:
+        rel = frame_image_path(frame_id) if kind == "image" else frame_video_path(frame_id)
+        return MediaRef(
+            project_id=project_id,
+            media_id=f"frame:{frame_id}",
+            kind=kind,
+            rel_path=rel,
+        )
+
+    def _sidecar_url() -> str:
+        # The chat agent runs in the per-project sidecar's own process,
+        # so SW_SERVER_URL already points at the local sidecar. Use it
+        # if set. Fall back to the gateway's runtime resolver (only
+        # available in gateway context).
+        env_url = os.environ.get("SW_SERVER_URL")
+        if env_url:
+            return env_url.rstrip("/")
+        return asyncio.run(resolve_sidecar_url(project_id, project_dir))
+
+    # ---- Read tools (pure sync where possible) ----
+
+    def _read_timeline() -> dict[str, Any]:
+        return read_timeline_state(project_id, project_dir).body
+
+    def _read_brief() -> dict[str, Any]:
+        return read_creative_brief(project_id, project_dir).body
+
+    def _read_frame_media(*, frame_id: str) -> dict[str, Any]:
+        snap = asyncio.run(read_media_metadata(project_id, project_dir, frame_id))
+        return snap.body
+
+    def _list_frame_revisions(*, frame_id: str) -> dict[str, Any]:
+        head_rel = frame_image_path(frame_id)
+        revs = revision_paths(project_dir, head_rel)
+        return {
+            "frame_id": frame_id,
+            "revisions": [
+                {
+                    "index": i,
+                    "rel_path": str(p.relative_to(project_dir)),
+                    "size_bytes": p.stat().st_size if p.exists() else 0,
+                }
+                for i, p in enumerate(revs)
+            ],
+        }
+
+    # ---- Mutating skills (async-wrapped) ----
+
+    def _edit_frame(*, frame_id: str, user_prompt: str) -> dict[str, Any]:
+        head_rel = frame_image_path(frame_id)
+        async def go() -> dict[str, Any]:
+            env_url = os.environ.get("SW_SERVER_URL")
+            sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
+            async with httpx.AsyncClient(timeout=300.0) as http:
+                result = await run_edit_media(
+                    inp=EditMediaInput(
+                        media_ref=_media_ref_for_frame(frame_id),
+                        user_prompt=user_prompt,
+                    ),
+                    project_dir=project_dir,
+                    sidecar_url=sidecar_url,
+                    http_client=http,
+                )
+            outcome = commit_chunk_edits(
+                project_dir,
+                [EditPair(head_rel_path=head_rel, new_artifact_rel_path=result.output_rel_path)],
+            )
+            return {
+                "frame_id": frame_id,
+                "head_rel_path": head_rel,
+                "artifact_id": result.artifact_id,
+                "prediction_id": result.prediction_id,
+                "model": result.model,
+                "manifest_commit_id": outcome.commit_id,
+                "committed": not outcome.failed_pairs,
+                "failure": outcome.failed_pairs[0][1] if outcome.failed_pairs else None,
+            }
+        return asyncio.run(go())
+
+    def _regenerate_frame(
+        *, frame_id: str, prompt: str | None = None,
+        reuse_seed: bool = False, seed: int | None = None,
+    ) -> dict[str, Any]:
+        head_rel = frame_image_path(frame_id)
+        async def go() -> dict[str, Any]:
+            effective_prompt = prompt
+            if not effective_prompt:
+                snap = read_timeline_state(project_id, project_dir)
+                for frame in snap.body.get("frames") or []:
+                    fid = frame.get("id") or frame.get("frameId") or frame.get("frame_id")
+                    if fid == frame_id:
+                        effective_prompt = frame.get("prompt") or frame.get("prompt_text") or ""
+                        break
+            if not effective_prompt:
+                return {"error": f"frame {frame_id} has no prompt; pass one explicitly"}
+            env_url = os.environ.get("SW_SERVER_URL")
+            sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
+            async with httpx.AsyncClient(timeout=300.0) as http:
+                result = await run_regenerate_media(
+                    inp=RegenerateMediaInput(
+                        media_ref=_media_ref_for_frame(frame_id),
+                        prompt=effective_prompt,
+                        reuse_seed=reuse_seed,
+                        seed=seed,
+                    ),
+                    project_dir=project_dir,
+                    sidecar_url=sidecar_url,
+                    http_client=http,
+                )
+            outcome = commit_chunk_edits(
+                project_dir,
+                [EditPair(head_rel_path=head_rel, new_artifact_rel_path=result.output_rel_path)],
+            )
+            return {
+                "frame_id": frame_id,
+                "head_rel_path": head_rel,
+                "prediction_id": result.prediction_id,
+                "model": result.model,
+                "manifest_commit_id": outcome.commit_id,
+                "prompt_used": effective_prompt,
+                "committed": not outcome.failed_pairs,
+            }
+        return asyncio.run(go())
+
+    def _extend_clip(*, frame_id: str, extend_seconds: float, prompt: str = "") -> dict[str, Any]:
+        head_rel = frame_video_path(frame_id)
+        async def go() -> dict[str, Any]:
+            env_url = os.environ.get("SW_SERVER_URL")
+            sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
+            async with httpx.AsyncClient(timeout=600.0) as http:
+                result = await run_extend_clip(
+                    inp=ExtendClipInput(
+                        media_ref=_media_ref_for_frame(frame_id, kind="video"),
+                        extend_seconds=extend_seconds,
+                        prompt=prompt,
+                    ),
+                    project_dir=project_dir,
+                    sidecar_url=sidecar_url,
+                    http_client=http,
+                )
+            outcome = commit_chunk_edits(
+                project_dir,
+                [EditPair(head_rel_path=head_rel, new_artifact_rel_path=result.output_rel_path)],
+            )
+            return {
+                "frame_id": frame_id,
+                "head_rel_path": head_rel,
+                "added_seconds": result.added_seconds,
+                "prediction_id": result.prediction_id,
+                "model": result.model,
+                "manifest_commit_id": outcome.commit_id,
+                "committed": not outcome.failed_pairs,
+            }
+        return asyncio.run(go())
+
+    def _revert_frame(*, frame_id: str) -> dict[str, Any]:
+        result = run_revert_media(
+            inp=RevertMediaInput(media_ref=_media_ref_for_frame(frame_id), steps_back=1),
+            project_dir=project_dir,
+        )
+        return {
+            "frame_id": frame_id,
+            "head_rel_path": result.head_rel_path,
+            "reverted": result.reverted,
+            "revisions_remaining": result.revisions_remaining,
+        }
+
+    def _restore_frame_revision(*, frame_id: str, index: int) -> dict[str, Any]:
+        head_rel = frame_image_path(frame_id)
+        out = restore_revision_at_index(project_dir, head_rel, int(index))
+        if out is None:
+            return {"frame_id": frame_id, "restored": False, "reason": f"rev_{index} not present"}
+        return {"frame_id": frame_id, "restored": True, "restored_index": int(index)}
+
+    def _transition_clips(
+        *, left_frame_id: str, right_frame_id: str,
+        duration_seconds: float = -1.0, user_prompt: str = "",
+    ) -> dict[str, Any]:
+        async def go() -> dict[str, Any]:
+            env_url = os.environ.get("SW_SERVER_URL")
+            sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
+            async with httpx.AsyncClient(timeout=900.0) as http:
+                result = await run_transition_clips(
+                    inp=TransitionClipsInput(
+                        left_clip=_media_ref_for_frame(left_frame_id, kind="video"),
+                        right_clip=_media_ref_for_frame(right_frame_id, kind="video"),
+                        duration_seconds=duration_seconds,
+                        user_prompt=user_prompt,
+                    ),
+                    project_dir=project_dir,
+                    sidecar_url=sidecar_url,
+                    http_client=http,
+                )
+            return {
+                "output_rel_path": result.output_rel_path,
+                "prediction_id": result.prediction_id,
+                "model": result.model,
+                "left_duration_seconds": result.left_duration_seconds,
+                "right_duration_seconds": result.right_duration_seconds,
+            }
+        return asyncio.run(go())
+
+    def _add_frame(
+        *, prompt: str, after_frame_id: str | None = None,
+        before_frame_id: str | None = None, size: str = "landscape_16_9",
+    ) -> dict[str, Any]:
+        async def go() -> dict[str, Any]:
+            env_url = os.environ.get("SW_SERVER_URL")
+            sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
+            async with httpx.AsyncClient(timeout=180.0) as http:
+                result = await run_add_frame(
+                    inp=AddFrameInput(
+                        project_id=project_id,
+                        prompt=prompt,
+                        after_frame_id=after_frame_id,
+                        before_frame_id=before_frame_id,
+                        size=size,
+                    ),
+                    project_dir=project_dir,
+                    sidecar_url=sidecar_url,
+                    http_client=http,
+                )
+            return {
+                "frame_id": result.frame_id,
+                "output_rel_path": result.output_rel_path,
+                "sequence_index": result.sequence_index,
+                "inserted_in_manifest": result.inserted_in_manifest,
+                "prediction_id": result.prediction_id,
+                "model": result.model,
+            }
+        return asyncio.run(go())
+
+    def _transform_media(
+        *, frame_id: str, kind: str, media_kind: str = "image", **opts: Any,
+    ) -> dict[str, Any]:
+        media_ref = _media_ref_for_frame(frame_id, kind=media_kind)
+        payload: dict[str, Any] = {"media_ref": media_ref, "kind": kind}
+        # Forward only the kind-relevant options to keep the call lean.
+        for key in (
+            "target_aspect", "aspect_mode", "pad_color",
+            "target_video_codec", "keep_audio", "target_audio_codec",
+            "target_image_format", "image_quality",
+            "thumbnail_at_seconds", "thumbnail_width",
+        ):
+            if key in opts and opts[key] is not None:
+                payload[key] = opts[key]
+        try:
+            result = run_transform_media(
+                inp=TransformMediaInput(**payload),
+                project_dir=project_dir,
+            )
+        except FileNotFoundError as exc:
+            return {"error": str(exc)}
+        except ValueError as exc:
+            return {"error": str(exc)}
+        return {
+            "kind": result.kind,
+            "source_rel_path": result.source_media_ref.rel_path,
+            "output_rel_path": result.output_rel_path,
+            "output_size_bytes": result.output_size_bytes,
+            "output_media_kind": result.output_media_ref.kind,
+        }
+
+    def _run_mass_edit(
+        *, frame_ids: list[str] | None = None, chunk_size: int = 8,
+    ) -> dict[str, Any]:
+        scope: Any = "all_frames" if not frame_ids else FrameScope(frame_ids=list(frame_ids))
+        inp = MassEditInput(
+            project_id=project_id, scope=scope, chunk_size=int(chunk_size),
+        )
+        async def go() -> dict[str, Any]:
+            env_url = os.environ.get("SW_SERVER_URL")
+            sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
+            xai = XAIClient()
+            async with httpx.AsyncClient(timeout=900.0) as http:
+                result = await run_mass_edit(
+                    inp=inp, project_dir=project_dir, sidecar_url=sidecar_url,
+                    xai_client=xai, http_client=http,
+                )
+            return result.model_dump(mode="json")
+        return asyncio.run(go())
+
+    return {
+        "read_timeline_state": lambda **_: _read_timeline(),
+        "read_creative_brief": lambda **_: _read_brief(),
+        "read_frame_media": lambda **kw: _read_frame_media(frame_id=str(kw["frame_id"])),
+        "list_frame_revisions": lambda **kw: _list_frame_revisions(frame_id=str(kw["frame_id"])),
+        "edit_frame": lambda **kw: _edit_frame(
+            frame_id=str(kw["frame_id"]), user_prompt=str(kw["user_prompt"]),
+        ),
+        "regenerate_frame": lambda **kw: _regenerate_frame(
+            frame_id=str(kw["frame_id"]),
+            prompt=kw.get("prompt"),
+            reuse_seed=bool(kw.get("reuse_seed", False)),
+            seed=kw.get("seed"),
+        ),
+        "extend_clip": lambda **kw: _extend_clip(
+            frame_id=str(kw["frame_id"]),
+            extend_seconds=float(kw["extend_seconds"]),
+            prompt=str(kw.get("prompt") or ""),
+        ),
+        "revert_frame": lambda **kw: _revert_frame(frame_id=str(kw["frame_id"])),
+        "restore_frame_revision": lambda **kw: _restore_frame_revision(
+            frame_id=str(kw["frame_id"]),
+            index=int(kw["index"]),
+        ),
+        "transition_clips": lambda **kw: _transition_clips(
+            left_frame_id=str(kw["left_frame_id"]),
+            right_frame_id=str(kw["right_frame_id"]),
+            duration_seconds=float(kw.get("duration_seconds", -1.0)),
+            user_prompt=str(kw.get("user_prompt") or ""),
+        ),
+        "add_frame": lambda **kw: _add_frame(
+            prompt=str(kw["prompt"]),
+            after_frame_id=kw.get("after_frame_id"),
+            before_frame_id=kw.get("before_frame_id"),
+            size=str(kw.get("size") or "landscape_16_9"),
+        ),
+        "run_mass_edit": lambda **kw: _run_mass_edit(
+            frame_ids=kw.get("frame_ids"),
+            chunk_size=int(kw.get("chunk_size", 8)),
+        ),
+        "transform_media": lambda **kw: _transform_media(
+            frame_id=str(kw["frame_id"]),
+            kind=str(kw["kind"]),
+            media_kind=str(kw.get("media_kind") or "image"),
+            target_aspect=kw.get("target_aspect"),
+            aspect_mode=kw.get("aspect_mode"),
+            pad_color=kw.get("pad_color"),
+            target_video_codec=kw.get("target_video_codec"),
+            keep_audio=kw.get("keep_audio"),
+            target_audio_codec=kw.get("target_audio_codec"),
+            target_image_format=kw.get("target_image_format"),
+            image_quality=kw.get("image_quality"),
+            thumbnail_at_seconds=kw.get("thumbnail_at_seconds"),
+            thumbnail_width=kw.get("thumbnail_width"),
+        ),
+    }
+```
+
 ## `pipeline/llm/morpheus_agent.py`
 
 ```python
@@ -151503,7 +155399,17 @@ OPERATIONAL:
             "so Phase 3+ rebuilds the graph from the new text.\n"
             "  - Versioning: list_stash_versions, restore_previous_version (version 0 = most recent, "
             "1 = the one before). Restoring re-stashes the current contents first, so it's reversible.\n"
-            "  - Media regen (downstream of text/graph): regenerate_frame_image, regenerate_cast_composite, "
+            "  - Media-tools surface (PREFERRED for frame/clip edits, ride the additive revert stack):\n"
+            "      edit_frame(frame_id, user_prompt) — apply a user-style prompt to a frame's head image.\n"
+            "      regenerate_frame(frame_id, prompt?, reuse_seed?) — re-render from the stored prompt.\n"
+            "      extend_clip(frame_id, extend_seconds, prompt?) — extend a video clip.\n"
+            "      revert_frame(frame_id) — one-step undo (swap head ↔ rev_0).\n"
+            "      restore_frame_revision(frame_id, index) — pick any specific 0..2 revision back to head.\n"
+            "      add_frame(prompt, after_frame_id?, before_frame_id?) — insert a new frame; splices manifest + graph.\n"
+            "      transition_clips(left_frame_id, right_frame_id, duration_seconds?, user_prompt?) — seedance AI transition woven into both clips.\n"
+            "      transform_media(frame_id, kind, ...options) — server-side ffmpeg transforms (aspect_ratio, video_codec, image_format, thumbnail, strip_audio, extract_audio).\n"
+            "    Plus reads: read_timeline_state, read_creative_brief, read_frame_media, list_frame_revisions.\n"
+            "  - Legacy media tools (kept for backward compat — prefer the media-tools surface above): regenerate_frame_image, regenerate_cast_composite, "
             "regenerate_location_reference, regenerate_prop_reference, regenerate_video_clip, "
             "generate_image_with_nanobanana, edit_image_with_nanobanana, generate_video_with_grok, "
             "extend_video_with_grok.\n"
@@ -152055,6 +155961,16 @@ _MUTATING_PROJECT_TOOLS = {
     "regenerate_prop_reference",
     "write_project_file",
     "append_project_file",
+    # Media-Tools surface — chat agent's mutating bindings (slice D + transforms)
+    "edit_frame",
+    "regenerate_frame",
+    "extend_clip",
+    "revert_frame",
+    "restore_frame_revision",
+    "transition_clips",
+    "add_frame",
+    "run_mass_edit",
+    "transform_media",
 }
 
 
@@ -152763,6 +156679,11 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
                 },
             },
         ])
+    # Media-Tools surface (slice D): append read + mutating bindings for
+    # the chat agent. The mutating subset is gated by allow_mutations
+    # below — read tools stay regardless.
+    from pipeline.llm.media_tools_agent import build_media_tools_agent_tools
+    tools.extend(build_media_tools_agent_tools())
     if not allow_mutations:
         tools = [tool for tool in tools if str(tool.get("name") or "") not in _MUTATING_PROJECT_TOOLS]
     return tools
@@ -154814,6 +158735,10 @@ def make_project_tool_executor(
             force=bool(kwargs.get("force", False)),
         ),
     }
+
+    # Media-Tools surface (slice D): merge in the chat-agent bindings.
+    from pipeline.llm.media_tools_agent import make_media_tools_agent_handlers
+    tool_map.update(make_media_tools_agent_handlers(project_root=project_root))
 
     def _execute(name: str, arguments_json: str) -> str:
         if name not in tool_map:
@@ -186919,6 +190844,84 @@ as $$
 $$;
 ```
 
+## `supabase/migrations/20260525170000_morpheuswire_media_revisions.sql`
+
+```
+-- Migration: media revisions audit table (Media-Tools slice)
+--
+-- Mirror of the local 3-deep revision stack that lives on disk at
+-- frames/composed/.revisions/<frame_id>/<frame_id>_rev_<idx>.<ext>.
+-- The local stack is the operational source of truth for the studio
+-- (rev_paths() reads it, restore_revision_at_index() rotates it). This
+-- table is a cross-device durable audit trail: every time an edit /
+-- regenerate / extend / mass_edit commit displaces a head onto rev_0,
+-- one row is written here. Existing rows are NOT mutated when reverts
+-- shuffle the local stack — the audit trail records every event, not
+-- the current snapshot.
+--
+-- Why: a user on a fresh machine pulling a project from storage gets
+-- the local stack regenerated by the existing mirror, but the
+-- per-revision provenance (prompt / model / prediction_id /
+-- commit_id) is otherwise lost. This row gives that history.
+
+create table if not exists public.morpheuswire_media_revisions (
+  id uuid primary key default gen_random_uuid(),
+  project_id text not null,
+  owner_user_id uuid,
+  media_id text not null,
+  head_rel_path text not null,
+  version_idx int not null check (version_idx >= 0 and version_idx <= 2),
+  storage_bucket text,
+  storage_object_path text,
+  local_rel_path text,
+  prompt text,
+  model text,
+  prediction_id text,
+  manifest_commit_id text,
+  origin text not null default 'media_tools'
+    check (origin in ('media_tools', 'mass_edit', 'manual', 'pipeline')),
+  created_at timestamptz not null default timezone('utc', now())
+);
+
+-- Newest-first scan per media slot.
+create index if not exists morpheuswire_media_revisions_lookup_idx
+  on public.morpheuswire_media_revisions (project_id, media_id, created_at desc);
+
+-- Per-project sweep (analytics, project-export bundling).
+create index if not exists morpheuswire_media_revisions_project_idx
+  on public.morpheuswire_media_revisions (project_id, created_at desc);
+
+-- Owner index for RLS scoping.
+create index if not exists morpheuswire_media_revisions_owner_idx
+  on public.morpheuswire_media_revisions (owner_user_id, created_at desc)
+  where owner_user_id is not null;
+
+-- RLS: owners read their own; service-role writes. Mirrors the pattern
+-- used by other morpheuswire_* tables.
+alter table public.morpheuswire_media_revisions enable row level security;
+
+drop policy if exists morpheuswire_media_revisions_owner_read on public.morpheuswire_media_revisions;
+create policy morpheuswire_media_revisions_owner_read
+  on public.morpheuswire_media_revisions
+  for select
+  using (
+    owner_user_id = auth.uid()
+    or auth.role() = 'service_role'
+  );
+
+drop policy if exists morpheuswire_media_revisions_service_write on public.morpheuswire_media_revisions;
+create policy morpheuswire_media_revisions_service_write
+  on public.morpheuswire_media_revisions
+  for insert
+  with check (auth.role() = 'service_role');
+
+comment on table public.morpheuswire_media_revisions is
+  'Audit trail of media-tool revisions. One row per displaced head '
+  'archived during edit/regenerate/extend/mass_edit. Local file '
+  'stack at frames/composed/.revisions/ remains the operational '
+  'source of truth; this table records per-event provenance.';
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -189851,6 +193854,40 @@ def test_save_graph_projection_uses_active_age_cast_state_paths(tmp_path: Path) 
     )
 
 
+def test_save_graph_projection_replaces_stale_direct_cast_media_path(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    graph.cast["cast_nova"].state_variants["base"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="base",
+        media_path="cast/variants/cast_nova_base.png",
+    )
+    graph.cast["cast_nova"].state_variants["bloodied"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="bloodied",
+        media_path="cast/variants/cast_nova_bloodied.png",
+    )
+    frame = graph.frames["f_001"]
+    frame.cast_visible[0].active_state_tag = "bloodied"
+    frame.cast_visible[0].state = "bloodied"
+    frame.cast_visible[0].media_path = "cast/variants/cast_nova_base.png"
+    graph.frame_prompt_nodes["f_001"] = FramePromptNode(
+        frame_id="f_001",
+        parent_beat_id=frame.parent_beat_id,
+        visible_cast_ids=["cast_nova"],
+        cast_media_paths={"cast_nova": "cast/variants/cast_nova_base.png"},
+        frame=frame,
+    )
+
+    save_graph_projection(graph, tmp_path)
+
+    saved = GraphStore(tmp_path).load()
+    assert saved.frames["f_001"].cast_visible[0].media_path == "cast/variants/cast_nova_bloodied.png"
+    assert (
+        saved.frame_prompt_nodes["f_001"].cast_media_paths["cast_nova"]
+        == "cast/variants/cast_nova_bloodied.png"
+    )
+
+
 def test_cast_reference_prompts_forbid_labels_and_extra_people(tmp_path: Path) -> None:
     module = _load_graph_generate_assets_module()
     graph = build_live_smoke_graph(tmp_path)
@@ -190864,6 +194901,35 @@ def test_frame_prompt_does_not_fallback_to_base_cast_composite(tmp_path: Path) -
 
     assert "cast/composites/cast_nova_ref.png" not in prompt_data["reference_images"]
     assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
+
+
+def test_frame_prompt_resolves_cast_reference_from_active_state_tag(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "cast/variants/cast_nova_alert_state.png")
+    graph.cast["cast_nova"].state_variants["alert_state"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="alert_state",
+        media_path="cast/variants/cast_nova_alert_state.png",
+    )
+    graph.frame_prompt_nodes.pop("f_001", None)
+    frame = graph.frames["f_001"]
+    frame.cast_visible = [
+        FrameCastVisible(
+            cast_id="cast_nova",
+            position="frame_center",
+            depth="foreground",
+            active_state_tag="alert_state",
+            state="alert_state",
+            media_path=None,
+        )
+    ]
+
+    refs = ReferenceImageCollector(graph, tmp_path).get_frame_references("f_001")
+    prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+
+    assert tmp_path / "cast/variants/cast_nova_alert_state.png" in refs.cast_composites
+    assert "cast/variants/cast_nova_alert_state.png" in prompt_data["reference_images"]
+    assert not any("cast/composites/" in path for path in prompt_data["reference_images"])
 
 
 def test_frame_references_prioritize_frame_owned_prop_state_and_sublocation_media(tmp_path: Path) -> None:
@@ -196791,6 +200857,335 @@ def test_cast_image_chain_falls_back_after_safety_filter() -> None:
     ]
 ```
 
+## `tests/test_media_tools_format_transforms.py`
+
+```python
+"""Round-trip tests for media/format_transforms.py.
+
+Synthesises tiny test inputs via ffmpeg (lavfi color source, sine wave
+audio) and runs each transform against them. Skipped automatically when
+ffmpeg isn't on PATH so CI runs without ffmpeg don't fail.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from media.format_transforms import (
+    convert_aspect_ratio,
+    convert_image_format,
+    convert_video_codec,
+    extract_audio,
+    extract_thumbnail,
+    probe_dimensions,
+    probe_duration_seconds,
+    strip_audio,
+)
+from pipeline.agent.skills.media_tools._schema import MediaRef
+from pipeline.agent.skills.media_tools.transform_media import (
+    TransformMediaInput,
+    run_transform_media,
+)
+
+
+pytestmark = pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+    reason="ffmpeg / ffprobe not on PATH",
+)
+
+
+@pytest.fixture()
+def tiny_video(tmp_path: Path) -> Path:
+    """A 2s 160x90 H264 mp4 with a 440Hz sine audio track."""
+    out = tmp_path / "tiny.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-y",
+            "-f", "lavfi", "-i", "color=red:s=160x90:r=10:d=2",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "64k",
+            "-t", "2",
+            str(out),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    assert out.exists() and out.stat().st_size > 0
+    return out
+
+
+@pytest.fixture()
+def tiny_image(tmp_path: Path) -> Path:
+    """A 320x180 solid-color PNG."""
+    out = tmp_path / "tiny.png"
+    subprocess.run(
+        [
+            "ffmpeg", "-y",
+            "-f", "lavfi", "-i", "color=blue:s=320x180:d=0.04",
+            "-frames:v", "1",
+            str(out),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    assert out.exists() and out.stat().st_size > 0
+    return out
+
+
+def test_probe_dimensions_and_duration(tiny_video: Path) -> None:
+    w, h = probe_dimensions(str(tiny_video))
+    assert (w, h) == (160, 90)
+    dur = probe_duration_seconds(str(tiny_video))
+    assert 1.5 < dur < 3.0
+
+
+def test_convert_aspect_ratio_pad_to_9x16(tmp_path: Path, tiny_video: Path) -> None:
+    out = tmp_path / "padded.mp4"
+    convert_aspect_ratio(str(tiny_video), str(out), "9:16", mode="pad")
+    w, h = probe_dimensions(str(out))
+    # 160 wide source padded into a 9:16 frame → height grows.
+    assert w == 160
+    assert abs(h - int(160 * 16 / 9)) <= 2  # rounding tolerance
+
+
+def test_convert_aspect_ratio_crop_to_1x1(tmp_path: Path, tiny_video: Path) -> None:
+    out = tmp_path / "cropped.mp4"
+    convert_aspect_ratio(str(tiny_video), str(out), "1:1", mode="crop")
+    w, h = probe_dimensions(str(out))
+    # Center-crop of 160x90 to 1:1 → 90x90.
+    assert (w, h) == (90, 90)
+
+
+def test_convert_video_codec_to_vp9_changes_container(tmp_path: Path, tiny_video: Path) -> None:
+    out = tmp_path / "vp9.webm"
+    convert_video_codec(str(tiny_video), str(out), "vp9", keep_audio=True, target_audio_codec="opus")
+    assert out.exists() and out.stat().st_size > 0
+    # Confirm we got a working video stream
+    w, h = probe_dimensions(str(out))
+    assert (w, h) == (160, 90)
+
+
+def test_convert_image_format_png_to_webp(tmp_path: Path, tiny_image: Path) -> None:
+    out = tmp_path / "tiny.webp"
+    convert_image_format(str(tiny_image), str(out), "webp", quality=80)
+    assert out.exists() and out.stat().st_size > 0
+
+
+def test_extract_thumbnail_at_one_second(tmp_path: Path, tiny_video: Path) -> None:
+    out = tmp_path / "thumb.jpg"
+    extract_thumbnail(str(tiny_video), str(out), at_seconds=1.0, width=80)
+    assert out.exists() and out.stat().st_size > 0
+
+
+def test_strip_audio_removes_track(tmp_path: Path, tiny_video: Path) -> None:
+    out = tmp_path / "muted.mp4"
+    strip_audio(str(tiny_video), str(out))
+    # Verify there's no audio stream
+    result = subprocess.run(
+        [
+            "ffprobe", "-v", "error",
+            "-select_streams", "a",
+            "-show_entries", "stream=codec_type",
+            "-of", "csv=p=0",
+            str(out),
+        ],
+        capture_output=True, text=True, check=True,
+    )
+    assert (result.stdout or "").strip() == ""
+
+
+def test_extract_audio_pulls_track(tmp_path: Path, tiny_video: Path) -> None:
+    out = tmp_path / "track.mp3"
+    extract_audio(str(tiny_video), str(out), target_codec="mp3")
+    assert out.exists() and out.stat().st_size > 0
+
+
+def test_transform_media_skill_end_to_end(tmp_path: Path, tiny_video: Path) -> None:
+    # Move tiny_video into a faux project structure
+    project_dir = tmp_path / "proj"
+    (project_dir / "video" / "clips").mkdir(parents=True)
+    src_rel = "video/clips/f_001.mp4"
+    (project_dir / src_rel).write_bytes(tiny_video.read_bytes())
+    ref = MediaRef(project_id="p1", media_id="frame:f_001", kind="video", rel_path=src_rel)
+    result = run_transform_media(
+        inp=TransformMediaInput(
+            media_ref=ref,
+            kind="aspect_ratio",
+            target_aspect="1:1",
+            aspect_mode="crop",
+        ),
+        project_dir=project_dir,
+    )
+    assert "aspect_ratio_" in result.output_rel_path
+    abs_out = project_dir / result.output_rel_path
+    assert abs_out.exists()
+    w, h = probe_dimensions(str(abs_out))
+    assert (w, h) == (90, 90)
+    # Source is intact (additive)
+    assert (project_dir / src_rel).read_bytes() == tiny_video.read_bytes()
+    assert result.output_size_bytes == abs_out.stat().st_size
+    assert result.source_media_ref == ref
+```
+
+## `tests/test_media_tools_import_rules.py`
+
+```python
+"""AST-enforced import rules for the Media-Tools subpackages.
+
+The spec (docs/build_specs/media_tools_plan.md) requires hard import
+boundaries between layers:
+
+- skills/media_tools/  -- mutate, may NOT import orchestrator, manifest_*,
+                          phase3_*, evaluators, operations, agent/context/
+- context/             -- read-only, may NOT import skills, evaluators,
+                          operations, or write to persistence
+- evaluators/          -- LLM-read, may NOT import skills, operations,
+                          context/read_* (must receive snapshots), or
+                          write to persistence
+
+This test scans each subpackage's source files with the ast module and
+fails if any forbidden import slips through.
+"""
+
+from __future__ import annotations
+
+import ast
+import pathlib
+
+import pytest
+
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def _module_files(rel_pkg: str) -> list[pathlib.Path]:
+    pkg = REPO_ROOT / rel_pkg
+    if not pkg.exists():
+        return []
+    return sorted(p for p in pkg.glob("**/*.py") if "__pycache__" not in p.parts)
+
+
+def _imported_names(file_path: pathlib.Path) -> set[str]:
+    tree = ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
+    out: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                out.add(alias.name)
+        elif isinstance(node, ast.ImportFrom):
+            if node.module:
+                # `from a.b import c` → record both 'a.b' and 'a.b.c' if it
+                # looks like a submodule import (heuristic: lowercase head).
+                out.add(node.module)
+                for alias in node.names:
+                    if alias.name and alias.name[:1].islower():
+                        out.add(f"{node.module}.{alias.name}")
+    return out
+
+
+def _assert_forbidden(file_path: pathlib.Path, imports: set[str], forbidden: list[str]) -> None:
+    for needle in forbidden:
+        bad = sorted(name for name in imports if name == needle or name.startswith(needle + "."))
+        assert not bad, (
+            f"{file_path.relative_to(REPO_ROOT)} imports forbidden module(s): "
+            + ", ".join(bad)
+        )
+
+
+# -- skills/media_tools/ --
+
+SKILLS_FORBIDDEN = [
+    "pipeline.orchestrator",
+    "pipeline.manifest",
+    "pipeline.manifest_runtime",
+    "pipeline.manifest_language",
+    "pipeline.manifest_language_assembly",
+    "pipeline.phase3_graph_builder",
+    "pipeline.phase3_postprocessing",
+    "pipeline.phase3_media_snapshot",
+    "pipeline.agent.evaluators",
+    # Forbid the operations layers but ALLOW shared utility helpers
+    # under operations/media_tools/ (revisions, sidecar) — those are
+    # mechanical helpers, not the operation/runner/commit chain that
+    # owns manifest mutation.
+    "pipeline.agent.operations.mass_edit.operation",
+    "pipeline.agent.operations.mass_edit.runner",
+    "pipeline.agent.operations.mass_edit.commit",
+]
+
+
+@pytest.mark.parametrize("py_file", _module_files("pipeline/agent/skills/media_tools"), ids=lambda p: p.name)
+def test_media_tools_skill_imports(py_file: pathlib.Path) -> None:
+    if py_file.name in ("__init__.py", "_schema.py"):
+        return
+    imports = _imported_names(py_file)
+    # Skills may import from agent.context._envelope (type-only) but not
+    # the read_* modules (must receive snapshots from operations, not fetch).
+    forbidden = list(SKILLS_FORBIDDEN)
+    bad_reads = sorted(
+        n for n in imports
+        if n.startswith("pipeline.agent.context.read_")
+    )
+    assert not bad_reads, (
+        f"{py_file.relative_to(REPO_ROOT)} imports read tool(s) directly; "
+        f"snapshots must arrive via OperationContext: {bad_reads}"
+    )
+    _assert_forbidden(py_file, imports, forbidden)
+
+
+# -- context/ --
+
+CONTEXT_FORBIDDEN = [
+    "pipeline.agent.skills",
+    "pipeline.agent.evaluators",
+    "pipeline.agent.operations",
+    "pipeline.orchestrator",
+]
+
+
+@pytest.mark.parametrize("py_file", _module_files("pipeline/agent/context"), ids=lambda p: p.name)
+def test_context_imports(py_file: pathlib.Path) -> None:
+    imports = _imported_names(py_file)
+    _assert_forbidden(py_file, imports, CONTEXT_FORBIDDEN)
+
+
+# -- evaluators/ --
+
+EVALUATORS_FORBIDDEN = [
+    "pipeline.agent.skills",
+    "pipeline.agent.operations.mass_edit.operation",
+    "pipeline.agent.operations.mass_edit.runner",
+    "pipeline.agent.operations.mass_edit.commit",
+    "pipeline.orchestrator",
+]
+
+
+@pytest.mark.parametrize("py_file", _module_files("pipeline/agent/evaluators"), ids=lambda p: p.name)
+def test_evaluator_imports(py_file: pathlib.Path) -> None:
+    if py_file.name in ("__init__.py", "_envelope.py"):
+        return
+    imports = _imported_names(py_file)
+    # Evaluators must receive snapshots, not fetch them.
+    bad_reads = sorted(
+        n for n in imports
+        if n.startswith("pipeline.agent.context.read_")
+    )
+    assert not bad_reads, (
+        f"{py_file.relative_to(REPO_ROOT)} imports read tool(s) directly; "
+        f"snapshots must arrive via the evaluator's typed input: {bad_reads}"
+    )
+    # mass_edit.schema is allowed (the form types) — but not the
+    # operation / runner / commit modules.
+    _assert_forbidden(py_file, imports, EVALUATORS_FORBIDDEN)
+```
+
 ## `tests/test_media_tools_review_regressions.py`
 
 ```python
@@ -196807,6 +201202,8 @@ os.environ["TMP"] = str(Path.cwd() / ".test-artifacts/runtime/tmp")
 os.environ["TEMP"] = str(Path.cwd() / ".test-artifacts/runtime/tmp")
 
 import pytest
+from fastapi import HTTPException
+from PIL import Image
 from pydantic import ValidationError
 
 import pipeline.agent.operations.mass_edit.commit as commit_module
@@ -196822,12 +201219,20 @@ from pipeline.agent.operations.mass_edit.operation import _resolve_chunk_media_r
 from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local
 from pipeline.agent.operations.mass_edit.schema import FrameEditDirective, FrameIssue
 from pipeline.agent.skills.media_tools._schema import MediaRef
+from pipeline.agent.skills.media_tools.add_frame import AddFrameInput, run_add_frame
+from pipeline.agent.skills.media_tools.edit_media import EditMediaInput, run_edit_media
+from pipeline.agent.skills.media_tools.regenerate_media import (
+    RegenerateMediaInput,
+    run_regenerate_media,
+)
 from pipeline.agent.skills.media_tools.revert_media import (
     RevertMediaInput,
     run_revert_media,
 )
+from pipeline.agent.skills.media_tools.transition_clips import TransitionClipsInput
 from persistence.media_revisions import archive_head
-from web.routes.media_tools import RevertFrameRequest
+from web.routes import media_tools as media_tools_routes
+from web.routes.media_tools import RevertFrameRequest, TransitionClipsRequest
 
 
 class FakeXAIClient:
@@ -196907,6 +201312,168 @@ class FakeAssetsPersistence:
         }
 
 
+class CapturingMediaToolResponse:
+    def __init__(self, output_path: Path) -> None:
+        self.output_path = output_path
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> dict[str, Any]:
+        return {
+            "path": str(self.output_path),
+            "prediction_id": "pred-1",
+            "model": "test-model",
+        }
+
+
+class CapturingMediaToolClient:
+    def __init__(self, output_path: Path) -> None:
+        self.output_path = output_path
+        self.posts: list[tuple[str, dict[str, Any]]] = []
+
+    async def post(self, url: str, json: dict[str, Any]) -> CapturingMediaToolResponse:
+        self.posts.append((url, json))
+        return CapturingMediaToolResponse(self.output_path)
+
+
+def test_reference_asset_boundary_allows_only_non_base_cast_state_assets() -> None:
+    assert media_tools_routes._is_reference_asset_rel_path("cast/variants/cast_nova_rain.png")
+    assert media_tools_routes._is_reference_asset_rel_path("cast/states/cast_nova_alert.webp")
+    assert not media_tools_routes._is_reference_asset_rel_path("cast/variants/cast_nova_base.png")
+    assert not media_tools_routes._is_reference_asset_rel_path("cast/composites/cast_nova_rain.png")
+
+    with pytest.raises(HTTPException):
+        media_tools_routes._normalize_reference_rel_path("cast/composites/cast_nova_rain.png")
+
+
+def test_replacement_media_size_comes_from_current_head_dimensions(tmp_path: Path) -> None:
+    landscape = tmp_path / "f_landscape.png"
+    portrait = tmp_path / "f_portrait.png"
+    square = tmp_path / "f_square.png"
+    Image.new("RGB", (160, 90), (20, 40, 60)).save(landscape, format="PNG")
+    Image.new("RGB", (96, 128), (20, 40, 60)).save(portrait, format="PNG")
+    Image.new("RGB", (96, 96), (20, 40, 60)).save(square, format="PNG")
+
+    assert media_tools_routes._media_size_for_image_path(landscape) == "landscape_16_9"
+    assert media_tools_routes._media_size_for_image_path(portrait) == "portrait_3_4"
+    assert media_tools_routes._media_size_for_image_path(square) == "square"
+
+
+def test_frame_mutation_response_includes_versioned_head_url(tmp_path: Path) -> None:
+    head_rel = "frames/composed/f_001_gen.png"
+    head = tmp_path / head_rel
+    head.parent.mkdir(parents=True)
+    head.write_bytes(b"new-head")
+
+    payload = media_tools_routes._frame_mutation_response(
+        project_dir=tmp_path,
+        frame_id="f_001",
+        head_rel=head_rel,
+        artifact_id="artifact-1",
+        prediction_id="pred-1",
+        model="google/nano-banana-2",
+        manifest_commit_id="commit-1",
+    )
+
+    assert payload["image_url"].startswith(f"/api/projects/{tmp_path.name}/file/{head_rel}?v=")
+    assert payload["thumbnail_url"] == payload["image_url"]
+
+
+@pytest.mark.asyncio
+async def test_edit_media_uses_current_frame_as_source_without_duplicate_reference(tmp_path: Path) -> None:
+    head_rel = "frames/composed/f_001_gen.png"
+    ref_rel = "cast/variants/cast_nova_rain.png"
+    head = tmp_path / head_rel
+    ref = tmp_path / ref_rel
+    head.parent.mkdir(parents=True)
+    ref.parent.mkdir(parents=True)
+    head.write_bytes(b"head")
+    ref.write_bytes(b"ref")
+    client = CapturingMediaToolClient(tmp_path / "frames/composed/f_001_gen_edit.png")
+
+    await run_edit_media(
+        inp=EditMediaInput(
+            media_ref=MediaRef(project_id="project-1", media_id="frame:f_001", kind="image", rel_path=head_rel),
+            user_prompt="surface edit",
+            reference_media_refs=[
+                MediaRef(project_id="project-1", media_id="reference:head", kind="image", rel_path=head_rel),
+                MediaRef(project_id="project-1", media_id="reference:cast", kind="image", rel_path=ref_rel),
+            ],
+        ),
+        project_dir=tmp_path,
+        sidecar_url="http://sidecar",
+        http_client=client,  # type: ignore[arg-type]
+    )
+
+    assert client.posts[0][0] == "http://sidecar/internal/edit-image"
+    body = client.posts[0][1]
+    assert body["input_path"] == str(head)
+    assert body["reference_images"] == [str(ref)]
+
+
+@pytest.mark.asyncio
+async def test_regenerate_media_sends_current_frame_then_chosen_assets(tmp_path: Path) -> None:
+    head_rel = "frames/composed/f_001_gen.png"
+    ref_rel = "cast/variants/cast_nova_rain.png"
+    head = tmp_path / head_rel
+    ref = tmp_path / ref_rel
+    head.parent.mkdir(parents=True)
+    ref.parent.mkdir(parents=True)
+    head.write_bytes(b"head")
+    ref.write_bytes(b"ref")
+    client = CapturingMediaToolClient(tmp_path / "frames/composed/f_001_gen_regen.png")
+
+    await run_regenerate_media(
+        inp=RegenerateMediaInput(
+            media_ref=MediaRef(project_id="project-1", media_id="frame:f_001", kind="image", rel_path=head_rel),
+            prompt="surface regenerate",
+            reference_media_refs=[
+                MediaRef(project_id="project-1", media_id="reference:head", kind="image", rel_path=head_rel),
+                MediaRef(project_id="project-1", media_id="reference:cast", kind="image", rel_path=ref_rel),
+            ],
+        ),
+        project_dir=tmp_path,
+        sidecar_url="http://sidecar",
+        http_client=client,  # type: ignore[arg-type]
+    )
+
+    assert client.posts[0][0] == "http://sidecar/internal/fresh-generation"
+    body = client.posts[0][1]
+    assert body["reference_images"] == [str(head), str(ref)]
+
+
+@pytest.mark.asyncio
+async def test_add_frame_uses_fresh_generation_nano_track(tmp_path: Path) -> None:
+    (tmp_path / "project_manifest.json").write_text(
+        '{"frames":[{"frameId":"f_001","sequenceIndex":0,"sceneId":"scene_1"}]}',
+        encoding="utf-8",
+    )
+    ref_rel = "cast/variants/cast_nova_rain.png"
+    ref = tmp_path / ref_rel
+    ref.parent.mkdir(parents=True)
+    ref.write_bytes(b"ref")
+    client = CapturingMediaToolClient(tmp_path / "frames/composed/f_002_gen.png")
+
+    await run_add_frame(
+        inp=AddFrameInput(
+            project_id="project-1",
+            prompt="new frame prompt",
+            after_frame_id="f_001",
+            reference_media_refs=[
+                MediaRef(project_id="project-1", media_id="reference:cast", kind="image", rel_path=ref_rel),
+            ],
+        ),
+        project_dir=tmp_path,
+        sidecar_url="http://sidecar",
+        http_client=client,  # type: ignore[arg-type]
+    )
+
+    assert client.posts[0][0] == "http://sidecar/internal/fresh-generation"
+    body = client.posts[0][1]
+    assert body["reference_images"] == [str(ref)]
+
+
 @pytest.mark.asyncio
 async def test_visual_consistency_chunk_aligns_prompt_to_attached_images(tmp_path: Path) -> None:
     first = tmp_path / "f_001.png"
@@ -196978,6 +201545,50 @@ def test_revert_request_accepts_only_one_step_swap() -> None:
         )
     with pytest.raises(ValidationError):
         RevertFrameRequest(steps_back=2)
+
+
+def test_transition_duration_validation_matches_seedance_contract() -> None:
+    left = MediaRef(
+        project_id="project-1",
+        media_id="frame:f_001",
+        kind="video",
+        rel_path="video/clips/f_001.mp4",
+    )
+    right = MediaRef(
+        project_id="project-1",
+        media_id="frame:f_002",
+        kind="video",
+        rel_path="video/clips/f_002.mp4",
+    )
+
+    assert TransitionClipsRequest(
+        left_frame_id="f_001",
+        right_frame_id="f_002",
+        duration_seconds=-1,
+    ).duration_seconds == -1
+    assert TransitionClipsRequest(
+        left_frame_id="f_001",
+        right_frame_id="f_002",
+        duration_seconds=4,
+    ).duration_seconds == 4
+    assert TransitionClipsInput(
+        left_clip=left,
+        right_clip=right,
+        duration_seconds=15,
+    ).duration_seconds == 15
+
+    with pytest.raises(ValidationError):
+        TransitionClipsRequest(
+            left_frame_id="f_001",
+            right_frame_id="f_002",
+            duration_seconds=2,
+        )
+    with pytest.raises(ValidationError):
+        TransitionClipsInput(
+            left_clip=left,
+            right_clip=right,
+            duration_seconds=16,
+        )
 
 
 def test_one_step_revert_toggles_head_with_latest_revision(tmp_path: Path) -> None:
@@ -197124,6 +201735,142 @@ async def test_ensure_media_head_local_hydrates_canonical_head_path(
     assert result.read_bytes() == b"remote-head"
 
 
+@pytest.mark.asyncio
+async def test_add_frame_syncs_generated_image_and_spliced_manifest(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    synced: list[str] = []
+
+    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
+        synced.append(rel_path)
+
+    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
+
+    await media_tools_routes._sync_add_frame_outputs(
+        tmp_path,
+        output_rel_path="frames/composed/f_007_gen.png",
+        inserted_in_manifest=True,
+        inserted_in_graph=False,
+    )
+
+    assert synced == ["frames/composed/f_007_gen.png", "project_manifest.json"]
+
+
+@pytest.mark.asyncio
+async def test_add_frame_syncs_graph_projection_when_spliced(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    synced: list[str] = []
+
+    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
+        synced.append(rel_path)
+
+    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
+
+    await media_tools_routes._sync_add_frame_outputs(
+        tmp_path,
+        output_rel_path="frames/composed/f_007_gen.png",
+        inserted_in_manifest=True,
+        inserted_in_graph=True,
+    )
+
+    assert synced == [
+        "frames/composed/f_007_gen.png",
+        "project_manifest.json",
+        "graph/narrative_graph.json",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_add_frame_without_manifest_splice_syncs_only_generated_image(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    synced: list[str] = []
+
+    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
+        synced.append(rel_path)
+
+    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
+
+    await media_tools_routes._sync_add_frame_outputs(
+        tmp_path,
+        output_rel_path="frames/composed/f_007_gen.png",
+        inserted_in_manifest=False,
+        inserted_in_graph=False,
+    )
+
+    assert synced == ["frames/composed/f_007_gen.png"]
+
+
+@pytest.mark.asyncio
+async def test_transition_output_is_synced_to_storage(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    synced: list[str] = []
+
+    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
+        synced.append(rel_path)
+
+    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
+
+    await media_tools_routes._sync_transition_output(
+        tmp_path,
+        "video/transitions/f_001_to_f_002_20260525123456.mp4",
+    )
+
+    assert synced == ["video/transitions/f_001_to_f_002_20260525123456.mp4"]
+
+
+@pytest.mark.asyncio
+async def test_transition_commit_syncs_promoted_heads_and_raw_transition(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    synced: list[str] = []
+
+    async def fake_sync(_project_dir: Path, rel_path: str) -> None:
+        synced.append(rel_path)
+
+    monkeypatch.setattr(media_tools_routes, "_sync_committed_head", fake_sync)
+
+    left_head = tmp_path / "video/clips/f_001.mp4"
+    right_head = tmp_path / "video/clips/f_002.mp4"
+    new_left = tmp_path / "video/clips/f_001_with_xfade_20260525123456.mp4"
+    new_right = tmp_path / "video/clips/f_002_with_xfade_20260525123456.mp4"
+    raw_transition = tmp_path / "video/transitions/f_001_to_f_002_20260525123456.mp4"
+    for path, content in (
+        (left_head, b"old-left"),
+        (right_head, b"old-right"),
+        (new_left, b"new-left"),
+        (new_right, b"new-right"),
+        (raw_transition, b"transition"),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+    outcome = await media_tools_routes._commit_and_sync_transition_outputs(
+        tmp_path,
+        left_head_rel_path="video/clips/f_001.mp4",
+        right_head_rel_path="video/clips/f_002.mp4",
+        new_left_rel_path="video/clips/f_001_with_xfade_20260525123456.mp4",
+        new_right_rel_path="video/clips/f_002_with_xfade_20260525123456.mp4",
+        transition_rel_path="video/transitions/f_001_to_f_002_20260525123456.mp4",
+    )
+
+    assert outcome.failed_pairs == []
+    assert left_head.read_bytes() == b"new-left"
+    assert right_head.read_bytes() == b"new-right"
+    assert synced == [
+        "video/clips/f_001.mp4",
+        "video/clips/f_002.mp4",
+        "video/transitions/f_001_to_f_002_20260525123456.mp4",
+    ]
+
+
 def test_commit_chunk_edits_preflights_missing_artifacts_without_partial_commit(
     tmp_path: Path,
 ) -> None:
@@ -197199,6 +201946,364 @@ def test_commit_chunk_edits_rolls_back_chunk_when_later_promotion_fails(
     assert second_head.read_text() == "old-2"
     assert first_new.read_text() == "new-1"
     assert second_new.read_text() == "new-2"
+```
+
+## `tests/test_media_tools_revisions_and_splice.py`
+
+```python
+"""File-level round-trip tests for the revision stack + manifest splice.
+
+Pure I/O against a temp directory — no network, no LLM, no Replicate.
+Confirms the on-disk contracts: 3-deep cap, rotation semantics for
+restore_revision_at_index, swap semantics for pop_revision_to_head,
+and the add_frame manifest splice's sequence bump.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from persistence.media_revisions import (
+    MAX_REVISIONS,
+    archive_head,
+    pop_revision_to_head,
+    promote_artifact_to_head,
+    restore_revision_at_index,
+    revision_paths,
+)
+
+
+@pytest.fixture()
+def project_dir():
+    with tempfile.TemporaryDirectory() as td:
+        pdir = Path(td)
+        (pdir / "frames" / "composed").mkdir(parents=True)
+        yield pdir
+
+
+def _head(project_dir: Path) -> Path:
+    return project_dir / "frames" / "composed" / "f_001_gen.png"
+
+
+def _make_artifact(project_dir: Path, rel_path: str, content: bytes) -> str:
+    p = project_dir / rel_path
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(content)
+    return rel_path
+
+
+# ---- revision stack ----
+
+def test_archive_caps_at_max_and_keeps_newest_first(project_dir):
+    head = _head(project_dir)
+    head.write_bytes(b"V0")
+    # Push V1..V5 onto the stack via repeated archive+promote
+    for i, body in enumerate([b"V1", b"V2", b"V3", b"V4", b"V5"], 1):
+        new = _make_artifact(project_dir, f"frames/composed/f_001_gen_edit_{i}.png", body)
+        archive_head(project_dir, "frames/composed/f_001_gen.png")
+        promote_artifact_to_head(project_dir, new, "frames/composed/f_001_gen.png")
+    revs = revision_paths(project_dir, "frames/composed/f_001_gen.png")
+    assert len(revs) == MAX_REVISIONS  # capped
+    contents = [p.read_bytes() for p in revs]
+    # rev_0 should be the most-recently displaced, i.e. V4
+    assert contents[0] == b"V4"
+    assert contents[1] == b"V3"
+    assert contents[2] == b"V2"
+    assert head.read_bytes() == b"V5"
+
+
+def test_pop_revision_swaps_head_only_no_other_disturbance(project_dir):
+    head = _head(project_dir)
+    head.write_bytes(b"X")
+    for body in (b"A", b"B", b"C"):
+        new = _make_artifact(project_dir, f"frames/composed/f_001_gen_edit_{body.decode()}.png", body)
+        archive_head(project_dir, "frames/composed/f_001_gen.png")
+        promote_artifact_to_head(project_dir, new, "frames/composed/f_001_gen.png")
+    # Stack now: rev_0=B, rev_1=A, rev_2=X (head=C)
+    assert head.read_bytes() == b"C"
+    pop_revision_to_head(project_dir, "frames/composed/f_001_gen.png")
+    # After pop: head=B; rev_0=C (the displaced); rev_1/rev_2 unchanged
+    assert head.read_bytes() == b"B"
+    revs = revision_paths(project_dir, "frames/composed/f_001_gen.png")
+    assert [p.read_bytes() for p in revs] == [b"C", b"A", b"X"]
+    # A second pop returns to the original
+    pop_revision_to_head(project_dir, "frames/composed/f_001_gen.png")
+    assert head.read_bytes() == b"C"
+    revs = revision_paths(project_dir, "frames/composed/f_001_gen.png")
+    assert [p.read_bytes() for p in revs] == [b"B", b"A", b"X"]
+
+
+def test_restore_revision_at_index_rotates_correctly(project_dir):
+    head = _head(project_dir)
+    head.write_bytes(b"X")
+    for body in (b"A", b"B", b"C"):
+        new = _make_artifact(project_dir, f"frames/composed/f_001_gen_edit_{body.decode()}.png", body)
+        archive_head(project_dir, "frames/composed/f_001_gen.png")
+        promote_artifact_to_head(project_dir, new, "frames/composed/f_001_gen.png")
+    # Stack: head=C; rev_0=B; rev_1=A; rev_2=X
+    restore_revision_at_index(project_dir, "frames/composed/f_001_gen.png", 1)
+    # After restore index=1: head=A; rev_0=C; rev_1=B; rev_2=X
+    assert head.read_bytes() == b"A"
+    revs = revision_paths(project_dir, "frames/composed/f_001_gen.png")
+    assert [p.read_bytes() for p in revs] == [b"C", b"B", b"X"]
+
+
+def test_restore_returns_none_for_empty_slot(project_dir):
+    head = _head(project_dir)
+    head.write_bytes(b"X")
+    # No revisions exist yet
+    assert restore_revision_at_index(project_dir, "frames/composed/f_001_gen.png", 0) is None
+
+
+# ---- add_frame manifest splice ----
+
+# Sample manifest borrowed from the demo project's project_manifest.json
+# shape. The fields the splice cares about: frames[*].frameId,
+# frames[*].sequenceIndex, plus the inherit-from-neighbor keys.
+SAMPLE_MANIFEST = {
+    "projectId": "test_proj",
+    "frames": [
+        {
+            "frameId": "f_001", "sequenceIndex": 0, "beatId": "b1",
+            "sceneId": "scene_a", "castIds": ["c1"], "locationId": "loc_a",
+            "propIds": [],
+            "narrativeBeat": "intro",
+        },
+        {
+            "frameId": "f_002", "sequenceIndex": 1, "beatId": "b1",
+            "sceneId": "scene_a", "castIds": ["c1"], "locationId": "loc_a",
+            "propIds": [],
+            "narrativeBeat": "middle",
+        },
+        {
+            "frameId": "f_003", "sequenceIndex": 2, "beatId": "b2",
+            "sceneId": "scene_b", "castIds": ["c2"], "locationId": "loc_b",
+            "propIds": [],
+            "narrativeBeat": "end",
+        },
+    ],
+}
+
+
+def _seed_manifest(project_dir: Path) -> None:
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(SAMPLE_MANIFEST, indent=2) + "\n", encoding="utf-8",
+    )
+
+
+def test_splice_inserts_at_anchor_and_bumps_sequence(project_dir):
+    _seed_manifest(project_dir)
+    from pipeline.agent.skills.media_tools.add_frame import _splice_into_manifest
+
+    seq = _splice_into_manifest(
+        project_dir,
+        new_frame_id="f_900",
+        user_prompt="bridge beat",
+        after_frame_id="f_002",
+        before_frame_id="f_003",
+    )
+    manifest = json.loads((project_dir / "project_manifest.json").read_text())
+    ids = [f["frameId"] for f in manifest["frames"]]
+    seqs = [f["sequenceIndex"] for f in manifest["frames"]]
+    assert ids == ["f_001", "f_002", "f_900", "f_003"]
+    assert seqs == [0, 1, 2, 3]
+    # New frame inherits from the LEFT neighbor (after_frame_id wins)
+    spliced = manifest["frames"][2]
+    assert spliced["sceneId"] == "scene_a"
+    assert spliced["castIds"] == ["c1"]
+    assert spliced["narrativeBeat"] == "bridge beat"
+    assert spliced.get("addedVia") == "media-tools.add_frame"
+    assert seq == 2
+
+
+def test_splice_handles_append(project_dir):
+    _seed_manifest(project_dir)
+    from pipeline.agent.skills.media_tools.add_frame import _splice_into_manifest
+
+    _splice_into_manifest(
+        project_dir,
+        new_frame_id="f_900",
+        user_prompt="tail",
+        after_frame_id="f_003",
+        before_frame_id=None,
+    )
+    manifest = json.loads((project_dir / "project_manifest.json").read_text())
+    ids = [f["frameId"] for f in manifest["frames"]]
+    seqs = [f["sequenceIndex"] for f in manifest["frames"]]
+    assert ids == ["f_001", "f_002", "f_003", "f_900"]
+    assert seqs == [0, 1, 2, 3]
+
+
+def test_next_frame_id_picks_max_plus_one():
+    from pipeline.agent.skills.media_tools.add_frame import _next_frame_id
+
+    assert _next_frame_id([]) == "f_001"
+    assert _next_frame_id(["f_001", "f_010"]) == "f_011"
+    assert _next_frame_id(["f_005", "bogus", "f_009"]) == "f_010"
+    # Padding preserved at 3 digits, even past 99
+    assert _next_frame_id(["f_099"]) == "f_100"
+```
+
+## `tests/test_media_tools_schemas.py`
+
+```python
+"""Schema round-trip + validator tests for the Media-Tools pydantic types.
+
+Lightweight, no I/O, no LLM. Confirms the schemas haven't drifted and the
+declared validators still fire.
+"""
+
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+
+from pipeline.agent.context._envelope import ContextSnapshot
+from pipeline.agent.evaluators._envelope import EvaluatorResult
+from pipeline.agent.operations._envelope import OperationContext
+from pipeline.agent.operations.mass_edit.schema import (
+    ChunkEvaluationForm,
+    ChunkResult,
+    ChunkStatus,
+    FrameEditDirective,
+    FrameIssue,
+    FrameScope,
+    IssueKind,
+    MassEditInput,
+    MassEditResult,
+    selected_frame_ids,
+)
+from pipeline.agent.skills.media_tools._schema import (
+    EditMediaResult,
+    FrameRef,
+    MediaRef,
+    ProjectRef,
+)
+
+
+# ---- skills/media_tools/_schema.py ----
+
+def test_media_ref_frozen_and_strict():
+    ref = MediaRef(project_id="p1", media_id="m1", kind="image", rel_path="frames/composed/f_001_gen.png")
+    with pytest.raises(ValidationError):
+        # frozen+extra=forbid: assigning an unknown attribute fails at validation
+        MediaRef(project_id="p1", media_id="m1", kind="image", rel_path="x.png", oops=1)
+    assert ref.kind == "image"
+
+
+def test_frame_ref_round_trip():
+    fr = FrameRef(project_id="p1", frame_id="f_003")
+    assert fr.model_dump() == {"project_id": "p1", "frame_id": "f_003"}
+
+
+def test_edit_media_result_optional_fields():
+    res = EditMediaResult(
+        media_ref=MediaRef(project_id="p1", media_id="m1", kind="image", rel_path="x.png"),
+        artifact_id="abc",
+        output_rel_path="x.png",
+    )
+    assert res.seed is None and res.model is None
+
+
+# ---- mass_edit schemas ----
+
+def test_frame_edit_directive_requires_prompt_when_editing():
+    with pytest.raises(ValidationError):
+        FrameEditDirective(frame_id="f_001", needs_edit=True)  # missing edit_prompt
+    # Empty/whitespace prompt also fails
+    with pytest.raises(ValidationError):
+        FrameEditDirective(frame_id="f_001", needs_edit=True, edit_prompt="   ")
+    # Skip case accepts no prompt
+    FrameEditDirective(frame_id="f_001", needs_edit=False)
+
+
+def test_chunk_evaluation_form_directive_alignment():
+    # Directives must align with frame_ids by index AND id
+    with pytest.raises(ValidationError):
+        ChunkEvaluationForm(
+            chunk_index=0,
+            frame_ids=["f_001", "f_002"],
+            directives=[
+                FrameEditDirective(frame_id="f_002", needs_edit=False),
+                FrameEditDirective(frame_id="f_001", needs_edit=False),
+            ],
+        )
+    with pytest.raises(ValidationError):
+        ChunkEvaluationForm(
+            chunk_index=0,
+            frame_ids=["f_001", "f_002"],
+            directives=[FrameEditDirective(frame_id="f_001", needs_edit=False)],
+        )
+
+
+def test_chunk_evaluation_form_size_bounded():
+    with pytest.raises(ValidationError):
+        ChunkEvaluationForm(
+            chunk_index=0,
+            frame_ids=[f"f_{i:03d}" for i in range(9)],  # 9 > max_length=8
+            directives=[
+                FrameEditDirective(frame_id=f"f_{i:03d}", needs_edit=False)
+                for i in range(9)
+            ],
+        )
+
+
+def test_mass_edit_input_scope_and_chunk_size():
+    inp = MassEditInput(project_id="p1", scope="all_frames", chunk_size=8)
+    assert inp.chunk_size == 8
+    scope = FrameScope(frame_ids=["f_001", "f_003"])
+    inp2 = MassEditInput(project_id="p1", scope=scope, chunk_size=4)
+    assert isinstance(inp2.scope, FrameScope)
+    # chunk_size bounded
+    with pytest.raises(ValidationError):
+        MassEditInput(project_id="p1", chunk_size=0)
+    with pytest.raises(ValidationError):
+        MassEditInput(project_id="p1", chunk_size=9)
+
+
+def test_selected_frame_ids_preserves_timeline_order():
+    timeline = [FrameRef(project_id="p1", frame_id=f) for f in ["f_001", "f_002", "f_003", "f_004"]]
+    # Scope referring to frames out of order: result still matches timeline order
+    out = selected_frame_ids(FrameScope(frame_ids=["f_003", "f_001", "f_005"]), timeline)
+    assert out == ["f_001", "f_003"]  # f_005 dropped; order = timeline order
+    # all_frames returns the full timeline
+    assert selected_frame_ids("all_frames", timeline) == [f.frame_id for f in timeline]
+
+
+def test_issue_kind_literal_enforced():
+    FrameIssue(kind="visual_mismatch", description="x")
+    with pytest.raises(ValidationError):
+        FrameIssue(kind="not_a_real_kind", description="x")  # type: ignore[arg-type]
+
+
+# ---- envelopes ----
+
+def test_context_snapshot_frozen():
+    snap = ContextSnapshot(kind="manifest", project_id="p1", body={"a": 1})
+    with pytest.raises(ValidationError):
+        # frozen — can't mutate via constructor with extra
+        ContextSnapshot(kind="manifest", project_id="p1", body={}, extras="nope")
+
+
+def test_evaluator_result_has_call_id():
+    res = EvaluatorResult(kind="x", body={"foo": "bar"})
+    assert isinstance(res.evaluator_call_id, str) and len(res.evaluator_call_id) >= 8
+
+
+def test_operation_context_snapshots_filter():
+    snaps = [
+        ContextSnapshot(kind="manifest", project_id="p1", body={}),
+        ContextSnapshot(kind="creative_brief", project_id="p1", body={}),
+        ContextSnapshot(kind="creative_brief", project_id="p1", body={"more": True}),
+    ]
+    ctx = OperationContext(project_id="p1", job_key="op:test", context_snapshots=snaps)
+    assert len(ctx.snapshots_of("creative_brief")) == 2
+    assert len(ctx.snapshots_of("timeline_state")) == 0
 ```
 
 ## `tests/test_module_boundaries.py`
@@ -212832,6 +217937,7 @@ def _location_deps(
         reference_images: list[str],
         aspect_ratio: str,
         t0: float,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         if fallback_calls is not None:
             fallback_calls.append(
@@ -212843,6 +217949,7 @@ def _location_deps(
                     "reference_images": reference_images,
                     "aspect_ratio": aspect_ratio,
                     "t0": t0,
+                    **kwargs,
                 }
             )
         return dict(fallback_result or {"success": True, "path": str(output), "model": "fallback-model"})
@@ -213384,6 +218491,7 @@ async def test_edit_image_uploads_source_uses_fallback_and_augments_result(tmp_p
             "reference_images": [],
             "aspect_ratio": "3:4",
             "t0": 12.5,
+            "model_chain": ["google/nano-banana-2", "google/nano-banana-pro"],
         }
     ]
     assert result == {
@@ -213474,6 +218582,7 @@ async def test_fresh_generation_uploads_references_uses_fallback_and_augments_re
             "reference_images": ["refs/style.png", "refs/missing.png"],
             "aspect_ratio": "1:1",
             "t0": 12.5,
+            "model_chain": ["google/nano-banana-2", "google/nano-banana-pro"],
         }
     ]
     assert result == {
@@ -233553,6 +238662,7 @@ class GenerateImageRequest(BaseModel):
     output_path: str
     seed: Optional[int] = None
     output_format: str = "png"
+    reference_images: list[str] = Field(default_factory=list)
     cast_id: Optional[str] = None
     media_style: Optional[str] = None
     run_id: Optional[str] = None
@@ -233797,16 +238907,23 @@ require_authenticated_user → resolve_authorized_project_dir.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import mimetypes
+import re
 from pathlib import Path
+from pathlib import PurePosixPath
 from typing import Any, Literal
+from uuid import uuid4
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request, status
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile, status
+from PIL import Image as PILImage
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from media.paths import frame_image_path, frame_video_path
+from media.paths import frame_image_path, frame_video_path, safe_media_filename
+from pipeline.graph.reference_collector import ReferenceImageCollector
+from pipeline.graph.schema import NarrativeGraph
 from pipeline.agent.context.read_creative_brief import read_creative_brief  # noqa: F401  (kept for symmetry)
 from pipeline.agent.context.read_timeline_state import read_timeline_state
 from pipeline.agent.operations.mass_edit.commit import EditPair, commit_chunk_edits
@@ -233847,6 +238964,48 @@ from pipeline.agent.skills.media_tools.revert_media import (
     RevertMediaInput,
     run_revert_media,
 )
+from pipeline.agent.skills.media_tools.transform_media import (
+    TransformMediaInput,
+    TransformMediaResult,
+    run_transform_media,
+)
+from persistence import get_assets_persistence
+from persistence.media_revisions_audit import record_revision_event
+from web.workspace_assets import project_file_url
+from web.workspace_graph import load_graph
+from web.workspace_state import invalidate_workspace_snapshot_cache
+
+
+_REFERENCE_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+_REFERENCE_ASSET_DIRS = (
+    "cast",
+    "locations",
+    "props",
+    "frames/composed",
+    "media_tools/references",
+)
+_REFERENCE_REMOTE_ASSET_KINDS = (
+    "cast_asset",
+    "location_asset",
+    "prop_asset",
+    "frame_image",
+    "project_file",
+)
+_REFERENCE_ASSET_SKIP_PARTS = {
+    ".cache",
+    ".revisions",
+    "__pycache__",
+    "node_modules",
+}
+_MEDIA_SIZE_RATIO_TARGETS = {
+    "square": 1.0,
+    "landscape_4_3": 4 / 3,
+    "landscape_3_2": 3 / 2,
+    "landscape_16_9": 16 / 9,
+    "portrait_3_4": 3 / 4,
+    "portrait_2_3": 2 / 3,
+    "portrait_9_16": 9 / 16,
+}
 
 
 async def _resolve_sidecar_url(project_id: str, project_dir: Path) -> str:
@@ -233863,6 +239022,400 @@ def _frame_prompt_from_timeline(project_id: str, project_dir: Path, frame_id: st
     return None
 
 
+def _normalize_reference_rel_path(raw: str) -> str:
+    text = str(raw or "").strip().replace("\\", "/")
+    if not text or text.startswith("/") or "://" in text:
+        raise HTTPException(status_code=400, detail=f"invalid reference path: {raw!r}")
+    pure = PurePosixPath(text)
+    if any(part in {"", ".", ".."} for part in pure.parts):
+        raise HTTPException(status_code=400, detail=f"invalid reference path: {raw!r}")
+    rel = pure.as_posix()
+    if Path(rel).suffix.lower() not in _REFERENCE_IMAGE_SUFFIXES:
+        raise HTTPException(status_code=400, detail=f"unsupported reference media type: {raw!r}")
+    if rel.startswith("cast/") and not _is_state_targeted_cast_reference_rel_path(rel):
+        raise HTTPException(status_code=400, detail=f"cast reference must target a non-base state asset: {raw!r}")
+    return rel
+
+
+def _reference_media_refs(project_id: str, rel_paths: list[str]) -> list[MediaRef]:
+    refs: list[MediaRef] = []
+    seen: set[str] = set()
+    for raw in rel_paths:
+        rel = _normalize_reference_rel_path(raw)
+        if rel in seen:
+            continue
+        seen.add(rel)
+        refs.append(
+            MediaRef(
+                project_id=project_id,
+                media_id=f"reference:{rel}",
+                kind="image",
+                rel_path=rel,
+            )
+        )
+    return refs
+
+
+def _project_child_path(project_dir: Path, rel_path: str) -> Path:
+    root = project_dir.resolve()
+    target = (root / rel_path).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"invalid reference path: {rel_path!r}") from exc
+    return target
+
+
+def _reference_asset_kind(rel_path: str) -> str:
+    if rel_path.startswith("cast/"):
+        return "cast"
+    if rel_path.startswith("locations/"):
+        return "location"
+    if rel_path.startswith("props/"):
+        return "prop"
+    if rel_path.startswith("frames/composed/"):
+        return "frame"
+    if rel_path.startswith("media_tools/references/"):
+        return "custom"
+    return "image"
+
+
+def _reference_asset_label(rel_path: str) -> str:
+    stem = Path(rel_path).stem
+    cleaned = re.sub(r"[_-]+", " ", stem).strip()
+    return cleaned or Path(rel_path).name
+
+
+def _is_reference_asset_rel_path(rel_path: str) -> bool:
+    rel = str(rel_path or "").strip().replace("\\", "/").lstrip("./")
+    if not rel or rel.startswith("/") or "://" in rel:
+        return False
+    pure = PurePosixPath(rel)
+    if any(part in {"", ".", ".."} for part in pure.parts):
+        return False
+    if Path(pure.as_posix()).suffix.lower() not in _REFERENCE_IMAGE_SUFFIXES:
+        return False
+    if any(part in _REFERENCE_ASSET_SKIP_PARTS for part in pure.parts):
+        return False
+    normalized = pure.as_posix()
+    if normalized.startswith("cast/") and not _is_state_targeted_cast_reference_rel_path(normalized):
+        return False
+    for prefix in _REFERENCE_ASSET_DIRS:
+        prefix_norm = prefix.rstrip("/")
+        if normalized == prefix_norm or normalized.startswith(f"{prefix_norm}/"):
+            return True
+    return False
+
+
+def _is_state_targeted_cast_reference_rel_path(rel_path: str) -> bool:
+    normalized = str(rel_path or "").strip().replace("\\", "/").lstrip("./")
+    if not normalized.startswith(("cast/variants/", "cast/states/")):
+        return False
+    stem = Path(normalized).stem.lower()
+    if stem.endswith("_base") or stem.endswith("_default") or stem.endswith("_default_base"):
+        return False
+    return True
+
+
+def _media_size_for_dimensions(width: int, height: int, *, fallback: str = "landscape_16_9") -> str:
+    if width <= 0 or height <= 0:
+        return fallback
+    ratio = width / height
+    return min(
+        _MEDIA_SIZE_RATIO_TARGETS,
+        key=lambda name: abs(ratio - _MEDIA_SIZE_RATIO_TARGETS[name]) / _MEDIA_SIZE_RATIO_TARGETS[name],
+    )
+
+
+def _media_size_for_image_path(path: Path, *, fallback: str = "landscape_16_9") -> str:
+    try:
+        with PILImage.open(path) as image:
+            width, height = image.size
+    except Exception:
+        return fallback
+    return _media_size_for_dimensions(int(width), int(height), fallback=fallback)
+
+
+def _reference_asset_thumbnail_url(project_dir: Path, rel_path: str) -> str:
+    rel = PurePosixPath(str(rel_path or "").replace("\\", "/").lstrip("./")).as_posix()
+    url = f"/api/projects/{project_dir.name}/thumbnail/{rel}?w=180&h=120&fit=contain&format=webp&q=82"
+    target = (project_dir / rel).resolve()
+    try:
+        target.relative_to(project_dir.resolve())
+    except ValueError:
+        return url
+    if target.exists() and target.is_file():
+        return f"{url}&v={target.stat().st_mtime_ns}"
+    return url
+
+
+def _reference_frame_segment(frame_id: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9_-]+", "_", str(frame_id or "").strip()).strip("_") or "frame"
+
+
+def _add_frame_reference_context(after_frame_id: str | None, before_frame_id: str | None) -> str:
+    after = _reference_frame_segment(after_frame_id or "start")
+    before = _reference_frame_segment(before_frame_id or "end")
+    return f"add_{after}_to_{before}"
+
+
+async def _reference_asset_image_url(project_dir: Path, rel_path: str, *, persistence: Any | None = None) -> str:
+    assets = persistence or get_assets_persistence(None)
+    if assets is not None:
+        try:
+            row = await assets.get_asset_by_rel_path(project_dir.name, rel_path)
+            if row and row.get("storage_bucket") and row.get("storage_object_path"):
+                return await assets.create_signed_url(
+                    str(row["storage_bucket"]),
+                    str(row["storage_object_path"]),
+                    expires_in=3600,
+                    response_content_type=str(row.get("content_type") or "") or None,
+                    width=360,
+                    height=240,
+                    resize="contain",
+                    quality=82,
+                    output_format="webp",
+                )
+        except Exception:
+            pass
+    return _reference_asset_thumbnail_url(project_dir, rel_path)
+
+
+async def _reference_asset_payload(
+    project_dir: Path,
+    rel_path: str,
+    *,
+    active: bool = False,
+    persistence: Any | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": rel_path,
+        "rel_path": rel_path,
+        "image_url": await _reference_asset_image_url(project_dir, rel_path, persistence=persistence),
+        "thumbnail_url": _reference_asset_thumbnail_url(project_dir, rel_path),
+        "full_image_url": project_file_url(project_dir, rel_path),
+        "label": _reference_asset_label(rel_path),
+        "kind": _reference_asset_kind(rel_path),
+        "active": active,
+    }
+
+
+async def _reference_asset_payloads(
+    project_dir: Path,
+    rel_paths: list[str],
+    *,
+    active_set: set[str],
+) -> list[dict[str, Any]]:
+    persistence = get_assets_persistence(None)
+    return await asyncio.gather(
+        *[
+            _reference_asset_payload(
+                project_dir,
+                rel,
+                active=rel in active_set,
+                persistence=persistence,
+            )
+            for rel in rel_paths
+        ]
+    )
+
+
+async def _active_reference_rel_paths(project_dir: Path, frame_id: str) -> list[str]:
+    rels: list[str] = []
+    root = project_dir.resolve()
+    head_rel = frame_image_path(frame_id)
+    try:
+        await ensure_media_head_local(project_dir, head_rel)
+    except FileNotFoundError:
+        pass
+    else:
+        rels.append(head_rel)
+
+    try:
+        raw_graph = load_graph(project_dir)
+        if not raw_graph:
+            paths: list[Path] = []
+        else:
+            graph = NarrativeGraph.model_validate(raw_graph)
+            refs = ReferenceImageCollector(graph, project_dir).get_frame_references(frame_id)
+            paths = []
+            if refs.previous_frame:
+                paths.append(refs.previous_frame)
+            paths.extend(refs.cast_composites)
+            if refs.location_primary:
+                paths.append(refs.location_primary)
+            paths.extend(refs.props)
+    except Exception:
+        paths = []
+
+    for path in paths:
+        try:
+            rel = path.resolve().relative_to(root).as_posix()
+        except ValueError:
+            continue
+        if Path(rel).suffix.lower() not in _REFERENCE_IMAGE_SUFFIXES:
+            continue
+        if not _is_reference_asset_rel_path(rel):
+            continue
+        try:
+            await ensure_media_head_local(project_dir, rel)
+        except FileNotFoundError:
+            continue
+        if rel not in rels:
+            rels.append(rel)
+
+    custom_dir = root / "media_tools" / "references" / _reference_frame_segment(frame_id)
+    if custom_dir.exists():
+        for path in sorted(custom_dir.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in _REFERENCE_IMAGE_SUFFIXES:
+                continue
+            try:
+                rel = path.resolve().relative_to(root).as_posix()
+            except ValueError:
+                continue
+            if rel not in rels:
+                rels.append(rel)
+    return rels
+
+
+def _custom_reference_rel_paths(project_dir: Path, context_id: str) -> list[str]:
+    rels: list[str] = []
+    root = project_dir.resolve()
+    custom_dir = root / "media_tools" / "references" / _reference_frame_segment(context_id)
+    if custom_dir.exists():
+        for path in sorted(custom_dir.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in _REFERENCE_IMAGE_SUFFIXES:
+                continue
+            try:
+                rel = path.resolve().relative_to(root).as_posix()
+            except ValueError:
+                continue
+            if rel not in rels:
+                rels.append(rel)
+    return rels
+
+
+async def _add_frame_default_reference_rel_paths(
+    project_dir: Path,
+    *,
+    after_frame_id: str | None,
+    before_frame_id: str | None,
+) -> list[str]:
+    rels: list[str] = []
+    for frame_id in (after_frame_id, before_frame_id):
+        if not frame_id:
+            continue
+        head_rel = frame_image_path(frame_id)
+        try:
+            await ensure_media_head_local(project_dir, head_rel)
+        except FileNotFoundError:
+            pass
+        else:
+            rels.append(head_rel)
+        for rel in await _active_reference_rel_paths(project_dir, frame_id):
+            if rel not in rels:
+                rels.append(rel)
+
+    context_id = _add_frame_reference_context(after_frame_id, before_frame_id)
+    for rel in _custom_reference_rel_paths(project_dir, context_id):
+        if rel not in rels:
+            rels.append(rel)
+    return rels
+
+
+def _local_reference_rel_paths(project_dir: Path) -> list[str]:
+    rels: list[str] = []
+    root = project_dir.resolve()
+    for folder in _REFERENCE_ASSET_DIRS:
+        base = root / folder
+        if not base.exists():
+            continue
+        for path in base.rglob("*"):
+            if not path.is_file():
+                continue
+            if path.suffix.lower() not in _REFERENCE_IMAGE_SUFFIXES:
+                continue
+            try:
+                rel = path.resolve().relative_to(root).as_posix()
+            except ValueError:
+                continue
+            if not _is_reference_asset_rel_path(rel):
+                continue
+            if rel not in rels:
+                rels.append(rel)
+    return rels
+
+
+async def _remote_reference_rel_paths(project_dir: Path) -> list[str]:
+    persistence = get_assets_persistence(None)
+    if persistence is None:
+        return []
+    try:
+        rows = await persistence.list_project_assets(
+            project_dir.name,
+            asset_kinds=list(_REFERENCE_REMOTE_ASSET_KINDS),
+        )
+    except TypeError:
+        rows = []
+        for asset_kind in _REFERENCE_REMOTE_ASSET_KINDS:
+            try:
+                rows.extend(
+                    await persistence.list_project_assets(
+                        project_dir.name,
+                        asset_kind=asset_kind,
+                        limit=5000,
+                    )
+                )
+            except Exception:
+                continue
+    except Exception:
+        return []
+
+    rels: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        rel = str(row.get("logical_path") or "").strip().replace("\\", "/").lstrip("./")
+        if not _is_reference_asset_rel_path(rel):
+            continue
+        if rel not in rels:
+            rels.append(rel)
+    return rels
+
+
+async def _available_reference_rel_paths(project_dir: Path) -> list[str]:
+    rels: list[str] = []
+    for rel in _local_reference_rel_paths(project_dir):
+        if rel not in rels:
+            rels.append(rel)
+    for rel in await _remote_reference_rel_paths(project_dir):
+        if rel not in rels:
+            rels.append(rel)
+    return sorted(rels, key=lambda item: (_reference_asset_kind(item), _reference_asset_label(item), item))
+
+
+async def _store_reference_upload(project_dir: Path, context_id: str, image: UploadFile) -> dict[str, Any]:
+    raw_name = safe_media_filename(image.filename or "reference.png")
+    suffix = Path(raw_name).suffix.lower()
+    if suffix not in _REFERENCE_IMAGE_SUFFIXES:
+        guessed = mimetypes.guess_extension(image.content_type or "") or ""
+        suffix = ".jpg" if guessed == ".jpe" else guessed.lower()
+    if suffix not in _REFERENCE_IMAGE_SUFFIXES:
+        raise HTTPException(status_code=400, detail="upload must be an image reference")
+
+    stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", Path(raw_name).stem).strip("_") or "reference"
+    rel_path = f"media_tools/references/{_reference_frame_segment(context_id)}/{stem}_{uuid4().hex[:10]}{suffix}"
+    target = _project_child_path(project_dir, rel_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    data = await image.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="uploaded reference image is empty")
+    target.write_bytes(data)
+    await sync_media_head_to_cloud(project_dir, rel_path, local_path=target)
+    return await _reference_asset_payload(project_dir, rel_path, active=True)
+
+
 async def _require_media_head(project_dir: Path, rel_path: str, missing_detail: str) -> Path:
     try:
         return await ensure_media_head_local(project_dir, rel_path)
@@ -233877,6 +239430,75 @@ async def _sync_committed_head(project_dir: Path, rel_path: str) -> None:
         return
 
 
+def _frame_mutation_response(
+    *,
+    project_dir: Path,
+    frame_id: str,
+    head_rel: str,
+    artifact_id: str,
+    prediction_id: str | None,
+    model: str | None,
+    manifest_commit_id: str,
+    prompt_used: str | None = None,
+) -> dict[str, Any]:
+    image_url = project_file_url(project_dir, head_rel)
+    payload: dict[str, Any] = {
+        "frame_id": frame_id,
+        "head_rel_path": head_rel,
+        "artifact_id": artifact_id,
+        "prediction_id": prediction_id,
+        "model": model,
+        "manifest_commit_id": manifest_commit_id,
+        "image_url": image_url,
+        "thumbnail_url": image_url,
+    }
+    if prompt_used is not None:
+        payload["prompt_used"] = prompt_used
+    return payload
+
+
+async def _sync_add_frame_outputs(
+    project_dir: Path,
+    *,
+    output_rel_path: str,
+    inserted_in_manifest: bool,
+    inserted_in_graph: bool,
+) -> None:
+    await _sync_committed_head(project_dir, output_rel_path)
+    if inserted_in_manifest:
+        await _sync_committed_head(project_dir, "project_manifest.json")
+    if inserted_in_graph:
+        await _sync_committed_head(project_dir, "graph/narrative_graph.json")
+
+
+async def _sync_transition_output(project_dir: Path, output_rel_path: str) -> None:
+    await _sync_committed_head(project_dir, output_rel_path)
+
+
+async def _commit_and_sync_transition_outputs(
+    project_dir: Path,
+    *,
+    left_head_rel_path: str,
+    right_head_rel_path: str,
+    new_left_rel_path: str,
+    new_right_rel_path: str,
+    transition_rel_path: str,
+) -> Any:
+    outcome = commit_chunk_edits(
+        project_dir,
+        [
+            EditPair(head_rel_path=left_head_rel_path, new_artifact_rel_path=new_left_rel_path),
+            EditPair(head_rel_path=right_head_rel_path, new_artifact_rel_path=new_right_rel_path),
+        ],
+    )
+    if outcome.failed_pairs:
+        raise RuntimeError("; ".join(reason for _, reason in outcome.failed_pairs))
+    await _sync_committed_head(project_dir, left_head_rel_path)
+    await _sync_committed_head(project_dir, right_head_rel_path)
+    await _sync_transition_output(project_dir, transition_rel_path)
+    return outcome
+
+
 class MassEditBridgeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -233888,6 +239510,7 @@ class EditFrameRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     user_prompt: str = Field(min_length=1)
+    reference_rel_paths: list[str] = Field(default_factory=list, max_length=12)
 
 
 class RegenerateFrameRequest(BaseModel):
@@ -233896,6 +239519,7 @@ class RegenerateFrameRequest(BaseModel):
     prompt: str | None = None
     reuse_seed: bool = False
     seed: int | None = None
+    reference_rel_paths: list[str] = Field(default_factory=list, max_length=12)
 
 
 class RevertFrameRequest(BaseModel):
@@ -233918,6 +239542,7 @@ class AddFrameRequest(BaseModel):
     after_frame_id: str | None = None
     before_frame_id: str | None = None
     size: str = "landscape_16_9"
+    reference_rel_paths: list[str] = Field(default_factory=list, max_length=12)
 
 
 class TransitionClipsRequest(BaseModel):
@@ -233925,11 +239550,41 @@ class TransitionClipsRequest(BaseModel):
 
     left_frame_id: str
     right_frame_id: str
+    duration_seconds: float = Field(default=-1.0, description="-1 lets seedance choose; otherwise 4..15 seconds")
+    user_prompt: str = Field(default="", description="Optional additional direction; hidden instruction is baked in")
+
+    @model_validator(mode="after")
+    def validate_duration_seconds(self) -> "TransitionClipsRequest":
+        if self.duration_seconds != -1.0 and not 4 <= self.duration_seconds <= 15:
+            raise ValueError("duration_seconds must be -1 or between 4 and 15 seconds")
+        return self
+
+
+class TransformMediaRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Source: choose ONE of frame_id (resolves to head image/video) or
+    # source_rel_path (any file under project_dir). Frame mode is the
+    # studio UX; rel_path is for ad-hoc transforms via the agent.
+    frame_id: str | None = None
+    source_rel_path: str | None = None
     kind: Literal[
-        "fade", "fadeblack", "fadewhite", "dissolve",
-        "circleopen", "circleclose", "wipeleft", "wiperight",
-    ] = "fade"
-    duration_ms: int = Field(default=500, ge=100, le=2000)
+        "aspect_ratio", "video_codec", "image_format",
+        "thumbnail", "strip_audio", "extract_audio",
+    ]
+
+    # Kind-specific options (all optional; defaults match the skill)
+    target_aspect: str | None = None
+    aspect_mode: Literal["pad", "crop", "stretch"] = "pad"
+    pad_color: str = "black"
+    target_video_codec: Literal["h264", "h265", "vp9", "prores"] = "h264"
+    keep_audio: bool = True
+    target_audio_codec: Literal["aac", "mp3", "wav", "opus"] = "aac"
+    target_image_format: Literal["png", "jpg", "jpeg", "webp"] = "webp"
+    image_quality: int = Field(default=85, ge=1, le=100)
+    thumbnail_at_seconds: float = Field(default=0.0, ge=0.0)
+    thumbnail_width: int | None = Field(default=None, ge=1, le=4096)
+    media_kind: Literal["image", "video"] = "image"  # used when frame_id is provided
 
 
 def register_media_tools_routes(app: FastAPI) -> None:
@@ -234006,6 +239661,116 @@ def register_media_tools_routes(app: FastAPI) -> None:
             "completed_at": row.get("completed_at"),
         }
 
+    @app.get("/bridge/projects/{project_id}/frames/{frame_id}/reference-assets")
+    async def bridge_list_frame_reference_assets(
+        project_id: str,
+        frame_id: str,
+        request: Request,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        active_rels = await _active_reference_rel_paths(project_dir, frame_id)
+        active_set = set(active_rels)
+        available_rels = await _available_reference_rel_paths(project_dir)
+        for rel in active_rels:
+            if rel not in available_rels:
+                available_rels.append(rel)
+
+        return {
+            "frame_id": frame_id,
+            "active": await _reference_asset_payloads(
+                project_dir,
+                active_rels,
+                active_set=active_set,
+            ),
+            "available": await _reference_asset_payloads(
+                project_dir,
+                available_rels,
+                active_set=active_set,
+            ),
+        }
+
+    @app.post("/bridge/projects/{project_id}/frames/{frame_id}/reference-assets/upload")
+    async def bridge_upload_frame_reference_asset(
+        project_id: str,
+        frame_id: str,
+        request: Request,
+        image: UploadFile = File(...),
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        return {
+            "frame_id": frame_id,
+            "asset": await _store_reference_upload(project_dir, frame_id, image),
+        }
+
+    @app.get("/bridge/projects/{project_id}/add-frame/reference-assets")
+    async def bridge_list_add_frame_reference_assets(
+        project_id: str,
+        request: Request,
+        after_frame_id: str | None = None,
+        before_frame_id: str | None = None,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        active_rels = await _add_frame_default_reference_rel_paths(
+            project_dir,
+            after_frame_id=after_frame_id,
+            before_frame_id=before_frame_id,
+        )
+        active_set = set(active_rels)
+        available_rels = await _available_reference_rel_paths(project_dir)
+        for rel in active_rels:
+            if rel not in available_rels:
+                available_rels.append(rel)
+
+        return {
+            "context_id": _add_frame_reference_context(after_frame_id, before_frame_id),
+            "after_frame_id": after_frame_id,
+            "before_frame_id": before_frame_id,
+            "active": await _reference_asset_payloads(
+                project_dir,
+                active_rels,
+                active_set=active_set,
+            ),
+            "available": await _reference_asset_payloads(
+                project_dir,
+                available_rels,
+                active_set=active_set,
+            ),
+        }
+
+    @app.post("/bridge/projects/{project_id}/add-frame/reference-assets/upload")
+    async def bridge_upload_add_frame_reference_asset(
+        project_id: str,
+        request: Request,
+        after_frame_id: str | None = None,
+        before_frame_id: str | None = None,
+        image: UploadFile = File(...),
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+        context_id = _add_frame_reference_context(after_frame_id, before_frame_id)
+        return {
+            "context_id": context_id,
+            "asset": await _store_reference_upload(project_dir, context_id, image),
+        }
+
     @app.post("/bridge/projects/{project_id}/frames/{frame_id}/edit")
     async def bridge_edit_frame(
         project_id: str,
@@ -234020,7 +239785,8 @@ def register_media_tools_routes(app: FastAPI) -> None:
         project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
         head_rel = frame_image_path(frame_id)
-        await _require_media_head(project_dir, head_rel, f"frame {frame_id} has no head image")
+        head_path = await _require_media_head(project_dir, head_rel, f"frame {frame_id} has no head image")
+        replacement_size = _media_size_for_image_path(head_path)
 
         sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
         media_ref = MediaRef(
@@ -234031,7 +239797,12 @@ def register_media_tools_routes(app: FastAPI) -> None:
         )
         async with httpx.AsyncClient(timeout=300.0) as http_client:
             skill_result = await run_edit_media(
-                inp=EditMediaInput(media_ref=media_ref, user_prompt=body.user_prompt),
+                inp=EditMediaInput(
+                    media_ref=media_ref,
+                    user_prompt=body.user_prompt,
+                    reference_media_refs=_reference_media_refs(project_id, body.reference_rel_paths),
+                    size=replacement_size,
+                ),
                 project_dir=project_dir,
                 sidecar_url=sidecar_url,
                 http_client=http_client,
@@ -234046,14 +239817,27 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
         await _sync_committed_head(project_dir, head_rel)
-        return {
-            "frame_id": frame_id,
-            "head_rel_path": head_rel,
-            "artifact_id": skill_result.artifact_id,
-            "prediction_id": skill_result.prediction_id,
-            "model": skill_result.model,
-            "manifest_commit_id": outcome.commit_id,
-        }
+        await record_revision_event(
+            project_id=project_id,
+            media_id=f"frame:{frame_id}",
+            head_rel_path=head_rel,
+            owner_user_id=owner_user_id,
+            local_rel_path=head_rel,
+            prompt=body.user_prompt,
+            model=skill_result.model,
+            prediction_id=skill_result.prediction_id,
+            manifest_commit_id=outcome.commit_id,
+            origin="media_tools",
+        )
+        return _frame_mutation_response(
+            project_dir=project_dir,
+            frame_id=frame_id,
+            head_rel=head_rel,
+            artifact_id=skill_result.artifact_id,
+            prediction_id=skill_result.prediction_id,
+            model=skill_result.model,
+            manifest_commit_id=outcome.commit_id,
+        )
 
     @app.post("/bridge/projects/{project_id}/frames/{frame_id}/regenerate")
     async def bridge_regenerate_frame(
@@ -234069,7 +239853,8 @@ def register_media_tools_routes(app: FastAPI) -> None:
         project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
         head_rel = frame_image_path(frame_id)
-        await _require_media_head(project_dir, head_rel, f"frame {frame_id} has no head image")
+        head_path = await _require_media_head(project_dir, head_rel, f"frame {frame_id} has no head image")
+        replacement_size = _media_size_for_image_path(head_path)
 
         prompt = body.prompt or _frame_prompt_from_timeline(project_id, project_dir, frame_id)
         if not prompt:
@@ -234092,6 +239877,8 @@ def register_media_tools_routes(app: FastAPI) -> None:
                     prompt=prompt,
                     reuse_seed=body.reuse_seed,
                     seed=body.seed,
+                    reference_media_refs=_reference_media_refs(project_id, body.reference_rel_paths),
+                    size=replacement_size,
                 ),
                 project_dir=project_dir,
                 sidecar_url=sidecar_url,
@@ -234107,15 +239894,28 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
         await _sync_committed_head(project_dir, head_rel)
-        return {
-            "frame_id": frame_id,
-            "head_rel_path": head_rel,
-            "artifact_id": skill_result.artifact_id,
-            "prediction_id": skill_result.prediction_id,
-            "model": skill_result.model,
-            "manifest_commit_id": outcome.commit_id,
-            "prompt_used": prompt,
-        }
+        await record_revision_event(
+            project_id=project_id,
+            media_id=f"frame:{frame_id}",
+            head_rel_path=head_rel,
+            owner_user_id=owner_user_id,
+            local_rel_path=head_rel,
+            prompt=prompt,
+            model=skill_result.model,
+            prediction_id=skill_result.prediction_id,
+            manifest_commit_id=outcome.commit_id,
+            origin="media_tools",
+        )
+        return _frame_mutation_response(
+            project_dir=project_dir,
+            frame_id=frame_id,
+            head_rel=head_rel,
+            artifact_id=skill_result.artifact_id,
+            prediction_id=skill_result.prediction_id,
+            model=skill_result.model,
+            manifest_commit_id=outcome.commit_id,
+            prompt_used=prompt,
+        )
 
     @app.post("/bridge/projects/{project_id}/frames/{frame_id}/revert")
     async def bridge_revert_frame(
@@ -234144,6 +239944,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
         if not result.reverted:
             raise HTTPException(status_code=404, detail="no revisions available to revert")
         await _sync_committed_head(project_dir, result.head_rel_path)
+        try:
+            invalidate_workspace_snapshot_cache(project_dir)
+        except Exception:
+            pass
         return {
             "frame_id": frame_id,
             "head_rel_path": result.head_rel_path,
@@ -234195,6 +239999,18 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
         await _sync_committed_head(project_dir, head_rel)
+        await record_revision_event(
+            project_id=project_id,
+            media_id=f"frame:{frame_id}",
+            head_rel_path=head_rel,
+            owner_user_id=owner_user_id,
+            local_rel_path=head_rel,
+            prompt=body.prompt,
+            model=skill_result.model,
+            prediction_id=skill_result.prediction_id,
+            manifest_commit_id=outcome.commit_id,
+            origin="media_tools",
+        )
         return {
             "frame_id": frame_id,
             "head_rel_path": head_rel,
@@ -234254,6 +240070,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
         if result is None:
             raise HTTPException(status_code=404, detail=f"rev_{index} not present")
         await _sync_committed_head(project_dir, head_rel)
+        try:
+            invalidate_workspace_snapshot_cache(project_dir)
+        except Exception:
+            pass
         return {
             "frame_id": frame_id,
             "head_rel_path": head_rel,
@@ -234280,19 +240100,103 @@ def register_media_tools_routes(app: FastAPI) -> None:
                     after_frame_id=body.after_frame_id,
                     before_frame_id=body.before_frame_id,
                     size=body.size,
+                    reference_media_refs=_reference_media_refs(project_id, body.reference_rel_paths),
                 ),
                 project_dir=project_dir,
                 sidecar_url=sidecar_url,
                 http_client=http_client,
             )
+        await _sync_add_frame_outputs(
+            project_dir,
+            output_rel_path=result.output_rel_path,
+            inserted_in_manifest=result.inserted_in_manifest,
+            inserted_in_graph=result.inserted_in_graph,
+        )
         return {
+            "frame_id": result.frame_id,
             "output_rel_path": result.output_rel_path,
+            "sequence_index": result.sequence_index,
             "artifact_id": result.artifact_id,
             "prediction_id": result.prediction_id,
             "model": result.model,
             "after_frame_id": result.after_frame_id,
             "before_frame_id": result.before_frame_id,
-            "note": result.note,
+            "inserted_in_manifest": result.inserted_in_manifest,
+            "inserted_in_graph": result.inserted_in_graph,
+        }
+
+    @app.post("/bridge/projects/{project_id}/media/transform")
+    async def bridge_transform_media(
+        project_id: str,
+        request: Request,
+        body: TransformMediaRequest,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        # Resolve the source ref. Two input modes:
+        #   - frame_id + media_kind  → conventional head path
+        #   - source_rel_path        → any file under project_dir
+        if body.frame_id:
+            rel_path = (
+                frame_image_path(body.frame_id)
+                if body.media_kind == "image"
+                else frame_video_path(body.frame_id)
+            )
+            media_id = f"frame:{body.frame_id}"
+            media_kind = body.media_kind
+        elif body.source_rel_path:
+            rel_path = body.source_rel_path
+            media_id = f"path:{body.source_rel_path}"
+            media_kind = body.media_kind
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="either frame_id or source_rel_path is required",
+            )
+
+        await _require_media_head(project_dir, rel_path, f"source missing: {rel_path}")
+        source_ref = MediaRef(
+            project_id=project_id,
+            media_id=media_id,
+            kind=media_kind,
+            rel_path=rel_path,
+        )
+        try:
+            result: TransformMediaResult = run_transform_media(
+                inp=TransformMediaInput(
+                    media_ref=source_ref,
+                    kind=body.kind,
+                    target_aspect=body.target_aspect,
+                    aspect_mode=body.aspect_mode,
+                    pad_color=body.pad_color,
+                    target_video_codec=body.target_video_codec,
+                    keep_audio=body.keep_audio,
+                    target_audio_codec=body.target_audio_codec,
+                    target_image_format=body.target_image_format,
+                    image_quality=body.image_quality,
+                    thumbnail_at_seconds=body.thumbnail_at_seconds,
+                    thumbnail_width=body.thumbnail_width,
+                ),
+                project_dir=project_dir,
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except RuntimeError as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+        await _sync_committed_head(project_dir, result.output_rel_path)
+        return {
+            "kind": result.kind,
+            "source_rel_path": source_ref.rel_path,
+            "output_rel_path": result.output_rel_path,
+            "output_size_bytes": result.output_size_bytes,
+            "output_media_id": result.output_media_ref.media_id,
+            "output_media_kind": result.output_media_ref.kind,
         }
 
     @app.post("/bridge/projects/{project_id}/clips/transition")
@@ -234320,29 +240224,73 @@ def register_media_tools_routes(app: FastAPI) -> None:
             project_id=project_id, media_id=f"frame:{body.right_frame_id}",
             kind="video", rel_path=right_rel,
         )
+        sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
         try:
-            result = run_transition_clips(
-                inp=TransitionClipsInput(
-                    left_clip=left_ref,
-                    right_clip=right_ref,
-                    kind=body.kind,
-                    duration_ms=body.duration_ms,
-                ),
-                project_dir=project_dir,
-            )
+            async with httpx.AsyncClient(timeout=900.0) as http_client:
+                result = await run_transition_clips(
+                    inp=TransitionClipsInput(
+                        left_clip=left_ref,
+                        right_clip=right_ref,
+                        duration_seconds=body.duration_seconds,
+                        user_prompt=body.user_prompt,
+                    ),
+                    project_dir=project_dir,
+                    sidecar_url=sidecar_url,
+                    http_client=http_client,
+                )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         except RuntimeError as exc:
             raise HTTPException(status_code=500, detail=str(exc))
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc))
+        # Commit both source clips with their woven halves so the
+        # transition material now sits in between them in the timeline.
+        try:
+            outcome = await _commit_and_sync_transition_outputs(
+                project_dir,
+                left_head_rel_path=left_rel,
+                right_head_rel_path=right_rel,
+                new_left_rel_path=result.new_left_rel_path,
+                new_right_rel_path=result.new_right_rel_path,
+                transition_rel_path=result.transition_rel_path,
+            )
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=500,
+                detail=f"transition commit failed: {exc}",
+            ) from exc
+        # Audit-log both displaced heads — one event per source clip.
+        for frame_id, head_rel in (
+            (body.left_frame_id, left_rel),
+            (body.right_frame_id, right_rel),
+        ):
+            await record_revision_event(
+                project_id=project_id,
+                media_id=f"frame:{frame_id}",
+                head_rel_path=head_rel,
+                owner_user_id=owner_user_id,
+                local_rel_path=head_rel,
+                prompt=body.user_prompt or None,
+                model=result.model,
+                prediction_id=result.prediction_id,
+                manifest_commit_id=outcome.commit_id,
+                origin="media_tools",
+            )
         return {
-            "output_rel_path": result.output_rel_path,
-            "output_duration_seconds": result.output_duration_seconds,
+            "output_rel_path": result.transition_rel_path,
+            "transition_rel_path": result.transition_rel_path,
+            "left_head_rel_path": left_rel,
+            "right_head_rel_path": right_rel,
+            "new_left_rel_path": result.new_left_rel_path,
+            "new_right_rel_path": result.new_right_rel_path,
+            "prediction_id": result.prediction_id,
+            "model": result.model,
+            "duration_seconds_requested": result.duration_seconds_requested,
+            "transition_duration_seconds": result.transition_duration_seconds,
             "left_duration_seconds": result.left_duration_seconds,
             "right_duration_seconds": result.right_duration_seconds,
-            "transition_kind": result.transition_kind,
-            "transition_duration_seconds": result.transition_duration_seconds,
+            "manifest_commit_id": outcome.commit_id,
         }
 ```
 
@@ -240949,6 +246897,12 @@ from pipeline.video_api_audit import (
 )
 
 
+NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN = [
+    "google/nano-banana-2",
+    "google/nano-banana-pro",
+]
+
+
 @dataclass(frozen=True)
 class InternalGenerationUtilityDependencies:
     project_dir: Callable[[], Path]
@@ -241290,6 +247244,7 @@ async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -
             [],
             aspect_ratio,
             t0,
+            model_chain=NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN,
         )
 
     grounding = []
@@ -241344,7 +247299,7 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
             pred_input["image_input"] = image_input
 
     requested_model = str(getattr(req, "model", "") or "").strip()
-    model_chain = [requested_model] if requested_model else None
+    model_chain = [requested_model] if requested_model else NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN
 
     headers = {
         "Authorization": f"Bearer {deps.replicate_api_token()}",
@@ -241386,10 +247341,6 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
         if audit_path:
             deps.log("VideoApiInputAudit", f"replicate_fresh_generation_prediction_input -> {audit_path}")
 
-    fallback_kwargs: dict[str, Any] = {}
-    if model_chain:
-        fallback_kwargs["model_chain"] = model_chain
-
     with activate_run_context(run_id=req.run_id or "", phase=req.phase):
         result = await deps.generate_with_fallback(
             pred_input,
@@ -241399,7 +247350,7 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
             reference_images,
             aspect_ratio,
             t0,
-            **fallback_kwargs,
+            model_chain=model_chain,
         )
 
     grounding = []
