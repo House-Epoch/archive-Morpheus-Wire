@@ -170,7 +170,8 @@ def build(out_dir: str, with_png: bool = True) -> tuple[str, str | None]:
     cbasis = summary["credit_cost_basis"]
     tprices = {t: summary["tiers"][t]["credit_price"] for t in summary["tiers"]}
     tmargin = {t: summary["tiers"][t]["job_margin"]["margin_pct"] for t in summary["tiers"]}
-    trial_cost = round(summary["tiers"]["trial"]["bundle_credits"] * cbasis, 2)
+    trial_bundle = summary["tiers"]["trial"]["bundle_credits"]
+    trial_cost = round(trial_bundle * cbasis, 2)
     findings = [
         f"1 credit = ${cppayg:.2f} to PAYG users. Credits embed the markup; the COGS behind a consumed credit is "
         f"${cppayg:.2f} / {1 + basem:.2f} = ${cbasis:.4f}.",
@@ -182,7 +183,7 @@ def build(out_dir: str, with_png: bool = True) -> tuple[str, str | None]:
         f"Creator {tmargin['creator']*100:.0f}%, Pro {tmargin['pro']*100:.0f}% (the highest sub tier is set to land at 25%).",
         "Subscribers get a monthly bundle (= monthly price / tier $/credit) priced at the tier rate, plus reduced-price top-ups.",
         "Bundles are margin-priced, so utilization only moves margin UP from the markup floor — unused credits are breakage upside.",
-        f"Trials are a controlled cost: capped at the ${fin.TRIAL_GRANT_USD:.0f} free grant (~${trial_cost:.2f} of provider cost).",
+        f"Trials are a 1-week taste of Creator (same rate): ~{trial_bundle:,} credits, ~${trial_cost:.2f} of provider cost.",
     ]
     for f in findings:
         cell = ws.cell(row=r, column=1, value="•  " + f)
@@ -236,7 +237,7 @@ def build(out_dir: str, with_png: bool = True) -> tuple[str, str | None]:
         ("price_starter", fin.TIER_PRICES["starter"], "USD/mo"),
         ("price_creator", fin.TIER_PRICES["creator"], "USD/mo"),
         ("price_pro", fin.TIER_PRICES["pro"], "USD/mo"),
-        ("trial_grant_usd", fin.TRIAL_GRANT_USD, "USD free credits"),
+        ("trial_week_fraction", fin.TRIAL_WEEK_FRACTION, "fraction of Creator month (1 wk)"),
         ("frames_per_job", a.frames_per_job, "images per project"),
         ("images_per_frame", a.images_per_frame, "x"),
         ("frame_image_unit_cost", float(fin.MODEL_COSTS[a.frame_image_model]["usd"]), "USD/image (nano-banana-pro)"),
@@ -285,7 +286,7 @@ def build(out_dir: str, with_png: bool = True) -> tuple[str, str | None]:
         ("bundle_starter", f"=ROUND({nm('price_starter')}/in_creditprice_starter,0)", "#,##0", "Starter monthly credits"),
         ("bundle_creator", f"=ROUND({nm('price_creator')}/in_creditprice_creator,0)", "#,##0", "Creator monthly credits"),
         ("bundle_pro", f"=ROUND({nm('price_pro')}/in_creditprice_pro,0)", "#,##0", "Pro monthly credits"),
-        ("bundle_trial", f"=ROUND({nm('trial_grant_usd')}/{nm('usd_per_credit_payg')},0)", "#,##0", "Trial free credits"),
+        ("bundle_trial", f"=ROUND(in_bundle_creator*{nm('trial_week_fraction')},0)", "#,##0", "Trial credits (1-wk Creator)"),
     ]
     row += 1
     aw.cell(row=row, column=1, value="Derived").font = H2
@@ -429,7 +430,7 @@ def build(out_dir: str, with_png: bool = True) -> tuple[str, str | None]:
                 value=(f"=(D{row}*in_bundle_starter*{nm('credit_utilization')}"
                        f"+E{row}*in_bundle_creator*{nm('credit_utilization')}"
                        f"+F{row}*in_bundle_pro*{nm('credit_utilization')}"
-                       f"+B{row}*in_bundle_trial)*in_credit_cost_basis"
+                       f"+B{row}*in_bundle_trial*{nm('credit_utilization')})*in_credit_cost_basis"
                        f"+C{row}*{nm('jobs_per_user_per_month')}*in_job_cost")).number_format = USD0
         # Infra COGS
         pj.cell(row=row, column=12,

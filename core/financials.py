@@ -44,14 +44,19 @@ USD_PER_CREDIT_PAYG = 0.06
 BASE_MARKUP = 0.75
 
 # Per-tier markup (on provider cost). Realized gross margin = markup / (1 + markup).
-# Pro is set to 1/3 so the highest sub tier lands at exactly 25% gross margin.
+# Creator/Pro markups are solved so their gross margins land on round targets.
+_CREATOR_MARKUP = 0.29 / 0.71   # -> 29% gross margin
+_PRO_MARKUP = 0.25 / 0.75       # -> 25% gross margin
 TIER_MARKUPS: dict[str, float] = {
     "payg": 0.75,
-    "trial": 0.75,
+    "trial": _CREATOR_MARKUP,    # Trial = a 1-week taste of the Creator tier (same rate)
     "starter": 0.50,
-    "creator": 0.35,
-    "pro": 1.0 / 3.0,
+    "creator": _CREATOR_MARKUP,
+    "pro": _PRO_MARKUP,
 }
+
+# Trial grants ~1 week of the Creator monthly bundle at the Creator rate.
+TRIAL_WEEK_FRACTION = 7.0 / 30.0
 
 # Monthly subscription price (USD). PAYG/trial have no recurring fee.
 TIER_PRICES: dict[str, float] = {
@@ -64,14 +69,11 @@ TIER_PRICES: dict[str, float] = {
 
 TIER_NAMES: dict[str, str] = {
     "payg": "Pay As You Go",
-    "trial": "Trial",
+    "trial": "Trial (1-wk Creator)",
     "starter": "Starter",
     "creator": "Creator",
     "pro": "Pro",
 }
-
-# One-time trial credit grant, in USD of PAYG-credit value.
-TRIAL_GRANT_USD = 5.0
 
 # ---------------------------------------------------------------------------
 # Model unit costs (USD) — what WE pay providers per generation.
@@ -144,11 +146,12 @@ def bundle_credits(tier_id: str, payg_price: float = USD_PER_CREDIT_PAYG,
                    base_markup: float = BASE_MARKUP) -> int:
     """Monthly included-credit bundle = monthly price / tier credit price.
 
-    Trial gets the one-time grant valued at the PAYG rate; PAYG has no bundle.
+    Trial gets ~1 week of the Creator bundle (Creator rate); PAYG has no bundle.
     """
-    price = TIER_PRICES.get(tier_id, 0.0)
     if tier_id == "trial":
-        return max(0, round(TRIAL_GRANT_USD / payg_price)) if payg_price else 0
+        creator = bundle_credits("creator", payg_price, base_markup)
+        return max(0, round(creator * TRIAL_WEEK_FRACTION))
+    price = TIER_PRICES.get(tier_id, 0.0)
     if price <= 0:
         return 0
     cp = tier_credit_price(tier_id, payg_price, base_markup)
@@ -281,8 +284,9 @@ def per_user_economics(tier_id: str, a: Assumptions, active_users: int = 100) ->
         jobs = a.jobs_per_user_per_month
         provider_cost = base * jobs
         revenue = jobs * job_margin("payg", base, a)["revenue_usd"]
-    else:  # trial — capped at the free credit grant, no revenue
-        provider_cost = bundle_credits("trial", a.usd_per_credit_payg, a.base_markup) * cost_basis
+    else:  # trial — capped at the 1-week Creator grant, no revenue
+        provider_cost = (bundle_credits("trial", a.usd_per_credit_payg, a.base_markup)
+                         * a.credit_utilization * cost_basis)
         revenue = 0.0
 
     infra = infra_variable_per_user(a) + (railway_compute_monthly(a) + infra_fixed_monthly()) / max(active_users, 1)
@@ -352,7 +356,8 @@ def project_year(a: Assumptions) -> list[dict[str, float]]:
             credits_used = bundle_credits(t, a.usd_per_credit_payg, a.base_markup) * a.credit_utilization
             provider += users[t] * credits_used * cost_basis
         provider += payg_jobs * base
-        provider += users.get("trial", 0.0) * bundle_credits("trial", a.usd_per_credit_payg, a.base_markup) * cost_basis
+        provider += (users.get("trial", 0.0) * bundle_credits("trial", a.usd_per_credit_payg, a.base_markup)
+                     * a.credit_utilization * cost_basis)
 
         infra = railway_compute_monthly(a) + infra_fixed_monthly() + total_users * infra_variable_per_user(a)
         cogs = provider + infra
@@ -422,7 +427,7 @@ def credit_packs(payg_price: float = USD_PER_CREDIT_PAYG) -> dict[str, dict[str,
 
 __all__ = [
     "MODEL_COSTS", "LLM_COST_PER_1M", "TIER_MARKUPS", "TIER_PRICES", "TIER_NAMES",
-    "RAILWAY", "SUPABASE", "USD_PER_CREDIT_PAYG", "BASE_MARKUP", "TRIAL_GRANT_USD",
+    "RAILWAY", "SUPABASE", "USD_PER_CREDIT_PAYG", "BASE_MARKUP", "TRIAL_WEEK_FRACTION",
     "Assumptions", "credit_cost_basis", "tier_credit_price", "job_credits_exact",
     "job_credits_billed", "bundle_credits", "model_credit_cost", "credit_packs",
     "representative_job_cost", "job_margin", "per_user_economics",

@@ -37,6 +37,20 @@ def test_pro_lands_at_25pct_gross_margin():
     assert abs(fin.job_margin("pro", base, a)["margin_pct"] - 0.25) < 1e-6
 
 
+def test_creator_lands_at_29pct_gross_margin():
+    a = fin.Assumptions()
+    base = fin.representative_job_cost(a)["total"]
+    assert abs(fin.job_margin("creator", base, a)["margin_pct"] - 0.29) < 1e-6
+
+
+def test_trial_is_one_week_of_creator():
+    # Trial uses the Creator rate and ~1 week of the Creator monthly bundle.
+    assert fin.TIER_MARKUPS["trial"] == fin.TIER_MARKUPS["creator"]
+    creator = fin.bundle_credits("creator")
+    assert fin.bundle_credits("trial") == round(creator * fin.TRIAL_WEEK_FRACTION)
+    assert 0 < fin.bundle_credits("trial") < creator
+
+
 def test_tier_credit_price_is_discounted_for_subscribers():
     # PAYG pays the full anchor price; higher tiers pay strictly less per credit.
     assert abs(fin.tier_credit_price("payg") - fin.USD_PER_CREDIT_PAYG) < 1e-9
