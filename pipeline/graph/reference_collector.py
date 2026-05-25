@@ -806,19 +806,13 @@ class ReferenceImageCollector:
             return None
         prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
         sublocations = getattr(self.graph, "sublocations", {}) or {}
-        if frame.location_id not in sublocations:
-            logger.warning(
-                "Frame '%s' location '%s' is not a sublocation; skipping location reference",
-                frame_id,
-                frame.location_id,
-            )
-            return None
+        locations = getattr(self.graph, "locations", {}) or {}
         if prompt_node is not None:
             media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
             if media_path and _is_sublocation_reference_path(media_path, frame.location_id):
                 return self._to_absolute(media_path)
 
-        loc = sublocations.get(frame.location_id)
+        loc = sublocations.get(frame.location_id) or locations.get(frame.location_id)
         if not loc:
             logger.warning(
                 "Location '%s' in frame '%s' not found in graph",

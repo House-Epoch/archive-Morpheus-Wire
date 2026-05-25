@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-25T07:48:49.294784+00:00`
+- Generated at: `2026-05-25T08:20:51.876023+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `954`
 - Text files embedded: `914`
 - Binary files summarized: `40`
-- Total bytes scanned: `12888949`
+- Total bytes scanned: `12895589`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -52080,6 +52080,7 @@ import { GapContextMenu } from './GapContextMenu';
 import { RevertHistoryMenu } from './RevertHistoryMenu';
 import { TransitionClipsModal } from './TransitionClipsModal';
 import {
+  listFrameRevisions,
   regenerateFrame as mediaToolsRegenerateFrame,
   revertFrame as mediaToolsRevertFrame,
 } from '../services/mediaTools';
@@ -52860,6 +52861,7 @@ export function TimelineBar() {
   const [historyFrameId, setHistoryFrameId] = useState<string | null>(null);
   const [addFrameModal, setAddFrameModal] = useState<{ afterFrameId: string | null; beforeFrameId: string | null } | null>(null);
   const [actionStatus, setActionStatus] = useState<string | null>(null);
+  const [revisionAvailability, setRevisionAvailability] = useState<Record<string, boolean>>({});
 
   const projectId = currentProject?.id ?? null;
 
@@ -52912,6 +52914,8 @@ export function TimelineBar() {
     }
   }, [projectId, hydrateWorkspace]);
 
+  const hasClipMenuRevisions = clipMenu ? revisionAvailability[clipMenu.frameId] === true : false;
+
   const handleClipMenuChoose = useCallback(
     async (action: 'edit' | 'regenerate' | 'revert' | 'history') => {
       if (!clipMenu || !projectId) return;
@@ -52923,6 +52927,11 @@ export function TimelineBar() {
       }
       if (action === 'history') {
         setHistoryFrameId(frameId);
+        return;
+      }
+      if (action === 'revert' && revisionAvailability[frameId] !== true) {
+        setActionStatus('revert unavailable: no prior revisions');
+        window.setTimeout(() => setActionStatus(null), 4000);
         return;
       }
       setActionStatus(`${action}…`);
@@ -52940,8 +52949,34 @@ export function TimelineBar() {
         window.setTimeout(() => setActionStatus(null), 4000);
       }
     },
-    [clipMenu, projectId, refreshAfterMutation],
+    [clipMenu, projectId, refreshAfterMutation, revisionAvailability],
   );
+
+  useEffect(() => {
+    if (!clipMenu || !projectId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const result = await listFrameRevisions(projectId, clipMenu.frameId);
+        if (!cancelled) {
+          setRevisionAvailability((current) => ({
+            ...current,
+            [clipMenu.frameId]: result.revisions.some((rev) => !rev.error),
+          }));
+        }
+      } catch {
+        if (!cancelled) {
+          setRevisionAvailability((current) => ({
+            ...current,
+            [clipMenu.frameId]: false,
+          }));
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [clipMenu, projectId]);
 
   const editModalFrame = editModalFrameId
     ? timelineFrames.find((f) => f.id === editModalFrameId)
@@ -53987,7 +54022,7 @@ export function TimelineBar() {
         <ClipContextMenu
           position={{ x: clipMenu.x, y: clipMenu.y }}
           frameId={clipMenu.frameId}
-          hasRevisions={true}
+          hasRevisions={hasClipMenuRevisions}
           onChoose={handleClipMenuChoose}
           onDismiss={dismissClipMenu}
         />
@@ -84812,6 +84847,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "bridge_cover_healed_signed_url_failed",
     "bridge_cover_missing",
     "bridge_cover_regenerate_failed_writing_fallback",
+    "bridge_cover_regenerate_hydrate_warn",
     "bridge_cover_regenerate_project_row_patch_failed",
     "bridge_cover_regenerated",
     "bridge_cover_signed_url_failed",
@@ -103772,9 +103808,8 @@ file at that conventional path is what makes the edit visible. Supabase
 Storage re-mirroring is a follow-up.
 
 Returns a stable commit_id (uuid hex) so the ChunkResult can record it.
-On any per-pair failure, partial commits already applied are kept (the
-chunk's earlier successful renames stand) and the commit_id reflects
-only what landed; the caller decides whether to halt the operation.
+On any per-pair failure, the chunk is restored to its pre-commit state and
+no pairs are reported as committed.
 """
 
 from __future__ import annotations
@@ -103786,6 +103821,8 @@ from pathlib import Path
 
 from media.paths import frame_id_from_frame_image_path
 from persistence.media_revisions import (
+    MAX_REVISIONS,
+    REVISIONS_DIRNAME,
     archive_head,
     promote_artifact_to_head,
 )
@@ -103808,10 +103845,7 @@ def _refresh_graph_after_frame_edits(
     graph = store.load()
     touched = False
     for pair in committed_pairs:
-        try:
-            frame_id = frame_id_from_frame_image_path(pair.head_rel_path)
-        except Exception:
-            continue
+        frame_id = frame_id_from_frame_image_path(pair.head_rel_path)
         mark_frame_composed(
             graph,
             frame_id,
@@ -103837,16 +103871,90 @@ class CommitOutcome:
     failed_pairs: list[tuple[EditPair, str]]
 
 
+@dataclass(frozen=True)
+class _PathSnapshot:
+    path: Path
+    existed: bool
+    content: bytes | None
+
+
+def _revision_slot_paths(project_dir: Path, head_rel_path: str) -> list[Path]:
+    head_path = Path(head_rel_path)
+    rev_dir = project_dir / head_path.parent / REVISIONS_DIRNAME / head_path.stem
+    base = head_path.stem.removesuffix("_gen")
+    return [
+        rev_dir / f"{base}_rev_{index}{head_path.suffix}"
+        for index in range(MAX_REVISIONS)
+    ]
+
+
+def _capture_path(path: Path) -> _PathSnapshot:
+    if not path.exists():
+        return _PathSnapshot(path=path, existed=False, content=None)
+    return _PathSnapshot(path=path, existed=True, content=path.read_bytes())
+
+
+def _restore_path(snapshot: _PathSnapshot) -> None:
+    if snapshot.existed:
+        snapshot.path.parent.mkdir(parents=True, exist_ok=True)
+        if snapshot.content is not None:
+            snapshot.path.write_bytes(snapshot.content)
+        return
+    if snapshot.path.exists():
+        snapshot.path.unlink()
+
+
+def _capture_commit_state(project_dir: Path, edit_pairs: list[EditPair]) -> list[_PathSnapshot]:
+    paths: list[Path] = []
+    seen: set[Path] = set()
+    for pair in edit_pairs:
+        for path in [
+            project_dir / pair.head_rel_path,
+            project_dir / pair.new_artifact_rel_path,
+            *_revision_slot_paths(project_dir, pair.head_rel_path),
+        ]:
+            if path not in seen:
+                seen.add(path)
+                paths.append(path)
+    return [_capture_path(path) for path in paths]
+
+
+def _restore_commit_state(snapshots: list[_PathSnapshot]) -> None:
+    for snapshot in snapshots:
+        _restore_path(snapshot)
+
+
+def _preflight_edit_pairs(
+    project_dir: Path,
+    edit_pairs: list[EditPair],
+) -> list[tuple[EditPair, str]]:
+    failures: list[tuple[EditPair, str]] = []
+    for pair in edit_pairs:
+        abs_new = project_dir / pair.new_artifact_rel_path
+        if not abs_new.exists():
+            failures.append(
+                (pair, f"FileNotFoundError: {pair.new_artifact_rel_path}")
+            )
+    return failures
+
+
 def commit_chunk_edits(
     project_dir: Path,
     edit_pairs: list[EditPair],
 ) -> CommitOutcome:
     commit_id = uuid.uuid4().hex
     committed: list[EditPair] = []
-    failed: list[tuple[EditPair, str]] = []
+    failed = _preflight_edit_pairs(project_dir, edit_pairs)
+    if failed:
+        return CommitOutcome(
+            commit_id=commit_id,
+            committed_pairs=[],
+            failed_pairs=failed,
+        )
 
-    for pair in edit_pairs:
-        try:
+    snapshots = _capture_commit_state(project_dir, edit_pairs)
+    try:
+        for pair in edit_pairs:
             archive_head(project_dir, pair.head_rel_path)
             promote_artifact_to_head(
                 project_dir,
@@ -103854,13 +103962,22 @@ def commit_chunk_edits(
                 pair.head_rel_path,
             )
             committed.append(pair)
-        except Exception as exc:
-            logger.exception(
-                "commit_chunk_edits: failed promoting %s → %s",
-                pair.new_artifact_rel_path,
-                pair.head_rel_path,
-            )
-            failed.append((pair, f"{type(exc).__name__}: {exc}"))
+    except Exception as exc:
+        logger.exception(
+            "commit_chunk_edits: failed promoting %s → %s",
+            pair.new_artifact_rel_path,
+            pair.head_rel_path,
+        )
+        failed.append((pair, f"{type(exc).__name__}: {exc}"))
+        try:
+            _restore_commit_state(snapshots)
+        except Exception:
+            logger.exception("commit_chunk_edits: failed restoring chunk state")
+        return CommitOutcome(
+            commit_id=commit_id,
+            committed_pairs=[],
+            failed_pairs=failed,
+        )
 
     try:
         _refresh_graph_after_frame_edits(project_dir, committed)
@@ -130059,6 +130176,7 @@ helps downstream refiners/generators prioritize the right beat.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 from pathlib import Path
@@ -130091,6 +130209,8 @@ from media.paths import (
     prop_image_path,
     prop_variant_path,
 )
+
+logger = logging.getLogger("graph.prompt_assembler")
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -132458,8 +132578,9 @@ def _frame_reference_images(
         str(getattr(frame, "location_id", "") or (getattr(prompt_node, "location_id", "") if prompt_node else ""))
     )
     sublocations = getattr(graph, "sublocations", {}) or {}
-    if location_id and location_id in sublocations:
-        location = sublocations.get(location_id)
+    locations = getattr(graph, "locations", {}) or {}
+    if location_id and (location_id in sublocations or location_id in locations):
+        location = sublocations.get(location_id) or locations.get(location_id)
         location_candidates = [
             ((prompt_node.location_media_paths or {}).get(location_id) if prompt_node else ""),
             getattr(location, "media_path", ""),
@@ -133659,7 +133780,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             sequence_id=getattr(graph.project, "project_id", ""),
         )
     except Exception as exc:
-        print(f"WARNING: Failed to sync cast bible before prompt assembly: {exc}")
+        logger.warning("Failed to sync cast bible before prompt assembly: %s", exc)
 
     # Frame prompts — each sub-step runs in its own try-block so a failure
     # in image-prompt assembly doesn't silently skip the downstream video prompt.
@@ -133671,7 +133792,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["image_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble image prompt for {frame_id}: {e}")
+            logger.warning("Failed to assemble image prompt for %s: %s", frame_id, e)
 
         try:
             vid = assemble_video_prompt(graph, frame_id, project_dir=project_dir)
@@ -133680,7 +133801,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["video_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble video prompt for {frame_id}: {e}")
+            logger.warning("Failed to assemble video prompt for %s: %s", frame_id, e)
 
     # Cast composite prompts
     for cast_id in graph.cast:
@@ -133691,7 +133812,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["composite_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble composite for {cast_id}: {e}")
+            logger.warning("Failed to assemble composite for %s: %s", cast_id, e)
 
     # Location prompts — root and sublocation primary references
     location_ids = list(graph.locations.keys()) + list((getattr(graph, "sublocations", {}) or {}).keys())
@@ -133703,7 +133824,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["location_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble location for {loc_id}: {e}")
+            logger.warning("Failed to assemble location for %s: %s", loc_id, e)
 
     # Prop prompts
     for prop_id in graph.props:
@@ -133714,7 +133835,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["prop_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble prop for {prop_id}: {e}")
+            logger.warning("Failed to assemble prop for %s: %s", prop_id, e)
 
     return counts
 
@@ -135471,19 +135592,13 @@ class ReferenceImageCollector:
             return None
         prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
         sublocations = getattr(self.graph, "sublocations", {}) or {}
-        if frame.location_id not in sublocations:
-            logger.warning(
-                "Frame '%s' location '%s' is not a sublocation; skipping location reference",
-                frame_id,
-                frame.location_id,
-            )
-            return None
+        locations = getattr(self.graph, "locations", {}) or {}
         if prompt_node is not None:
             media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
             if media_path and _is_sublocation_reference_path(media_path, frame.location_id):
                 return self._to_absolute(media_path)
 
-        loc = sublocations.get(frame.location_id)
+        loc = sublocations.get(frame.location_id) or locations.get(frame.location_id)
         if not loc:
             logger.warning(
                 "Location '%s' in frame '%s' not found in graph",
@@ -196689,6 +196804,7 @@ os.environ["TEMP"] = str(Path.cwd() / ".test-artifacts/runtime/tmp")
 import pytest
 from pydantic import ValidationError
 
+import pipeline.agent.operations.mass_edit.commit as commit_module
 from pipeline.agent.context._envelope import ContextSnapshot
 from pipeline.agent.evaluators.visual_consistency_chunk import (
     evaluate_visual_consistency_chunk,
@@ -196965,6 +197081,83 @@ def test_commit_chunk_edits_refreshes_graph_head_path(tmp_path: Path) -> None:
         assert refreshed.frames["f_001"].composed_image_path == head_rel_path
     finally:
         persistence_runtime.schedule_graph_snapshot_sync = original_schedule
+
+
+def test_commit_chunk_edits_preflights_missing_artifacts_without_partial_commit(
+    tmp_path: Path,
+) -> None:
+    first_head_rel = "frames/composed/f_001_gen.png"
+    second_head_rel = "frames/composed/f_002_gen.png"
+    first_new_rel = "frames/composed/f_001_gen_edit.png"
+    missing_new_rel = "frames/composed/f_002_gen_edit.png"
+    first_head = tmp_path / first_head_rel
+    second_head = tmp_path / second_head_rel
+    first_new = tmp_path / first_new_rel
+    first_head.parent.mkdir(parents=True, exist_ok=True)
+    first_head.write_text("old-1")
+    second_head.write_text("old-2")
+    first_new.write_text("new-1")
+
+    outcome = commit_chunk_edits(
+        tmp_path,
+        [
+            EditPair(head_rel_path=first_head_rel, new_artifact_rel_path=first_new_rel),
+            EditPair(head_rel_path=second_head_rel, new_artifact_rel_path=missing_new_rel),
+        ],
+    )
+
+    assert outcome.committed_pairs == []
+    assert len(outcome.failed_pairs) == 1
+    assert first_head.read_text() == "old-1"
+    assert second_head.read_text() == "old-2"
+    assert first_new.read_text() == "new-1"
+
+
+def test_commit_chunk_edits_rolls_back_chunk_when_later_promotion_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    first_head_rel = "frames/composed/f_001_gen.png"
+    second_head_rel = "frames/composed/f_002_gen.png"
+    first_new_rel = "frames/composed/f_001_gen_edit.png"
+    second_new_rel = "frames/composed/f_002_gen_edit.png"
+    first_head = tmp_path / first_head_rel
+    second_head = tmp_path / second_head_rel
+    first_new = tmp_path / first_new_rel
+    second_new = tmp_path / second_new_rel
+    first_head.parent.mkdir(parents=True, exist_ok=True)
+    first_head.write_text("old-1")
+    second_head.write_text("old-2")
+    first_new.write_text("new-1")
+    second_new.write_text("new-2")
+
+    original_promote = commit_module.promote_artifact_to_head
+
+    def fail_second_promotion(
+        project_dir: Path,
+        new_artifact_rel_path: str,
+        head_rel_path: str,
+    ) -> Path:
+        if head_rel_path == second_head_rel:
+            raise RuntimeError("forced second promotion failure")
+        return original_promote(project_dir, new_artifact_rel_path, head_rel_path)
+
+    monkeypatch.setattr(commit_module, "promote_artifact_to_head", fail_second_promotion)
+
+    outcome = commit_chunk_edits(
+        tmp_path,
+        [
+            EditPair(head_rel_path=first_head_rel, new_artifact_rel_path=first_new_rel),
+            EditPair(head_rel_path=second_head_rel, new_artifact_rel_path=second_new_rel),
+        ],
+    )
+
+    assert outcome.committed_pairs == []
+    assert len(outcome.failed_pairs) == 1
+    assert first_head.read_text() == "old-1"
+    assert second_head.read_text() == "old-2"
+    assert first_new.read_text() == "new-1"
+    assert second_new.read_text() == "new-2"
 ```
 
 ## `tests/test_module_boundaries.py`

@@ -13,6 +13,7 @@ os.environ["TEMP"] = str(Path.cwd() / ".test-artifacts/runtime/tmp")
 import pytest
 from pydantic import ValidationError
 
+import pipeline.agent.operations.mass_edit.commit as commit_module
 from pipeline.agent.context._envelope import ContextSnapshot
 from pipeline.agent.evaluators.visual_consistency_chunk import (
     evaluate_visual_consistency_chunk,
@@ -289,3 +290,80 @@ def test_commit_chunk_edits_refreshes_graph_head_path(tmp_path: Path) -> None:
         assert refreshed.frames["f_001"].composed_image_path == head_rel_path
     finally:
         persistence_runtime.schedule_graph_snapshot_sync = original_schedule
+
+
+def test_commit_chunk_edits_preflights_missing_artifacts_without_partial_commit(
+    tmp_path: Path,
+) -> None:
+    first_head_rel = "frames/composed/f_001_gen.png"
+    second_head_rel = "frames/composed/f_002_gen.png"
+    first_new_rel = "frames/composed/f_001_gen_edit.png"
+    missing_new_rel = "frames/composed/f_002_gen_edit.png"
+    first_head = tmp_path / first_head_rel
+    second_head = tmp_path / second_head_rel
+    first_new = tmp_path / first_new_rel
+    first_head.parent.mkdir(parents=True, exist_ok=True)
+    first_head.write_text("old-1")
+    second_head.write_text("old-2")
+    first_new.write_text("new-1")
+
+    outcome = commit_chunk_edits(
+        tmp_path,
+        [
+            EditPair(head_rel_path=first_head_rel, new_artifact_rel_path=first_new_rel),
+            EditPair(head_rel_path=second_head_rel, new_artifact_rel_path=missing_new_rel),
+        ],
+    )
+
+    assert outcome.committed_pairs == []
+    assert len(outcome.failed_pairs) == 1
+    assert first_head.read_text() == "old-1"
+    assert second_head.read_text() == "old-2"
+    assert first_new.read_text() == "new-1"
+
+
+def test_commit_chunk_edits_rolls_back_chunk_when_later_promotion_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    first_head_rel = "frames/composed/f_001_gen.png"
+    second_head_rel = "frames/composed/f_002_gen.png"
+    first_new_rel = "frames/composed/f_001_gen_edit.png"
+    second_new_rel = "frames/composed/f_002_gen_edit.png"
+    first_head = tmp_path / first_head_rel
+    second_head = tmp_path / second_head_rel
+    first_new = tmp_path / first_new_rel
+    second_new = tmp_path / second_new_rel
+    first_head.parent.mkdir(parents=True, exist_ok=True)
+    first_head.write_text("old-1")
+    second_head.write_text("old-2")
+    first_new.write_text("new-1")
+    second_new.write_text("new-2")
+
+    original_promote = commit_module.promote_artifact_to_head
+
+    def fail_second_promotion(
+        project_dir: Path,
+        new_artifact_rel_path: str,
+        head_rel_path: str,
+    ) -> Path:
+        if head_rel_path == second_head_rel:
+            raise RuntimeError("forced second promotion failure")
+        return original_promote(project_dir, new_artifact_rel_path, head_rel_path)
+
+    monkeypatch.setattr(commit_module, "promote_artifact_to_head", fail_second_promotion)
+
+    outcome = commit_chunk_edits(
+        tmp_path,
+        [
+            EditPair(head_rel_path=first_head_rel, new_artifact_rel_path=first_new_rel),
+            EditPair(head_rel_path=second_head_rel, new_artifact_rel_path=second_new_rel),
+        ],
+    )
+
+    assert outcome.committed_pairs == []
+    assert len(outcome.failed_pairs) == 1
+    assert first_head.read_text() == "old-1"
+    assert second_head.read_text() == "old-2"
+    assert first_new.read_text() == "new-1"
+    assert second_new.read_text() == "new-2"
