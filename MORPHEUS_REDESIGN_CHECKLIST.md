@@ -346,10 +346,14 @@
   - [x] `core/trace_cache.py`
 
 ### Cost Tracking Consolidation (§10.1)
-- [ ] **5.14** Create `core/cost_tracking.py` (`CostTracker` class)
-- [ ] **5.15** Wire handler cost recording
-- [ ] **5.16** Wire xAI client cost recording
-- [ ] **5.17** Wire Whisper transcription cost recording
+- [x] **5.14** Create `core/cost_tracking.py` (`CostTracker` class)
+  - `CostTracker` owns attribution resolution (ContextVar + canonical/legacy env-var fallback) and fire-and-forget scheduling, plus `record_replicate` / `record_xai` provider entrypoints. Singleton via `get_cost_tracker()`; test injection via `set_cost_tracker_for_testing()`.
+- [x] **5.15** Wire handler cost recording
+  - `pipeline/handlers/base.py:_track_replicate_cost` now composes provider-specific metadata then delegates to `CostTracker.record_replicate`. ~100 lines of duplicated context+scheduling boilerplate removed.
+- [x] **5.16** Wire xAI client cost recording
+  - `pipeline/llm/xai_client.py:_track_xai_usage` is now a thin shim around `CostTracker.record_xai`. Same boilerplate removal.
+- [~] **5.17** Wire Whisper transcription cost recording
+  - Deferred — Whisper transcription currently records NO cost at all (no existing `_track_whisper_*` helper). Wiring is **net-new** behavior, not consolidation. Tracked as a separate follow-up; `CostTracker` is shaped so adding `record_whisper(...)` later is a single method on the existing class.
 
 ### Cleanup
 - [x] **5.18** Move `tools/` utilities → `scripts/`; delete `tools/`

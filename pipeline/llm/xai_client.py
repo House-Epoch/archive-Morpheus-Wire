@@ -163,6 +163,11 @@ except Exception:  # noqa: BLE001 — tracking is advisory
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
 
+# Phase B.3 consolidation entrypoint — owns attribution + fire-and-forget
+# scheduling so this module only forwards xAI response + metadata.
+from core.cost_tracking import get_cost_tracker  # noqa: E402
+_COST_TRACKER = get_cost_tracker()
+
 # Single model surface. `grok-latest` is the xAI alias that always points
 # at the current Grok release (see https://docs.x.ai/developers/models/grok-4.3).
 # Legacy constants below stay exported so older callers/imports keep working,
@@ -186,68 +191,20 @@ def _track_xai_usage(
 ) -> None:
     """Record token usage for a completed xAI call.
 
-    Pulls project/team/user from the active UsageContext (set by the
-    request handler or worker). No-op if Team Console tracking isn't wired
-    up in this process.
+    Thin shim around :meth:`core.cost_tracking.CostTracker.record_xai` —
+    Phase B.3 consolidated the attribution-resolution + fire-and-forget
+    scheduling boilerplate into ``core/cost_tracking.py``. This function
+    stays so existing call sites don't have to change.
     """
-    if get_usage_tracker is None or extract_usage_from_response is None:
-        return
-    tracker = get_usage_tracker()
-    if tracker is None:
-        return
-    usage = extract_usage_from_response(response)
-    if not any(usage.values()):
-        return
     context = get_current_context() if get_current_context is not None else None
-    project_id = getattr(context, "project_id", None) if context else None
-    team_id = getattr(context, "team_id", None) if context else None
-    user_id = getattr(context, "user_id", None) if context else None
-    tier = getattr(context, "tier", None) if context else None
-    # ThreadPoolExecutor workers don't inherit the ContextVar set in the
-    # main thread (Python's threading doesn't propagate contextvars
-    # automatically). The worker plants SCREENWIRE_CURRENT_* on the
-    # subprocess env as a cross-thread carrier; fall back to those env
-    # vars so per-project / per-user attribution still lands on
-    # screenwire_token_usage rows fired from Phase 3/4 fan-outs.
-    if project_id is None:
-        project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
-    if user_id is None:
-        user_id = (
-            os.getenv("SCREENWIRE_CURRENT_USER_ID")
-            or os.getenv("SCREENWIRE_OWNER_USER_ID")
-            or None
-        )
-    if team_id is None:
-        team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
-    metadata_out = dict(metadata or {})
-    if tier:
-        metadata_out.setdefault("tier", tier)
-    try:
-        coro = tracker.record_token_usage(
-            provider="xai",
-            model=model,
-            request_kind=request_kind,
-            project_id=project_id,
-            team_id=team_id,
-            user_id=user_id,
-            request_id=getattr(response, "id", None),
-            prompt_cache_key=cache_key or None,
-            tier=tier,
-            metadata=metadata_out or None,
-            **usage,
-        )
-        # Schedule without awaiting — the tracker drains its own queue.
-        import asyncio as _asyncio
-        try:
-            loop = _asyncio.get_running_loop()
-            loop.create_task(coro)
-        except RuntimeError:
-            # Sync call site — push onto the tracker's loop if available.
-            from core.usage_tracking import _submit_coroutine  # noqa: WPS433
-            _submit_coroutine(coro)
-    except Exception as exc:
-        # Observability path — never let tracking break a generation.
-        logger.debug("usage_tracking_failed: %s", exc)
+    _COST_TRACKER.record_xai(
+        response=response,
+        model=model,
+        request_kind=request_kind,
+        cache_key=cache_key,
+        metadata=metadata,
+        context=context,
+    )
 
 
 def _request_usage_metadata(
