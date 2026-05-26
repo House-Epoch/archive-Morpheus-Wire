@@ -100,12 +100,22 @@ Manifest-agent ledger rules apply here:
   maps or normalize invalid controlled vocabulary values.
 - `cam_direction` is the camera's facing relative to scene
   geography; use the scene's staging beats as the spatial frame.
+  `cam_direction` is the project's directional anchor: downstream it
+  deterministically selects the location's matching directional view
+  (north→northfacing, south→southfacing, east→eastfacing,
+  west→westfacing, above→exterior_view) and maps each subject's
+  `screen_position` onto a world-space cardinal side. Keep
+  `cam_direction`, `screen_position`, `facing_towards_map`, and
+  `eye_direction_map` internally consistent so the same geography holds
+  as the camera changes angle within a scene.
 - `looking_at_map` keys must be ⊆ `cast_in_frame`; values can be
   another `cast_<id>` (must also be in frame OR off-screen),
   a `prop_<id>` in frame, `camera`, `off_screen`, or a generic
   noun ("crowd", "horizon", "distance").
-- Vary the camera direction across frames within the scene — same
-  direction for >2 consecutive frames is a craft failure.
+- Vary the camera direction on EVERY frame within the scene: no two
+  consecutive frames may share `cam_direction`. A deterministic post-pass
+  enforces this and will rotate any repeat, but author distinct,
+  motivated angles so the enforced value is the one you intended.
 - Vary which cast holds primary visual focus; don't keep the same
   cast as `[0]` of `cast_in_frame` for the entire scene.
 

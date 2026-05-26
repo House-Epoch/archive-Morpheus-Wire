@@ -38,6 +38,7 @@ from pipeline.graph.reference_collector import (
     ReferenceImageCollector,
     cast_bible_snapshot_for_frame,
 )
+from pipeline.graph.directional import resolve_directional_view
 
 from pipeline.graph.store import GraphStore
 from core.screenwire_contracts import normalize_creative_freedom_tier
@@ -2271,6 +2272,7 @@ def _frame_visible_cast_lines(
         for item in getattr(frame, "cast_visible", []) or []
         if str(getattr(item, "cast_id", "") or "")
     }
+    camera_facing = str(getattr(frame, "camera_facing", "") or "").strip()
     lines: list[str] = []
     for cast_id in visible_cast_ids:
         cast_node = graph.cast.get(cast_id)
@@ -2328,6 +2330,15 @@ def _frame_visible_cast_lines(
                 cleaned = _compact_prompt_value(value)
                 if cleaned:
                     details.append(f"{label_name}: {cleaned}")
+            # Deterministic world-space anchor: combine the frame's camera
+            # facing with this subject's screen side so the renderer knows
+            # which cardinal wall/vista they stand against, keeping subjects
+            # consistent across angle changes within the same location.
+            world_position = _resolve_world_position(
+                camera_facing, getattr(item, "position", "")
+            )
+            if world_position:
+                details.append(f"world_position: {world_position} side")
             props_held = [
                 _compact_text(str(value))
                 for value in (getattr(item, "props_held", []) or [])
@@ -2563,6 +2574,34 @@ def _frame_prompt_node_sheet_text(
     return "\n\n".join(sections).strip()
 
 
+def _frame_directional_view_lines(graph: NarrativeGraph, frame: FrameNode) -> list[str]:
+    """Deterministic camera-facing location view for a frame.
+
+    Selects the location's authored directional description
+    (northfacing/southfacing/…) that matches the frame's ``camera_facing``
+    and emits it as a locked anchor so the renderer reproduces the
+    established view instead of inventing a fresh wall/vista per frame.
+    """
+    camera_facing = str(getattr(frame, "camera_facing", "") or "").strip()
+    location_id = str(getattr(frame, "location_id", "") or "").strip()
+    if not location_id:
+        return []
+    loc = (getattr(graph, "sublocations", {}) or {}).get(location_id) or graph.locations.get(location_id)
+    resolved = resolve_directional_view(loc, camera_facing)
+    facing = resolved["camera_facing"]
+    if not facing:
+        return []
+    lines = [f"Camera faces {facing} relative to scene geography."]
+    view_text = resolved["view_text"]
+    if view_text:
+        lines.append(
+            f"Established {facing}-facing view in this location: {view_text}. "
+            "Reproduce this as the background; do not invent a different "
+            "wall, vista, or orientation for this location."
+        )
+    return lines
+
+
 def _assemble_image_prompt_from_frame_prompt_node(
     graph: NarrativeGraph,
     frame_id: str,
@@ -2646,6 +2685,7 @@ def _assemble_image_prompt_from_frame_prompt_node(
     frame_fields = [
         _format_section("DRIVING SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
         _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
+        _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
         _format_section("VISIBLE CAST", visible_cast_lines),
         _format_section("CAST-TO-CAST RELATIONS (advisory)", cast_to_cast_lines),

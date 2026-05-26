@@ -749,6 +749,12 @@ class FrameNode(BaseModel):
     tone_delivery: str = ""
     dialogue_environment: FrameDialogueEnvironment = Field(default_factory=FrameDialogueEnvironment)
     background_visual_description: str = ""
+    # Camera facing relative to scene geography (one of CAM_DIRECTION_VOCAB:
+    # north/south/east/west/above/low). Set deterministically from the Scene
+    # Stager's cam_direction. Drives location directional-view selection
+    # (northfacing/…) and world-space subject anchoring. See
+    # pipeline.graph.directional.
+    camera_facing: str = ""
     sfx_description: str = ""
     atmospheric_sound_description: str = ""
     shot_description: str = ""

@@ -73,6 +73,7 @@ from core.screenwire_contracts import (
     normalize_creative_freedom_tier,
     normalize_frame_budget,
 )
+from pipeline.graph.directional import resolve_directional_view
 from pipeline.graph.progress_markers import (
     emit_activity,
     emit_checkpoint,
@@ -1197,6 +1198,7 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
         if cid not in aggregate_cast_ids
     }
     prop_seeds = _parse_prop_seeds(skeleton)
+    location_seeds = _parse_location_seeds(skeleton)
 
     # Story sections — parse ///BEAT blocks, with ///SCENE retained as input compatibility.
     scenes = _parse_scene_blocks(parse_source, manifest, onboarding, scene_map)
@@ -1312,6 +1314,7 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
             pid: prop_seeds.get(pid, {})
             for pid in (scene.get("prop_in_scene") or prop_roster)
         }
+        scene["location_seeds"] = location_seeds
     frame_budget_total = _node_rep_frame_budget_total(onboarding, len(scenes))
 
     world_lock = (manifest.get("worldGrounding") or {}) if isinstance(manifest, dict) else {}
@@ -1323,6 +1326,7 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
         "context_files": context_files,
         "cast_seeds": cast_seeds,
         "prop_seeds": prop_seeds,
+        "location_seeds": location_seeds,
         "frame_budget_total": frame_budget_total,
         "dialogue_policy": dialogue_policy,
         "cast_roster_repairs": {
@@ -1566,6 +1570,55 @@ def _parse_prop_seeds(skeleton: str) -> dict[str, dict[str, str]]:
     return out
 
 
+def _landmark_seed_text(landmark: Any) -> str:
+    """Render a LandmarkRecord into a seed string for the LOCKED prompt.
+
+    Reads the record's actual fields (``tag`` / ``visual_description``); the
+    earlier ``name`` / ``description`` lookup silently dropped every landmark.
+    """
+    tag = str(getattr(landmark, "tag", "") or "").strip()
+    desc = str(getattr(landmark, "visual_description", "") or "").strip()
+    if tag and desc:
+        return f"{tag}: {desc}"
+    return desc or tag
+
+
+def _parse_location_seeds(skeleton: str) -> dict[str, dict[str, Any]]:
+    """Directional-view + landmark seeds per location/sublocation id.
+
+    Reuses the canonical location parser so Stage 2 hands the Frame
+    Contract Writer the SAME authored directional views the prompt
+    assembler will later select, keeping camera-facing anchoring
+    consistent across the pipeline.
+    """
+    from pipeline.graph.parser.core import extract_location_tags
+
+    seeds: dict[str, dict[str, Any]] = {}
+    try:
+        loc_nodes, subloc_nodes = extract_location_tags(skeleton, [])
+    except Exception:  # pragma: no cover - defensive; seeds stay empty
+        logger.warning("location seed parse failed; directional views unavailable", exc_info=True)
+        return seeds
+    for node in list(loc_nodes) + list(subloc_nodes):
+        lid = str(getattr(node, "location_id", "") or "")
+        if not lid:
+            continue
+        seeds[lid] = {
+            "name": str(getattr(node, "name", "") or ""),
+            "northfacing": str(getattr(node, "northfacing", "") or ""),
+            "southfacing": str(getattr(node, "southfacing", "") or ""),
+            "eastfacing": str(getattr(node, "eastfacing", "") or ""),
+            "westfacing": str(getattr(node, "westfacing", "") or ""),
+            "exterior_view": str(getattr(node, "exterior_view", "") or ""),
+            "landmarks": [
+                text
+                for lm in (getattr(node, "landmarks", []) or [])
+                if (text := _landmark_seed_text(lm))
+            ],
+        }
+    return seeds
+
+
 def _split_csv(value: Any) -> list[str]:
     return [part.strip() for part in str(value or "").split(",") if part.strip()]
 
@@ -1594,6 +1647,45 @@ def _normalize_cam_direction(value: Any, fallback_index: int = 0) -> str:
         if candidate in CAM_DIRECTION_VOCAB:
             return candidate
     return CAM_DIRECTION_VOCAB[fallback_index % len(CAM_DIRECTION_VOCAB)]
+
+
+def _enforce_camera_movement(markers: list[dict[str, Any]]) -> int:
+    """Guarantee the camera moves on every frame within a scene.
+
+    Walks the scene's markers in local_frame order; whenever a frame repeats
+    the previous frame's cam_direction it is rotated to the next distinct
+    cardinal so no two consecutive frames share a camera facing. Returns the
+    number of cam_directions adjusted. Mutates markers in place.
+    """
+    ordered = sorted(markers, key=lambda m: m.get("local_frame", 0))
+    adjusted = 0
+    prev: Optional[str] = None
+    for marker in ordered:
+        cam = _normalize_cam_direction(
+            marker.get("cam_direction"), int(marker.get("local_frame") or 1) - 1
+        )
+        rotated = False
+        if prev is not None and cam == prev:
+            start = CAM_DIRECTION_VOCAB.index(cam)
+            for step in range(1, len(CAM_DIRECTION_VOCAB) + 1):
+                candidate = CAM_DIRECTION_VOCAB[(start + step) % len(CAM_DIRECTION_VOCAB)]
+                if candidate != prev:
+                    cam = candidate
+                    break
+            adjusted += 1
+            rotated = True
+        if cam != marker.get("cam_direction"):
+            marker["cam_direction"] = cam
+        if rotated and marker.get("screen_position_map"):
+            # An authored screen_position resolves to a world cardinal via
+            # (cam_direction, screen_position); it was chosen for the original
+            # facing, so under a rotated camera it would invert the subject's
+            # world side and break the very continuity this engine protects.
+            # Drop it so placement is re-derived for the new angle. The
+            # facing/eye/looking maps are camera-relative and remain valid.
+            marker["screen_position_map"] = {}
+        prev = cam
+    return adjusted
 
 
 def _parse_assignment_map(raw: Any) -> dict[str, str]:
@@ -2781,6 +2873,28 @@ async def _run_frame_contract_writer(
         }
         for pid in (marker.get("prop_in_frame") or [])
     }
+    # Deterministic camera-facing location view — the LOCKED background
+    # source. The resolver selects the authored directional view that
+    # matches the marker's cam_direction so the writer composes the
+    # background from real location truth instead of inventing one.
+    location_seeds = scene.get("location_seeds") or {}
+    effective_loc_id = str(marker.get("location") or scene.get("location") or "").strip()
+    loc_seed = location_seeds.get(effective_loc_id) or {}
+    resolved_view = resolve_directional_view(loc_seed, marker.get("cam_direction"))
+    location_landmarks = ", ".join(str(item) for item in (loc_seed.get("landmarks") or []))[:300]
+    directional_block = ""
+    if resolved_view["camera_facing"]:
+        directional_block = (
+            "\n## Camera-facing location view (LOCKED — compose background from this)\n"
+            f"camera_facing: {resolved_view['camera_facing']}\n"
+            f"location_view: {str(resolved_view['view_text'])[:400]}\n"
+            f"location_landmarks: {location_landmarks}\n"
+            "Compose background.visible_description from this established view. Do NOT "
+            "invent a different wall, vista, or orientation — describe what is actually "
+            f"seen when the camera faces {resolved_view['camera_facing']} in this location. "
+            "When the view text is blank, stay consistent with the location's geography "
+            "and keep the background continuous with adjacent camera angles.\n"
+        )
     prompt = (
         (context_block + "\n\n" if context_block else "")
         +
@@ -2795,6 +2909,7 @@ async def _run_frame_contract_writer(
         f"time_of_day: {scene.get('time_of_day','')}\n"
         f"\n## Marker\n"
         f"cam_direction: {marker.get('cam_direction','')}\n"
+        + directional_block +
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
         f"prop_in_frame: {marker.get('prop_in_frame', [])}\n"
         f"has_dialogue: {marker.get('has_dialogue')}\n"
@@ -5234,6 +5349,14 @@ async def run_phase2_node_rep(
 
     dialogue_turns_bound = _apply_dialogue_plan_to_stagers(spawn, prose_results, stager_results)
     summary["dialogue_turns_bound"] = dialogue_turns_bound
+
+    # Force camera movement: no two consecutive frames within a scene may
+    # share a cam_direction. The stager LLM is only instructed to vary, so a
+    # degenerate/locked sequence would otherwise pass straight through.
+    cams_adjusted = 0
+    for s_result in stager_results:
+        cams_adjusted += _enforce_camera_movement(s_result.get("markers") or [])
+    summary["camera_moves_enforced"] = cams_adjusted
 
     # ── TIER 2: Per-frame contract shells ────────────────────────────
     # Walk stager outputs in scene order to build the frame spawn list
