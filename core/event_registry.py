@@ -55,6 +55,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "bridge_cover_healed_signed_url_failed",
     "bridge_cover_missing",
     "bridge_cover_regenerate_failed_writing_fallback",
+    "bridge_cover_regenerate_hydrate_warn",
     "bridge_cover_regenerate_project_row_patch_failed",
     "bridge_cover_regenerated",
     "bridge_cover_signed_url_failed",

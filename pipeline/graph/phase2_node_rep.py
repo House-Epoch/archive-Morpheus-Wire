@@ -68,7 +68,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional, Protocol
 
-from core.screenwire_contracts import normalize_frame_budget
+from core.screenwire_contracts import (
+    creative_freedom_contract,
+    normalize_creative_freedom_tier,
+    normalize_frame_budget,
+)
 from pipeline.graph.directional import resolve_directional_view
 from pipeline.graph.progress_markers import (
     emit_activity,
@@ -988,16 +992,28 @@ def _node_rep_frame_budget_total(onboarding: dict[str, Any], scene_count: int) -
 
 
 def _dialogue_policy_from_onboarding(onboarding: dict[str, Any]) -> dict[str, Any]:
-    tier = str(onboarding.get("creativeFreedom") or onboarding.get("creative_freedom") or "balanced").strip().lower()
-    if tier == "unbound":
-        tier = "unbounded"
-    if tier not in {"strict", "balanced", "creative", "unbounded"}:
-        tier = "balanced"
+    tier = normalize_creative_freedom_tier(
+        onboarding.get("creativeFreedom") or onboarding.get("creative_freedom")
+    )
+    contract = creative_freedom_contract(tier)
     can_create = tier in {"creative", "unbounded"}
     return {
         "creative_freedom": tier,
-        "dialogue_policy": str(onboarding.get("dialoguePolicy") or onboarding.get("dialogue_policy") or "").strip(),
-        "creative_freedom_permission": str(onboarding.get("creativeFreedomPermission") or onboarding.get("creative_freedom_permission") or "").strip(),
+        "dialogue_policy": str(
+            onboarding.get("dialoguePolicy")
+            or onboarding.get("dialogue_policy")
+            or contract["dialogue_policy"]
+        ).strip(),
+        "creative_freedom_permission": str(
+            onboarding.get("creativeFreedomPermission")
+            or onboarding.get("creative_freedom_permission")
+            or contract["permission"]
+        ).strip(),
+        "creative_freedom_failure_modes": str(
+            onboarding.get("creativeFreedomFailureModes")
+            or onboarding.get("creative_freedom_failure_modes")
+            or contract["failure_modes"]
+        ).strip(),
         "can_create_dialogue": can_create,
         "rule": (
             "Creative/unbounded tier: new dialogue may be created directly from story context, scene subtext, and frame intent. Do not rely on source-line coordinates or gist handoff; every spoken turn must be emitted as full dialogue text on exactly one frame."
@@ -2482,6 +2498,7 @@ async def _run_prose_writer(
         f"can_create_dialogue: {bool(dialogue_policy.get('can_create_dialogue'))}\n"
         f"policy: {dialogue_policy.get('dialogue_policy','')}\n"
         f"permission: {dialogue_policy.get('creative_freedom_permission','')}\n"
+        f"failure_modes: {dialogue_policy.get('creative_freedom_failure_modes','')}\n"
         f"rule: {dialogue_policy.get('rule','')}\n"
         f"\nDialogue discipline: assign each spoken turn to exactly one local_frame "
         f"from 1..{frame_count}. Do not assign two speakers to the same local_frame; "
@@ -2830,8 +2847,10 @@ async def _run_frame_contract_writer(
     sem: asyncio.Semaphore,
     system_prompt: str,
     context_files: list[dict[str, str]] | None = None,
+    dialogue_policy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     schema = _frame_contract_schema()
+    dialogue_policy = dialogue_policy or {}
     prev_block = ""
     if previous_contract:
         prev_block = "\n## Previous frame contract (for match-cut/smash-cut decisions)\n" + json.dumps(previous_contract, indent=2)[:1500]
@@ -2917,6 +2936,16 @@ async def _run_frame_contract_writer(
         f"Every field_sensitivities item must include relation_axis and rhythm_role; use namespaced field paths such as cast.cast_nova.screen_position, never bare cast_nova.screen_position.\n"
         f"suggested_duration is the direct video generation duration for this frame's authored rise/resolve motion, clamped 1-10 seconds. "
         f"Choose it from physical timing: a small turn or door close can be 1-2s, standing or crossing a short room 2-4s, dialogue/reaction holds as long as the spoken or visible action needs.\n"
+        f"\n## Dialogue Policy\n"
+        f"creative_freedom: {dialogue_policy.get('creative_freedom','balanced')}\n"
+        f"can_create_dialogue: {bool(dialogue_policy.get('can_create_dialogue'))}\n"
+        f"policy: {dialogue_policy.get('dialogue_policy','')}\n"
+        f"permission: {dialogue_policy.get('creative_freedom_permission','')}\n"
+        f"failure_modes: {dialogue_policy.get('creative_freedom_failure_modes','')}\n"
+        f"rule: {dialogue_policy.get('rule','')}\n"
+        f"Honor this tier when setting the dialogue.coverage field: at strict/balanced never invent spoken lines, "
+        f"only reflect Stage 1 dialogue the marker already carries; at creative/unbounded you may mark coverage for "
+        f"newly warranted lines that respect the permission and avoid the listed failure_modes.\n"
         f"\n## Prose context (atmosphere only — do not narrate)\n"
         f"{prose_excerpt}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:900]}\n"
@@ -5377,6 +5406,7 @@ async def run_phase2_node_rep(
                     prose_by_scene.get(scene["scene_id"], []),
                     previous_contract_hint,
                     spawn["world_lock"], sem, sp_contract, context_files,
+                    dialogue_policy=spawn.get("dialogue_policy"),
                 ),
                 lambda payload, frame_id=frame_id: (
                     isinstance(payload, dict)
