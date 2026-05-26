@@ -701,7 +701,7 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
     # A phase is considered complete if either is true. Implicit-complete
     # phases (0/1 proven by Phase 2 artifacts existing; 2 proven by the
     # graph being non-empty) mirror the pipeline's own resume logic
-    # (run_pipeline.py Phase 3a uses the same "graph has content" signal
+    # (pipeline/orchestrator.py Phase 3a uses the same "graph has content" signal
     # to skip the parser).
     has_graph_content = bool(
         (graph.get("frames") if isinstance(graph, dict) else None)
@@ -1106,7 +1106,7 @@ def derive_pipeline_blocked(
 
     Two paths feed this surface:
 
-    1. **Explicit block** — ``run_pipeline.block_phase`` writes
+    1. **Explicit block** — ``pipeline.legacy_runner.block_phase`` writes
        ``manifest.phases.phase_N.status = "blocked"`` plus ``blockedReason`` /
        ``blockedDetails`` / ``blockedAt`` when a phase ran to its natural end
        without producing the expected artifacts (zero references uploaded,
