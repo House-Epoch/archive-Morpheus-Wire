@@ -123,6 +123,7 @@ def test_team_console_import_registers_demo_project_routes() -> None:
     assert ("/api/team/{team_id}/admin/demo-project", frozenset({"GET"})) in routes
     assert ("/api/team/{team_id}/admin/demo-project/platform", frozenset({"POST"})) in routes
     assert ("/api/team/{team_id}/admin/demo-project/external", frozenset({"POST"})) in routes
+    assert ("/api/team/{team_id}/admin/demo-project/walkthrough", frozenset({"PATCH"})) in routes
     assert ("/api/team/{team_id}/admin/demo-project", frozenset({"DELETE"})) in routes
 
 

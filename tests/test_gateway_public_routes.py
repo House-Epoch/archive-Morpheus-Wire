@@ -524,3 +524,79 @@ def test_public_featured_demo_uses_signed_remote_graph_frame_media(tmp_path: Pat
     assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/graph-frame-large.webp"
     assert payload["timeline"][0]["thumbnailUrl"] == "https://cdn.example.test/graph-frame-thumb.webp"
     assert payload["timeline"][0]["videoUrl"] == "https://cdn.example.test/graph-clip.mp4"
+
+
+def test_public_featured_demo_applies_walkthrough_media_config(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_walkthrough_config"
+    project_dir = tmp_path / owner_id / project_id
+    frame_dir = project_dir / "frames" / "composed"
+    frame_dir.mkdir(parents=True)
+    video_dir = project_dir / "video" / "clips"
+    video_dir.mkdir(parents=True)
+    for frame_id in ("f_001", "f_002", "f_003"):
+        (frame_dir / f"{frame_id}_gen.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        (video_dir / f"{frame_id}.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Configurable Walkthrough",
+                "frames": [
+                    {
+                        "frameId": "f_001",
+                        "sequenceIndex": 1,
+                        "generatedImagePath": "frames/composed/f_001_gen.png",
+                        "videoPath": "video/clips/f_001.mp4",
+                    },
+                    {
+                        "frameId": "f_002",
+                        "sequenceIndex": 2,
+                        "generatedImagePath": "frames/composed/f_002_gen.png",
+                        "videoPath": "video/clips/f_002.mp4",
+                    },
+                    {
+                        "frameId": "f_003",
+                        "sequenceIndex": 3,
+                        "generatedImagePath": "frames/composed/f_003_gen.png",
+                        "videoPath": "video/clips/f_003.mp4",
+                    },
+                ],
+                "cast": [
+                    {"castId": "cast_ava", "name": "Ava"},
+                    {"castId": "cast_ben", "name": "Ben"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Configurable Walkthrough",
+                "metadata": {
+                    "walkthrough_config": {
+                        "timelineFrameIds": ["f_002", "f_003"],
+                        "clipFrameIds": ["f_003"],
+                        "referenceCastIds": ["cast_ben", "cast_ava"],
+                    }
+                },
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert [frame["id"] for frame in payload["timeline"]] == ["f_002", "f_003"]
+    assert [frame["sequence"] for frame in payload["timeline"]] == [1, 2]
+    assert [frame["id"] for frame in payload["walkthrough"]["clips"]] == ["f_003"]
+    assert payload["walkthrough"]["referenceCastIds"] == ["cast_ben", "cast_ava"]
+    assert [entity["id"] for entity in payload["walkthrough"]["referenceCast"]] == ["cast_ben", "cast_ava"]

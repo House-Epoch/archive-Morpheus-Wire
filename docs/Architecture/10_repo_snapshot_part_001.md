@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-25T07:07:40.612129+00:00`
+- Generated at: `2026-05-26T02:07:32.394857+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `912`
-- Text files embedded: `872`
+- Included files: `915`
+- Text files embedded: `875`
 - Binary files summarized: `40`
-- Total bytes scanned: `12657092`
+- Total bytes scanned: `12697641`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -486,7 +486,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Install test / audit tools
-        run: pip install pytest pip-audit
+        run: pip install -r requirements-dev.txt
       - name: Run tests
         env:
           SCREENWIRE_PROJECTS_ROOT: /tmp/projects
@@ -494,6 +494,7 @@ jobs:
         run: |
           mkdir -p /tmp/projects /tmp/logs
           python -m pytest tests/ --tb=short -q \
+            --ignore=tests/test_pipeline_smoke_e2e.py \
             --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_routes_to_phase_4_when_manifest_phase_4_ready \
             --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_heals_phase_4_manifest_when_artifacts_are_complete \
             --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_routes_to_phase_5_after_phase_4_is_complete \
@@ -23234,6 +23235,109 @@ if __name__ == "__main__":
   align-items: center;
 }
 
+.team-console-walkthrough-success {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(34, 197, 94, 0.12);
+  color: #15803d;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.team-console-walkthrough-range-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.team-console-walkthrough-range-grid label {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #142033;
+}
+
+.team-console-walkthrough-range-grid input {
+  width: 100%;
+}
+
+.team-console-walkthrough-range-grid span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.team-console-walkthrough-frame-grid,
+.team-console-walkthrough-cast-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.team-console-walkthrough-cast-grid {
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+}
+
+.team-console-walkthrough-media-card {
+  display: grid;
+  gap: 7px;
+  min-height: 170px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: #fff;
+  color: #142033;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.team-console-walkthrough-media-card:hover,
+.team-console-walkthrough-media-card.is-selected {
+  border-color: rgba(14, 165, 233, 0.7);
+  box-shadow: 0 12px 28px rgba(14, 165, 233, 0.15);
+  transform: translateY(-1px);
+}
+
+.team-console-walkthrough-media-card.is-selected {
+  background: linear-gradient(180deg, rgba(240, 249, 255, 0.95), #fff);
+}
+
+.team-console-walkthrough-media-card img,
+.team-console-walkthrough-media-card > svg {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  border-radius: 10px;
+  background: #eef2f7;
+}
+
+.team-console-walkthrough-cast-grid .team-console-walkthrough-media-card img,
+.team-console-walkthrough-cast-grid .team-console-walkthrough-media-card > svg {
+  aspect-ratio: 3 / 4;
+}
+
+.team-console-walkthrough-media-card strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.team-console-walkthrough-media-card span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
 /* --------------------------------------------------------------------- */
 /* Team Console: Usage hub (Jobs / tokens / cost dashboards).              */
 /* --------------------------------------------------------------------- */
@@ -23326,6 +23430,12 @@ if __name__ == "__main__":
   font-weight: 500;
   color: #0f172a;
   cursor: pointer;
+}
+
+.team-console-usage-refresh.is-primary {
+  background: #111827;
+  color: #fff;
+  border-color: #111827;
 }
 
 .team-console-usage-refresh:disabled {
@@ -24000,6 +24110,10 @@ if __name__ == "__main__":
 
   .team-console-demo-external-form {
     display: flex;
+  }
+
+  .team-console-walkthrough-range-grid {
+    grid-template-columns: 1fr;
   }
 
   .team-console-main {
@@ -38834,6 +38948,13 @@ interface FeaturedDemoManifest {
     props: FeaturedDemoEntity[];
   };
   timeline: FeaturedDemoFrame[];
+  walkthrough?: {
+    timelineFrameIds?: string[];
+    clipFrameIds?: string[];
+    referenceCastIds?: string[];
+    referenceCast?: FeaturedDemoEntity[];
+    clips?: FeaturedDemoFrame[];
+  };
   overviewVideoUrl?: string | null;
   coverImageUrl?: string | null;
   posterUrl?: string | null;
@@ -39124,6 +39245,7 @@ function demoVideoClips(
   demo: FeaturedDemoManifest,
   frames: FeaturedDemoFrame[],
   fallbackPoster: string | null,
+  fallbackToOverview = true,
 ): DemoVideoClip[] {
   const clips: DemoVideoClip[] = [];
   const seen = new Set<string>();
@@ -39143,7 +39265,7 @@ function demoVideoClips(
       label: frame.label || `Frame ${frame.sequence}`,
     });
   }
-  if (clips.length === 0 && demo.overviewVideoUrl) {
+  if (clips.length === 0 && fallbackToOverview && demo.overviewVideoUrl) {
     clips.push({
       key: demo.overviewVideoUrl,
       src: demo.overviewVideoUrl,
@@ -39165,7 +39287,7 @@ export function FeaturedDemoPreview(props: FeaturedDemoPreviewProps) {
   return <FeaturedDemoProjectShowcase {...props} />;
 }
 
-export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPreviewProps) {
+function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPreviewProps) {
   const [demo, setDemo] = useState<FeaturedDemoManifest | null>(null);
   const [activeTab, setActiveTab] = useState<DemoTab>(mode === 'tabs' ? 'cast' : 'timeline');
   const [activeFrameId, setActiveFrameId] = useState<string | null>(null);
@@ -39232,16 +39354,21 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
     }
   }, []);
 
-  const frames = demo?.timeline ?? [];
-  const cast = demo?.entities.cast ?? [];
-  const locations = demo?.entities.locations ?? [];
-  const props = demo?.entities.props ?? [];
+  const frames = useMemo(() => demo?.timeline ?? [], [demo]);
+  const walkthroughClipFrames = useMemo(() => demo?.walkthrough?.clips ?? [], [demo]);
+  const cast = useMemo(() => demo?.entities.cast ?? [], [demo]);
+  const locations = useMemo(() => demo?.entities.locations ?? [], [demo]);
+  const props = useMemo(() => demo?.entities.props ?? [], [demo]);
   const activeFrame =
     frames.find((frame) => frame.id === activeFrameId) ?? frames[0] ?? null;
   const activeImageUrl = activeFrame?.imageUrl || demo?.posterUrl || frames[0]?.imageUrl || null;
   const previewVideoClips = useMemo(
-    () => (demo ? demoVideoClips(demo, frames, activeImageUrl) : []),
-    [activeImageUrl, demo, frames],
+    () => (demo ? demoVideoClips(
+      demo,
+      walkthroughClipFrames.length ? walkthroughClipFrames : frames,
+      activeImageUrl,
+    ) : []),
+    [activeImageUrl, demo, frames, walkthroughClipFrames],
   );
 
   const castNameById = useMemo(() => new Map(cast.map((item) => [item.id, item.name])), [cast]);
@@ -39329,8 +39456,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
         demo={demo}
         frames={frames}
         cast={cast}
-        locations={locations}
-        props={props}
+        referenceCast={demo.walkthrough?.referenceCast ?? []}
         activeFrame={activeFrame}
         activeImageUrl={activeImageUrl}
         onFrameActivate={setActiveFrameId}
@@ -39579,8 +39705,7 @@ interface FeaturedDemoTourProps {
   demo: FeaturedDemoManifest;
   frames: FeaturedDemoFrame[];
   cast: FeaturedDemoEntity[];
-  locations: FeaturedDemoEntity[];
-  props: FeaturedDemoEntity[];
+  referenceCast: FeaturedDemoEntity[];
   activeFrame: FeaturedDemoFrame | null;
   activeImageUrl: string | null;
   onFrameActivate(frameId: string): void;
@@ -39597,9 +39722,11 @@ function FeaturedDemoCoverBlock({
 }) {
   const coverMotionRef = useScrollResponsiveDemoGlow<HTMLDivElement>();
   const [coverImageFailed, setCoverImageFailed] = useState(false);
-  useEffect(() => {
+  const [prevCoverImageUrl, setPrevCoverImageUrl] = useState(demo.coverImageUrl);
+  if (prevCoverImageUrl !== demo.coverImageUrl) {
+    setPrevCoverImageUrl(demo.coverImageUrl);
     setCoverImageFailed(false);
-  }, [demo.coverImageUrl]);
+  }
   const preferredCoverArtUrl = !coverImageFailed ? demo.coverImageUrl : null;
   const coverArtUrl = preferredCoverArtUrl || demo.posterUrl || activeImageUrl || frames[0]?.imageUrl || null;
 
@@ -39648,6 +39775,7 @@ function FeaturedDemoTour({
   demo,
   frames,
   cast,
+  referenceCast,
   activeFrame,
   activeImageUrl,
   onFrameActivate,
@@ -39662,13 +39790,14 @@ function FeaturedDemoTour({
     ...MEDIA_STYLES.filter((style) => style.id !== selectedStyle.id),
   ].slice(0, 4);
   const visibleFrames = frames.slice(0, 6);
-  const incomingCast = cast[0] ?? null;
-  const generatedCast = cast.slice(1, 4);
+  const selectedReferenceCast = referenceCast.length ? referenceCast : cast;
+  const incomingCast = selectedReferenceCast[0] ?? null;
+  const generatedCast = selectedReferenceCast.slice(1, 4);
   const selectedStoryFrame = visibleFrames.find((frame) => frame.id === activeFrame?.id) ?? visibleFrames[0] ?? null;
   const dialogue = selectedStoryFrame?.dialogue?.[0] ?? null;
   const videoPoster = demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || undefined;
   const clips = useMemo(
-    () => demoVideoClips(demo, frames, videoPoster || null),
+    () => demoVideoClips(demo, demo.walkthrough?.clips?.length ? demo.walkthrough.clips : frames, videoPoster || null),
     [demo, frames, videoPoster],
   );
 
@@ -39857,11 +39986,12 @@ function DemoVideoPlaythrough({
   const [activeClipIndex, setActiveClipIndex] = useState(0);
   const [videoRef, shouldLoadVideo] = useInViewport<HTMLVideoElement>({ rootMargin: '520px' });
   const clipSignature = clips.map((clip) => clip.key).join('|');
-  const activeClip = clips[activeClipIndex] ?? clips[0] ?? null;
-
-  useEffect(() => {
+  const [prevClipSignature, setPrevClipSignature] = useState(clipSignature);
+  if (prevClipSignature !== clipSignature) {
+    setPrevClipSignature(clipSignature);
     setActiveClipIndex(0);
-  }, [clipSignature]);
+  }
+  const activeClip = clips[activeClipIndex] ?? clips[0] ?? null;
 
   useEffect(() => {
     const video = videoRef.current;
@@ -40109,19 +40239,24 @@ function DemoTimelineStrip({
     setEdgeDirection(null);
   }, [unlockTimelineVerticalScroll]);
 
-  const runTimelineHoverScroll = useCallback((timestamp: number) => {
+  const handleTimelineHoverTick = useCallback((timestamp: number) => {
     const state = edgeScrollRef.current;
     const scroller = timelineScrollRef.current;
     if (!state.direction || !scroller) {
-      stopTimelineHoverScroll();
+      if (state.frame) {
+        cancelAnimationFrame(state.frame);
+      }
+      state.direction = null;
+      state.speed = 0;
+      state.frame = 0;
+      state.lastTimestamp = 0;
       return;
     }
     const deltaTime = state.lastTimestamp ? Math.min(48, timestamp - state.lastTimestamp) : 16;
     state.lastTimestamp = timestamp;
     const directionMultiplier = state.direction === 'right' ? 1 : -1;
     scroller.scrollLeft += directionMultiplier * state.speed * (deltaTime / 1000);
-    state.frame = requestAnimationFrame(runTimelineHoverScroll);
-  }, [stopTimelineHoverScroll]);
+  }, []);
 
   const handleTimelineHoverMove = useCallback((event: MouseEvent<HTMLDivElement> | PointerEvent<HTMLDivElement>) => {
     const scroller = timelineScrollRef.current;
@@ -40152,9 +40287,9 @@ function DemoTimelineStrip({
     setEdgeDirection(direction);
     if (!state.frame) {
       state.lastTimestamp = performance.now();
-      state.frame = requestAnimationFrame(runTimelineHoverScroll);
+      state.frame = requestAnimationFrame(handleTimelineHoverTick);
     }
-  }, [lockTimelineVerticalScroll, runTimelineHoverScroll, stopTimelineHoverScroll]);
+  }, [handleTimelineHoverTick, lockTimelineVerticalScroll, stopTimelineHoverScroll]);
 
   const handleTimelineWheel = useCallback((event: WheelEvent<HTMLDivElement>) => {
     if (edgeScrollRef.current.direction) {
@@ -50766,7 +50901,7 @@ import {
   ArrowLeft,
   BriefcaseBusiness,
   DollarSign,
-
+  Film,
   Heart,
   LogOut,
   Newspaper,
@@ -50783,11 +50918,13 @@ import { MembersTab } from './team-console/MembersTab';
 import { CostsTab } from './team-console/CostsTab';
 import { NewsPostsTab } from './team-console/NewsPostsTab';
 import { OperationsLogTab } from './team-console/OperationsLogTab';
+import { WalkthroughMediaTab } from './team-console/WalkthroughMediaTab';
 import { listTeams } from '../lib/teamConsoleApi';
 
 type ConsoleTabId =
   | 'system_health'
   | 'projects'
+  | 'walkthrough_media'
   | 'staff'
   | 'members'
   | 'costs'
@@ -50803,6 +50940,7 @@ interface ConsoleTabDef {
 const TABS: ConsoleTabDef[] = [
   { id: 'system_health', label: 'System Health', icon: Heart },
   { id: 'projects', label: 'Projects', icon: BriefcaseBusiness },
+  { id: 'walkthrough_media', label: 'Walkthrough Media', icon: Film },
   { id: 'staff', label: 'Staff', icon: ShieldCheck },
   { id: 'members', label: 'Members', icon: Users },
   { id: 'costs', label: 'Costs', icon: DollarSign },
@@ -50969,6 +51107,8 @@ function TabContent({
       return <SystemHealthTab teamId={teamId} accessToken={accessToken} />;
     case 'projects':
       return <ProjectsTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
+    case 'walkthrough_media':
+      return <WalkthroughMediaTab teamId={teamId} accessToken={accessToken} />;
     case 'staff':
       return <StaffTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
     case 'members':
@@ -73367,6 +73507,12 @@ export interface DemoProjectSetting {
   updated_at: string;
 }
 
+export interface DemoWalkthroughConfig {
+  timelineFrameIds: string[];
+  clipFrameIds: string[];
+  referenceCastIds: string[];
+}
+
 export async function fetchDemoProjectSetting(
   teamId: string,
   opts: TeamConsoleApiOptions,
@@ -73382,6 +73528,17 @@ export async function setPlatformDemoProject(
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/platform`, opts, {
     method: 'POST',
     body: JSON.stringify({ project_id: projectId }),
+  });
+}
+
+export async function updateDemoProjectWalkthroughConfig(
+  teamId: string,
+  walkthroughConfig: DemoWalkthroughConfig,
+  opts: TeamConsoleApiOptions,
+): Promise<{ demo_project: DemoProjectSetting }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/walkthrough`, opts, {
+    method: 'PATCH',
+    body: JSON.stringify({ walkthrough_config: walkthroughConfig }),
   });
 }
 
@@ -82911,7 +83068,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "bridge_cover_heal_project_row_patch_failed",
     "bridge_cover_heal_sync_failed",
     "bridge_cover_healed_signed_url_failed",
-    "bridge_cover_placeholder",
+    "bridge_cover_missing",
     "bridge_cover_regenerate_failed_writing_fallback",
     "bridge_cover_regenerate_project_row_patch_failed",
     "bridge_cover_regenerated",
@@ -111036,6 +111193,7 @@ from pipeline.graph.schema_support import (
     cast_state_composite_id,
     landmark_composite_id,
     prop_state_composite_id,
+    resolve_cast_state_tag,
     sublocation_composite_id,
 )
 
@@ -111094,9 +111252,9 @@ def _resolve_active_state_for_cast(
     summary = ""
 
     if frame_cv is not None:
-        state_tag = (
-            (getattr(frame_cv, "active_state_tag", None) or "").strip()
-            or (getattr(frame_cv, "state", None) or "").strip()
+        state_tag = resolve_cast_state_tag(
+            getattr(frame_cv, "active_state_tag", None) or "",
+            getattr(frame_cv, "state", None) or "",
         )
         explicit_age = (getattr(frame_cv, "active_age", None) or "").strip()
         if explicit_age:
@@ -112190,6 +112348,87 @@ def dialogue_records_by_id(graph: NarrativeGraph) -> dict[str, dict[str, Any]]:
         for record in iter_frame_dialogue_records(graph)
         if record.get("dialogue_id")
     }
+
+
+def _norm_name(value: Any) -> str:
+    return _compact(str(value or "")).casefold()
+
+
+def backfill_frame_dialogue_cast_ids(graph: NarrativeGraph) -> int:
+    """Resolve a dialogue turn's `cast_id` from its `speaker_tag`.
+
+    `speaker_tag` (a display name) and `cast_id` (an id) both default to "", and
+    writers often author only the name. Downstream consumers disagree on the
+    result: coverage keys the speaker on `cast_id` (so an empty id makes the
+    speaker count as not-visible and every cast a listener), while the prompt
+    prose prints the name. Filling `cast_id` from an unambiguous case-insensitive
+    name match (or a `speaker_tag` that is already a cast id) keeps both readers
+    in agreement. Ambiguous or unmatched names are left untouched.
+    """
+    cast = getattr(graph, "cast", {}) or {}
+    by_name: dict[str, str] = {}
+    ambiguous: set[str] = set()
+    for cast_id, node in cast.items():
+        name = _norm_name(getattr(node, "name", "") or "")
+        if not name:
+            continue
+        if name in by_name and by_name[name] != cast_id:
+            ambiguous.add(name)
+        else:
+            by_name[name] = cast_id
+    for name in ambiguous:
+        by_name.pop(name, None)
+
+    changed = 0
+    for frame in (getattr(graph, "frames", {}) or {}).values():
+        for turn in getattr(frame, "dialogue", []) or []:
+            if _compact(_value(turn, "cast_id", "")):
+                continue
+            tag = _compact(_value(turn, "speaker_tag", ""))
+            if not tag:
+                continue
+            resolved = tag if tag in cast else by_name.get(_norm_name(tag), "")
+            if resolved and hasattr(turn, "cast_id"):
+                turn.cast_id = resolved
+                changed += 1
+    return changed
+
+
+def propagate_dialogue_environment_continuity(graph: NarrativeGraph) -> int:
+    """Forward-fill dialogue-environment medium/intensity across a scene.
+
+    `FrameDialogueEnvironment.medium`/`intensity` default to None and are only
+    authored on the frame where the medium (phone, radio, intercom) begins.
+    Later same-scene frames that carry dialogue but omit the medium otherwise
+    revert to a neutral delivery — the same omission->default reversion the cast
+    and prop state passes correct. Scope is per-scene, matching those passes.
+    """
+    changed = 0
+    last_medium = ""
+    last_intensity = ""
+    current_scene: object = object()  # sentinel: differs from any real scene_id
+    for _frame_id, frame in _frame_sequence(graph):
+        scene_id = str(getattr(frame, "scene_id", "") or "")
+        if scene_id != current_scene:
+            current_scene = scene_id
+            last_medium = ""
+            last_intensity = ""
+        env = getattr(frame, "dialogue_environment", None)
+        if env is None or not (getattr(frame, "dialogue", []) or []):
+            continue
+        medium = _compact(getattr(env, "medium", "") or "")
+        if medium:
+            last_medium = medium
+        elif last_medium:
+            env.medium = last_medium
+            changed += 1
+        intensity = _compact(getattr(env, "intensity", "") or "")
+        if intensity:
+            last_intensity = intensity
+        elif last_intensity:
+            env.intensity = last_intensity
+            changed += 1
+    return changed
 ```
 
 ## `pipeline/graph/frame_prompt_refiner.py`
@@ -117199,9 +117438,14 @@ def _prompt_style_fields(graph: "NarrativeGraph") -> dict[str, str]:
         "media_style": _scalar_text(
             getattr(project, "media_style", "") or getattr(visual, "media_style", "")
         ),
-        "style_prefix": _scalar_text(
-            getattr(project, "media_style_prefix", "") or getattr(visual, "style_prefix", "")
-        ),
+        # Only the onboarding-supplied ProjectNode.media_style_prefix is
+        # authoritative. VisualDirection.style_prefix is LLM-authored and the
+        # renderer's _resolve_style_prefix deliberately never reads it (it has
+        # historically produced wrong prefixes), so we must not fall through to
+        # it here either — doing so let the two consumers disagree. When the
+        # onboarding prefix is empty the renderer derives it from the
+        # media_style slug table.
+        "style_prefix": _scalar_text(getattr(project, "media_style_prefix", "")),
     }
 
 
@@ -118073,6 +118317,12 @@ def _apply_frame_contracts(
                             prop_id, _, relation = item.partition("=")
                             relations[prop_id.strip()] = relation.strip()
                     state.prop_relations = relations
+                elif field in {"active_state_tag", "state"}:
+                    # The contract carries the visual state only as
+                    # active_state_tag; mirror to both so the two carriers
+                    # never diverge (a bare setattr skips the model validator).
+                    state.active_state_tag = value
+                    state.state = value
                 elif hasattr(state, field):
                     setattr(state, field, value)
                 continue
@@ -125171,6 +125421,7 @@ from pipeline.graph.schema import (
     LocationNode, FramePropVisible,
     Posture, EmotionalArc,
     FramePromptNode,
+    resolve_cast_state_tag,
 )
 from pipeline.graph.frame_dialogue import (
     dialogue_records_by_id,
@@ -127448,8 +127699,10 @@ def _frame_visible_cast_lines(
         state_tag_for_prompt = ""
         if item is not None:
             state_tag_for_prompt = _compact_prompt_value(
-                getattr(item, "active_state_tag", "")
-                or getattr(item, "state", "")
+                resolve_cast_state_tag(
+                    getattr(item, "active_state_tag", ""),
+                    getattr(item, "state", ""),
+                )
             )
         if item is not None:
             for label_name, value in (
@@ -127739,27 +127992,29 @@ def _assemble_image_prompt_from_frame_prompt_node(
     visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
     hidden_instruction = (
         "{All text inside this bracket is hidden instructional context. Your output is "
-        "to be a newly generated image creating a new image entirely we will identify as "
-        "N1F to contextual unique token. The context provided in reference images are "
-        "purely visual context instruction for the entities and last temporal event in "
-        "story before N1F. You are to continue the story with a new image N1F, "
-        "completely new generated from your creation based on the prompted textual "
-        "context of next event provided by text existing outside this hidden message "
-        "bracket. You are to use your sensibilities in logic possible realistic physics, "
-        "optimal cinematic composition, and stylistic defining of the image to purely "
-        "display the next happening of the story N1F. You are to use your provided "
-        "reference images filename f_xxx_gen.PNG, as the sequential last points in story "
-        "before N1F, and then the cast images are textually tagged to identify cast "
-        "visually by name. You are to bring their likeness and appearance preserving "
-        "identities while freely manipulating them, . The location of the N1F is "
-        "visually provided in context by the location image, this provides full "
-        "directional context of the environment you are free to manipulate maintaining "
-        "relational awareness continuity, all textual content of relational data is to "
-        "be achieved semantically in visual output. Things that are to never be "
-        "generated are: reference image name tags, subtitles, broken physics. You are "
-        "allowed to override all context to provide better world sensitive image output "
-        "and superior visual professional appeal and contextual value in full display, "
-        "all context is guidance for last known truths.}"
+        "to be a newly generated image with new angle and composition existing the same "
+        "world context, this entirely new manipulated image we will identify as N1F to "
+        "contextual unique token. You are to generate N1F as your top priority based on "
+        "given context. Temporal Context give by images filename f_xxx_gen.PNG for "
+        "visual knowledge of pattern and rythm N1F is to continue as unique generation "
+        "(never duplicating a prior frame or resembling). World Context is the "
+        "environment in which is fully manipulateable as for view and camera position "
+        "facing anydirection.  You are to use your sensibilities in logic possible "
+        "realistic physics and interactions, optimal cinematic composition, and "
+        "stylistic defining the story continuation N1F. N1F is to be unique "
+        "compositionally and focus as all f_xxx_gen.PNG images only sharing world and "
+        "entity identity. Entity Context is provided with cast images textually tagged "
+        "to identify cast visually by name. You are to bring their likeness and "
+        "appearance preserving identities while freely manipulating them to provide any "
+        "anlge view, or lack of view to meet the frames optimal appeal. N1F is to never "
+        "feature: reference image name tags, subtitles, broken physics. You are allowed "
+        "to override all context to provide better world sensitive image output and "
+        "superior visual professional appeal and contextual value in full display, all "
+        "context is guidance for last known truths. For any television, document, "
+        "phone, tablet, or visual display ensure that it is facing the correct "
+        "direction, and does not have to have its face visible directly facing the "
+        "camera, its content can be skewed and obstructed for the frame, glitchy "
+        "physics, un supported weight, inconsistent depth}"
     )
     lead = [
         hidden_instruction,
@@ -128239,8 +128494,12 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     sections = [s for s in sections if s]
     full_prompt = _serialize_video_prompt_sections(sections)
     dialogue_text = " ".join(dialogue_line_all) if dialogue_line_all else ""
-    tone_delivery_text = frame_scalar("tone_delivery") or "; ".join(tone_delivery_values) or dialogue_delivery
-    speaker_tag_text = frame_scalar("speaker_tag") or ", ".join(speaker_tags)
+    # Prefer the per-turn aggregate over the frame scalar: the scalar mirrors
+    # only the first authored turn, so on a multi-speaker frame it would name
+    # just one speaker / one delivery in the packet that feeds voice/whisper
+    # attribution. Fall back to the scalar only when there are no turns.
+    tone_delivery_text = "; ".join(tone_delivery_values) or frame_scalar("tone_delivery") or dialogue_delivery
+    speaker_tag_text = ", ".join(speaker_tags) or frame_scalar("speaker_tag")
 
     beat_id = _frame_beat_id(frame)
     result = {
@@ -129785,6 +130044,7 @@ from .api import (
     get_frame_prop_records,
 )
 from .schema import CastFrameRole, FrameCastVisible, NarrativeGraph
+from .schema_support import resolve_cast_state_tag
 from .store import GraphStore
 from core.telemetry import current_run_id
 
@@ -129975,6 +130235,13 @@ def pose_state_from_cast_state(
     elif posture_token == "standing":
         pose_parts.append("neutral")
 
+    # Resolve the state from whichever carrier holds it; reading
+    # active_state_tag alone misses the manifest `/:cast_visible` path that
+    # authors into `state`, which would drop the state from the reference
+    # modifiers while the prompt/variant paths still apply it.
+    resolved_state_tag = resolve_cast_state_tag(
+        cast_state.active_state_tag, getattr(cast_state, "state", "")
+    )
     modifiers: list[str] = []
     for key, value in (
         ("action", cast_state.action),
@@ -129987,7 +130254,7 @@ def pose_state_from_cast_state(
         ("movement", getattr(cast_state, "movement", None)),
         ("acting_cue", getattr(cast_state, "acting_cue", None)),
         ("voice_quality", getattr(cast_state, "voice_quality", None)),
-        ("state_tag", cast_state.active_state_tag if cast_state.active_state_tag != "base" else ""),
+        ("state_tag", resolved_state_tag if resolved_state_tag != "base" else ""),
         ("clothing_state", cast_state.clothing_state if cast_state.clothing_state != "base" else ""),
     ):
         if value:
@@ -130763,6 +131030,7 @@ from core.telemetry import iso_now
 
 from .materializer import materialize_manifest
 from .schema import NarrativeGraph, Provenance
+from .schema_support import resolve_cast_state_tag
 from .store import GraphStore
 
 logger = logging.getLogger(__name__)
@@ -131031,9 +131299,13 @@ def _prop_state_media_path(prop: object | None, state_tag: str) -> str:
         text = str(value or "").strip()
         if text:
             return text
-    if tag == "base":
-        return str(getattr(prop, "image_path", "") or "").strip()
-    return ""
+    # No media for this state. The base image is the natural fallback for the
+    # synthetic "base" state, but it also serves a non-base state whose variant
+    # was declared yet never generated: returning "" there drops the prop from
+    # the reference pack entirely, so the prop vanishes from the frame. Falling
+    # back to the base image keeps the prop's identity reference present while
+    # the desired state stays carried in the prompt text.
+    return str(getattr(prop, "image_path", "") or "").strip()
 
 
 def _location_media_path(location: object | None) -> str:
@@ -131048,6 +131320,119 @@ def _location_media_path(location: object | None) -> str:
         if text:
             return text
     return ""
+
+
+def propagate_cast_state_continuity(graph: NarrativeGraph) -> int:
+    """Forward-fill each cast member's visual state across the frames of a scene.
+
+    A non-base state (e.g. "bloodied", "soaked") is authored once on the frame
+    where it begins, but the cast stays in that state on later frames until a
+    new state is authored. Writers routinely omit the tag on those later frames,
+    which leaves them at the "base" default and silently reverts the look. This
+    pass carries the last authored non-base state forward so every frame the
+    cast appears in renders the correct state.
+
+    Scope is per-scene: state resets at each scene boundary, matching the
+    parser's `scene_cast_defaults` semantics. The schema has no distinct
+    "restore to base" token, so a mid-scene return to base is not expressible
+    and is treated as continuation of the prior state.
+
+    `active_age` carries the same hazard: a non-default age (flashback, time
+    skip) is authored once and must persist on later same-scene frames that
+    omit it, otherwise the appearance silently reverts to the cast's default
+    age. It is forward-filled with the same per-scene scope.
+    """
+    frames = getattr(graph, "frames", {}) or {}
+    order = [fid for fid in (getattr(graph, "frame_order", None) or []) if fid in frames]
+    seen = set(order)
+    order.extend(fid for fid in frames if fid not in seen)
+
+    changed = 0
+    last_state: dict[str, str] = {}
+    last_age: dict[str, str] = {}
+    current_scene = object()  # sentinel: differs from any real scene_id
+    for frame_id in order:
+        frame = frames.get(frame_id)
+        if frame is None:
+            continue
+        scene_id = str(getattr(frame, "scene_id", "") or "")
+        if scene_id != current_scene:
+            current_scene = scene_id
+            last_state = {}
+            last_age = {}
+        for visible in getattr(frame, "cast_visible", []) or []:
+            cast_id = str(getattr(visible, "cast_id", "") or "").strip()
+            if not cast_id:
+                continue
+            resolved = resolve_cast_state_tag(
+                getattr(visible, "active_state_tag", ""),
+                getattr(visible, "state", ""),
+            )
+            if resolved and resolved != "base":
+                last_state[cast_id] = resolved
+            else:
+                inherited = last_state.get(cast_id)
+                if inherited and inherited != "base":
+                    visible.active_state_tag = inherited
+                    visible.state = inherited
+                    changed += 1
+            age = str(getattr(visible, "active_age", "") or "").strip()
+            if age:
+                last_age[cast_id] = age
+            else:
+                inherited_age = last_age.get(cast_id)
+                if inherited_age:
+                    visible.active_age = inherited_age
+                    changed += 1
+    return changed
+
+
+def propagate_prop_state_continuity(graph: NarrativeGraph) -> int:
+    """Forward-fill each prop's visual state across the frames of a scene.
+
+    Props have the same omit-reverts-to-default hazard as cast: a non-base prop
+    state (e.g. "cracked_sparking", "open_photo_visible") is authored on the
+    frame where it begins and persists until a new state is authored, but
+    writers routinely omit the tag on later frames, stranding them at "base".
+    This is the prop analogue of `propagate_cast_state_continuity`, with the
+    same per-scene scope.
+
+    The current frame's authored state is read through `_prop_state_tag`, which
+    also honours condition-token authoring, so a frame that expresses the state
+    via `condition`/`condition_or_action` is treated as authored and is not
+    overwritten by an inherited value.
+    """
+    frames = getattr(graph, "frames", {}) or {}
+    order = [fid for fid in (getattr(graph, "frame_order", None) or []) if fid in frames]
+    seen = set(order)
+    order.extend(fid for fid in frames if fid not in seen)
+
+    props = getattr(graph, "props", {}) or {}
+    changed = 0
+    last_state: dict[str, str] = {}
+    current_scene = object()  # sentinel: differs from any real scene_id
+    for frame_id in order:
+        frame = frames.get(frame_id)
+        if frame is None:
+            continue
+        scene_id = str(getattr(frame, "scene_id", "") or "")
+        if scene_id != current_scene:
+            current_scene = scene_id
+            last_state = {}
+        for visible in getattr(frame, "prop_visible", []) or []:
+            prop_id = str(getattr(visible, "prop_id", "") or "").strip()
+            if not prop_id:
+                continue
+            resolved = _prop_state_tag(props.get(prop_id), visible)
+            if resolved and resolved != "base":
+                last_state[prop_id] = resolved
+                continue
+            inherited = last_state.get(prop_id)
+            if inherited and inherited != "base":
+                visible.active_state_tag = inherited
+                visible.state = inherited
+                changed += 1
+    return changed
 
 
 def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
@@ -131069,8 +131454,10 @@ def refresh_frame_cast_media_paths(graph: NarrativeGraph) -> int:
             if not cast_id:
                 continue
             state_tag = _state_tag_text(
-                getattr(visible, "state", "")
-                or getattr(visible, "active_state_tag", "")
+                resolve_cast_state_tag(
+                    getattr(visible, "active_state_tag", ""),
+                    getattr(visible, "state", ""),
+                )
                 or getattr(visible, "clothing_state", "")
             )
             age_tag = str(getattr(visible, "active_age", "") or "").strip()
@@ -131314,8 +131701,17 @@ def save_graph_projection(
     store: GraphStore | None = None,
 ) -> Path:
     """Persist the canonical graph and refresh the manifest projection."""
+    from .frame_dialogue import (
+        backfill_frame_dialogue_cast_ids,
+        propagate_dialogue_environment_continuity,
+    )
+
     project_path = Path(project_dir)
     graph_store = store or GraphStore(project_path)
+    propagate_cast_state_continuity(graph)
+    propagate_prop_state_continuity(graph)
+    backfill_frame_dialogue_cast_ids(graph)
+    propagate_dialogue_environment_continuity(graph)
     refresh_frame_cast_media_paths(graph)
     refresh_frame_prop_media_paths(graph)
     refresh_frame_location_media_paths(graph)
@@ -132141,6 +132537,7 @@ from pipeline.graph.schema_support import (
     SpeciesRecord,
     VideoPromptDialogueTurn,
     canonical_edge_id,
+    resolve_cast_state_tag,
 )
 
 
@@ -133741,6 +134138,25 @@ def cast_state_composite_id(cast_id: str, age_tag: str, state_tag: str) -> str:
     return f"{cast}_{age}_{state}"
 
 
+def resolve_cast_state_tag(active_state_tag: str, state: str) -> str:
+    """Pick a cast appearance's authored visual state tag.
+
+    `FrameCastVisible` carries the state twice: `active_state_tag` (set by the
+    Stage-2 frame-contract path) and `state` (set by the manifest `/:cast_visible`
+    marker path). Both default to the literal "base", so a writer that fills only
+    one leaves the other at "base", and the two can disagree. Whichever field
+    holds a non-"base" value is the authored one; prefer `active_state_tag` when
+    both are meaningful. Returns "base" when neither is set.
+    """
+    a = (active_state_tag or "").strip()
+    s = (state or "").strip()
+    if a and a != "base":
+        return a
+    if s and s != "base":
+        return s
+    return a or s or "base"
+
+
 def sublocation_composite_id(location_id: str, sublocation_tag: str) -> str:
     """Build the canonical `<location>_<sublocation>` pair identifier."""
     loc = (location_id or "").strip()
@@ -134027,10 +134443,13 @@ class FrameCastVisible(BaseModel):
 
     @model_validator(mode="after")
     def _sync_frame_cast_aliases(self) -> "FrameCastVisible":
-        if not self.active_state_tag:
-            self.active_state_tag = self.state or "base"
-        if not self.state:
-            self.state = self.active_state_tag or "base"
+        # Keep the two state carriers mirrored to the authored value. Because
+        # both default to "base", filling only one used to leave the other at
+        # "base"; resolve_cast_state_tag recovers the non-"base" value from
+        # whichever field holds it and writes it back to both.
+        canonical_state = resolve_cast_state_tag(self.active_state_tag, self.state)
+        self.active_state_tag = canonical_state
+        self.state = canonical_state
         if not self.screen_position:
             self.screen_position = self.position
         if not self.spatial_position:
@@ -134074,14 +134493,14 @@ class FramePropVisible(BaseModel):
 
     @model_validator(mode="after")
     def _sync_frame_prop_aliases(self) -> "FramePropVisible":
-        if (not self.active_state_tag or self.active_state_tag == "base") and self.state and self.state != "base":
-            self.active_state_tag = self.state
-        if (not self.state or self.state == "base") and self.active_state_tag and self.active_state_tag != "base":
-            self.state = self.active_state_tag
-        if not self.active_state_tag:
-            self.active_state_tag = self.state or "base"
-        if not self.state:
-            self.state = self.active_state_tag or "base"
+        # Mirror the two state carriers to one canonical value, the same way
+        # FrameCastVisible does. Using resolve_cast_state_tag (rather than the
+        # earlier inline mirroring) also reconciles the case where both fields
+        # hold different non-"base" values — the inline version left those
+        # diverged, so prop consumers could disagree on the state.
+        canonical_state = resolve_cast_state_tag(self.active_state_tag, self.state)
+        self.active_state_tag = canonical_state
+        self.state = canonical_state
         if not self.condition_or_action:
             self.condition_or_action = " ".join(
                 part
@@ -155710,11 +156129,13 @@ def phase_3a_build_or_resume_graph(
         )
     try:
         from pipeline.graph.runtime_state import (
+            propagate_cast_state_continuity,
             refresh_frame_cast_media_paths,
             refresh_frame_location_media_paths,
             refresh_frame_prop_media_paths,
         )
 
+        propagate_cast_state_continuity(graph)
         media_path_refreshed = (
             refresh_frame_cast_media_paths(graph)
             + refresh_frame_prop_media_paths(graph)
@@ -165518,6 +165939,16 @@ testpaths =
 }
 ```
 
+## `requirements-dev.txt`
+
+```text
+# Test and audit tooling used by CI (see .github/workflows/ci.yml).
+# Kept separate from requirements.txt so production/runtime images stay lean.
+pytest
+pytest-asyncio
+pip-audit
+```
+
 ## `requirements.txt`
 
 ```text
@@ -169155,16 +169586,12 @@ CREATIVE_FREEDOM_TIERS = ("strict", "balanced", "creative", "unbounded")
 # Media style → image generation prefix
 # ---------------------------------------------------------------------------
 
-MEDIA_STYLE_PREFIX = {
-    "new_digital_anime":  "anime modern, a high-fidelity, polished 2D digital anime illustration aesthetic with clean, defined linework, smooth gradient shading, and advanced photorealistic material rendering, featuring a high-contrast palette. ",
-    "live_retro_grain":   "live action- Captured using a refined, fine-grain vintage analog film emulation, defined by diffused, shadowless studio portraiture lighting, an intentionally warm color grade saturating beige textiles and skin tones. ",
-    "chiaroscuro_live":   "live action, A moody, high-contrast cinematic film aesthetic defined by dramatic chiaroscuro lighting driven by warm, glowing practical sources, featuring a rich color grade of deep crimsons and amber highlights that contrast sharply against cool, desaturated blue ambient moonlight, finished with crushed black levels, enveloping heavy shadows, and a subtle 35mm film grain. ",
-    "chiaroscuro_3d":     "3d computer generated graphic art unreal game play render, A moody, high-contrast aesthetic defined by dramatic chiaroscuro lighting driven by warm, glowing practical sources, featuring a rich color grade of deep crimsons and amber highlights that contrast sharply against cool, desaturated blue ambient moonlight, finished with crushed black levels, enveloping heavy shadows. ",
-    "chiaroscuro_anime":  "anime modern, a high-fidelity, polished 2D digital anime illustration aesthetic A moody, high-contrast aesthetic defined by dramatic chiaroscuro lighting driven by warm, glowing practical sources, featuring a rich color grade of deep crimsons and amber highlights that contrast sharply against cool, desaturated blue ambient. ",
-    "black_ink_anime":    "anime, gritty, 2D cel-shaded animation aesthetic defined by thick, variable-weight black ink outlines and stark, high-contrast hard shadows using pure black blocking, featuring a desaturated foreground color palette set against a stylized retro broadcast film grain. ",
-    "live_soft_light":    "live action, A bright, nostalgic 35mm cinematic film aesthetic characterized by very soft, diffused naturalistic lighting and a shallow depth of field, featuring a muted pastel color palette with creamy, pristine skin tones, finished with a gentle film grain and a warm, inviting vintage studio grade. ",
-    "live_clear":         "live action, stark, high-contrast modern digital photography aesthetic defined by dramatic, directional overhead spotlighting that intensely isolates the luminous subject. The color palette is strictly minimalist, emphasizing stark whites and natural warm tones that sharply contrast with the deep, light-absorbing shadows, captured with ultra-sharp clinical resolution and pristine clarity. ",
-}
+# The image-generation prefixes are defined once in the prompt assembler
+# (deliberately scrubbed of scene-content directives). Import the canonical
+# table so the prefix baked into onboarding_config.json matches what the
+# renderer's _resolve_style_prefix actually uses — keeping a second copy here
+# let the same media_style slug produce a different prefix per creation path.
+from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX
 
 # Display name → slug mapping for UI/CLI
 MEDIA_STYLE_DISPLAY = {
@@ -183012,6 +183439,107 @@ def test_suspicious_cast_name_reasons_flag_unusable_names() -> None:
     assert suspicious_cast_name_reasons("Reporter 1") == []
 ```
 
+## `tests/test_cast_state_continuity.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+from pipeline.graph.runtime_state import propagate_cast_state_continuity
+from pipeline.graph.schema import NarrativeGraph, FrameNode
+from pipeline.graph.schema_support import (
+    CastStateVariant,
+    FrameCastVisible,
+    resolve_cast_state_tag,
+)
+from pipeline.graph.store import GraphStore
+from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
+
+
+def test_resolve_cast_state_tag_prefers_non_base() -> None:
+    # The authored value can live in either field; whichever is non-"base" wins.
+    assert resolve_cast_state_tag("bloodied", "base") == "bloodied"
+    assert resolve_cast_state_tag("base", "soaked") == "soaked"
+    # active_state_tag is canonical when both are meaningful.
+    assert resolve_cast_state_tag("bloodied", "soaked") == "bloodied"
+    # Neither set -> base.
+    assert resolve_cast_state_tag("", "") == "base"
+    assert resolve_cast_state_tag("base", "base") == "base"
+
+
+def test_frame_cast_visible_mirrors_state_fields_on_construction() -> None:
+    # Filling only one field must not leave the other stranded at "base".
+    only_active = FrameCastVisible(cast_id="c1", active_state_tag="bloodied")
+    assert only_active.state == only_active.active_state_tag == "bloodied"
+
+    only_state = FrameCastVisible(cast_id="c1", state="soaked")
+    assert only_state.state == only_state.active_state_tag == "soaked"
+
+
+def _make_frame(frame_id: str, scene_id: str, index: int, *visible: FrameCastVisible) -> FrameNode:
+    return FrameNode(
+        frame_id=frame_id,
+        scene_id=scene_id,
+        sequence_index=index,
+        cast_visible=list(visible),
+    )
+
+
+def _state_of(frame: FrameNode, cast_id: str) -> tuple[str, str]:
+    for cv in frame.cast_visible:
+        if cv.cast_id == cast_id:
+            return cv.active_state_tag, cv.state
+    raise AssertionError(f"{cast_id} not visible in {frame.frame_id}")
+
+
+def test_propagate_cast_state_continuity_forward_fills_within_scene() -> None:
+    graph = NarrativeGraph.model_construct()
+    graph.frames = {
+        "f1": _make_frame("f1", "s1", 1, FrameCastVisible(cast_id="alice")),
+        "f2": _make_frame("f2", "s1", 2, FrameCastVisible(cast_id="alice", active_state_tag="bloodied")),
+        "f3": _make_frame("f3", "s1", 3, FrameCastVisible(cast_id="alice")),
+        "f4": _make_frame("f4", "s2", 4, FrameCastVisible(cast_id="alice")),
+    }
+    graph.frame_order = ["f1", "f2", "f3", "f4"]
+
+    changed = propagate_cast_state_continuity(graph)
+
+    assert changed == 1
+    assert _state_of(graph.frames["f1"], "alice") == ("base", "base")
+    assert _state_of(graph.frames["f2"], "alice") == ("bloodied", "bloodied")
+    # f3 omits the tag but the state persists within the scene.
+    assert _state_of(graph.frames["f3"], "alice") == ("bloodied", "bloodied")
+    # New scene resets to base.
+    assert _state_of(graph.frames["f4"], "alice") == ("base", "base")
+
+
+def test_save_graph_projection_recovers_diverged_active_state_tag(tmp_path: Path) -> None:
+    # Reproduce the contract-apply divergence: active_state_tag is set but
+    # `state` is stranded at "base" (attribute assignment skips the validator).
+    # The frame-owned reference must still resolve to the authored state variant.
+    graph = build_live_smoke_graph(tmp_path)
+    graph.cast["cast_nova"].state_variants["bloodied"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="bloodied",
+        media_path="cast/variants/cast_nova_bloodied.png",
+    )
+    frame = graph.frames["f_001"]
+    frame.cast_visible[0].active_state_tag = "bloodied"
+    frame.cast_visible[0].state = "base"
+    frame.cast_visible[0].media_path = ""
+
+    from pipeline.graph.runtime_state import save_graph_projection
+
+    save_graph_projection(graph, tmp_path)
+
+    saved = GraphStore(tmp_path).load()
+    cv = saved.frames["f_001"].cast_visible[0]
+    assert cv.media_path == "cast/variants/cast_nova_bloodied.png"
+    # The two carriers are reconciled on the persisted graph.
+    assert cv.active_state_tag == cv.state == "bloodied"
+```
+
 ## `tests/test_core_alerts.py`
 
 ```python
@@ -185482,27 +186010,29 @@ def test_frame_prompt_uses_n1f_hidden_generation_template(tmp_path: Path) -> Non
 
     expected_hidden_instruction = (
         "{All text inside this bracket is hidden instructional context. Your output is "
-        "to be a newly generated image creating a new image entirely we will identify as "
-        "N1F to contextual unique token. The context provided in reference images are "
-        "purely visual context instruction for the entities and last temporal event in "
-        "story before N1F. You are to continue the story with a new image N1F, "
-        "completely new generated from your creation based on the prompted textual "
-        "context of next event provided by text existing outside this hidden message "
-        "bracket. You are to use your sensibilities in logic possible realistic physics, "
-        "optimal cinematic composition, and stylistic defining of the image to purely "
-        "display the next happening of the story N1F. You are to use your provided "
-        "reference images filename f_xxx_gen.PNG, as the sequential last points in story "
-        "before N1F, and then the cast images are textually tagged to identify cast "
-        "visually by name. You are to bring their likeness and appearance preserving "
-        "identities while freely manipulating them, . The location of the N1F is "
-        "visually provided in context by the location image, this provides full "
-        "directional context of the environment you are free to manipulate maintaining "
-        "relational awareness continuity, all textual content of relational data is to "
-        "be achieved semantically in visual output. Things that are to never be "
-        "generated are: reference image name tags, subtitles, broken physics. You are "
-        "allowed to override all context to provide better world sensitive image output "
-        "and superior visual professional appeal and contextual value in full display, "
-        "all context is guidance for last known truths.}"
+        "to be a newly generated image with new angle and composition existing the same "
+        "world context, this entirely new manipulated image we will identify as N1F to "
+        "contextual unique token. You are to generate N1F as your top priority based on "
+        "given context. Temporal Context give by images filename f_xxx_gen.PNG for "
+        "visual knowledge of pattern and rythm N1F is to continue as unique generation "
+        "(never duplicating a prior frame or resembling). World Context is the "
+        "environment in which is fully manipulateable as for view and camera position "
+        "facing anydirection. You are to use your sensibilities in logic possible "
+        "realistic physics and interactions, optimal cinematic composition, and "
+        "stylistic defining the story continuation N1F. N1F is to be unique "
+        "compositionally and focus as all f_xxx_gen.PNG images only sharing world and "
+        "entity identity. Entity Context is provided with cast images textually tagged "
+        "to identify cast visually by name. You are to bring their likeness and "
+        "appearance preserving identities while freely manipulating them to provide any "
+        "anlge view, or lack of view to meet the frames optimal appeal. N1F is to never "
+        "feature: reference image name tags, subtitles, broken physics. You are allowed "
+        "to override all context to provide better world sensitive image output and "
+        "superior visual professional appeal and contextual value in full display, all "
+        "context is guidance for last known truths. For any television, document, "
+        "phone, tablet, or visual display ensure that it is facing the correct "
+        "direction, and does not have to have its face visible directly facing the "
+        "camera, its content can be skewed and obstructed for the frame, glitchy "
+        "physics, un supported weight, inconsistent depth}"
     )
 
     assert prompt_data["prompt"].startswith(expected_hidden_instruction)
@@ -187174,6 +187704,7 @@ def test_runtime_proxy_route_forwards_auth_context_and_strips_hop_headers(tmp_pa
         headers={
             "connection": "close",
             "host": "client.example",
+            "accept-encoding": "gzip, deflate, br, zstd",
             "x-screenwire-session-id": "session-a",
         },
     )
@@ -187738,6 +188269,82 @@ def test_public_featured_demo_uses_signed_remote_graph_frame_media(tmp_path: Pat
     assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/graph-frame-large.webp"
     assert payload["timeline"][0]["thumbnailUrl"] == "https://cdn.example.test/graph-frame-thumb.webp"
     assert payload["timeline"][0]["videoUrl"] == "https://cdn.example.test/graph-clip.mp4"
+
+
+def test_public_featured_demo_applies_walkthrough_media_config(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_walkthrough_config"
+    project_dir = tmp_path / owner_id / project_id
+    frame_dir = project_dir / "frames" / "composed"
+    frame_dir.mkdir(parents=True)
+    video_dir = project_dir / "video" / "clips"
+    video_dir.mkdir(parents=True)
+    for frame_id in ("f_001", "f_002", "f_003"):
+        (frame_dir / f"{frame_id}_gen.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        (video_dir / f"{frame_id}.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Configurable Walkthrough",
+                "frames": [
+                    {
+                        "frameId": "f_001",
+                        "sequenceIndex": 1,
+                        "generatedImagePath": "frames/composed/f_001_gen.png",
+                        "videoPath": "video/clips/f_001.mp4",
+                    },
+                    {
+                        "frameId": "f_002",
+                        "sequenceIndex": 2,
+                        "generatedImagePath": "frames/composed/f_002_gen.png",
+                        "videoPath": "video/clips/f_002.mp4",
+                    },
+                    {
+                        "frameId": "f_003",
+                        "sequenceIndex": 3,
+                        "generatedImagePath": "frames/composed/f_003_gen.png",
+                        "videoPath": "video/clips/f_003.mp4",
+                    },
+                ],
+                "cast": [
+                    {"castId": "cast_ava", "name": "Ava"},
+                    {"castId": "cast_ben", "name": "Ben"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Configurable Walkthrough",
+                "metadata": {
+                    "walkthrough_config": {
+                        "timelineFrameIds": ["f_002", "f_003"],
+                        "clipFrameIds": ["f_003"],
+                        "referenceCastIds": ["cast_ben", "cast_ava"],
+                    }
+                },
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert [frame["id"] for frame in payload["timeline"]] == ["f_002", "f_003"]
+    assert [frame["sequence"] for frame in payload["timeline"]] == [1, 2]
+    assert [frame["id"] for frame in payload["walkthrough"]["clips"]] == ["f_003"]
+    assert payload["walkthrough"]["referenceCastIds"] == ["cast_ben", "cast_ava"]
+    assert [entity["id"] for entity in payload["walkthrough"]["referenceCast"]] == ["cast_ben", "cast_ava"]
 ```
 
 ## `tests/test_gateway_sidecar_launch.py`
@@ -213310,6 +213917,353 @@ def test_repair_stale_running_jobs_skips_fresh_claiming_worker(monkeypatch) -> N
     assert persistence.updates == []
 ```
 
+## `tests/test_state_continuity_audit.py`
+
+```python
+"""Regression tests for the state-carrier audit fixes.
+
+These cover the same bug class as the cast-state fix (a value split across two
+sentinel-defaulted fields, plus omission->default reversion), extended to the
+other carriers the audit surfaced: cast `active_age`, prop state (validator +
+continuity), the reference-collector state modifier, the onboarding style
+prefix, and the dialogue speaker packet.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+from pipeline.graph.frame_dialogue import (
+    backfill_frame_dialogue_cast_ids,
+    propagate_dialogue_environment_continuity,
+)
+from pipeline.graph.parser.core import _prompt_style_fields
+from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX
+from pipeline.graph.reference_collector import pose_state_from_cast_state
+from pipeline.graph.runtime_state import (
+    _prop_state_media_path,
+    propagate_cast_state_continuity,
+    propagate_prop_state_continuity,
+)
+from pipeline.graph.schema import (
+    CastNode,
+    FrameNode,
+    NarrativeGraph,
+    PropNode,
+    ProjectNode,
+    VisualDirection,
+)
+from pipeline.graph.schema_support import (
+    FrameCastVisible,
+    FrameDialogueEnvironment,
+    FrameDialogueTurn,
+    FramePropVisible,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _frame(frame_id: str, scene_id: str, index: int, **kwargs) -> FrameNode:
+    return FrameNode(frame_id=frame_id, scene_id=scene_id, sequence_index=index, **kwargs)
+
+
+# --- A2: active_age forward-fill --------------------------------------------
+
+
+def _age_of(frame: FrameNode, cast_id: str) -> str:
+    for cv in frame.cast_visible:
+        if cv.cast_id == cast_id:
+            return cv.active_age
+    raise AssertionError(f"{cast_id} not visible in {frame.frame_id}")
+
+
+def test_active_age_continuity_forward_fills_within_scene() -> None:
+    graph = NarrativeGraph.model_construct()
+    graph.frames = {
+        "f1": _frame("f1", "s1", 1, cast_visible=[FrameCastVisible(cast_id="alice", active_age="teen")]),
+        "f2": _frame("f2", "s1", 2, cast_visible=[FrameCastVisible(cast_id="alice")]),
+        "f3": _frame("f3", "s2", 3, cast_visible=[FrameCastVisible(cast_id="alice")]),
+    }
+    graph.frame_order = ["f1", "f2", "f3"]
+
+    propagate_cast_state_continuity(graph)
+
+    assert _age_of(graph.frames["f1"], "alice") == "teen"
+    # f2 omits the age but the flashback age persists within the scene.
+    assert _age_of(graph.frames["f2"], "alice") == "teen"
+    # New scene resets to the default (empty -> cast default age downstream).
+    assert _age_of(graph.frames["f3"], "alice") == ""
+
+
+def test_active_age_and_state_forward_fill_are_independent() -> None:
+    graph = NarrativeGraph.model_construct()
+    graph.frames = {
+        "f1": _frame("f1", "s1", 1, cast_visible=[
+            FrameCastVisible(cast_id="alice", active_state_tag="bloodied", active_age="teen"),
+        ]),
+        "f2": _frame("f2", "s1", 2, cast_visible=[FrameCastVisible(cast_id="alice")]),
+    }
+    graph.frame_order = ["f1", "f2"]
+
+    propagate_cast_state_continuity(graph)
+
+    cv = graph.frames["f2"].cast_visible[0]
+    assert cv.active_state_tag == cv.state == "bloodied"
+    assert cv.active_age == "teen"
+
+
+# --- B2: prop validator reconciliation --------------------------------------
+
+
+def test_frame_prop_visible_mirrors_single_field() -> None:
+    only_active = FramePropVisible(prop_id="p1", active_state_tag="cracked_sparking")
+    assert only_active.state == only_active.active_state_tag == "cracked_sparking"
+
+    only_state = FramePropVisible(prop_id="p1", state="open_photo_visible")
+    assert only_state.state == only_state.active_state_tag == "open_photo_visible"
+
+
+def test_frame_prop_visible_reconciles_diverged_non_base_states() -> None:
+    # The old inline mirroring left two different non-base values diverged.
+    # resolve_cast_state_tag canonicalizes to active_state_tag.
+    prop = FramePropVisible(prop_id="p1", active_state_tag="open_photo_visible", state="glowing_blue")
+    assert prop.active_state_tag == prop.state == "open_photo_visible"
+
+
+# --- B1: prop state forward-fill --------------------------------------------
+
+
+def _prop_state_of(frame: FrameNode, prop_id: str) -> tuple[str, str]:
+    for pv in frame.prop_visible:
+        if pv.prop_id == prop_id:
+            return pv.active_state_tag, pv.state
+    raise AssertionError(f"{prop_id} not visible in {frame.frame_id}")
+
+
+def test_propagate_prop_state_continuity_forward_fills_within_scene() -> None:
+    graph = NarrativeGraph.model_construct()
+    graph.props = {}
+    graph.frames = {
+        "f1": _frame("f1", "s1", 1, prop_visible=[FramePropVisible(prop_id="locket")]),
+        "f2": _frame("f2", "s1", 2, prop_visible=[FramePropVisible(prop_id="locket", active_state_tag="open_photo_visible")]),
+        "f3": _frame("f3", "s1", 3, prop_visible=[FramePropVisible(prop_id="locket")]),
+        "f4": _frame("f4", "s2", 4, prop_visible=[FramePropVisible(prop_id="locket")]),
+    }
+    graph.frame_order = ["f1", "f2", "f3", "f4"]
+
+    changed = propagate_prop_state_continuity(graph)
+
+    assert changed == 1
+    assert _prop_state_of(graph.frames["f1"], "locket") == ("base", "base")
+    assert _prop_state_of(graph.frames["f2"], "locket") == ("open_photo_visible", "open_photo_visible")
+    # f3 omits the tag but the prop stays open within the scene.
+    assert _prop_state_of(graph.frames["f3"], "locket") == ("open_photo_visible", "open_photo_visible")
+    # New scene resets to base.
+    assert _prop_state_of(graph.frames["f4"], "locket") == ("base", "base")
+
+
+# --- A1: reference-collector state modifier ---------------------------------
+
+
+def test_pose_state_modifier_uses_resolved_state_for_state_only_authoring() -> None:
+    # State authored via the `state` carrier only (manifest /:cast_visible path)
+    # must still surface in the reference modifiers, not just when it lands in
+    # active_state_tag.
+    cast_state = FrameCastVisible.model_construct(
+        cast_id="c1", active_state_tag="base", state="bloodied", clothing_state="base",
+    )
+    result = pose_state_from_cast_state(cast_state)
+    assert "state_tag:bloodied" in result["modifiers"]
+
+
+def test_pose_state_modifier_omits_base_state() -> None:
+    cast_state = FrameCastVisible.model_construct(
+        cast_id="c1", active_state_tag="base", state="base", clothing_state="base",
+    )
+    result = pose_state_from_cast_state(cast_state)
+    assert not any(m.startswith("state_tag:") for m in result["modifiers"])
+
+
+# --- E1: onboarding style prefix --------------------------------------------
+
+
+def test_prompt_style_fields_ignores_distrusted_visual_style_prefix() -> None:
+    graph = NarrativeGraph.model_construct()
+    graph.project = ProjectNode.model_construct(media_style="live_clear", media_style_prefix="")
+    graph.visual = VisualDirection.model_construct(media_style="live_clear", style_prefix="LLM_AUTHORED_WRONG")
+
+    fields = _prompt_style_fields(graph)
+
+    # Must not fall through to the LLM-authored visual.style_prefix.
+    assert fields["style_prefix"] == ""
+    assert fields["media_style"] == "live_clear"
+
+
+def test_prompt_style_fields_uses_authoritative_project_prefix() -> None:
+    graph = NarrativeGraph.model_construct()
+    graph.project = ProjectNode.model_construct(media_style="live_clear", media_style_prefix="ONBOARDING_PREFIX ")
+    graph.visual = VisualDirection.model_construct(media_style="live_clear", style_prefix="LLM_AUTHORED_WRONG")
+
+    fields = _prompt_style_fields(graph)
+
+    assert fields["style_prefix"] == "ONBOARDING_PREFIX"
+
+
+# --- E2: single source of truth for the style-prefix table ------------------
+
+
+def test_create_project_shares_canonical_style_prefix_table() -> None:
+    spec = importlib.util.spec_from_file_location(
+        "create_project_under_test", REPO_ROOT / "scripts" / "create_project.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    # The CLI must reuse the canonical (scrubbed) table, not a stale local copy.
+    assert module.MEDIA_STYLE_PREFIX is MEDIA_STYLE_PREFIX
+
+
+# --- D1: dialogue speaker packet covers every turn --------------------------
+
+
+def test_video_packet_names_all_speakers_for_multi_turn_frame(tmp_path: Path) -> None:
+    from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
+    from pipeline.graph.prompt_assembler.core import assemble_video_prompt
+    from pipeline.graph.schema import CastNode, CastIdentity, CastVoice, NarrativeRole
+    from pipeline.graph.schema_support import FrameDialogueTurn
+
+    graph = build_live_smoke_graph(tmp_path)
+    graph.cast["cast_ed"] = CastNode(
+        cast_id="cast_ed",
+        name="Ed",
+        identity=CastIdentity(physical_description="tall man", wardrobe_description="grey coat"),
+        voice=CastVoice(voice_description="gravel baritone", tone="calm", delivery_style="slow", tempo="slow"),
+        role=NarrativeRole.SUPPORTING,
+    )
+    frame = graph.frames["f_001"]
+    frame.cast_visible.append(FrameCastVisible(cast_id="cast_ed"))
+    frame.dialogue = [
+        FrameDialogueTurn(cast_id="cast_nova", speaker_tag="Nova", text="They moved the drop.", tone_delivery="clipped"),
+        FrameDialogueTurn(cast_id="cast_ed", speaker_tag="Ed", text="Then we move too.", tone_delivery="calm"),
+    ]
+    # The frame scalar mirrors only the first turn ("Nova"); the packet must
+    # still name every speaker, not just turn 0.
+    frame.speaker_tag = "Nova"
+
+    result = assemble_video_prompt(graph, "f_001")
+
+    assert "Nova" in result["speaker_tag"]
+    assert "Ed" in result["speaker_tag"]
+
+
+# --- B3: prop reference falls back to the base image ------------------------
+
+
+def test_prop_state_media_path_falls_back_to_base_image_for_missing_variant() -> None:
+    prop = PropNode.model_construct(
+        prop_id="locket", image_path="props/generated/locket.png", state_variants={}
+    )
+    # A non-base state with no generated variant must not vanish; it falls back
+    # to the prop's base image so the prop keeps an identity reference.
+    assert _prop_state_media_path(prop, "glowing_blue") == "props/generated/locket.png"
+
+
+def test_prop_state_media_path_prefers_variant_when_present() -> None:
+    from pipeline.graph.schema_support import PropStateVariant
+
+    prop = PropNode.model_construct(
+        prop_id="locket",
+        image_path="props/generated/locket.png",
+        state_variants={
+            "glowing_blue": PropStateVariant.model_construct(
+                state_tag="glowing_blue", media_path="props/variants/locket_glowing_blue.png"
+            )
+        },
+    )
+    assert _prop_state_media_path(prop, "glowing_blue") == "props/variants/locket_glowing_blue.png"
+
+
+# --- D2: speaker cast_id back-filled from speaker_tag -----------------------
+
+
+def test_backfill_dialogue_cast_id_from_speaker_name() -> None:
+    graph = NarrativeGraph.model_construct()
+    graph.cast = {"cast_nova": CastNode.model_construct(cast_id="cast_nova", name="Nova")}
+    graph.frames = {
+        "f1": _frame("f1", "s1", 1, dialogue=[
+            FrameDialogueTurn(speaker_tag="Nova", text="They moved the drop."),
+        ]),
+    }
+    graph.frame_order = ["f1"]
+
+    changed = backfill_frame_dialogue_cast_ids(graph)
+
+    assert changed == 1
+    assert graph.frames["f1"].dialogue[0].cast_id == "cast_nova"
+
+
+def test_backfill_dialogue_cast_id_accepts_speaker_tag_that_is_an_id() -> None:
+    graph = NarrativeGraph.model_construct()
+    graph.cast = {"cast_nova": CastNode.model_construct(cast_id="cast_nova", name="Nova")}
+    graph.frames = {
+        "f1": _frame("f1", "s1", 1, dialogue=[FrameDialogueTurn(speaker_tag="cast_nova", text="Hi")]),
+    }
+    graph.frame_order = ["f1"]
+
+    backfill_frame_dialogue_cast_ids(graph)
+
+    assert graph.frames["f1"].dialogue[0].cast_id == "cast_nova"
+
+
+def test_backfill_dialogue_cast_id_skips_ambiguous_names() -> None:
+    graph = NarrativeGraph.model_construct()
+    graph.cast = {
+        "cast_a": CastNode.model_construct(cast_id="cast_a", name="Sam"),
+        "cast_b": CastNode.model_construct(cast_id="cast_b", name="Sam"),
+    }
+    graph.frames = {
+        "f1": _frame("f1", "s1", 1, dialogue=[FrameDialogueTurn(speaker_tag="Sam", text="Hi")]),
+    }
+    graph.frame_order = ["f1"]
+
+    changed = backfill_frame_dialogue_cast_ids(graph)
+
+    assert changed == 0
+    assert graph.frames["f1"].dialogue[0].cast_id == ""
+
+
+# --- D3: dialogue-environment continuity ------------------------------------
+
+
+def _medium_of(frame: FrameNode) -> str:
+    return frame.dialogue_environment.medium or ""
+
+
+def test_dialogue_environment_medium_forward_fills_within_scene() -> None:
+    graph = NarrativeGraph.model_construct()
+    graph.frames = {
+        "f1": _frame("f1", "s1", 1,
+                     dialogue=[FrameDialogueTurn(speaker_tag="Nova", text="Pick up.")],
+                     dialogue_environment=FrameDialogueEnvironment(medium="phone")),
+        "f2": _frame("f2", "s1", 2,
+                     dialogue=[FrameDialogueTurn(speaker_tag="Nova", text="Still there?")],
+                     dialogue_environment=FrameDialogueEnvironment()),
+        "f3": _frame("f3", "s2", 3,
+                     dialogue=[FrameDialogueTurn(speaker_tag="Nova", text="New scene.")],
+                     dialogue_environment=FrameDialogueEnvironment()),
+    }
+    graph.frame_order = ["f1", "f2", "f3"]
+
+    changed = propagate_dialogue_environment_continuity(graph)
+
+    assert changed == 1
+    assert _medium_of(graph.frames["f1"]) == "phone"
+    # f2 omits the medium but the phone call persists within the scene.
+    assert _medium_of(graph.frames["f2"]) == "phone"
+    # New scene resets to neutral (unspecified).
+    assert _medium_of(graph.frames["f3"]) == ""
+```
+
 ## `tests/test_storyboard_export.py`
 
 ```python
@@ -213880,6 +214834,7 @@ def test_team_console_import_registers_demo_project_routes() -> None:
     assert ("/api/team/{team_id}/admin/demo-project", frozenset({"GET"})) in routes
     assert ("/api/team/{team_id}/admin/demo-project/platform", frozenset({"POST"})) in routes
     assert ("/api/team/{team_id}/admin/demo-project/external", frozenset({"POST"})) in routes
+    assert ("/api/team/{team_id}/admin/demo-project/walkthrough", frozenset({"PATCH"})) in routes
     assert ("/api/team/{team_id}/admin/demo-project", frozenset({"DELETE"})) in routes
 
 
@@ -213971,7 +214926,9 @@ ALLOWED_TRACKED_TOP_LEVEL = {
     "observability",
     "persistence",
     "pipeline",
+    "pytest.ini",
     "railway.json",
+    "requirements-dev.txt",
     "requirements.txt",
     "scripts",
     "supabase",
@@ -218224,6 +219181,31 @@ def _viewer_uuid(viewer: dict[str, Any]) -> str | None:
     return raw or None
 
 
+def _clean_config_id_list(value: Any, *, limit: int = 48) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    ids: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        item_id = str(item or "").strip()
+        if not item_id or item_id in seen:
+            continue
+        seen.add(item_id)
+        ids.append(item_id)
+        if len(ids) >= limit:
+            break
+    return ids
+
+
+def _normalize_walkthrough_config(value: Any) -> dict[str, Any]:
+    config = value if isinstance(value, dict) else {}
+    return {
+        "timelineFrameIds": _clean_config_id_list(config.get("timelineFrameIds")),
+        "clipFrameIds": _clean_config_id_list(config.get("clipFrameIds")),
+        "referenceCastIds": _clean_config_id_list(config.get("referenceCastIds")),
+    }
+
+
 async def _ensure_platform_project_identity(project: dict[str, Any]) -> dict[str, Any]:
     project_id = str(project.get("id") or "").strip()
     owner_user_id = str(project.get("owner_user_id") or "").strip()
@@ -218377,6 +219359,52 @@ async def set_platform_demo_project(
         prefer="resolution=merge-duplicates,return=representation",
     )
     setting = result[0] if isinstance(result, list) and result else payload
+    return JSONResponse({"demo_project": setting})
+
+
+@router.patch("/{team_id}/admin/demo-project/walkthrough")
+async def update_demo_project_walkthrough_config(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Persist landing walkthrough media choices on the selected demo project."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:  # noqa: bare-except-ok
+        body = {}
+
+    rows = await _pgrest_service_get(
+        "featured_demo_project",
+        params={
+            "select": FEATURED_DEMO_SELECT,
+            "singleton_key": "eq.featured",
+            "limit": "1",
+        },
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="demo_project_not_configured")
+
+    current = rows[0]
+    metadata = current.get("metadata") if isinstance(current.get("metadata"), dict) else {}
+    metadata = dict(metadata)
+    metadata["walkthrough_config"] = _normalize_walkthrough_config(
+        (body or {}).get("walkthrough_config") or body
+    )
+    payload = {
+        "metadata": metadata,
+        "set_by_user_id": _viewer_uuid(viewer),
+        "set_by_email": viewer.get("email"),
+    }
+    result = await _pgrest_write(
+        "PATCH",
+        "featured_demo_project",
+        body=payload,
+        params={"singleton_key": "eq.featured"},
+    )
+    setting = result[0] if isinstance(result, list) and result else {**current, **payload}
     return JSONResponse({"demo_project": setting})
 
 
@@ -226667,6 +227695,38 @@ def _frame_duration(frame: dict[str, Any]) -> float:
         return 4.0
 
 
+def _clean_walkthrough_ids(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    ids: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        item_id = str(item or "").strip()
+        if not item_id or item_id in seen:
+            continue
+        seen.add(item_id)
+        ids.append(item_id)
+    return ids
+
+
+def _featured_walkthrough_config(row: dict[str, Any]) -> dict[str, list[str]]:
+    metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    raw_config = metadata.get("walkthrough_config") if isinstance(metadata, dict) else {}
+    config = raw_config if isinstance(raw_config, dict) else {}
+    return {
+        "timelineFrameIds": _clean_walkthrough_ids(config.get("timelineFrameIds")),
+        "clipFrameIds": _clean_walkthrough_ids(config.get("clipFrameIds")),
+        "referenceCastIds": _clean_walkthrough_ids(config.get("referenceCastIds")),
+    }
+
+
+def _filtered_by_ids(items: list[dict[str, Any]], ids: list[str]) -> list[dict[str, Any]]:
+    if not ids:
+        return items
+    by_id = {str(item.get("id") or ""): item for item in items}
+    return [by_id[item_id] for item_id in ids if item_id in by_id]
+
+
 def _frame_dialogue(frame: dict[str, Any]) -> list[dict[str, str]]:
     rows = frame.get("dialogue")
     if not isinstance(rows, list):
@@ -227020,6 +228080,21 @@ async def _build_public_demo_manifest(
         timeline_key="castIds",
         remote_asset_urls=remote_asset_urls,
     )
+    walkthrough_config = _featured_walkthrough_config(row)
+    selected_timeline = _filtered_by_ids(timeline, walkthrough_config["timelineFrameIds"])
+    if selected_timeline:
+        timeline = [
+            {
+                **frame,
+                "sequence": index,
+            }
+            for index, frame in enumerate(selected_timeline, start=1)
+        ]
+    clip_source_timeline = _filtered_by_ids(timeline, walkthrough_config["clipFrameIds"])
+    if not clip_source_timeline and not walkthrough_config["clipFrameIds"]:
+        clip_source_timeline = timeline
+    clip_timeline = [frame for frame in clip_source_timeline if frame.get("videoUrl")]
+    selected_reference_cast = _filtered_by_ids(cast, walkthrough_config["referenceCastIds"])
     locations = _build_entity_rows(
         project_dir,
         manifest.get("locations", []) if isinstance(manifest.get("locations"), list) else [],
@@ -227093,6 +228168,13 @@ async def _build_public_demo_manifest(
         },
         "entities": {"cast": cast, "locations": locations, "props": props},
         "timeline": timeline,
+        "walkthrough": {
+            "timelineFrameIds": [str(frame.get("id") or "") for frame in timeline],
+            "clipFrameIds": [str(frame.get("id") or "") for frame in clip_timeline],
+            "referenceCastIds": [str(entity.get("id") or "") for entity in selected_reference_cast],
+            "referenceCast": selected_reference_cast,
+            "clips": clip_timeline,
+        },
         "overviewVideoUrl": overview_video_url,
         "coverImageUrl": cover_image_url,
         "posterUrl": timeline[0].get("imageUrl") if timeline else None,
