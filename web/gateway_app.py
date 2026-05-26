@@ -96,6 +96,7 @@ from web.routes import gateway_bridge_leases as _gateway_bridge_leases
 from web.routes import gateway_bridge_media as _gateway_bridge_media
 from web.routes import gateway_bridge_projects as _gateway_bridge_projects
 from web.routes import gateway_bridge_state as _gateway_bridge_state
+from web.routes import gateway_diagnostics as _gateway_diagnostics
 from web.routes import gateway_health as _gateway_health
 from web.routes import gateway_public as _gateway_public
 from web.routes import gateway_static as _gateway_static
@@ -2202,6 +2203,7 @@ def _alpha_feedback_dependencies() -> _alpha_feedback_routes.AlphaFeedbackRouteD
 _alpha_feedback_routes.register_alpha_feedback_routes(app, _alpha_feedback_dependencies)
 _alpha_access_routes.register_alpha_access_routes(app, _alpha_access_dependencies)
 _gateway_auth.register_gateway_auth_routes(app, _gateway_auth_dependencies)
+_gateway_diagnostics.register_diagnostics_routes(app)
 _gateway_public.register_gateway_public_routes(app, _gateway_public_dependencies)
 _gateway_bridge_state.register_gateway_bridge_state_routes(app, _gateway_bridge_state_dependencies)
 _gateway_bridge_leases.register_gateway_bridge_lease_routes(app, _gateway_bridge_lease_dependencies)

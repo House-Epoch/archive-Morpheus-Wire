@@ -32,6 +32,7 @@ _VALID_PERMISSIONS = {
 }
 
 _TRIAL_INVITE_TOKEN_PREFIX = "mw-trial-"
+_DIAGNOSTIC_TOKEN_PREFIX = "dr_"
 
 # Lightweight in-memory TTL cache for the operations snapshot endpoint.
 # Safe for single-replica Railway deployments; swap for Redis when scaling.
