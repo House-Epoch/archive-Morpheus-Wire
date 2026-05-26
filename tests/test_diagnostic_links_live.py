@@ -1,7 +1,7 @@
 """Live, end-to-end round-trip for Error Diagnostic Report Links (EDRL).
 
 Unlike ``test_diagnostic_links.py`` (which mocks PostgREST), this exercises the
-real Supabase ``screenwire_error_diagnostic_reports`` table through the exact
+real Supabase ``morpheuswire_error_diagnostic_reports`` table through the exact
 service-role path the admin endpoint uses, then drives the public fetch route
 against those real rows and asserts the full status/format/view-count contract.
 
@@ -12,7 +12,7 @@ credentials. Enable it with::
     SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... SUPABASE_ANON_KEY=... \
     pytest tests/test_diagnostic_links_live.py -v
 
-Requires the migration ``supabase/migrations/20260526120000_error_diagnostic_reports.sql``
+Requires the migration ``supabase/migrations/20260526120000_morpheuswire_error_diagnostic_reports.sql``
 to be applied to the target database first; if the table is absent the test
 fails loudly pointing at the migration (rather than silently passing).
 
@@ -43,7 +43,7 @@ pytestmark = pytest.mark.skipif(
     reason="live EDRL test: set RUN_LIVE_EDRL_TESTS=1 + SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY",
 )
 
-_TABLE = "screenwire_error_diagnostic_reports"
+_TABLE = "morpheuswire_error_diagnostic_reports"
 # Namespaced so cleanup (and any human inspection) can target only our rows.
 _TEAM_ID = f"edrl-live-test-{uuid.uuid4()}"
 
@@ -149,7 +149,7 @@ def _require_table() -> None:
     except HTTPException as exc:  # PostgREST 404 PGRST205 → table missing
         pytest.fail(
             f"Table public.{_TABLE} is not reachable (status={exc.status_code}). "
-            "Apply supabase/migrations/20260526120000_error_diagnostic_reports.sql "
+            "Apply supabase/migrations/20260526120000_morpheuswire_error_diagnostic_reports.sql "
             "to this database, then re-run."
         )
 

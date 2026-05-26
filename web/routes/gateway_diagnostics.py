@@ -71,7 +71,7 @@ def register_diagnostics_routes(app: FastAPI) -> None:
         _enforce_rate_limit(request)
 
         rows = await _pgrest_service_get(
-            "screenwire_error_diagnostic_reports",
+            "morpheuswire_error_diagnostic_reports",
             params={"token_hash": f"eq.{hash_diagnostic_token(token)}", "limit": "1"},
         )
         if not rows:
@@ -96,7 +96,7 @@ def register_diagnostics_routes(app: FastAPI) -> None:
         try:
             await _pgrest_write(
                 "PATCH",
-                "screenwire_error_diagnostic_reports",
+                "morpheuswire_error_diagnostic_reports",
                 body={"view_count": int(report.get("view_count") or 0) + 1},
                 params={"id": f"eq.{report.get('id')}"},
                 prefer="return=minimal",

@@ -1185,7 +1185,7 @@ export interface DiagnosticLinkResponse {
 export async function generateDiagnosticLink(
   teamId: string,
   eventId: string,
-  opts: TeamConsoleApiOptions & { expiresDays?: number },
+  opts: AdminConsoleApiOptions & { expiresDays?: number },
 ): Promise<DiagnosticLinkResponse> {
   const body = opts.expiresDays != null ? { expires_days: opts.expiresDays } : {};
   return request(
@@ -1198,7 +1198,7 @@ export async function generateDiagnosticLink(
 export async function revokeDiagnosticLink(
   teamId: string,
   reportId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ ok: true; report_id: string; status: string }> {
   return request(
     `/api/team/${encodeURIComponent(teamId)}/error-report/diagnostic-link/${encodeURIComponent(reportId)}/revoke`,

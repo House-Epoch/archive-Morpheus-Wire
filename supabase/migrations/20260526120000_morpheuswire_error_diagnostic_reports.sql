@@ -6,7 +6,7 @@
 -- external AI agent can fetch a clean diagnostic report without logging in.
 -- Links carry an expiry (default 7 days) and can be revoked.
 
-create table if not exists public.screenwire_error_diagnostic_reports (
+create table if not exists public.morpheuswire_error_diagnostic_reports (
   id uuid primary key default gen_random_uuid(),
   team_id text not null,
   error_signature text not null,
@@ -27,22 +27,22 @@ create table if not exists public.screenwire_error_diagnostic_reports (
   created_at timestamptz not null default timezone('utc', now())
 );
 
-create index if not exists screenwire_error_diagnostic_reports_team_idx
-  on public.screenwire_error_diagnostic_reports (team_id, created_at desc);
+create index if not exists morpheuswire_error_diagnostic_reports_team_idx
+  on public.morpheuswire_error_diagnostic_reports (team_id, created_at desc);
 
-create index if not exists screenwire_error_diagnostic_reports_signature_idx
-  on public.screenwire_error_diagnostic_reports (error_signature)
+create index if not exists morpheuswire_error_diagnostic_reports_signature_idx
+  on public.morpheuswire_error_diagnostic_reports (error_signature)
   where status = 'open';
 
-alter table public.screenwire_error_diagnostic_reports enable row level security;
+alter table public.morpheuswire_error_diagnostic_reports enable row level security;
 
 -- The gateway reads/writes these rows with the service-role key (which bypasses
 -- RLS), both for admin generation and for the public token fetch. This policy
 -- only grants authenticated admins read access for any future direct queries.
 drop policy if exists "admins can read diagnostic reports"
-  on public.screenwire_error_diagnostic_reports;
+  on public.morpheuswire_error_diagnostic_reports;
 create policy "admins can read diagnostic reports"
-on public.screenwire_error_diagnostic_reports
+on public.morpheuswire_error_diagnostic_reports
 for select
 to authenticated
 using (public.current_app_role() in ('super_admin', 'admin'));

@@ -1582,7 +1582,7 @@ async def generate_diagnostic_link(
     }
     rows = await _pgrest_write(
         "POST",
-        "screenwire_error_diagnostic_reports",
+        "morpheuswire_error_diagnostic_reports",
         body=insert_payload,
     )
     report = rows[0] if rows else {}
@@ -1615,7 +1615,7 @@ async def revoke_diagnostic_link(
 
     rows = await _pgrest_write(
         "PATCH",
-        "screenwire_error_diagnostic_reports",
+        "morpheuswire_error_diagnostic_reports",
         body={"status": "revoked"},
         params={"id": f"eq.{report_id}", "team_id": f"eq.{team_id}"},
     )
