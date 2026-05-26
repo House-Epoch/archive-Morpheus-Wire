@@ -109,33 +109,28 @@ from pipeline import whisper_check as _whisper_check
 # ---------------------------------------------------------------------------
 # Process tracking & graceful shutdown
 # ---------------------------------------------------------------------------
-
-_active_procs: list[subprocess.Popen] = []
-_shutting_down = False
-
-
-def _register_proc(proc: subprocess.Popen) -> None:
-    """Track a child process for cleanup on interrupt."""
-    _active_procs.append(proc)
-
-
-def _unregister_proc(proc: subprocess.Popen) -> None:
-    """Remove a finished process from tracking."""
-    try:
-        _active_procs.remove(proc)
-    except ValueError:
-        pass
+#
+# State + leaf primitives moved to pipeline/runtime/processes.py per B.2
+# slice 1 of docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md. _shutdown_handler stays
+# here because it calls stop_server() (slice 5) and prints with the color
+# constants; once those land it can follow.
+from pipeline.runtime import processes as _proc_state
+from pipeline.runtime.processes import (
+    _active_procs,
+    _register_proc,
+    _unregister_proc,
+    _with_repo_pythonpath,
+)
 
 
 def _shutdown_handler(signum, frame):
     """Handle Ctrl+C / SIGINT: kill all child processes, stop server, exit."""
-    global _shutting_down
-    if _shutting_down:
+    if _proc_state.is_shutting_down():
         # Second interrupt — force exit
         print(f"\n{RED}Force exit.{RESET}", flush=True)
         os._exit(1)
 
-    _shutting_down = True
+    _proc_state.set_shutting_down(True)
     sig_name = signal.Signals(signum).name if signum else "INTERRUPT"
     print(f"\n\n{BOLD}{YELLOW}╔═══════════════════════════════════════════╗{RESET}")
     print(f"{BOLD}{YELLOW}║  {sig_name} received — shutting down...     ║{RESET}")
@@ -246,12 +241,6 @@ LIVE_MODE = False
 LIVE_ENV = "SCREENWIRE_LIVE"
 
 
-def _with_repo_pythonpath(env: dict[str, str]) -> dict[str, str]:
-    repo_root = str(APP_DIR)
-    existing = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = repo_root if not existing else f"{repo_root}{os.pathsep}{existing}"
-    return env
-
 # Phase names for reporting
 PHASE_NAMES = {
     0: "Onboard",
@@ -355,7 +344,7 @@ def _stream_subprocess_windows(
     closed = {"stdout": False, "stderr": False}
     try:
         while not (closed["stdout"] and closed["stderr"]):
-            if _shutting_down:
+            if _proc_state.is_shutting_down():
                 proc.kill()
                 proc.wait()
                 raise KeyboardInterrupt("Pipeline shutting down")
@@ -418,7 +407,7 @@ def _stream_subprocess(
 
     Returns a subprocess.CompletedProcess with stdout/stderr populated.
     """
-    if _shutting_down:
+    if _proc_state.is_shutting_down():
         raise KeyboardInterrupt("Pipeline shutting down")
 
     if sys.platform == "win32":
@@ -448,7 +437,7 @@ def _stream_subprocess(
 
     try:
         while True:
-            if _shutting_down:
+            if _proc_state.is_shutting_down():
                 proc.kill()
                 proc.wait()
                 raise KeyboardInterrupt("Pipeline shutting down")
