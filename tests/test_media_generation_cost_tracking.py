@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from pipeline.handlers import base
+from core import cost_tracking
 from pipeline.handlers.base import BaseHandler, _media_generation_metadata
 
 
@@ -33,6 +33,14 @@ def test_media_generation_metadata_counts_prompt_and_reference_payloads() -> Non
 
 
 def test_track_replicate_cost_records_video_generation_metadata(monkeypatch) -> None:
+    """End-to-end check of the BaseHandler → CostTracker → tracker pipeline.
+
+    Phase B.3 (PR #B3) consolidated attribution + scheduling into
+    ``core.cost_tracking.CostTracker``. The handler's ``_track_replicate_cost``
+    now composes provider-specific metadata and delegates to the tracker
+    singleton — so this test injects a fake tracker via the testing hook
+    rather than monkey-patching the handler module's name table.
+    """
     recorded: list[dict[str, Any]] = []
 
     class Tracker:
@@ -40,31 +48,40 @@ def test_track_replicate_cost_records_video_generation_metadata(monkeypatch) -> 
             recorded.append(kwargs)
             return 0.25
 
-    monkeypatch.setattr(base, "get_usage_tracker", lambda: Tracker())
-    monkeypatch.setattr(base, "get_current_context", lambda: None)
-    monkeypatch.setenv("SCREENWIRE_CURRENT_PROJECT_ID", "project-a")
-    monkeypatch.setenv("SCREENWIRE_CURRENT_TEAM_ID", "team-a")
-    monkeypatch.setenv("SCREENWIRE_CURRENT_USER_ID", "user-a")
+    cost_tracking.set_cost_tracker_for_testing(
+        cost_tracking.CostTracker(tracker_factory=lambda: Tracker()),
+    )
+    try:
+        monkeypatch.setenv("SCREENWIRE_CURRENT_PROJECT_ID", "project-a")
+        monkeypatch.setenv("SCREENWIRE_CURRENT_TEAM_ID", "team-a")
+        monkeypatch.setenv("SCREENWIRE_CURRENT_USER_ID", "user-a")
+        # The handler still imports get_cost_tracker() at module load time,
+        # so the testing hook must be in place before instantiation. We
+        # repoint the handler's cached reference to honor the override.
+        from pipeline.handlers import base as _base
+        monkeypatch.setattr(_base, "_COST_TRACKER", cost_tracking.get_cost_tracker())
 
-    async def run() -> None:
-        handler = DummyHandler(replicate_token="token")
-        handler._track_replicate_cost(
-            model="xai/grok-imagine-video",
-            prediction={"id": "pred-a", "status": "succeeded"},
-            extra_headers={"X-ScreenWire-Frame-Id": "f_001"},
-            per_call_multiplier=5.0,
-            request_kind="video",
-            billing_input={
-                "prompt": "Video prompt",
-                "reference_images": ["data:image/jpeg;base64,AAAA"],
-                "duration": 5,
-                "resolution": "720p",
-            },
-            generation_metadata={"output_asset_path": "video/clips/f_001.mp4"},
-        )
-        await asyncio.sleep(0)
+        async def run() -> None:
+            handler = DummyHandler(replicate_token="token")
+            handler._track_replicate_cost(
+                model="xai/grok-imagine-video",
+                prediction={"id": "pred-a", "status": "succeeded"},
+                extra_headers={"X-ScreenWire-Frame-Id": "f_001"},
+                per_call_multiplier=5.0,
+                request_kind="video",
+                billing_input={
+                    "prompt": "Video prompt",
+                    "reference_images": ["data:image/jpeg;base64,AAAA"],
+                    "duration": 5,
+                    "resolution": "720p",
+                },
+                generation_metadata={"output_asset_path": "video/clips/f_001.mp4"},
+            )
+            await asyncio.sleep(0)
 
-    asyncio.run(run())
+        asyncio.run(run())
+    finally:
+        cost_tracking.set_cost_tracker_for_testing(None)
 
     assert recorded
     row = recorded[0]

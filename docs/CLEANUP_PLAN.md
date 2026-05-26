@@ -91,10 +91,11 @@ A Phase A→B audit pass found that the bullet 1 items are not tails — each is
   - Exit: file deleted; `pipeline/orchestrator.py` owns everything.
   - High coordination risk — must be slice-by-slice, each slice verified with the smoke harness.
 
-- **Phase B.3 — Cost-tracking consolidation (checklist 5.14–5.17)**
-  - Create `core/cost_tracking.py` with the `CostTracker` class.
-  - Wire it into the Replicate handler base (`pipeline/handlers/base.py`), the xAI client (`pipeline/llm/xai_client.py`), and the Whisper transcription path.
-  - Exit: every cost-recording site goes through `CostTracker`; no per-handler cost math left.
+- **Phase B.3 — Cost-tracking consolidation (checklist 5.14–5.17, executed 2026-05-26)**
+  - ✅ `core/cost_tracking.py` created with `CostTracker` class. Owns attribution resolution (ContextVar + canonical/legacy env-var fallback) and fire-and-forget scheduling. Singleton via `get_cost_tracker()`; testing hook via `set_cost_tracker_for_testing()`. 10 dedicated unit tests cover the contract.
+  - ✅ `pipeline/handlers/base.py:_track_replicate_cost` now composes provider-specific metadata then delegates to `CostTracker.record_replicate`. ~100 lines of duplicated boilerplate removed.
+  - ✅ `pipeline/llm/xai_client.py:_track_xai_usage` is now a thin shim around `CostTracker.record_xai`. Same removal.
+  - ⏳ Whisper transcription (5.17) deferred — currently records **no cost at all**; wiring is net-new behavior, not consolidation. `CostTracker` is shaped so adding `record_whisper(...)` later is one method on the existing class.
 
 - **Phase B.4 — Extract featured-demo service module** *(boundary-test follow-up, executed 2026-05-26)*
   - ✅ Moved `build_admin_demo_media_pool` from `web/routes/gateway_public.py` into a new BL module `web/featured_demo_service.py`. `web/admin_console/projects.py` now imports from the service module instead of peer-importing the gateway route module.

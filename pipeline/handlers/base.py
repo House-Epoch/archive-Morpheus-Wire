@@ -84,6 +84,11 @@ except Exception:  # noqa: BLE001 bare-except-ok
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
 
+# Phase B.3 consolidation entrypoint — owns attribution + fire-and-forget
+# scheduling so this module only composes provider-specific metadata.
+from core.cost_tracking import get_cost_tracker  # noqa: E402
+_COST_TRACKER = get_cost_tracker()
+
 logger = logging.getLogger("handlers")
 _LAST_REP_HEALTH_MODULATION_TS = 0.0
 
@@ -488,38 +493,12 @@ class BaseHandler(ABC):
     ) -> None:
         """Fire-and-forget cost row for a successful Replicate prediction.
 
-        Reads project / team / user from the active UsageContext (set by
-        the web gateway request handler or the pipeline worker) so the
-        handler signatures don't have to change. Guarded against missing
-        Supabase credentials in local dev.
+        Provider-specific metadata is composed here (handler name, prediction
+        id/status, trace fields, billing-relevant request shape) and handed to
+        :class:`core.cost_tracking.CostTracker` which owns attribution
+        resolution + fire-and-forget scheduling. Phase B.3 consolidation —
+        see ``core/cost_tracking.py``.
         """
-        if get_usage_tracker is None:
-            return
-        tracker = get_usage_tracker()
-        if tracker is None:
-            return
-        context = get_current_context() if get_current_context is not None else None
-        project_id = getattr(context, "project_id", None) if context else None
-        team_id = getattr(context, "team_id", None) if context else None
-        user_id = getattr(context, "user_id", None) if context else None
-        # Subprocess fallback: when the worker spawns pipeline/orchestrator.py
-        # and that subprocess calls Replicate, ContextVars don't survive the
-        # fork. The worker plants SCREENWIRE_CURRENT_* env vars on the
-        # subprocess env precisely so per-project / per-user attribution
-        # can be reconstructed here. Without this fallback every Replicate
-        # row landed with project_id=team_id=user_id=NULL and the Team
-        # Console couldn't roll Phase-4 image-gen spend up to anyone.
-        # Mirrors the same pattern already in pipeline.llm.xai_client._track_xai_usage.
-        if not project_id:
-            project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
-        if not user_id:
-            user_id = (
-                os.getenv("SCREENWIRE_CURRENT_USER_ID")
-                or os.getenv("SCREENWIRE_OWNER_USER_ID")
-                or None
-            )
-        if not team_id:
-            team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
         trace = _trace_fields(extra_headers)
         metadata: dict[str, Any] = _media_generation_metadata(
             handler_name=self.handler_name,
@@ -532,21 +511,15 @@ class BaseHandler(ABC):
             "status": str(prediction.get("status") or ""),
             "handler": self.handler_name,
         })
-        if trace.get("run_id"):
-            metadata["run_id"] = trace["run_id"]
-        if trace.get("phase"):
-            metadata["phase"] = trace["phase"]
-        if trace.get("frame_id"):
-            metadata["frame_id"] = trace["frame_id"]
-        if trace.get("asset_id"):
-            metadata["asset_id"] = trace["asset_id"]
-        # Stamp the billing-relevant request shape so downstream
-        # analytics (Team Console UsageHub, monthly expense reports)
-        # can split per-model spend by resolution / megapixels /
-        # duration without re-deriving from the prediction blob.
-        # User direction (post-facto from 2026-05-02): track 1K vs 2K
-        # vs 4K nano-banana cost separately so the per-resolution
-        # tier mix shows up in reports.
+        for key in ("run_id", "phase", "frame_id", "asset_id"):
+            if trace.get(key):
+                metadata[key] = trace[key]
+        # Stamp the billing-relevant request shape so downstream analytics
+        # (Team Console UsageHub, monthly expense reports) can split
+        # per-model spend by resolution / megapixels / duration without
+        # re-deriving from the prediction blob. User direction (post-facto
+        # from 2026-05-02): track 1K vs 2K vs 4K nano-banana cost
+        # separately so the per-resolution tier mix shows up in reports.
         if billing_input:
             resolution = billing_input.get("resolution")
             if resolution:
@@ -566,29 +539,16 @@ class BaseHandler(ABC):
                     metadata["duration_seconds"] = float(duration)
                 except (TypeError, ValueError):
                     pass
-            metadata["per_call_multiplier"] = per_call_multiplier
-        else:
-            metadata["per_call_multiplier"] = per_call_multiplier
-        try:
-            coro = tracker.record_flat_rate_call(
-                provider="replicate",
-                model=model,
-                project_id=project_id,
-                team_id=team_id,
-                user_id=user_id,
-                request_kind=request_kind,
-                per_call_multiplier=per_call_multiplier,
-                metadata=metadata,
-            )
-            try:
-                loop = asyncio.get_running_loop()
-                loop.create_task(coro)
-            except RuntimeError:
-                from core.usage_tracking import _submit_coroutine  # noqa: WPS433
-                _submit_coroutine(coro)
-        except Exception:  # noqa: bare-except-ok
-            # Cost tracking is advisory; never let it break a generation.
-            pass
+        metadata["per_call_multiplier"] = per_call_multiplier
+
+        context = get_current_context() if get_current_context is not None else None
+        _COST_TRACKER.record_replicate(
+            model=model,
+            request_kind=request_kind,
+            per_call_multiplier=per_call_multiplier,
+            metadata=metadata,
+            context=context,
+        )
 
     # ── Replicate API ──────────────────────────────────────────
 
