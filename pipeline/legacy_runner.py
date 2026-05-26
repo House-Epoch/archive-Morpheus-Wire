@@ -1483,119 +1483,12 @@ def phase_1_creative_outline(dry_run: bool, phase_timers: dict) -> None:
     )
 
 
-def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 2 -- creative writer driver.
-
-    Stage 2 node-REP owns frame contract authoring in the active
-    single-manifest pipeline. The hermetic Stage 1 manifest feeds this pass;
-    Phase 3 then parses the node-REP frame contracts.
-    """
-    return run_phase_2_writer(
-        Phase2WriterContext(
-            project_dir=PROJECT_DIR,
-            phase_timers=phase_timers,
-            run_node_rep_writer=_run_phase_2_node_rep,
-            timer_factory=Timer,
-            manifest_doc_path=_manifest_doc_path,
-            manifest_document_issues=_manifest_document_issues,
-            block_phase=block_phase,
-            save_phase_report=save_phase_report,
-            advance_phase=advance_phase,
-            fail=fail,
-            log=log,
-            log_header=log_header,
-            log_ok=log_ok,
-            log_warn=log_warn,
-            emit_substage=emit_substage,
-            yellow=YELLOW,
-        ),
-        dry_run=dry_run,
-    )
-
-
-def _run_phase_2_node_rep(dry_run: bool, phase_timers: dict) -> None:
-    """Run the mandatory Stage 2 node-REP frame-contract pass."""
-    timer = phase_timers.get("phase_2")
-    if timer is None:
-        timer = Timer()
-        phase_timers["phase_2"] = timer
-
-    base = PROJECT_DIR
-    if dry_run:
-        log("[DRY-RUN] Would run Stage 2 node-REP and assemble creative_output.md", YELLOW)
-        advance_phase(2, 3, dry_run)
-        return
-
-    enrich_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
-    if not enrich_key:
-        fail("Phase 2 node-REP requires XAI_API_KEY or GROK_API_KEY")
-    try:
-        from pipeline.graph.phase2_node_rep import run_phase2_node_rep
-        from pipeline.llm.xai_client import XAIClient
-
-        log("Phase 2 node-REP fan-out — frame-contract agents from the hermetic manifest...")
-        client = XAIClient(api_key=enrich_key)
-
-        class _NodeRepAdapter:
-            async def generate_json(self, **kwargs: Any) -> dict[str, Any]:
-                return await client.generate_json(**kwargs)
-
-        adapter = _NodeRepAdapter()
-        node_rep_summary = asyncio.run(run_phase2_node_rep(base, llm=adapter))
-        errors = node_rep_summary.get("errors") or []
-        total_stubs = node_rep_summary.get("total_stubs", 0)
-        tc = node_rep_summary.get("tier_calls", {})
-        writer_id = node_rep_summary.get("writer", "phase2_node_rep")
-        log_ok(
-            f"Phase 2 node-REP complete ({writer_id}): "
-            f"{node_rep_summary.get('scenes', 0)} scenes / "
-            f"{node_rep_summary.get('frames', 0)} frames / "
-            f"{node_rep_summary.get('cast_bundles', 0)} cast bundles / "
-            f"{node_rep_summary.get('prop_bundles', 0)} prop bundles "
-            f"({len(errors)} agent errors, {total_stubs} stub backfills)"
-        )
-        if total_stubs:
-            log(
-                f"  Option-1 stub backfills: "
-                f"t1_stager={tc.get('t1_stager_stubs', 0)} "
-                f"t1_prose={tc.get('t1_prose_stubs', 0)} "
-                f"t2={tc.get('t2_stubs', 0)} "
-                f"t3_cast={tc.get('t3_cast_stubs', 0)} "
-                f"t3_prop={tc.get('t3_prop_stubs', 0)}"
-            )
-        if errors:
-            for err in errors[:6]:
-                log_warn(f"  agent error: {err}")
-        node_rep_issues = quality_gate_phase_2(base)
-        if not node_rep_issues:
-            created_files = collect_files_in(base / "creative_output")
-            save_phase_report(2, timer, "phase_2_node_rep", None, created_files)
-            advance_phase(2, 3, dry_run)
-            log_ok(f"Phase 2 Creative Writer node-REP complete in {timer.elapsed_str()}")
-            return
-        block_phase(
-            2,
-            "phase_2_node_rep_quality_gate_failed",
-            {"issues": node_rep_issues[:20]},
-            dry_run=False,
-        )
-        fail(
-            "Phase 2 node-REP output failed the quality gate; deprecated "
-            "Phase 2 graph healers/schema auto-coerce are retired"
-        )
-    except Exception as _node_rep_exc:
-        block_phase(
-            2,
-            "phase_2_node_rep_failed",
-            {
-                "errorType": type(_node_rep_exc).__name__,
-                "message": str(_node_rep_exc)[:800],
-            },
-            dry_run=False,
-        )
-        fail(
-            f"Phase 2 node-REP failed: {type(_node_rep_exc).__name__}: {_node_rep_exc}"
-        )
+# phase_2_creative_writer_rep + _run_phase_2_node_rep moved to
+# pipeline.phases.phase_2_writer per B.2 slice 14. Re-export so
+# orchestrator dispatch via getattr(runner, "phase_2_creative_writer_rep") hits.
+from pipeline.phases.phase_2_writer import (  # noqa: E402
+    phase_2_creative_writer_rep,
+)
 
 
 def _graph_media_snapshot(graph: Any) -> dict[str, Any]:
@@ -2858,6 +2751,11 @@ def main() -> None:
     _agent_invoker.setup_agent_invoker(project_dir=PROJECT_DIR)
     from pipeline.phases import phase_0_onboard as _phase_0_onboard  # noqa: E402
     _phase_0_onboard.setup_phase_0(project_dir=PROJECT_DIR, manifest_path=MANIFEST_PATH)
+    from pipeline.phases import phase_2_writer as _phase_2_writer  # noqa: E402
+    _phase_2_writer.setup_phase_2(
+        project_dir=PROJECT_DIR,
+        save_phase_report_fn=save_phase_report,
+    )
 
     PIPELINE_RUN_ID = os.environ.get(RUN_ID_ENV) or generate_run_id()
     os.environ[RUN_ID_ENV] = PIPELINE_RUN_ID
