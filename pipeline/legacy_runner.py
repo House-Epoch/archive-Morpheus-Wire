@@ -1490,6 +1490,12 @@ from pipeline.phases.phase_2_writer import (  # noqa: E402
     phase_2_creative_writer_rep,
 )
 
+# phase_5_frame_generation + _generate_final_frames + _run_final_frame_worker
+# moved to pipeline.phases.phase_5_frames per B.2 slice 17.
+from pipeline.phases.phase_5_frames import (  # noqa: E402
+    phase_5_frame_generation,
+)
+
 
 def _graph_media_snapshot(graph: Any) -> dict[str, Any]:
     return _phase3_media_snapshot.graph_media_snapshot(graph)
@@ -1864,234 +1870,11 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
     )
 
 
-def _run_final_frame_worker(
-    frame_id: str,
-    prompt_data: dict,
-    out_rel: str,
-) -> dict:
-    # Wire the persistence client into the worker context so the
-    # frame_compose library can hydrate any reference the graph
-    # declares but local disk doesn't have yet. Without this the
-    # library's contract guarantee degrades to "we trust the worker
-    # already pulled everything" — a single transient hydrate failure
-    # at Phase 5 claim becomes a silently-broken frame, which is the
-    # exact failure mode the library was extracted to prevent.
-    try:
-        from persistence import get_persistence_client
-        _frame_compose_persistence = get_persistence_client()
-    except Exception:  # noqa: BLE001
-        _frame_compose_persistence = None
-
-    return _phase5_frame_worker.run_final_frame_worker(
-        frame_id,
-        prompt_data,
-        out_rel,
-        _phase5_frame_worker.FinalFrameWorkerContext(
-            project_dir=PROJECT_DIR,
-            skills_dir=SKILLS_DIR,
-            env={**os.environ, "PROJECT_DIR": str(PROJECT_DIR), "SKILLS_DIR": str(SKILLS_DIR)},
-            stream_subprocess=_stream_subprocess,
-            persistence=_frame_compose_persistence,
-        ),
-    )
-
-
 _SENSITIVE_FRAME_TOKENS = _phase5_frame_worker.SENSITIVE_FRAME_TOKENS
 
 
 def _frame_prompt_requires_sensitive_context(prompt_data: dict) -> bool:
     return _phase5_frame_worker.frame_prompt_requires_sensitive_context(prompt_data)
-
-
-def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
-    """Generate final frames from FramePromptNode/FrameNode prompt packets."""
-    from pipeline.graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
-    from pipeline.graph.runtime_state import mark_frame_composed, project_relative_path, save_graph_projection
-    from pipeline.graph.store import GraphStore
-
-    store = GraphStore(str(PROJECT_DIR))
-    graph = store.load()
-
-    composed_dir = PROJECT_DIR / "frames" / "composed"
-    composed_dir.mkdir(parents=True, exist_ok=True)
-
-    generated = 0
-    skipped = 0
-    failed = 0
-    total = len(graph.frame_order)
-    graph_dirty = False
-    legacy_image_prompt_warned = False
-
-    def _handle_worker_completion(job_idx: int, job_frame_id: str, worker_result: dict | None, exc: Exception | None) -> None:
-        nonlocal failed, generated, graph_dirty
-        if exc is not None:
-            failed += 1
-            log_err(f"  [{job_idx}/{total}] {job_frame_id}: final frame generation crashed: {exc}")
-            return
-
-        assert worker_result is not None
-        worker_out_path = worker_result["out_path"]
-        if worker_result["returncode"] == 0 and worker_out_path.exists() and worker_out_path.stat().st_size > 1000:
-            normalized_refs = [
-                project_relative_path(PROJECT_DIR, ref)
-                for ref in worker_result["reference_images"]
-                if ref
-            ]
-            mark_frame_composed(
-                graph,
-                job_frame_id,
-                worker_result["out_rel"],
-                refs_used=normalized_refs,
-                run_id=PIPELINE_RUN_ID,
-                actor="frame_generation",
-                phase=os.environ.get(PHASE_ENV, ""),
-            )
-            generated += 1
-            graph_dirty = True
-            return
-
-        # Previously this branch just logged "final frame generation failed"
-        # and swallowed stdout/stderr from the sw_generate_frame subprocess,
-        # so production frame-gen runs showed 13/13 failed with no way to
-        # tell whether it was a missing ref image, a 5xx from Replicate, a
-        # sidecar-url misconfig, or something else. Attach the actual
-        # return-code and the tail of stderr (or stdout if stderr was
-        # empty) so Phase 5 failures are diagnosable from Railway logs.
-        failed += 1
-        rc = worker_result.get("returncode")
-        err_blob = str(worker_result.get("stderr") or "").strip()
-        out_blob = str(worker_result.get("stdout") or "").strip()
-        detail = err_blob or out_blob
-        if detail:
-            tail = "\n".join(detail.splitlines()[-6:])[-800:]
-            log_err(
-                f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed "
-                f"(exit={rc})\n{tail}"
-            )
-        else:
-            log_err(
-                f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed "
-                f"(exit={rc}, no stderr/stdout)"
-            )
-
-    for i, frame_id in enumerate(graph.frame_order, 1):
-        out_rel = frame_image_path(frame_id)
-        out_path = PROJECT_DIR / out_rel
-
-        reuse_reason = _existing_frame_image_reuse_reason(graph, frame_id, out_rel, out_path)
-        if reuse_reason:
-            mark_frame_composed(
-                graph,
-                frame_id,
-                out_rel,
-                run_id=PIPELINE_RUN_ID,
-                actor="frame_generation",
-                phase=os.environ.get(PHASE_ENV, ""),
-            )
-            skipped += 1
-            log(
-                f"  [{i}/{total}] {frame_id}: composed frame exists "
-                f"({out_path.stat().st_size:,}B, {reuse_reason}) — skipping"
-            )
-            graph_dirty = True
-            continue
-        if out_path.exists() and out_path.stat().st_size > 1000:
-            log_warn(
-                f"  [{i}/{total}] {frame_id}: existing composed frame is stale for current graph state; regenerating"
-            )
-
-        try:
-            prompt_data = frame_prompt_node_to_handler_prompt(graph, frame_id, project_dir=PROJECT_DIR)
-        except KeyError:
-            if not legacy_image_prompt_warned:
-                log_warn(
-                    "Phase 5 is falling back to legacy frame-packet image prompt assembly "
-                    "because at least one FramePromptNode is missing. Fresh graphs should "
-                    "feed FramePromptNode directly to the frame handler."
-                )
-                legacy_image_prompt_warned = True
-            prompt_data = assemble_image_prompt(graph, frame_id, project_dir=PROJECT_DIR)
-        if dry_run:
-            log(
-                f"  [{i}/{total}] [DRY-RUN] Would generate {frame_id} "
-                f"with {len(list(prompt_data.get('reference_images') or []))} ref(s)",
-                YELLOW,
-            )
-            generated += 1
-            continue
-
-        prior_refs = _prior_frame_ladder_references(
-            graph,
-            frame_id,
-            project_dir=PROJECT_DIR,
-            lookback=FRAME_CONTINUITY_LOOKBACK,
-            frame_image_path_fn=frame_image_path,
-        )
-        if prior_refs:
-            prompt_data = _apply_frame_continuity_ladder(prompt_data, prior_frames=prior_refs)
-            log(
-                f"  [{i}/{total}] {frame_id}: continuity ladder includes "
-                f"{len(prior_refs)} prior frame(s): {', '.join(fid for fid, _rel in prior_refs)}"
-            )
-
-        log(
-            f"  [{i}/{total}] {frame_id}: generating final frame "
-            f"with {len(list(prompt_data.get('reference_images') or []))} refs"
-        )
-
-        before_failed = failed
-        try:
-            worker_result = _run_final_frame_worker(frame_id, prompt_data, out_rel)
-            _handle_worker_completion(i, frame_id, worker_result, None)
-        except Exception as exc:  # noqa: bare-except-ok
-            _handle_worker_completion(i, frame_id, None, exc)
-
-        if graph_dirty:
-            save_graph_projection(graph, PROJECT_DIR, store=store)
-            graph_dirty = False
-
-        if failed > before_failed:
-            log_err(
-                f"  [{i}/{total}] {frame_id}: stopping Phase 5 sequence after failure; "
-                "downstream frames require the previous composed frame as continuity input"
-            )
-            break
-
-    if graph_dirty and not dry_run:
-        save_graph_projection(graph, PROJECT_DIR, store=store)
-
-    return generated, skipped, failed
-
-
-def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 5 -- final frame generation driver."""
-
-    return run_phase_5_frames(
-        Phase5FramesContext(
-            project_dir=PROJECT_DIR,
-            skills_dir=SKILLS_DIR,
-            phase_timers=phase_timers,
-            frame_continuity_lookback=FRAME_CONTINUITY_LOOKBACK,
-            timer_factory=Timer,
-            read_manifest=read_manifest,
-            generate_final_frames=_generate_final_frames,
-            stream_subprocess=_stream_subprocess,
-            run_project_report=_run_project_report,
-            list_dir_files=list_dir_files,
-            collect_files_in=collect_files_in,
-            save_phase_report=save_phase_report,
-            run_quality_gate=run_quality_gate,
-            advance_phase=advance_phase,
-            fail=fail,
-            emit_substage=emit_substage,
-            log=log,
-            log_header=log_header,
-            log_ok=log_ok,
-            log_warn=log_warn,
-            log_err=log_err,
-        ),
-        dry_run=dry_run,
-    )
 
 
 def _generate_video_clip(frame_id: str, image_path: Path, prompt: str,
@@ -2762,6 +2545,16 @@ def main() -> None:
     os.environ[PHASE_ENV] = "pipeline_boot"
     os.environ[LIVE_ENV] = "1" if LIVE_MODE else "0"
     log(f"Run ID: {PIPELINE_RUN_ID}")
+
+    from pipeline.phases import phase_5_frames as _phase_5_frames  # noqa: E402
+    _phase_5_frames.setup_phase_5(
+        project_dir=PROJECT_DIR,
+        skills_dir=SKILLS_DIR,
+        pipeline_run_id=PIPELINE_RUN_ID,
+        save_phase_report_fn=save_phase_report,
+        run_project_report_fn=_run_project_report,
+        list_dir_files_fn=list_dir_files,
+    )
 
     # Team Console attribution — set the ContextVar from the env vars the
     # worker planted on this subprocess (SCREENWIRE_CURRENT_*). xAI calls
