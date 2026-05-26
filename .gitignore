@@ -47,6 +47,7 @@ docs/*
 !docs/ripple_protocol.md
 !docs/CLEANUP_PLAN.md
 !docs/CLEANUP_AUDIT_*.md
+!docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md
 !docs/archive/
 docs/archive/*
 !docs/archive/*.md
