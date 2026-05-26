@@ -51,7 +51,7 @@ const TABS: ConsoleTabDef[] = [
   { id: 'operations_log', label: 'Operations Log', icon: ScrollText },
 ];
 
-interface TeamConsoleWorkspaceProps {
+interface AdminConsoleWorkspaceProps {
   viewer: AuthViewerState;
   supportEmail: string;
   accessToken?: string | null;
@@ -60,13 +60,13 @@ interface TeamConsoleWorkspaceProps {
   onSignOut(): void;
 }
 
-export function TeamConsoleWorkspace({
+export function AdminConsoleWorkspace({
   viewer,
   accessToken = null,
   onBack,
   onOpenLanding,
   onSignOut,
-}: TeamConsoleWorkspaceProps) {
+}: AdminConsoleWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<ConsoleTabId>('system_health');
   const [teamId, setTeamId] = useState<string | null>(null);
   const [teamError, setTeamError] = useState<string | null>(null);

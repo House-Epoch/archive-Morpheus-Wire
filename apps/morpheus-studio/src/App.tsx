@@ -14,8 +14,8 @@ import { LoadingScreen } from './components/LoadingScreen';
 const ProjectWorkspace = lazy(() =>
   import('./components/ProjectWorkspace').then((m) => ({ default: m.ProjectWorkspace })),
 );
-const TeamConsoleWorkspace = lazy(() =>
-  import('./components/TeamConsoleWorkspace').then((m) => ({ default: m.TeamConsoleWorkspace })),
+const AdminConsoleWorkspace = lazy(() =>
+  import('./components/AdminConsoleWorkspace').then((m) => ({ default: m.AdminConsoleWorkspace })),
 );
 const VideoExportWizard = lazy(() =>
   import('./components/VideoExportWizard').then((m) => ({ default: m.VideoExportWizard })),
@@ -1270,7 +1270,7 @@ function App() {
     if (surface === 'team_console' && bootstrap.viewer.canSeeAdminPanel) {
       return (
         <Suspense fallback={<LoadingScreen message="Loading Team Console…" />}>
-          <TeamConsoleWorkspace
+          <AdminConsoleWorkspace
             viewer={bootstrap.viewer}
             supportEmail={supportEmail}
             accessToken={session.access_token}
