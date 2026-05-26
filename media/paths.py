@@ -125,6 +125,10 @@ def prop_generated_dir() -> str:
     return "props/generated"
 
 
+def prop_variants_dir() -> str:
+    return "props/variants"
+
+
 def frame_composed_dir() -> str:
     return "frames/composed"
 
