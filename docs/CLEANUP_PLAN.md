@@ -96,8 +96,10 @@ A Phase A→B audit pass found that the bullet 1 items are not tails — each is
   - Wire it into the Replicate handler base (`pipeline/handlers/base.py`), the xAI client (`pipeline/llm/xai_client.py`), and the Whisper transcription path.
   - Exit: every cost-recording site goes through `CostTracker`; no per-handler cost math left.
 
-- **Phase B.4 — Extract featured-demo service module** *(boundary-test follow-up)*
-  - Move `build_admin_demo_media_pool` (and the manifest helpers it currently shares with the public route) out of `web/routes/gateway_public.py` into a non-route service module so `web/admin_console/projects.py` doesn't have to peer-import a route module. Removes the `web.admin_console.projects → web` transitional edge.
+- **Phase B.4 — Extract featured-demo service module** *(boundary-test follow-up, executed 2026-05-26)*
+  - ✅ Moved `build_admin_demo_media_pool` from `web/routes/gateway_public.py` into a new BL module `web/featured_demo_service.py`. `web/admin_console/projects.py` now imports from the service module instead of peer-importing the gateway route module.
+  - ✅ Dropped the `("web.admin_console.projects", "web")` transitional edge — that route-to-route violation is gone.
+  - ⚠️ The service module *itself* still imports manifest-builder helpers from `web/routes/gateway_public.py` (a BL→route edge). Physically relocating those ~1000 lines of helpers is the larger follow-up and is now queued with B.1's gateway-route distribution. A new, **strictly weaker** transitional edge (`("web.featured_demo_service", "web")`) tracks this; the admin route no longer touches `gateway_public` at all, which is the boundary that mattered.
 
 Phase C (naming standardization) does **not** depend on B.1–B.4 finishing first — it can run in parallel once Phase B housekeeping lands, since the renames don't change module shapes.
 
