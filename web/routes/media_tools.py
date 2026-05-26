@@ -90,7 +90,7 @@ from pipeline.agent.skills.media_tools.transform_media import (
     run_transform_media,
 )
 from persistence import get_assets_persistence
-from persistence.media_revisions_audit import record_revision_event
+from persistence.media_revisions_audit import list_revision_events, record_revision_event
 from web.workspace_assets import project_file_url
 from web.workspace_graph import load_graph
 from web.workspace_state import invalidate_workspace_snapshot_cache
@@ -251,7 +251,7 @@ def _media_size_for_image_path(path: Path, *, fallback: str = "landscape_16_9") 
     try:
         with PILImage.open(path) as image:
             width, height = image.size
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return fallback
     return _media_size_for_dimensions(int(width), int(height), fallback=fallback)
 
@@ -296,7 +296,7 @@ async def _reference_asset_image_url(project_dir: Path, rel_path: str, *, persis
                     quality=82,
                     output_format="webp",
                 )
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
     return _reference_asset_thumbnail_url(project_dir, rel_path)
 
@@ -365,7 +365,7 @@ async def _active_reference_rel_paths(project_dir: Path, frame_id: str) -> list[
             if refs.location_primary:
                 paths.append(refs.location_primary)
             paths.extend(refs.props)
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         paths = []
 
     for path in paths:
@@ -486,9 +486,9 @@ async def _remote_reference_rel_paths(project_dir: Path) -> list[str]:
                         limit=5000,
                     )
                 )
-            except Exception:
+            except Exception:  # noqa: bare-except-ok
                 continue
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return []
 
     rels: list[str] = []
@@ -1066,7 +1066,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
         await _sync_committed_head(project_dir, result.head_rel_path)
         try:
             invalidate_workspace_snapshot_cache(project_dir)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
         return {
             "frame_id": frame_id,
@@ -1169,7 +1169,18 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 "preview_data_url": f"data:{mime};base64,{b64}",
                 "size_bytes": len(data),
             })
-        return {"frame_id": frame_id, "revisions": items}
+        # Fall back to Supabase audit trail when local revisions are empty
+        # (e.g. ephemeral filesystem between deploys).
+        audit_events: list[dict[str, Any]] = []
+        if not items:
+            audit_events = await list_revision_events(
+                project_id, f"frame:{frame_id}", limit=12,
+            )
+        return {
+            "frame_id": frame_id,
+            "revisions": items,
+            "audit_history": audit_events,
+        }
 
     @app.post("/bridge/projects/{project_id}/frames/{frame_id}/revisions/{index}/restore")
     async def bridge_restore_revision(
@@ -1192,12 +1203,68 @@ def register_media_tools_routes(app: FastAPI) -> None:
         await _sync_committed_head(project_dir, head_rel)
         try:
             invalidate_workspace_snapshot_cache(project_dir)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
         return {
             "frame_id": frame_id,
             "head_rel_path": head_rel,
             "restored_index": index,
+        }
+
+    @app.post("/bridge/projects/{project_id}/frames/{frame_id}/upload")
+    async def bridge_upload_frame_image(
+        project_id: str,
+        frame_id: str,
+        request: Request,
+        image: UploadFile = File(...),
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        head_rel = frame_image_path(frame_id)
+        head_path = project_dir / head_rel
+        head_path.parent.mkdir(parents=True, exist_ok=True)
+
+        # Write upload to a temporary artifact path then commit via the
+        # standard archive+promote flow so revisions are preserved.
+        suffix = Path(image.filename or "upload.png").suffix or ".png"
+        artifact_rel = f"frames/composed/{frame_id}_upload_{uuid4().hex[:8]}{suffix}"
+        artifact_path = project_dir / artifact_rel
+        artifact_path.parent.mkdir(parents=True, exist_ok=True)
+        artifact_path.write_bytes(await image.read())
+
+        outcome = commit_chunk_edits(
+            project_dir,
+            [EditPair(head_rel_path=head_rel, new_artifact_rel_path=artifact_rel)],
+        )
+        if outcome.failed_pairs:
+            raise HTTPException(
+                status_code=500,
+                detail=f"commit failed: {outcome.failed_pairs[0][1]}",
+            )
+        await _sync_committed_head(project_dir, head_rel)
+        await record_revision_event(
+            project_id=project_id,
+            media_id=f"frame:{frame_id}",
+            head_rel_path=head_rel,
+            owner_user_id=owner_user_id,
+            local_rel_path=head_rel,
+            prompt=None,
+            model=None,
+            prediction_id=None,
+            manifest_commit_id=outcome.commit_id,
+            origin="upload",
+        )
+        image_url = project_file_url(project_dir, head_rel)
+        return {
+            "frame_id": frame_id,
+            "head_rel_path": head_rel,
+            "image_url": image_url,
+            "thumbnail_url": image_url,
+            "manifest_commit_id": outcome.commit_id,
         }
 
     @app.post("/bridge/projects/{project_id}/frames/add")

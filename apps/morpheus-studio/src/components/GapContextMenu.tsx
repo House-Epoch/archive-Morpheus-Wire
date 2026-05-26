@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 
-type GapAction = 'extend' | 'add_frame' | 'transition';
+type GapAction = 'extend' | 'add_frame' | 'upload_frame' | 'transition';
 
 interface Position { x: number; y: number; }
 
@@ -23,9 +23,10 @@ interface Props {
 }
 
 const ITEMS: Array<{ action: GapAction; key: string; label: string }> = [
-  { action: 'extend',     key: 'e', label: 'Extend left clip' },
-  { action: 'add_frame',  key: 'f', label: 'Add frame'        },
-  { action: 'transition', key: 't', label: 'Transition'       },
+  { action: 'extend',       key: 'e', label: 'Extend left clip' },
+  { action: 'add_frame',    key: 'f', label: 'Generate frame'   },
+  { action: 'upload_frame', key: 'u', label: 'Upload frame'     },
+  { action: 'transition',   key: 't', label: 'Transition'       },
 ];
 
 

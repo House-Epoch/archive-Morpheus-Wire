@@ -213,6 +213,19 @@ export async function uploadAddFrameReferenceAsset(
   return normalizeFrameReferenceUploadResponse(payload);
 }
 
+export async function uploadFrameImage(
+  projectId: string,
+  frameId: string,
+  file: File,
+): Promise<FrameMutationResult> {
+  const form = new FormData();
+  form.append('image', file);
+  return bridgeFetch<FrameMutationResult>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/upload`,
+    { method: 'POST', body: form },
+  ).then(normalizeFrameMutationResult);
+}
+
 export async function editFrame(
   projectId: string,
   frameId: string,
