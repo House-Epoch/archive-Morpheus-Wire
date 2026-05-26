@@ -5,6 +5,7 @@ import subprocess
 from pipeline.phase6_video_media import (
     VideoMediaContext,
     extract_video_audio,
+    extract_video_head,
     extract_video_tail,
     file_to_data_uri,
     video_duration_seconds,
@@ -79,6 +80,50 @@ def test_extract_video_tail_uses_tail_start_and_creates_parent(tmp_path) -> None
             "dry_run": True,
         }
     ]
+
+
+def test_extract_video_head_uses_start_of_clip_and_creates_parent(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    head = tmp_path / "out" / "head.mp4"
+    calls: list[dict] = []
+
+    def run_ffmpeg(args, *, step_label, timeout, dry_run):
+        calls.append({"args": args, "step_label": step_label, "timeout": timeout, "dry_run": dry_run})
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    context = VideoMediaContext(
+        run_ffmpeg=run_ffmpeg,
+        run_ffprobe=lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
+    )
+
+    extract_video_head(source, head, context=context, head_seconds=3.0, dry_run=True)
+
+    assert head.parent.exists()
+    assert calls[0]["args"] == [
+        "-y",
+        "-i",
+        str(source),
+        "-t",
+        "3.000",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-movflags",
+        "+faststart",
+        "-avoid_negative_ts",
+        "make_zero",
+        str(head),
+    ]
+    assert calls[0]["step_label"] == "extract video head for transition"
 
 
 def test_extract_video_audio_builds_wav_command(tmp_path) -> None:

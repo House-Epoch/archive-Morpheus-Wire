@@ -21,6 +21,7 @@ RETRYABLE_VIDEO_TOKENS = (
 )
 
 FRAME_EXTENSION_IMAGE_MODEL = "google/nano-banana-pro"
+TRANSITION_CLIP_MODEL = "bytedance/seedance-2.0-fast"
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,61 @@ def generate_video_clip(
         context.sleep(backoff)
 
     return result
+
+
+def generate_transition_clip(
+    transition_id: str,
+    previous_video_path: Path,
+    next_video_path: Path,
+    prompt: str,
+    out_path: Path,
+    *,
+    context: VideoClipContext,
+    duration: int = -1,
+    resolution: str = "480p",
+    model: str = TRANSITION_CLIP_MODEL,
+    generate_audio: bool = True,
+    dry_run: bool = False,
+) -> subprocess.CompletedProcess | None:
+    """Generate a Seedance transition clip from adjacent clip excerpts."""
+    if out_path.exists() and out_path.stat().st_size > 5000:
+        context.log(f"  {transition_id}: transition exists ({out_path.stat().st_size:,}B) - skipping")
+        return None
+
+    cmd = [
+        context.python_executable,
+        str(context.skills_dir / "sw_generate_transition"),
+        "--prompt",
+        prompt,
+        "--prev-video",
+        str(previous_video_path),
+        "--next-video",
+        str(next_video_path),
+        "--out",
+        str(out_path),
+        "--transition-id",
+        transition_id,
+        "--duration",
+        str(duration),
+        "--resolution",
+        resolution,
+        "--model",
+        model,
+    ]
+    if generate_audio:
+        cmd.append("--generate-audio")
+
+    if dry_run:
+        context.log(f"  [DRY-RUN] Would generate transition {transition_id}", context.yellow)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    return context.stream_subprocess(
+        cmd,
+        cwd=context.project_dir,
+        timeout=None,
+        label=f"transition_{transition_id}",
+        env=context.env,
+    )
 
 
 def extend_video_clip(

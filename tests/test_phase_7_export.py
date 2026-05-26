@@ -134,6 +134,50 @@ def test_run_phase_7_export_closes_manifest_for_valid_export(tmp_path: Path) -> 
     assert ("save_report", 7, "ffmpeg_export", 2) in calls
 
 
+def test_run_phase_7_export_interleaves_complete_transitions(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    for rel in (
+        "video/clips/f_001.mp4",
+        "video/clips/f_002.mp4",
+        "video/transitions/f_001__f_002.mp4",
+    ):
+        _write_bytes(tmp_path / rel)
+    (tmp_path / "video/transitions/manifest.json").write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {
+                        "pairId": "f_001__f_002",
+                        "status": "complete",
+                        "outputPath": "video/transitions/f_001__f_002.mp4",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    context = _context(
+        tmp_path,
+        calls,
+        manifest={
+            "slug": "demo",
+            "frames": [
+                {"sequenceIndex": 1, "frameId": "f_001", "videoPath": "video/clips/f_001.mp4"},
+                {"sequenceIndex": 2, "frameId": "f_002", "videoPath": "video/clips/f_002.mp4"},
+            ],
+        },
+    )
+
+    run_phase_7_export(context, dry_run=False)
+
+    concat_lines = (tmp_path / "video/assembled/concat_list.txt").read_text(encoding="utf-8").splitlines()
+    assert [Path(line.removeprefix("file '").removesuffix("'")).name for line in concat_lines] == [
+        "f_001.mp4",
+        "f_001__f_002.mp4",
+        "f_002.mp4",
+    ]
+
+
 def test_run_phase_7_export_blocks_immediately_when_no_clips_exist(tmp_path: Path) -> None:
     calls: list[Any] = []
     context = _context(tmp_path, calls, manifest={"slug": "demo", "frames": []})

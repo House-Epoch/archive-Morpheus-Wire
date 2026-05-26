@@ -33,6 +33,18 @@ def test_phase6_quality_gate_accepts_declared_bundle_clip(tmp_path):
         )
     _write_bytes(tmp_path / bundle_rel)
     _write_bytes(tmp_path / "video/clips/f_003.mp4")
+    (tmp_path / "video/transitions").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "video/transitions/manifest.json").write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {"pairId": "f_001__f_002", "status": "skipped_failed", "attemptCount": 3},
+                    {"pairId": "f_002__f_003", "status": "skipped_failed", "attemptCount": 3},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
 
     assert quality_gate_phase_6(tmp_path) == []
 

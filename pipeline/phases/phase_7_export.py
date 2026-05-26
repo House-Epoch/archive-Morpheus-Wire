@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pipeline.phase6_transitions import exportable_transition_path_for_pair
+
 
 @dataclass(frozen=True)
 class Phase7ExportContext:
@@ -77,46 +79,63 @@ def run_phase_7_export(context: Phase7ExportContext, *, dry_run: bool = False) -
         return float(frame.get("sequenceIndex", 0))
 
     sorted_frames = sorted(frames, key=frame_sort_key)
-    ordered_clips: list[Path] = []
+    ordered_frame_clips: list[tuple[str, list[Path]]] = []
 
-    def append_ordered_clip(path: Path) -> None:
+    def append_unique_clip(target: list[Path], path: Path) -> None:
         try:
             resolved = path.resolve()
-            if ordered_clips and ordered_clips[-1].resolve() == resolved:
+            if target and target[-1].resolve() == resolved:
                 return
         except Exception:  # noqa: BLE001
-            if ordered_clips and ordered_clips[-1] == path:
+            if target and target[-1] == path:
                 return
-        ordered_clips.append(path)
+        target.append(path)
 
     for frame in sorted_frames:
         seq = frame.get("sequenceIndex", "")
         frame_id = frame.get("frameId", "")
+        frame_clips: list[Path] = []
         video_ref = str(frame.get("videoPath") or frame.get("video_path") or "").strip()
         if video_ref:
             ref_path = Path(video_ref)
             if not ref_path.is_absolute():
                 ref_path = base / ref_path
             if ref_path.exists():
-                append_ordered_clip(ref_path)
+                append_unique_clip(frame_clips, ref_path)
+                ordered_frame_clips.append((str(frame_id), frame_clips))
                 continue
             context.log_warn(f"  Manifest videoPath missing for frame {frame_id}: {video_ref}")
 
         chunk_pattern = list(clips_dir.glob(f"{seq}_{frame_id}_c*.mp4"))
         if chunk_pattern:
             for clip in sorted(chunk_pattern):
-                append_ordered_clip(clip)
+                append_unique_clip(frame_clips, clip)
         elif seq and (clips_dir / f"{seq}_{frame_id}.mp4").exists():
-            append_ordered_clip(clips_dir / f"{seq}_{frame_id}.mp4")
+            append_unique_clip(frame_clips, clips_dir / f"{seq}_{frame_id}.mp4")
         elif (clips_dir / f"{frame_id}.mp4").exists():
-            append_ordered_clip(clips_dir / f"{frame_id}.mp4")
+            append_unique_clip(frame_clips, clips_dir / f"{frame_id}.mp4")
         else:
             fallback = sorted(clips_dir.glob(f"*{frame_id}*.mp4"))
             if fallback:
                 for clip in fallback:
-                    append_ordered_clip(clip)
+                    append_unique_clip(frame_clips, clip)
             else:
                 context.log_warn(f"  No clip found for frame {frame_id} -- skipping")
+        if frame_clips:
+            ordered_frame_clips.append((str(frame_id), frame_clips))
+
+    ordered_clips: list[Path] = []
+    for index, (frame_id, frame_clips) in enumerate(ordered_frame_clips):
+        for clip in frame_clips:
+            append_unique_clip(ordered_clips, clip)
+        if index < len(ordered_frame_clips) - 1:
+            next_frame_id = ordered_frame_clips[index + 1][0]
+            transition_path = exportable_transition_path_for_pair(
+                base,
+                f"{frame_id}__{next_frame_id}",
+            )
+            if transition_path is not None:
+                append_unique_clip(ordered_clips, transition_path)
 
     if not ordered_clips and not dry_run:
         ordered_clips = sorted(clips_dir.rglob("*.mp4"))
