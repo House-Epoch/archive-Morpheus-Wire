@@ -8,12 +8,19 @@ from typing import Any
 from media.paths import frame_composed_dir
 from pipeline import phase6_transitions
 from pipeline import project_runtime_config as _project_runtime_config
+from pipeline import reporting as _pipeline_reporting
 from pipeline.cast_identity_quality import (
     edit_distance_le_one as _cast_edit_distance_le_one,
     is_allowed_numbered_cast_name as _cast_is_allowed_numbered_cast_name,
     suspicious_cast_name_reasons as _cast_suspicious_cast_name_reasons,
 )
+from pipeline.manifest_language import (
+    _manifest_document_issues,
+    _single_manifest_mode_enabled,
+)
 from pipeline.node_declaration_checks import graph_node_declaration_gaps
+from pipeline.phase1_blueprints import _phase_1_skeleton_issues
+from pipeline.runtime.log import log_ok, log_warn
 
 
 def _log(*_args: Any, **_kwargs: Any) -> None:
@@ -463,3 +470,180 @@ def quality_gate_phase_6(base: Path) -> list[str]:
             issues.append(f"Clip {clip.name} is only {clip.stat().st_size} bytes \u2014 may be corrupt")
 
     return issues
+# ---------------------------------------------------------------------------
+# Phase 1 + Phase 2 gates + verify_files + dispatch table
+# (moved from pipeline.legacy_runner per B.2 slice 7 of
+# docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md)
+# ---------------------------------------------------------------------------
+
+MAX_QUALITY_RETRIES = 1  # Re-run a phase at most once if quality gate fails
+
+
+def _dedupe_issues(items: list[str]) -> list[str]:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for item in items:
+        normalized = str(item).strip()
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        ordered.append(normalized)
+    return ordered
+
+
+def verify_files(phase: str, paths: list[Path]) -> None:
+    _pipeline_reporting.verify_files(phase, paths, log_ok=log_ok, log_warn=log_warn)
+
+
+def quality_gate_phase_1(base: Path) -> list[str]:
+    """Validate Phase 1 Creative Outline outputs."""
+    if _single_manifest_mode_enabled():
+        return _manifest_document_issues(base)
+
+    issues: list[str] = []
+    skeleton = base / "creative_output" / "outline_skeleton.md"
+    if not skeleton.exists():
+        issues.append("outline_skeleton.md missing")
+    else:
+        issues.extend(_phase_1_skeleton_issues(base))
+
+    bible_dir = base / "bible"
+    for name in ("bible_cast.json", "bible_locations.json", "bible_props.json", "bible_summary.json"):
+        path = bible_dir / name
+        if not path.exists():
+            issues.append(f"bible/{name} missing")
+        elif path.stat().st_size <= 2:
+            issues.append(f"bible/{name} is empty")
+
+    scene_packs_dir = base / "scene_packs"
+    manifest_path = scene_packs_dir / "manifest.json"
+    if not manifest_path.exists():
+        issues.append("scene_packs/manifest.json missing")
+    else:
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            scene_packs = manifest.get("scene_packs") or {}
+            if not scene_packs:
+                issues.append("scene_packs/manifest.json has no scene packs")
+            for rel_dir in scene_packs.values():
+                scene_dir = base / str(rel_dir)
+                for name in ("staging_sequence.json", "scene_contract.json", "summary.json", "dialogue_by_speaker.json"):
+                    if not (scene_dir / name).exists():
+                        issues.append(f"{scene_dir.relative_to(base).as_posix()}/{name} missing")
+        except Exception as exc:  # noqa: bare-except-ok
+            issues.append(f"scene_packs/manifest.json parse error: {exc}")
+    return _dedupe_issues(issues)
+
+
+def quality_gate_phase_2(base: Path) -> list[str]:
+    """Validate mandatory Stage 2 node-REP outputs."""
+    issues = list(_manifest_document_issues(base))
+    issues.extend(_phase2_node_rep_json_issues(base))
+    return _dedupe_issues(issues)
+
+
+def _phase2_node_rep_json_issues(base: Path) -> list[str]:
+    """Validate Stage 2's structured JSON artifacts, not parser markdown."""
+    issues: list[str] = []
+    co_dir = base / "creative_output"
+    summary_path = co_dir / "phase2_node_rep_summary.json"
+    contracts_path = co_dir / "phase2_node_rep_frame_contracts.json"
+    if not summary_path.exists():
+        issues.append("phase2_node_rep_summary.json missing")
+        return issues
+    if not contracts_path.exists():
+        issues.append("phase2_node_rep_frame_contracts.json missing")
+        return issues
+    try:
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        issues.append(f"phase2_node_rep_summary.json parse error: {exc}")
+        return issues
+    try:
+        contracts_doc = json.loads(contracts_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        issues.append(f"phase2_node_rep_frame_contracts.json parse error: {exc}")
+        return issues
+    writer = str(summary.get("writer") or "")
+    if not writer.startswith("phase2_node_rep"):
+        issues.append("phase2_node_rep_summary.json writer is not phase2_node_rep")
+    expected_frames = int(summary.get("frames") or 0)
+    if expected_frames <= 0:
+        issues.append("phase2_node_rep_summary.json has no authored frames")
+    frame_contracts = contracts_doc.get("frame_contracts")
+    if not isinstance(frame_contracts, list):
+        issues.append("phase2_node_rep_frame_contracts.json frame_contracts must be a list")
+        return issues
+    if expected_frames and len(frame_contracts) != expected_frames:
+        issues.append(
+            f"phase2_node_rep_frame_contracts.json has {len(frame_contracts)} frame contract(s); "
+            f"expected {expected_frames}"
+        )
+    required_contract_fields = {
+        "frame_id",
+        "action_summary",
+        "suggested_duration",
+        "composition",
+        "directing",
+        "shot_variation",
+        "field_sensitivities",
+        "shot_type_sensitivities",
+        "cast_bundles",
+        "prop_bundles",
+    }
+    for index, contract in enumerate(frame_contracts, start=1):
+        if not isinstance(contract, dict):
+            issues.append(f"frame_contracts[{index}] is not an object")
+            break
+        missing = sorted(required_contract_fields - set(contract))
+        if missing:
+            issues.append(
+                f"frame_contracts[{index}] missing required JSON field(s): "
+                + ", ".join(missing[:6])
+            )
+            break
+        duration = contract.get("suggested_duration")
+        if not isinstance(duration, int) or not (1 <= duration <= 10):
+            issues.append(
+                f"frame_contracts[{index}].suggested_duration must be integer 1-10"
+            )
+            break
+        if not isinstance(contract.get("composition"), dict):
+            issues.append(f"frame_contracts[{index}].composition must be an object")
+            break
+        if not isinstance(contract.get("directing"), dict):
+            issues.append(f"frame_contracts[{index}].directing must be an object")
+            break
+        if not isinstance(contract.get("shot_variation"), dict):
+            issues.append(f"frame_contracts[{index}].shot_variation must be an object")
+            break
+        if not isinstance(contract.get("field_sensitivities"), list):
+            issues.append(f"frame_contracts[{index}].field_sensitivities must be a list")
+            break
+        if not isinstance(contract.get("shot_type_sensitivities"), list):
+            issues.append(f"frame_contracts[{index}].shot_type_sensitivities must be a list")
+            break
+    return issues
+
+
+QUALITY_GATES = {
+    1: quality_gate_phase_1,
+    2: quality_gate_phase_2,
+    3: quality_gate_phase_3,
+    4: quality_gate_phase_4,
+    5: quality_gate_phase_5,
+    6: quality_gate_phase_6,
+}
+
+
+def run_quality_gate(phase_num: int, base: Path) -> bool:
+    """Quality gates disabled — not paired with current pipeline system.
+
+    The legacy quality gates were designed for the retired multi-overlay
+    pipeline and flag errors falsely against the new graph structure.
+    Returns True unconditionally so the pipeline never blocks on a
+    stale validation check.  Gate functions and QUALITY_GATES dict are
+    retained for backwards compatibility with callers that pass
+    ``run_quality_gate`` as a callback.
+    """
+    return True
