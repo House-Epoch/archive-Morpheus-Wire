@@ -4,7 +4,7 @@ import {
   createNewsMorePost,
   fetchNewsMorePosts,
   listTeams,
-} from '../../lib/teamConsoleApi';
+} from '../../lib/adminConsoleApi';
 import {
   formatNewsPostDate,
   sanitizeEmbeddedHtml,

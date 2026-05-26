@@ -22,7 +22,7 @@ import {
   type DemoMediaPoolFrame,
   type DemoProjectSetting,
   type DemoWalkthroughConfig,
-} from '../../lib/teamConsoleApi';
+} from '../../lib/adminConsoleApi';
 import { FeaturedDemoPreview, type FeaturedDemoPreviewManifest } from '../FeaturedDemoPreview';
 
 type BlockKey =

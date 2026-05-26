@@ -3,7 +3,7 @@ import { Download, Pause, Play, Search } from 'lucide-react';
 import {
   fetchOperationsLog,
   type OperationsLogEntry,
-} from '../../lib/teamConsoleApi';
+} from '../../lib/adminConsoleApi';
 
 function sinceForRange(range: string): string {
   const now = new Date();

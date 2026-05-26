@@ -21,7 +21,7 @@ import {
   resolvePipelineEvent,
   reopenPipelineEvent,
   type OperationsSnapshot,
-} from '../../lib/teamConsoleApi';
+} from '../../lib/adminConsoleApi';
 import { useAdaptivePolling } from '../../hooks/useAdaptivePolling';
 import { ReportsHub } from './ReportsHub';
 

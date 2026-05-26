@@ -22,7 +22,7 @@ import { CostsTab } from './team-console/CostsTab';
 import { NewsPostsTab } from './team-console/NewsPostsTab';
 import { OperationsLogTab } from './team-console/OperationsLogTab';
 import { WalkthroughMediaTab } from './team-console/WalkthroughMediaTab';
-import { listTeams } from '../lib/teamConsoleApi';
+import { listTeams } from '../lib/adminConsoleApi';
 
 type ConsoleTabId =
   | 'system_health'

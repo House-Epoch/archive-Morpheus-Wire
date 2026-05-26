@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ShieldCheck, UserPlus, Plus } from 'lucide-react';
-import { fetchStaff, addMember, type StaffMember, type StaffAuditEntry } from '../../lib/teamConsoleApi';
+import { fetchStaff, addMember, type StaffMember, type StaffAuditEntry } from '../../lib/adminConsoleApi';
 
 const STAFF_ROLE_OPTIONS = [
   { value: 'admin', label: 'Admin' },

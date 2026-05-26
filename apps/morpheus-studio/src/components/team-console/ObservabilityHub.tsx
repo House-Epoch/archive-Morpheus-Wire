@@ -27,7 +27,7 @@ import {
   type CostRecommendationsResponse,
   type DiagnosticsResponse,
   type ClientErrorsResponse,
-} from '../../lib/teamConsoleApi';
+} from '../../lib/adminConsoleApi';
 
 interface ObservabilityHubProps {
   accessToken: string | null;

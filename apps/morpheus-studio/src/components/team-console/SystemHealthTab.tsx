@@ -7,7 +7,7 @@ import {
   type SystemHealthResponse,
   type WorkerFleetResponse,
   type ErrorReportResponse,
-} from '../../lib/teamConsoleApi';
+} from '../../lib/adminConsoleApi';
 
 export function SystemHealthTab({ teamId, accessToken }: { teamId: string; accessToken: string }) {
   const [health, setHealth] = useState<SystemHealthResponse | null>(null);
