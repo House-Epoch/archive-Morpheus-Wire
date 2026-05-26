@@ -45,7 +45,13 @@ docs/*
 !docs/pipeline_redesign.md
 !docs/Pipeline_Quality_Finding.md
 !docs/ripple_protocol.md
+!docs/CLEANUP_PLAN.md
+!docs/CLEANUP_AUDIT_*.md
+!docs/archive/
+docs/archive/*
+!docs/archive/*.md
 !docs/AGENT_READ_HERE_FIRST/
+docs/AGENT_READ_HERE_FIRST/*
 !docs/AGENT_READ_HERE_FIRST/*.md
 !docs/Architecture/
 docs/Architecture/*
