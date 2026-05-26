@@ -309,20 +309,10 @@ from pipeline.runtime.streaming import _stream_subprocess, _stream_subprocess_wi
 # ---------------------------------------------------------------------------
 # Timing helpers
 # ---------------------------------------------------------------------------
-
-class Timer:
-    def __init__(self) -> None:
-        self.start = time.time()
-
-    def elapsed(self) -> float:
-        return time.time() - self.start
-
-    def elapsed_str(self) -> str:
-        s = self.elapsed()
-        if s < 60:
-            return f"{s:.1f}s"
-        m = int(s // 60)
-        return f"{m}m {s % 60:.0f}s"
+#
+# Timer moved to pipeline/runtime/timer.py per B.2 slice 4 of
+# docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md.
+from pipeline.runtime.timer import Timer
 
 
 # ---------------------------------------------------------------------------
