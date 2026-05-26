@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-25T23:37:53.263123+00:00`
+- Generated at: `2026-05-26T01:58:30.978740+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `964`
-- Text files embedded: `924`
+- Included files: `970`
+- Text files embedded: `930`
 - Binary files summarized: `40`
-- Total bytes scanned: `13121111`
+- Total bytes scanned: `13229564`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6345,6 +6345,15 @@ You receive:
 - the scene's `mood` + `pacing`
 - this frame's `cast_in_frame` + `prop_in_frame` (from Scene Stager)
 - this frame's `cam_direction` (from Scene Stager)
+- the **Camera-facing location view (LOCKED)** block when present. A
+  deterministic resolver selects the authored directional view
+  (`northfacing`/`southfacing`/`eastfacing`/`westfacing`/`exterior_view`)
+  that matches this frame's `cam_direction`, plus the location's pinned
+  landmarks. When this block is present, `background.visible_description`
+  MUST be composed from it — describe what is actually seen when the
+  camera faces that direction. Do not invent a different wall, vista, or
+  orientation. When the view text is blank, keep the background
+  continuous with adjacent camera angles in the same location.
 - this frame's Stage 1 blueprint description, shot tag, location
   override, blocking, and dialogue hint when present. These are the
   frame's authored intent; enrich them rather than replacing them.
@@ -7332,12 +7341,22 @@ Manifest-agent ledger rules apply here:
   maps or normalize invalid controlled vocabulary values.
 - `cam_direction` is the camera's facing relative to scene
   geography; use the scene's staging beats as the spatial frame.
+  `cam_direction` is the project's directional anchor: downstream it
+  deterministically selects the location's matching directional view
+  (north→northfacing, south→southfacing, east→eastfacing,
+  west→westfacing, above→exterior_view) and maps each subject's
+  `screen_position` onto a world-space cardinal side. Keep
+  `cam_direction`, `screen_position`, `facing_towards_map`, and
+  `eye_direction_map` internally consistent so the same geography holds
+  as the camera changes angle within a scene.
 - `looking_at_map` keys must be ⊆ `cast_in_frame`; values can be
   another `cast_<id>` (must also be in frame OR off-screen),
   a `prop_<id>` in frame, `camera`, `off_screen`, or a generic
   noun ("crowd", "horizon", "distance").
-- Vary the camera direction across frames within the scene — same
-  direction for >2 consecutive frames is a craft failure.
+- Vary the camera direction on EVERY frame within the scene: no two
+  consecutive frames may share `cam_direction`. A deterministic post-pass
+  enforces this and will rotate any repeat, but author distinct,
+  motivated angles so the enforced value is the one you intended.
 - Vary which cast holds primary visual focus; don't keep the same
   cast as `[0]` of `cast_in_frame` for the entire scene.
 
@@ -9310,6 +9329,23 @@ test.describe('@smoke timeline media-tools context menus', () => {
 
     await expect(page.getByTestId('edit-media-modal')).toHaveAttribute('data-mode', 'regenerate');
     await expect(page.getByTestId('edit-media-modal-prompt')).toHaveValue('First clip.');
+    const viewport = page.viewportSize();
+    const modalBox = await page.getByTestId('edit-media-modal').boundingBox();
+    const promptBox = await page.getByTestId('edit-media-modal-prompt').boundingBox();
+    const activeBox = await page.getByTestId('edit-media-reference-active').boundingBox();
+    const libraryBox = await page.getByTestId('edit-media-reference-library').boundingBox();
+    if (!viewport || !modalBox || !promptBox || !activeBox || !libraryBox) {
+      throw new Error('Reference modal layout boxes were not available');
+    }
+    expect(modalBox.x).toBeGreaterThanOrEqual(0);
+    expect(modalBox.y).toBeGreaterThanOrEqual(0);
+    expect(modalBox.x + modalBox.width).toBeLessThanOrEqual(viewport.width + 1);
+    expect(modalBox.y + modalBox.height).toBeLessThanOrEqual(viewport.height + 1);
+    expect(libraryBox.x + libraryBox.width).toBeLessThanOrEqual(viewport.width + 1);
+    expect(libraryBox.y + libraryBox.height).toBeLessThanOrEqual(viewport.height + 1);
+    expect(activeBox.x).toBeGreaterThan(promptBox.x + promptBox.width);
+    expect(Math.abs(activeBox.x - libraryBox.x)).toBeLessThanOrEqual(1);
+    expect(libraryBox.y).toBeGreaterThan(activeBox.y);
     await expect(page.getByTestId('edit-media-reference-active').getByText('Frame 001')).toBeVisible();
     await expect(page.getByTestId('edit-media-reference-active').getByText('Nova rain')).toBeVisible();
 
@@ -9424,6 +9460,23 @@ test.describe('@smoke timeline media-tools context menus', () => {
     await page.getByTestId('clip-context-menu-add_frame_after').click();
 
     await expect(page.getByTestId('add-frame-modal')).toBeVisible();
+    const viewport = page.viewportSize();
+    const modalBox = await page.getByTestId('add-frame-modal').boundingBox();
+    const promptBox = await page.getByTestId('add-frame-prompt').boundingBox();
+    const activeBox = await page.getByTestId('add-frame-reference-active').boundingBox();
+    const libraryBox = await page.getByTestId('add-frame-reference-library').boundingBox();
+    if (!viewport || !modalBox || !promptBox || !activeBox || !libraryBox) {
+      throw new Error('Add-frame modal layout boxes were not available');
+    }
+    expect(modalBox.x).toBeGreaterThanOrEqual(0);
+    expect(modalBox.y).toBeGreaterThanOrEqual(0);
+    expect(modalBox.x + modalBox.width).toBeLessThanOrEqual(viewport.width + 1);
+    expect(modalBox.y + modalBox.height).toBeLessThanOrEqual(viewport.height + 1);
+    expect(libraryBox.x + libraryBox.width).toBeLessThanOrEqual(viewport.width + 1);
+    expect(libraryBox.y + libraryBox.height).toBeLessThanOrEqual(viewport.height + 1);
+    expect(activeBox.x).toBeGreaterThan(promptBox.x + promptBox.width);
+    expect(Math.abs(activeBox.x - libraryBox.x)).toBeLessThanOrEqual(1);
+    expect(libraryBox.y).toBeGreaterThan(activeBox.y);
     await expect(page.getByTestId('add-frame-reference-active').getByText('Frame 002')).toBeVisible();
     await expect(page.getByTestId('add-frame-reference-active').getByText('Nova rain')).toBeVisible();
 
@@ -35151,25 +35204,31 @@ button.outline-section-item {
 .edit-media-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 10000;
-  background: rgba(2, 5, 9, 0.7);
+  z-index: 50000;
+  background: rgba(2, 5, 9, 0.84);
+  backdrop-filter: blur(10px) saturate(92%);
+  -webkit-backdrop-filter: blur(10px) saturate(92%);
   display: flex;
   align-items: center;
   justify-content: center;
+  pointer-events: auto;
 }
 .edit-media-modal {
   width: 520px;
   max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
   background: rgba(10, 14, 20, 0.98);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6);
   display: flex;
   flex-direction: column;
+  min-height: 0;
   color: var(--text-primary);
   font-family: 'IBM Plex Sans', sans-serif;
 }
 .edit-media-modal-header {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -35184,18 +35243,38 @@ button.outline-section-item {
   color: var(--text-secondary);
 }
 .edit-media-modal-close {
-  background: transparent;
-  border: none;
-  color: var(--text-secondary);
-  font-size: 16px;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  color: var(--text-primary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
   cursor: pointer;
-  padding: 2px 8px;
+}
+.edit-media-modal-close:hover:not(:disabled) {
+  background: rgba(244, 90, 90, 0.16);
+  border-color: rgba(255, 150, 150, 0.34);
+  color: #ffd8d8;
+}
+.edit-media-modal-close:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .edit-media-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 16px;
+  overflow: hidden;
 }
 .edit-media-modal-thumbnail {
   width: 100%;
@@ -35215,8 +35294,9 @@ button.outline-section-item {
   letter-spacing: 0.1em;
 }
 .edit-media-modal-prompt {
+  box-sizing: border-box;
   width: 100%;
-  resize: vertical;
+  resize: none;
   min-height: 100px;
   padding: 10px 12px;
   border-radius: 6px;
@@ -35226,6 +35306,7 @@ button.outline-section-item {
   font-family: inherit;
   font-size: 13px;
   line-height: 1.5;
+  overflow: auto;
 }
 .edit-media-modal-prompt:focus {
   outline: none;
@@ -35240,6 +35321,7 @@ button.outline-section-item {
   font-size: 12px;
 }
 .edit-media-modal-footer {
+  flex: 0 0 auto;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -35270,33 +35352,59 @@ button.outline-section-item {
   cursor: not-allowed;
 }
 .edit-media-reference-modal {
-  width: min(1120px, calc(100vw - 40px));
-  max-height: min(760px, calc(100vh - 40px));
+  width: min(1220px, calc(100vw - 24px));
+  height: min(820px, calc(100vh - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
   overflow: hidden;
 }
 .edit-media-reference-body {
   display: grid;
-  grid-template-columns: minmax(260px, 320px) minmax(220px, 1fr) minmax(280px, 1.2fr);
+  grid-template-columns: minmax(0, 1fr) clamp(240px, 28vw, 320px);
   gap: 12px;
+  flex: 1 1 auto;
+  height: auto;
   min-height: 0;
+  min-width: 0;
   overflow: hidden;
 }
 .edit-media-reference-prompt-panel,
+.edit-media-reference-side-column,
 .edit-media-reference-panel {
   min-height: 0;
+  min-width: 0;
 }
 .edit-media-reference-prompt-panel {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  overflow: hidden;
 }
 .edit-media-reference-prompt-panel .edit-media-modal-thumbnail {
-  height: 190px;
-  max-height: 190px;
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  height: 100%;
+  object-fit: contain;
 }
 .edit-media-reference-prompt-panel .edit-media-modal-prompt {
-  flex: 1;
-  min-height: 180px;
+  flex: 0 0 clamp(132px, 27%, 220px);
+  min-height: 112px;
+  max-height: 240px;
+}
+.edit-media-reference-prompt-only-panel .edit-media-modal-prompt {
+  flex: 1 1 auto;
+  max-height: none;
+}
+.edit-media-reference-side-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  justify-self: end;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
 }
 .edit-media-reference-panel {
   display: flex;
@@ -35306,17 +35414,28 @@ button.outline-section-item {
   background: rgba(255, 255, 255, 0.03);
   overflow: hidden;
 }
+.edit-media-reference-active-panel {
+  flex: 0 1 clamp(100px, 28%, 180px);
+  max-height: none;
+  border-color: rgba(117, 163, 128, 0.26);
+  background: rgba(48, 86, 57, 0.2);
+}
+.edit-media-reference-library-panel {
+  flex: 1 1 0;
+  min-height: 0;
+}
 .edit-media-reference-panel-header {
   display: flex;
   align-items: center;
   gap: 8px;
   justify-content: space-between;
-  min-height: 42px;
-  padding: 10px 12px;
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 8px 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   color: var(--text-secondary);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
+  font-size: 9px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -35349,40 +35468,41 @@ button.outline-section-item {
 }
 .edit-media-reference-list,
 .edit-media-reference-grid {
+  flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 10px;
+  padding: 8px;
 }
 .edit-media-reference-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 .edit-media-reference-grid {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .edit-media-reference-category {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .edit-media-reference-category-tab {
   width: 100%;
-  min-height: 34px;
+  min-height: 30px;
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding: 7px 9px;
-  border-radius: 7px;
+  padding: 6px 8px;
+  border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-primary);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
+  font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   cursor: pointer;
@@ -35397,28 +35517,28 @@ button.outline-section-item {
 }
 .edit-media-reference-category-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
   align-content: start;
-  gap: 10px;
+  gap: 6px;
 }
 .edit-media-reference-card {
   position: relative;
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) 28px;
+  grid-template-columns: 40px minmax(0, 1fr) 24px;
   align-items: center;
-  gap: 8px;
-  min-height: 72px;
-  padding: 7px;
+  gap: 6px;
+  min-height: 48px;
+  padding: 5px;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
+  border-radius: 7px;
   background: rgba(0, 0, 0, 0.24);
 }
 .edit-media-reference-card.is-active {
-  border-color: rgba(101, 211, 255, 0.45);
-  background: rgba(101, 211, 255, 0.08);
+  border-color: rgba(129, 181, 141, 0.44);
+  background: rgba(80, 123, 90, 0.18);
 }
 .edit-media-reference-grid .edit-media-reference-card {
-  grid-template-columns: 1fr 28px;
+  grid-template-columns: 1fr 24px;
   grid-template-rows: auto auto;
   align-items: start;
 }
@@ -35428,13 +35548,13 @@ button.outline-section-item {
   width: auto;
   max-width: 100%;
   height: auto;
-  max-height: 220px;
+  max-height: 72px;
 }
 .edit-media-reference-thumb {
-  width: 64px;
-  height: 58px;
+  width: 40px;
+  height: 36px;
   object-fit: contain;
-  border-radius: 6px;
+  border-radius: 5px;
   background: rgba(0, 0, 0, 0.36);
 }
 .edit-media-reference-thumb-empty {
@@ -35454,19 +35574,19 @@ button.outline-section-item {
 }
 .edit-media-reference-label {
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 10px;
   line-height: 1.25;
 }
 .edit-media-reference-kind {
   color: var(--text-tertiary, rgba(255, 255, 255, 0.44));
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 9px;
+  font-size: 7px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 .edit-media-reference-icon-button {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -35490,13 +35610,13 @@ button.outline-section-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px;
+  padding: 5px 7px;
   border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-primary);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
+  font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   cursor: pointer;
@@ -35509,7 +35629,7 @@ button.outline-section-item {
 }
 .edit-media-reference-empty {
   grid-column: 1 / -1;
-  min-height: 92px;
+  min-height: 68px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -35517,7 +35637,7 @@ button.outline-section-item {
   border: 1px dashed rgba(255, 255, 255, 0.12);
   border-radius: 8px;
   color: var(--text-tertiary, rgba(255, 255, 255, 0.44));
-  font-size: 11px;
+  font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
@@ -35545,19 +35665,39 @@ button.outline-section-item {
 @media (max-width: 920px) {
   .edit-media-modal-backdrop {
     align-items: stretch;
-    padding: 12px;
+    padding: 8px;
   }
   .edit-media-reference-modal {
     width: 100%;
     max-width: 100%;
-    max-height: none;
+    height: 100%;
+    max-height: 100%;
   }
   .edit-media-reference-body {
     grid-template-columns: 1fr;
+    height: auto;
     overflow: auto;
   }
+  .edit-media-reference-prompt-panel .edit-media-modal-thumbnail {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 160px;
+    max-height: 280px;
+  }
+  .edit-media-reference-prompt-panel .edit-media-modal-prompt {
+    flex-basis: 160px;
+    min-height: 140px;
+    max-height: 220px;
+  }
+  .edit-media-reference-side-column {
+    height: auto;
+    overflow: visible;
+  }
   .edit-media-reference-panel {
-    min-height: 240px;
+    min-height: 180px;
+  }
+  .edit-media-reference-active-panel {
+    max-height: none;
   }
 }
 
@@ -37139,6 +37279,7 @@ declare const __APP_COMMIT__: string;
 // splicing a candidate frame into the workspace.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronRight, Loader2, Plus, Upload, X } from 'lucide-react';
 
 import {
@@ -37462,7 +37603,7 @@ export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSucces
     );
   };
 
-  return (
+  const modal = (
     <div
       className="edit-media-modal-backdrop"
       data-testid="add-frame-modal"
@@ -37473,10 +37614,11 @@ export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSucces
           <span className="edit-media-modal-title">Add frame · {anchorLabel}</span>
           <button type="button" className="edit-media-modal-close" onClick={onClose} disabled={busy} aria-label="Close">
             <X size={16} />
+            <span>Close</span>
           </button>
         </div>
         <div className="edit-media-modal-body edit-media-reference-body">
-          <section className="edit-media-reference-prompt-panel">
+          <section className="edit-media-reference-prompt-panel edit-media-reference-prompt-only-panel">
             <textarea
               ref={ta}
               className="edit-media-modal-prompt"
@@ -37491,72 +37633,74 @@ export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSucces
               <div className="edit-media-modal-error" data-testid="add-frame-error">{error}</div>
             ) : null}
           </section>
-          <section
-            className="edit-media-reference-panel edit-media-reference-active-panel"
-            onDragOver={allowDrop}
-            onDrop={dropIntoActive}
-            data-testid="add-frame-reference-active"
-          >
-            <div className="edit-media-reference-panel-header">
-              <span>Active references</span>
-              <span>{activeAssets.length}</span>
-            </div>
-            <div className="edit-media-reference-list">
-              {referencesBusy ? (
-                <div className="edit-media-reference-empty">
-                  <Loader2 size={16} className="edit-media-reference-spinner" />
-                  Loading
-                </div>
-              ) : activeAssets.length > 0 ? (
-                activeAssets.map((asset) => renderAssetCard(asset, true))
-              ) : (
-                <div className="edit-media-reference-empty">No active references</div>
-              )}
-            </div>
-          </section>
-          <section
-            className="edit-media-reference-panel edit-media-reference-library-panel"
-            onDragOver={allowDrop}
-            onDrop={dropIntoLibrary}
-            data-testid="add-frame-reference-library"
-          >
-            <div className="edit-media-reference-panel-header">
-              <span>Asset library</span>
-              <div className="edit-media-reference-header-controls">
-                <button
-                  type="button"
-                  className="edit-media-reference-upload"
-                  onClick={() => fileInput.current?.click()}
-                  disabled={busy || uploadBusy}
-                  data-testid="add-frame-reference-upload"
-                >
-                  {uploadBusy ? <Loader2 size={14} className="edit-media-reference-spinner" /> : <Upload size={14} />}
-                  <span>{uploadBusy ? 'Uploading...' : 'Upload'}</span>
-                </button>
+          <aside className="edit-media-reference-side-column">
+            <section
+              className="edit-media-reference-panel edit-media-reference-active-panel"
+              onDragOver={allowDrop}
+              onDrop={dropIntoActive}
+              data-testid="add-frame-reference-active"
+            >
+              <div className="edit-media-reference-panel-header">
+                <span>Active references</span>
+                <span>{activeAssets.length}</span>
               </div>
-              <input
-                ref={fileInput}
-                type="file"
-                accept="image/*"
-                className="edit-media-reference-file-input"
-                onChange={handleUpload}
-                disabled={busy || uploadBusy}
-                data-testid="add-frame-reference-upload-input"
-              />
-            </div>
-            <div className="edit-media-reference-grid">
-              {referencesBusy ? (
-                <div className="edit-media-reference-empty">
-                  <Loader2 size={16} className="edit-media-reference-spinner" />
-                  Loading
+              <div className="edit-media-reference-list">
+                {referencesBusy ? (
+                  <div className="edit-media-reference-empty">
+                    <Loader2 size={16} className="edit-media-reference-spinner" />
+                    Loading
+                  </div>
+                ) : activeAssets.length > 0 ? (
+                  activeAssets.map((asset) => renderAssetCard(asset, true))
+                ) : (
+                  <div className="edit-media-reference-empty">No active references</div>
+                )}
+              </div>
+            </section>
+            <section
+              className="edit-media-reference-panel edit-media-reference-library-panel"
+              onDragOver={allowDrop}
+              onDrop={dropIntoLibrary}
+              data-testid="add-frame-reference-library"
+            >
+              <div className="edit-media-reference-panel-header">
+                <span>Asset library</span>
+                <div className="edit-media-reference-header-controls">
+                  <button
+                    type="button"
+                    className="edit-media-reference-upload"
+                    onClick={() => fileInput.current?.click()}
+                    disabled={busy || uploadBusy}
+                    data-testid="add-frame-reference-upload"
+                  >
+                    {uploadBusy ? <Loader2 size={14} className="edit-media-reference-spinner" /> : <Upload size={14} />}
+                    <span>{uploadBusy ? 'Uploading...' : 'Upload'}</span>
+                  </button>
                 </div>
-              ) : assets.length > 0 ? (
-                REFERENCE_LIBRARY_CATEGORIES.map(renderLibraryCategory)
-              ) : (
-                <div className="edit-media-reference-empty">No reference assets</div>
-              )}
-            </div>
-          </section>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept="image/*"
+                  className="edit-media-reference-file-input"
+                  onChange={handleUpload}
+                  disabled={busy || uploadBusy}
+                  data-testid="add-frame-reference-upload-input"
+                />
+              </div>
+              <div className="edit-media-reference-grid">
+                {referencesBusy ? (
+                  <div className="edit-media-reference-empty">
+                    <Loader2 size={16} className="edit-media-reference-spinner" />
+                    Loading
+                  </div>
+                ) : assets.length > 0 ? (
+                  REFERENCE_LIBRARY_CATEGORIES.map(renderLibraryCategory)
+                ) : (
+                  <div className="edit-media-reference-empty">No reference assets</div>
+                )}
+              </div>
+            </section>
+          </aside>
         </div>
         <div className="edit-media-modal-footer">
           <span className="edit-media-reference-submit-summary">
@@ -37575,6 +37719,8 @@ export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSucces
       </div>
     </div>
   );
+
+  return createPortal(modal, document.body);
 }
 ```
 
@@ -38790,6 +38936,7 @@ export type ClipMenuVariant = 'frame' | 'clip';
 export type ClipMenuAction =
   | 'edit'
   | 'regenerate'
+  | 'upload_frame'
   | 'revert'
   | 'history'
   | 'extend_clip'
@@ -38821,10 +38968,11 @@ interface Props {
 }
 
 const FRAME_ITEMS: MenuItem[] = [
-  { action: 'edit',       key: 'e', label: 'Edit'       },
-  { action: 'regenerate', key: 'g', label: 'Regenerate' },
-  { action: 'revert',     key: 'r', label: 'Revert', needsRevisions: true },
-  { action: 'history',    key: 'h', label: 'History...' },
+  { action: 'edit',         key: 'e', label: 'Edit'         },
+  { action: 'regenerate',   key: 'g', label: 'Regenerate'   },
+  { action: 'upload_frame', key: 'u', label: 'Upload frame' },
+  { action: 'revert',       key: 'r', label: 'Revert', needsRevisions: true },
+  { action: 'history',      key: 'h', label: 'History...'   },
 ];
 
 const clipItems = (canTransitionAfter: boolean): MenuItem[] => [
@@ -40312,6 +40460,7 @@ export function DetailPanel() {
 // to the media-tools bridge.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronRight, Loader2, Plus, Upload, X } from 'lucide-react';
 
 import {
@@ -40647,7 +40796,7 @@ export function EditMediaModal({
     );
   };
 
-  return (
+  const modal = (
     <div
       className="edit-media-modal-backdrop"
       data-testid="edit-media-modal"
@@ -40668,6 +40817,7 @@ export function EditMediaModal({
             aria-label="Close"
           >
             <X size={16} />
+            <span>Close</span>
           </button>
         </div>
         <div className="edit-media-modal-body edit-media-reference-body">
@@ -40700,72 +40850,74 @@ export function EditMediaModal({
               </div>
             ) : null}
           </section>
-          <section
-            className="edit-media-reference-panel edit-media-reference-active-panel"
-            onDragOver={allowDrop}
-            onDrop={dropIntoActive}
-            data-testid="edit-media-reference-active"
-          >
-            <div className="edit-media-reference-panel-header">
-              <span>Active references</span>
-              <span>{activeAssets.length}</span>
-            </div>
-            <div className="edit-media-reference-list">
-              {referencesBusy ? (
-                <div className="edit-media-reference-empty">
-                  <Loader2 size={16} className="edit-media-reference-spinner" />
-                  Loading
-                </div>
-              ) : activeAssets.length > 0 ? (
-                activeAssets.map((asset) => renderAssetCard(asset, true))
-              ) : (
-                <div className="edit-media-reference-empty">No active references</div>
-              )}
-            </div>
-          </section>
-          <section
-            className="edit-media-reference-panel edit-media-reference-library-panel"
-            onDragOver={allowDrop}
-            onDrop={dropIntoLibrary}
-            data-testid="edit-media-reference-library"
-          >
-            <div className="edit-media-reference-panel-header">
-              <span>Asset library</span>
-              <div className="edit-media-reference-header-controls">
-                <button
-                  type="button"
-                  className="edit-media-reference-upload"
-                  onClick={() => fileInput.current?.click()}
-                  disabled={busy || uploadBusy}
-                  data-testid="edit-media-reference-upload"
-                >
-                  {uploadBusy ? <Loader2 size={14} className="edit-media-reference-spinner" /> : <Upload size={14} />}
-                  <span>{uploadBusy ? 'Uploading...' : 'Upload'}</span>
-                </button>
+          <aside className="edit-media-reference-side-column">
+            <section
+              className="edit-media-reference-panel edit-media-reference-active-panel"
+              onDragOver={allowDrop}
+              onDrop={dropIntoActive}
+              data-testid="edit-media-reference-active"
+            >
+              <div className="edit-media-reference-panel-header">
+                <span>Active references</span>
+                <span>{activeAssets.length}</span>
               </div>
-              <input
-                ref={fileInput}
-                type="file"
-                accept="image/*"
-                className="edit-media-reference-file-input"
-                onChange={handleUpload}
-                disabled={busy || uploadBusy}
-                data-testid="edit-media-reference-upload-input"
-              />
-            </div>
-            <div className="edit-media-reference-grid">
-              {referencesBusy ? (
-                <div className="edit-media-reference-empty">
-                  <Loader2 size={16} className="edit-media-reference-spinner" />
-                  Loading
+              <div className="edit-media-reference-list">
+                {referencesBusy ? (
+                  <div className="edit-media-reference-empty">
+                    <Loader2 size={16} className="edit-media-reference-spinner" />
+                    Loading
+                  </div>
+                ) : activeAssets.length > 0 ? (
+                  activeAssets.map((asset) => renderAssetCard(asset, true))
+                ) : (
+                  <div className="edit-media-reference-empty">No active references</div>
+                )}
+              </div>
+            </section>
+            <section
+              className="edit-media-reference-panel edit-media-reference-library-panel"
+              onDragOver={allowDrop}
+              onDrop={dropIntoLibrary}
+              data-testid="edit-media-reference-library"
+            >
+              <div className="edit-media-reference-panel-header">
+                <span>Asset library</span>
+                <div className="edit-media-reference-header-controls">
+                  <button
+                    type="button"
+                    className="edit-media-reference-upload"
+                    onClick={() => fileInput.current?.click()}
+                    disabled={busy || uploadBusy}
+                    data-testid="edit-media-reference-upload"
+                  >
+                    {uploadBusy ? <Loader2 size={14} className="edit-media-reference-spinner" /> : <Upload size={14} />}
+                    <span>{uploadBusy ? 'Uploading...' : 'Upload'}</span>
+                  </button>
                 </div>
-              ) : assets.length > 0 ? (
-                REFERENCE_LIBRARY_CATEGORIES.map(renderLibraryCategory)
-              ) : (
-                <div className="edit-media-reference-empty">No reference assets</div>
-              )}
-            </div>
-          </section>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept="image/*"
+                  className="edit-media-reference-file-input"
+                  onChange={handleUpload}
+                  disabled={busy || uploadBusy}
+                  data-testid="edit-media-reference-upload-input"
+                />
+              </div>
+              <div className="edit-media-reference-grid">
+                {referencesBusy ? (
+                  <div className="edit-media-reference-empty">
+                    <Loader2 size={16} className="edit-media-reference-spinner" />
+                    Loading
+                  </div>
+                ) : assets.length > 0 ? (
+                  REFERENCE_LIBRARY_CATEGORIES.map(renderLibraryCategory)
+                ) : (
+                  <div className="edit-media-reference-empty">No reference assets</div>
+                )}
+              </div>
+            </section>
+          </aside>
         </div>
         <div className="edit-media-modal-footer">
           <span className="edit-media-reference-submit-summary">
@@ -40793,6 +40945,8 @@ export function EditMediaModal({
       </div>
     </div>
   );
+
+  return createPortal(modal, document.body);
 }
 ```
 
@@ -42735,7 +42889,7 @@ function DemoTimelineStrip({
 
 import { useCallback, useEffect, useRef } from 'react';
 
-type GapAction = 'extend' | 'add_frame' | 'transition';
+type GapAction = 'extend' | 'add_frame' | 'upload_frame' | 'transition';
 
 interface Position { x: number; y: number; }
 
@@ -42748,9 +42902,10 @@ interface Props {
 }
 
 const ITEMS: Array<{ action: GapAction; key: string; label: string }> = [
-  { action: 'extend',     key: 'e', label: 'Extend left clip' },
-  { action: 'add_frame',  key: 'f', label: 'Add frame'        },
-  { action: 'transition', key: 't', label: 'Transition'       },
+  { action: 'extend',       key: 'e', label: 'Extend left clip' },
+  { action: 'add_frame',    key: 'f', label: 'Generate frame'   },
+  { action: 'upload_frame', key: 'u', label: 'Upload frame'     },
+  { action: 'transition',   key: 't', label: 'Transition'       },
 ];
 
 
@@ -53642,8 +53797,10 @@ import { GapContextMenu } from './GapContextMenu';
 import { RevertHistoryMenu } from './RevertHistoryMenu';
 import { TransitionClipsModal } from './TransitionClipsModal';
 import {
+  addFrame,
   listFrameRevisions,
   revertFrame as mediaToolsRevertFrame,
+  uploadFrameImage,
 } from '../services/mediaTools';
 import { dialogueCaptionForFrame, dialoguesForFrame } from '../lib/dialogueDisplay';
 
@@ -53976,6 +54133,7 @@ export function TimelineBar() {
   const edgeScrollLastTimestampRef = useRef<number | null>(null);
   const lockedWindowScrollYRef = useRef<number | null>(null);
   const [uploadTargetFrame, setUploadTargetFrame] = useState<string | null>(null);
+  const [uploadGapContext, setUploadGapContext] = useState<{ afterFrameId: string | null; beforeFrameId: string | null } | null>(null);
   const draftTimingsRef = useRef<Record<string, FrameTimingDraft>>({});
   const resizeStateRef = useRef<ResizeState | null>(null);
 
@@ -54487,12 +54645,31 @@ export function TimelineBar() {
   const [historyFrameId, setHistoryFrameId] = useState<string | null>(null);
   const [addFrameModal, setAddFrameModal] = useState<{ afterFrameId: string | null; beforeFrameId: string | null } | null>(null);
   const [actionStatus, setActionStatus] = useState<string | null>(null);
+  const actionStatusTimerRef = useRef<number | null>(null);
   const [revisionAvailability, setRevisionAvailability] = useState<Record<string, boolean>>({});
 
   const projectId = currentProject?.id ?? null;
 
   const dismissClipMenu = useCallback(() => setClipMenu(null), []);
   const dismissGapMenu = useCallback(() => setGapMenu(null), []);
+  const clearActionStatusTimer = useCallback(() => {
+    if (actionStatusTimerRef.current !== null) {
+      window.clearTimeout(actionStatusTimerRef.current);
+      actionStatusTimerRef.current = null;
+    }
+  }, []);
+  const showActionStatus = useCallback((message: string | null, timeoutMs = 4000) => {
+    clearActionStatusTimer();
+    setActionStatus(message);
+    if (message && timeoutMs > 0) {
+      actionStatusTimerRef.current = window.setTimeout(() => {
+        actionStatusTimerRef.current = null;
+        setActionStatus((current) => (current === message ? null : current));
+      }, timeoutMs);
+    }
+  }, [clearActionStatusTimer]);
+
+  useEffect(() => clearActionStatusTimer, [clearActionStatusTimer]);
 
   // Gap-tool snap calculation. Walks the rendered frame thumbs and picks
   // the nearest gap edge to the cursor — between thumbs (canonical gap),
@@ -54617,14 +54794,13 @@ export function TimelineBar() {
   );
 
   const handleGapMenuChoose = useCallback(
-    (action: 'extend' | 'add_frame' | 'transition') => {
+    (action: 'extend' | 'add_frame' | 'upload_frame' | 'transition') => {
       const gap = gapMenu;
       setGapMenu(null);
       if (action === 'extend') {
         const target = gap?.leftFrameId ?? gap?.rightFrameId ?? null;
         if (!target) {
-          setActionStatus('extend: no clip to the left of this gap');
-          window.setTimeout(() => setActionStatus(null), 4000);
+          showActionStatus('extend: no clip to the left of this gap');
           return;
         }
         setExtendModalFrameId(target);
@@ -54632,8 +54808,7 @@ export function TimelineBar() {
       }
       if (action === 'transition') {
         if (!gap?.leftFrameId || !gap?.rightFrameId) {
-          setActionStatus('transition: requires a clip on both sides of the gap');
-          window.setTimeout(() => setActionStatus(null), 4000);
+          showActionStatus('transition: requires a clip on both sides of the gap');
           return;
         }
         setTransitionModal({ leftFrameId: gap.leftFrameId, rightFrameId: gap.rightFrameId });
@@ -54646,10 +54821,17 @@ export function TimelineBar() {
         });
         return;
       }
-      setActionStatus(`${action} — not yet wired`);
-      window.setTimeout(() => setActionStatus(null), 4000);
+      if (action === 'upload_frame') {
+        setUploadGapContext({
+          afterFrameId: gap?.leftFrameId ?? null,
+          beforeFrameId: gap?.rightFrameId ?? null,
+        });
+        fileInputRef.current?.click();
+        return;
+      }
+      showActionStatus(`${action} — not yet wired`);
     },
-    [gapMenu],
+    [gapMenu, showActionStatus],
   );
 
   const refreshAfterMutation = useCallback(async () => {
@@ -54691,8 +54873,7 @@ export function TimelineBar() {
       if (action === 'transition_after') {
         const context = getVideoClipActionContext(frameId);
         if (!context?.nextClipFrameId) {
-          setActionStatus('transition: requires another video clip after this one');
-          window.setTimeout(() => setActionStatus(null), 4000);
+          showActionStatus('transition: requires another video clip after this one');
           return;
         }
         setTransitionModal({
@@ -54709,27 +54890,29 @@ export function TimelineBar() {
         setRegenerateModalFrameId(frameId);
         return;
       }
+      if (action === 'upload_frame') {
+        setUploadTargetFrame(frameId);
+        fileInputRef.current?.click();
+        return;
+      }
       if (action === 'history') {
         setHistoryFrameId(frameId);
         return;
       }
       if (action === 'revert' && revisionAvailability[frameId] !== true) {
-        setActionStatus('revert unavailable: no prior revisions');
-        window.setTimeout(() => setActionStatus(null), 4000);
+        showActionStatus('revert unavailable: no prior revisions');
         return;
       }
-      setActionStatus(`${action}…`);
+      showActionStatus(`${action}…`, 0);
       try {
         await mediaToolsRevertFrame(projectId, frameId);
         await refreshAfterMutation();
-        setActionStatus(`${action} ✓`);
+        showActionStatus(`${action} ✓`);
       } catch (err) {
-        setActionStatus(`${action} failed: ${err instanceof Error ? err.message : String(err)}`);
-      } finally {
-        window.setTimeout(() => setActionStatus(null), 4000);
+        showActionStatus(`${action} failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
-    [clipMenu, getVideoClipActionContext, projectId, refreshAfterMutation, revisionAvailability],
+    [clipMenu, getVideoClipActionContext, projectId, refreshAfterMutation, revisionAvailability, showActionStatus],
   );
 
   useEffect(() => {
@@ -54967,9 +55150,12 @@ export function TimelineBar() {
       return;
     }
     try {
-      await API.timeline.uploadFrame(currentProject.id, frameId, file);
-      const snapshot = await API.workspace.get(currentProject.id);
-      hydrateWorkspace(snapshot);
+      const result = await uploadFrameImage(currentProject.id, frameId, file);
+      if (result.image_url) {
+        updateFrameImage(result.frame_id, result.image_url, result.thumbnail_url);
+      }
+      showActionStatus('upload ✓');
+      void refreshAfterMutation();
     } catch (error) {
       console.error('Failed to upload frame image:', error);
       toast.error('Frame upload failed', {
@@ -55460,13 +55646,48 @@ export function TimelineBar() {
         ref={fileInputRef}
         type="file"
         accept="image/*"
+        multiple
         style={{ display: 'none' }}
         onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (file && uploadTargetFrame) {
-            void handleFileUpload(uploadTargetFrame, file);
+          const files = event.target.files;
+          if (!files || files.length === 0) {
+            setUploadTargetFrame(null);
+            setUploadGapContext(null);
+            return;
           }
+          if (uploadTargetFrame && files[0]) {
+            void handleFileUpload(uploadTargetFrame, files[0]);
+          } else if (uploadGapContext && currentProject) {
+            void (async () => {
+              const gapCtx = uploadGapContext;
+              let lastFrameId: string | null = gapCtx.afterFrameId;
+              let uploaded = 0;
+              for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                if (!file) continue;
+                try {
+                  const result = await addFrame(currentProject.id, {
+                    prompt: file.name,
+                    after_frame_id: lastFrameId,
+                    before_frame_id: i === 0 ? gapCtx.beforeFrameId : null,
+                  });
+                  await uploadFrameImage(currentProject.id, result.frame_id, file);
+                  lastFrameId = result.frame_id;
+                  uploaded++;
+                } catch (err) {
+                  showActionStatus(`upload failed at ${i + 1}/${files.length}: ${err instanceof Error ? err.message : String(err)}`);
+                  break;
+                }
+              }
+              if (uploaded > 0) {
+                showActionStatus(`${uploaded} frame${uploaded > 1 ? 's' : ''} uploaded ✓`, 6000);
+                void refreshAfterMutation();
+              }
+            })();
+          }
+          event.target.value = '';
           setUploadTargetFrame(null);
+          setUploadGapContext(null);
         }}
       />
 
@@ -55655,9 +55876,8 @@ export function TimelineBar() {
             if (result.image_url) {
               updateFrameImage(result.frame_id, result.image_url, result.thumbnail_url);
             }
-            setActionStatus('edit ✓');
+            showActionStatus('edit ✓');
             void refreshAfterMutation();
-            window.setTimeout(() => setActionStatus(null), 4000);
           }}
           onClose={() => setEditModalFrameId(null)}
         />
@@ -55674,9 +55894,8 @@ export function TimelineBar() {
             if (result.image_url) {
               updateFrameImage(result.frame_id, result.image_url, result.thumbnail_url);
             }
-            setActionStatus('regenerate ✓');
+            showActionStatus('regenerate ✓');
             void refreshAfterMutation();
-            window.setTimeout(() => setActionStatus(null), 4000);
           }}
           onClose={() => setRegenerateModalFrameId(null)}
         />
@@ -55687,9 +55906,8 @@ export function TimelineBar() {
           frameId={extendModalFrameId}
           onSuccess={(_commit, added) => {
             setExtendModalFrameId(null);
-            setActionStatus(`extend ✓ +${added}s`);
+            showActionStatus(`extend ✓ +${added}s`, 5000);
             void refreshAfterMutation();
-            window.setTimeout(() => setActionStatus(null), 5000);
           }}
           onClose={() => setExtendModalFrameId(null)}
         />
@@ -55701,8 +55919,7 @@ export function TimelineBar() {
           rightFrameId={transitionModal.rightFrameId}
           onSuccess={(outputRel) => {
             setTransitionModal(null);
-            setActionStatus(`transition ✓ → ${outputRel}`);
-            window.setTimeout(() => setActionStatus(null), 6000);
+            showActionStatus(`transition ✓ → ${outputRel}`, 6000);
           }}
           onClose={() => setTransitionModal(null)}
         />
@@ -55713,9 +55930,8 @@ export function TimelineBar() {
           frameId={historyFrameId}
           onRestored={(idx) => {
             setHistoryFrameId(null);
-            setActionStatus(`restored rev_${idx} ✓`);
+            showActionStatus(`restored rev_${idx} ✓`, 5000);
             void refreshAfterMutation();
-            window.setTimeout(() => setActionStatus(null), 5000);
           }}
           onClose={() => setHistoryFrameId(null)}
         />
@@ -55728,12 +55944,11 @@ export function TimelineBar() {
           onSuccess={(res) => {
             setAddFrameModal(null);
             if (res.inserted_in_manifest) {
-              setActionStatus(`frame ✓ ${res.frame_id} @ seq ${res.sequence_index}`);
+              showActionStatus(`frame ✓ ${res.frame_id} @ seq ${res.sequence_index}`, 6000);
               void refreshAfterMutation();
             } else {
-              setActionStatus(`frame ✓ ${res.frame_id} (file only — manifest splice failed)`);
+              showActionStatus(`frame ✓ ${res.frame_id} (file only — manifest splice failed)`, 6000);
             }
-            window.setTimeout(() => setActionStatus(null), 6000);
           }}
           onClose={() => setAddFrameModal(null)}
         />
@@ -58021,6 +58236,61 @@ export function WorkerOverlay() {
       </div>
     </div>
   );
+}
+```
+
+## `apps/morpheus-studio/src/components/referenceAssetFilters.ts`
+
+```typescript
+import type { FrameReferenceAsset } from '../services/mediaTools';
+
+export type ReferenceLibraryCategory = 'cast' | 'prop' | 'location' | 'frame' | 'custom' | 'image';
+
+export const REFERENCE_LIBRARY_CATEGORIES: Array<{ value: ReferenceLibraryCategory; label: string }> = [
+  { value: 'cast', label: 'Cast' },
+  { value: 'prop', label: 'Props' },
+  { value: 'location', label: 'Locations' },
+  { value: 'frame', label: 'Frames' },
+  { value: 'custom', label: 'Uploads' },
+  { value: 'image', label: 'Other' },
+];
+
+export const DEFAULT_EXPANDED_REFERENCE_CATEGORIES = new Set<ReferenceLibraryCategory>(
+  REFERENCE_LIBRARY_CATEGORIES.map((category) => category.value),
+);
+
+export function referenceAssetCategory(asset: FrameReferenceAsset): ReferenceLibraryCategory {
+  const kind = String(asset.kind || '').toLowerCase();
+  if (kind === 'cast' || kind === 'cast_asset') return 'cast';
+  if (kind === 'prop' || kind === 'props' || kind === 'prop_asset') return 'prop';
+  if (kind === 'location' || kind === 'locations' || kind === 'location_asset') return 'location';
+  if (kind === 'frame' || kind === 'frames' || kind === 'frame_image') return 'frame';
+  if (kind === 'custom') return 'custom';
+
+  const rel = String(asset.rel_path || '').replace(/\\/g, '/');
+  if (rel.startsWith('cast/')) return 'cast';
+  if (rel.startsWith('props/')) return 'prop';
+  if (rel.startsWith('locations/')) return 'location';
+  if (rel.startsWith('frames/composed/')) return 'frame';
+  if (rel.startsWith('media_tools/references/')) return 'custom';
+  return 'image';
+}
+
+export function groupedReferenceAssets(
+  assets: FrameReferenceAsset[],
+): Record<ReferenceLibraryCategory, FrameReferenceAsset[]> {
+  const grouped: Record<ReferenceLibraryCategory, FrameReferenceAsset[]> = {
+    cast: [],
+    prop: [],
+    location: [],
+    frame: [],
+    custom: [],
+    image: [],
+  };
+  for (const asset of assets) {
+    grouped[referenceAssetCategory(asset)].push(asset);
+  }
+  return grouped;
 }
 ```
 
@@ -83095,6 +83365,19 @@ export async function uploadAddFrameReferenceAsset(
   return normalizeFrameReferenceUploadResponse(payload);
 }
 
+export async function uploadFrameImage(
+  projectId: string,
+  frameId: string,
+  file: File,
+): Promise<FrameMutationResult> {
+  const form = new FormData();
+  form.append('image', file);
+  return bridgeFetch<FrameMutationResult>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/upload`,
+    { method: 'POST', body: form },
+  ).then(normalizeFrameMutationResult);
+}
+
 export async function editFrame(
   projectId: string,
   frameId: string,
@@ -86796,6 +87079,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "video_extended",
     "video_generated",
     "video_generation_failed",
+    "video_transition_generated",
     "websocket_failed",
     "worker_correlation_bound",
     "worker_graph_snapshot_fetch_failed",
@@ -88670,6 +88954,43 @@ CREATIVE_FREEDOM_CONTRACTS: dict[str, dict[str, str]] = {
 DEFAULT_CREATIVE_FREEDOM = "balanced"
 DEFAULT_FRAME_BUDGET: int | None = None
 
+CREATIVE_FREEDOM_TIERS: tuple[str, ...] = ("strict", "balanced", "creative", "unbounded")
+
+# Aliases that older UIs / saved projects may carry. Mapped onto the canonical
+# tier so contract lookup and dialogue-policy enforcement never silently fall
+# back to ``balanced`` for a value that clearly meant something else.
+_CREATIVE_FREEDOM_ALIASES: dict[str, str] = {
+    "none": "strict",
+    "off": "strict",
+    "low": "strict",
+    "faithful": "strict",
+    "literal": "strict",
+    "verbatim": "strict",
+    "medium": "balanced",
+    "default": "balanced",
+    "high": "creative",
+    "loose": "creative",
+    "unbound": "unbounded",
+    "wild": "unbounded",
+    "free": "unbounded",
+    "full": "unbounded",
+    "max": "unbounded",
+    "maximum": "unbounded",
+}
+
+
+def normalize_creative_freedom_tier(value: Any) -> str:
+    """Resolve any onboarding creative-freedom value to a canonical tier.
+
+    Returns one of ``CREATIVE_FREEDOM_TIERS``. Unknown values fall back to
+    ``DEFAULT_CREATIVE_FREEDOM`` (``balanced``).
+    """
+    normalized = str(value or "").strip().lower()
+    if normalized in CREATIVE_FREEDOM_TIERS:
+        return normalized
+    return _CREATIVE_FREEDOM_ALIASES.get(normalized, DEFAULT_CREATIVE_FREEDOM)
+
+
 DEFAULT_DIALOGUE_WORKFLOW: dict = {
     "enabled": True,
     "version": "deterministic-dialogue-validation-v1",
@@ -88715,7 +89036,7 @@ DEFAULT_DIALOGUE_WORKFLOW: dict = {
 
 
 def creative_freedom_contract(tier: str) -> dict[str, str]:
-    normalized = (tier or "").strip().lower()
+    normalized = normalize_creative_freedom_tier(tier)
     return deepcopy(
         CREATIVE_FREEDOM_CONTRACTS.get(normalized, CREATIVE_FREEDOM_CONTRACTS[DEFAULT_CREATIVE_FREEDOM])
     )
@@ -107506,6 +107827,26 @@ POSTs to `/internal/extend-video` using Grok video extension on Replicate.
 
 ---
 
+## `sw_generate_transition`
+
+POSTs to `/internal/generate-video-transition` using Seedance clip-to-clip
+video references.
+
+```
+./sw_generate_transition --prev-video video/transitions/sources/f_001__f_002_tail.mp4 --next-video video/transitions/sources/f_001__f_002_head.mp4 --prompt "bridge the motion without new dialogue" --out video/transitions/f_001__f_002.mp4
+```
+
+| Arg | Required | Description |
+|---|---|---|
+| `--prev-video` | yes | Previous clip tail reference |
+| `--next-video` | yes | Next clip head reference |
+| `--prompt` | yes | Transition prompt |
+| `--out` | yes | Project-relative output video artifact path |
+| `--duration` | no | Duration in seconds, or `-1` for model-chosen |
+| `--resolution` | no | Seedance output resolution |
+
+---
+
 ## `skill_extract_last_frame`
 
 Extracts the last frame of a video using `ffmpeg`.
@@ -111756,6 +112097,7 @@ import os
 import time
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -111794,8 +112136,9 @@ def _derive_versioned_output(rel_path: str, output_format: str) -> str:
     base, dot, _ = rel_path.rpartition(".")
     stem = base or rel_path
     ts = time.strftime("%Y%m%d%H%M%S")
+    uid = uuid4().hex[:8]
     suffix = output_format.lower().lstrip(".") or "png"
-    return f"{stem}_edit_{ts}.{suffix}"
+    return f"{stem}_edit_{ts}_{uid}.{suffix}"
 
 
 def _build_enriched_prompt(user_prompt: str, enrichment_context: dict[str, Any]) -> str:
@@ -111869,8 +112212,16 @@ async def run_edit_media(
         if own_client:
             await client.aclose()
 
+    # Always use the pre-computed output_rel rather than the sidecar's
+    # returned path — symlink resolution or non-canonical paths from the
+    # sidecar can cause commit_chunk_edits to fail with FileNotFoundError.
+    output_rel_resolved = output_rel
     output_path_from_result = result.get("path") or output_abs
-    output_rel_resolved = os.path.relpath(output_path_from_result, project_dir_str)
+    if output_path_from_result != output_abs and os.path.isfile(output_path_from_result):
+        # Sidecar wrote to a different location; copy to expected path.
+        os.makedirs(os.path.dirname(output_abs), exist_ok=True)
+        if not os.path.isfile(output_abs):
+            os.replace(output_path_from_result, output_abs)
 
     edited_media_ref = MediaRef(
         project_id=inp.media_ref.project_id,
@@ -112026,6 +112377,7 @@ import os
 import time
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -112057,8 +112409,9 @@ def _derive_versioned_output(rel_path: str, output_format: str) -> str:
     base, _, _ = rel_path.rpartition(".")
     stem = base or rel_path
     ts = time.strftime("%Y%m%d%H%M%S")
+    uid = uuid4().hex[:8]
     suffix = output_format.lower().lstrip(".") or "png"
-    return f"{stem}_regen_{ts}.{suffix}"
+    return f"{stem}_regen_{ts}_{uid}.{suffix}"
 
 
 async def run_regenerate_media(
@@ -112109,8 +112462,15 @@ async def run_regenerate_media(
         if own:
             await client.aclose()
 
+    # Always use the pre-computed output_rel rather than the sidecar's
+    # returned path — symlink resolution or non-canonical paths from the
+    # sidecar can cause commit_chunk_edits to fail with FileNotFoundError.
+    output_rel_resolved = output_rel
     output_path_from_result = result.get("path") or output_abs
-    output_rel_resolved = os.path.relpath(output_path_from_result, project_dir_str)
+    if output_path_from_result != output_abs and os.path.isfile(output_path_from_result):
+        os.makedirs(os.path.dirname(output_abs), exist_ok=True)
+        if not os.path.isfile(output_abs):
+            os.replace(output_path_from_result, output_abs)
     new_media_ref = MediaRef(
         project_id=inp.media_ref.project_id,
         media_id=f"{inp.media_ref.media_id}@regen_{int(time.time())}",
@@ -113695,6 +114055,152 @@ def _handle_prediction_failure(resp, prompt, out_path):
         print(f"  ACTION_REQUIRED: This error is not retryable. Skip this asset and log the failure.")
 
     sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/sw_generate_transition`
+
+```
+#!/usr/bin/env python3
+"""sw_generate_transition - POST to /internal/generate-video-transition."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+
+import httpx
+
+
+PROJECT_DIR_DEFAULT = os.getcwd()
+HTTP_TIMEOUT_S = float(os.environ.get("SCREENWIRE_VIDEO_HTTP_TIMEOUT", "1800"))
+
+
+def _emit_marker(marker_type: str, **fields: object) -> None:
+    parts = [f"[{marker_type}]"]
+    for key, value in fields.items():
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch.isspace() for ch in text) or "=" in text:
+            text = '"' + text.replace('"', "'") + '"'
+        parts.append(f"{key}={text}")
+    print(" ".join(parts), flush=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate a transition video via the Morpheus Wire runtime API.")
+    parser.add_argument("--prev-video", required=True, help="Previous clip excerpt path")
+    parser.add_argument("--next-video", required=True, help="Next clip excerpt path")
+    parser.add_argument("--prompt", required=True, help="Transition generation prompt")
+    parser.add_argument("--out", required=True, help="Output video artifact path")
+    parser.add_argument("--transition-id", default="", help="Canonical transition ID for telemetry")
+    parser.add_argument("--duration", type=int, default=-1, help="Duration in seconds, or -1 for model-chosen")
+    parser.add_argument("--resolution", default="480p", help="Output resolution")
+    parser.add_argument("--model", default="bytedance/seedance-2.0-fast", help="Replicate model")
+    parser.add_argument("--generate-audio", action="store_true", help="Enable model-native audio generation")
+    parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID")
+    parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label")
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+
+    def resolve(path: str) -> str:
+        return path if os.path.isabs(path) else os.path.join(project_dir, path)
+
+    out_abs = resolve(args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+    transition_id = args.transition_id or os.path.splitext(os.path.basename(out_abs))[0]
+    body = {
+        "prompt": args.prompt,
+        "previous_video_path": resolve(args.prev_video),
+        "next_video_path": resolve(args.next_video),
+        "output_path": out_abs,
+        "transition_id": transition_id,
+        "duration": args.duration,
+        "resolution": args.resolution,
+        "model": args.model,
+        "generate_audio": bool(args.generate_audio),
+        "run_id": args.run_id or None,
+        "phase": args.phase,
+    }
+
+    _emit_marker(
+        "ACTIVITY",
+        kind="video_transition",
+        id=transition_id,
+        action="generate",
+        endpoint="generate-video-transition",
+        duration=args.duration,
+        resolution=args.resolution,
+    )
+    started = time.monotonic()
+    try:
+        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
+        resp = httpx.post(
+            f"{server_url}/internal/generate-video-transition",
+            json=body,
+            timeout=HTTP_TIMEOUT_S,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    except httpx.HTTPError as exc:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="video_transition",
+            id=transition_id,
+            status="failed",
+            error_type="HTTPError",
+            duration_ms=duration_ms,
+        )
+        print(f"ERROR: HTTP request failed: {exc}")
+        response = getattr(exc, "response", None)
+        if response is not None:
+            try:
+                print(response.text)
+            except Exception:
+                pass
+        sys.exit(1)
+    except Exception as exc:  # noqa: BLE001
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="video_transition",
+            id=transition_id,
+            status="failed",
+            error_type=type(exc).__name__,
+            duration_ms=duration_ms,
+        )
+        print(f"ERROR: {exc}")
+        sys.exit(1)
+
+    duration_ms = int((time.monotonic() - started) * 1000)
+    model_used = str(data.get("model") or "") if isinstance(data, dict) else ""
+    _emit_marker(
+        "CHECKPOINT",
+        kind="video_transition",
+        id=transition_id,
+        status="succeeded",
+        path=(
+            os.path.relpath(out_abs, project_dir)
+            if os.path.commonpath([project_dir, out_abs]) == project_dir
+            else os.path.basename(out_abs)
+        ),
+        model=model_used,
+        duration_ms=duration_ms,
+    )
+    print(f"SUCCESS: Transition generated -> {out_abs}")
+    print(f"  duration: {args.duration}s")
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if key != "output_path":
+                print(f"  {key}: {value}")
 
 
 if __name__ == "__main__":
@@ -119076,6 +119582,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.screenwire_contracts import (
+    creative_freedom_contract,
+    normalize_creative_freedom_tier,
+)
 from pipeline.graph.narrative_graph import NarrativeGraph
 from pipeline.graph.schema import BeatNode, CastNode, FrameNode, LocationNode, PropNode, SubLocationNode, WorldContext
 from pipeline.graph.schema_support import (
@@ -119304,6 +119814,35 @@ def build_scene_context_pack(
 # ─── Frame Context Pack (§4.5.5) ─────────────────────────────────────────────
 
 
+def _creative_freedom_policy(graph: NarrativeGraph) -> dict[str, Any]:
+    """Canonical creative-freedom policy carried to every context pack.
+
+    Mirrors the legacy "Creative Freedom (Extracted)" block so frame/video
+    agents always see the tier, permission, and (critically) the failure
+    modes that tell them how to avoid drift. Blanks fall back to the tier
+    contract so the policy is never empty.
+    """
+    project = graph.project
+    tier = normalize_creative_freedom_tier(getattr(project, "creative_freedom", ""))
+    contract = creative_freedom_contract(tier)
+    return {
+        "creative_freedom": tier,
+        "permission": (
+            str(getattr(project, "creative_freedom_permission", "") or "").strip()
+            or contract["permission"]
+        ),
+        "failure_modes": (
+            str(getattr(project, "creative_freedom_failure_modes", "") or "").strip()
+            or contract["failure_modes"]
+        ),
+        "dialogue_policy": (
+            str(getattr(project, "dialogue_policy", "") or "").strip()
+            or contract["dialogue_policy"]
+        ),
+        "can_create_dialogue": tier in {"creative", "unbounded"},
+    }
+
+
 def build_frame_context_pack(
     graph: NarrativeGraph,
     frame_id: str,
@@ -119330,6 +119869,7 @@ def build_frame_context_pack(
             "spatial_relations": [],
             "cast_to_cast_relations": [],
             "sensitivity_hints": None,
+            "creative_freedom_policy": _creative_freedom_policy(graph),
         }
 
     beat_id = (
@@ -119484,6 +120024,7 @@ def build_frame_context_pack(
             if frame.sensitivity_hints is not None
             else None
         ),
+        "creative_freedom_policy": _creative_freedom_policy(graph),
     }
 
 
@@ -119525,6 +120066,108 @@ if __name__ == "__main__":
     _dialogue.main()
 else:
     sys.modules[__name__] = _dialogue
+```
+
+## `pipeline/graph/directional.py`
+
+```python
+"""Deterministic directional engine.
+
+Single source of truth that anchors a frame's camera facing
+(``cam_direction`` from the Scene Stager) to:
+
+  * the location's matching directional view text
+    (``northfacing`` / ``southfacing`` / ``eastfacing`` / ``westfacing`` /
+    ``exterior_view`` on ``LocationNode`` / ``SubLocationNode``), and
+  * world-space cardinal positions for on-screen subjects
+    (via ``SPATIAL_WORLD_MAP`` consumers).
+
+Stage 2 (Frame Contract Writer), Stage 5 (prompt assembler) and the
+reference collector all call into this module so they select the SAME
+view for a given camera facing instead of each guessing independently.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+# Horizontal cam_direction tokens map to an authored directional view
+# field. "above" (overhead establishing) borrows the exterior vista; "low"
+# is a vertical angle with no cardinal wall, so it resolves to no override
+# and callers keep the base/establishing description.
+CAM_DIRECTION_TO_VIEW_ATTR: dict[str, str] = {
+    "north": "northfacing",
+    "south": "southfacing",
+    "east": "eastfacing",
+    "west": "westfacing",
+    "above": "exterior_view",
+}
+
+# Full Scene-Stager cam_direction vocabulary (must match
+# ``phase2_node_rep.CAM_DIRECTION_VOCAB``).
+CAMERA_FACING_TOKENS = [REDACTED]
+    {"north", "south", "east", "west", "above", "low"}
+)
+
+# Non-canonical spellings accepted elsewhere (``phase2_node_rep`` cam
+# normalization, Stage-1 blueprints). Kept in sync so a legacy alias still
+# anchors a directional view instead of silently losing orientation.
+_CAMERA_FACING_ALIASES = {
+    "overhead": "above",
+    "top": "above",
+    "high": "above",
+    "ground": "low",
+    "floor": "low",
+}
+
+
+def normalize_camera_facing(value: Any) -> str:
+    """Normalize an authored camera-facing value to a canonical token.
+
+    Accepts e.g. ``"North"``, ``"camera_facing_west"``, ``"east_facing"``,
+    ``"camera facing west"``, and aliases like ``"overhead"`` / ``"ground"``.
+    Returns one of the ``CAMERA_FACING_TOKENS`` or ``""`` when unknown.
+    """
+    raw = str(value or "").strip().lower()
+    if not raw:
+        return ""
+    prefix = "camera_facing_"
+    if raw.startswith(prefix):
+        raw = raw[len(prefix):]
+    raw = raw.replace("facing", " ")
+    for token in re.split(r"[\s_-]+", raw):
+        token = _CAMERA_FACING_ALIASES.get(token, token)
+        if token in CAMERA_FACING_TOKENS:
+            return token
+    return ""
+
+
+def _view_field(location_like: Any, attr: str) -> str:
+    if location_like is None or not attr:
+        return ""
+    if isinstance(location_like, dict):
+        return str(location_like.get(attr) or "").strip()
+    return str(getattr(location_like, attr, "") or "").strip()
+
+
+def resolve_directional_view(location_like: Any, camera_facing: Any) -> dict[str, str]:
+    """Resolve the location view that matches a camera facing.
+
+    Args:
+        location_like: a ``LocationNode`` / ``SubLocationNode`` (or a dict
+            carrying ``northfacing`` / … / ``exterior_view`` keys).
+        camera_facing: the frame's camera facing (any accepted spelling).
+
+    Returns a dict with:
+        ``camera_facing`` — normalized token (may be ``""``),
+        ``view_attr``     — resolved location attribute (may be ``""``),
+        ``view_text``     — the authored directional description (may be ``""``).
+    """
+    facing = normalize_camera_facing(camera_facing)
+    attr = CAM_DIRECTION_TO_VIEW_ATTR.get(facing, "")
+    view_text = _view_field(location_like, attr)
+    return {"camera_facing": facing, "view_attr": attr, "view_text": view_text}
 ```
 
 ## `pipeline/graph/errors.py`
@@ -120061,6 +120704,22 @@ def _frame_sequence(graph: NarrativeGraph) -> list[tuple[str, FrameNode]]:
     return [(frame_id, graph.frames[frame_id]) for frame_id in ordered_ids]
 
 
+def _frame_span_index(graph: NarrativeGraph) -> dict[str, int]:
+    """Map every frame to its global position for span checks.
+
+    Ordered by ``FrameNode.sequence_index`` (the canonical global ordering,
+    enforced monotonic with ``frame_order``) so span coverage stays correct
+    even when ``graph.frame_order`` is incomplete. Built once per
+    ``frame_dialogue_records`` call and reused for O(1) membership tests on the
+    per-frame prompt-assembly hot path.
+    """
+    ordered = sorted(
+        graph.frames,
+        key=lambda fid: getattr(graph.frames[fid], "sequence_index", 0) or 0,
+    )
+    return {fid: idx for idx, fid in enumerate(ordered)}
+
+
 def _legacy_dialogue_sequence(graph: NarrativeGraph) -> Iterable[tuple[str, Any]]:
     seen: set[str] = set()
     for dialogue_id in graph.dialogue_order:
@@ -120213,6 +120872,31 @@ def iter_frame_dialogue_records(
         yield legacy_dialogue_record(dialogue_id, dialogue)
 
 
+def _frame_in_span(
+    frame_index: dict[str, int],
+    frame_id: str,
+    start_frame: str,
+    end_frame: str,
+) -> bool:
+    """True if ``frame_id`` falls within the inclusive [start, end] frame span.
+
+    ``frame_index`` is a precomputed ``frame_id -> position`` map built from the
+    complete frame ordering (see ``_ordered_frame_ids``). Using a shared map
+    keeps the check O(1) on the per-frame prompt-assembly hot path and avoids
+    silently dropping coverage when ``graph.frame_order`` is incomplete.
+    """
+    if not start_frame or not end_frame:
+        return False
+    if frame_id in (start_frame, end_frame):
+        return True
+    fi = frame_index.get(frame_id)
+    si = frame_index.get(start_frame)
+    ei = frame_index.get(end_frame)
+    if fi is None or si is None or ei is None:
+        return False
+    return si <= fi <= ei
+
+
 def frame_dialogue_records(
     graph: NarrativeGraph,
     frame_id: str,
@@ -120221,6 +120905,7 @@ def frame_dialogue_records(
 ) -> list[dict[str, Any]]:
     frame = graph.frames.get(frame_id)
     linked_dialogue_ids = set(frame_dialogue_ids(frame)) if frame is not None else set()
+    frame_index = _frame_span_index(graph)
     return [
         record
         for record in iter_frame_dialogue_records(
@@ -120231,6 +120916,12 @@ def frame_dialogue_records(
         or record.get("frame_id") == frame_id
         or record.get("primary_visual_frame") == frame_id
         or frame_id in set(record.get("reaction_frame_ids") or [])
+        or _frame_in_span(
+            frame_index,
+            frame_id,
+            str(record.get("start_frame") or ""),
+            str(record.get("end_frame") or ""),
+        )
     ]
 
 
@@ -121537,6 +122228,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from pipeline.graph.api import get_frame_cast_records
+from pipeline.graph.directional import normalize_camera_facing
 from pipeline.graph.frame_dialogue import dialogue_records_by_id
 try:
     from pipeline.graph.manifest_parser_v3 import parse_manifest_v3 as _parse_manifest_v3
@@ -125076,10 +125768,8 @@ def extract_frame_markers(
                 time_of_day=current_time_of_day,
                 cast_visible=frame_cast_states,
                 cast_ids=list(cast_ids),
-                background_visual_description=_join_prompt_parts(
-                    f"camera facing {cam}" if cam else "",
-                    marker_fields.get('background_action', '').strip(),
-                ),
+                camera_facing=normalize_camera_facing(cam),
+                background_visual_description=marker_fields.get('background_action', '').strip(),
                 sfx_description=marker_fields.get('background_sound', '').strip(),
                 provenance=_make_provenance(
                     source_text[:200] if source_text else marker_content or "(cc_parser)"
@@ -127744,7 +128434,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional, Protocol
 
-from core.screenwire_contracts import normalize_frame_budget
+from core.screenwire_contracts import (
+    creative_freedom_contract,
+    normalize_creative_freedom_tier,
+    normalize_frame_budget,
+)
+from pipeline.graph.directional import resolve_directional_view
 from pipeline.graph.progress_markers import (
     emit_activity,
     emit_checkpoint,
@@ -128663,16 +129358,28 @@ def _node_rep_frame_budget_total(onboarding: dict[str, Any], scene_count: int) -
 
 
 def _dialogue_policy_from_onboarding(onboarding: dict[str, Any]) -> dict[str, Any]:
-    tier = str(onboarding.get("creativeFreedom") or onboarding.get("creative_freedom") or "balanced").strip().lower()
-    if tier == "unbound":
-        tier = "unbounded"
-    if tier not in {"strict", "balanced", "creative", "unbounded"}:
-        tier = "balanced"
+    tier = normalize_creative_freedom_tier(
+        onboarding.get("creativeFreedom") or onboarding.get("creative_freedom")
+    )
+    contract = creative_freedom_contract(tier)
     can_create = tier in {"creative", "unbounded"}
     return {
         "creative_freedom": tier,
-        "dialogue_policy": str(onboarding.get("dialoguePolicy") or onboarding.get("dialogue_policy") or "").strip(),
-        "creative_freedom_permission": str(onboarding.get("creativeFreedomPermission") or onboarding.get("creative_freedom_permission") or "").strip(),
+        "dialogue_policy": str(
+            onboarding.get("dialoguePolicy")
+            or onboarding.get("dialogue_policy")
+            or contract["dialogue_policy"]
+        ).strip(),
+        "creative_freedom_permission": str(
+            onboarding.get("creativeFreedomPermission")
+            or onboarding.get("creative_freedom_permission")
+            or contract["permission"]
+        ).strip(),
+        "creative_freedom_failure_modes": str(
+            onboarding.get("creativeFreedomFailureModes")
+            or onboarding.get("creative_freedom_failure_modes")
+            or contract["failure_modes"]
+        ).strip(),
         "can_create_dialogue": can_create,
         "rule": (
             "Creative/unbounded tier: new dialogue may be created directly from story context, scene subtext, and frame intent. Do not rely on source-line coordinates or gist handoff; every spoken turn must be emitted as full dialogue text on exactly one frame."
@@ -128857,6 +129564,7 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
         if cid not in aggregate_cast_ids
     }
     prop_seeds = _parse_prop_seeds(skeleton)
+    location_seeds = _parse_location_seeds(skeleton)
 
     # Story sections — parse ///BEAT blocks, with ///SCENE retained as input compatibility.
     scenes = _parse_scene_blocks(parse_source, manifest, onboarding, scene_map)
@@ -128972,6 +129680,7 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
             pid: prop_seeds.get(pid, {})
             for pid in (scene.get("prop_in_scene") or prop_roster)
         }
+        scene["location_seeds"] = location_seeds
     frame_budget_total = _node_rep_frame_budget_total(onboarding, len(scenes))
 
     world_lock = (manifest.get("worldGrounding") or {}) if isinstance(manifest, dict) else {}
@@ -128983,6 +129692,7 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
         "context_files": context_files,
         "cast_seeds": cast_seeds,
         "prop_seeds": prop_seeds,
+        "location_seeds": location_seeds,
         "frame_budget_total": frame_budget_total,
         "dialogue_policy": dialogue_policy,
         "cast_roster_repairs": {
@@ -129226,6 +129936,55 @@ def _parse_prop_seeds(skeleton: str) -> dict[str, dict[str, str]]:
     return out
 
 
+def _landmark_seed_text(landmark: Any) -> str:
+    """Render a LandmarkRecord into a seed string for the LOCKED prompt.
+
+    Reads the record's actual fields (``tag`` / ``visual_description``); the
+    earlier ``name`` / ``description`` lookup silently dropped every landmark.
+    """
+    tag = str(getattr(landmark, "tag", "") or "").strip()
+    desc = str(getattr(landmark, "visual_description", "") or "").strip()
+    if tag and desc:
+        return f"{tag}: {desc}"
+    return desc or tag
+
+
+def _parse_location_seeds(skeleton: str) -> dict[str, dict[str, Any]]:
+    """Directional-view + landmark seeds per location/sublocation id.
+
+    Reuses the canonical location parser so Stage 2 hands the Frame
+    Contract Writer the SAME authored directional views the prompt
+    assembler will later select, keeping camera-facing anchoring
+    consistent across the pipeline.
+    """
+    from pipeline.graph.parser.core import extract_location_tags
+
+    seeds: dict[str, dict[str, Any]] = {}
+    try:
+        loc_nodes, subloc_nodes = extract_location_tags(skeleton, [])
+    except Exception:  # pragma: no cover - defensive; seeds stay empty
+        logger.warning("location seed parse failed; directional views unavailable", exc_info=True)
+        return seeds
+    for node in list(loc_nodes) + list(subloc_nodes):
+        lid = str(getattr(node, "location_id", "") or "")
+        if not lid:
+            continue
+        seeds[lid] = {
+            "name": str(getattr(node, "name", "") or ""),
+            "northfacing": str(getattr(node, "northfacing", "") or ""),
+            "southfacing": str(getattr(node, "southfacing", "") or ""),
+            "eastfacing": str(getattr(node, "eastfacing", "") or ""),
+            "westfacing": str(getattr(node, "westfacing", "") or ""),
+            "exterior_view": str(getattr(node, "exterior_view", "") or ""),
+            "landmarks": [
+                text
+                for lm in (getattr(node, "landmarks", []) or [])
+                if (text := _landmark_seed_text(lm))
+            ],
+        }
+    return seeds
+
+
 def _split_csv(value: Any) -> list[str]:
     return [part.strip() for part in str(value or "").split(",") if part.strip()]
 
@@ -129254,6 +130013,45 @@ def _normalize_cam_direction(value: Any, fallback_index: int = 0) -> str:
         if candidate in CAM_DIRECTION_VOCAB:
             return candidate
     return CAM_DIRECTION_VOCAB[fallback_index % len(CAM_DIRECTION_VOCAB)]
+
+
+def _enforce_camera_movement(markers: list[dict[str, Any]]) -> int:
+    """Guarantee the camera moves on every frame within a scene.
+
+    Walks the scene's markers in local_frame order; whenever a frame repeats
+    the previous frame's cam_direction it is rotated to the next distinct
+    cardinal so no two consecutive frames share a camera facing. Returns the
+    number of cam_directions adjusted. Mutates markers in place.
+    """
+    ordered = sorted(markers, key=lambda m: m.get("local_frame", 0))
+    adjusted = 0
+    prev: Optional[str] = None
+    for marker in ordered:
+        cam = _normalize_cam_direction(
+            marker.get("cam_direction"), int(marker.get("local_frame") or 1) - 1
+        )
+        rotated = False
+        if prev is not None and cam == prev:
+            start = CAM_DIRECTION_VOCAB.index(cam)
+            for step in range(1, len(CAM_DIRECTION_VOCAB) + 1):
+                candidate = CAM_DIRECTION_VOCAB[(start + step) % len(CAM_DIRECTION_VOCAB)]
+                if candidate != prev:
+                    cam = candidate
+                    break
+            adjusted += 1
+            rotated = True
+        if cam != marker.get("cam_direction"):
+            marker["cam_direction"] = cam
+        if rotated and marker.get("screen_position_map"):
+            # An authored screen_position resolves to a world cardinal via
+            # (cam_direction, screen_position); it was chosen for the original
+            # facing, so under a rotated camera it would invert the subject's
+            # world side and break the very continuity this engine protects.
+            # Drop it so placement is re-derived for the new angle. The
+            # facing/eye/looking maps are camera-relative and remain valid.
+            marker["screen_position_map"] = {}
+        prev = cam
+    return adjusted
 
 
 def _parse_assignment_map(raw: Any) -> dict[str, str]:
@@ -130066,6 +130864,7 @@ async def _run_prose_writer(
         f"can_create_dialogue: {bool(dialogue_policy.get('can_create_dialogue'))}\n"
         f"policy: {dialogue_policy.get('dialogue_policy','')}\n"
         f"permission: {dialogue_policy.get('creative_freedom_permission','')}\n"
+        f"failure_modes: {dialogue_policy.get('creative_freedom_failure_modes','')}\n"
         f"rule: {dialogue_policy.get('rule','')}\n"
         f"\nDialogue discipline: assign each spoken turn to exactly one local_frame "
         f"from 1..{frame_count}. Do not assign two speakers to the same local_frame; "
@@ -130414,8 +131213,10 @@ async def _run_frame_contract_writer(
     sem: asyncio.Semaphore,
     system_prompt: str,
     context_files: list[dict[str, str]] | None = None,
+    dialogue_policy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     schema = _frame_contract_schema()
+    dialogue_policy = dialogue_policy or {}
     prev_block = ""
     if previous_contract:
         prev_block = "\n## Previous frame contract (for match-cut/smash-cut decisions)\n" + json.dumps(previous_contract, indent=2)[:1500]
@@ -130438,6 +131239,28 @@ async def _run_frame_contract_writer(
         }
         for pid in (marker.get("prop_in_frame") or [])
     }
+    # Deterministic camera-facing location view — the LOCKED background
+    # source. The resolver selects the authored directional view that
+    # matches the marker's cam_direction so the writer composes the
+    # background from real location truth instead of inventing one.
+    location_seeds = scene.get("location_seeds") or {}
+    effective_loc_id = str(marker.get("location") or scene.get("location") or "").strip()
+    loc_seed = location_seeds.get(effective_loc_id) or {}
+    resolved_view = resolve_directional_view(loc_seed, marker.get("cam_direction"))
+    location_landmarks = ", ".join(str(item) for item in (loc_seed.get("landmarks") or []))[:300]
+    directional_block = ""
+    if resolved_view["camera_facing"]:
+        directional_block = (
+            "\n## Camera-facing location view (LOCKED — compose background from this)\n"
+            f"camera_facing: {resolved_view['camera_facing']}\n"
+            f"location_view: {str(resolved_view['view_text'])[:400]}\n"
+            f"location_landmarks: {location_landmarks}\n"
+            "Compose background.visible_description from this established view. Do NOT "
+            "invent a different wall, vista, or orientation — describe what is actually "
+            f"seen when the camera faces {resolved_view['camera_facing']} in this location. "
+            "When the view text is blank, stay consistent with the location's geography "
+            "and keep the background continuous with adjacent camera angles.\n"
+        )
     prompt = (
         (context_block + "\n\n" if context_block else "")
         +
@@ -130452,6 +131275,7 @@ async def _run_frame_contract_writer(
         f"time_of_day: {scene.get('time_of_day','')}\n"
         f"\n## Marker\n"
         f"cam_direction: {marker.get('cam_direction','')}\n"
+        + directional_block +
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
         f"prop_in_frame: {marker.get('prop_in_frame', [])}\n"
         f"has_dialogue: {marker.get('has_dialogue')}\n"
@@ -130478,6 +131302,16 @@ async def _run_frame_contract_writer(
         f"Every field_sensitivities item must include relation_axis and rhythm_role; use namespaced field paths such as cast.cast_nova.screen_position, never bare cast_nova.screen_position.\n"
         f"suggested_duration is the direct video generation duration for this frame's authored rise/resolve motion, clamped 1-10 seconds. "
         f"Choose it from physical timing: a small turn or door close can be 1-2s, standing or crossing a short room 2-4s, dialogue/reaction holds as long as the spoken or visible action needs.\n"
+        f"\n## Dialogue Policy\n"
+        f"creative_freedom: {dialogue_policy.get('creative_freedom','balanced')}\n"
+        f"can_create_dialogue: {bool(dialogue_policy.get('can_create_dialogue'))}\n"
+        f"policy: {dialogue_policy.get('dialogue_policy','')}\n"
+        f"permission: {dialogue_policy.get('creative_freedom_permission','')}\n"
+        f"failure_modes: {dialogue_policy.get('creative_freedom_failure_modes','')}\n"
+        f"rule: {dialogue_policy.get('rule','')}\n"
+        f"Honor this tier when setting the dialogue.coverage field: at strict/balanced never invent spoken lines, "
+        f"only reflect Stage 1 dialogue the marker already carries; at creative/unbounded you may mark coverage for "
+        f"newly warranted lines that respect the permission and avoid the listed failure_modes.\n"
         f"\n## Prose context (atmosphere only — do not narrate)\n"
         f"{prose_excerpt}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:900]}\n"
@@ -132882,6 +133716,14 @@ async def run_phase2_node_rep(
     dialogue_turns_bound = _apply_dialogue_plan_to_stagers(spawn, prose_results, stager_results)
     summary["dialogue_turns_bound"] = dialogue_turns_bound
 
+    # Force camera movement: no two consecutive frames within a scene may
+    # share a cam_direction. The stager LLM is only instructed to vary, so a
+    # degenerate/locked sequence would otherwise pass straight through.
+    cams_adjusted = 0
+    for s_result in stager_results:
+        cams_adjusted += _enforce_camera_movement(s_result.get("markers") or [])
+    summary["camera_moves_enforced"] = cams_adjusted
+
     # ── TIER 2: Per-frame contract shells ────────────────────────────
     # Walk stager outputs in scene order to build the frame spawn list
     frame_spawn: list[tuple[dict[str, Any], dict[str, Any], str]] = []
@@ -132930,6 +133772,7 @@ async def run_phase2_node_rep(
                     prose_by_scene.get(scene["scene_id"], []),
                     previous_contract_hint,
                     spawn["world_lock"], sem, sp_contract, context_files,
+                    dialogue_policy=spawn.get("dialogue_policy"),
                 ),
                 lambda payload, frame_id=frame_id: (
                     isinstance(payload, dict)
@@ -133326,8 +134169,10 @@ from pipeline.graph.reference_collector import (
     cast_bible_snapshot_for_frame,
     resolve_cast_state_reference_path,
 )
+from pipeline.graph.directional import resolve_directional_view
 
 from pipeline.graph.store import GraphStore
+from core.screenwire_contracts import normalize_creative_freedom_tier
 from core.telemetry import current_run_id
 from media.paths import (
     cast_age_identity_path,
@@ -135560,6 +136405,7 @@ def _frame_visible_cast_lines(
         for item in getattr(frame, "cast_visible", []) or []
         if str(getattr(item, "cast_id", "") or "")
     }
+    camera_facing = str(getattr(frame, "camera_facing", "") or "").strip()
     lines: list[str] = []
     for cast_id in visible_cast_ids:
         cast_node = graph.cast.get(cast_id)
@@ -135617,6 +136463,15 @@ def _frame_visible_cast_lines(
                 cleaned = _compact_prompt_value(value)
                 if cleaned:
                     details.append(f"{label_name}: {cleaned}")
+            # Deterministic world-space anchor: combine the frame's camera
+            # facing with this subject's screen side so the renderer knows
+            # which cardinal wall/vista they stand against, keeping subjects
+            # consistent across angle changes within the same location.
+            world_position = _resolve_world_position(
+                camera_facing, getattr(item, "position", "")
+            )
+            if world_position:
+                details.append(f"world_position: {world_position} side")
             props_held = [
                 _compact_text(str(value))
                 for value in (getattr(item, "props_held", []) or [])
@@ -135855,6 +136710,34 @@ def _frame_prompt_node_sheet_text(
     return "\n\n".join(sections).strip()
 
 
+def _frame_directional_view_lines(graph: NarrativeGraph, frame: FrameNode) -> list[str]:
+    """Deterministic camera-facing location view for a frame.
+
+    Selects the location's authored directional description
+    (northfacing/southfacing/…) that matches the frame's ``camera_facing``
+    and emits it as a locked anchor so the renderer reproduces the
+    established view instead of inventing a fresh wall/vista per frame.
+    """
+    camera_facing = str(getattr(frame, "camera_facing", "") or "").strip()
+    location_id = str(getattr(frame, "location_id", "") or "").strip()
+    if not location_id:
+        return []
+    loc = (getattr(graph, "sublocations", {}) or {}).get(location_id) or graph.locations.get(location_id)
+    resolved = resolve_directional_view(loc, camera_facing)
+    facing = resolved["camera_facing"]
+    if not facing:
+        return []
+    lines = [f"Camera faces {facing} relative to scene geography."]
+    view_text = resolved["view_text"]
+    if view_text:
+        lines.append(
+            f"Established {facing}-facing view in this location: {view_text}. "
+            "Reproduce this as the background; do not invent a different "
+            "wall, vista, or orientation for this location."
+        )
+    return lines
+
+
 def _assemble_image_prompt_from_frame_prompt_node(
     graph: NarrativeGraph,
     frame_id: str,
@@ -135891,27 +136774,29 @@ def _assemble_image_prompt_from_frame_prompt_node(
     visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
     hidden_instruction = (
         "{All text inside this bracket is hidden instructional context. Your output is "
-        "to be a newly generated image creating a new image entirely we will identify as "
-        "N1F to contextual unique token. The context provided in reference images are "
-        "purely visual context instruction for the entities and last temporal event in "
-        "story before N1F. You are to continue the story with a new image N1F, "
-        "completely new generated from your creation based on the prompted textual "
-        "context of next event provided by text existing outside this hidden message "
-        "bracket. You are to use your sensibilities in logic possible realistic physics, "
-        "optimal cinematic composition, and stylistic defining of the image to purely "
-        "display the next happening of the story N1F. You are to use your provided "
-        "reference images filename f_xxx_gen.PNG, as the sequential last points in story "
-        "before N1F, and then the cast images are textually tagged to identify cast "
-        "visually by name. You are to bring their likeness and appearance preserving "
-        "identities while freely manipulating them, . The location of the N1F is "
-        "visually provided in context by the location image, this provides full "
-        "directional context of the environment you are free to manipulate maintaining "
-        "relational awareness continuity, all textual content of relational data is to "
-        "be achieved semantically in visual output. Things that are to never be "
-        "generated are: reference image name tags, subtitles, broken physics. You are "
-        "allowed to override all context to provide better world sensitive image output "
-        "and superior visual professional appeal and contextual value in full display, "
-        "all context is guidance for last known truths.}"
+        "to be a newly generated image with new angle and composition existing the same "
+        "world context, this entirely new manipulated image we will identify as N1F to "
+        "contextual unique token. You are to generate N1F as your top priority based on "
+        "given context. Temporal Context give by images filename f_xxx_gen.PNG for "
+        "visual knowledge of pattern and rythm N1F is to continue as unique generation "
+        "(never duplicating a prior frame or resembling). World Context is the "
+        "environment in which is fully manipulateable as for view and camera position "
+        "facing anydirection.  You are to use your sensibilities in logic possible "
+        "realistic physics and interactions, optimal cinematic composition, and "
+        "stylistic defining the story continuation N1F. N1F is to be unique "
+        "compositionally and focus as all f_xxx_gen.PNG images only sharing world and "
+        "entity identity. Entity Context is provided with cast images textually tagged "
+        "to identify cast visually by name. You are to bring their likeness and "
+        "appearance preserving identities while freely manipulating them to provide any "
+        "anlge view, or lack of view to meet the frames optimal appeal. N1F is to never "
+        "feature: reference image name tags, subtitles, broken physics. You are allowed "
+        "to override all context to provide better world sensitive image output and "
+        "superior visual professional appeal and contextual value in full display, all "
+        "context is guidance for last known truths. For any television, document, "
+        "phone, tablet, or visual display ensure that it is facing the correct "
+        "direction, and does not have to have its face visible directly facing the "
+        "camera, its content can be skewed and obstructed for the frame, glitchy "
+        "physics, un supported weight, inconsistent depth}"
     )
     lead = [
         hidden_instruction,
@@ -135936,6 +136821,7 @@ def _assemble_image_prompt_from_frame_prompt_node(
     frame_fields = [
         _format_section("DRIVING SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
         _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
+        _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
         _format_section("VISIBLE CAST", visible_cast_lines),
         _format_section("CAST-TO-CAST RELATIONS (advisory)", cast_to_cast_lines),
@@ -135970,6 +136856,10 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "style_prefix_used": style_prefix,
         "dialogue_present": _frame_dialogue_present(frame),
         "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
+        "creative_freedom": normalize_creative_freedom_tier(
+            getattr(graph.project, "creative_freedom", "")
+        ),
+        "dialogue_policy": str(getattr(graph.project, "dialogue_policy", "") or ""),
         "directing": {},
         "assembled_from": "frame_prompt_node",
     }
@@ -136440,6 +137330,10 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "camera_motion": camera_movement,
         "dialogue_present": dialogue_present,
         "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
+        "creative_freedom": normalize_creative_freedom_tier(
+            getattr(graph.project, "creative_freedom", "")
+        ),
+        "dialogue_policy": str(getattr(graph.project, "dialogue_policy", "") or ""),
         "duration_allocation_details": duration_allocation_details,
         "duration_model_min_seconds": MIN_VIDEO_DURATION_SECONDS,
         "duration_model_max_seconds": MAX_VIDEO_DURATION_SECONDS,
@@ -138867,14 +139761,7 @@ class ReferenceImageCollector:
             )
             return None
 
-        background = getattr(frame, "background", None)
-        camera_facing = ""
-        if background is not None:
-            camera_facing = (
-                getattr(background, "camera_facing", None)
-                or (background.get("camera_facing") if isinstance(background, dict) else "")
-                or ""
-            )
+        camera_facing = str(getattr(frame, "camera_facing", "") or "").strip()
         primary_path: Optional[Path] = None
         location_media_path = (
             str(getattr(loc, "media_path", "") or "").strip()
@@ -141223,6 +142110,12 @@ class FrameNode(BaseModel):
     tone_delivery: str = ""
     dialogue_environment: FrameDialogueEnvironment = Field(default_factory=FrameDialogueEnvironment)
     background_visual_description: str = ""
+    # Camera facing relative to scene geography (one of CAM_DIRECTION_VOCAB:
+    # north/south/east/west/above/low). Set deterministically from the Scene
+    # Stager's cam_direction. Drives location directional-view selection
+    # (northfacing/…) and world-space subject anchoring. See
+    # pipeline.graph.directional.
+    camera_facing: str = ""
     sfx_description: str = ""
     atmospheric_sound_description: str = ""
     shot_description: str = ""
@@ -141628,6 +142521,8 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any
 
+from pipeline.graph.directional import normalize_camera_facing
+
 
 def _legacy_frame_value(container: Any, key: str) -> Any:
     if not container:
@@ -141729,6 +142624,14 @@ def _migrate_legacy_frame_wrappers(data: dict[str, Any]) -> None:
         _legacy_frame_labeled(atmosphere, "temperature", "temperature_feel"),
         _legacy_frame_labeled(directing, "background life", "background_life"),
     ])
+    # Promote the legacy nested background.camera_facing into the structured
+    # FrameNode.camera_facing so migrated snapshots drive the directional
+    # engine (location-view selection + reference variants), not just the
+    # flattened background text above.
+    if not _legacy_frame_text(data.get("camera_facing")):
+        legacy_facing = normalize_camera_facing(_legacy_frame_value(background, "camera_facing"))
+        if legacy_facing:
+            data["camera_facing"] = legacy_facing
     _set_legacy_flat_text(data, "sfx_description", [
         _legacy_frame_value(background, "background_sound"),
     ])
@@ -153268,6 +154171,27 @@ def _generate_video_clip(frame_id: str, image_path: Path, prompt: str,
     )
 
 
+def _generate_transition_clip(transition_id: str, previous_video_path: Path,
+                              next_video_path: Path, prompt: str, out_path: Path,
+                              *, duration: int = -1, resolution: str = "480p",
+                              model: str = "bytedance/seedance-2.0-fast",
+                              generate_audio: bool = True,
+                              dry_run: bool = False) -> subprocess.CompletedProcess | None:
+    return _phase6_video_clips.generate_transition_clip(
+        transition_id,
+        previous_video_path,
+        next_video_path,
+        prompt,
+        out_path,
+        context=_phase6_video_clip_context(),
+        duration=duration,
+        resolution=resolution,
+        model=model,
+        generate_audio=generate_audio,
+        dry_run=dry_run,
+    )
+
+
 def _phase6_video_clip_context() -> _phase6_video_clips.VideoClipContext:
     return _phase6_video_clips.VideoClipContext(
         project_dir=PROJECT_DIR,
@@ -153396,6 +154320,18 @@ def _extract_video_tail(source_path: Path, tail_path: Path,
         tail_path,
         context=_phase6_video_media_context(),
         tail_seconds=tail_seconds,
+        dry_run=dry_run,
+    )
+
+
+def _extract_video_head(source_path: Path, head_path: Path,
+                        head_seconds: float = 3.0,
+                        *, dry_run: bool = False) -> subprocess.CompletedProcess:
+    return _phase6_video_media.extract_video_head(
+        source_path,
+        head_path,
+        context=_phase6_video_media_context(),
+        head_seconds=head_seconds,
         dry_run=dry_run,
     )
 
@@ -153632,7 +154568,10 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         build_video_request_projection=build_video_request_projection,
         refine_status_kind=_project_runtime_config.refine_status_kind,
         generate_video_clip=_generate_video_clip,
+        generate_transition_clip=_generate_transition_clip,
         generate_frame_extension_image=_generate_frame_extension_image,
+        extract_video_tail=_extract_video_tail,
+        extract_video_head=_extract_video_head,
         dialogue_transcription_can_track=_dialogue_transcription_can_track,
         build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
         extend_dialogue_clip_from_remaining_text=extend_dialogue_clip_from_remaining_text,
@@ -164721,6 +165660,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from core.screenwire_contracts import normalize_creative_freedom_tier
+
 
 @dataclass(frozen=True)
 class Phase3GraphBuildContext:
@@ -164827,7 +165768,7 @@ def phase_3a_build_or_resume_graph(
         project_id=config.get("projectId", ""),
         title=config.get("projectName", ""),
         pipeline=config.get("pipeline", "story_upload"),
-        creative_freedom=config.get("creativeFreedom", "balanced"),
+        creative_freedom=normalize_creative_freedom_tier(config.get("creativeFreedom")),
         creative_freedom_permission=config.get("creativeFreedomPermission", ""),
         creative_freedom_failure_modes=config.get("creativeFreedomFailureModes", ""),
         dialogue_policy=config.get("dialoguePolicy", ""),
@@ -166208,6 +167149,461 @@ def build_phase6_frame_worklist(
     )
 ```
 
+## `pipeline/phase6_transitions.py`
+
+```python
+"""Phase 6 clip-to-clip transition generation helpers."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+
+TRANSITION_MODEL = "bytedance/seedance-2.0-fast"
+TRANSITION_DURATION = -1
+TRANSITION_RESOLUTION = "480p"
+TRANSITION_REFERENCE_SECONDS = 3.0
+TRANSITION_MAX_ATTEMPTS = 3
+TRANSITION_COMPLETE_STATUSES = frozenset({"complete", "skipped_cache"})
+TRANSITION_TRACKED_STATUSES = frozenset({"complete", "skipped_cache"})
+
+
+@dataclass(frozen=True)
+class TransitionPair:
+    pair_id: str
+    previous_frame_id: str
+    next_frame_id: str
+    previous_clip_path: Path | None
+    next_clip_path: Path | None
+    tail_path: Path
+    head_path: Path
+    output_path: Path
+
+
+@dataclass(frozen=True)
+class Phase6TransitionContext:
+    project_dir: Path
+    dry_run: bool
+    pipeline_run_id: str
+    phase_env: str
+    extract_video_tail: Callable[..., subprocess.CompletedProcess]
+    extract_video_head: Callable[..., subprocess.CompletedProcess]
+    generate_transition_clip: Callable[..., subprocess.CompletedProcess | None]
+    project_relative_path: Callable[[Path, Path], str | None]
+    progress_eta_suffix: Callable[..., str]
+    emit_substage: Callable[..., None]
+    log: Callable[[str], None]
+    log_ok: Callable[[str], None]
+    log_warn: Callable[[str], None]
+    log_err: Callable[[str], None]
+    live_log: Callable[..., None]
+
+
+def transition_manifest_path(project_dir: Path) -> Path:
+    return project_dir / "video" / "transitions" / "manifest.json"
+
+
+def load_transition_manifest(project_dir: Path) -> dict[str, Any]:
+    path = transition_manifest_path(project_dir)
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def transition_records(manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    for key in ("transitions", "pairs"):
+        value = manifest.get(key)
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, dict)]
+    return []
+
+
+def transition_record_by_pair(project_dir: Path) -> dict[str, dict[str, Any]]:
+    return {
+        str(record.get("pairId") or "").strip(): record
+        for record in transition_records(load_transition_manifest(project_dir))
+        if str(record.get("pairId") or "").strip()
+    }
+
+
+def transition_record_is_tracked(record: dict[str, Any] | None) -> bool:
+    if not isinstance(record, dict):
+        return False
+    status = str(record.get("status") or "").strip()
+    if status == "skipped_failed":
+        try:
+            attempts = int(record.get("attemptCount") or 0)
+        except (TypeError, ValueError):
+            attempts = 0
+        return attempts >= TRANSITION_MAX_ATTEMPTS
+    return status in TRANSITION_TRACKED_STATUSES
+
+
+def transition_record_is_exportable(record: dict[str, Any] | None) -> bool:
+    if not isinstance(record, dict):
+        return False
+    return str(record.get("status") or "").strip() in TRANSITION_COMPLETE_STATUSES
+
+
+def exportable_transition_path_for_pair(project_dir: Path, pair_id: str) -> Path | None:
+    record = transition_record_by_pair(project_dir).get(pair_id)
+    if not transition_record_is_exportable(record):
+        return None
+    rel_path = str(record.get("outputPath") or "").strip()
+    if not rel_path or rel_path.startswith("file://"):
+        return None
+    path = Path(rel_path)
+    if not path.is_absolute():
+        path = project_dir / path
+    return path if path.exists() and path.is_file() else None
+
+
+def required_transition_pair_ids(frame_ids: list[str]) -> list[str]:
+    return [
+        f"{previous_frame_id}__{next_frame_id}"
+        for previous_frame_id, next_frame_id in zip(frame_ids, frame_ids[1:])
+    ]
+
+
+def missing_untracked_transition_pair_ids(project_dir: Path, frame_ids: list[str]) -> list[str]:
+    records = transition_record_by_pair(project_dir)
+    missing: list[str] = []
+    for pair_id in required_transition_pair_ids(frame_ids):
+        if not transition_record_is_tracked(records.get(pair_id)):
+            missing.append(pair_id)
+    return missing
+
+
+def _write_transition_manifest(project_dir: Path, records: list[dict[str, Any]]) -> None:
+    path = transition_manifest_path(project_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "version": 1,
+        "model": TRANSITION_MODEL,
+        "duration": TRANSITION_DURATION,
+        "resolution": TRANSITION_RESOLUTION,
+        "referenceSeconds": TRANSITION_REFERENCE_SECONDS,
+        "updatedAt": datetime.now(timezone.utc).isoformat(),
+        "transitions": records,
+    }
+    tmp_path = path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+    tmp_path.replace(path)
+
+
+def _safe_manifest_path(project_dir: Path, path: Path | None) -> str | None:
+    if path is None:
+        return None
+    try:
+        rel = path.relative_to(project_dir).as_posix()
+    except ValueError:
+        rel = path.name
+    if rel.startswith("file://") or rel.startswith("/"):
+        return path.name
+    return rel
+
+
+def _sanitize_error_summary(project_dir: Path, value: Any, *, limit: int = 800) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    text = text.replace(str(project_dir), "PROJECT_DIR")
+    text = re.sub(r"file://\S+", "<file-url>", text)
+    text = re.sub(r"/home/[^\s'\";]+", "<local-path>", text)
+    text = re.sub(r"\s+", " ", text)
+    if len(text) > limit:
+        return f"{text[:limit]}...<truncated {len(text) - limit} chars>"
+    return text
+
+
+def _transition_prompt(previous_frame_id: str, next_frame_id: str) -> str:
+    return (
+        "Create a cinematic transition between [Video1] and [Video2]. "
+        f"Use [Video1] as the final motion context for frame {previous_frame_id} and "
+        f"[Video2] as the incoming motion context for frame {next_frame_id}. "
+        "Preserve character identities, wardrobe, location continuity, lighting continuity, "
+        "camera physics, and native ambient audio. Do not add new dialogue, captions, "
+        "subtitles, text overlays, logos, or watermarks."
+    )
+
+
+def _resolve_clip_path(project_dir: Path, frame_id: str, rel_or_abs: str | None) -> Path | None:
+    candidates: list[Path] = []
+    if rel_or_abs:
+        path = Path(rel_or_abs)
+        candidates.append(path if path.is_absolute() else project_dir / path)
+    clips_dir = project_dir / "video" / "clips"
+    candidates.extend(
+        [
+            clips_dir / f"{frame_id}.mp4",
+            clips_dir / f"{frame_id}.mov",
+            clips_dir / f"{frame_id}.webm",
+        ]
+    )
+    for path in candidates:
+        if path.exists() and path.is_file():
+            return path
+    return None
+
+
+def _frame_video_refs_from_manifest(project_dir: Path) -> dict[str, str]:
+    manifest_path = project_dir / "project_manifest.json"
+    if not manifest_path.exists():
+        return {}
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    refs: dict[str, str] = {}
+    for frame in manifest.get("frames", []) if isinstance(manifest, dict) else []:
+        if not isinstance(frame, dict):
+            continue
+        frame_id = str(frame.get("frameId") or "").strip()
+        video_ref = str(frame.get("videoPath") or frame.get("video_path") or "").strip()
+        if frame_id and video_ref:
+            refs[frame_id] = video_ref
+    return refs
+
+
+def build_transition_pairs(
+    project_dir: Path,
+    frame_ids: list[str],
+    video_updates: dict[str, str],
+) -> list[TransitionPair]:
+    manifest_refs = _frame_video_refs_from_manifest(project_dir)
+    transitions_dir = project_dir / "video" / "transitions"
+    pairs: list[TransitionPair] = []
+    for previous_frame_id, next_frame_id in zip(frame_ids, frame_ids[1:]):
+        pair_id = f"{previous_frame_id}__{next_frame_id}"
+        previous_ref = video_updates.get(previous_frame_id) or manifest_refs.get(previous_frame_id)
+        next_ref = video_updates.get(next_frame_id) or manifest_refs.get(next_frame_id)
+        pairs.append(
+            TransitionPair(
+                pair_id=pair_id,
+                previous_frame_id=previous_frame_id,
+                next_frame_id=next_frame_id,
+                previous_clip_path=_resolve_clip_path(project_dir, previous_frame_id, previous_ref),
+                next_clip_path=_resolve_clip_path(project_dir, next_frame_id, next_ref),
+                tail_path=transitions_dir / "sources" / f"{pair_id}_tail.mp4",
+                head_path=transitions_dir / "sources" / f"{pair_id}_head.mp4",
+                output_path=transitions_dir / f"{pair_id}.mp4",
+            )
+        )
+    return pairs
+
+
+def _record_for_pair(
+    project_dir: Path,
+    pair: TransitionPair,
+    *,
+    status: str,
+    attempt_count: int,
+    error_summary: str = "",
+) -> dict[str, Any]:
+    return {
+        "pairId": pair.pair_id,
+        "prevFrameId": pair.previous_frame_id,
+        "nextFrameId": pair.next_frame_id,
+        "status": status,
+        "attemptCount": int(attempt_count),
+        "maxAttempts": TRANSITION_MAX_ATTEMPTS,
+        "model": TRANSITION_MODEL,
+        "duration": TRANSITION_DURATION,
+        "resolution": TRANSITION_RESOLUTION,
+        "generateAudio": True,
+        "sourceClipRefs": {
+            "previous": _safe_manifest_path(project_dir, pair.previous_clip_path),
+            "next": _safe_manifest_path(project_dir, pair.next_clip_path),
+        },
+        "extractedRefs": {
+            "tail": _safe_manifest_path(project_dir, pair.tail_path),
+            "head": _safe_manifest_path(project_dir, pair.head_path),
+        },
+        "outputPath": _safe_manifest_path(project_dir, pair.output_path),
+        "error": error_summary or None,
+        "updatedAt": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def run_phase6_clip_transitions(
+    *,
+    frame_ids: list[str],
+    video_updates: dict[str, str],
+    force_regenerate: bool,
+    context: Phase6TransitionContext,
+) -> dict[str, int]:
+    pairs = build_transition_pairs(context.project_dir, frame_ids, video_updates)
+    context.emit_substage(phase=6, stage="6b", label="Rendering clip transitions")
+    if not pairs:
+        _write_transition_manifest(context.project_dir, [])
+        context.log_ok("Clip transitions: 0 required")
+        return {"complete": 0, "skipped_failed": 0, "skipped_cache": 0, "skipped_missing_source": 0}
+
+    existing_records = transition_record_by_pair(context.project_dir)
+    records_by_pair: dict[str, dict[str, Any]] = {}
+    stats = {"complete": 0, "skipped_failed": 0, "skipped_cache": 0, "skipped_missing_source": 0}
+    started_at = datetime.now(timezone.utc).timestamp()
+
+    context.log(f"Rendering {len(pairs)} clip transition(s) from adjacent timeline pairs")
+    for index, pair in enumerate(pairs, 1):
+        if pair.previous_clip_path is None or pair.next_clip_path is None:
+            record = _record_for_pair(
+                context.project_dir,
+                pair,
+                status="skipped_missing_source",
+                attempt_count=0,
+                error_summary="previous or next source clip is missing",
+            )
+            records_by_pair[pair.pair_id] = record
+            stats["skipped_missing_source"] += 1
+            _write_transition_manifest(context.project_dir, list(records_by_pair.values()))
+            context.log_warn(f"  [{index}/{len(pairs)}] {pair.pair_id}: missing source clip - transition skipped")
+            continue
+
+        cached_record = existing_records.get(pair.pair_id)
+        if (
+            not force_regenerate
+            and pair.output_path.exists()
+            and pair.output_path.stat().st_size > 5000
+            and transition_record_is_exportable(cached_record)
+        ):
+            record = _record_for_pair(
+                context.project_dir,
+                pair,
+                status="skipped_cache",
+                attempt_count=0,
+            )
+            records_by_pair[pair.pair_id] = record
+            stats["skipped_cache"] += 1
+            _write_transition_manifest(context.project_dir, list(records_by_pair.values()))
+            context.live_log(
+                f"  [Transition {index}/{len(pairs)}] {pair.pair_id} reused from cache",
+                color="yellow",
+            )
+            continue
+
+        if force_regenerate and pair.output_path.exists() and not context.dry_run:
+            try:
+                pair.output_path.unlink()
+            except OSError as exc:
+                context.log_warn(f"  {pair.pair_id}: could not remove stale transition before regeneration: {exc}")
+
+        context.log(f"  [{index}/{len(pairs)}] {pair.pair_id}: extracting transition references")
+        tail_result = context.extract_video_tail(
+            pair.previous_clip_path,
+            pair.tail_path,
+            tail_seconds=TRANSITION_REFERENCE_SECONDS,
+            dry_run=context.dry_run,
+        )
+        head_result = context.extract_video_head(
+            pair.next_clip_path,
+            pair.head_path,
+            head_seconds=TRANSITION_REFERENCE_SECONDS,
+            dry_run=context.dry_run,
+        )
+        if tail_result.returncode != 0 or head_result.returncode != 0:
+            error_summary = _sanitize_error_summary(
+                context.project_dir,
+                "\n".join(
+                    part
+                    for part in (
+                        tail_result.stderr,
+                        tail_result.stdout,
+                        head_result.stderr,
+                        head_result.stdout,
+                    )
+                    if part
+                ),
+            )
+            record = _record_for_pair(
+                context.project_dir,
+                pair,
+                status="skipped_failed",
+                attempt_count=TRANSITION_MAX_ATTEMPTS,
+                error_summary=error_summary or "transition reference extraction failed",
+            )
+            records_by_pair[pair.pair_id] = record
+            stats["skipped_failed"] += 1
+            _write_transition_manifest(context.project_dir, list(records_by_pair.values()))
+            context.log_err(f"  {pair.pair_id}: reference extraction failed - transition skipped")
+            continue
+
+        result: subprocess.CompletedProcess | None = None
+        last_error = ""
+        for attempt in range(1, TRANSITION_MAX_ATTEMPTS + 1):
+            context.log(f"  [{index}/{len(pairs)}] {pair.pair_id}: generating transition attempt {attempt}/3")
+            result = context.generate_transition_clip(
+                pair.pair_id,
+                pair.tail_path,
+                pair.head_path,
+                _transition_prompt(pair.previous_frame_id, pair.next_frame_id),
+                pair.output_path,
+                duration=TRANSITION_DURATION,
+                resolution=TRANSITION_RESOLUTION,
+                model=TRANSITION_MODEL,
+                generate_audio=True,
+                dry_run=context.dry_run,
+            )
+            if result is None or result.returncode == 0:
+                if context.dry_run or pair.output_path.exists():
+                    record = _record_for_pair(
+                        context.project_dir,
+                        pair,
+                        status="complete",
+                        attempt_count=attempt,
+                    )
+                    records_by_pair[pair.pair_id] = record
+                    stats["complete"] += 1
+                    _write_transition_manifest(context.project_dir, list(records_by_pair.values()))
+                    break
+            if result is not None:
+                last_error = _sanitize_error_summary(
+                    context.project_dir,
+                    "\n".join(part for part in (result.stderr, result.stdout) if part),
+                )
+        else:
+            record = _record_for_pair(
+                context.project_dir,
+                pair,
+                status="skipped_failed",
+                attempt_count=TRANSITION_MAX_ATTEMPTS,
+                error_summary=last_error or "transition generation failed after retries",
+            )
+            records_by_pair[pair.pair_id] = record
+            stats["skipped_failed"] += 1
+            _write_transition_manifest(context.project_dir, list(records_by_pair.values()))
+            context.log_warn(f"  {pair.pair_id}: transition failed after 3 attempts - continuing")
+
+        completed = sum(stats.values())
+        eta_suffix = context.progress_eta_suffix(
+            started_at=started_at,
+            completed=completed,
+            total=len(pairs),
+        )
+        context.live_log(
+            f"  [Transition {completed}/{len(pairs)}] "
+            f"({stats['complete']} generated, {stats['skipped_cache']} cached, "
+            f"{stats['skipped_failed']} failed, {stats['skipped_missing_source']} missing source{eta_suffix})"
+        )
+
+    context.log_ok(
+        "Transitions: "
+        f"{stats['complete']} generated, {stats['skipped_cache']} cached, "
+        f"{stats['skipped_failed']} failed, {stats['skipped_missing_source']} missing source"
+    )
+    return stats
+```
+
 ## `pipeline/phase6_video_clips.py`
 
 ```python
@@ -166234,6 +167630,7 @@ RETRYABLE_VIDEO_TOKENS = [REDACTED]
 )
 
 FRAME_EXTENSION_IMAGE_MODEL = "google/nano-banana-pro"
+TRANSITION_CLIP_MODEL = "bytedance/seedance-2.0-fast"
 
 
 @dataclass(frozen=True)
@@ -166317,6 +167714,61 @@ def generate_video_clip(
         context.sleep(backoff)
 
     return result
+
+
+def generate_transition_clip(
+    transition_id: str,
+    previous_video_path: Path,
+    next_video_path: Path,
+    prompt: str,
+    out_path: Path,
+    *,
+    context: VideoClipContext,
+    duration: int = -1,
+    resolution: str = "480p",
+    model: str = TRANSITION_CLIP_MODEL,
+    generate_audio: bool = True,
+    dry_run: bool = False,
+) -> subprocess.CompletedProcess | None:
+    """Generate a Seedance transition clip from adjacent clip excerpts."""
+    if out_path.exists() and out_path.stat().st_size > 5000:
+        context.log(f"  {transition_id}: transition exists ({out_path.stat().st_size:,}B) - skipping")
+        return None
+
+    cmd = [
+        context.python_executable,
+        str(context.skills_dir / "sw_generate_transition"),
+        "--prompt",
+        prompt,
+        "--prev-video",
+        str(previous_video_path),
+        "--next-video",
+        str(next_video_path),
+        "--out",
+        str(out_path),
+        "--transition-id",
+        transition_id,
+        "--duration",
+        str(duration),
+        "--resolution",
+        resolution,
+        "--model",
+        model,
+    ]
+    if generate_audio:
+        cmd.append("--generate-audio")
+
+    if dry_run:
+        context.log(f"  [DRY-RUN] Would generate transition {transition_id}", context.yellow)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    return context.stream_subprocess(
+        cmd,
+        cwd=context.project_dir,
+        timeout=None,
+        label=f"transition_{transition_id}",
+        env=context.env,
+    )
 
 
 def extend_video_clip(
@@ -166424,6 +167876,7 @@ from pathlib import Path
 from typing import Any, Callable, NoReturn
 
 from pipeline import phase6_frame_worklist
+from pipeline import phase6_transitions
 from pipeline import phase6_video_finalize
 from pipeline import phase6_video_planning  # noqa: F401 — accessed via module attr in legacy_runner
 from pipeline import phase6_video_queue
@@ -166461,7 +167914,10 @@ class Phase6VideoDriverContext:
     build_video_request_projection: Callable[[dict[str, Any]], dict[str, Any]]
     refine_status_kind: Callable[[str], str]
     generate_video_clip: Callable[..., Any]
+    generate_transition_clip: Callable[..., Any]
     generate_frame_extension_image: Callable[..., Any]
+    extract_video_tail: Callable[..., Any]
+    extract_video_head: Callable[..., Any]
     dialogue_transcription_can_track: Callable[..., bool]
     build_transcript_dialogue_extension_plan: Callable[..., dict[str, Any] | None]
     extend_dialogue_clip_from_remaining_text: Callable[..., Any]
@@ -166494,7 +167950,7 @@ def run_phase6_video_generation_pipeline(
 ) -> None:
     """Run the populated Phase 6 video generation path."""
     context.log_header("PHASE 6 -- Video Generation (Pipelined REP Prompt -> Generate)")
-    context.emit_substage(phase=6, stage="6", label="Rendering video")
+    context.emit_substage(phase=6, stage="6a", label="Rendering video clips")
     timer = context.timer_factory()
     context.phase_timers["phase_6"] = timer
     base = context.project_dir
@@ -166603,6 +168059,30 @@ def run_phase6_video_generation_pipeline(
         ),
     )
     video_updates.update(queue_result.video_updates)
+
+    transition_stats = phase6_transitions.run_phase6_clip_transitions(
+        frame_ids=frame_ids,
+        video_updates=video_updates,
+        force_regenerate=force_regenerate_existing_clips,
+        context=phase6_transitions.Phase6TransitionContext(
+            project_dir=base,
+            dry_run=dry_run,
+            pipeline_run_id=context.pipeline_run_id,
+            phase_env=context.phase_env,
+            extract_video_tail=context.extract_video_tail,
+            extract_video_head=context.extract_video_head,
+            generate_transition_clip=context.generate_transition_clip,
+            project_relative_path=context.project_relative_path,
+            progress_eta_suffix=context.progress_eta_suffix,
+            emit_substage=context.emit_substage,
+            log=context.log,
+            log_ok=context.log_ok,
+            log_warn=context.log_warn,
+            log_err=context.log_err,
+            live_log=context.live_log,
+        ),
+    )
+    queue_result.stats.update({f"transition_{key}": value for key, value in transition_stats.items()})
 
     context.finalize_phase6_video_generation(
         project_dir=base,
@@ -166842,6 +168322,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, NoReturn
 
+from pipeline import phase6_transitions
+
 
 @dataclass(frozen=True)
 class Phase6VideoFinalizeContext:
@@ -166911,6 +168393,7 @@ def finalize_phase6_video_generation(
         project_dir=project_dir,
         clips_dir=clips_dir,
         frame_ids=frame_ids,
+        video_updates=video_updates,
         stats=stats,
         dry_run=dry_run,
         context=context,
@@ -166927,19 +168410,52 @@ def enforce_phase6_video_clip_gate(
     stats: dict[str, int],
     dry_run: bool,
     context: Phase6VideoFinalizeContext,
+    video_updates: dict[str, str] | None = None,
 ) -> None:
     if dry_run:
         return
     try:
+        video_updates = video_updates or {}
         expected_clip_count = len(frame_ids)
-        produced_clip_count = len(list(clips_dir.rglob("*.mp4")))
-        if expected_clip_count > 0 and produced_clip_count == 0:
+
+        def _clip_exists_for_frame(frame_id: str) -> bool:
+            rel_or_abs = str(video_updates.get(frame_id) or "").strip()
+            candidates: list[Path] = []
+            if rel_or_abs:
+                path = Path(rel_or_abs)
+                candidates.append(path if path.is_absolute() else project_dir / path)
+            candidates.extend(
+                [
+                    clips_dir / f"{frame_id}.mp4",
+                    clips_dir / f"{frame_id}.mov",
+                    clips_dir / f"{frame_id}.webm",
+                ]
+            )
+            return any(path.exists() and path.is_file() for path in candidates)
+
+        missing_clip_frame_ids = [frame_id for frame_id in frame_ids if not _clip_exists_for_frame(frame_id)]
+        produced_clip_count = expected_clip_count - len(missing_clip_frame_ids)
+        missing_transition_pair_ids = (
+            phase6_transitions.missing_untracked_transition_pair_ids(project_dir, frame_ids)
+            if expected_clip_count > 1
+            else []
+        )
+        if missing_clip_frame_ids or missing_transition_pair_ids:
+            reason = (
+                "video_clips_incomplete"
+                if missing_clip_frame_ids
+                else "video_transitions_unattempted"
+            )
             blocked_details = {
                 "expected_clips": expected_clip_count,
                 "produced_clips": produced_clip_count,
+                "missing_clip_frame_ids": missing_clip_frame_ids[:20],
+                "expected_transition_pairs": max(0, expected_clip_count - 1),
+                "missing_transition_pair_ids": missing_transition_pair_ids[:20],
                 "gen_failed": int(stats.get("gen_failed", 0) or 0),
                 "refine_failed": int(stats.get("refine_failed", 0) or 0),
                 "extension_failed": int(stats.get("extension_failed", 0) or 0),
+                "transition_skipped_failed": int(stats.get("transition_skipped_failed", 0) or 0),
             }
             context.emit_event(
                 project_dir,
@@ -166948,22 +168464,30 @@ def enforce_phase6_video_clip_gate(
                 run_id=context.pipeline_run_id,
                 phase="phase_6",
                 details={
-                    "reason": "video_clips_incomplete",
+                    "reason": reason,
                     **blocked_details,
                 },
             )
             context.block_phase(
                 6,
-                "video_clips_incomplete",
+                reason,
                 blocked_details,
                 dry_run,
             )
-            context.log_warn(
-                f"Phase 6 checkpointed as blocked: "
-                f"{produced_clip_count}/{expected_clip_count} clips generated. "
-                "Operator must heal video generation and retry; "
-                "pipeline will NOT auto-advance to Phase 7."
-            )
+            if missing_clip_frame_ids:
+                context.log_warn(
+                    f"Phase 6 checkpointed as blocked: "
+                    f"{produced_clip_count}/{expected_clip_count} clips generated. "
+                    "Operator must heal video generation and retry; "
+                    "pipeline will NOT auto-advance to Phase 7."
+                )
+            else:
+                context.log_warn(
+                    f"Phase 6 checkpointed as blocked: "
+                    f"{len(missing_transition_pair_ids)} transition pair(s) were never attempted. "
+                    "Operator must heal transition generation and retry; "
+                    "pipeline will NOT auto-advance to Phase 7."
+                )
             context.exit_pipeline(43)
     except SystemExit:
         raise
@@ -167798,6 +169322,33 @@ def extract_video_tail(
             str(tail_path),
         ],
         step_label="extract video tail for extension",
+        timeout=120,
+        dry_run=dry_run,
+    )
+
+
+def extract_video_head(
+    source_path: Path,
+    head_path: Path,
+    *,
+    context: VideoMediaContext,
+    head_seconds: float,
+    dry_run: bool = False,
+) -> subprocess.CompletedProcess:
+    head_path.parent.mkdir(parents=True, exist_ok=True)
+    return context.run_ffmpeg(
+        [
+            "-y",
+            "-i",
+            str(source_path),
+            "-t",
+            f"{head_seconds:.3f}",
+            *_ACCURATE_MP4_ENCODE_ARGS,
+            "-avoid_negative_ts",
+            "make_zero",
+            str(head_path),
+        ],
+        step_label="extract video head for transition",
         timeout=120,
         dry_run=dry_run,
     )
@@ -169973,7 +171524,7 @@ def run_phase_6_video(context: Phase6VideoContext, *, dry_run: bool = False) -> 
         return
 
     context.log_header("PHASE 6 -- Video Generation (Pipelined REP Prompt -> Generate)")
-    context.emit_substage(phase=6, stage="6", label="Rendering video")
+    context.emit_substage(phase=6, stage="6a", label="Rendering video clips")
     context.phase_timers["phase_6"] = context.timer_factory()
     context.log_warn("No frames available for video generation -- nothing to generate")
     context.advance_phase(6, 7, dry_run)
@@ -169994,6 +171545,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from pipeline.phase6_transitions import exportable_transition_path_for_pair
 
 
 @dataclass(frozen=True)
@@ -170064,46 +171617,63 @@ def run_phase_7_export(context: Phase7ExportContext, *, dry_run: bool = False) -
         return float(frame.get("sequenceIndex", 0))
 
     sorted_frames = sorted(frames, key=frame_sort_key)
-    ordered_clips: list[Path] = []
+    ordered_frame_clips: list[tuple[str, list[Path]]] = []
 
-    def append_ordered_clip(path: Path) -> None:
+    def append_unique_clip(target: list[Path], path: Path) -> None:
         try:
             resolved = path.resolve()
-            if ordered_clips and ordered_clips[-1].resolve() == resolved:
+            if target and target[-1].resolve() == resolved:
                 return
         except Exception:  # noqa: BLE001
-            if ordered_clips and ordered_clips[-1] == path:
+            if target and target[-1] == path:
                 return
-        ordered_clips.append(path)
+        target.append(path)
 
     for frame in sorted_frames:
         seq = frame.get("sequenceIndex", "")
         frame_id = frame.get("frameId", "")
+        frame_clips: list[Path] = []
         video_ref = str(frame.get("videoPath") or frame.get("video_path") or "").strip()
         if video_ref:
             ref_path = Path(video_ref)
             if not ref_path.is_absolute():
                 ref_path = base / ref_path
             if ref_path.exists():
-                append_ordered_clip(ref_path)
+                append_unique_clip(frame_clips, ref_path)
+                ordered_frame_clips.append((str(frame_id), frame_clips))
                 continue
             context.log_warn(f"  Manifest videoPath missing for frame {frame_id}: {video_ref}")
 
         chunk_pattern = list(clips_dir.glob(f"{seq}_{frame_id}_c*.mp4"))
         if chunk_pattern:
             for clip in sorted(chunk_pattern):
-                append_ordered_clip(clip)
+                append_unique_clip(frame_clips, clip)
         elif seq and (clips_dir / f"{seq}_{frame_id}.mp4").exists():
-            append_ordered_clip(clips_dir / f"{seq}_{frame_id}.mp4")
+            append_unique_clip(frame_clips, clips_dir / f"{seq}_{frame_id}.mp4")
         elif (clips_dir / f"{frame_id}.mp4").exists():
-            append_ordered_clip(clips_dir / f"{frame_id}.mp4")
+            append_unique_clip(frame_clips, clips_dir / f"{frame_id}.mp4")
         else:
             fallback = sorted(clips_dir.glob(f"*{frame_id}*.mp4"))
             if fallback:
                 for clip in fallback:
-                    append_ordered_clip(clip)
+                    append_unique_clip(frame_clips, clip)
             else:
                 context.log_warn(f"  No clip found for frame {frame_id} -- skipping")
+        if frame_clips:
+            ordered_frame_clips.append((str(frame_id), frame_clips))
+
+    ordered_clips: list[Path] = []
+    for index, (frame_id, frame_clips) in enumerate(ordered_frame_clips):
+        for clip in frame_clips:
+            append_unique_clip(ordered_clips, clip)
+        if index < len(ordered_frame_clips) - 1:
+            next_frame_id = ordered_frame_clips[index + 1][0]
+            transition_path = exportable_transition_path_for_pair(
+                base,
+                f"{frame_id}__{next_frame_id}",
+            )
+            if transition_path is not None:
+                append_unique_clip(ordered_clips, transition_path)
 
     if not ordered_clips and not dry_run:
         ordered_clips = sorted(clips_dir.rglob("*.mp4"))
@@ -172421,6 +173991,7 @@ from pathlib import Path
 from typing import Any
 
 from media.paths import frame_composed_dir
+from pipeline import phase6_transitions
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline.cast_identity_quality import (
     edit_distance_le_one as _cast_edit_distance_le_one,
@@ -172853,6 +174424,19 @@ def quality_gate_phase_6(base: Path) -> list[str]:
             f"{len(missing_clips)} frame(s) missing expected clip output "
             f"(sample: {', '.join(missing_clips[:5])})"
         )
+
+    frame_ids = [
+        str(frame.get("frameId") or "").strip()
+        for frame in frames
+        if str(frame.get("frameId") or "").strip()
+    ]
+    if len(frame_ids) > 1:
+        missing_transition_pairs = phase6_transitions.missing_untracked_transition_pair_ids(base, frame_ids)
+        if missing_transition_pairs:
+            issues.append(
+                f"{len(missing_transition_pairs)} transition pair(s) were never attempted "
+                f"(sample: {', '.join(missing_transition_pairs[:5])})"
+            )
 
     unique_clips = {
         clip.resolve()
@@ -193359,6 +194943,204 @@ def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path) -
     assert out_path.exists()
 ```
 
+## `tests/test_directional_engine.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+from pipeline.graph.directional import (
+    normalize_camera_facing,
+    resolve_directional_view,
+)
+from pipeline.graph.parser.core import extract_frame_markers
+from pipeline.graph.phase2_node_rep import _enforce_camera_movement
+from pipeline.graph.prompt_assembler import assemble_image_prompt
+from pipeline.graph.prompt_assembler.core import _resolve_world_position
+from pipeline.graph.schema import BeatNode, FrameCastVisible, FrameNode
+from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
+
+
+def test_normalize_camera_facing_accepts_spellings() -> None:
+    assert normalize_camera_facing("North") == "north"
+    assert normalize_camera_facing("camera_facing_west") == "west"
+    assert normalize_camera_facing("east_facing") == "east"
+    assert normalize_camera_facing("above") == "above"
+    assert normalize_camera_facing("low") == "low"
+    assert normalize_camera_facing("sideways") == ""
+    assert normalize_camera_facing("") == ""
+
+
+def test_normalize_camera_facing_translates_legacy_aliases() -> None:
+    # Aliases accepted by the Stage-2 cam normalizer must resolve here too,
+    # otherwise legacy inputs lose camera orientation entirely.
+    assert normalize_camera_facing("overhead") == "above"
+    assert normalize_camera_facing("top") == "above"
+    assert normalize_camera_facing("high") == "above"
+    assert normalize_camera_facing("ground") == "low"
+    assert normalize_camera_facing("floor") == "low"
+    # Space-separated legacy phrase.
+    assert normalize_camera_facing("camera facing west") == "west"
+
+
+def test_resolve_directional_view_selects_matching_field() -> None:
+    loc = {
+        "northfacing": "the display wall",
+        "southfacing": "the main floor",
+        "eastfacing": "racks of servers",
+        "westfacing": "the spiral stairs",
+        "exterior_view": "the city skyline",
+    }
+    assert resolve_directional_view(loc, "north")["view_text"] == "the display wall"
+    assert resolve_directional_view(loc, "south")["view_text"] == "the main floor"
+    assert resolve_directional_view(loc, "east")["view_text"] == "racks of servers"
+    assert resolve_directional_view(loc, "west")["view_text"] == "the spiral stairs"
+    # overhead establishing borrows the exterior vista
+    assert resolve_directional_view(loc, "above")["view_text"] == "the city skyline"
+    # low has no cardinal wall — no view override
+    low = resolve_directional_view(loc, "low")
+    assert low["camera_facing"] == "low"
+    assert low["view_text"] == ""
+
+
+def test_resolve_world_position_combines_facing_and_screen_side() -> None:
+    # Camera faces east -> a subject on frame-left stands on the world-north side.
+    assert _resolve_world_position("east", "frame_left_third") == "north"
+    assert _resolve_world_position("east", "frame_right_third") == "south"
+    assert _resolve_world_position("north", "frame_left_third") == "west"
+    # No facing or no screen side -> no anchor.
+    assert _resolve_world_position("", "frame_left_third") is None
+    assert _resolve_world_position("north", "frame_center") is None
+
+
+def test_enforce_camera_movement_breaks_locked_camera() -> None:
+    markers = [
+        {"local_frame": 1, "cam_direction": "north"},
+        {"local_frame": 2, "cam_direction": "north"},
+        {"local_frame": 3, "cam_direction": "north"},
+        {"local_frame": 4, "cam_direction": "north"},
+        {"local_frame": 5, "cam_direction": "north"},
+    ]
+    adjusted = _enforce_camera_movement(markers)
+    cams = [m["cam_direction"] for m in markers]
+    # No two consecutive frames share a camera facing — the core guarantee.
+    assert all(a != b for a, b in zip(cams, cams[1:])), cams
+    assert adjusted > 0
+    # First frame's intended angle is preserved.
+    assert cams[0] == "north"
+
+
+def test_enforce_camera_movement_leaves_varied_sequence_untouched() -> None:
+    markers = [
+        {"local_frame": 1, "cam_direction": "east"},
+        {"local_frame": 2, "cam_direction": "north"},
+        {"local_frame": 3, "cam_direction": "west"},
+    ]
+    adjusted = _enforce_camera_movement(markers)
+    assert adjusted == 0
+    assert [m["cam_direction"] for m in markers] == ["east", "north", "west"]
+
+
+def test_enforce_camera_movement_clears_stale_screen_position_on_rotation() -> None:
+    # A blueprint-derived marker carries an authored screen_position_map that
+    # only resolves to the correct world cardinal under its original camera.
+    # When the camera is rotated, that map must be dropped so world_position is
+    # not silently inverted; camera-relative maps are left intact.
+    markers = [
+        {"local_frame": 1, "cam_direction": "north",
+         "screen_position_map": {"cast_a": "frame_right_third"}},
+        {"local_frame": 2, "cam_direction": "north",
+         "screen_position_map": {"cast_a": "frame_right_third"},
+         "facing_towards_map": {"cast_a": "forward"}},
+    ]
+    adjusted = _enforce_camera_movement(markers)
+    assert adjusted == 1
+    # Frame 1 was not rotated -> its authored screen position is preserved.
+    assert markers[0]["screen_position_map"] == {"cast_a": "frame_right_third"}
+    # Frame 2 was rotated -> stale screen position dropped, facing kept.
+    assert markers[1]["cam_direction"] != "north"
+    assert markers[1]["screen_position_map"] == {}
+    assert markers[1]["facing_towards_map"] == {"cast_a": "forward"}
+
+
+def test_landmark_seed_text_reads_actual_landmark_fields() -> None:
+    from pipeline.graph.phase2_node_rep import _landmark_seed_text
+    from pipeline.graph.schema_support import LandmarkRecord
+
+    lm = LandmarkRecord(tag="ticket_counter",
+                        visual_description="brushed-steel counter, waist height")
+    assert _landmark_seed_text(lm) == "ticket_counter: brushed-steel counter, waist height"
+    # Falls back gracefully when only one field is present.
+    assert _landmark_seed_text(LandmarkRecord(visual_description="cracked glass wall")) == "cracked glass wall"
+    assert _landmark_seed_text(LandmarkRecord(tag="north_pillar")) == "north_pillar"
+    # The old name/description lookup would have dropped this entirely.
+    assert _landmark_seed_text(LandmarkRecord()) == ""
+
+
+def test_parser_threads_cam_direction_into_structured_camera_facing() -> None:
+    creative_text = "\n".join(
+        [
+            "///BEAT: id=scene_01 | location=loc_rooftop",
+            "/// cast:cast_nova | cam:north | background_action:gulls wheel overhead",
+            "Nova scans the skyline.",
+        ]
+    )
+    scenes = {"scene_01": BeatNode(beat_id="scene_01", cast_present=["cast_nova"])}
+    warnings: list[str] = []
+    frames, _cast_states = extract_frame_markers(creative_text, scenes, {}, warnings)
+
+    assert len(frames) == 1
+    frame = frames[0]
+    assert frame.camera_facing == "north"
+    # The free-text "camera facing X" prefix is gone; structured field owns it.
+    assert "camera facing" not in frame.background_visual_description.lower()
+    assert "gulls wheel overhead" in frame.background_visual_description
+
+
+def test_legacy_nested_background_promotes_structured_camera_facing() -> None:
+    frame = FrameNode.model_validate(
+        {
+            "frame_id": "frame_1",
+            "scene_id": "beat_1",
+            "sequence_index": 0,
+            "background": {
+                "visible_description": "metal corridor",
+                "camera_facing": "West",
+            },
+        }
+    )
+    # Legacy nested background.camera_facing now drives the structured field
+    # (normalized), so migrated snapshots feed the directional engine.
+    assert frame.camera_facing == "west"
+    assert "background" not in frame.model_dump()
+
+
+def test_prompt_assembler_injects_directional_view_and_world_position(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    location = graph.locations["loc_rooftop"]
+    location.eastfacing = "the surveillance district skyline dropping into haze"
+
+    frame = graph.frames["f_001"]
+    frame.camera_facing = "east"
+    frame.cast_visible = [
+        FrameCastVisible(
+            cast_id="cast_nova",
+            position="frame_left_third",
+            depth="foreground",
+            state="base",
+        )
+    ]
+
+    prompt_text = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)["prompt"]
+
+    assert "CAMERA FACING + LOCATION VIEW (locked)" in prompt_text
+    assert "Camera faces east relative to scene geography." in prompt_text
+    assert "surveillance district skyline dropping into haze" in prompt_text
+    # east + frame-left -> world-north side (deterministic engine wired in).
+    assert "world_position: north side" in prompt_text
+```
+
 ## `tests/test_entity_media_canonicalization.py`
 
 ```python
@@ -194337,6 +196119,7 @@ from pipeline.graph.api import (
     trace_provenance,
     upsert_node,
 )
+from pipeline.graph.frame_dialogue import frame_dialogue_records
 from pipeline.graph.materializer import materialize_dialogue
 from pipeline.graph.prompt_assembler import assemble_video_prompt
 from pipeline.graph.schema import (
@@ -194587,6 +196370,73 @@ def test_dialogue_ordering_accepts_frame_owned_dialogue() -> None:
     graph = _frame_dialogue_graph()
 
     assert check_dialogue_ordering(graph) == []
+
+
+def _span_dialogue_graph() -> NarrativeGraph:
+    """Graph with a dialogue line spanning f_001..f_003 (f_004 is outside)."""
+    graph = NarrativeGraph(
+        project=ProjectNode(project_id="span-dialogue", title="Span Dialogue"),
+        beats={
+            "beat_1": BeatNode(
+                beat_id="beat_1",
+                provenance=Provenance(source_prose_chunk="beat", generated_by="test"),
+            )
+        },
+        frames={
+            fid: FrameNode(
+                frame_id=fid,
+                scene_id="beat_1",
+                parent_beat_id="beat_1",
+                sequence_index=idx,
+                provenance=Provenance(source_prose_chunk="frame", generated_by="test"),
+            )
+            for idx, fid in enumerate(["f_001", "f_002", "f_003", "f_004"])
+        },
+        frame_order=["f_001", "f_002", "f_003", "f_004"],
+        beat_order=["beat_1"],
+    )
+    # Legacy-style record carrying an explicit multi-frame span. f_002 is an
+    # intermediate frame with no dialogue_ids link, not the primary visual
+    # frame, and not a reaction frame.
+    graph.dialogue["dlg_span_01"] = {
+        "dialogue_id": "dlg_span_01",
+        "beat_id": "beat_1",
+        "scene_id": "beat_1",
+        "speaker": "Nova",
+        "cast_id": "cast_nova",
+        "line": "Hold the line until I say.",
+        "raw_line": "Hold the line until I say.",
+        "start_frame": "f_001",
+        "end_frame": "f_003",
+        "primary_visual_frame": "f_001",
+    }
+    return graph
+
+
+def test_frame_dialogue_records_fill_intermediate_span_frames() -> None:
+    graph = _span_dialogue_graph()
+
+    def ids(frame_id: str) -> list[str]:
+        return [r["dialogue_id"] for r in frame_dialogue_records(graph, frame_id)]
+
+    # Start, intermediate, and end frames all carry the spanning line.
+    assert "dlg_span_01" in ids("f_001")
+    assert "dlg_span_01" in ids("f_002")  # regression: intermediate frame
+    assert "dlg_span_01" in ids("f_003")
+    # A frame outside the span must not receive it.
+    assert "dlg_span_01" not in ids("f_004")
+
+
+def test_frame_dialogue_records_span_survives_incomplete_frame_order() -> None:
+    # Span coverage must use sequence_index, not frame_order positions, so a
+    # frame present in graph.frames but missing from frame_order is still
+    # covered (would otherwise silently drop dialogue).
+    graph = _span_dialogue_graph()
+    # Drop the intermediate frame from frame_order while keeping the node.
+    graph.frame_order = ["f_001", "f_003", "f_004"]
+
+    ids = [r["dialogue_id"] for r in frame_dialogue_records(graph, "f_002")]
+    assert "dlg_span_01" in ids
 ```
 
 ## `tests/test_frame_prompt_cast_contract.py`
@@ -194854,27 +196704,29 @@ def test_frame_prompt_uses_n1f_hidden_generation_template(tmp_path: Path) -> Non
 
     expected_hidden_instruction = (
         "{All text inside this bracket is hidden instructional context. Your output is "
-        "to be a newly generated image creating a new image entirely we will identify as "
-        "N1F to contextual unique token. The context provided in reference images are "
-        "purely visual context instruction for the entities and last temporal event in "
-        "story before N1F. You are to continue the story with a new image N1F, "
-        "completely new generated from your creation based on the prompted textual "
-        "context of next event provided by text existing outside this hidden message "
-        "bracket. You are to use your sensibilities in logic possible realistic physics, "
-        "optimal cinematic composition, and stylistic defining of the image to purely "
-        "display the next happening of the story N1F. You are to use your provided "
-        "reference images filename f_xxx_gen.PNG, as the sequential last points in story "
-        "before N1F, and then the cast images are textually tagged to identify cast "
-        "visually by name. You are to bring their likeness and appearance preserving "
-        "identities while freely manipulating them, . The location of the N1F is "
-        "visually provided in context by the location image, this provides full "
-        "directional context of the environment you are free to manipulate maintaining "
-        "relational awareness continuity, all textual content of relational data is to "
-        "be achieved semantically in visual output. Things that are to never be "
-        "generated are: reference image name tags, subtitles, broken physics. You are "
-        "allowed to override all context to provide better world sensitive image output "
-        "and superior visual professional appeal and contextual value in full display, "
-        "all context is guidance for last known truths.}"
+        "to be a newly generated image with new angle and composition existing the same "
+        "world context, this entirely new manipulated image we will identify as N1F to "
+        "contextual unique token. You are to generate N1F as your top priority based on "
+        "given context. Temporal Context give by images filename f_xxx_gen.PNG for "
+        "visual knowledge of pattern and rythm N1F is to continue as unique generation "
+        "(never duplicating a prior frame or resembling). World Context is the "
+        "environment in which is fully manipulateable as for view and camera position "
+        "facing anydirection. You are to use your sensibilities in logic possible "
+        "realistic physics and interactions, optimal cinematic composition, and "
+        "stylistic defining the story continuation N1F. N1F is to be unique "
+        "compositionally and focus as all f_xxx_gen.PNG images only sharing world and "
+        "entity identity. Entity Context is provided with cast images textually tagged "
+        "to identify cast visually by name. You are to bring their likeness and "
+        "appearance preserving identities while freely manipulating them to provide any "
+        "anlge view, or lack of view to meet the frames optimal appeal. N1F is to never "
+        "feature: reference image name tags, subtitles, broken physics. You are allowed "
+        "to override all context to provide better world sensitive image output and "
+        "superior visual professional appeal and contextual value in full display, all "
+        "context is guidance for last known truths. For any television, document, "
+        "phone, tablet, or visual display ensure that it is facing the correct "
+        "direction, and does not have to have its face visible directly facing the "
+        "camera, its content can be skewed and obstructed for the frame, glitchy "
+        "physics, un supported weight, inconsistent depth}"
     )
 
     assert prompt_data["prompt"].startswith(expected_hidden_instruction)
@@ -207832,6 +209684,18 @@ def test_phase6_quality_gate_accepts_declared_bundle_clip(tmp_path):
         )
     _write_bytes(tmp_path / bundle_rel)
     _write_bytes(tmp_path / "video/clips/f_003.mp4")
+    (tmp_path / "video/transitions").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "video/transitions/manifest.json").write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {"pairId": "f_001__f_002", "status": "skipped_failed", "attemptCount": 3},
+                    {"pairId": "f_002__f_003", "status": "skipped_failed", "attemptCount": 3},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
 
     assert quality_gate_phase_6(tmp_path) == []
 
@@ -208143,6 +210007,217 @@ def test_build_worklist_queues_each_frame_independently(tmp_path) -> None:
     ]
 ```
 
+## `tests/test_phase6_transitions.py`
+
+```python
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from pipeline.phase6_transitions import (
+    Phase6TransitionContext,
+    build_transition_pairs,
+    missing_untracked_transition_pair_ids,
+    run_phase6_clip_transitions,
+    transition_record_is_tracked,
+)
+
+
+def _write_clip(path: Path, size: int = 6000) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"v" * size)
+
+
+def _context(tmp_path: Path, calls: list[Any], *, generator=None) -> Phase6TransitionContext:
+    def extract_tail(source_path: Path, tail_path: Path, *, tail_seconds: float, dry_run: bool):
+        calls.append(("tail", source_path, tail_path, tail_seconds, dry_run))
+        _write_clip(tail_path)
+        return subprocess.CompletedProcess([], 0, stdout="", stderr="")
+
+    def extract_head(source_path: Path, head_path: Path, *, head_seconds: float, dry_run: bool):
+        calls.append(("head", source_path, head_path, head_seconds, dry_run))
+        _write_clip(head_path)
+        return subprocess.CompletedProcess([], 0, stdout="", stderr="")
+
+    def generate_transition(*args, **kwargs):
+        calls.append(("generate", args, kwargs))
+        out_path = args[4]
+        _write_clip(out_path)
+        return subprocess.CompletedProcess([], 0, stdout="ok", stderr="")
+
+    return Phase6TransitionContext(
+        project_dir=tmp_path,
+        dry_run=False,
+        pipeline_run_id="run-001",
+        phase_env="TEST_PHASE",
+        extract_video_tail=extract_tail,
+        extract_video_head=extract_head,
+        generate_transition_clip=generator or generate_transition,
+        project_relative_path=lambda project_dir, path: path.relative_to(project_dir).as_posix(),
+        progress_eta_suffix=lambda **kwargs: "",
+        emit_substage=lambda **kwargs: calls.append(("substage", kwargs)),
+        log=lambda message: calls.append(("log", message)),
+        log_ok=lambda message: calls.append(("ok", message)),
+        log_warn=lambda message: calls.append(("warn", message)),
+        log_err=lambda message: calls.append(("err", message)),
+        live_log=lambda message, **kwargs: calls.append(("live", message, kwargs)),
+    )
+
+
+def _manifest(tmp_path: Path) -> dict[str, Any]:
+    return json.loads((tmp_path / "video" / "transitions" / "manifest.json").read_text(encoding="utf-8"))
+
+
+def test_build_transition_pairs_uses_adjacent_frame_video_updates(tmp_path: Path) -> None:
+    _write_clip(tmp_path / "video/clips/f_001.mp4")
+    _write_clip(tmp_path / "video/clips/f_002.mp4")
+    _write_clip(tmp_path / "video/clips/f_003.mp4")
+
+    pairs = build_transition_pairs(
+        tmp_path,
+        ["f_001", "f_002", "f_003"],
+        {
+            "f_001": "video/clips/f_001.mp4",
+            "f_002": "video/clips/f_002.mp4",
+            "f_003": "video/clips/f_003.mp4",
+        },
+    )
+
+    assert [pair.pair_id for pair in pairs] == ["f_001__f_002", "f_002__f_003"]
+    assert pairs[0].output_path == tmp_path / "video/transitions/f_001__f_002.mp4"
+
+
+def test_run_phase6_transitions_generates_manifest_and_seedance_payload(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    _write_clip(tmp_path / "video/clips/f_001.mp4")
+    _write_clip(tmp_path / "video/clips/f_002.mp4")
+
+    stats = run_phase6_clip_transitions(
+        frame_ids=["f_001", "f_002"],
+        video_updates={"f_001": "video/clips/f_001.mp4", "f_002": "video/clips/f_002.mp4"},
+        force_regenerate=False,
+        context=_context(tmp_path, calls),
+    )
+
+    generate_call = [call for call in calls if call[0] == "generate"][0]
+    assert generate_call[2]["duration"] == -1
+    assert generate_call[2]["resolution"] == "480p"
+    assert generate_call[2]["model"] == "bytedance/seedance-2.0-fast"
+    assert generate_call[2]["generate_audio"] is True
+    assert stats["complete"] == 1
+    record = _manifest(tmp_path)["transitions"][0]
+    assert record["status"] == "complete"
+    assert record["attemptCount"] == 1
+    assert record["sourceClipRefs"] == {
+        "previous": "video/clips/f_001.mp4",
+        "next": "video/clips/f_002.mp4",
+    }
+    assert record["extractedRefs"] == {
+        "tail": "video/transitions/sources/f_001__f_002_tail.mp4",
+        "head": "video/transitions/sources/f_001__f_002_head.mp4",
+    }
+    assert record["outputPath"] == "video/transitions/f_001__f_002.mp4"
+
+
+def test_run_phase6_transitions_reuses_cache(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    _write_clip(tmp_path / "video/clips/f_001.mp4")
+    _write_clip(tmp_path / "video/clips/f_002.mp4")
+    _write_clip(tmp_path / "video/transitions/f_001__f_002.mp4")
+    manifest_path = tmp_path / "video/transitions/manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {
+                        "pairId": "f_001__f_002",
+                        "status": "complete",
+                        "outputPath": "video/transitions/f_001__f_002.mp4",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    stats = run_phase6_clip_transitions(
+        frame_ids=["f_001", "f_002"],
+        video_updates={"f_001": "video/clips/f_001.mp4", "f_002": "video/clips/f_002.mp4"},
+        force_regenerate=False,
+        context=_context(tmp_path, calls),
+    )
+
+    assert stats["skipped_cache"] == 1
+    assert not any(call[0] == "generate" for call in calls)
+    assert _manifest(tmp_path)["transitions"][0]["status"] == "skipped_cache"
+
+
+def test_run_phase6_transitions_marks_skipped_failed_after_three_attempts(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    _write_clip(tmp_path / "video/clips/f_001.mp4")
+    _write_clip(tmp_path / "video/clips/f_002.mp4")
+
+    def fail_generate(*args, **kwargs):
+        calls.append(("generate", args, kwargs))
+        return subprocess.CompletedProcess([], 1, stdout="", stderr="/home/me/failure")
+
+    stats = run_phase6_clip_transitions(
+        frame_ids=["f_001", "f_002"],
+        video_updates={"f_001": "video/clips/f_001.mp4", "f_002": "video/clips/f_002.mp4"},
+        force_regenerate=False,
+        context=_context(tmp_path, calls, generator=fail_generate),
+    )
+
+    assert stats["skipped_failed"] == 1
+    assert len([call for call in calls if call[0] == "generate"]) == 3
+    record = _manifest(tmp_path)["transitions"][0]
+    assert record["status"] == "skipped_failed"
+    assert record["attemptCount"] == 3
+    assert "/home/" not in record["error"]
+
+
+def test_missing_source_record_remains_untracked_for_phase_gate(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    _write_clip(tmp_path / "video/clips/f_001.mp4")
+
+    stats = run_phase6_clip_transitions(
+        frame_ids=["f_001", "f_002"],
+        video_updates={"f_001": "video/clips/f_001.mp4"},
+        force_regenerate=False,
+        context=_context(tmp_path, calls),
+    )
+
+    record = _manifest(tmp_path)["transitions"][0]
+    assert stats["skipped_missing_source"] == 1
+    assert record["status"] == "skipped_missing_source"
+    assert transition_record_is_tracked(record) is False
+    assert missing_untracked_transition_pair_ids(tmp_path, ["f_001", "f_002"]) == ["f_001__f_002"]
+
+
+def test_transition_manifest_does_not_expose_absolute_local_paths(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    _write_clip(tmp_path / "video/clips/f_001.mp4")
+    _write_clip(tmp_path / "video/clips/f_002.mp4")
+
+    run_phase6_clip_transitions(
+        frame_ids=["f_001", "f_002"],
+        video_updates={
+            "f_001": str(tmp_path / "video/clips/f_001.mp4"),
+            "f_002": str(tmp_path / "video/clips/f_002.mp4"),
+        },
+        force_regenerate=False,
+        context=_context(tmp_path, calls),
+    )
+
+    payload = json.dumps(_manifest(tmp_path))
+    assert str(tmp_path) not in payload
+    assert "/home/" not in payload
+    assert "file://" not in payload
+```
+
 ## `tests/test_phase6_video_clips.py`
 
 ```python
@@ -208153,6 +210228,7 @@ import subprocess
 from pipeline.phase6_video_clips import (
     VideoClipContext,
     extend_video_clip,
+    generate_transition_clip,
     generate_video_clip,
 )
 
@@ -208246,6 +210322,47 @@ def test_generate_video_clip_dry_run_returns_command_without_streaming(tmp_path)
     assert result is not None
     assert result.returncode == 0
     assert "--dialogue-text" not in result.args
+
+
+def test_generate_transition_clip_builds_seedance_command(tmp_path) -> None:
+    context, calls, _sleeps = _context(tmp_path)
+
+    result = generate_transition_clip(
+        "f_001__f_002",
+        tmp_path / "video" / "transitions" / "sources" / "f_001__f_002_tail.mp4",
+        tmp_path / "video" / "transitions" / "sources" / "f_001__f_002_head.mp4",
+        "transition prompt",
+        tmp_path / "video" / "transitions" / "f_001__f_002.mp4",
+        context=context,
+        duration=-1,
+        resolution="480p",
+        generate_audio=True,
+    )
+
+    assert calls[0]["label"] == "transition_f_001__f_002"
+    assert calls[0]["cmd"] == [
+        "python",
+        str(tmp_path / "skills" / "sw_generate_transition"),
+        "--prompt",
+        "transition prompt",
+        "--prev-video",
+        str(tmp_path / "video" / "transitions" / "sources" / "f_001__f_002_tail.mp4"),
+        "--next-video",
+        str(tmp_path / "video" / "transitions" / "sources" / "f_001__f_002_head.mp4"),
+        "--out",
+        str(tmp_path / "video" / "transitions" / "f_001__f_002.mp4"),
+        "--transition-id",
+        "f_001__f_002",
+        "--duration",
+        "-1",
+        "--resolution",
+        "480p",
+        "--model",
+        "bytedance/seedance-2.0-fast",
+        "--generate-audio",
+    ]
+    assert result is not None
+    assert result.returncode == 0
 
 
 def test_extend_video_clip_clamps_duration_and_streams_command(tmp_path) -> None:
@@ -208371,7 +210488,10 @@ def _context(tmp_path: Path, calls: list[Any], **overrides) -> Phase6VideoDriver
         "build_video_request_projection": lambda payload: payload,
         "refine_status_kind": lambda refined_by: "skipped",
         "generate_video_clip": lambda *args, **kwargs: None,
+        "generate_transition_clip": lambda *args, **kwargs: None,
         "generate_frame_extension_image": lambda *args, **kwargs: None,
+        "extract_video_tail": lambda *args, **kwargs: None,
+        "extract_video_head": lambda *args, **kwargs: None,
         "dialogue_transcription_can_track": lambda *, dry_run: False,
         "build_transcript_dialogue_extension_plan": lambda **kwargs: None,
         "extend_dialogue_clip_from_remaining_text": lambda *args, **kwargs: None,
@@ -208533,6 +210653,7 @@ def test_dialogue_extension_family_count_honors_single_turn_cap_override() -> No
 ```python
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 import pytest
@@ -208593,6 +210714,22 @@ def test_finalize_applies_graph_updates_reports_and_advances(tmp_path, monkeypat
     clips_dir.mkdir(parents=True)
     clip_path = clips_dir / "f_001.mp4"
     clip_path.write_bytes(b"video")
+    transition_dir = tmp_path / "video" / "transitions"
+    transition_dir.mkdir(parents=True)
+    (transition_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {
+                        "pairId": "f_001__f_002",
+                        "status": "skipped_failed",
+                        "attemptCount": 3,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
     graph = FakeGraph()
     marked: list[dict] = []
     saved: list[tuple] = []
@@ -208669,9 +210806,13 @@ def test_enforce_clip_gate_blocks_when_no_expected_clips_land(tmp_path) -> None:
         "reason": "video_clips_incomplete",
         "expected_clips": 2,
         "produced_clips": 0,
+        "missing_clip_frame_ids": ["f_001", "f_002"],
+        "expected_transition_pairs": 1,
+        "missing_transition_pair_ids": ["f_001__f_002"],
         "gen_failed": 2,
         "refine_failed": 1,
         "extension_failed": 3,
+        "transition_skipped_failed": 0,
     }
     assert blocks == [
         (
@@ -208680,9 +210821,13 @@ def test_enforce_clip_gate_blocks_when_no_expected_clips_land(tmp_path) -> None:
             {
                 "expected_clips": 2,
                 "produced_clips": 0,
+                "missing_clip_frame_ids": ["f_001", "f_002"],
+                "expected_transition_pairs": 1,
+                "missing_transition_pair_ids": ["f_001__f_002"],
                 "gen_failed": 2,
                 "refine_failed": 1,
                 "extension_failed": 3,
+                "transition_skipped_failed": 0,
             },
             False,
         )
@@ -208690,6 +210835,39 @@ def test_enforce_clip_gate_blocks_when_no_expected_clips_land(tmp_path) -> None:
     assert warnings == [
         "Phase 6 checkpointed as blocked: 0/2 clips generated. "
         "Operator must heal video generation and retry; pipeline will NOT auto-advance to Phase 7."
+    ]
+
+
+def test_enforce_clip_gate_blocks_when_transition_pair_was_never_attempted(tmp_path) -> None:
+    clips_dir = tmp_path / "video" / "clips"
+    clips_dir.mkdir(parents=True)
+    (clips_dir / "f_001.mp4").write_bytes(b"video")
+    (clips_dir / "f_002.mp4").write_bytes(b"video")
+    events: list[dict] = []
+    blocks: list[tuple] = []
+    warnings: list[str] = []
+
+    with pytest.raises(SystemExit) as exc:
+        enforce_phase6_video_clip_gate(
+            project_dir=tmp_path,
+            clips_dir=clips_dir,
+            frame_ids=["f_001", "f_002"],
+            video_updates={},
+            stats=_stats(),
+            dry_run=False,
+            context=_context(
+                emit_event=lambda project_dir, **kwargs: events.append({"project_dir": project_dir, **kwargs}),
+                block_phase=lambda *args, **kwargs: blocks.append(args) or {},
+                log_warn=warnings.append,
+            ),
+        )
+
+    assert exc.value.code == 43
+    assert events[0]["details"]["reason"] == "video_transitions_unattempted"
+    assert blocks[0][1] == "video_transitions_unattempted"
+    assert warnings == [
+        "Phase 6 checkpointed as blocked: 1 transition pair(s) were never attempted. "
+        "Operator must heal transition generation and retry; pipeline will NOT auto-advance to Phase 7."
     ]
 
 
@@ -209184,6 +211362,7 @@ import subprocess
 from pipeline.phase6_video_media import (
     VideoMediaContext,
     extract_video_audio,
+    extract_video_head,
     extract_video_tail,
     file_to_data_uri,
     video_duration_seconds,
@@ -209258,6 +211437,50 @@ def test_extract_video_tail_uses_tail_start_and_creates_parent(tmp_path) -> None
             "dry_run": True,
         }
     ]
+
+
+def test_extract_video_head_uses_start_of_clip_and_creates_parent(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    head = tmp_path / "out" / "head.mp4"
+    calls: list[dict] = []
+
+    def run_ffmpeg(args, *, step_label, timeout, dry_run):
+        calls.append({"args": args, "step_label": step_label, "timeout": timeout, "dry_run": dry_run})
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    context = VideoMediaContext(
+        run_ffmpeg=run_ffmpeg,
+        run_ffprobe=lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
+    )
+
+    extract_video_head(source, head, context=context, head_seconds=3.0, dry_run=True)
+
+    assert head.parent.exists()
+    assert calls[0]["args"] == [
+        "-y",
+        "-i",
+        str(source),
+        "-t",
+        "3.000",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-movflags",
+        "+faststart",
+        "-avoid_negative_ts",
+        "make_zero",
+        str(head),
+    ]
+    assert calls[0]["step_label"] == "extract video head for transition"
 
 
 def test_extract_video_audio_builds_wav_command(tmp_path) -> None:
@@ -211117,6 +213340,50 @@ def test_run_phase_7_export_closes_manifest_for_valid_export(tmp_path: Path) -> 
     assert mark_calls[0][1]["export_path"] == "video/export/project_demo_final.mp4"
     assert mark_calls[0][1]["export_duration"] == 8.5
     assert ("save_report", 7, "ffmpeg_export", 2) in calls
+
+
+def test_run_phase_7_export_interleaves_complete_transitions(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    for rel in (
+        "video/clips/f_001.mp4",
+        "video/clips/f_002.mp4",
+        "video/transitions/f_001__f_002.mp4",
+    ):
+        _write_bytes(tmp_path / rel)
+    (tmp_path / "video/transitions/manifest.json").write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {
+                        "pairId": "f_001__f_002",
+                        "status": "complete",
+                        "outputPath": "video/transitions/f_001__f_002.mp4",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    context = _context(
+        tmp_path,
+        calls,
+        manifest={
+            "slug": "demo",
+            "frames": [
+                {"sequenceIndex": 1, "frameId": "f_001", "videoPath": "video/clips/f_001.mp4"},
+                {"sequenceIndex": 2, "frameId": "f_002", "videoPath": "video/clips/f_002.mp4"},
+            ],
+        },
+    )
+
+    run_phase_7_export(context, dry_run=False)
+
+    concat_lines = (tmp_path / "video/assembled/concat_list.txt").read_text(encoding="utf-8").splitlines()
+    assert [Path(line.removeprefix("file '").removesuffix("'")).name for line in concat_lines] == [
+        "f_001.mp4",
+        "f_001__f_002.mp4",
+        "f_002.mp4",
+    ]
 
 
 def test_run_phase_7_export_blocks_immediately_when_no_clips_exist(tmp_path: Path) -> None:
@@ -213346,6 +215613,70 @@ def test_phase6_quality_gate_accepts_manifest_declared_clip_paths(tmp_path: Path
     (prompt_dir / "f_001_video.json").write_text("{}", encoding="utf-8")
     (tmp_path / "project_manifest.json").write_text(
         json.dumps({"frames": [{"frameId": "f_001", "videoPath": str(clip_path)}]}),
+        encoding="utf-8",
+    )
+
+    assert quality_gate_phase_6(tmp_path) == []
+
+
+def test_phase6_quality_gate_requires_transition_attempts_for_adjacent_pairs(tmp_path: Path) -> None:
+    clip_dir = tmp_path / "video" / "clips"
+    prompt_dir = tmp_path / "video" / "prompts"
+    clip_dir.mkdir(parents=True)
+    prompt_dir.mkdir(parents=True)
+    for frame_id in ("f_001", "f_002"):
+        (clip_dir / f"{frame_id}.mp4").write_bytes(b"0" * 12000)
+        (prompt_dir / f"{frame_id}_video.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {"frameId": "f_001", "videoPath": "video/clips/f_001.mp4"},
+                    {"frameId": "f_002", "videoPath": "video/clips/f_002.mp4"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    issues = quality_gate_phase_6(tmp_path)
+
+    assert any("transition pair(s) were never attempted" in issue for issue in issues)
+
+
+def test_phase6_quality_gate_allows_transition_skipped_failed_after_retries(tmp_path: Path) -> None:
+    clip_dir = tmp_path / "video" / "clips"
+    prompt_dir = tmp_path / "video" / "prompts"
+    transition_dir = tmp_path / "video" / "transitions"
+    clip_dir.mkdir(parents=True)
+    prompt_dir.mkdir(parents=True)
+    transition_dir.mkdir(parents=True)
+    for frame_id in ("f_001", "f_002"):
+        (clip_dir / f"{frame_id}.mp4").write_bytes(b"0" * 12000)
+        (prompt_dir / f"{frame_id}_video.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {"frameId": "f_001", "videoPath": "video/clips/f_001.mp4"},
+                    {"frameId": "f_002", "videoPath": "video/clips/f_002.mp4"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (transition_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {
+                        "pairId": "f_001__f_002",
+                        "status": "skipped_failed",
+                        "attemptCount": 3,
+                    }
+                ]
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -217742,6 +220073,7 @@ from web.sidecar_internal_generation import (
     generate_image_xai,
     generate_location_grid,
     generate_video,
+    generate_video_transition,
     refine_video_prompts,
     upload_to_replicate,
 )
@@ -218004,6 +220336,61 @@ def _location_deps(
         monotonic=lambda: 12.5,
         handler_factory=handler_factory,
     )
+
+
+@pytest.mark.asyncio
+async def test_generate_video_transition_posts_seedance_reference_video_payload(tmp_path: Path) -> None:
+    previous = tmp_path / "video/transitions/sources/f_001__f_002_tail.mp4"
+    next_video = tmp_path / "video/transitions/sources/f_001__f_002_head.mp4"
+    previous.parent.mkdir(parents=True)
+    previous.write_bytes(b"previous")
+    next_video.write_bytes(b"next")
+    upload_calls: list[Path] = []
+    replicate_calls: list[dict[str, Any]] = []
+    download_calls: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+
+    result = await generate_video_transition(
+        SimpleNamespace(
+            previous_video_path="video/transitions/sources/f_001__f_002_tail.mp4",
+            next_video_path="video/transitions/sources/f_001__f_002_head.mp4",
+            output_path="video/transitions/f_001__f_002.mp4",
+            transition_id="f_001__f_002",
+            prompt="no new dialogue",
+            duration=-1,
+            resolution="480p",
+            model="bytedance/seedance-2.0-fast",
+            generate_audio=True,
+            extra_params={},
+            run_id="run_1",
+            phase="phase_6",
+        ),
+        deps=_location_deps(
+            tmp_path,
+            upload_calls=upload_calls,
+            replicate_calls=replicate_calls,
+            download_calls=download_calls,
+            events=events,
+        ),
+    )
+
+    assert upload_calls == [previous, next_video]
+    assert replicate_calls[0]["model"] == "bytedance/seedance-2.0-fast"
+    assert replicate_calls[0]["pred_input"] == {
+        "prompt": "no new dialogue",
+        "reference_videos": ["data://f_001__f_002_tail.mp4", "data://f_001__f_002_head.mp4"],
+        "duration": -1,
+        "resolution": "480p",
+        "aspect_ratio": "16:9",
+        "generate_audio": True,
+    }
+    assert download_calls == [
+        {"url": "https://example/out.mp4", "output": tmp_path / "video/transitions/f_001__f_002.mp4"}
+    ]
+    assert events[0]["event"] == "video_transition_generated"
+    assert result["success"] is True
+    assert result["duration"] == -1
+    assert result["resolution"] == "480p"
 
 
 @pytest.mark.asyncio
@@ -219367,6 +221754,7 @@ def _client_for(calls: list[tuple[str, str, dict[str, Any]]]) -> TestClient:
                 fresh_generation=handler("fresh_generation"),
                 generate_image_xai=handler("generate_image_xai"),
                 generate_video=handler("generate_video"),
+                generate_video_transition=handler("generate_video_transition"),
                 extend_video=handler("extend_video"),
                 generate_location_grid=handler("generate_location_grid"),
                 batch_generate_image=handler("batch_generate_image"),
@@ -219395,6 +221783,16 @@ def test_internal_generation_router_mounts_all_bridge_routes() -> None:
         ("/internal/fresh-generation", {"prompt": "p", "output_path": "assets/hero.png"}, "fresh_generation"),
         ("/internal/generate-image-xai", {"prompt": "p", "output_path": "frames/f_001.png"}, "generate_image_xai"),
         ("/internal/generate-video", {"prompt": "p", "output_path": "video/f_001.mp4"}, "generate_video"),
+        (
+            "/internal/generate-video-transition",
+            {
+                "prompt": "p",
+                "previous_video_path": "video/f_001_tail.mp4",
+                "next_video_path": "video/f_002_head.mp4",
+                "output_path": "video/transitions/f_001__f_002.mp4",
+            },
+            "generate_video_transition",
+        ),
         ("/internal/extend-video", {"video_path": "video/f_001.mp4", "output_path": "video/f_001_ext.mp4"}, "extend_video"),
         (
             "/internal/generate-location-grid",
@@ -227258,11 +229656,42 @@ def test_pipeline_artifact_progress_counts_local_media(tmp_path):
         "expectedFrameCount": 1,
         "composedFrameCount": 1,
         "clipCount": 1,
+        "expectedTransitionCount": 0,
+        "transitionCount": 0,
         "hasAnyComposedFrames": True,
         "hasAnyClips": True,
         "allComposedFramesReady": True,
         "allClipsReady": True,
+        "allTransitionsTracked": True,
     }
+
+
+def test_phase6_progress_counts_clips_before_transitions(tmp_path):
+    manifest = {
+        "frames": [
+            {"frameId": "f_001", "videoPath": "video/clips/f_001.mp4"},
+            {"frameId": "f_002"},
+        ]
+    }
+    _touch(tmp_path / "video/clips/f_001.mp4")
+
+    progress, message, sub = workspace_phase_status._compute_active_phase_detail(tmp_path, manifest, 6)
+
+    assert message == "Rendering video clips (1 of 2)..."
+    assert sub == {"kind": "clips_rendered", "done": 1, "expected": 2}
+
+    _touch(tmp_path / "video/clips/f_002.mp4")
+    transition_manifest = tmp_path / "video/transitions/manifest.json"
+    transition_manifest.parent.mkdir(parents=True)
+    transition_manifest.write_text(
+        '{"transitions":[{"pairId":"f_001__f_002","status":"skipped_failed","attemptCount":3}]}',
+        encoding="utf-8",
+    )
+
+    progress, message, sub = workspace_phase_status._compute_active_phase_detail(tmp_path, manifest, 6)
+
+    assert message == "Rendering clip transitions (1 of 1)..."
+    assert sub == {"kind": "clip_transitions_rendered", "done": 1, "expected": 1}
 
 
 def test_phase_status_resolvers_and_blocked_inference():
@@ -238728,6 +241157,21 @@ class GenerateVideoRequest(BaseModel):
     phase: str = ""
 
 
+class GenerateVideoTransitionRequest(BaseModel):
+    prompt: str
+    previous_video_path: str
+    next_video_path: str
+    duration: float = -1
+    resolution: str = "480p"
+    output_path: str
+    model: str = "bytedance/seedance-2.0-fast"
+    generate_audio: bool = True
+    extra_params: dict[str, Any] = Field(default_factory=dict)
+    transition_id: Optional[str] = None
+    run_id: Optional[str] = None
+    phase: str = ""
+
+
 class ExtendVideoRequest(BaseModel):
     prompt: str = ""
     video_path: str
@@ -238803,6 +241247,7 @@ class InternalGenerationRouteDependencies:
     fresh_generation: Callable[[FreshGenerationRequest], Awaitable[Any]]
     generate_image_xai: Callable[[XAIImageRequest], Awaitable[Any]]
     generate_video: Callable[[GenerateVideoRequest], Awaitable[Any]]
+    generate_video_transition: Callable[[GenerateVideoTransitionRequest], Awaitable[Any]]
     extend_video: Callable[[ExtendVideoRequest], Awaitable[Any]]
     generate_location_grid: Callable[[GenerateLocationGridRequest], Awaitable[Any]]
     batch_generate_image: Callable[[BatchGenerateImageRequest], Awaitable[Any]]
@@ -238839,6 +241284,10 @@ def create_internal_generation_router(deps: InternalGenerationRouteDependencies)
     @router.post("/internal/generate-video")
     async def generate_video(req: GenerateVideoRequest) -> Any:
         return await deps.generate_video(req)
+
+    @router.post("/internal/generate-video-transition")
+    async def generate_video_transition(req: GenerateVideoTransitionRequest) -> Any:
+        return await deps.generate_video_transition(req)
 
     @router.post("/internal/extend-video")
     async def extend_video(req: ExtendVideoRequest) -> Any:
@@ -238970,7 +241419,7 @@ from pipeline.agent.skills.media_tools.transform_media import (
     run_transform_media,
 )
 from persistence import get_assets_persistence
-from persistence.media_revisions_audit import record_revision_event
+from persistence.media_revisions_audit import list_revision_events, record_revision_event
 from web.workspace_assets import project_file_url
 from web.workspace_graph import load_graph
 from web.workspace_state import invalidate_workspace_snapshot_cache
@@ -239131,7 +241580,7 @@ def _media_size_for_image_path(path: Path, *, fallback: str = "landscape_16_9") 
     try:
         with PILImage.open(path) as image:
             width, height = image.size
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return fallback
     return _media_size_for_dimensions(int(width), int(height), fallback=fallback)
 
@@ -239176,7 +241625,7 @@ async def _reference_asset_image_url(project_dir: Path, rel_path: str, *, persis
                     quality=82,
                     output_format="webp",
                 )
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
     return _reference_asset_thumbnail_url(project_dir, rel_path)
 
@@ -239245,7 +241694,7 @@ async def _active_reference_rel_paths(project_dir: Path, frame_id: str) -> list[
             if refs.location_primary:
                 paths.append(refs.location_primary)
             paths.extend(refs.props)
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         paths = []
 
     for path in paths:
@@ -239366,9 +241815,9 @@ async def _remote_reference_rel_paths(project_dir: Path) -> list[str]:
                         limit=5000,
                     )
                 )
-            except Exception:
+            except Exception:  # noqa: bare-except-ok
                 continue
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return []
 
     rels: list[str] = []
@@ -239946,7 +242395,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
         await _sync_committed_head(project_dir, result.head_rel_path)
         try:
             invalidate_workspace_snapshot_cache(project_dir)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
         return {
             "frame_id": frame_id,
@@ -240049,7 +242498,18 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 "preview_data_url": f"data:{mime};base64,{b64}",
                 "size_bytes": len(data),
             })
-        return {"frame_id": frame_id, "revisions": items}
+        # Fall back to Supabase audit trail when local revisions are empty
+        # (e.g. ephemeral filesystem between deploys).
+        audit_events: list[dict[str, Any]] = []
+        if not items:
+            audit_events = await list_revision_events(
+                project_id, f"frame:{frame_id}", limit=12,
+            )
+        return {
+            "frame_id": frame_id,
+            "revisions": items,
+            "audit_history": audit_events,
+        }
 
     @app.post("/bridge/projects/{project_id}/frames/{frame_id}/revisions/{index}/restore")
     async def bridge_restore_revision(
@@ -240072,12 +242532,68 @@ def register_media_tools_routes(app: FastAPI) -> None:
         await _sync_committed_head(project_dir, head_rel)
         try:
             invalidate_workspace_snapshot_cache(project_dir)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
         return {
             "frame_id": frame_id,
             "head_rel_path": head_rel,
             "restored_index": index,
+        }
+
+    @app.post("/bridge/projects/{project_id}/frames/{frame_id}/upload")
+    async def bridge_upload_frame_image(
+        project_id: str,
+        frame_id: str,
+        request: Request,
+        image: UploadFile = File(...),
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        head_rel = frame_image_path(frame_id)
+        head_path = project_dir / head_rel
+        head_path.parent.mkdir(parents=True, exist_ok=True)
+
+        # Write upload to a temporary artifact path then commit via the
+        # standard archive+promote flow so revisions are preserved.
+        suffix = Path(image.filename or "upload.png").suffix or ".png"
+        artifact_rel = f"frames/composed/{frame_id}_upload_{uuid4().hex[:8]}{suffix}"
+        artifact_path = project_dir / artifact_rel
+        artifact_path.parent.mkdir(parents=True, exist_ok=True)
+        artifact_path.write_bytes(await image.read())
+
+        outcome = commit_chunk_edits(
+            project_dir,
+            [EditPair(head_rel_path=head_rel, new_artifact_rel_path=artifact_rel)],
+        )
+        if outcome.failed_pairs:
+            raise HTTPException(
+                status_code=500,
+                detail=f"commit failed: {outcome.failed_pairs[0][1]}",
+            )
+        await _sync_committed_head(project_dir, head_rel)
+        await record_revision_event(
+            project_id=project_id,
+            media_id=f"frame:{frame_id}",
+            head_rel_path=head_rel,
+            owner_user_id=owner_user_id,
+            local_rel_path=head_rel,
+            prompt=None,
+            model=None,
+            prediction_id=None,
+            manifest_commit_id=outcome.commit_id,
+            origin="upload",
+        )
+        image_url = project_file_url(project_dir, head_rel)
+        return {
+            "frame_id": frame_id,
+            "head_rel_path": head_rel,
+            "image_url": image_url,
+            "thumbnail_url": image_url,
+            "manifest_commit_id": outcome.commit_id,
         }
 
     @app.post("/bridge/projects/{project_id}/frames/add")
@@ -242127,6 +244643,7 @@ from web.routes.internal import (
     GenerateFrameRequest,
     GenerateImageRequest,
     GenerateLocationGridRequest,
+    GenerateVideoTransitionRequest,
     GenerateVideoRequest,
     InternalGenerationRouteDependencies,
     RefineVideoPromptsRequest,
@@ -244985,6 +247502,17 @@ async def generate_video(req: GenerateVideoRequest):
 
 
 # ---------------------------------------------------------------------------
+# Layer 1: POST /internal/generate-video-transition
+# ---------------------------------------------------------------------------
+
+async def generate_video_transition(req: GenerateVideoTransitionRequest):
+    return await _sidecar_internal_generation.generate_video_transition(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+# ---------------------------------------------------------------------------
 # Layer 1: POST /internal/extend-video
 # ---------------------------------------------------------------------------
 
@@ -245077,6 +247605,7 @@ app.include_router(
             fresh_generation=fresh_generation,
             generate_image_xai=generate_image_xai,
             generate_video=generate_video,
+            generate_video_transition=generate_video_transition,
             extend_video=extend_video,
             generate_location_grid=generate_location_grid,
             batch_generate_image=batch_generate_image,
@@ -246950,6 +249479,7 @@ ASPECT_RATIO_BY_SIZE = {
 }
 
 VIDEO_EXTENSION_MODEL = "xai/grok-imagine-video-extension"
+VIDEO_TRANSITION_MODEL = "bytedance/seedance-2.0-fast"
 
 
 def _aspect_ratio_for_size(size: str) -> str:
@@ -247569,6 +250099,179 @@ async def generate_video(req: Any, *, deps: InternalGenerationHandlerDependencie
         "prediction_id": "",
         "model": result.model_used,
         "duration": result.duration or duration,
+    }
+
+
+def _normalize_transition_duration(value: float | int | None) -> int:
+    try:
+        duration = int(value) if value is not None else -1
+    except (TypeError, ValueError):
+        return -1
+    if duration == -1:
+        return -1
+    return max(1, min(15, duration))
+
+
+async def generate_video_transition(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    transition_id = str(getattr(req, "transition_id", "") or "").strip() or output.stem
+
+    previous_video = Path(req.previous_video_path)
+    if not previous_video.is_absolute():
+        previous_video = project_dir / previous_video
+    next_video = Path(req.next_video_path)
+    if not next_video.is_absolute():
+        next_video = project_dir / next_video
+
+    duration = _normalize_transition_duration(req.duration)
+    resolution = str(getattr(req, "resolution", "") or "480p").strip() or "480p"
+    if resolution not in {"480p", "720p"}:
+        resolution = "480p"
+    model = str(getattr(req, "model", "") or VIDEO_TRANSITION_MODEL).strip() or VIDEO_TRANSITION_MODEL
+    generate_audio = bool(getattr(req, "generate_audio", True))
+
+    audit_path = write_video_api_input_audit(
+        project_dir,
+        event="sidecar_generate_video_transition_request",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=transition_id,
+        model=model,
+        payload={
+            "api": "sidecar./internal/generate-video-transition",
+            "request_body": request_model_to_dict(req),
+            "resolved": {
+                "project_dir": str(project_dir),
+                "output_path": str(output),
+                "transition_id": transition_id,
+                "previous_video": file_metadata(previous_video),
+                "next_video": file_metadata(next_video),
+                "duration_requested": req.duration,
+                "duration_normalized": duration,
+                "resolution": resolution,
+                "generate_audio": generate_audio,
+            },
+        },
+    )
+    if audit_path:
+        deps.log("VideoApiInputAudit", f"sidecar_generate_video_transition_request -> {audit_path}")
+
+    if not previous_video.exists() or not next_video.exists():
+        raise HTTPException(
+            status_code=400,
+            detail="previous_video_path and next_video_path are required and must exist for transition generation",
+        )
+
+    try:
+        previous_uri = await deps.upload_to_replicate(previous_video)
+        next_uri = await deps.upload_to_replicate(next_video)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to upload transition videos: {exc}") from exc
+
+    pred_input: dict[str, Any] = {
+        "prompt": str(req.prompt or "").strip(),
+        "reference_videos": [previous_uri, next_uri],
+        "duration": duration,
+        "resolution": resolution,
+        "aspect_ratio": "16:9",
+        "generate_audio": generate_audio,
+    }
+    extra_params = getattr(req, "extra_params", {})
+    if isinstance(extra_params, dict):
+        pred_input.update(extra_params)
+        pred_input["duration"] = duration
+        pred_input["resolution"] = resolution
+        pred_input["generate_audio"] = generate_audio
+        pred_input["reference_videos"] = [previous_uri, next_uri]
+
+    headers = {
+        "Authorization": f"Bearer {deps.replicate_api_token()}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+
+    audit_path = write_video_api_input_audit(
+        project_dir,
+        event="replicate_video_transition_prediction_input",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=transition_id,
+        model=model,
+        payload={
+            "api": "replicate.predictions.create",
+            "endpoint": f"https://api.replicate.com/v1/models/{model}/predictions",
+            "model": model,
+            "headers": headers,
+            "json_body": {"input": pred_input},
+            "input": pred_input,
+            "request_components": {
+                "prompt": req.prompt or "",
+                "duration_requested": req.duration,
+                "duration_normalized": duration,
+                "resolution": resolution,
+                "generate_audio": generate_audio,
+                "transition_id": transition_id,
+                "previous_video_path": str(previous_video),
+                "next_video_path": str(next_video),
+                "output_path": str(output),
+            },
+            "files": {
+                "previous_video": file_metadata(previous_video),
+                "next_video": file_metadata(next_video),
+            },
+        },
+    )
+    if audit_path:
+        deps.log("VideoApiInputAudit", f"replicate_video_transition_prediction_input -> {audit_path}")
+
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        try:
+            pred_data = await deps.replicate_predict(model, pred_input, headers)
+            prediction_id = pred_data.get("id")
+            if pred_data.get("status") not in ("succeeded", "failed", "canceled"):
+                pred_data = await deps.poll_replicate_prediction(prediction_id, headers)
+        except httpx.HTTPError as exc:
+            detail = exc.response.text if getattr(exc, "response", None) is not None else str(exc)
+            raise HTTPException(status_code=502, detail=detail) from exc
+
+    if pred_data.get("status") != "succeeded":
+        detail = pred_data.get("error") or pred_data
+        raise HTTPException(status_code=502, detail=detail)
+
+    out = pred_data.get("output")
+    if isinstance(out, list):
+        output_url = next((item for item in out if isinstance(item, str)), "")
+    else:
+        output_url = out if isinstance(out, str) else ""
+    if not output_url:
+        raise HTTPException(status_code=502, detail="Transition generation returned no output URL")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    await deps.download_file(output_url, output)
+
+    deps.emit_event(
+        project_dir,
+        event="video_transition_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        handler="video_transition",
+        details={
+            "path": str(output),
+            "model": model,
+            "duration": duration,
+            "resolution": resolution,
+            "source_count": 2,
+        },
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "prediction_id": pred_data.get("id", ""),
+        "model": model,
+        "duration": duration,
+        "resolution": resolution,
+        "generate_audio": generate_audio,
     }
 
 
@@ -258389,6 +261092,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from core.screenwire_contracts import normalize_creative_freedom_tier
 from persistence.runtime import schedule_graph_persistence, sync_graph_snapshot_to_local
 from web.workspace_state import (
     invalidate_workspace_snapshot_cache,
@@ -258570,7 +261274,9 @@ def _load_or_initialize_graph(store: Any, project_dir: Path) -> Any:
         project_dir.name,
         title=str(project_name or project_dir.name),
         pipeline=str(onboarding.get("pipeline") or "story_upload"),
-        creative_freedom=str(onboarding.get("creativeFreedom") or onboarding.get("creativeFreedomLevel") or "balanced"),
+        creative_freedom=normalize_creative_freedom_tier(
+            onboarding.get("creativeFreedom") or onboarding.get("creativeFreedomLevel")
+        ),
         extra_details=str(onboarding.get("extraDetails") or ""),
         source_files=[
             str(item)
@@ -260284,6 +262990,11 @@ from pathlib import Path
 from typing import Any
 
 from pipeline.frame_contract import frame_is_ready
+from pipeline.phase6_transitions import (
+    required_transition_pair_ids,
+    transition_record_by_pair,
+    transition_record_is_tracked,
+)
 from web.workspace_entities import (
     _completed_reference_entity_count,
     _expected_reference_entity_count,
@@ -260344,14 +263055,31 @@ def pipeline_artifact_progress(
         if clip_rel or str(video_path_declared or "").strip():
             clip_count += 1
 
+    frame_ids = [
+        str(frame.get("frameId") or "").strip()
+        for frame in manifest_frames
+        if str(frame.get("frameId") or "").strip()
+    ]
+    transition_pair_ids = required_transition_pair_ids(frame_ids)
+    transition_records_by_pair = transition_record_by_pair(project_dir) if transition_pair_ids else {}
+    transition_count = sum(
+        1
+        for pair_id in transition_pair_ids
+        if transition_record_is_tracked(transition_records_by_pair.get(pair_id))
+    )
+    expected_transition_count = len(transition_pair_ids)
+
     return {
         "expectedFrameCount": expected_frame_count,
         "composedFrameCount": composed_frame_count,
         "clipCount": clip_count,
+        "expectedTransitionCount": expected_transition_count,
+        "transitionCount": transition_count,
         "hasAnyComposedFrames": composed_frame_count > 0,
         "hasAnyClips": clip_count > 0,
         "allComposedFramesReady": expected_frame_count > 0 and composed_frame_count >= expected_frame_count,
         "allClipsReady": expected_frame_count > 0 and clip_count >= expected_frame_count,
+        "allTransitionsTracked": expected_transition_count == 0 or transition_count >= expected_transition_count,
     }
 
 
@@ -260378,7 +263106,7 @@ def _safe_ratio(numerator: int, denominator: int) -> float:
 # phase 3   graphing         -> 30-42%   (graph review parks here)
 # phase 4   references       -> 42-58%   (reference image review parks here)
 # phase 5   frames           -> 58-75%   (frame review parks here)
-# phase 6   video clips      -> 75-95%
+# phase 6   video clips + transitions -> 75-95%
 # phase 7   export           -> 95-100%
 PHASE_SEGMENTS: tuple[dict[str, Any], ...] = (
     {"key": "0", "phase": 0, "weight": 5},
@@ -260797,15 +263525,37 @@ def _compute_active_phase_detail(
 
     if active_phase == 6:
         clip_count = _safe_int(artifact_progress.get("clipCount"), 0)
-        sub = _sub_progress(6, clip_count, expected_frame_count)
+        expected_transition_count = _safe_int(artifact_progress.get("expectedTransitionCount"), 0)
+        transition_count = _safe_int(artifact_progress.get("transitionCount"), 0)
         if expected_frame_count > 0:
-            ratio = _safe_ratio(clip_count, expected_frame_count)
+            if clip_count < expected_frame_count:
+                ratio = _safe_ratio(clip_count, expected_frame_count)
+                sub = _sub_progress(6, clip_count, expected_frame_count)
+                return (
+                    _phase_progress_value(6, ratio),
+                    f"Rendering video clips ({clip_count} of {expected_frame_count})...",
+                    sub,
+                )
+            if expected_transition_count > 0:
+                total_units = expected_frame_count + expected_transition_count
+                completed_units = expected_frame_count + transition_count
+                sub = {
+                    "kind": "clip_transitions_rendered",
+                    "done": transition_count,
+                    "expected": expected_transition_count,
+                }
+                return (
+                    _phase_progress_value(6, _safe_ratio(completed_units, total_units)),
+                    f"Rendering clip transitions ({transition_count} of {expected_transition_count})...",
+                    sub,
+                )
+            sub = _sub_progress(6, clip_count, expected_frame_count)
             return (
-                _phase_progress_value(6, ratio),
-                f"Rendering video ({clip_count} of {expected_frame_count})...",
+                _phase_progress_value(6, 1.0),
+                f"Rendering video clips ({clip_count} of {expected_frame_count})...",
                 sub,
             )
-        return _phase_progress_value(6, 0.4), "Rendering video...", None
+        return _phase_progress_value(6, 0.4), "Rendering video clips...", None
 
     final_export = _resolve_existing_rel_path(
         project_dir,
