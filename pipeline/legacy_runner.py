@@ -356,64 +356,22 @@ def wait_for_server(dry_run: bool) -> None:
 # ---------------------------------------------------------------------------
 # Manifest helpers
 # ---------------------------------------------------------------------------
+#
+# The thin wrappers around _manifest_runtime were retired in B.2 slice 6 per
+# docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md. main() now calls
+# _manifest_runtime.setup_manifest_runtime(...) once at boot, after which the
+# public no-arg API (read_manifest / write_manifest / block_phase /
+# advance_phase / mark_project_complete) is re-exported below for the ~38
+# phase-driver callsites still inside this module.
+from pipeline.manifest_runtime import (
+    advance_phase,
+    block_phase,
+    mark_project_complete,
+    read_manifest,
+    write_manifest,
+)
 
 MANIFEST_PATH: Path | None = None  # Set in main() after --project
-
-
-def _manifest_runtime_context() -> _manifest_runtime.ManifestRuntimeContext:
-    if MANIFEST_PATH is None or PROJECT_DIR is None:
-        raise RuntimeError("manifest runtime is not initialized")
-    return _manifest_runtime.ManifestRuntimeContext(
-        manifest_path=MANIFEST_PATH,
-        project_dir=PROJECT_DIR,
-        log_warn=log_warn,
-        log_ok=log_ok,
-        debug=_PIPELINE_LOGGER.debug,
-    )
-
-
-def read_manifest() -> dict:
-    if MANIFEST_PATH is None:
-        raise RuntimeError("manifest path is not initialized")
-    return _manifest_runtime.read_manifest(MANIFEST_PATH)
-
-
-def write_manifest(manifest: dict) -> None:
-    if MANIFEST_PATH is None:
-        raise RuntimeError("manifest path is not initialized")
-    _manifest_runtime.write_manifest(MANIFEST_PATH, manifest)
-
-
-def block_phase(phase_number: int, reason: str, details: dict | None, dry_run: bool) -> dict:
-    return _manifest_runtime.block_phase(
-        phase_number,
-        reason,
-        details,
-        dry_run,
-        context=_manifest_runtime_context(),
-    )
-
-
-def advance_phase(completed: int, next_phase: int, dry_run: bool) -> dict:
-    return _manifest_runtime.advance_phase(
-        completed,
-        next_phase,
-        dry_run,
-        context=_manifest_runtime_context(),
-    )
-
-
-def mark_project_complete(export_path: str,
-                          export_duration: float, export_size_bytes: int,
-                          export_codec: str, export_resolution: str) -> None:
-    _manifest_runtime.mark_project_complete(
-        export_path=export_path,
-        export_duration=export_duration,
-        export_size_bytes=export_size_bytes,
-        export_codec=export_codec,
-        export_resolution=export_resolution,
-        context=_manifest_runtime_context(),
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -3501,6 +3459,14 @@ def main() -> None:
     LOGS_DIR = PROJECT_DIR / "logs"
     PIPELINE_LOGS_DIR = LOGS_DIR / "pipeline"
     log(f"Using project: {PROJECT_DIR}")
+
+    _manifest_runtime.setup_manifest_runtime(
+        manifest_path=MANIFEST_PATH,
+        project_dir=PROJECT_DIR,
+        log_warn=log_warn,
+        log_ok=log_ok,
+        debug=_PIPELINE_LOGGER.debug,
+    )
 
     PIPELINE_RUN_ID = os.environ.get(RUN_ID_ENV) or generate_run_id()
     os.environ[RUN_ID_ENV] = PIPELINE_RUN_ID
