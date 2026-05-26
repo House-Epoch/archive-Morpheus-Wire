@@ -32,6 +32,12 @@ Two-way population
   canonical is populated from the legacy. This means new code can use
   the canonical name today, before Railway is updated.
 
+The function is **not** flag-gated — it always rescans. Idempotency
+is implicit (no work when sides already agree). Calling it again
+after a block of env mutations re-syncs any pairs that drifted.
+:func:`resync_env_compat_layer` is an alias provided to make that
+intent explicit at call sites.
+
 Subprocess boundary exception (``SCREENWIRE_CURRENT_*``)
 ========================================================
 
@@ -194,26 +200,33 @@ SUBPROCESS_BOUNDARY_LEGACY_NAMES: frozenset[str] = frozenset({
     "SCREENWIRE_CURRENT_USER_ID",
 })
 
-_APPLIED_FLAG = "MORPHEUSWIRE_ENV_COMPAT_APPLIED"
-
-
 def apply_env_compat_layer(environ: MutableMapping[str, str] | None = None) -> int:
     """Populate canonical and legacy env-var names from each other.
 
     Two-way: for each (legacy, canonical) pair, whichever side is set
-    populates the other if it's missing. Both sides set with different
-    values is left untouched (the caller probably has a reason).
+    populates the other if it's missing. When both sides are set the
+    function does not auto-resolve a value mismatch — the caller likely
+    set them deliberately and silent overwrite would be worse than the
+    drift itself.
 
-    Idempotent — the first call sets ``MORPHEUSWIRE_ENV_COMPAT_APPLIED=1``
-    in the environ and subsequent calls return immediately so module
-    re-imports and worker subprocess re-execs don't double-walk the table.
+    Idempotency is **implicit**, not flag-based. The function always
+    rescans the alias table; when both sides of every pair already
+    agree (or are both unset) it returns 0 without writing. This is
+    deliberate so post-startup mutations to mapped keys get mirrored
+    on the next call — the previous one-shot flag let drift sit
+    forever (see PR #114 review feedback). Cost is O(len(map)) dict
+    lookups, ~microseconds.
 
-    Returns the number of vars populated on this call (0 if idempotently
-    skipped).
+    For env mutations made after startup that you want both names to
+    track immediately, use :func:`dual_write_env` /
+    :func:`dual_write_env_dict`. For periodic re-sync (e.g. after a
+    block of unrelated mutations), call this function again — it's
+    cheap and safe.
+
+    Returns the number of vars populated on this call (0 if no work
+    was needed).
     """
     env = environ if environ is not None else os.environ
-    if env.get(_APPLIED_FLAG):
-        return 0
     populated = 0
     for legacy, canonical in LEGACY_TO_CANONICAL.items():
         legacy_value = env.get(legacy)
@@ -224,8 +237,14 @@ def apply_env_compat_layer(environ: MutableMapping[str, str] | None = None) -> i
         elif legacy_value is None and canonical_value is not None:
             env[legacy] = canonical_value
             populated += 1
-    env[_APPLIED_FLAG] = "1"
     return populated
+
+
+# Backwards-compatible alias — semantically identical to
+# :func:`apply_env_compat_layer`, but named to make re-sync intent
+# explicit at the call site (e.g. after a block of env mutations that
+# bypassed dual_write).
+resync_env_compat_layer = apply_env_compat_layer
 
 
 def get_env(canonical: str, default: str | None = None) -> str | None:

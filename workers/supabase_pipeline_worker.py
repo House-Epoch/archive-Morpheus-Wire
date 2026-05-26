@@ -24,15 +24,24 @@ from dotenv import load_dotenv
 # ModuleNotFoundError. Previously this script was launched indirectly so the
 # bug stayed hidden; bin/start-service.sh now invokes it directly in worker
 # containers.
-APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
+#
+# Bootstrap order matters: the env-compat layer must run BEFORE any env-var
+# read that resolves the canonical (MORPHEUSWIRE_*) name. Otherwise a deploy
+# that sets only the canonical key would miss it on the first read and fall
+# through to the default. So we:
+#   1. add the repo root (computed from __file__, no env needed) to sys.path
+#   2. apply the env-compat layer
+#   3. read APP_ROOT via the canonical-first helper
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from core.env_compat import apply_env_compat_layer, get_env  # noqa: E402
+apply_env_compat_layer()
+
+APP_DIR = Path(get_env("MORPHEUSWIRE_APP_ROOT", str(_REPO_ROOT))).resolve()
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
-
-# Populate canonical MORPHEUSWIRE_* env names from legacy SCREENWIRE_* (and
-# vice versa) before any downstream module reads env vars at import time.
-# See core/env_compat.py — idempotent and very cheap.
-from core.env_compat import apply_env_compat_layer  # noqa: E402
-apply_env_compat_layer()
 
 from core.logging import (  # noqa: E402
     configure_logging,
@@ -2857,8 +2866,17 @@ async def _run_claimed_job_body(
             job_key=job_key,
         )
     env = dict(os.environ)
-    env["SCREENWIRE_APP_ROOT"] = str(APP_DIR)
-    env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)
+    # Dual-write so both legacy SCREENWIRE_* and canonical MORPHEUSWIRE_*
+    # names land in the child env. Without this, downstream subprocess
+    # code that has migrated to MORPHEUSWIRE_* would read nothing.
+    from core.env_compat import dual_write_env_dict as _dw
+    _dw(
+        {
+            "MORPHEUSWIRE_APP_ROOT": str(APP_DIR),
+            "MORPHEUSWIRE_PROJECTS_ROOT": str(PROJECTS_DIR),
+        },
+        environ=env,
+    )
     # Windows-only: pin the subprocess's stdin/stdout/stderr to utf-8 so
     # `print()` of pipeline log headers ("PHASE 2 -- Parser → Frame
     # Enricher → Grok → Validator") doesn't crash with `UnicodeEncodeError`
@@ -2875,12 +2893,10 @@ async def _run_claimed_job_body(
     # here; _track_xai_usage falls back to these when the ContextVar is
     # empty (which is the case in ThreadPoolExecutor workers that the
     # Phase-3 / Phase-4 fan-outs use).
-    # Dual-write into the subprocess env. These vars cross a Python-process
-    # boundary; a child still on pre-Phase-C.1 code reads only SCREENWIRE_*.
-    # core.env_compat.dual_write_env sets both the canonical
-    # (MORPHEUSWIRE_CURRENT_*) and the legacy (SCREENWIRE_CURRENT_*) keys so
-    # children on either version see the same value.
-    from core.env_compat import dual_write_env_dict as _dw
+    # SCREENWIRE_CURRENT_* cross a subprocess boundary; a child still on
+    # pre-Phase-C.1 code reads only the legacy name. dual_write_env_dict
+    # sets both canonical and legacy keys so children on either version
+    # see the same value.
     _dw(
         {
             "MORPHEUSWIRE_CURRENT_PROJECT_ID": project_id,
@@ -2915,10 +2931,14 @@ async def _run_claimed_job_body(
         env["OTEL_TRACE_PARENT"] = worker_traceparent
     if owner_user_id:
         _dw({"MORPHEUSWIRE_CURRENT_USER_ID": owner_user_id}, environ=env)
-        # OWNER_USER_ID is a hint not a context — keep the original
-        # setdefault semantics (caller may have already set it).
-        env.setdefault("SCREENWIRE_OWNER_USER_ID", owner_user_id)
-        env.setdefault("MORPHEUSWIRE_OWNER_USER_ID", owner_user_id)
+        # OWNER_USER_ID is a hint, not a context — keep the original
+        # setdefault semantics (caller may have already set it). Set
+        # both names so a child reader on either version sees a value.
+        if (
+            "SCREENWIRE_OWNER_USER_ID" not in env
+            and "MORPHEUSWIRE_OWNER_USER_ID" not in env
+        ):
+            _dw({"MORPHEUSWIRE_OWNER_USER_ID": owner_user_id}, environ=env)
     if resolved_team_id:
         _dw({"MORPHEUSWIRE_CURRENT_TEAM_ID": resolved_team_id}, environ=env)
     # The project-scaffolding template lives inside the image at
@@ -2929,7 +2949,11 @@ async def _run_claimed_job_body(
     # point them at the image copy explicitly.
     template_root = project_template_root(APP_DIR)
     if template_root.exists():
-        env.setdefault("SCREENWIRE_TEMPLATE_ROOT", str(template_root))
+        if (
+            "SCREENWIRE_TEMPLATE_ROOT" not in env
+            and "MORPHEUSWIRE_TEMPLATE_ROOT" not in env
+        ):
+            _dw({"MORPHEUSWIRE_TEMPLATE_ROOT": str(template_root)}, environ=env)
     # The pipeline subprocess (pipeline/orchestrator.py) and the skills it spawns
     # (pipeline/agent/skills/graph_generate_assets, sw_generate_frame, sw_generate_video, ...)
     # POST to SW_SERVER_URL/internal/generate-*. In the worker container that
@@ -2943,7 +2967,11 @@ async def _run_claimed_job_body(
     try:
         owner_candidate = project_dir.resolve().parent
         if owner_candidate != PROJECTS_DIR.resolve():
-            env.setdefault("SCREENWIRE_OWNER_USER_ID", owner_candidate.name)
+            if (
+                "SCREENWIRE_OWNER_USER_ID" not in env
+                and "MORPHEUSWIRE_OWNER_USER_ID" not in env
+            ):
+                _dw({"MORPHEUSWIRE_OWNER_USER_ID": owner_candidate.name}, environ=env)
     except Exception as _exc:
         LOGGER.debug("Owner detection failed for %s: %s", project_dir.name, _exc, exc_info=True)
     env.setdefault("PROJECT_DIR", str(project_dir))

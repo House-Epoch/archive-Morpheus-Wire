@@ -28,12 +28,43 @@ def test_apply_populates_legacy_from_canonical(isolated_env: dict[str, str]) -> 
     assert isolated_env["SCREENWIRE_PROJECTS_ROOT"] == "/tmp/projects"
 
 
-def test_apply_is_idempotent(isolated_env: dict[str, str]) -> None:
+def test_apply_is_idempotent_when_pairs_in_sync(isolated_env: dict[str, str]) -> None:
+    """Idempotency is implicit: second call finds nothing to do and returns 0.
+
+    Important behavior change from the original flag-based design: the
+    function ALWAYS rescans (no _APPLIED_FLAG short-circuit), so post-init
+    mutations are picked up on the next call. See
+    test_apply_resyncs_after_legacy_added_post_init for the load-bearing
+    regression case.
+    """
     isolated_env["SCREENWIRE_LOG_LEVEL"] = "DEBUG"
     first = env_compat.apply_env_compat_layer(environ=isolated_env)
     second = env_compat.apply_env_compat_layer(environ=isolated_env)
     assert first == 1
-    assert second == 0  # the flag short-circuits the second call
+    assert second == 0  # nothing to do — both sides now agree
+
+
+def test_apply_resyncs_after_legacy_added_post_init(isolated_env: dict[str, str]) -> None:
+    """Reviewer-flagged bug (PR #114): the original one-shot flag locked
+    out re-sync, so a SCREENWIRE_* set AFTER apply was never mirrored to
+    its MORPHEUSWIRE_* sibling. With the flag removed, the next apply call
+    populates the canonical mirror.
+    """
+    # First apply: nothing to do (empty env).
+    assert env_compat.apply_env_compat_layer(environ=isolated_env) == 0
+    # Some downstream code writes the legacy name directly (bypassing
+    # dual_write — e.g. a per-request mutation).
+    isolated_env["SCREENWIRE_CURRENT_PROJECT_ID"] = "proj-42"
+    assert "MORPHEUSWIRE_CURRENT_PROJECT_ID" not in isolated_env
+    # Re-applying the compat layer picks the mutation up.
+    populated = env_compat.apply_env_compat_layer(environ=isolated_env)
+    assert populated == 1
+    assert isolated_env["MORPHEUSWIRE_CURRENT_PROJECT_ID"] == "proj-42"
+
+
+def test_resync_alias_is_apply(isolated_env: dict[str, str]) -> None:
+    # The alias exists to make call-site intent explicit; behavior is identical.
+    assert env_compat.resync_env_compat_layer is env_compat.apply_env_compat_layer
 
 
 def test_apply_does_not_clobber_already_set_pair(isolated_env: dict[str, str]) -> None:

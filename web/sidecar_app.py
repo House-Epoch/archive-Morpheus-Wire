@@ -2477,9 +2477,17 @@ async def _spawn_pipeline_phase_job(
             cmd = _build_pipeline_job_command(target_phase, skeleton_only=skeleton_only)
             child_env = dict(os.environ)
             current_port = str(os.environ.get("SW_PORT", "8000")).strip() or "8000"
-            child_env["SCREENWIRE_SKIP_SERVER_BOOT"] = "1"
+            # Dual-write so a child reader on either MORPHEUSWIRE_* or
+            # SCREENWIRE_* gets the value. See core/env_compat.py.
+            from core.env_compat import dual_write_env_dict as _dw
+            _dw(
+                {
+                    "MORPHEUSWIRE_SKIP_SERVER_BOOT": "1",
+                    "MORPHEUSWIRE_PROJECTS_ROOT": str(PROJECT_DIR.parent),
+                },
+                environ=child_env,
+            )
             child_env["SW_SERVER_URL"] = f"http://127.0.0.1:{current_port}"
-            child_env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECT_DIR.parent)
             # Force UTF-8 stdout/stderr so the subprocess can print Unicode
             # glyphs (arrows, emojis, box-drawing chars used in banners) even
             # when the host console is cp1252 (Windows default). Without this
