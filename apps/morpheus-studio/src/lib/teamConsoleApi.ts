@@ -531,6 +531,12 @@ export interface DemoProjectSetting {
   updated_at: string;
 }
 
+export interface DemoWalkthroughConfig {
+  timelineFrameIds: string[];
+  clipFrameIds: string[];
+  referenceCastIds: string[];
+}
+
 export async function fetchDemoProjectSetting(
   teamId: string,
   opts: TeamConsoleApiOptions,
@@ -546,6 +552,17 @@ export async function setPlatformDemoProject(
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/platform`, opts, {
     method: 'POST',
     body: JSON.stringify({ project_id: projectId }),
+  });
+}
+
+export async function updateDemoProjectWalkthroughConfig(
+  teamId: string,
+  walkthroughConfig: DemoWalkthroughConfig,
+  opts: TeamConsoleApiOptions,
+): Promise<{ demo_project: DemoProjectSetting }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/walkthrough`, opts, {
+    method: 'PATCH',
+    body: JSON.stringify({ walkthrough_config: walkthroughConfig }),
   });
 }
 

@@ -364,6 +364,38 @@ def _frame_duration(frame: dict[str, Any]) -> float:
         return 4.0
 
 
+def _clean_walkthrough_ids(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    ids: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        item_id = str(item or "").strip()
+        if not item_id or item_id in seen:
+            continue
+        seen.add(item_id)
+        ids.append(item_id)
+    return ids
+
+
+def _featured_walkthrough_config(row: dict[str, Any]) -> dict[str, list[str]]:
+    metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    raw_config = metadata.get("walkthrough_config") if isinstance(metadata, dict) else {}
+    config = raw_config if isinstance(raw_config, dict) else {}
+    return {
+        "timelineFrameIds": _clean_walkthrough_ids(config.get("timelineFrameIds")),
+        "clipFrameIds": _clean_walkthrough_ids(config.get("clipFrameIds")),
+        "referenceCastIds": _clean_walkthrough_ids(config.get("referenceCastIds")),
+    }
+
+
+def _filtered_by_ids(items: list[dict[str, Any]], ids: list[str]) -> list[dict[str, Any]]:
+    if not ids:
+        return items
+    by_id = {str(item.get("id") or ""): item for item in items}
+    return [by_id[item_id] for item_id in ids if item_id in by_id]
+
+
 def _frame_dialogue(frame: dict[str, Any]) -> list[dict[str, str]]:
     rows = frame.get("dialogue")
     if not isinstance(rows, list):
@@ -717,6 +749,21 @@ async def _build_public_demo_manifest(
         timeline_key="castIds",
         remote_asset_urls=remote_asset_urls,
     )
+    walkthrough_config = _featured_walkthrough_config(row)
+    selected_timeline = _filtered_by_ids(timeline, walkthrough_config["timelineFrameIds"])
+    if selected_timeline:
+        timeline = [
+            {
+                **frame,
+                "sequence": index,
+            }
+            for index, frame in enumerate(selected_timeline, start=1)
+        ]
+    clip_source_timeline = _filtered_by_ids(timeline, walkthrough_config["clipFrameIds"])
+    if not clip_source_timeline and not walkthrough_config["clipFrameIds"]:
+        clip_source_timeline = timeline
+    clip_timeline = [frame for frame in clip_source_timeline if frame.get("videoUrl")]
+    selected_reference_cast = _filtered_by_ids(cast, walkthrough_config["referenceCastIds"])
     locations = _build_entity_rows(
         project_dir,
         manifest.get("locations", []) if isinstance(manifest.get("locations"), list) else [],
@@ -790,6 +837,13 @@ async def _build_public_demo_manifest(
         },
         "entities": {"cast": cast, "locations": locations, "props": props},
         "timeline": timeline,
+        "walkthrough": {
+            "timelineFrameIds": [str(frame.get("id") or "") for frame in timeline],
+            "clipFrameIds": [str(frame.get("id") or "") for frame in clip_timeline],
+            "referenceCastIds": [str(entity.get("id") or "") for entity in selected_reference_cast],
+            "referenceCast": selected_reference_cast,
+            "clips": clip_timeline,
+        },
         "overviewVideoUrl": overview_video_url,
         "coverImageUrl": cover_image_url,
         "posterUrl": timeline[0].get("imageUrl") if timeline else None,

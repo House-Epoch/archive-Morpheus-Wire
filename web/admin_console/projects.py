@@ -75,6 +75,31 @@ def _viewer_uuid(viewer: dict[str, Any]) -> str | None:
     return raw or None
 
 
+def _clean_config_id_list(value: Any, *, limit: int = 48) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    ids: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        item_id = str(item or "").strip()
+        if not item_id or item_id in seen:
+            continue
+        seen.add(item_id)
+        ids.append(item_id)
+        if len(ids) >= limit:
+            break
+    return ids
+
+
+def _normalize_walkthrough_config(value: Any) -> dict[str, Any]:
+    config = value if isinstance(value, dict) else {}
+    return {
+        "timelineFrameIds": _clean_config_id_list(config.get("timelineFrameIds")),
+        "clipFrameIds": _clean_config_id_list(config.get("clipFrameIds")),
+        "referenceCastIds": _clean_config_id_list(config.get("referenceCastIds")),
+    }
+
+
 async def _ensure_platform_project_identity(project: dict[str, Any]) -> dict[str, Any]:
     project_id = str(project.get("id") or "").strip()
     owner_user_id = str(project.get("owner_user_id") or "").strip()
@@ -228,6 +253,52 @@ async def set_platform_demo_project(
         prefer="resolution=merge-duplicates,return=representation",
     )
     setting = result[0] if isinstance(result, list) and result else payload
+    return JSONResponse({"demo_project": setting})
+
+
+@router.patch("/{team_id}/admin/demo-project/walkthrough")
+async def update_demo_project_walkthrough_config(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Persist landing walkthrough media choices on the selected demo project."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:  # noqa: bare-except-ok
+        body = {}
+
+    rows = await _pgrest_service_get(
+        "featured_demo_project",
+        params={
+            "select": FEATURED_DEMO_SELECT,
+            "singleton_key": "eq.featured",
+            "limit": "1",
+        },
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="demo_project_not_configured")
+
+    current = rows[0]
+    metadata = current.get("metadata") if isinstance(current.get("metadata"), dict) else {}
+    metadata = dict(metadata)
+    metadata["walkthrough_config"] = _normalize_walkthrough_config(
+        (body or {}).get("walkthrough_config") or body
+    )
+    payload = {
+        "metadata": metadata,
+        "set_by_user_id": _viewer_uuid(viewer),
+        "set_by_email": viewer.get("email"),
+    }
+    result = await _pgrest_write(
+        "PATCH",
+        "featured_demo_project",
+        body=payload,
+        params={"singleton_key": "eq.featured"},
+    )
+    setting = result[0] if isinstance(result, list) and result else {**current, **payload}
     return JSONResponse({"demo_project": setting})
 
 

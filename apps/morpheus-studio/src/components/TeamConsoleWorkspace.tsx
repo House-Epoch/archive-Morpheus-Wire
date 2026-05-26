@@ -4,7 +4,7 @@ import {
   ArrowLeft,
   BriefcaseBusiness,
   DollarSign,
-  
+  Film,
   Heart,
   LogOut,
   Newspaper,
@@ -21,11 +21,13 @@ import { MembersTab } from './team-console/MembersTab';
 import { CostsTab } from './team-console/CostsTab';
 import { NewsPostsTab } from './team-console/NewsPostsTab';
 import { OperationsLogTab } from './team-console/OperationsLogTab';
+import { WalkthroughMediaTab } from './team-console/WalkthroughMediaTab';
 import { listTeams } from '../lib/teamConsoleApi';
 
 type ConsoleTabId =
   | 'system_health'
   | 'projects'
+  | 'walkthrough_media'
   | 'staff'
   | 'members'
   | 'costs'
@@ -41,6 +43,7 @@ interface ConsoleTabDef {
 const TABS: ConsoleTabDef[] = [
   { id: 'system_health', label: 'System Health', icon: Heart },
   { id: 'projects', label: 'Projects', icon: BriefcaseBusiness },
+  { id: 'walkthrough_media', label: 'Walkthrough Media', icon: Film },
   { id: 'staff', label: 'Staff', icon: ShieldCheck },
   { id: 'members', label: 'Members', icon: Users },
   { id: 'costs', label: 'Costs', icon: DollarSign },
@@ -207,6 +210,8 @@ function TabContent({
       return <SystemHealthTab teamId={teamId} accessToken={accessToken} />;
     case 'projects':
       return <ProjectsTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
+    case 'walkthrough_media':
+      return <WalkthroughMediaTab teamId={teamId} accessToken={accessToken} />;
     case 'staff':
       return <StaffTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
     case 'members':
