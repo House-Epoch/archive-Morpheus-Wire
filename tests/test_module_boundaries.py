@@ -28,6 +28,14 @@ KNOWN_TRANSITIONAL_EDGES = {
     ("core.usage_tracking", "persistence"),
     ("pipeline.llm.project_tools", "web"),
     ("workers.supabase_pipeline_worker", "web"),
+    # Admin demo-pool route imports the unfiltered-manifest builder from the
+    # public route module. The clean fix is to extract a featured_demo service
+    # module (planned Phase B follow-up); until then this is a documented
+    # transitional edge.
+    ("web.admin_console.projects", "web"),
+    # media_tools route reads from persistence.media_revisions_audit directly.
+    # Should be routed through a BL/context dep; queued for Phase B follow-up.
+    ("web.routes.media_tools", "persistence"),
 }
 
 
