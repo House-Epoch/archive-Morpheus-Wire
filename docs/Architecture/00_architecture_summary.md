@@ -1,10 +1,10 @@
 # Architecture Summary
 
-- Generated at: `2026-05-26T02:07:32.473350+00:00`
+- Generated at: `2026-05-26T02:12:11.270732+00:00`
 - Repo root: `REPO_ROOT`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `915`
+- Files scanned: `917`
 - Python modules indexed: `517`
 - Internal dependency edges: `1084`
 - Repo snapshot parts: `1`
@@ -12,15 +12,15 @@
 
 ## Top-Level Directory Coverage
 
-- `apps`: `230` files, `5566540` bytes
+- `apps`: `231` files, `5581463` bytes
 - `tests`: `212` files, `1260807` bytes
 - `pipeline`: `145` files, `2610993` bytes
 - `web`: `123` files, `1261636` bytes
-- `supabase`: `66` files, `269167` bytes
+- `supabase`: `67` files, `269540` bytes
 - `agent_prompts`: `25` files, `331922` bytes
 - `scripts`: `22` files, `376337` bytes
 - `docs`: `20` files, `268956` bytes
-- `core`: `16` files, `139618` bytes
+- `core`: `16` files, `139662` bytes
 - `persistence`: `16` files, `187047` bytes
 - `.`: `13` files, `45329` bytes
 - `observability`: `7` files, `39719` bytes
@@ -58,11 +58,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260526T020729Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260526T020729Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260526T020729Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260526T020729Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260526T020729Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260526T021207Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260526T021207Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260526T021207Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260526T021207Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260526T021207Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 
