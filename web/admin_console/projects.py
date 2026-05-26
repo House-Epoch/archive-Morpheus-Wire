@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import HTTPException, Query, Request
+from fastapi import File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 
 from core.ulid import new_ulid
@@ -91,6 +91,22 @@ def _clean_config_id_list(value: Any, *, limit: int = 48) -> list[str]:
     return ids
 
 
+_COVER_OVERRIDE_FILENAME_RE = __import__("re").compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _clean_cover_override(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if "/" in text or "\\" in text or text.startswith(".."):
+        return None
+    if not _COVER_OVERRIDE_FILENAME_RE.match(text):
+        return None
+    return text
+
+
 def _normalize_walkthrough_config(value: Any) -> dict[str, Any]:
     config = value if isinstance(value, dict) else {}
     return {
@@ -99,6 +115,7 @@ def _normalize_walkthrough_config(value: Any) -> dict[str, Any]:
         "referenceCastIds": _clean_config_id_list(config.get("referenceCastIds")),
         "referenceLocationIds": _clean_config_id_list(config.get("referenceLocationIds")),
         "referencePropIds": _clean_config_id_list(config.get("referencePropIds")),
+        "coverImageOverride": _clean_cover_override(config.get("coverImageOverride")),
     }
 
 
@@ -277,6 +294,71 @@ async def set_platform_demo_project(
     )
     setting = result[0] if isinstance(result, list) and result else payload
     return JSONResponse({"demo_project": setting})
+
+
+@router.post("/{team_id}/admin/demo-project/cover-upload")
+async def upload_demo_project_cover_override(
+    team_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+) -> JSONResponse:
+    """Accept an admin-uploaded cover image and stash it under demo_overrides/.
+
+    Returns the sanitized filename and the public serving URL. The caller
+    follows up with a PATCH to /walkthrough to set walkthrough_config
+    .coverImageOverride to this filename. The underlying project is never
+    touched (file lands outside the projects root, by design).
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    if file.content_type and not file.content_type.startswith("image/"):
+        raise HTTPException(
+            status_code=400, detail=f"cover_must_be_image (got {file.content_type})"
+        )
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="empty_cover_upload")
+    if len(data) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="cover_upload_too_large_max_8mb")
+
+    # Derive a safe extension from the upload (default .png if unknown).
+    original_name = (file.filename or "").lower()
+    suffix = ""
+    for candidate in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
+        if original_name.endswith(candidate):
+            suffix = candidate
+            break
+    if not suffix and file.content_type:
+        ct = file.content_type.lower()
+        if ct.endswith("/png"):
+            suffix = ".png"
+        elif ct.endswith("/jpeg") or ct.endswith("/jpg"):
+            suffix = ".jpg"
+        elif ct.endswith("/webp"):
+            suffix = ".webp"
+        elif ct.endswith("/gif"):
+            suffix = ".gif"
+    if not suffix:
+        suffix = ".png"
+
+    from web.routes.gateway_public import demo_overrides_dir
+
+    overrides_dir = demo_overrides_dir()
+    overrides_dir.mkdir(parents=True, exist_ok=True)
+    filename = f"cover_{new_ulid().lower()}{suffix}"
+    target = overrides_dir / filename
+    target.write_bytes(data)
+
+    public_url = f"/api/demo/featured/override/cover/{filename}"
+    logger.info(
+        "demo_cover_override_uploaded team=%s by=%s bytes=%d filename=%s",
+        team_id,
+        viewer.get("email"),
+        len(data),
+        filename,
+    )
+    return JSONResponse({"filename": filename, "url": public_url, "bytes": len(data)})
 
 
 @router.patch("/{team_id}/admin/demo-project/walkthrough")

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -396,7 +397,55 @@ def _clean_walkthrough_ids(value: Any) -> list[str]:
     return ids
 
 
-def _featured_walkthrough_config(row: dict[str, Any]) -> dict[str, list[str]]:
+_COVER_OVERRIDE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _clean_cover_override_filename(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text or "/" in text or "\\" in text or text.startswith(".."):
+        return None
+    return text if _COVER_OVERRIDE_FILENAME_RE.match(text) else None
+
+
+def demo_overrides_dir() -> Path:
+    """Return the writable directory that holds admin-uploaded demo override
+    files. Sibling of the projects root so override uploads never touch the
+    project's own asset tree (per user requirement: cover override must not
+    modify the project)."""
+    from core.project_paths import default_projects_root  # local import
+    import os
+    base = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", str(default_projects_root()))).resolve()
+    return (base.parent / "demo_overrides").resolve()
+
+
+def cover_override_path(filename: str) -> Path | None:
+    """Resolve a sanitized override filename to its absolute disk path. Returns
+    None if the filename fails validation or escapes the overrides directory."""
+    cleaned = _clean_cover_override_filename(filename)
+    if cleaned is None:
+        return None
+    overrides_dir = demo_overrides_dir()
+    target = (overrides_dir / cleaned).resolve()
+    try:
+        target.relative_to(overrides_dir)
+    except ValueError:
+        return None
+    return target
+
+
+def _cover_override_public_url(filename: str | None) -> str | None:
+    cleaned = _clean_cover_override_filename(filename)
+    if cleaned is None:
+        return None
+    target = cover_override_path(cleaned)
+    if target is None or not target.is_file():
+        return None
+    return f"/api/demo/featured/override/cover/{quote(cleaned, safe='')}"
+
+
+def _featured_walkthrough_config(row: dict[str, Any]) -> dict[str, Any]:
     metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
     raw_config = metadata.get("walkthrough_config") if isinstance(metadata, dict) else {}
     config = raw_config if isinstance(raw_config, dict) else {}
@@ -406,6 +455,7 @@ def _featured_walkthrough_config(row: dict[str, Any]) -> dict[str, list[str]]:
         "referenceCastIds": _clean_walkthrough_ids(config.get("referenceCastIds")),
         "referenceLocationIds": _clean_walkthrough_ids(config.get("referenceLocationIds")),
         "referencePropIds": _clean_walkthrough_ids(config.get("referencePropIds")),
+        "coverImageOverride": _clean_cover_override_filename(config.get("coverImageOverride")),
     }
 
 
@@ -944,13 +994,15 @@ async def _build_public_demo_manifest(
             allowed_suffixes=VIDEO_SUFFIXES,
             remote_asset_urls=remote_asset_urls,
         )
-    cover_image_url = _first_media_url(
+    project_cover_image_url = _first_media_url(
         project_dir,
         _cover_image_candidates(manifest, cover_meta),
         allowed_suffixes=IMAGE_SUFFIXES,
         remote_asset_urls=remote_asset_urls,
         remote_profile="cover",
     )
+    override_url = _cover_override_public_url(walkthrough_config.get("coverImageOverride"))
+    cover_image_url = override_url if (apply_walkthrough_filter and override_url) else project_cover_image_url
 
     project_title = str(
         row.get("title")
@@ -994,6 +1046,8 @@ async def _build_public_demo_manifest(
         },
         "overviewVideoUrl": overview_video_url,
         "coverImageUrl": cover_image_url,
+        "projectCoverImageUrl": project_cover_image_url,
+        "coverImageOverrideUrl": override_url,
         "posterUrl": timeline[0].get("imageUrl") if timeline else None,
     }
 
@@ -1079,6 +1133,25 @@ async def public_featured_demo_file(
     return FileResponse(target)
 
 
+async def public_featured_demo_cover_override(filename: str) -> FileResponse:
+    """Serve a single admin-uploaded cover override image.
+
+    Lives outside any project tree (under demo_overrides/) so the admin's
+    cover-image choice never modifies the underlying project's assets.
+    Filename validation is strict (alphanumeric + dot/dash/underscore only,
+    no path separators) and the resolved path is reconfirmed to live under
+    the overrides dir before serving.
+    """
+    target = cover_override_path(filename)
+    if target is None:
+        raise HTTPException(status_code=400, detail="invalid_cover_override_filename")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="cover_override_not_found")
+    if target.suffix.lower() not in IMAGE_SUFFIXES:
+        raise HTTPException(status_code=403, detail="cover_override_type_not_allowed")
+    return FileResponse(target)
+
+
 async def public_news_more_posts(
     limit: int = 20,
     *,
@@ -1124,3 +1197,10 @@ def register_gateway_public_routes(
     @app.get("/api/demo/featured/file/{requested_path:path}")
     async def public_featured_demo_file_route(requested_path: str) -> FileResponse:
         return await public_featured_demo_file(requested_path, deps=deps_factory())
+
+    @app.get("/api/demo/featured/override/cover/{filename}")
+    async def public_featured_demo_cover_override_route(
+        filename: str, response: Response
+    ) -> FileResponse:
+        response.headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=300"
+        return await public_featured_demo_cover_override(filename)

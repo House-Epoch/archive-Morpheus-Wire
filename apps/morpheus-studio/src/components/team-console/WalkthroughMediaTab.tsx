@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   Film,
   GripVertical,
+  Image as ImageIcon,
   Info,
   RefreshCw,
   Save,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -14,6 +16,7 @@ import {
   fetchDemoProjectSetting,
   fetchDemoProjectMediaPool,
   updateDemoProjectWalkthroughConfig,
+  uploadDemoProjectCoverOverride,
   type DemoMediaPool,
   type DemoMediaPoolEntity,
   type DemoMediaPoolFrame,
@@ -42,6 +45,7 @@ const EMPTY_CONFIG: DemoWalkthroughConfig = {
   referenceCastIds: [],
   referenceLocationIds: [],
   referencePropIds: [],
+  coverImageOverride: null,
 };
 
 function frameThumb(frame: DemoMediaPoolFrame): string | null {
@@ -103,7 +107,8 @@ function configsEqual(a: DemoWalkthroughConfig, b: DemoWalkthroughConfig): boole
     arraysEqual(a.clipFrameIds, b.clipFrameIds) &&
     arraysEqual(a.referenceCastIds, b.referenceCastIds) &&
     arraysEqual(a.referenceLocationIds, b.referenceLocationIds) &&
-    arraysEqual(a.referencePropIds, b.referencePropIds)
+    arraysEqual(a.referencePropIds, b.referencePropIds) &&
+    (a.coverImageOverride ?? null) === (b.coverImageOverride ?? null)
   );
 }
 
@@ -150,6 +155,7 @@ export function WalkthroughMediaTab({
         referenceCastIds: poolResult.walkthrough_config?.referenceCastIds ?? [],
         referenceLocationIds: poolResult.walkthrough_config?.referenceLocationIds ?? [],
         referencePropIds: poolResult.walkthrough_config?.referencePropIds ?? [],
+        coverImageOverride: poolResult.walkthrough_config?.coverImageOverride ?? null,
       };
       setConfig(next);
       setSavedConfig(next);
@@ -270,6 +276,17 @@ export function WalkthroughMediaTab({
       </section>
 
       <WalkthroughLivePreview pool={pool} config={config} />
+
+      <CoverImageEditor
+        teamId={teamId}
+        accessToken={accessToken}
+        projectCoverImageUrl={pool?.projectCoverImageUrl ?? null}
+        coverImageOverride={config.coverImageOverride}
+        onChange={(filename) => {
+          setConfig((current) => ({ ...current, coverImageOverride: filename }));
+          setSavedMessage(null);
+        }}
+      />
 
       <BlockEditor
         eyebrow="Storyboard"
@@ -571,7 +588,11 @@ function buildSyntheticManifest(
       clips: clipTimeline,
     },
     overviewVideoUrl: clipTimeline[0]?.videoUrl ?? null,
-    coverImageUrl: sequencedTimeline[0]?.imageUrl ?? null,
+    // Mirror the backend's cover resolution: override filename wins if set,
+    // then the project's own cover, then fall back to the first timeline frame.
+    coverImageUrl: config.coverImageOverride
+      ? `/api/demo/featured/override/cover/${encodeURIComponent(config.coverImageOverride)}`
+      : pool.projectCoverImageUrl ?? sequencedTimeline[0]?.imageUrl ?? null,
     posterUrl: sequencedTimeline[0]?.imageUrl ?? null,
   };
 }
@@ -606,6 +627,136 @@ function WalkthroughLivePreview({
         ) : (
           <p className="team-console-walkthrough-preview-empty">Load a demo project to preview.</p>
         )}
+      </div>
+    </section>
+  );
+}
+
+function CoverImageEditor({
+  teamId,
+  accessToken,
+  projectCoverImageUrl,
+  coverImageOverride,
+  onChange,
+}: {
+  teamId: string;
+  accessToken: string;
+  projectCoverImageUrl: string | null;
+  coverImageOverride: string | null;
+  onChange(filename: string | null): void;
+}) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const overrideUrl = coverImageOverride
+    ? `/api/demo/featured/override/cover/${encodeURIComponent(coverImageOverride)}`
+    : null;
+  const effectiveCoverUrl = overrideUrl || projectCoverImageUrl;
+  const isOverrideActive = Boolean(overrideUrl);
+
+  const handleUpload = useCallback(
+    async (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      setUploading(true);
+      setUploadError(null);
+      try {
+        const result = await uploadDemoProjectCoverOverride(teamId, file, { accessToken });
+        onChange(result.filename);
+      } catch (err) {
+        setUploadError(err instanceof Error ? err.message : 'Cover upload failed');
+      } finally {
+        setUploading(false);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
+    },
+    [accessToken, onChange, teamId],
+  );
+
+  return (
+    <section className="team-console-card team-console-block-editor">
+      <div className="team-console-section-heading">
+        <div>
+          <p className="team-console-eyebrow">Cover image</p>
+          <h3>Landing cover</h3>
+          <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
+            Upload a custom cover for the landing demo, or use the project's own cover. Uploads are
+            stored outside the project — the source project is never modified.
+          </p>
+        </div>
+        <span
+          className="team-console-badge"
+          style={{
+            background: isOverrideActive ? 'rgba(168,85,247,0.12)' : 'rgba(34,197,94,0.12)',
+            color: isOverrideActive ? '#7c3aed' : '#15803d',
+          }}
+        >
+          {isOverrideActive ? 'override active' : 'project cover'}
+        </span>
+      </div>
+
+      <div className="team-console-cover-editor">
+        <div className="team-console-cover-preview">
+          {effectiveCoverUrl ? (
+            <img src={effectiveCoverUrl} alt="Cover preview" />
+          ) : (
+            <div className="team-console-cover-empty">
+              <ImageIcon size={28} />
+              <span>No cover available</span>
+            </div>
+          )}
+        </div>
+        <div className="team-console-cover-actions">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            style={{ display: 'none' }}
+            onChange={(event) => void handleUpload(event)}
+          />
+          <button
+            type="button"
+            className="team-console-usage-refresh is-primary"
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Upload size={14} />
+            {uploading ? 'Uploading…' : 'Upload new cover'}
+          </button>
+          <button
+            type="button"
+            className="team-console-usage-refresh"
+            disabled={uploading || !isOverrideActive}
+            onClick={() => onChange(null)}
+            title={
+              !projectCoverImageUrl
+                ? 'Project has no cover image; landing will fall back to first frame.'
+                : "Revert to the project's own cover image."
+            }
+          >
+            <ImageIcon size={14} />
+            Use project cover
+          </button>
+          {uploadError ? (
+            <div className="team-console-usage-error" style={{ marginTop: 8 }}>
+              <AlertTriangle size={14} />
+              <span>{uploadError}</span>
+              <button
+                onClick={() => setUploadError(null)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+              >
+                <X size={12} />
+              </button>
+            </div>
+          ) : null}
+          {isOverrideActive ? (
+            <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+              Current override: <code>{coverImageOverride}</code>. Click <strong>Save selections</strong>
+              above to apply this to the public landing.
+            </p>
+          ) : null}
+        </div>
       </div>
     </section>
   );
