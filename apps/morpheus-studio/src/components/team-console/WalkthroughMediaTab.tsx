@@ -5,9 +5,6 @@ import {
   Film,
   GripVertical,
   Info,
-  MapPin,
-  Package,
-  Play,
   RefreshCw,
   Save,
   Users,
@@ -23,6 +20,7 @@ import {
   type DemoProjectSetting,
   type DemoWalkthroughConfig,
 } from '../../lib/teamConsoleApi';
+import { FeaturedDemoPreview, type FeaturedDemoPreviewManifest } from '../FeaturedDemoPreview';
 
 type BlockKey =
   | 'timelineFrameIds'
@@ -75,12 +73,20 @@ function clipFramesToPool(frames: DemoMediaPoolFrame[]): PoolItem[] {
 }
 
 function entitiesToPool(entities: DemoMediaPoolEntity[]): PoolItem[] {
-  return entities.map((entity) => ({
-    id: entity.id,
-    label: entity.name,
-    sublabel: entity.role || entity.description || '',
-    thumbnailUrl: entityThumb(entity),
-  }));
+  return entities.map((entity) => {
+    let sublabel = entity.role || entity.description || '';
+    if (entity.parentCastId && entity.stateTag) {
+      sublabel = `variant · ${entity.stateTag.replace(/_/g, ' ')}`;
+    } else if (entity.isSublocation && entity.parentLocationId) {
+      sublabel = `sub-location · ${entity.parentLocationId.replace(/^loc_/, '').replace(/_/g, ' ')}`;
+    }
+    return {
+      id: entity.id,
+      label: entity.name,
+      sublabel,
+      thumbnailUrl: entityThumb(entity),
+    };
+  });
 }
 
 function arraysEqual(a: string[], b: string[]): boolean {
@@ -498,6 +504,72 @@ function BlockEditor({
   );
 }
 
+function buildSyntheticManifest(
+  pool: DemoMediaPool,
+  config: DemoWalkthroughConfig,
+): FeaturedDemoPreviewManifest {
+  const framesById = new Map(pool.timeline.map((frame) => [frame.id, frame]));
+  const castById = new Map(pool.entities.cast.map((entity) => [entity.id, entity]));
+  const locationsById = new Map(pool.entities.locations.map((entity) => [entity.id, entity]));
+  const propsById = new Map(pool.entities.props.map((entity) => [entity.id, entity]));
+  const pickFrames = (ids: string[]) =>
+    ids.map((id) => framesById.get(id)).filter((f): f is DemoMediaPoolFrame => Boolean(f));
+  const pickEntities = (ids: string[], map: Map<string, DemoMediaPoolEntity>) =>
+    ids.map((id) => map.get(id)).filter((e): e is DemoMediaPoolEntity => Boolean(e));
+
+  const timeline = config.timelineFrameIds.length
+    ? pickFrames(config.timelineFrameIds)
+    : pool.timeline;
+  const sequencedTimeline = timeline.map((frame, index) => ({ ...frame, sequence: index + 1 }));
+  const clipSource = config.clipFrameIds.length
+    ? pickFrames(config.clipFrameIds)
+    : sequencedTimeline;
+  const clipTimeline = clipSource.filter((frame) => frame.videoUrl);
+  const referenceCast = config.referenceCastIds.length
+    ? pickEntities(config.referenceCastIds, castById)
+    : pool.entities.cast;
+  const referenceLocations = config.referenceLocationIds.length
+    ? pickEntities(config.referenceLocationIds, locationsById)
+    : pool.entities.locations;
+  const referenceProps = config.referencePropIds.length
+    ? pickEntities(config.referencePropIds, propsById)
+    : pool.entities.props;
+
+  return {
+    version: 1,
+    sourceProjectId: pool.sourceProjectId,
+    title: pool.title,
+    summary: pool.summary,
+    mediaStyle: '',
+    counts: {
+      cast: pool.entities.cast.length,
+      locations: pool.entities.locations.length,
+      props: pool.entities.props.length,
+      frames: sequencedTimeline.length,
+    },
+    entities: {
+      cast: pool.entities.cast,
+      locations: pool.entities.locations,
+      props: pool.entities.props,
+    },
+    timeline: sequencedTimeline,
+    walkthrough: {
+      timelineFrameIds: sequencedTimeline.map((f) => f.id),
+      clipFrameIds: clipTimeline.map((f) => f.id),
+      referenceCastIds: referenceCast.map((e) => e.id),
+      referenceLocationIds: referenceLocations.map((e) => e.id),
+      referencePropIds: referenceProps.map((e) => e.id),
+      referenceCast,
+      referenceLocations,
+      referenceProps,
+      clips: clipTimeline,
+    },
+    overviewVideoUrl: clipTimeline[0]?.videoUrl ?? null,
+    coverImageUrl: sequencedTimeline[0]?.imageUrl ?? null,
+    posterUrl: sequencedTimeline[0]?.imageUrl ?? null,
+  };
+}
+
 function WalkthroughLivePreview({
   pool,
   config,
@@ -505,38 +577,10 @@ function WalkthroughLivePreview({
   pool: DemoMediaPool | null;
   config: DemoWalkthroughConfig;
 }) {
-  const resolved = useMemo(() => {
-    if (!pool) {
-      return {
-        frames: [] as DemoMediaPoolFrame[],
-        clips: [] as DemoMediaPoolFrame[],
-        cast: [] as DemoMediaPoolEntity[],
-        locations: [] as DemoMediaPoolEntity[],
-        props: [] as DemoMediaPoolEntity[],
-      };
-    }
-    const framesById = new Map(pool.timeline.map((frame) => [frame.id, frame]));
-    const castById = new Map(pool.entities.cast.map((entity) => [entity.id, entity]));
-    const locationsById = new Map(pool.entities.locations.map((entity) => [entity.id, entity]));
-    const propsById = new Map(pool.entities.props.map((entity) => [entity.id, entity]));
-    const pick = <T,>(ids: string[], map: Map<string, T>) =>
-      ids.map((id) => map.get(id)).filter((item): item is T => Boolean(item));
-    const frames = config.timelineFrameIds.length
-      ? pick(config.timelineFrameIds, framesById)
-      : pool.timeline;
-    const clipsSource = config.clipFrameIds.length ? pick(config.clipFrameIds, framesById) : frames;
-    return {
-      frames,
-      clips: clipsSource.filter((frame) => frame.videoUrl),
-      cast: config.referenceCastIds.length ? pick(config.referenceCastIds, castById) : pool.entities.cast,
-      locations: config.referenceLocationIds.length
-        ? pick(config.referenceLocationIds, locationsById)
-        : pool.entities.locations,
-      props: config.referencePropIds.length
-        ? pick(config.referencePropIds, propsById)
-        : pool.entities.props,
-    };
-  }, [config, pool]);
+  const synthetic = useMemo(
+    () => (pool ? buildSyntheticManifest(pool, config) : null),
+    [pool, config],
+  );
 
   return (
     <section className="team-console-card team-console-walkthrough-preview-card">
@@ -545,114 +589,18 @@ function WalkthroughLivePreview({
           <p className="team-console-eyebrow">Live preview</p>
           <h3>Walkthrough render preview</h3>
           <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
-            Reflects unsaved selections. The landing page will render these media after you save.
+            Direct mirror of the landing-page walkthrough template, fed unsaved selections.
+            The public page will look identical after you save.
           </p>
         </div>
       </div>
-
-      <div className="team-console-walkthrough-preview-block">
-        <header>
-          <Film size={14} />
-          <strong>Timeline ({resolved.frames.length})</strong>
-        </header>
-        {resolved.frames.length === 0 ? (
-          <p className="team-console-walkthrough-preview-empty">No timeline frames selected.</p>
+      <div className="team-console-walkthrough-preview-stage">
+        {synthetic ? (
+          <FeaturedDemoPreview mode="tour" manifestOverride={synthetic} />
         ) : (
-          <div className="team-console-walkthrough-preview-strip">
-            {resolved.frames.slice(0, 24).map((frame, index) => (
-              <div className="team-console-walkthrough-preview-thumb" key={`prev-tl-${frame.id}`}>
-                {frameThumb(frame) ? (
-                  <img src={frameThumb(frame) || ''} alt="" />
-                ) : (
-                  <Film size={14} />
-                )}
-                <span>{String(index + 1).padStart(2, '0')}</span>
-              </div>
-            ))}
-          </div>
+          <p className="team-console-walkthrough-preview-empty">Load a demo project to preview.</p>
         )}
-      </div>
-
-      <div className="team-console-walkthrough-preview-block">
-        <header>
-          <Play size={14} />
-          <strong>Clip playback ({resolved.clips.length})</strong>
-        </header>
-        {resolved.clips.length === 0 ? (
-          <p className="team-console-walkthrough-preview-empty">No clips selected.</p>
-        ) : (
-          <div className="team-console-walkthrough-preview-strip">
-            {resolved.clips.slice(0, 12).map((frame) => (
-              <div
-                className="team-console-walkthrough-preview-thumb team-console-walkthrough-preview-thumb-video"
-                key={`prev-clip-${frame.id}`}
-              >
-                {frameThumb(frame) ? (
-                  <img src={frameThumb(frame) || ''} alt="" />
-                ) : (
-                  <Play size={14} />
-                )}
-                <span>▶</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="team-console-walkthrough-preview-row">
-        <PreviewEntityBlock
-          icon={<Users size={14} />}
-          title="Cast"
-          entities={resolved.cast}
-          firstLabel="Dragged"
-        />
-        <PreviewEntityBlock icon={<MapPin size={14} />} title="Locations" entities={resolved.locations} />
-        <PreviewEntityBlock icon={<Package size={14} />} title="Props" entities={resolved.props} />
       </div>
     </section>
-  );
-}
-
-function PreviewEntityBlock({
-  icon,
-  title,
-  entities,
-  firstLabel,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  entities: DemoMediaPoolEntity[];
-  firstLabel?: string;
-}) {
-  return (
-    <div className="team-console-walkthrough-preview-block team-console-walkthrough-preview-block-entity">
-      <header>
-        {icon}
-        <strong>
-          {title} ({entities.length})
-        </strong>
-      </header>
-      {entities.length === 0 ? (
-        <p className="team-console-walkthrough-preview-empty">None selected.</p>
-      ) : (
-        <div className="team-console-walkthrough-preview-entity-strip">
-          {entities.slice(0, 8).map((entity, index) => (
-            <div className="team-console-walkthrough-preview-entity" key={`prev-ent-${entity.id}`}>
-              <span className="team-console-walkthrough-preview-entity-thumb">
-                {entityThumb(entity) ? (
-                  <img src={entityThumb(entity) || ''} alt="" />
-                ) : (
-                  <Users size={14} />
-                )}
-              </span>
-              <span className="team-console-walkthrough-preview-entity-meta">
-                <strong>{entity.name}</strong>
-                <span>{index === 0 && firstLabel ? firstLabel : entity.role || ''}</span>
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
   );
 }

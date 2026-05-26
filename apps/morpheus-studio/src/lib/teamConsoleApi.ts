@@ -547,6 +547,12 @@ export interface DemoMediaPoolEntity {
   imageUrl?: string | null;
   thumbnailUrl?: string | null;
   imageKind?: string;
+  // Cast variant rows carry the parent cast id and the state tag (e.g. shop_work)
+  parentCastId?: string;
+  stateTag?: string;
+  // Sublocation rows carry parent location id + isSublocation flag
+  parentLocationId?: string;
+  isSublocation?: boolean;
 }
 
 export interface DemoMediaPoolFrame {

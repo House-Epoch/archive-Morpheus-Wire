@@ -487,6 +487,55 @@ def _first_frame_url_for_entity(
     return str(timeline[0].get(url_key) or timeline[0].get("imageUrl") or "") if timeline else None
 
 
+def _cast_state_variants(graph_item: dict[str, Any]) -> list[dict[str, Any]]:
+    """Flatten a cast graph node into [(state_tag, media_path, summary), ...] rows.
+
+    Walks both age_variants[*].states[*] and the top-level state_variants block,
+    deduplicates by state_tag, and only keeps states that have a media_path.
+    """
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    age_variants = graph_item.get("age_variants") if isinstance(graph_item.get("age_variants"), dict) else {}
+    for age_tag, age_obj in age_variants.items():
+        if not isinstance(age_obj, dict):
+            continue
+        states = age_obj.get("states") if isinstance(age_obj.get("states"), dict) else {}
+        for state_tag, state_obj in states.items():
+            if not isinstance(state_obj, dict):
+                continue
+            media_path = str(state_obj.get("media_path") or "").strip()
+            if not media_path or state_tag in seen:
+                continue
+            seen.add(state_tag)
+            out.append(
+                {
+                    "stateTag": state_tag,
+                    "ageTag": age_tag,
+                    "mediaPath": media_path,
+                    "summary": str(state_obj.get("summary") or state_obj.get("description") or "").strip(),
+                    "clothing": str(state_obj.get("clothing") or "").strip(),
+                }
+            )
+    top_states = graph_item.get("state_variants") if isinstance(graph_item.get("state_variants"), dict) else {}
+    for state_tag, state_obj in top_states.items():
+        if not isinstance(state_obj, dict) or state_tag in seen:
+            continue
+        media_path = str(state_obj.get("media_path") or "").strip()
+        if not media_path:
+            continue
+        seen.add(state_tag)
+        out.append(
+            {
+                "stateTag": state_tag,
+                "ageTag": "",
+                "mediaPath": media_path,
+                "summary": str(state_obj.get("summary") or state_obj.get("description") or "").strip(),
+                "clothing": str(state_obj.get("clothing") or "").strip(),
+            }
+        )
+    return out
+
+
 def _build_entity_rows(
     project_dir: Path,
     manifest_items: list[Any],
@@ -568,6 +617,44 @@ def _build_entity_rows(
                 "imageKind": "reference" if image_url else "representative_frame",
             }
         )
+        if entity_type == "cast":
+            for variant in _cast_state_variants(graph_item):
+                state_tag = str(variant.get("stateTag") or "").strip()
+                if not state_tag:
+                    continue
+                variant_id = f"{entity_id}::{state_tag}"
+                if variant_id in seen:
+                    continue
+                seen.add(variant_id)
+                variant_image_url = _first_media_url(
+                    project_dir,
+                    [str(variant.get("mediaPath") or "").strip() or None],
+                    allowed_suffixes=IMAGE_SUFFIXES,
+                    remote_asset_urls=remote_asset_urls,
+                    remote_profile="entity",
+                )
+                if not variant_image_url:
+                    continue
+                variant_thumb_url = _first_media_url(
+                    project_dir,
+                    [str(variant.get("mediaPath") or "").strip() or None],
+                    allowed_suffixes=IMAGE_SUFFIXES,
+                    remote_asset_urls=remote_asset_urls,
+                    remote_profile="thumb",
+                ) or variant_image_url
+                rows.append(
+                    {
+                        "id": variant_id,
+                        "name": f"{name} ({state_tag.replace('_', ' ')})",
+                        "role": "cast variant",
+                        "description": str(variant.get("summary") or variant.get("clothing") or "").strip(),
+                        "imageUrl": variant_image_url,
+                        "thumbnailUrl": variant_thumb_url,
+                        "imageKind": "reference",
+                        "parentCastId": entity_id,
+                        "stateTag": state_tag,
+                    }
+                )
     return rows
 
 
@@ -783,6 +870,26 @@ async def _build_public_demo_manifest(
         timeline_key="locationId",
         remote_asset_urls=remote_asset_urls,
     )
+    sublocation_rows = _build_entity_rows(
+        project_dir,
+        [],
+        _graph_registry(graph, "sublocations"),
+        entity_type="sublocation",
+        id_key="locationId",
+        manifest_image_key="primaryImagePath",
+        graph_image_key="primary_image_path",
+        timeline=timeline,
+        timeline_key="locationId",
+        remote_asset_urls=remote_asset_urls,
+    )
+    sublocation_graph = _graph_registry(graph, "sublocations")
+    for row in sublocation_rows:
+        parent = sublocation_graph.get(row["id"]) if isinstance(sublocation_graph.get(row["id"]), dict) else {}
+        parent_id = str(parent.get("parent_location_id") or parent.get("parentLocationId") or "").strip()
+        if parent_id:
+            row["parentLocationId"] = parent_id
+        row["isSublocation"] = True
+    locations = locations + sublocation_rows
     props = _build_entity_rows(
         project_dir,
         manifest.get("props", []) if isinstance(manifest.get("props"), list) else [],

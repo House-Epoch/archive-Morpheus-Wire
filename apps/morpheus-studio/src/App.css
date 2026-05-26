@@ -3683,6 +3683,26 @@
   border-left: 3px solid rgba(59, 130, 246, 0.45);
 }
 
+/* Embedded landing-template preview: contains the scroll-glow component so
+   it doesn't bleed into the tab chrome, scales down to fit the card width. */
+.team-console-walkthrough-preview-stage {
+  position: relative;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.04);
+  padding: 8px;
+}
+.team-console-walkthrough-preview-stage .featured-demo-preview {
+  margin: 0;
+  max-width: 100%;
+}
+.team-console-walkthrough-preview-stage .featured-demo-tour-step {
+  /* Tighten the landing-template's per-step vertical breathing room so the
+     preview fits without forcing the whole tab into a giant scroll. */
+  padding-block: 24px;
+}
+
 .team-console-walkthrough-preview-block {
   display: flex;
   flex-direction: column;

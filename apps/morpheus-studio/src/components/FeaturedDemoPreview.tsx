@@ -110,7 +110,14 @@ interface TabItem {
 
 interface FeaturedDemoPreviewProps {
   mode?: 'timeline' | 'tabs' | 'tour' | 'cover';
+  // When provided, skip the network fetch and render against this manifest.
+  // Used by Team Console > Walkthrough Media to live-preview unsaved config.
+  manifestOverride?: FeaturedDemoManifest;
 }
+
+export type FeaturedDemoPreviewManifest = FeaturedDemoManifest;
+export type FeaturedDemoPreviewEntity = FeaturedDemoEntity;
+export type FeaturedDemoPreviewFrame = FeaturedDemoFrame;
 
 interface DemoVideoClip {
   key: string;
@@ -427,15 +434,23 @@ export function FeaturedDemoPreview(props: FeaturedDemoPreviewProps) {
   return <FeaturedDemoProjectShowcase {...props} />;
 }
 
-function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPreviewProps) {
-  const [demo, setDemo] = useState<FeaturedDemoManifest | null>(null);
+function FeaturedDemoProjectShowcase({ mode = 'tabs', manifestOverride }: FeaturedDemoPreviewProps) {
+  const [demo, setDemo] = useState<FeaturedDemoManifest | null>(manifestOverride ?? null);
   const [activeTab, setActiveTab] = useState<DemoTab>(mode === 'tabs' ? 'cast' : 'timeline');
-  const [activeFrameId, setActiveFrameId] = useState<string | null>(null);
+  const [activeFrameId, setActiveFrameId] = useState<string | null>(
+    manifestOverride?.timeline?.[0]?.id ?? null,
+  );
   const [loadFailed, setLoadFailed] = useState(false);
   const previewMotionRef = useScrollResponsiveDemoGlow<HTMLDivElement>();
   const timelineRailRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (manifestOverride) {
+      setDemo(manifestOverride);
+      setActiveFrameId(manifestOverride.timeline?.[0]?.id ?? null);
+      setLoadFailed(false);
+      return;
+    }
     let cancelled = false;
     async function loadDemo() {
       try {
@@ -473,7 +488,7 @@ function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPreviewProps
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [manifestOverride]);
 
   const handleTimelineHoverScroll = useCallback((event: MouseEvent<HTMLDivElement>) => {
     const rail = timelineRailRef.current;
