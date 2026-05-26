@@ -311,6 +311,35 @@ def test_frame_prompt_does_not_fallback_to_base_cast_composite(tmp_path: Path) -
     assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
 
 
+def test_frame_prompt_resolves_cast_reference_from_active_state_tag(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "cast/variants/cast_nova_alert_state.png")
+    graph.cast["cast_nova"].state_variants["alert_state"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="alert_state",
+        media_path="cast/variants/cast_nova_alert_state.png",
+    )
+    graph.frame_prompt_nodes.pop("f_001", None)
+    frame = graph.frames["f_001"]
+    frame.cast_visible = [
+        FrameCastVisible(
+            cast_id="cast_nova",
+            position="frame_center",
+            depth="foreground",
+            active_state_tag="alert_state",
+            state="alert_state",
+            media_path=None,
+        )
+    ]
+
+    refs = ReferenceImageCollector(graph, tmp_path).get_frame_references("f_001")
+    prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+
+    assert tmp_path / "cast/variants/cast_nova_alert_state.png" in refs.cast_composites
+    assert "cast/variants/cast_nova_alert_state.png" in prompt_data["reference_images"]
+    assert not any("cast/composites/" in path for path in prompt_data["reference_images"])
+
+
 def test_frame_references_prioritize_frame_owned_prop_state_and_sublocation_media(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     _write_image(tmp_path / "cast/variants/cast_nova_base.png")

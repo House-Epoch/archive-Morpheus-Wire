@@ -17,6 +17,7 @@ helps downstream refiners/generators prioritize the right beat.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 from pathlib import Path
@@ -37,6 +38,7 @@ from pipeline.graph.frame_dialogue import (
 from pipeline.graph.reference_collector import (
     ReferenceImageCollector,
     cast_bible_snapshot_for_frame,
+    resolve_cast_state_reference_path,
 )
 from pipeline.graph.directional import resolve_directional_view
 
@@ -51,6 +53,8 @@ from media.paths import (
     prop_image_path,
     prop_variant_path,
 )
+
+logger = logging.getLogger("graph.prompt_assembler")
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -687,7 +691,7 @@ def _is_single_subject_dialogue_coverage(packet, mode: str) -> bool:
 
 
 def _is_group_cast_frame(packet, mode: str) -> bool:
-    return mode == "standard" and _effective_subject_count(packet, mode) >= 3
+    return mode == "standard" and _effective_subject_count(packet, mode) > 5
 
 
 def _cast_name_tokens(graph: NarrativeGraph) -> set[str]:
@@ -773,7 +777,7 @@ def _image_location_lines(packet, *, mode: str, single_subject_dialogue: bool) -
 
 
 def _is_large_group_cast_frame(packet, mode: str) -> bool:
-    return _is_group_cast_frame(packet, mode) and _effective_subject_count(packet, mode) >= 6
+    return _is_group_cast_frame(packet, mode)
 
 
 def _image_cast_lines(packet, *, mode: str) -> list[str]:
@@ -2409,9 +2413,11 @@ def _frame_reference_images(
             None,
         )
         before = len(reference_images)
-        cast_ref = (
-            ((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else "")
-            or getattr(visible_item, "media_path", "")
+        cast_ref = resolve_cast_state_reference_path(
+            graph.cast.get(cast_id),
+            visible_item,
+            prompt_media_path=((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else ""),
+            project_dir=project_dir,
         )
         if not _prompt_is_cast_state_reference(cast_ref, cast_id):
             continue
@@ -2428,8 +2434,9 @@ def _frame_reference_images(
         str(getattr(frame, "location_id", "") or (getattr(prompt_node, "location_id", "") if prompt_node else ""))
     )
     sublocations = getattr(graph, "sublocations", {}) or {}
-    if location_id and location_id in sublocations:
-        location = sublocations.get(location_id)
+    locations = getattr(graph, "locations", {}) or {}
+    if location_id and (location_id in sublocations or location_id in locations):
+        location = sublocations.get(location_id) or locations.get(location_id)
         location_candidates = [
             ((prompt_node.location_media_paths or {}).get(location_id) if prompt_node else ""),
             getattr(location, "media_path", ""),
@@ -3668,7 +3675,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             sequence_id=getattr(graph.project, "project_id", ""),
         )
     except Exception as exc:
-        print(f"WARNING: Failed to sync cast bible before prompt assembly: {exc}")
+        logger.warning("Failed to sync cast bible before prompt assembly: %s", exc)
 
     # Frame prompts — each sub-step runs in its own try-block so a failure
     # in image-prompt assembly doesn't silently skip the downstream video prompt.
@@ -3680,7 +3687,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["image_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble image prompt for {frame_id}: {e}")
+            logger.warning("Failed to assemble image prompt for %s: %s", frame_id, e)
 
         try:
             vid = assemble_video_prompt(graph, frame_id, project_dir=project_dir)
@@ -3689,7 +3696,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["video_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble video prompt for {frame_id}: {e}")
+            logger.warning("Failed to assemble video prompt for %s: %s", frame_id, e)
 
     # Cast composite prompts
     for cast_id in graph.cast:
@@ -3700,7 +3707,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["composite_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble composite for {cast_id}: {e}")
+            logger.warning("Failed to assemble composite for %s: %s", cast_id, e)
 
     # Location prompts — root and sublocation primary references
     location_ids = list(graph.locations.keys()) + list((getattr(graph, "sublocations", {}) or {}).keys())
@@ -3712,7 +3719,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["location_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble location for {loc_id}: {e}")
+            logger.warning("Failed to assemble location for %s: %s", loc_id, e)
 
     # Prop prompts
     for prop_id in graph.props:
@@ -3723,7 +3730,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["prop_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble prop for {prop_id}: {e}")
+            logger.warning("Failed to assemble prop for %s: %s", prop_id, e)
 
     return counts
 

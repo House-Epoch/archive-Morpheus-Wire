@@ -22,6 +22,7 @@ type WorkspaceLoadState = 'initial' | 'loading' | 'ready' | 'error';
 const ACTIVE_REFRESH_INTERVAL_MS = 5000;
 const IDLE_REFRESH_INTERVAL_MS = 15000;
 const HIDDEN_REFRESH_INTERVAL_MS = 60000;
+const WORKSPACE_PROJECT_PAGE_LIMIT = 100;
 
 /**
  * Derive the current polling action from project status and worker state.
@@ -74,6 +75,11 @@ const REVIEW_STATUSES = new Set<ProjectStatus>([
   'timeline_review',
 ]);
 
+function isProjectNotFoundError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error || '');
+  return /project not found|http 404/i.test(message);
+}
+
 export function ProjectWorkspace() {
   const {
     currentProject,
@@ -86,6 +92,8 @@ export function ProjectWorkspace() {
     updateProjectStatus,
     updateProjectProgress,
     addMessage,
+    selectProject,
+    setCurrentView,
   } = useMorpheusStore();
   const { isMobile } = useWindowSize();
   const projectId = currentProject?.id ?? null;
@@ -339,10 +347,12 @@ export function ProjectWorkspace() {
       // reflects the live backend status/progress. Reconcile just those two
       // fields so the Continue gate and progress bar don't stay frozen on
       // the last successful snapshot.
+      let liveProjectFound = false;
       try {
-        const bridgeList = await bridgeService.listProjects({ limit: 100 });
+        const bridgeList = await bridgeService.listProjects({ limit: WORKSPACE_PROJECT_PAGE_LIMIT });
         if (!controller.signal.aborted && isStillTargetProject()) {
           const liveProject = bridgeList.items.find((item) => item.id === projectId);
+          liveProjectFound = Boolean(liveProject);
           if (liveProject) {
             if (liveProject.status) {
               updateProjectStatus(projectId, liveProject.status);
@@ -354,6 +364,26 @@ export function ProjectWorkspace() {
         }
       } catch (fallbackError) {
         console.warn('Bridge projects fallback failed:', fallbackError);
+      }
+
+      if (
+        isInitialLoadForProject &&
+        isProjectNotFoundError(lastError) &&
+        !liveProjectFound &&
+        isStillTargetProject()
+      ) {
+        const message = showFullErrorToast(
+          'Could not open workspace',
+          'This project is no longer available for the signed-in Supabase account. Returning to the project directory.',
+          {
+            id: `workspace-open:${projectId}`,
+          },
+        );
+        setLoadState('error');
+        setLoadError(message);
+        selectProject(null);
+        setCurrentView('home');
+        return;
       }
 
       if (isInitialLoadForProject && isStillTargetProject()) {
@@ -388,7 +418,14 @@ export function ProjectWorkspace() {
         }
       }
     }
-  }, [projectId, hydrateWorkspace, updateProjectStatus, updateProjectProgress]);
+  }, [
+    projectId,
+    hydrateWorkspace,
+    updateProjectStatus,
+    updateProjectProgress,
+    selectProject,
+    setCurrentView,
+  ]);
 
   // refreshWorkspaceRef lets the in-flight handler's trailing-edge branch
   // call through to the latest callback without taking a closure on the

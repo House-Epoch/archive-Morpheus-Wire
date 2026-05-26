@@ -347,6 +347,108 @@ async function mountHomeScreen(page: Page) {
   });
 }
 
+async function mountTimelineBar(page: Page) {
+  await page.route('**/', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: `<!doctype html>
+        <html>
+          <head>
+            <title>E2E timeline</title>
+            <script type="module">
+              import RefreshRuntime from '/@react-refresh';
+              RefreshRuntime.injectIntoGlobalHook(window);
+              window.$RefreshReg$ = () => {};
+              window.$RefreshSig$ = () => (type) => type;
+              window.__vite_plugin_react_preamble_installed__ = true;
+            </script>
+          </head>
+          <body><div id="e2e-root"></div></body>
+        </html>`,
+    });
+  });
+  await page.route('**/bridge/projects/proj-e2e-context-menu/frames/*/revisions', async (route) => {
+    const frameId = route.request().url().match(/\/frames\/([^/]+)\/revisions/)?.[1] ?? 'unknown';
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ frame_id: frameId, revisions: [] }),
+    });
+  });
+  await page.goto('/');
+  await page.unroute('**/');
+  await page.evaluate(async () => {
+    const ReactModule = await import('/node_modules/.vite/deps/react.js');
+    const React = ReactModule.default || ReactModule;
+    const ReactDOMClient = await import('/node_modules/.vite/deps/react-dom_client.js');
+    const createRoot = ReactDOMClient.createRoot || ReactDOMClient.default?.createRoot;
+
+    window.localStorage.clear();
+
+    await import('/src/App.css');
+    const { TimelineBar } = await import('/src/components/TimelineBar.tsx');
+    const storeModuleUrl =
+      performance
+        .getEntriesByType('resource')
+        .map((entry) => entry.name)
+        .find((name) => name.includes('/src/store/index.ts')) || '/src/store/index.ts';
+    const { useMorpheusStore } = await import(storeModuleUrl);
+    (window as Window & { __morpheusStore?: typeof useMorpheusStore }).__morpheusStore = useMorpheusStore;
+
+    useMorpheusStore.setState({
+      currentProject: {
+        id: 'proj-e2e-context-menu',
+        name: 'E2E Context Menu',
+        description: 'Timeline context menu regression project.',
+        status: 'timeline_review',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        creativityLevel: 'balanced',
+        generationMode: 'assisted',
+        progress: 80,
+      },
+      mediaView: 'image',
+      timelineToolMode: 'select',
+      selectedFrameId: null,
+      dialogueBlocks: [],
+      selectedItems: [],
+      timelineFrames: [
+        {
+          id: 'f_001',
+          storyboardId: 'f_001',
+          sceneId: 'scene-e2e',
+          sequence: 1,
+          prompt: 'First clip.',
+          status: 'complete',
+          duration: 4,
+          imageUrl: '/timeline-01.jpg',
+          thumbnailUrl: '/timeline-01.jpg',
+          videoPath: 'video/clips/f_001.mp4',
+          videoUrl: '/demo/featured/clips/silent-overview.mp4?clip=1',
+        },
+        {
+          id: 'f_002',
+          storyboardId: 'f_002',
+          sceneId: 'scene-e2e',
+          sequence: 2,
+          prompt: 'Second clip.',
+          status: 'complete',
+          duration: 4,
+          imageUrl: '/timeline-02.jpg',
+          thumbnailUrl: '/timeline-02.jpg',
+          videoPath: 'video/clips/f_002.mp4',
+          videoUrl: '/demo/featured/clips/silent-overview.mp4?clip=2',
+        },
+      ],
+    });
+
+    createRoot(document.getElementById('e2e-root')).render(React.createElement(TimelineBar));
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+  });
+  await expect(page.getByTestId('timeline-bar')).toBeVisible();
+}
+
 test.describe('@smoke new project workspace rendering', () => {
   test('script review avoids duplicate raw text and cast tab renders deduped state cards', async ({ page }) => {
     await mountNewProjectWorkspace(page);
@@ -387,6 +489,308 @@ test.describe('@smoke new project workspace rendering', () => {
     await expect(page.getByTestId('video-export-wizard')).toBeVisible();
     await expect(page.getByText('Final video', { exact: true })).toBeVisible();
     await expect(page.getByText('Individual clips ZIP', { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('@smoke timeline media-tools context menus', () => {
+  test('select-tool menu follows the visible media item type', async ({ page }) => {
+    await mountTimelineBar(page);
+
+    await page.locator('.timeline-frame-thumb').first().click({ button: 'right' });
+    await expect(page.getByTestId('clip-context-menu')).toHaveAttribute('data-variant', 'frame');
+    await expect(page.getByTestId('clip-context-menu-edit')).toBeVisible();
+    await expect(page.getByTestId('clip-context-menu-regenerate')).toBeVisible();
+    await expect(page.getByTestId('clip-context-menu-extend_clip')).toHaveCount(0);
+
+    await page.keyboard.press('Escape');
+    await page.getByTestId('timeline-media-toggle-video').click();
+    await page.locator('.timeline-video-segment-card').first().click({ button: 'right' });
+
+    await expect(page.getByTestId('clip-context-menu')).toHaveAttribute('data-variant', 'clip');
+    await expect(page.getByTestId('clip-context-menu-extend_clip')).toBeVisible();
+    await expect(page.getByTestId('clip-context-menu-add_frame_after')).toBeVisible();
+    await expect(page.getByTestId('clip-context-menu-transition_after')).toBeVisible();
+    await expect(page.getByTestId('clip-context-menu-edit')).toHaveCount(0);
+
+    await page.keyboard.press('e');
+    await expect(page.getByTestId('extend-clip-modal')).toBeVisible();
+  });
+
+  test('double-left opens the frame media viewer while right-click owns actions', async ({ page }) => {
+    await mountTimelineBar(page);
+
+    await page.locator('.timeline-frame-thumb').first().dblclick();
+    await expect(page.getByRole('dialog', { name: /Media viewer/i })).toBeVisible();
+    await expect(page.getByTestId('clip-context-menu')).toHaveCount(0);
+
+    await page.keyboard.press('Escape');
+    await page.locator('.timeline-frame-thumb').first().click({ button: 'right' });
+    await expect(page.getByTestId('clip-context-menu')).toHaveAttribute('data-variant', 'frame');
+    await expect(page.getByTestId('clip-context-menu-regenerate')).toBeVisible();
+  });
+
+  test('regenerate modal submits selected and uploaded reference assets', async ({ page }) => {
+    let regeneratePayload: { prompt?: string; reference_rel_paths?: string[] } | null = null;
+
+    await page.route('**/bridge/projects/proj-e2e-context-menu/frames/f_001/reference-assets', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          frame_id: 'f_001',
+          active: [
+            {
+              id: 'frames/composed/f_001_gen.png',
+              rel_path: 'frames/composed/f_001_gen.png',
+              image_url: '/api/projects/proj-e2e-context-menu/thumbnail/frames/composed/f_001_gen.png?w=180&h=120&fit=contain&format=webp&q=82',
+              label: 'Frame 001',
+              kind: 'frame',
+              active: true,
+            },
+            {
+              id: 'cast/variants/cast_nova_rain.png',
+              rel_path: 'cast/variants/cast_nova_rain.png',
+              image_url: '/refs/nova-rain.png',
+              label: 'Nova rain',
+              kind: 'cast',
+              active: true,
+            },
+          ],
+          available: [
+            {
+              id: 'frames/composed/f_001_gen.png',
+              rel_path: 'frames/composed/f_001_gen.png',
+              image_url: '/api/projects/proj-e2e-context-menu/thumbnail/frames/composed/f_001_gen.png?w=180&h=120&fit=contain&format=webp&q=82',
+              label: 'Frame 001',
+              kind: 'frame',
+              active: true,
+            },
+            {
+              id: 'cast/variants/cast_nova_rain.png',
+              rel_path: 'cast/variants/cast_nova_rain.png',
+              image_url: '/refs/nova-rain.png',
+              label: 'Nova rain',
+              kind: 'cast',
+              active: true,
+            },
+            {
+              id: 'locations/primary/loc_platform.png',
+              rel_path: 'locations/primary/loc_platform.png',
+              image_url: '/refs/platform.png',
+              label: 'Platform wet',
+              kind: 'location',
+              active: false,
+            },
+          ],
+        }),
+      });
+    });
+    await page.route('**/bridge/projects/proj-e2e-context-menu/frames/f_001/reference-assets/upload', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          frame_id: 'f_001',
+          asset: {
+            id: 'media_tools/references/f_001/custom_pose.png',
+            rel_path: 'media_tools/references/f_001/custom_pose.png',
+            image_url: '/refs/custom-pose.png',
+            label: 'Custom pose',
+            kind: 'custom',
+            active: true,
+          },
+        }),
+      });
+    });
+    await page.route('**/bridge/projects/proj-e2e-context-menu/frames/f_001/regenerate', async (route) => {
+      regeneratePayload = route.request().postDataJSON() as { prompt?: string; reference_rel_paths?: string[] };
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          frame_id: 'f_001',
+          head_rel_path: 'frames/composed/f_001_gen.png',
+          manifest_commit_id: 'commit-regenerate',
+          prompt_used: regeneratePayload.prompt,
+        }),
+      });
+    });
+
+    await mountTimelineBar(page);
+
+    await page.locator('.timeline-frame-thumb').first().click({ button: 'right' });
+    await page.getByTestId('clip-context-menu-regenerate').click();
+
+    await expect(page.getByTestId('edit-media-modal')).toHaveAttribute('data-mode', 'regenerate');
+    await expect(page.getByTestId('edit-media-modal-prompt')).toHaveValue('First clip.');
+    const viewport = page.viewportSize();
+    const modalBox = await page.getByTestId('edit-media-modal').boundingBox();
+    const promptBox = await page.getByTestId('edit-media-modal-prompt').boundingBox();
+    const activeBox = await page.getByTestId('edit-media-reference-active').boundingBox();
+    const libraryBox = await page.getByTestId('edit-media-reference-library').boundingBox();
+    if (!viewport || !modalBox || !promptBox || !activeBox || !libraryBox) {
+      throw new Error('Reference modal layout boxes were not available');
+    }
+    expect(modalBox.x).toBeGreaterThanOrEqual(0);
+    expect(modalBox.y).toBeGreaterThanOrEqual(0);
+    expect(modalBox.x + modalBox.width).toBeLessThanOrEqual(viewport.width + 1);
+    expect(modalBox.y + modalBox.height).toBeLessThanOrEqual(viewport.height + 1);
+    expect(libraryBox.x + libraryBox.width).toBeLessThanOrEqual(viewport.width + 1);
+    expect(libraryBox.y + libraryBox.height).toBeLessThanOrEqual(viewport.height + 1);
+    expect(activeBox.x).toBeGreaterThan(promptBox.x + promptBox.width);
+    expect(Math.abs(activeBox.x - libraryBox.x)).toBeLessThanOrEqual(1);
+    expect(libraryBox.y).toBeGreaterThan(activeBox.y);
+    await expect(page.getByTestId('edit-media-reference-active').getByText('Frame 001')).toBeVisible();
+    await expect(page.getByTestId('edit-media-reference-active').getByText('Nova rain')).toBeVisible();
+
+    await expect(page.getByTestId('edit-media-reference-tab-location')).toBeVisible();
+    await expect(page.getByTestId('edit-media-reference-library').getByText('Platform wet')).toBeVisible();
+    await page.getByTestId('edit-media-reference-tab-cast').click();
+    await expect(page.getByTestId('edit-media-reference-library').getByText('Nova rain')).toHaveCount(0);
+    await page.getByLabel('Use Platform wet').click();
+    await page.getByTestId('edit-media-reference-upload-input').setInputFiles({
+      name: 'custom-pose.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=',
+        'base64',
+      ),
+    });
+    await expect(page.getByTestId('edit-media-reference-active').getByText('Custom pose')).toBeVisible();
+
+    await page.getByTestId('edit-media-modal-prompt').fill('Regenerate with the correct wet coat');
+    await page.getByTestId('edit-media-modal-apply').click();
+
+    await expect.poll(() => regeneratePayload).not.toBeNull();
+    expect(regeneratePayload).toMatchObject({
+      prompt: 'Regenerate with the correct wet coat',
+      reference_rel_paths: [
+        'frames/composed/f_001_gen.png',
+        'cast/variants/cast_nova_rain.png',
+        'locations/primary/loc_platform.png',
+        'media_tools/references/f_001/custom_pose.png',
+      ],
+    });
+  });
+
+  test('add frame modal uses surrounding references and submits selected assets', async ({ page }) => {
+    let addFramePayload: { prompt?: string; reference_rel_paths?: string[] } | null = null;
+
+    await page.route('**/bridge/projects/proj-e2e-context-menu/add-frame/reference-assets**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          context_id: 'add_f_002_to_end',
+          active: [
+            {
+              id: 'frames/composed/f_002_gen.png',
+              rel_path: 'frames/composed/f_002_gen.png',
+              image_url: '/refs/f002.png',
+              label: 'Frame 002',
+              kind: 'frame',
+              active: true,
+            },
+            {
+              id: 'cast/variants/cast_nova_rain.png',
+              rel_path: 'cast/variants/cast_nova_rain.png',
+              image_url: '/refs/nova-rain.png',
+              label: 'Nova rain',
+              kind: 'cast',
+              active: true,
+            },
+          ],
+          available: [
+            {
+              id: 'frames/composed/f_002_gen.png',
+              rel_path: 'frames/composed/f_002_gen.png',
+              image_url: '/refs/f002.png',
+              label: 'Frame 002',
+              kind: 'frame',
+              active: true,
+            },
+            {
+              id: 'cast/variants/cast_nova_rain.png',
+              rel_path: 'cast/variants/cast_nova_rain.png',
+              image_url: '/refs/nova-rain.png',
+              label: 'Nova rain',
+              kind: 'cast',
+              active: true,
+            },
+            {
+              id: 'props/generated/signal_relay.png',
+              rel_path: 'props/generated/signal_relay.png',
+              image_url: '/refs/signal-relay.png',
+              label: 'Signal relay',
+              kind: 'prop',
+              active: false,
+            },
+          ],
+        }),
+      });
+    });
+    await page.route('**/bridge/projects/proj-e2e-context-menu/frames/add', async (route) => {
+      addFramePayload = route.request().postDataJSON() as { prompt?: string; reference_rel_paths?: string[] };
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          frame_id: 'f_003',
+          output_rel_path: 'frames/composed/f_003_gen.png',
+          sequence_index: 2,
+          artifact_id: 'frame:f_003',
+          after_frame_id: 'f_002',
+          before_frame_id: null,
+          inserted_in_manifest: true,
+          inserted_in_graph: true,
+        }),
+      });
+    });
+
+    await mountTimelineBar(page);
+
+    await page.getByTestId('timeline-media-toggle-video').click();
+    await page.locator('.timeline-video-segment-card').first().click({ button: 'right' });
+    await page.getByTestId('clip-context-menu-add_frame_after').click();
+
+    await expect(page.getByTestId('add-frame-modal')).toBeVisible();
+    const viewport = page.viewportSize();
+    const modalBox = await page.getByTestId('add-frame-modal').boundingBox();
+    const promptBox = await page.getByTestId('add-frame-prompt').boundingBox();
+    const activeBox = await page.getByTestId('add-frame-reference-active').boundingBox();
+    const libraryBox = await page.getByTestId('add-frame-reference-library').boundingBox();
+    if (!viewport || !modalBox || !promptBox || !activeBox || !libraryBox) {
+      throw new Error('Add-frame modal layout boxes were not available');
+    }
+    expect(modalBox.x).toBeGreaterThanOrEqual(0);
+    expect(modalBox.y).toBeGreaterThanOrEqual(0);
+    expect(modalBox.x + modalBox.width).toBeLessThanOrEqual(viewport.width + 1);
+    expect(modalBox.y + modalBox.height).toBeLessThanOrEqual(viewport.height + 1);
+    expect(libraryBox.x + libraryBox.width).toBeLessThanOrEqual(viewport.width + 1);
+    expect(libraryBox.y + libraryBox.height).toBeLessThanOrEqual(viewport.height + 1);
+    expect(activeBox.x).toBeGreaterThan(promptBox.x + promptBox.width);
+    expect(Math.abs(activeBox.x - libraryBox.x)).toBeLessThanOrEqual(1);
+    expect(libraryBox.y).toBeGreaterThan(activeBox.y);
+    await expect(page.getByTestId('add-frame-reference-active').getByText('Frame 002')).toBeVisible();
+    await expect(page.getByTestId('add-frame-reference-active').getByText('Nova rain')).toBeVisible();
+
+    await expect(page.getByTestId('add-frame-reference-tab-prop')).toBeVisible();
+    await expect(page.getByTestId('add-frame-reference-library').getByText('Signal relay')).toBeVisible();
+    await page.getByTestId('add-frame-reference-tab-cast').click();
+    await expect(page.getByTestId('add-frame-reference-library').getByText('Nova rain')).toHaveCount(0);
+    await page.getByLabel('Use Signal relay').click();
+    await page.getByTestId('add-frame-prompt').fill('Insert a close-up of the relay sparking');
+    await page.getByTestId('add-frame-apply').click();
+
+    await expect.poll(() => addFramePayload).not.toBeNull();
+    expect(addFramePayload).toMatchObject({
+      prompt: 'Insert a close-up of the relay sparking',
+      reference_rel_paths: [
+        'frames/composed/f_002_gen.png',
+        'cast/variants/cast_nova_rain.png',
+        'props/generated/signal_relay.png',
+      ],
+    });
   });
 });
 

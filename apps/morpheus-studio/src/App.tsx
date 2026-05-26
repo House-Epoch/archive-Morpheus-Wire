@@ -69,6 +69,7 @@ import './App.css';
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
 type AppSurface = 'studio' | 'team_console' | 'landing' | 'news_more';
 const STUDIO_PROJECT_HISTORY_VIEW = 'project';
+const STUDIO_PROJECT_PAGE_LIMIT = 100;
 
 function formatAuthRedirectError() {
   const location = readAuthLocationState();
@@ -303,8 +304,8 @@ function StudioRuntime({
         const [backendState, projectPage] = await Promise.all([
           bridgeService.getBackendState().catch(() => null),
           bridgeService
-            .listProjects()
-            .catch(() => ({ items: [], total: 0, limit: 20, offset: 0, nextOffset: null })),
+            .listProjects({ limit: STUDIO_PROJECT_PAGE_LIMIT })
+            .catch(() => ({ items: [], total: 0, limit: STUDIO_PROJECT_PAGE_LIMIT, offset: 0, nextOffset: null })),
         ]);
         if (cancelled) {
           return;

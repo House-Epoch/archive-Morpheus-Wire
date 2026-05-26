@@ -713,6 +713,47 @@ class XAIClient(_BaseXAIClient):
             **kwargs,
         )
 
+    async def generate_json_with_images(
+        self,
+        *,
+        image_paths: list[str | Path],
+        schema: dict[str, Any],
+        prompt: str,
+        system_prompt: str = "",
+        model: str = DEFAULT_MODEL,
+        task_hint: str = "",
+        temperature: float = 0.0,
+        max_tokens: int | None = 4096,
+        cache_key: str = "",
+        schema_name: str = "morpheuswire_multi_image_output",
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        if not image_paths:
+            raise ValueError("image_paths must contain at least one image")
+        messages: list[dict[str, Any]] = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        content: list[dict[str, Any]] = [
+            {
+                "type": "image_url",
+                "image_url": {"url": _image_to_data_url(p)},
+            }
+            for p in image_paths
+        ]
+        content.append({"type": "text", "text": prompt})
+        messages.append({"role": "user", "content": content})
+        return await self.generate_json(
+            schema=schema,
+            messages=messages,
+            model=model,
+            task_hint=task_hint,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            cache_key=cache_key,
+            schema_name=schema_name,
+            **kwargs,
+        )
+
     async def generate_multi_agent(
         self,
         *,

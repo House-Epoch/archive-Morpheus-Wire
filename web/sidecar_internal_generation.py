@@ -34,6 +34,12 @@ from pipeline.video_api_audit import (
 )
 
 
+NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN = [
+    "google/nano-banana-2",
+    "google/nano-banana-pro",
+]
+
+
 @dataclass(frozen=True)
 class InternalGenerationUtilityDependencies:
     project_dir: Callable[[], Path]
@@ -331,10 +337,25 @@ async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -
         raise HTTPException(status_code=400, detail=f"Source image not found: {input_path}")
 
     source_uri = await deps.upload_to_replicate(input_path)
+
+    # Reference images (slice E-8). Optional alignment inputs that ride
+    # in the same image_input list. Some upstream image-edit models
+    # (e.g. nano-banana-2) accept multi-input for compositional context;
+    # if the model rejects, the user sees a clear Replicate error on
+    # first call rather than a silent drop.
+    reference_uris: list[str] = []
+    for raw in getattr(req, "reference_images", None) or []:
+        ref_path = Path(raw)
+        if not ref_path.is_absolute():
+            ref_path = project_dir / ref_path
+        if not ref_path.exists():
+            raise HTTPException(status_code=400, detail=f"reference image not found: {ref_path}")
+        reference_uris.append(await deps.upload_to_replicate(ref_path))
+
     aspect_ratio = _aspect_ratio_for_size(req.size)
     pred_input: dict[str, Any] = {
         "prompt": req.prompt,
-        "image_input": [source_uri],
+        "image_input": [source_uri, *reference_uris],
         "aspect_ratio": aspect_ratio,
         "resolution": "1K",
         "output_format": req.output_format if req.output_format in ("jpg", "png") else "png",
@@ -361,6 +382,7 @@ async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -
             [],
             aspect_ratio,
             t0,
+            model_chain=NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN,
         )
 
     grounding = []
@@ -415,7 +437,7 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
             pred_input["image_input"] = image_input
 
     requested_model = str(getattr(req, "model", "") or "").strip()
-    model_chain = [requested_model] if requested_model else None
+    model_chain = [requested_model] if requested_model else NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN
 
     headers = {
         "Authorization": f"Bearer {deps.replicate_api_token()}",
@@ -457,10 +479,6 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
         if audit_path:
             deps.log("VideoApiInputAudit", f"replicate_fresh_generation_prediction_input -> {audit_path}")
 
-    fallback_kwargs: dict[str, Any] = {}
-    if model_chain:
-        fallback_kwargs["model_chain"] = model_chain
-
     with activate_run_context(run_id=req.run_id or "", phase=req.phase):
         result = await deps.generate_with_fallback(
             pred_input,
@@ -470,7 +488,7 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
             reference_images,
             aspect_ratio,
             t0,
-            **fallback_kwargs,
+            model_chain=model_chain,
         )
 
     grounding = []

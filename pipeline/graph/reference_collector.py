@@ -25,9 +25,10 @@ from .api import (
     get_frame_prop_records,
 )
 from .schema import CastFrameRole, FrameCastVisible, NarrativeGraph
-from .schema_support import resolve_cast_state_tag
+from .schema_support import CAST_DEFAULT_AGE_TAG, resolve_cast_state_tag
 from .store import GraphStore
 from core.telemetry import current_run_id
+from media.paths import cast_variant_path
 
 logger = logging.getLogger("graph.reference_collector")
 
@@ -53,6 +54,128 @@ def _is_cast_state_reference_path(path: str | Path, cast_id: str = "") -> bool:
         and "cast/composites/" not in text
         and _path_basename_matches_id(path, cast_id)
     )
+
+
+def _dedupe_text(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    result: list[str] = []
+    for value in values:
+        text = str(value or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        result.append(text)
+    return result
+
+
+def _cast_reference_state_tag(cast_state: Any | None, explicit_state_tag: str = "") -> str:
+    if explicit_state_tag:
+        return _state_token(explicit_state_tag)
+    if cast_state is None:
+        return "base"
+    return _state_token(
+        resolve_cast_state_tag(
+            str(getattr(cast_state, "active_state_tag", "") or ""),
+            str(getattr(cast_state, "state", "") or ""),
+        )
+        or getattr(cast_state, "clothing_state", "")
+    )
+
+
+def _cast_reference_age_tags(cast: Any | None, cast_state: Any | None, explicit_age_tag: str = "") -> list[str]:
+    return _dedupe_text([
+        explicit_age_tag,
+        str(getattr(cast_state, "active_age", "") or "") if cast_state is not None else "",
+        str(getattr(cast, "age", "") or "") if cast is not None else "",
+        CAST_DEFAULT_AGE_TAG,
+    ])
+
+
+def _path_exists_under_project(project_dir: str | Path | None, rel_path: str) -> bool:
+    if not rel_path:
+        return False
+    if project_dir is None:
+        return False
+    path = Path(rel_path)
+    if not path.is_absolute():
+        path = Path(project_dir) / path
+    return path.exists()
+
+
+def _cast_variant_candidates(cast_id: str, state_tag: str, age_tag: str) -> list[str]:
+    if not cast_id or not state_tag:
+        return []
+    return [
+        cast_variant_path(cast_id, state_tag, suffix, age_tag=age_tag)
+        for suffix in (".png", ".jpg", ".jpeg", ".webp")
+    ]
+
+
+def resolve_cast_state_reference_path(
+    cast: Any | None,
+    cast_state: Any | None = None,
+    *,
+    prompt_media_path: str = "",
+    state_tag: str = "",
+    age_tag: str = "",
+    project_dir: str | Path | None = None,
+) -> str:
+    """Resolve the direct cast-state reference image for one frame appearance.
+
+    Frame references must target the state image addressed by the frame's
+    active state tag. Identity composites and stitched/group sheets are source
+    assets only; they are deliberately not returned here.
+    """
+    cast_id = str(
+        getattr(cast_state, "cast_id", "")
+        or getattr(cast, "cast_id", "")
+        or ""
+    ).strip()
+
+    resolved_state_tag = _cast_reference_state_tag(cast_state, state_tag)
+    age_tags = _cast_reference_age_tags(cast, cast_state, age_tag)
+
+    for age in age_tags:
+        age_variant = (getattr(cast, "age_variants", None) or {}).get(age) if cast is not None else None
+        variant = (getattr(age_variant, "states", None) or {}).get(resolved_state_tag) if age_variant is not None else None
+        for value in (
+            getattr(variant, "media_path", None) if variant is not None else None,
+            getattr(variant, "image_path", None) if variant is not None else None,
+        ):
+            text = str(value or "").strip()
+            if text and _is_cast_state_reference_path(text, cast_id):
+                return text
+
+        for candidate in _cast_variant_candidates(
+            cast_id,
+            resolved_state_tag,
+            "" if age == CAST_DEFAULT_AGE_TAG else age,
+        ):
+            if _path_exists_under_project(project_dir, candidate):
+                return candidate
+
+    variant = (getattr(cast, "state_variants", None) or {}).get(resolved_state_tag) if cast is not None else None
+    for value in (
+        getattr(variant, "media_path", None) if variant is not None else None,
+        getattr(variant, "image_path", None) if variant is not None else None,
+    ):
+        text = str(value or "").strip()
+        if text and _is_cast_state_reference_path(text, cast_id):
+            return text
+
+    for candidate in _cast_variant_candidates(cast_id, resolved_state_tag, ""):
+        if _path_exists_under_project(project_dir, candidate):
+            return candidate
+
+    for value in (
+        getattr(cast_state, "media_path", None) if cast_state is not None else None,
+        prompt_media_path,
+    ):
+        text = str(value or "").strip()
+        if text and _is_cast_state_reference_path(text, cast_id):
+            return text
+
+    return ""
 
 
 def _is_prop_state_reference_path(path: str | Path, prop_id: str = "") -> bool:
@@ -772,26 +895,33 @@ class ReferenceImageCollector:
                 )
                 continue
 
-            media_path = str(getattr(cs, "media_path", "") or "").strip()
-            if not media_path and prompt_node is not None:
-                media_path = str((prompt_node.cast_media_paths or {}).get(cs.cast_id) or "").strip()
+            frame_media_path = str(getattr(cs, "media_path", "") or "").strip()
+            prompt_media_path = str((prompt_node.cast_media_paths or {}).get(cs.cast_id) or "").strip() if prompt_node is not None else ""
+            media_path = resolve_cast_state_reference_path(
+                cast,
+                cs,
+                prompt_media_path=prompt_media_path,
+                project_dir=self.project_dir,
+            )
             if media_path:
-                if _is_cast_state_reference_path(media_path, cs.cast_id):
-                    entries.append((cs, self._to_absolute(media_path)))
-                else:
-                    logger.warning(
-                        "Cast '%s' in frame '%s' reference '%s' is not a cast state image; skipping",
-                        cs.cast_id,
-                        frame_id,
-                        media_path,
-                    )
+                entries.append((cs, self._to_absolute(media_path)))
                 continue
 
-            logger.warning(
-                "Cast '%s' in frame '%s' has no frame-owned media_path; skipping cast reference",
-                cs.cast_id,
-                frame_id,
-            )
+            invalid_media_path = frame_media_path or prompt_media_path
+            if invalid_media_path:
+                logger.warning(
+                    "Cast '%s' in frame '%s' reference '%s' is not a direct cast state image; skipping",
+                    cs.cast_id,
+                    frame_id,
+                    invalid_media_path,
+                )
+            else:
+                logger.warning(
+                    "Cast '%s' in frame '%s' has no direct state reference for tag '%s'; skipping cast reference",
+                    cs.cast_id,
+                    frame_id,
+                    _cast_reference_state_tag(cs),
+                )
 
         return entries
 
@@ -806,19 +936,13 @@ class ReferenceImageCollector:
             return None
         prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
         sublocations = getattr(self.graph, "sublocations", {}) or {}
-        if frame.location_id not in sublocations:
-            logger.warning(
-                "Frame '%s' location '%s' is not a sublocation; skipping location reference",
-                frame_id,
-                frame.location_id,
-            )
-            return None
+        locations = getattr(self.graph, "locations", {}) or {}
         if prompt_node is not None:
             media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
             if media_path and _is_sublocation_reference_path(media_path, frame.location_id):
                 return self._to_absolute(media_path)
 
-        loc = sublocations.get(frame.location_id)
+        loc = sublocations.get(frame.location_id) or locations.get(frame.location_id)
         if not loc:
             logger.warning(
                 "Location '%s' in frame '%s' not found in graph",

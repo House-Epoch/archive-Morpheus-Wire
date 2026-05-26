@@ -490,6 +490,40 @@ def test_save_graph_projection_uses_active_age_cast_state_paths(tmp_path: Path) 
     )
 
 
+def test_save_graph_projection_replaces_stale_direct_cast_media_path(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    graph.cast["cast_nova"].state_variants["base"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="base",
+        media_path="cast/variants/cast_nova_base.png",
+    )
+    graph.cast["cast_nova"].state_variants["bloodied"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="bloodied",
+        media_path="cast/variants/cast_nova_bloodied.png",
+    )
+    frame = graph.frames["f_001"]
+    frame.cast_visible[0].active_state_tag = "bloodied"
+    frame.cast_visible[0].state = "bloodied"
+    frame.cast_visible[0].media_path = "cast/variants/cast_nova_base.png"
+    graph.frame_prompt_nodes["f_001"] = FramePromptNode(
+        frame_id="f_001",
+        parent_beat_id=frame.parent_beat_id,
+        visible_cast_ids=["cast_nova"],
+        cast_media_paths={"cast_nova": "cast/variants/cast_nova_base.png"},
+        frame=frame,
+    )
+
+    save_graph_projection(graph, tmp_path)
+
+    saved = GraphStore(tmp_path).load()
+    assert saved.frames["f_001"].cast_visible[0].media_path == "cast/variants/cast_nova_bloodied.png"
+    assert (
+        saved.frame_prompt_nodes["f_001"].cast_media_paths["cast_nova"]
+        == "cast/variants/cast_nova_bloodied.png"
+    )
+
+
 def test_cast_reference_prompts_forbid_labels_and_extra_people(tmp_path: Path) -> None:
     module = _load_graph_generate_assets_module()
     graph = build_live_smoke_graph(tmp_path)
