@@ -67,7 +67,7 @@ import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthView
 import './App.css';
 
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
-type AppSurface = 'studio' | 'team_console' | 'landing' | 'news_more';
+type AppSurface = 'studio' | 'admin_console' | 'landing' | 'news_more';
 const STUDIO_PROJECT_HISTORY_VIEW = 'project';
 const STUDIO_PROJECT_PAGE_LIMIT = 100;
 
@@ -161,7 +161,7 @@ function readSurfaceFromLocation(): AppSurface {
   const url = new URL(window.location.href);
   const surface = url.searchParams.get('surface');
   if (surface === 'team-console') {
-    return 'team_console';
+    return 'admin_console';
   }
   if (surface === 'landing') {
     return 'landing';
@@ -180,7 +180,7 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
     return;
   }
   const url = new URL(window.location.href);
-  if (surface === 'team_console') {
+  if (surface === 'admin_console') {
     url.searchParams.set('surface', 'team-console');
   } else if (surface === 'news_more') {
     url.searchParams.set('surface', 'news-more');
@@ -264,13 +264,13 @@ function AccessLoadingScreen({ message }: { message: string }) {
 
 function StudioRuntime({
   viewer,
-  onOpenTeamConsole,
+  onOpenAdminConsole,
   onOpenLanding,
   onOpenNewsMore,
   onSignOut,
 }: {
   viewer: AuthViewerState;
-  onOpenTeamConsole(): void;
+  onOpenAdminConsole(): void;
   onOpenLanding(): void;
   onOpenNewsMore(): void;
   onSignOut(): void;
@@ -418,7 +418,7 @@ function StudioRuntime({
     // Auto-resume only ACTIVE projects. Drafts and onboarding state
     // are too easy to leave half-finished, and ambushing the user
     // back into a months-old wizard step on a routine `/` visit
-    // hides the home / Team Console / New Project affordances. Stay on
+    // hides the home / Admin Console / New Project affordances. Stay on
     // home in those cases so the user picks the card they want.
     if (currentProjectStatus === 'onboarding' || currentProjectStatus === 'draft') {
       return;
@@ -464,7 +464,7 @@ function StudioRuntime({
   //
   // Auto-run on first home visit was tried in commit ecb65f2 and
   // pulled back: the Joyride backdrop swallowed the next click on
-  // Help / Team Console / project cards (live audit reproduced it
+  // Help / Admin Console / project cards (live audit reproduced it
   // every time), giving operators what looked like a hung studio.
   // Tour now opens only via explicit Help → Tour the studio click.
   const [tourRunning, setTourRunning] = useState(false);
@@ -477,7 +477,7 @@ function StudioRuntime({
       {showNavigation ? (
         <Navigation
           viewer={viewer}
-          onOpenTeamConsole={onOpenTeamConsole}
+          onOpenAdminConsole={onOpenAdminConsole}
           onOpenLanding={onOpenLanding}
           onOpenNewsMore={onOpenNewsMore}
           onStartTour={handleStartTour}
@@ -1267,9 +1267,9 @@ function App() {
       );
     }
 
-    if (surface === 'team_console' && bootstrap.viewer.canSeeAdminPanel) {
+    if (surface === 'admin_console' && bootstrap.viewer.canSeeAdminPanel) {
       return (
-        <Suspense fallback={<LoadingScreen message="Loading Team Console…" />}>
+        <Suspense fallback={<LoadingScreen message="Loading Admin Console…" />}>
           <AdminConsoleWorkspace
             viewer={bootstrap.viewer}
             supportEmail={supportEmail}
@@ -1287,7 +1287,7 @@ function App() {
     return (
       <StudioRuntime
         viewer={bootstrap.viewer}
-        onOpenTeamConsole={() => moveToSurface('team_console')}
+        onOpenAdminConsole={() => moveToSurface('admin_console')}
         onOpenLanding={() => moveToSurface('landing')}
         onOpenNewsMore={() => moveToSurface('news_more')}
         onSignOut={() => {
