@@ -82,23 +82,43 @@ grep -E '\.md:' /tmp/legacy_audit.txt | wc -l   # Docs
 - `bin/*.sh`, `Dockerfile`, `.env.example`
 - All `agent_prompts/*.md` and `docs/*.md`
 
-**Transition Strategy (Dual-Read):**
+**Transition Strategy (Dual-Read with canonical-first lookup):**
 ```python
-# In persistence/runtime.py and worker
-SCREENWIRE_ENV_ALIASES = {
-    "SCREENWIRE_PROJECTS_ROOT": "MORPHEUSWIRE_PROJECTS_ROOT",
-    "SCREENWIRE_LOG_DIR": "MORPHEUSWIRE_LOG_DIR",
-    # ... all 40+ vars
+# In persistence/runtime.py and worker.
+# Callers ALWAYS pass the new canonical (MORPHEUSWIRE_*) name. The alias
+# map points each canonical name to its legacy fallback so the canonical
+# value wins whenever Railway has it set, with the legacy value picked up
+# only during the transition window when Railway still only has SCREENWIRE_*.
+MORPHEUSWIRE_ENV_LEGACY_ALIASES = {
+    "MORPHEUSWIRE_PROJECTS_ROOT": "SCREENWIRE_PROJECTS_ROOT",
+    "MORPHEUSWIRE_LOG_DIR": "SCREENWIRE_LOG_DIR",
+    # ... all ~107 vars
 }
 
-def get_env(name: str, default=None):
-    return os.getenv(name) or os.getenv(SCREENWIRE_ENV_ALIASES.get(name, ""), default)
+def get_env(canonical: str, default=None):
+    value = os.getenv(canonical)
+    if value is not None:
+        return value
+    legacy = MORPHEUSWIRE_ENV_LEGACY_ALIASES.get(canonical)
+    if legacy:
+        return os.getenv(legacy, default)
+    return default
 ```
 - New canonical env prefix is `MORPHEUSWIRE_*` (already used in many places — we are simply making it the only supported form).
 
 - Keep reading old names for 1–2 deploys.
-- Write **only** new names going forward.
+- Write **only** new names going forward (with one exception below).
 - After Railway envs updated and one successful deploy → remove alias layer.
+
+> ⚠️ **`SCREENWIRE_CURRENT_*` dual-WRITE exception.** The correlation/context
+> vars (`SCREENWIRE_CURRENT_PROJECT_ID`, `_RUN_ID`, `_USER_ID`, `_TEAM_ID`,
+> `_PHASE`, `_CORRELATION_ID`) cross subprocess boundaries — the parent
+> worker writes them, the spawned phase reads them. During the transition,
+> the parent must export **both** `SCREENWIRE_CURRENT_*` and
+> `MORPHEUSWIRE_CURRENT_*` so children on either version can read what they
+> expect. Drop the dual-write only after every spawned process is on the
+> new code. See `docs/CLEANUP_AUDIT_2026-05-26.md` §10a/§11 for the full
+> rationale.
 
 **Table / Column Rename (Supabase – Maintenance Window Required):**
 ```sql
@@ -131,7 +151,9 @@ Global replace across docs, README, diagrams, package names if any.
 
 #### C.4 Verification After C.1–C.3
 ```bash
-git grep -riE 'screenwire|team_console|morpheuse' | wc -l   # Must be 0 (except archive/ and git history notes)
+# Exclude the legacy-name archive explicitly so the count actually reaches 0
+# when the repo is in its intended clean-except-archive state.
+git grep -riE 'screenwire|team_console|morpheuse' -- ':!docs/archive/' | wc -l   # Must be 0
 pytest -q
 scripts/test_harness.py --smoke   # must produce playable mp4
 curl -s http://localhost:8000/api/health
@@ -211,7 +233,7 @@ git commit -m "chore: remove retired <name> (Phase 8 cleanup)"
 ### Phase F: Final Global Verification & Freeze
 
 **Checklist (must all pass before merge to main):**
-- [ ] `git grep -riE 'screenwire|team_console|morpheuse|Screenwire|TeamConsole'` returns **zero** results outside `docs/archive/`
+- [ ] `git grep -riE 'screenwire|team_console|morpheuse|Screenwire|TeamConsole' -- ':!docs/archive/'` returns **zero** results
 - [ ] `git grep -cE '#.*(run_pipeline|supabase_persistence|frame_enricher|CastBible|SceneNode|prose_rep|legacy_runner|old monolith)' -- '*.py'` is near zero (only clearly marked historical notes remain)
 - [ ] `pytest -q` → 288+ passed, 0 failed
 - [ ] Smoke harness produces valid mp4 (check `tests/projects/*/video/clips/f_*.mp4`)
@@ -225,7 +247,7 @@ git commit -m "chore: remove retired <name> (Phase 8 cleanup)"
 
 ## 4. Rollback Plan (If Anything Breaks)
 
-- Keep old table names + views for 48h: `CREATE VIEW screenwire_pipeline_jobs AS SELECT * FROM morpheus_wire_pipeline_jobs;`
+- Keep old table names + views for 48h: `CREATE VIEW screenwire_pipeline_jobs AS SELECT * FROM morpheuswire_pipeline_jobs;`
 - Railway: Re-add old env vars from backup.
 - Git revert the naming commit (safe because dual-read layer was in place).
 - Notify team via Slack + pinned issue.
