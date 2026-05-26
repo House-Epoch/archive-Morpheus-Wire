@@ -612,8 +612,6 @@ function FeaturedDemoProjectShowcase({ mode = 'tabs', manifestOverride }: Featur
         frames={frames}
         cast={cast}
         referenceCast={demo.walkthrough?.referenceCast ?? []}
-        referenceLocations={demo.walkthrough?.referenceLocations ?? []}
-        referenceProps={demo.walkthrough?.referenceProps ?? []}
         activeFrame={activeFrame}
         activeImageUrl={activeImageUrl}
         onFrameActivate={setActiveFrameId}
@@ -863,8 +861,6 @@ interface FeaturedDemoTourProps {
   frames: FeaturedDemoFrame[];
   cast: FeaturedDemoEntity[];
   referenceCast: FeaturedDemoEntity[];
-  referenceLocations: FeaturedDemoEntity[];
-  referenceProps: FeaturedDemoEntity[];
   activeFrame: FeaturedDemoFrame | null;
   activeImageUrl: string | null;
   onFrameActivate(frameId: string): void;
@@ -935,8 +931,6 @@ function FeaturedDemoTour({
   frames,
   cast,
   referenceCast,
-  referenceLocations,
-  referenceProps,
   activeFrame,
   activeImageUrl,
   onFrameActivate,
@@ -1057,34 +1051,6 @@ function FeaturedDemoTour({
                   />
                 ))}
               </div>
-              {referenceLocations.length > 0 ? (
-                <div className="entity-grid featured-demo-tour-reference-grid featured-demo-location-reference-grid">
-                  {referenceLocations.slice(0, 3).map((entity, index) => (
-                    <DemoEntityProjectCard
-                      entity={entity}
-                      kind="location"
-                      typeLabel="Location"
-                      key={entity.id}
-                      isGenerating
-                      generationIndex={index}
-                    />
-                  ))}
-                </div>
-              ) : null}
-              {referenceProps.length > 0 ? (
-                <div className="entity-grid featured-demo-tour-reference-grid featured-demo-prop-reference-grid">
-                  {referenceProps.slice(0, 4).map((entity, index) => (
-                    <DemoEntityProjectCard
-                      entity={entity}
-                      kind="prop"
-                      typeLabel="Prop"
-                      key={entity.id}
-                      isGenerating
-                      generationIndex={index}
-                    />
-                  ))}
-                </div>
-              ) : null}
             </div>
             <div className="featured-demo-reference-upload-chip">
               {entityThumbnailUrl(incomingCast) ? <img src={entityThumbnailUrl(incomingCast) || ''} alt="" aria-hidden="true" /> : <Image size={16} />}
