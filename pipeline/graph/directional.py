@@ -16,6 +16,7 @@ view for a given camera facing instead of each guessing independently.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 # Horizontal cam_direction tokens map to an authored directional view
@@ -36,11 +37,23 @@ CAMERA_FACING_TOKENS = frozenset(
     {"north", "south", "east", "west", "above", "low"}
 )
 
+# Non-canonical spellings accepted elsewhere (``phase2_node_rep`` cam
+# normalization, Stage-1 blueprints). Kept in sync so a legacy alias still
+# anchors a directional view instead of silently losing orientation.
+_CAMERA_FACING_ALIASES = {
+    "overhead": "above",
+    "top": "above",
+    "high": "above",
+    "ground": "low",
+    "floor": "low",
+}
+
 
 def normalize_camera_facing(value: Any) -> str:
     """Normalize an authored camera-facing value to a canonical token.
 
-    Accepts e.g. ``"North"``, ``"camera_facing_west"``, ``"east_facing"``.
+    Accepts e.g. ``"North"``, ``"camera_facing_west"``, ``"east_facing"``,
+    ``"camera facing west"``, and aliases like ``"overhead"`` / ``"ground"``.
     Returns one of the ``CAMERA_FACING_TOKENS`` or ``""`` when unknown.
     """
     raw = str(value or "").strip().lower()
@@ -49,8 +62,12 @@ def normalize_camera_facing(value: Any) -> str:
     prefix = "camera_facing_"
     if raw.startswith(prefix):
         raw = raw[len(prefix):]
-    raw = raw.replace("facing", "").strip("_ -")
-    return raw if raw in CAMERA_FACING_TOKENS else ""
+    raw = raw.replace("facing", " ")
+    for token in re.split(r"[\s_-]+", raw):
+        token = _CAMERA_FACING_ALIASES.get(token, token)
+        if token in CAMERA_FACING_TOKENS:
+            return token
+    return ""
 
 
 def _view_field(location_like: Any, attr: str) -> str:

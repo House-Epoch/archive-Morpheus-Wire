@@ -24,6 +24,18 @@ def test_normalize_camera_facing_accepts_spellings() -> None:
     assert normalize_camera_facing("") == ""
 
 
+def test_normalize_camera_facing_translates_legacy_aliases() -> None:
+    # Aliases accepted by the Stage-2 cam normalizer must resolve here too,
+    # otherwise legacy inputs lose camera orientation entirely.
+    assert normalize_camera_facing("overhead") == "above"
+    assert normalize_camera_facing("top") == "above"
+    assert normalize_camera_facing("high") == "above"
+    assert normalize_camera_facing("ground") == "low"
+    assert normalize_camera_facing("floor") == "low"
+    # Space-separated legacy phrase.
+    assert normalize_camera_facing("camera facing west") == "west"
+
+
 def test_resolve_directional_view_selects_matching_field() -> None:
     loc = {
         "northfacing": "the display wall",
@@ -80,6 +92,42 @@ def test_enforce_camera_movement_leaves_varied_sequence_untouched() -> None:
     adjusted = _enforce_camera_movement(markers)
     assert adjusted == 0
     assert [m["cam_direction"] for m in markers] == ["east", "north", "west"]
+
+
+def test_enforce_camera_movement_clears_stale_screen_position_on_rotation() -> None:
+    # A blueprint-derived marker carries an authored screen_position_map that
+    # only resolves to the correct world cardinal under its original camera.
+    # When the camera is rotated, that map must be dropped so world_position is
+    # not silently inverted; camera-relative maps are left intact.
+    markers = [
+        {"local_frame": 1, "cam_direction": "north",
+         "screen_position_map": {"cast_a": "frame_right_third"}},
+        {"local_frame": 2, "cam_direction": "north",
+         "screen_position_map": {"cast_a": "frame_right_third"},
+         "facing_towards_map": {"cast_a": "forward"}},
+    ]
+    adjusted = _enforce_camera_movement(markers)
+    assert adjusted == 1
+    # Frame 1 was not rotated -> its authored screen position is preserved.
+    assert markers[0]["screen_position_map"] == {"cast_a": "frame_right_third"}
+    # Frame 2 was rotated -> stale screen position dropped, facing kept.
+    assert markers[1]["cam_direction"] != "north"
+    assert markers[1]["screen_position_map"] == {}
+    assert markers[1]["facing_towards_map"] == {"cast_a": "forward"}
+
+
+def test_landmark_seed_text_reads_actual_landmark_fields() -> None:
+    from pipeline.graph.phase2_node_rep import _landmark_seed_text
+    from pipeline.graph.schema_support import LandmarkRecord
+
+    lm = LandmarkRecord(tag="ticket_counter",
+                        visual_description="brushed-steel counter, waist height")
+    assert _landmark_seed_text(lm) == "ticket_counter: brushed-steel counter, waist height"
+    # Falls back gracefully when only one field is present.
+    assert _landmark_seed_text(LandmarkRecord(visual_description="cracked glass wall")) == "cracked glass wall"
+    assert _landmark_seed_text(LandmarkRecord(tag="north_pillar")) == "north_pillar"
+    # The old name/description lookup would have dropped this entirely.
+    assert _landmark_seed_text(LandmarkRecord()) == ""
 
 
 def test_parser_threads_cam_direction_into_structured_camera_facing() -> None:

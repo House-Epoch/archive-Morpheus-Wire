@@ -1554,6 +1554,19 @@ def _parse_prop_seeds(skeleton: str) -> dict[str, dict[str, str]]:
     return out
 
 
+def _landmark_seed_text(landmark: Any) -> str:
+    """Render a LandmarkRecord into a seed string for the LOCKED prompt.
+
+    Reads the record's actual fields (``tag`` / ``visual_description``); the
+    earlier ``name`` / ``description`` lookup silently dropped every landmark.
+    """
+    tag = str(getattr(landmark, "tag", "") or "").strip()
+    desc = str(getattr(landmark, "visual_description", "") or "").strip()
+    if tag and desc:
+        return f"{tag}: {desc}"
+    return desc or tag
+
+
 def _parse_location_seeds(skeleton: str) -> dict[str, dict[str, Any]]:
     """Directional-view + landmark seeds per location/sublocation id.
 
@@ -1582,9 +1595,9 @@ def _parse_location_seeds(skeleton: str) -> dict[str, dict[str, Any]]:
             "westfacing": str(getattr(node, "westfacing", "") or ""),
             "exterior_view": str(getattr(node, "exterior_view", "") or ""),
             "landmarks": [
-                str(getattr(lm, "name", "") or getattr(lm, "description", "") or "").strip()
+                text
                 for lm in (getattr(node, "landmarks", []) or [])
-                if str(getattr(lm, "name", "") or getattr(lm, "description", "") or "").strip()
+                if (text := _landmark_seed_text(lm))
             ],
         }
     return seeds
@@ -1635,6 +1648,7 @@ def _enforce_camera_movement(markers: list[dict[str, Any]]) -> int:
         cam = _normalize_cam_direction(
             marker.get("cam_direction"), int(marker.get("local_frame") or 1) - 1
         )
+        rotated = False
         if prev is not None and cam == prev:
             start = CAM_DIRECTION_VOCAB.index(cam)
             for step in range(1, len(CAM_DIRECTION_VOCAB) + 1):
@@ -1643,8 +1657,17 @@ def _enforce_camera_movement(markers: list[dict[str, Any]]) -> int:
                     cam = candidate
                     break
             adjusted += 1
+            rotated = True
         if cam != marker.get("cam_direction"):
             marker["cam_direction"] = cam
+        if rotated and marker.get("screen_position_map"):
+            # An authored screen_position resolves to a world cardinal via
+            # (cam_direction, screen_position); it was chosen for the original
+            # facing, so under a rotated camera it would invert the subject's
+            # world side and break the very continuity this engine protects.
+            # Drop it so placement is re-derived for the new angle. The
+            # facing/eye/looking maps are camera-relative and remain valid.
+            marker["screen_position_map"] = {}
         prev = cam
     return adjusted
 
