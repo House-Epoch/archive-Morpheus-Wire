@@ -1,0 +1,252 @@
+# Morpheus Wire – Legacy Cleanup Plan (Post-Redesign Stabilization)
+
+**Date:** 2026-05-26
+**Status:** Planning / Ready to Execute
+**Owner:** Repo Maintainer
+**Goal:** Remove every trace of legacy names, monolith remnants, retired concepts, and old artifacts so agents, docs, code, and future work stay 100% current. No more "screenwire", "team_console", "morpheuse", or pre-Phase-5 paths surfacing in agent context.
+
+**Canonical Names (confirmed 2026-05-26):**
+- Code / env / tables / modules: `morpheuswire` (concatenated, matching existing `MORPHEUSWIRE_*` pattern)
+- Human-facing UI / docs: **Admin Console** (code paths use `adminconsole` for consistency)
+
+This plan builds directly on the completed phases in `MORPHEUS_REDESIGN_CHECKLIST.md` (Phases 0–7 largely done; Phase 8 naming is the final blocker).
+
+---
+
+## 1. Current State Snapshot (from 2026-05-26 repo scan)
+
+- **Completed:** Schema collapse (Phase 3), coordinator merge (Phase 4), monolith splits (Phase 5 partial), boundary tests (Phase 6), doc consolidation (Phase 7).
+- **Remaining Legacy Surfaces:**
+  - `screenwire_*` env vars, worker names, table references, payload keys, log events (hundreds of occurrences across Python, scripts, docs, frontend).
+  - `team_console*` / `TeamConsole*` (API files, routes, frontend TS, Supabase policies).
+  - Typo `morpheuse-wire` / `morpheuse` in README, docs, diagrams.
+  - Retired prompt files still on disk (`creative_coordinator.md`, old manifest prompts).
+  - Compatibility shims in `persistence/`, `pipeline/legacy_runner.py` remnants, old schema support modules.
+  - Outdated paths in `.github/workflows/`, `Dockerfile`, `bin/`, agent skills, `AGENTS.md`.
+- **Risk if not cleaned:** Agents will keep pulling old class names, env var names, and planning docs → repeated confusion and incorrect suggestions.
+
+---
+
+## 2. Execution Principles (Non-Negotiable)
+
+1. **Staged & Reversible** — Every rename happens in its own commit/PR. Dual-read support during transition.
+2. **Verification Gate After Every Step** — `pytest -q`, smoke mp4, `git grep` clean for target term, local-dev health check.
+3. **No Breaking Changes to Running Services** — Railway deploys stay green; Supabase renames behind maintenance window.
+4. **Agent Hygiene First** — Update `AGENTS.md`, all `SKILL.md`, `agent_prompts/README.md`, and architecture snapshot **before** final commit.
+5. **History is Sacred** — Keep one `docs/archive/legacy-names.md` with old→new mapping and one-line justification. Never delete git history.
+
+---
+
+## 3. Detailed Cleanup Phases
+
+### Phase A: Full Audit & Inventory (30–60 min)
+
+```bash
+# Run from repo root
+git grep -riE 'screenwire|team_console|morpheuse|Screenwire|TeamConsole|screen_wire' \
+  -- '*.py' '*.md' '*.ts' '*.tsx' '*.yaml' '*.yml' '*.sh' '*.toml' '*.json' \
+  | tee /tmp/legacy_audit.txt
+
+# Categorize
+grep -E '\.py:' /tmp/legacy_audit.txt | wc -l   # Python
+grep -E '\.md:' /tmp/legacy_audit.txt | wc -l   # Docs
+# ... repeat for ts, sh, etc.
+```
+
+**Deliverable:** `docs/CLEANUP_AUDIT_2026-05-26.md` (auto-generated from above + manual notes on DB tables, Railway envs, Supabase policies).
+
+**Action:** Mark every file that still contains legacy terms.
+
+---
+
+### Phase B: Finish Structural Tails (from Checklist Phase 5/7)
+
+1. Complete any remaining `[~]` items in `MORPHEUS_REDESIGN_CHECKLIST.md` Phase 5 (gateway route distribution, access/alpha subsystem extract, cost_tracking consolidation).
+2. Delete empty stub files identified in Phase 7.1.
+3. Remove `morpheus_redesign.md` (or move to `docs/archive/`).
+4. **Verification Gate:**
+   - `pytest tests/test_module_boundaries.py tests/test_event_name_registry.py -q`
+   - Smoke run produces clean mp4
+   - `git status` clean
+
+---
+
+### Phase C: Naming Standardization (The Big One – Checklist Phase 8)
+
+#### C.1 screenwire → morpheuswire (Python, Scripts, Env, Worker)
+
+**Files to touch (~25 files):**
+- `workers/supabase_pipeline_worker.py` (worker name, env, log events, payload keys)
+- `persistence/*.py` (table constants, RPC calls)
+- `web/*.py`, `pipeline/*.py`, `core/*.py`
+- `bin/*.sh`, `Dockerfile`, `.env.example`
+- All `agent_prompts/*.md` and `docs/*.md`
+
+**Transition Strategy (Dual-Read):**
+```python
+# In persistence/runtime.py and worker
+SCREENWIRE_ENV_ALIASES = {
+    "SCREENWIRE_PROJECTS_ROOT": "MORPHEUSWIRE_PROJECTS_ROOT",
+    "SCREENWIRE_LOG_DIR": "MORPHEUSWIRE_LOG_DIR",
+    # ... all 40+ vars
+}
+
+def get_env(name: str, default=None):
+    return os.getenv(name) or os.getenv(SCREENWIRE_ENV_ALIASES.get(name, ""), default)
+```
+- New canonical env prefix is `MORPHEUSWIRE_*` (already used in many places — we are simply making it the only supported form).
+
+- Keep reading old names for 1–2 deploys.
+- Write **only** new names going forward.
+- After Railway envs updated and one successful deploy → remove alias layer.
+
+**Table / Column Rename (Supabase – Maintenance Window Required):**
+```sql
+-- Run in Supabase SQL editor (staging first!)
+ALTER TABLE screenwire_pipeline_jobs RENAME TO morpheuswire_pipeline_jobs;
+ALTER TABLE screenwire_project_assets RENAME TO morpheuswire_project_assets;
+-- Repeat for all screenwire_* tables
+-- Update RLS policies, views, and any direct SQL in code
+```
+
+**Railway Env Update Order:**
+1. Add `MORPHEUSWIRE_*` vars (copy values from `SCREENWIRE_*`).
+2. Deploy.
+3. Update code to prefer new names.
+4. Remove old `SCREENWIRE_*` from Railway dashboard.
+5. Final deploy.
+
+#### C.2 team_console → adminconsole (Admin Console)
+
+**Parallel to C.1 but smaller surface:**
+- `web/routes/` and `persistence/teams.py` (already partially done)
+- Frontend: `apps/morpheus-studio/src/lib/teamConsoleApi.ts` → `adminconsoleApi.ts`
+- All `/team-console/*` routes → `/adminconsole/*`
+- Supabase policies: `*_team_console_crud_policies` → `*_adminconsole_crud_policies`
+- Human-facing label everywhere: **Admin Console**
+
+#### C.3 Typo Fixes (morpheuse → morpheus)
+
+Global replace across docs, README, diagrams, package names if any.
+
+#### C.4 Verification After C.1–C.3
+```bash
+git grep -riE 'screenwire|team_console|morpheuse' | wc -l   # Must be 0 (except archive/ and git history notes)
+pytest -q
+scripts/test_harness.py --smoke   # must produce playable mp4
+curl -s http://localhost:8000/api/health
+```
+
+#### C.5: Code Comment & Inline Guidance Hygiene (Critical for Agent Sanity)
+
+**Problem**: Many comments still describe the old monolith (`run_pipeline.py`, `supabase_persistence.py`, `graph/frame_enricher.py`, `CastBible`, `SceneNode`, `DialogueNode`, Phase 1–2 prose REP, etc.). Agents treat these comments as current truth and give bad advice.
+
+**Search Commands (run these now):**
+```bash
+# Comments referencing old monolith files or classes
+git grep -nE '#.*(run_pipeline|supabase_persistence|frame_enricher|CastBible|SceneNode|DialogueNode|prose_rep|legacy_runner)' -- '*.py'
+
+# Comments with "old", "previously", "used to", "before refactor", "monolith"
+git grep -nE '#.*(old |previously |used to |before refactor|monolith|retired|deprecated|legacy)' -- '*.py' | head -30
+
+# Comments mentioning old env vars or table names
+git grep -nE '#.*SCREENWIRE_|#.*screenwire_' -- '*.py'
+```
+
+**Decision Rules for Every Comment**:
+1. **If it describes current behavior** → Update to use new names (`morpheuswire`, `adminconsole`, current module paths).
+2. **If it says "this used to..." or "before the refactor..."** → Keep **only** if prefixed with `# LEGACY / HISTORICAL (pre-2026-05): ` and move the detail to `docs/archive/legacy-comments.md`.
+3. **If it's purely outdated guidance** (e.g. "Call X from run_pipeline.py") → Delete or replace with "See `pipeline/phases/phase_X_*.py`".
+4. **Never leave floating references** to deleted files/classes.
+
+**Execution Approach**:
+- Do this **after** the mechanical renames (C.1–C.3) so you can do global search-replace safely.
+- Use a two-pass strategy:
+  1. Mechanical: `sed` / VS Code find-replace for obvious name updates in comments.
+  2. Manual review: Open the top 20–30 files with the most comment hits and clean them one by one.
+- Add a new file `docs/archive/legacy-comments.md` that captures the most important historical notes (one section per major retired concept).
+
+**Verification After C.5**:
+```bash
+# Should return very few (ideally zero) outdated guidance comments
+git grep -cE '#.*(run_pipeline|supabase_persistence|frame_enricher|CastBible|SceneNode|prose_rep|legacy_runner|old monolith)' -- '*.py'
+```
+
+---
+
+### Phase D: Remove Deprecated Code & Prompts
+
+**Safe Deletion List (after grep confirms zero references):**
+- `agent_prompts/creative_coordinator.md` (retired Phase 1 prompt)
+- Any `legacy_runner.py` remnants or `run_pipeline.py` shims (Phase 5.6k)
+- Empty `persistence/alpha/` or `access/` subdirs if fully extracted
+- Old schema support files (`graph/schema_support.py`, `graph/schema_migrations.py` if now empty)
+- `docs/morpheus_redesign.md` (archive instead)
+
+**Command:**
+```bash
+git rm -r <file_or_dir>
+git commit -m "chore: remove retired <name> (Phase 8 cleanup)"
+```
+
+---
+
+### Phase E: Documentation & Agent Hygiene Refresh
+
+1. Update `README.md`, `AGENTS.md`, all `SKILL.md` files with canonical paths/names.
+2. Run architecture snapshot refresh:
+   ```bash
+   bash docs/Architecture/run_architecture_reports.sh
+   ```
+3. Create `docs/archive/legacy-names-mapping.md` with table:
+   | Old | New | Reason | Date Removed |
+   |-----|-----|--------|--------------|
+   | screenwire_pipeline_jobs | morpheuswire_pipeline_jobs | Naming standardization (morpheuswire) | 2026-05-27 |
+   | team_console_* | adminconsole_* | Naming standardization (Admin Console) | 2026-05-27 |
+
+4. Update `agent_prompts/README.md` load paths if any changed.
+
+---
+
+### Phase F: Final Global Verification & Freeze
+
+**Checklist (must all pass before merge to main):**
+- [ ] `git grep -riE 'screenwire|team_console|morpheuse|Screenwire|TeamConsole'` returns **zero** results outside `docs/archive/`
+- [ ] `git grep -cE '#.*(run_pipeline|supabase_persistence|frame_enricher|CastBible|SceneNode|prose_rep|legacy_runner|old monolith)' -- '*.py'` is near zero (only clearly marked historical notes remain)
+- [ ] `pytest -q` → 288+ passed, 0 failed
+- [ ] Smoke harness produces valid mp4 (check `tests/projects/*/video/clips/f_*.mp4`)
+- [ ] Local-dev stack (`bin/local-dev.sh`) starts cleanly, studio loads, test user can create project
+- [ ] Railway deploy (staging) succeeds with new env vars only
+- [ ] Supabase queries via service role succeed on new table names
+- [ ] Architecture snapshot refreshed and committed
+- [ ] `MORPHEUS_REDESIGN_CHECKLIST.md` updated with final `[x]` on Phase 8 + link to this plan
+
+---
+
+## 4. Rollback Plan (If Anything Breaks)
+
+- Keep old table names + views for 48h: `CREATE VIEW screenwire_pipeline_jobs AS SELECT * FROM morpheus_wire_pipeline_jobs;`
+- Railway: Re-add old env vars from backup.
+- Git revert the naming commit (safe because dual-read layer was in place).
+- Notify team via Slack + pinned issue.
+
+---
+
+## 5. Suggested Commit/PR Strategy
+
+1. `feat(cleanup): audit legacy references (Phase A)`
+2. `chore(cleanup): finish Phase 5/7 tails (Phase B)`
+3. `feat(naming): introduce/lock MORPHEUSWIRE_* as sole env prefix (C.1)`
+4. `feat(naming): rename team_console → adminconsole (Admin Console) (C.2)`
+5. `chore(naming): global typo fix morpheuse → morpheus`
+6. `chore(cleanup): delete retired prompts & shims (Phase D)`
+7. `docs(cleanup): refresh architecture snapshot + agent docs (Phase E)`
+8. `chore(cleanup): final verification & legacy archive (Phase F)`
+
+Each PR must include the verification gate output in the description.
+
+---
+
+## 6. Next Action
+
+Phase A audit is the first deliverable. Output lands at `docs/CLEANUP_AUDIT_2026-05-26.md`. Once committed, the renames can be executed safely with concrete file lists.
