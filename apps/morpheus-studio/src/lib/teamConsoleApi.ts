@@ -535,6 +535,59 @@ export interface DemoWalkthroughConfig {
   timelineFrameIds: string[];
   clipFrameIds: string[];
   referenceCastIds: string[];
+  referenceLocationIds: string[];
+  referencePropIds: string[];
+  // Filename (e.g. "cover_<ulid>.png") of an admin-uploaded cover stored
+  // outside the project tree. Null/empty = use the project's own cover.
+  coverImageOverride: string | null;
+}
+
+export interface DemoMediaPoolEntity {
+  id: string;
+  name: string;
+  role?: string;
+  description?: string;
+  imageUrl?: string | null;
+  thumbnailUrl?: string | null;
+  imageKind?: string;
+  // Cast variant rows carry the parent cast id and the state tag (e.g. shop_work)
+  parentCastId?: string;
+  stateTag?: string;
+  // Sublocation rows carry parent location id + isSublocation flag
+  parentLocationId?: string;
+  isSublocation?: boolean;
+}
+
+export interface DemoMediaPoolFrame {
+  id: string;
+  sequence: number;
+  label: string;
+  beat?: string;
+  imageUrl?: string | null;
+  thumbnailUrl?: string | null;
+  videoPath?: string | null;
+  videoUrl?: string | null;
+  duration?: number;
+}
+
+export interface DemoMediaPool {
+  title: string;
+  summary?: string;
+  sourceProjectId?: string;
+  projectPath?: string;
+  counts?: { cast?: number; locations?: number; props?: number; frames?: number };
+  entities: {
+    cast: DemoMediaPoolEntity[];
+    locations: DemoMediaPoolEntity[];
+    props: DemoMediaPoolEntity[];
+  };
+  timeline: DemoMediaPoolFrame[];
+  walkthrough_config: DemoWalkthroughConfig;
+  // The project's own cover image URL — what the public landing would use if
+  // no override is set. Surfaced so the Cover block can preview "Use project
+  // cover" without re-fetching the project manifest.
+  projectCoverImageUrl?: string | null;
+  coverImageOverrideUrl?: string | null;
 }
 
 export async function fetchDemoProjectSetting(
@@ -564,6 +617,48 @@ export async function updateDemoProjectWalkthroughConfig(
     method: 'PATCH',
     body: JSON.stringify({ walkthrough_config: walkthroughConfig }),
   });
+}
+
+export async function fetchDemoProjectMediaPool(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<DemoMediaPool> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/media`, opts);
+}
+
+export async function uploadDemoProjectCoverOverride(
+  teamId: string,
+  file: File,
+  opts: TeamConsoleApiOptions,
+): Promise<{ filename: string; url: string; bytes: number }> {
+  // Multipart upload — can't use request() because it pins Content-Type to
+  // application/json. Browser sets the multipart boundary automatically when
+  // we omit Content-Type.
+  const body = new FormData();
+  body.append('file', file);
+  const response = await fetch(
+    `/api/team/${encodeURIComponent(teamId)}/admin/demo-project/cover-upload`,
+    {
+      method: 'POST',
+      signal: opts.signal,
+      headers: { Authorization: `Bearer ${opts.accessToken}` },
+      body,
+    },
+  );
+  if (!response.ok) {
+    let detail: unknown = null;
+    try {
+      detail = await response.json();
+    } catch {
+      detail = null;
+    }
+    const detailMessage =
+      detail && typeof detail === 'object' && 'detail' in detail
+        ? String((detail as Record<string, unknown>).detail)
+        : response.statusText;
+    throw new Error(`Cover upload failed (${response.status}): ${detailMessage}`);
+  }
+  return (await response.json()) as { filename: string; url: string; bytes: number };
 }
 
 export async function setExternalDemoProject(

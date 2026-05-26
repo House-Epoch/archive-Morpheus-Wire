@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -327,6 +328,24 @@ def _collect_public_demo_asset_candidates(
             image_candidates.append(str(graph_item.get(graph_image_key) or "").strip() or None)
             image_candidates.append(str(graph_item.get("storage_object_path") or "").strip() or None)
 
+    # Cast state variants: each declared variant has its own media_path that
+    # may live in Supabase storage even when the file isn't on the local
+    # disk. Without surfacing these as URL-fetch candidates, the admin pool
+    # can only see variants whose files were locally hydrated.
+    for cast_item in _graph_registry(graph, "cast").values():
+        if not isinstance(cast_item, dict):
+            continue
+        for variant in _cast_state_variants(cast_item):
+            image_candidates.append(str(variant.get("mediaPath") or "").strip() or None)
+
+    # Sublocations live in graph["sublocations"] with their own
+    # primary_image_path; treat them the same as top-level locations.
+    for sub_item in _graph_registry(graph, "sublocations").values():
+        if not isinstance(sub_item, dict):
+            continue
+        image_candidates.append(str(sub_item.get("primary_image_path") or "").strip() or None)
+        image_candidates.append(str(sub_item.get("storage_object_path") or "").strip() or None)
+
     return [
         *_media_candidate_rels(image_candidates, allowed_suffixes=IMAGE_SUFFIXES),
         *_media_candidate_rels(video_candidates, allowed_suffixes=VIDEO_SUFFIXES),
@@ -378,7 +397,55 @@ def _clean_walkthrough_ids(value: Any) -> list[str]:
     return ids
 
 
-def _featured_walkthrough_config(row: dict[str, Any]) -> dict[str, list[str]]:
+_COVER_OVERRIDE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _clean_cover_override_filename(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text or "/" in text or "\\" in text or text.startswith(".."):
+        return None
+    return text if _COVER_OVERRIDE_FILENAME_RE.match(text) else None
+
+
+def demo_overrides_dir() -> Path:
+    """Return the writable directory that holds admin-uploaded demo override
+    files. Sibling of the projects root so override uploads never touch the
+    project's own asset tree (per user requirement: cover override must not
+    modify the project)."""
+    from core.project_paths import default_projects_root  # local import
+    import os
+    base = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", str(default_projects_root()))).resolve()
+    return (base.parent / "demo_overrides").resolve()
+
+
+def cover_override_path(filename: str) -> Path | None:
+    """Resolve a sanitized override filename to its absolute disk path. Returns
+    None if the filename fails validation or escapes the overrides directory."""
+    cleaned = _clean_cover_override_filename(filename)
+    if cleaned is None:
+        return None
+    overrides_dir = demo_overrides_dir()
+    target = (overrides_dir / cleaned).resolve()
+    try:
+        target.relative_to(overrides_dir)
+    except ValueError:
+        return None
+    return target
+
+
+def _cover_override_public_url(filename: str | None) -> str | None:
+    cleaned = _clean_cover_override_filename(filename)
+    if cleaned is None:
+        return None
+    target = cover_override_path(cleaned)
+    if target is None or not target.is_file():
+        return None
+    return f"/api/demo/featured/override/cover/{quote(cleaned, safe='')}"
+
+
+def _featured_walkthrough_config(row: dict[str, Any]) -> dict[str, Any]:
     metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
     raw_config = metadata.get("walkthrough_config") if isinstance(metadata, dict) else {}
     config = raw_config if isinstance(raw_config, dict) else {}
@@ -386,6 +453,9 @@ def _featured_walkthrough_config(row: dict[str, Any]) -> dict[str, list[str]]:
         "timelineFrameIds": _clean_walkthrough_ids(config.get("timelineFrameIds")),
         "clipFrameIds": _clean_walkthrough_ids(config.get("clipFrameIds")),
         "referenceCastIds": _clean_walkthrough_ids(config.get("referenceCastIds")),
+        "referenceLocationIds": _clean_walkthrough_ids(config.get("referenceLocationIds")),
+        "referencePropIds": _clean_walkthrough_ids(config.get("referencePropIds")),
+        "coverImageOverride": _clean_cover_override_filename(config.get("coverImageOverride")),
     }
 
 
@@ -485,6 +555,55 @@ def _first_frame_url_for_entity(
     return str(timeline[0].get(url_key) or timeline[0].get("imageUrl") or "") if timeline else None
 
 
+def _cast_state_variants(graph_item: dict[str, Any]) -> list[dict[str, Any]]:
+    """Flatten a cast graph node into [(state_tag, media_path, summary), ...] rows.
+
+    Walks both age_variants[*].states[*] and the top-level state_variants block,
+    deduplicates by state_tag, and only keeps states that have a media_path.
+    """
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    age_variants = graph_item.get("age_variants") if isinstance(graph_item.get("age_variants"), dict) else {}
+    for age_tag, age_obj in age_variants.items():
+        if not isinstance(age_obj, dict):
+            continue
+        states = age_obj.get("states") if isinstance(age_obj.get("states"), dict) else {}
+        for state_tag, state_obj in states.items():
+            if not isinstance(state_obj, dict):
+                continue
+            media_path = str(state_obj.get("media_path") or "").strip()
+            if not media_path or state_tag in seen:
+                continue
+            seen.add(state_tag)
+            out.append(
+                {
+                    "stateTag": state_tag,
+                    "ageTag": age_tag,
+                    "mediaPath": media_path,
+                    "summary": str(state_obj.get("summary") or state_obj.get("description") or "").strip(),
+                    "clothing": str(state_obj.get("clothing") or "").strip(),
+                }
+            )
+    top_states = graph_item.get("state_variants") if isinstance(graph_item.get("state_variants"), dict) else {}
+    for state_tag, state_obj in top_states.items():
+        if not isinstance(state_obj, dict) or state_tag in seen:
+            continue
+        media_path = str(state_obj.get("media_path") or "").strip()
+        if not media_path:
+            continue
+        seen.add(state_tag)
+        out.append(
+            {
+                "stateTag": state_tag,
+                "ageTag": "",
+                "mediaPath": media_path,
+                "summary": str(state_obj.get("summary") or state_obj.get("description") or "").strip(),
+                "clothing": str(state_obj.get("clothing") or "").strip(),
+            }
+        )
+    return out
+
+
 def _build_entity_rows(
     project_dir: Path,
     manifest_items: list[Any],
@@ -566,6 +685,44 @@ def _build_entity_rows(
                 "imageKind": "reference" if image_url else "representative_frame",
             }
         )
+        if entity_type == "cast":
+            for variant in _cast_state_variants(graph_item):
+                state_tag = str(variant.get("stateTag") or "").strip()
+                if not state_tag:
+                    continue
+                variant_id = f"{entity_id}::{state_tag}"
+                if variant_id in seen:
+                    continue
+                seen.add(variant_id)
+                variant_image_url = _first_media_url(
+                    project_dir,
+                    [str(variant.get("mediaPath") or "").strip() or None],
+                    allowed_suffixes=IMAGE_SUFFIXES,
+                    remote_asset_urls=remote_asset_urls,
+                    remote_profile="entity",
+                )
+                if not variant_image_url:
+                    continue
+                variant_thumb_url = _first_media_url(
+                    project_dir,
+                    [str(variant.get("mediaPath") or "").strip() or None],
+                    allowed_suffixes=IMAGE_SUFFIXES,
+                    remote_asset_urls=remote_asset_urls,
+                    remote_profile="thumb",
+                ) or variant_image_url
+                rows.append(
+                    {
+                        "id": variant_id,
+                        "name": f"{name} ({state_tag.replace('_', ' ')})",
+                        "role": "cast variant",
+                        "description": str(variant.get("summary") or variant.get("clothing") or "").strip(),
+                        "imageUrl": variant_image_url,
+                        "thumbnailUrl": variant_thumb_url,
+                        "imageKind": "reference",
+                        "parentCastId": entity_id,
+                        "stateTag": state_tag,
+                    }
+                )
     return rows
 
 
@@ -692,6 +849,7 @@ async def _build_public_demo_manifest(
     deps: GatewayPublicDependencies,
     *,
     frame_limit: int = 12,
+    apply_walkthrough_filter: bool = True,
 ) -> dict[str, Any]:
     manifest = _load_json(deps, project_dir / "project_manifest.json", {})
     graph = _load_json(deps, project_dir / "graph" / "narrative_graph.json", {})
@@ -750,20 +908,29 @@ async def _build_public_demo_manifest(
         remote_asset_urls=remote_asset_urls,
     )
     walkthrough_config = _featured_walkthrough_config(row)
-    selected_timeline = _filtered_by_ids(timeline, walkthrough_config["timelineFrameIds"])
-    if selected_timeline:
-        timeline = [
-            {
-                **frame,
-                "sequence": index,
-            }
-            for index, frame in enumerate(selected_timeline, start=1)
-        ]
-    clip_source_timeline = _filtered_by_ids(timeline, walkthrough_config["clipFrameIds"])
-    if not clip_source_timeline and not walkthrough_config["clipFrameIds"]:
-        clip_source_timeline = timeline
-    clip_timeline = [frame for frame in clip_source_timeline if frame.get("videoUrl")]
-    selected_reference_cast = _filtered_by_ids(cast, walkthrough_config["referenceCastIds"])
+    if apply_walkthrough_filter:
+        selected_timeline = _filtered_by_ids(timeline, walkthrough_config["timelineFrameIds"])
+        if selected_timeline:
+            # Re-sequence + relabel by slot position. The public walkthrough
+            # renders "Frame 01", "Frame 02", ... based on where the admin
+            # placed each pick — the source project's frame index is ignored
+            # so admins can curate any subset without exposing gaps.
+            timeline = [
+                {
+                    **frame,
+                    "sequence": index,
+                    "label": f"Frame {index:03d}",
+                }
+                for index, frame in enumerate(selected_timeline, start=1)
+            ]
+        clip_source_timeline = _filtered_by_ids(timeline, walkthrough_config["clipFrameIds"])
+        if not clip_source_timeline and not walkthrough_config["clipFrameIds"]:
+            clip_source_timeline = timeline
+        clip_timeline = [frame for frame in clip_source_timeline if frame.get("videoUrl")]
+        selected_reference_cast = _filtered_by_ids(cast, walkthrough_config["referenceCastIds"])
+    else:
+        clip_timeline = [frame for frame in timeline if frame.get("videoUrl")]
+        selected_reference_cast = cast
     locations = _build_entity_rows(
         project_dir,
         manifest.get("locations", []) if isinstance(manifest.get("locations"), list) else [],
@@ -776,6 +943,26 @@ async def _build_public_demo_manifest(
         timeline_key="locationId",
         remote_asset_urls=remote_asset_urls,
     )
+    sublocation_rows = _build_entity_rows(
+        project_dir,
+        [],
+        _graph_registry(graph, "sublocations"),
+        entity_type="sublocation",
+        id_key="locationId",
+        manifest_image_key="primaryImagePath",
+        graph_image_key="primary_image_path",
+        timeline=timeline,
+        timeline_key="locationId",
+        remote_asset_urls=remote_asset_urls,
+    )
+    sublocation_graph = _graph_registry(graph, "sublocations")
+    for row in sublocation_rows:
+        parent = sublocation_graph.get(row["id"]) if isinstance(sublocation_graph.get(row["id"]), dict) else {}
+        parent_id = str(parent.get("parent_location_id") or parent.get("parentLocationId") or "").strip()
+        if parent_id:
+            row["parentLocationId"] = parent_id
+        row["isSublocation"] = True
+    locations = locations + sublocation_rows
     props = _build_entity_rows(
         project_dir,
         manifest.get("props", []) if isinstance(manifest.get("props"), list) else [],
@@ -788,6 +975,12 @@ async def _build_public_demo_manifest(
         timeline_key="propIds",
         remote_asset_urls=remote_asset_urls,
     )
+    if apply_walkthrough_filter:
+        selected_reference_locations = _filtered_by_ids(locations, walkthrough_config["referenceLocationIds"])
+        selected_reference_props = _filtered_by_ids(props, walkthrough_config["referencePropIds"])
+    else:
+        selected_reference_locations = locations
+        selected_reference_props = props
 
     overview_video_url = _first_media_url(
         project_dir,
@@ -801,13 +994,15 @@ async def _build_public_demo_manifest(
             allowed_suffixes=VIDEO_SUFFIXES,
             remote_asset_urls=remote_asset_urls,
         )
-    cover_image_url = _first_media_url(
+    project_cover_image_url = _first_media_url(
         project_dir,
         _cover_image_candidates(manifest, cover_meta),
         allowed_suffixes=IMAGE_SUFFIXES,
         remote_asset_urls=remote_asset_urls,
         remote_profile="cover",
     )
+    override_url = _cover_override_public_url(walkthrough_config.get("coverImageOverride"))
+    cover_image_url = override_url if (apply_walkthrough_filter and override_url) else project_cover_image_url
 
     project_title = str(
         row.get("title")
@@ -841,11 +1036,18 @@ async def _build_public_demo_manifest(
             "timelineFrameIds": [str(frame.get("id") or "") for frame in timeline],
             "clipFrameIds": [str(frame.get("id") or "") for frame in clip_timeline],
             "referenceCastIds": [str(entity.get("id") or "") for entity in selected_reference_cast],
+            "referenceLocationIds": [str(entity.get("id") or "") for entity in selected_reference_locations],
+            "referencePropIds": [str(entity.get("id") or "") for entity in selected_reference_props],
             "referenceCast": selected_reference_cast,
+            "referenceLocations": selected_reference_locations,
+            "referenceProps": selected_reference_props,
             "clips": clip_timeline,
+            "savedConfig": walkthrough_config,
         },
         "overviewVideoUrl": overview_video_url,
         "coverImageUrl": cover_image_url,
+        "projectCoverImageUrl": project_cover_image_url,
+        "coverImageOverrideUrl": override_url,
         "posterUrl": timeline[0].get("imageUrl") if timeline else None,
     }
 
@@ -866,6 +1068,38 @@ async def public_featured_demo_project(
     if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
         raise HTTPException(status_code=404, detail="featured_demo_project_artifacts_missing")
     return await _build_public_demo_manifest(setting, project_dir, deps)
+
+
+async def build_admin_demo_media_pool(
+    *,
+    deps: GatewayPublicDependencies,
+) -> dict[str, Any]:
+    """Return the unfiltered featured-demo media pool for the admin config UI.
+
+    Mirrors :func:`public_featured_demo_project` but skips the walkthrough
+    filter pass and removes the public 12-frame cap so the Team Console can
+    show every frame/clip/cast/location/prop the project actually contains.
+    """
+    setting = await _fetch_featured_demo_setting(deps)
+    if not setting:
+        raise HTTPException(status_code=404, detail="featured_demo_project_not_configured")
+
+    project_dir = _selected_demo_project_dir(setting, deps)
+    if project_dir is None:
+        return {**_build_minimal_demo_manifest(setting), "walkthrough_config": _featured_walkthrough_config(setting)}
+    if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
+        await _hydrate_selected_demo_scaffold(setting, project_dir, deps)
+    if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
+        raise HTTPException(status_code=404, detail="featured_demo_project_artifacts_missing")
+    pool = await _build_public_demo_manifest(
+        setting,
+        project_dir,
+        deps,
+        frame_limit=10_000,
+        apply_walkthrough_filter=False,
+    )
+    pool["walkthrough_config"] = _featured_walkthrough_config(setting)
+    return pool
 
 
 async def public_featured_demo_file(
@@ -896,6 +1130,25 @@ async def public_featured_demo_file(
         is_project_clip_video = suffix in VIDEO_SUFFIXES and rel.startswith(DEMO_CLIP_VIDEO_PREFIXES)
         if not ((is_demo_video and is_silent_video) or is_project_clip_video):
             raise HTTPException(status_code=403, detail="demo_file_type_not_allowed")
+    return FileResponse(target)
+
+
+async def public_featured_demo_cover_override(filename: str) -> FileResponse:
+    """Serve a single admin-uploaded cover override image.
+
+    Lives outside any project tree (under demo_overrides/) so the admin's
+    cover-image choice never modifies the underlying project's assets.
+    Filename validation is strict (alphanumeric + dot/dash/underscore only,
+    no path separators) and the resolved path is reconfirmed to live under
+    the overrides dir before serving.
+    """
+    target = cover_override_path(filename)
+    if target is None:
+        raise HTTPException(status_code=400, detail="invalid_cover_override_filename")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="cover_override_not_found")
+    if target.suffix.lower() not in IMAGE_SUFFIXES:
+        raise HTTPException(status_code=403, detail="cover_override_type_not_allowed")
     return FileResponse(target)
 
 
@@ -944,3 +1197,10 @@ def register_gateway_public_routes(
     @app.get("/api/demo/featured/file/{requested_path:path}")
     async def public_featured_demo_file_route(requested_path: str) -> FileResponse:
         return await public_featured_demo_file(requested_path, deps=deps_factory())
+
+    @app.get("/api/demo/featured/override/cover/{filename}")
+    async def public_featured_demo_cover_override_route(
+        filename: str, response: Response
+    ) -> FileResponse:
+        response.headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=300"
+        return await public_featured_demo_cover_override(filename)

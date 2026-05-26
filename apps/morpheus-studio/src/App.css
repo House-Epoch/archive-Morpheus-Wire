@@ -3546,6 +3546,329 @@
 }
 
 /* --------------------------------------------------------------------- */
+/* Team Console: Walkthrough Media tab — per-block editor + live preview. */
+/* --------------------------------------------------------------------- */
+
+.team-console-block-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.team-console-block-selected-header,
+.team-console-block-pool-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.team-console-block-selected-header em,
+.team-console-block-pool-header em {
+  font-style: normal;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-muted);
+  opacity: 0.75;
+}
+
+.team-console-block-selected {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  background: rgba(15, 23, 42, 0.04);
+  border: 1px dashed rgba(15, 23, 42, 0.12);
+  border-radius: 10px;
+  min-height: 48px;
+}
+.team-console-block-selected-entity {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+.team-console-block-selected-chip {
+  display: grid;
+  grid-template-columns: 16px 56px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  background: var(--surface, #fff);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 8px;
+  cursor: grab;
+  user-select: none;
+}
+.team-console-block-selected-chip.is-drag-over {
+  border-color: rgba(59, 130, 246, 0.5);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
+}
+.team-console-block-selected-chip:active {
+  cursor: grabbing;
+}
+.team-console-block-selected-entity .team-console-block-selected-chip {
+  grid-template-columns: 16px 40px 1fr auto;
+}
+
+.team-console-block-grip {
+  color: var(--text-muted);
+  opacity: 0.5;
+}
+.team-console-block-selected-chip:hover .team-console-block-grip {
+  opacity: 1;
+}
+
+.team-console-block-selected-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 38px;
+  background: rgba(15, 23, 42, 0.06);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.team-console-block-selected-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.team-console-block-selected-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+}
+.team-console-block-selected-meta strong {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.team-console-block-selected-meta span {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.team-console-block-selected-remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.team-console-block-selected-remove:hover {
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.3);
+  color: #dc2626;
+}
+
+.team-console-walkthrough-preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border-left: 3px solid rgba(59, 130, 246, 0.45);
+}
+
+/* Embedded landing-template preview: contains the scroll-glow component so
+   it doesn't bleed into the tab chrome, scales down to fit the card width. */
+.team-console-walkthrough-preview-stage {
+  position: relative;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.04);
+  padding: 8px;
+}
+.team-console-walkthrough-preview-stage .featured-demo-preview {
+  margin: 0;
+  max-width: 100%;
+}
+.team-console-walkthrough-preview-stage .featured-demo-tour-step {
+  /* Tighten the landing-template's per-step vertical breathing room so the
+     preview fits without forcing the whole tab into a giant scroll. */
+  padding-block: 24px;
+}
+
+.team-console-cover-editor {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.team-console-cover-preview {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+.team-console-cover-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.team-console-cover-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.team-console-cover-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+.team-console-cover-actions code {
+  background: rgba(15, 23, 42, 0.08);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+}
+@media (max-width: 720px) {
+  .team-console-cover-editor {
+    grid-template-columns: 1fr;
+  }
+}
+
+.team-console-walkthrough-preview-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.team-console-walkthrough-preview-block header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.team-console-walkthrough-preview-block header strong {
+  color: var(--text-default, inherit);
+  font-size: 12px;
+}
+
+.team-console-walkthrough-preview-empty {
+  font-size: 11px;
+  color: var(--text-muted);
+  opacity: 0.7;
+  margin: 0;
+}
+
+.team-console-walkthrough-preview-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.team-console-walkthrough-preview-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 64px;
+  height: 44px;
+  background: rgba(15, 23, 42, 0.08);
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+.team-console-walkthrough-preview-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.team-console-walkthrough-preview-thumb span {
+  position: absolute;
+  bottom: 2px;
+  left: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.team-console-walkthrough-preview-thumb-video::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.2), rgba(59, 130, 246, 0.2));
+  pointer-events: none;
+}
+
+.team-console-walkthrough-preview-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.team-console-walkthrough-preview-entity-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.team-console-walkthrough-preview-entity {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.team-console-walkthrough-preview-entity-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  background: rgba(15, 23, 42, 0.06);
+  border-radius: 6px;
+  overflow: hidden;
+  color: var(--text-muted);
+}
+.team-console-walkthrough-preview-entity-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.team-console-walkthrough-preview-entity-meta {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.team-console-walkthrough-preview-entity-meta strong {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.team-console-walkthrough-preview-entity-meta span {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --------------------------------------------------------------------- */
 /* Team Console: Usage hub (Jobs / tokens / cost dashboards).              */
 /* --------------------------------------------------------------------- */
 
