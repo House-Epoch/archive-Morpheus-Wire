@@ -926,40 +926,10 @@ def list_dir_files(directory: Path, indent: str = "  ") -> int:
     return _pipeline_reporting.list_dir_files(directory, indent=indent)
 
 
-def detect_resume_phase() -> int:
-    return _phase_reuse.detect_resume_phase(
-        read_manifest(),
-        project_dir=PROJECT_DIR,
-        phase_reuse_status_fn=_phase_reuse_status,
-        log_warn=log_warn,
-    )
-
-
-def verify_prerequisites(target_phase: int) -> None:
-    def schedule_sync(project_dir: Path, reason: str) -> None:
-        try:
-            from persistence.runtime import schedule_manifest_sync
-
-            schedule_manifest_sync(project_dir, reason=reason)
-        except Exception as exc:
-            _PIPELINE_LOGGER.debug(
-                "Manifest sync on prerequisite heal failed: %s",
-                exc,
-                exc_info=True,
-            )
-
-    return _phase_reuse.verify_prerequisites(
-        target_phase,
-        project_dir=PROJECT_DIR,
-        manifest_path=MANIFEST_PATH,
-        phase_reuse_status_fn=_phase_reuse_status,
-        fail_fn=fail,
-        log_warn=log_warn,
-        log_ok=log_ok,
-        schedule_manifest_sync=schedule_sync,
-    )
-
-
+# detect_resume_phase + verify_prerequisites + _assemble_creative_output_from_drafts
+# wrappers retired in B.2 slice 8 — phase_reuse already owns the implementations;
+# callsites in main() and the phase-1 recovery branch now invoke _phase_reuse /
+# _manifest_language_assembly directly.
 
 _phase_1_reuse_issues = _phase_reuse.phase_1_reuse_issues
 _phase_2_reuse_issues = _phase_reuse.phase_2_reuse_issues
@@ -1034,15 +1004,6 @@ _safe_int = _phase1_blueprints._safe_int
 _phase1_frame_cast_maps = _phase1_blueprints._phase1_frame_cast_maps
 _phase1_frame_cast_state_maps = _phase1_blueprints._phase1_frame_cast_state_maps
 _phase_1_repair_skeleton_from_scene_map = _phase1_blueprints._phase_1_repair_skeleton_from_scene_map
-
-
-def _assemble_creative_output_from_drafts(project_dir: Path, scene_numbers: list[int]) -> Path:
-    return _manifest_language_assembly.assemble_creative_output_from_drafts(
-        project_dir,
-        scene_numbers,
-        log_warn=log_warn,
-        log_fn=log,
-    )
 
 
 _phase_reuse.PROJECTS_DIR = PROJECTS_DIR
@@ -1840,9 +1801,11 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
                 + ", ".join(f"{scene_num:02d}" for scene_num in state["missing_scene_numbers"])
             )
         else:
-            output_path = _assemble_creative_output_from_drafts(
+            output_path = _manifest_language_assembly.assemble_creative_output_from_drafts(
                 base,
                 state["expected_scene_numbers"],
+                log_warn=log_warn,
+                log_fn=log,
             )
             verb = "Rebuilt" if state["creative_output_exists"] else "Built"
             log_ok(
@@ -1872,7 +1835,12 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
                 run_prose_batch(retry_state["missing_scene_numbers"], attempt_label="Phase 1 recovery")
                 retry_state = _scan_phase_1_state(base)
             if retry_state["expected_scene_numbers"] and not retry_state["missing_scene_numbers"]:
-                _assemble_creative_output_from_drafts(base, retry_state["expected_scene_numbers"])
+                _manifest_language_assembly.assemble_creative_output_from_drafts(
+                    base,
+                    retry_state["expected_scene_numbers"],
+                    log_warn=log_warn,
+                    log_fn=log,
+                )
                 _write_phase_checkpoint(1, {"stage": "assembly_rebuilt", **_scan_phase_1_state(base)})
             if not run_quality_gate(1, base):
                 log_warn("Phase 1 quality gate still failing after retry — proceeding with warnings")
@@ -3358,7 +3326,12 @@ def main() -> None:
     # Determine starting/ending phases
     start_phase = 0
     if args.resume:
-        start_phase = detect_resume_phase()
+        start_phase = _phase_reuse.detect_resume_phase(
+            read_manifest(),
+            project_dir=PROJECT_DIR,
+            phase_reuse_status_fn=_phase_reuse_status,
+            log_warn=log_warn,
+        )
         if through_phase is not None and start_phase > through_phase:
             log_ok(f"Phases through {through_phase} are already complete — nothing to resume.")
             stop_server()
@@ -3467,7 +3440,28 @@ def main() -> None:
             # Single-phase mode: verify prerequisites first
             log(f"Running single phase: {only_phase}")
             if not dry_run:
-                verify_prerequisites(only_phase)
+                def _prereq_schedule_sync(project_dir: Path, reason: str) -> None:
+                    try:
+                        from persistence.runtime import schedule_manifest_sync
+
+                        schedule_manifest_sync(project_dir, reason=reason)
+                    except Exception as exc:
+                        _PIPELINE_LOGGER.debug(
+                            "Manifest sync on prerequisite heal failed: %s",
+                            exc,
+                            exc_info=True,
+                        )
+
+                _phase_reuse.verify_prerequisites(
+                    only_phase,
+                    project_dir=PROJECT_DIR,
+                    manifest_path=MANIFEST_PATH,
+                    phase_reuse_status_fn=_phase_reuse_status,
+                    fail_fn=fail,
+                    log_warn=log_warn,
+                    log_ok=log_ok,
+                    schedule_manifest_sync=_prereq_schedule_sync,
+                )
             export_path = _run_phase(only_phase)
         else:
             # Full or resumed pipeline — run from start_phase through end_phase
