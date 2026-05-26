@@ -197,7 +197,20 @@ code defaults and never need a Railway entry.
 
 #### C.3 Typo Fixes (morpheuse → morpheus)
 
-Global replace across docs, README, diagrams, package names if any.
+**Not a global replace.** The Phase A audit found 15 `morpheuse` occurrences, but per the locked decisions in `docs/CLEANUP_AUDIT_2026-05-26.md` §10a, most are deliberate external coupling that must stay:
+
+| Category | Occurrences | Decision |
+|---|---:|---|
+| `~/.morpheuse-local-data` data-dir paths (`bin/local-dev.sh`, `.agents/skills/local-dev-bringup/SKILL.md`, historical reports) | 9 | **Keep** — audit decision #2 says renaming the dir orphans every existing dev's project tree; needs an explicit transition strategy, not a sweep. |
+| Devin VM clone path `/home/ubuntu/repos/morpheuse-wire` | 1 | **Keep** — that's the literal on-disk path on Devin VMs. |
+| `supabase/config.toml` `project_id = "morpheuse-wire"` | 1 | **Keep** — audit decision #3 says Supabase project_id stays as-is; only schema identifiers get renamed. |
+| `MORPHEUS_REDESIGN_CHECKLIST.md` Phase 8.11 line documenting the *future* repo folder rename | 1 | **Keep** — that line *is* the rename intent. |
+| Team slug comment `# morpheuse-dev` in `local-dev-bringup` skill | 1 | **Keep unless verified** — if the actual Supabase team slug is literally `morpheuse-dev`, changing the comment to `morpheus-dev` makes it inaccurate. Verify before touching. |
+| HTTP `User-Agent: morpheuse-wire-tooling/1.0` in `scripts/backfill_world_lock_2026_05_02.py` | 1 | **Fix** — cosmetic outbound identifier; no coupling. |
+
+**This PR fixes:** the one safe occurrence (User-Agent string).
+
+**Remains:** the data-dir rename + repo folder rename are their own deliberate workstreams (Phase 8.11 of the checklist), not a sweep — they require migration helpers and coordination with everyone who has local clones.
 
 #### C.4 Verification After C.1–C.3
 ```bash
@@ -283,7 +296,7 @@ git commit -m "chore: remove retired <name> (Phase 8 cleanup)"
 ### Phase F: Final Global Verification & Freeze
 
 **Checklist (must all pass before merge to main):**
-- [ ] `git grep -riE 'screenwire|team_console|morpheuse|Screenwire|TeamConsole' -- ':!docs/archive/'` returns **zero** results
+- [ ] `git grep -riE 'screenwire|team_console|TeamConsole|Screenwire' -- ':!docs/archive/'` returns **zero** results. (Note: `morpheuse` is intentionally NOT in this grep — per §C.3, most occurrences are deliberate external coupling that the audit decisions keep. The verification grep for `morpheuse` is a separate count tracked against the §C.3 keep-list.)
 - [ ] `git grep -cE '#.*(run_pipeline|supabase_persistence|frame_enricher|CastBible|SceneNode|prose_rep|legacy_runner|old monolith)' -- '*.py'` is near zero (only clearly marked historical notes remain)
 - [ ] `pytest -q` → 288+ passed, 0 failed
 - [ ] Smoke harness produces valid mp4 (check `tests/projects/*/video/clips/f_*.mp4`)
