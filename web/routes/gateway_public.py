@@ -861,10 +861,15 @@ async def _build_public_demo_manifest(
     if apply_walkthrough_filter:
         selected_timeline = _filtered_by_ids(timeline, walkthrough_config["timelineFrameIds"])
         if selected_timeline:
+            # Re-sequence + relabel by slot position. The public walkthrough
+            # renders "Frame 01", "Frame 02", ... based on where the admin
+            # placed each pick — the source project's frame index is ignored
+            # so admins can curate any subset without exposing gaps.
             timeline = [
                 {
                     **frame,
                     "sequence": index,
+                    "label": f"Frame {index:03d}",
                 }
                 for index, frame in enumerate(selected_timeline, start=1)
             ]

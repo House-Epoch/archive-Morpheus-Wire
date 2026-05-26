@@ -520,7 +520,13 @@ function buildSyntheticManifest(
   const timeline = config.timelineFrameIds.length
     ? pickFrames(config.timelineFrameIds)
     : pool.timeline;
-  const sequencedTimeline = timeline.map((frame, index) => ({ ...frame, sequence: index + 1 }));
+  // Match the backend: re-sequence and relabel frames by slot position so the
+  // live preview's "Frame N" matches what the public landing render will show.
+  const sequencedTimeline = timeline.map((frame, index) => ({
+    ...frame,
+    sequence: index + 1,
+    label: `Frame ${String(index + 1).padStart(3, '0')}`,
+  }));
   const clipSource = config.clipFrameIds.length
     ? pickFrames(config.clipFrameIds)
     : sequencedTimeline;
