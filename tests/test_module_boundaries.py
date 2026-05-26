@@ -28,9 +28,6 @@ KNOWN_TRANSITIONAL_EDGES = {
     ("core.usage_tracking", "persistence"),
     ("pipeline.llm.project_tools", "web"),
     ("workers.supabase_pipeline_worker", "web"),
-    # media_tools route reads from persistence.media_revisions_audit directly.
-    # Should be routed through a BL/context dep; queued for Phase B.1.
-    ("web.routes.media_tools", "persistence"),
     # web.featured_demo_service hosts the build_admin_demo_media_pool BL
     # entrypoint (extracted in Phase B.4 so admin_console no longer
     # peer-imports the gateway_public route module). The service still
