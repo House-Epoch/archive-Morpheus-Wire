@@ -14,14 +14,14 @@ import {
   Users,
 } from 'lucide-react';
 import type { AuthViewerState } from '../types/auth';
-import { SystemHealthTab } from './team-console/SystemHealthTab';
-import { ProjectsTab } from './team-console/ProjectsTab';
-import { StaffTab } from './team-console/StaffTab';
-import { MembersTab } from './team-console/MembersTab';
-import { CostsTab } from './team-console/CostsTab';
-import { NewsPostsTab } from './team-console/NewsPostsTab';
-import { OperationsLogTab } from './team-console/OperationsLogTab';
-import { WalkthroughMediaTab } from './team-console/WalkthroughMediaTab';
+import { SystemHealthTab } from './admin-console/SystemHealthTab';
+import { ProjectsTab } from './admin-console/ProjectsTab';
+import { StaffTab } from './admin-console/StaffTab';
+import { MembersTab } from './admin-console/MembersTab';
+import { CostsTab } from './admin-console/CostsTab';
+import { NewsPostsTab } from './admin-console/NewsPostsTab';
+import { OperationsLogTab } from './admin-console/OperationsLogTab';
+import { WalkthroughMediaTab } from './admin-console/WalkthroughMediaTab';
 import { listTeams } from '../lib/adminConsoleApi';
 
 type ConsoleTabId =
@@ -51,7 +51,7 @@ const TABS: ConsoleTabDef[] = [
   { id: 'operations_log', label: 'Operations Log', icon: ScrollText },
 ];
 
-interface TeamConsoleWorkspaceProps {
+interface AdminConsoleWorkspaceProps {
   viewer: AuthViewerState;
   supportEmail: string;
   accessToken?: string | null;
@@ -60,13 +60,13 @@ interface TeamConsoleWorkspaceProps {
   onSignOut(): void;
 }
 
-export function TeamConsoleWorkspace({
+export function AdminConsoleWorkspace({
   viewer,
   accessToken = null,
   onBack,
   onOpenLanding,
   onSignOut,
-}: TeamConsoleWorkspaceProps) {
+}: AdminConsoleWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<ConsoleTabId>('system_health');
   const [teamId, setTeamId] = useState<string | null>(null);
   const [teamError, setTeamError] = useState<string | null>(null);

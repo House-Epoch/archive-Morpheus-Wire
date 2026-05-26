@@ -1,4 +1,4 @@
-// Team Console API client. One wrapper per endpoint in team_console_api.py.
+// Admin Console API client. One wrapper per endpoint in team_console_api.py.
 // Every call threads the Supabase bearer token so PostgREST RLS can scope
 // the response to the viewer's team membership.
 
@@ -131,14 +131,14 @@ export interface PricingRow {
   effective_at: string;
 }
 
-export interface TeamConsoleApiOptions {
+export interface AdminConsoleApiOptions {
   accessToken: string;
   signal?: AbortSignal;
 }
 
 async function request<T>(
   path: string,
-  { accessToken, signal }: TeamConsoleApiOptions,
+  { accessToken, signal }: AdminConsoleApiOptions,
   init?: RequestInit,
 ): Promise<T> {
   const response = await fetch(path, {
@@ -176,21 +176,21 @@ async function request<T>(
   return (await response.json()) as T;
 }
 
-export async function listTeams(opts: TeamConsoleApiOptions): Promise<TeamSummary[]> {
+export async function listTeams(opts: AdminConsoleApiOptions): Promise<TeamSummary[]> {
   const payload = await request<{ teams: TeamSummary[] }>('/api/team/teams', opts);
   return payload.teams;
 }
 
 export async function fetchTeamOverview(
   teamId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<TeamOverview> {
   return request<TeamOverview>(`/api/team/${encodeURIComponent(teamId)}/overview`, opts);
 }
 
 export async function fetchTeamJobs(
   teamId: string,
-  opts: TeamConsoleApiOptions & {
+  opts: AdminConsoleApiOptions & {
     limit?: number;
     offset?: number;
     status?: string;
@@ -210,7 +210,7 @@ export async function fetchTeamJobs(
 
 export async function fetchTokenBreakdown(
   teamId: string,
-  opts: TeamConsoleApiOptions & { days?: number },
+  opts: AdminConsoleApiOptions & { days?: number },
 ): Promise<{ days: number; breakdown: TokenBreakdownItem[] }> {
   const params = new URLSearchParams();
   if (opts.days != null) params.set('days', String(opts.days));
@@ -220,7 +220,7 @@ export async function fetchTokenBreakdown(
 
 export async function fetchTrends(
   teamId: string,
-  opts: TeamConsoleApiOptions & { days?: number },
+  opts: AdminConsoleApiOptions & { days?: number },
 ): Promise<{ days: number; daily: TrendDaily[]; projects: TrendProject[] }> {
   const params = new URLSearchParams();
   if (opts.days != null) params.set('days', String(opts.days));
@@ -230,14 +230,14 @@ export async function fetchTrends(
 
 export async function fetchQuota(
   teamId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ quota: TeamQuota }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/quota`, opts);
 }
 
 export async function fetchAlerts(
   teamId: string,
-  opts: TeamConsoleApiOptions & { includeAcknowledged?: boolean; limit?: number },
+  opts: AdminConsoleApiOptions & { includeAcknowledged?: boolean; limit?: number },
 ): Promise<{ alerts: UsageAlert[] }> {
   const params = new URLSearchParams();
   if (opts.includeAcknowledged) params.set('include_acknowledged', 'true');
@@ -249,7 +249,7 @@ export async function fetchAlerts(
 export async function acknowledgeAlert(
   teamId: string,
   alertId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ alert: UsageAlert }> {
   return request(
     `/api/team/${encodeURIComponent(teamId)}/alerts/${encodeURIComponent(alertId)}/ack`,
@@ -260,7 +260,7 @@ export async function acknowledgeAlert(
 
 export async function fetchPricing(
   teamId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ pricing: PricingRow[] }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/pricing`, opts);
 }
@@ -279,7 +279,7 @@ export interface PipelineReport {
 
 export async function fetchTeamReports(
   teamId: string,
-  opts: TeamConsoleApiOptions & { limit?: number; offset?: number },
+  opts: AdminConsoleApiOptions & { limit?: number; offset?: number },
 ): Promise<{ reports: PipelineReport[]; limit: number; offset: number }> {
   const params = new URLSearchParams();
   if (opts.limit != null) params.set('limit', String(opts.limit));
@@ -378,7 +378,7 @@ export interface OperationsSnapshot {
 
 export async function fetchOperationsSnapshot(
   teamId: string,
-  opts: TeamConsoleApiOptions & { since?: string; limitJobs?: number; limitEvents?: number },
+  opts: AdminConsoleApiOptions & { since?: string; limitJobs?: number; limitEvents?: number },
 ): Promise<{ snapshot: OperationsSnapshot; cached: boolean }> {
   const params = new URLSearchParams();
   if (opts.since) params.set('since', opts.since);
@@ -407,7 +407,7 @@ export interface MemberGrant {
 
 export async function fetchMembers(
   teamId: string,
-  opts: TeamConsoleApiOptions & { limit?: number; offset?: number; role?: string },
+  opts: AdminConsoleApiOptions & { limit?: number; offset?: number; role?: string },
 ): Promise<{ members: MemberGrant[]; limit: number; offset: number }> {
   const params = new URLSearchParams();
   if (opts.limit != null) params.set('limit', String(opts.limit));
@@ -420,7 +420,7 @@ export async function fetchMembers(
 export async function addMember(
   teamId: string,
   payload: { email: string; role: string; permissions?: string[]; note?: string; expires_at?: string | null },
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ member: MemberGrant }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/members`, opts, {
     method: 'POST',
@@ -432,7 +432,7 @@ export async function updateMember(
   teamId: string,
   grantId: string,
   payload: { role?: string; permissions?: string[]; note?: string; expires_at?: string | null },
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ member: MemberGrant }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/members/${encodeURIComponent(grantId)}`, opts, {
     method: 'PATCH',
@@ -443,7 +443,7 @@ export async function updateMember(
 export async function revokeMember(
   teamId: string,
   grantId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ member: MemberGrant }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/members/${encodeURIComponent(grantId)}`, opts, {
     method: 'DELETE',
@@ -472,7 +472,7 @@ export interface AdminProject {
 
 export async function fetchAdminProjects(
   teamId: string,
-  opts: TeamConsoleApiOptions & { limit?: number; offset?: number },
+  opts: AdminConsoleApiOptions & { limit?: number; offset?: number },
 ): Promise<{ projects: AdminProject[]; limit: number; offset: number }> {
   const params = new URLSearchParams();
   if (opts.limit != null) params.set('limit', String(opts.limit));
@@ -505,7 +505,7 @@ export interface PlatformProject {
 
 export async function fetchAllPlatformProjects(
   teamId: string,
-  opts: TeamConsoleApiOptions & { limit?: number; offset?: number },
+  opts: AdminConsoleApiOptions & { limit?: number; offset?: number },
 ): Promise<{ projects: PlatformProject[]; limit: number; offset: number }> {
   const params = new URLSearchParams();
   if (opts.limit != null) params.set('limit', String(opts.limit));
@@ -592,7 +592,7 @@ export interface DemoMediaPool {
 
 export async function fetchDemoProjectSetting(
   teamId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ demo_project: DemoProjectSetting | null }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project`, opts);
 }
@@ -600,7 +600,7 @@ export async function fetchDemoProjectSetting(
 export async function setPlatformDemoProject(
   teamId: string,
   projectId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ demo_project: DemoProjectSetting }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/platform`, opts, {
     method: 'POST',
@@ -611,7 +611,7 @@ export async function setPlatformDemoProject(
 export async function updateDemoProjectWalkthroughConfig(
   teamId: string,
   walkthroughConfig: DemoWalkthroughConfig,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ demo_project: DemoProjectSetting }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/walkthrough`, opts, {
     method: 'PATCH',
@@ -621,7 +621,7 @@ export async function updateDemoProjectWalkthroughConfig(
 
 export async function fetchDemoProjectMediaPool(
   teamId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<DemoMediaPool> {
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/media`, opts);
 }
@@ -629,7 +629,7 @@ export async function fetchDemoProjectMediaPool(
 export async function uploadDemoProjectCoverOverride(
   teamId: string,
   file: File,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ filename: string; url: string; bytes: number }> {
   // Multipart upload — can't use request() because it pins Content-Type to
   // application/json. Browser sets the multipart boundary automatically when
@@ -664,7 +664,7 @@ export async function uploadDemoProjectCoverOverride(
 export async function setExternalDemoProject(
   teamId: string,
   payload: { project_path: string; title?: string; summary?: string; owner_email?: string; project_id?: string; project_ulid?: string },
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ demo_project: DemoProjectSetting }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/external`, opts, {
     method: 'POST',
@@ -703,7 +703,7 @@ export interface ExpenseReport {
 
 export async function fetchExpenseReports(
   teamId: string,
-  opts: TeamConsoleApiOptions & { limit?: number },
+  opts: AdminConsoleApiOptions & { limit?: number },
 ): Promise<{ reports: ExpenseReport[]; limit: number }> {
   const params = new URLSearchParams();
   if (opts.limit != null) params.set('limit', String(opts.limit));
@@ -714,7 +714,7 @@ export async function fetchExpenseReports(
 export async function fetchExpenseReportDownloadUrl(
   teamId: string,
   reportId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ download_url: string; expires_in: number }> {
   return request(
     `/api/team/${encodeURIComponent(teamId)}/expense-reports/${encodeURIComponent(reportId)}/download`,
@@ -724,7 +724,7 @@ export async function fetchExpenseReportDownloadUrl(
 
 export async function triggerExpenseReportGeneration(
   teamId: string,
-  opts: TeamConsoleApiOptions & { period?: string },
+  opts: AdminConsoleApiOptions & { period?: string },
 ): Promise<{ status: string; stdout: string; team_id: string; period: string | null }> {
   const params = new URLSearchParams();
   if (opts.period) params.set('period', opts.period);
@@ -740,7 +740,7 @@ export async function updateAdminProject(
   teamId: string,
   projectId: string,
   payload: { title?: string; tagline?: string; summary?: string; featured_rank?: number; status?: string },
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ project: AdminProject }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/projects/${encodeURIComponent(projectId)}`, opts, {
     method: 'PATCH',
@@ -754,7 +754,7 @@ export async function updateAdminProject(
 
 export async function fetchNewsMorePosts(
   teamId: string,
-  opts: TeamConsoleApiOptions & { includeDrafts?: boolean; limit?: number; offset?: number },
+  opts: AdminConsoleApiOptions & { includeDrafts?: boolean; limit?: number; offset?: number },
 ): Promise<{ posts: NewsMorePost[]; limit: number; offset: number }> {
   const params = new URLSearchParams();
   if (opts.includeDrafts != null) params.set('include_drafts', opts.includeDrafts ? 'true' : 'false');
@@ -767,7 +767,7 @@ export async function fetchNewsMorePosts(
 export async function createNewsMorePost(
   teamId: string,
   payload: NewsMorePostDraft,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ post: NewsMorePost }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/news-more-posts`, opts, {
     method: 'POST',
@@ -807,7 +807,7 @@ export interface InboundRequest {
 
 export async function fetchRequests(
   teamId: string,
-  opts: TeamConsoleApiOptions & { status?: string; limit?: number; offset?: number },
+  opts: AdminConsoleApiOptions & { status?: string; limit?: number; offset?: number },
 ): Promise<{ requests: InboundRequest[]; limit: number; offset: number }> {
   const params = new URLSearchParams();
   if (opts.status) params.set('status', opts.status);
@@ -821,7 +821,7 @@ export async function resolveRequest(
   teamId: string,
   requestId: string,
   payload: { status: string; request_type: InboundRequestType; resolved_note?: string },
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ request: InboundRequest }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/requests/${encodeURIComponent(requestId)}/resolve`, opts, {
     method: 'POST',
@@ -856,7 +856,7 @@ export interface TrialInviteToken {
 
 export async function fetchTrials(
   teamId: string,
-  opts: TeamConsoleApiOptions & { includeExpired?: boolean; limit?: number; offset?: number },
+  opts: AdminConsoleApiOptions & { includeExpired?: boolean; limit?: number; offset?: number },
 ): Promise<{ trials: TrialGrant[]; limit: number; offset: number }> {
   const params = new URLSearchParams();
   if (opts.includeExpired) params.set('include_expired', 'true');
@@ -869,7 +869,7 @@ export async function fetchTrials(
 export async function grantTrial(
   teamId: string,
   payload: { email: string; hours?: number; note?: string },
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ trial: TrialGrant; invite: TrialInviteToken }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/trials`, opts, {
     method: 'POST',
@@ -880,7 +880,7 @@ export async function grantTrial(
 export async function revokeTrial(
   teamId: string,
   grantId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ trial: TrialGrant }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/trials/${encodeURIComponent(grantId)}`, opts, {
     method: 'DELETE',
@@ -942,7 +942,7 @@ export interface InfraPricingRow {
 
 export async function fetchInfraCosts(
   teamId: string,
-  opts: TeamConsoleApiOptions & { days?: number },
+  opts: AdminConsoleApiOptions & { days?: number },
 ): Promise<{ days: number; daily: InfraCostDaily[] }> {
   const params = new URLSearchParams();
   if (opts.days != null) params.set('days', String(opts.days));
@@ -952,14 +952,14 @@ export async function fetchInfraCosts(
 
 export async function fetchInfraCostsMtd(
   teamId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<InfraCostMtd> {
   return request(`/api/team/${encodeURIComponent(teamId)}/infra-costs/mtd`, opts);
 }
 
 export async function fetchInfraSessions(
   teamId: string,
-  opts: TeamConsoleApiOptions & { limit?: number; offset?: number; serviceKind?: string },
+  opts: AdminConsoleApiOptions & { limit?: number; offset?: number; serviceKind?: string },
 ): Promise<{ sessions: InfraCostSession[]; limit: number; offset: number }> {
   const params = new URLSearchParams();
   if (opts.limit != null) params.set('limit', String(opts.limit));
@@ -971,7 +971,7 @@ export async function fetchInfraSessions(
 
 export async function fetchInfraPricing(
   teamId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ pricing: InfraPricingRow[] }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/infra-pricing`, opts);
 }
@@ -1113,21 +1113,21 @@ export interface ErrorReportResponse {
 
 export async function fetchSystemHealth(
   teamId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<SystemHealthResponse> {
   return request(`/api/team/${encodeURIComponent(teamId)}/system-health`, opts);
 }
 
 export async function fetchTrafficMetrics(
   teamId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<TrafficResponse> {
   return request(`/api/team/${encodeURIComponent(teamId)}/traffic`, opts);
 }
 
 export async function fetchErrorReport(
   teamId: string,
-  opts: TeamConsoleApiOptions & { hours?: number; limit?: number; unresolvedOnly?: boolean },
+  opts: AdminConsoleApiOptions & { hours?: number; limit?: number; unresolvedOnly?: boolean },
 ): Promise<ErrorReportResponse> {
   const params = new URLSearchParams();
   if (opts.hours != null) params.set('hours', String(opts.hours));
@@ -1140,7 +1140,7 @@ export async function fetchErrorReport(
 export async function resolvePipelineEvent(
   teamId: string,
   eventId: string,
-  opts: TeamConsoleApiOptions & { note?: string },
+  opts: AdminConsoleApiOptions & { note?: string },
 ): Promise<{ ok: true; event: Record<string, unknown> | null }> {
   return request(
     `/api/team/${encodeURIComponent(teamId)}/error-report/${encodeURIComponent(eventId)}/resolve`,
@@ -1152,7 +1152,7 @@ export async function resolvePipelineEvent(
 export async function reopenPipelineEvent(
   teamId: string,
   eventId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ ok: true; event: Record<string, unknown> | null }> {
   return request(
     `/api/team/${encodeURIComponent(teamId)}/error-report/${encodeURIComponent(eventId)}/reopen`,
@@ -1164,7 +1164,7 @@ export async function reopenPipelineEvent(
 export async function annotatePipelineEvent(
   teamId: string,
   eventId: string,
-  opts: TeamConsoleApiOptions & { note: string },
+  opts: AdminConsoleApiOptions & { note: string },
 ): Promise<{ ok: true; event: Record<string, unknown> | null }> {
   return request(
     `/api/team/${encodeURIComponent(teamId)}/error-report/${encodeURIComponent(eventId)}/note`,
@@ -1211,7 +1211,7 @@ export interface LogExplorerResponse {
 
 export async function fetchLogExplorer(
   teamId: string,
-  opts: TeamConsoleApiOptions & {
+  opts: AdminConsoleApiOptions & {
     hours?: number;
     level?: string;
     event?: string;
@@ -1250,7 +1250,7 @@ export interface HealthScoreResponse {
 
 export async function fetchHealthScore(
   teamId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<HealthScoreResponse> {
   return request(`/api/team/${encodeURIComponent(teamId)}/observability/health-score`, opts);
 }
@@ -1275,7 +1275,7 @@ export interface AnomaliesResponse {
 
 export async function fetchAnomalies(
   teamId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<AnomaliesResponse> {
   return request(`/api/team/${encodeURIComponent(teamId)}/observability/anomalies`, opts);
 }
@@ -1304,7 +1304,7 @@ export interface AuditLogResponse {
 
 export async function fetchAuditLog(
   teamId: string,
-  opts: TeamConsoleApiOptions & {
+  opts: AdminConsoleApiOptions & {
     hours?: number;
     actor?: string;
     action?: string;
@@ -1341,7 +1341,7 @@ export interface CostRecommendationsResponse {
 
 export async function fetchCostRecommendations(
   teamId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<CostRecommendationsResponse> {
   return request(`/api/team/${encodeURIComponent(teamId)}/observability/cost-recommendations`, opts);
 }
@@ -1359,7 +1359,7 @@ export interface DiagnosticsResponse {
 
 export async function fetchDiagnostics(
   teamId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<DiagnosticsResponse> {
   return request(`/api/team/${encodeURIComponent(teamId)}/observability/diagnostics`, opts);
 }
@@ -1388,7 +1388,7 @@ export interface ClientErrorsResponse {
 
 export async function fetchClientErrors(
   teamId: string,
-  opts: TeamConsoleApiOptions & { hours?: number; limit?: number; offset?: number },
+  opts: AdminConsoleApiOptions & { hours?: number; limit?: number; offset?: number },
 ): Promise<ClientErrorsResponse> {
   const params = new URLSearchParams();
   if (opts.hours != null) params.set('hours', String(opts.hours));
@@ -1447,7 +1447,7 @@ export interface OperationsLogResponse {
 
 export async function fetchOperationsLog(
   teamId: string,
-  opts: TeamConsoleApiOptions & {
+  opts: AdminConsoleApiOptions & {
     projectId?: string;
     level?: string;
     type?: string;
@@ -1498,7 +1498,7 @@ export interface AgentQueryResponse {
 
 export async function agentQuery(
   teamId: string,
-  opts: TeamConsoleApiOptions & {
+  opts: AdminConsoleApiOptions & {
     query?: string;
     tables?: string[];
     filters?: Record<string, unknown>;
@@ -1690,7 +1690,7 @@ export interface CostsOverviewResponse {
 
 export async function fetchCostsOverview(
   teamId: string,
-  opts: TeamConsoleApiOptions & { period?: string },
+  opts: AdminConsoleApiOptions & { period?: string },
 ): Promise<CostsOverviewResponse> {
   const params = new URLSearchParams();
   if (opts.period) params.set('period', opts.period);
@@ -1709,7 +1709,7 @@ export interface ProjectMechanicalResponse {
 
 export async function fetchProjectMechanicalBreakdown(
   teamId: string,
-  opts: TeamConsoleApiOptions & { period?: string },
+  opts: AdminConsoleApiOptions & { period?: string },
 ): Promise<ProjectMechanicalResponse> {
   const params = new URLSearchParams();
   if (opts.period) params.set('period', opts.period);
@@ -1753,7 +1753,7 @@ export interface StaffResponse {
 
 export async function fetchStaff(
   teamId: string,
-  opts: TeamConsoleApiOptions & { limit?: number; offset?: number },
+  opts: AdminConsoleApiOptions & { limit?: number; offset?: number },
 ): Promise<StaffResponse> {
   const params = new URLSearchParams();
   if (opts.limit != null) params.set('limit', String(opts.limit));
@@ -1795,7 +1795,7 @@ export interface ExternalMembersResponse {
 
 export async function fetchExternalMembers(
   teamId: string,
-  opts: TeamConsoleApiOptions & { limit?: number; offset?: number; role?: string },
+  opts: AdminConsoleApiOptions & { limit?: number; offset?: number; role?: string },
 ): Promise<ExternalMembersResponse> {
   const params = new URLSearchParams();
   if (opts.limit != null) params.set('limit', String(opts.limit));
@@ -1843,7 +1843,7 @@ export interface WorkerFleetResponse {
 
 export async function fetchWorkerFleet(
   teamId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<WorkerFleetResponse> {
   return request(`/api/team/${encodeURIComponent(teamId)}/worker-fleet`, opts);
 }
@@ -1868,7 +1868,7 @@ export interface DeploymentsResponse {
 
 export async function fetchDeployments(
   teamId: string,
-  opts: TeamConsoleApiOptions & { limit?: number; offset?: number },
+  opts: AdminConsoleApiOptions & { limit?: number; offset?: number },
 ): Promise<DeploymentsResponse> {
   const params = new URLSearchParams();
   if (opts.limit != null) params.set('limit', String(opts.limit));
@@ -1911,7 +1911,7 @@ export interface NewsPostsV2Response {
 
 export async function fetchNewsPostsV2(
   teamId: string,
-  opts: TeamConsoleApiOptions & { includeDrafts?: boolean; limit?: number; offset?: number },
+  opts: AdminConsoleApiOptions & { includeDrafts?: boolean; limit?: number; offset?: number },
 ): Promise<NewsPostsV2Response> {
   const params = new URLSearchParams();
   if (opts.includeDrafts != null) params.set('include_drafts', opts.includeDrafts ? 'true' : 'false');
@@ -1934,7 +1934,7 @@ export async function createNewsPostV2(
     sort_order?: number;
     published_at?: string | null;
   },
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ post: NewsPostV2 }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/news-posts`, opts, {
     method: 'POST',
@@ -1946,7 +1946,7 @@ export async function updateNewsPostV2(
   teamId: string,
   postId: string,
   payload: Partial<NewsPostV2>,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ post: NewsPostV2 }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/news-posts/${encodeURIComponent(postId)}`, opts, {
     method: 'PATCH',
@@ -1957,7 +1957,7 @@ export async function updateNewsPostV2(
 export async function deleteNewsPostV2(
   teamId: string,
   postId: string,
-  opts: TeamConsoleApiOptions,
+  opts: AdminConsoleApiOptions,
 ): Promise<{ ok: boolean; deleted: boolean }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/news-posts/${encodeURIComponent(postId)}`, opts, {
     method: 'DELETE',

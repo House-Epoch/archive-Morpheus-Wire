@@ -7368,7 +7368,7 @@
 
 /* ------------------------------------------------------------------ */
 /* Standard in-app page loader + error surface.                       */
-/* Used by ProjectWorkspace / OnboardingWizard / TeamConsoleWorkspace */
+/* Used by ProjectWorkspace / OnboardingWizard / AdminConsoleWorkspace */
 /* for cold-spawn transitions that can take 20-60s. Same visual voice */
 /* as AccessLoadingScreen but embedded in a workspace surface.        */
 /* ------------------------------------------------------------------ */

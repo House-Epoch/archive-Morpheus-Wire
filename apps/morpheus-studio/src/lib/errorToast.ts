@@ -28,7 +28,7 @@ async function copyTextToClipboard(text: string): Promise<void> {
   }
 }
 
-async function reportToastErrorToTeamConsole(
+async function reportToastErrorToAdminConsole(
   title: string,
   description: string,
   metadata: Record<string, unknown> = {},
@@ -49,7 +49,7 @@ async function reportToastErrorToTeamConsole(
     }),
   });
   if (!response.ok) {
-    throw new Error(`Team Console report failed with HTTP ${response.status}`);
+    throw new Error(`Admin Console report failed with HTTP ${response.status}`);
   }
 }
 
@@ -116,9 +116,9 @@ export function showFullErrorToast(
     cancel: {
       label: 'Report',
       onClick: () => {
-        void reportToastErrorToTeamConsole(title, description, options.reportMetadata)
+        void reportToastErrorToAdminConsole(title, description, options.reportMetadata)
           .then(() => {
-            toast.success('Error reported to Team Console', { duration: 3_000 });
+            toast.success('Error reported to Admin Console', { duration: 3_000 });
           })
           .catch((reportError) => {
             toast.error('Report failed', {
