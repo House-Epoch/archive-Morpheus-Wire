@@ -28,6 +28,12 @@ APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
+# Populate canonical MORPHEUSWIRE_* env names from legacy SCREENWIRE_* (and
+# vice versa) before any downstream module reads env vars at import time.
+# See core/env_compat.py — idempotent and very cheap.
+from core.env_compat import apply_env_compat_layer  # noqa: E402
+apply_env_compat_layer()
+
 from core.logging import (  # noqa: E402
     configure_logging,
     log_event as _raw_log_event,
@@ -2869,9 +2875,20 @@ async def _run_claimed_job_body(
     # here; _track_xai_usage falls back to these when the ContextVar is
     # empty (which is the case in ThreadPoolExecutor workers that the
     # Phase-3 / Phase-4 fan-outs use).
-    env["SCREENWIRE_CURRENT_PROJECT_ID"] = project_id
-    env["SCREENWIRE_CURRENT_RUN_ID"] = job_key
-    env["SCREENWIRE_CURRENT_PHASE"] = f"phase_{target_phase}"
+    # Dual-write into the subprocess env. These vars cross a Python-process
+    # boundary; a child still on pre-Phase-C.1 code reads only SCREENWIRE_*.
+    # core.env_compat.dual_write_env sets both the canonical
+    # (MORPHEUSWIRE_CURRENT_*) and the legacy (SCREENWIRE_CURRENT_*) keys so
+    # children on either version see the same value.
+    from core.env_compat import dual_write_env_dict as _dw
+    _dw(
+        {
+            "MORPHEUSWIRE_CURRENT_PROJECT_ID": project_id,
+            "MORPHEUSWIRE_CURRENT_RUN_ID": job_key,
+            "MORPHEUSWIRE_CURRENT_PHASE": f"phase_{target_phase}",
+        },
+        environ=env,
+    )
     if target_phase == 6 and (
         payload.get("forcePhase6Regeneration")
         or payload.get("force_phase6_regeneration")
@@ -2884,7 +2901,7 @@ async def _run_claimed_job_body(
     # is how the trace survives the fork.
     worker_cid = current_correlation_id()
     if worker_cid:
-        env["SCREENWIRE_CORRELATION_ID"] = worker_cid
+        _dw({"MORPHEUSWIRE_CORRELATION_ID": worker_cid}, environ=env)
     # Pillar 3.1 — also forward the W3C traceparent so the subprocess can
     # rejoin the OTel trace tree (pipeline/orchestrator.py honours OTEL_TRACE_PARENT
     # when configure_otel runs there). Best-effort import: when OTel is
@@ -2897,10 +2914,13 @@ async def _run_claimed_job_body(
     if worker_traceparent:
         env["OTEL_TRACE_PARENT"] = worker_traceparent
     if owner_user_id:
-        env["SCREENWIRE_CURRENT_USER_ID"] = owner_user_id
+        _dw({"MORPHEUSWIRE_CURRENT_USER_ID": owner_user_id}, environ=env)
+        # OWNER_USER_ID is a hint not a context — keep the original
+        # setdefault semantics (caller may have already set it).
         env.setdefault("SCREENWIRE_OWNER_USER_ID", owner_user_id)
+        env.setdefault("MORPHEUSWIRE_OWNER_USER_ID", owner_user_id)
     if resolved_team_id:
-        env["SCREENWIRE_CURRENT_TEAM_ID"] = resolved_team_id
+        _dw({"MORPHEUSWIRE_CURRENT_TEAM_ID": resolved_team_id}, environ=env)
     # The project-scaffolding template lives inside the image at
     # /app/projects/_template, but PROJECTS_ROOT points at the mounted
     # /data/projects volume which does NOT contain it. Code paths that look

@@ -31,6 +31,12 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(_APP_DIR_FOR_ENV / ".env.local", override=True)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
+# Populate canonical MORPHEUSWIRE_* names from legacy SCREENWIRE_* (and
+# vice versa) before any consumer reads env vars. Idempotent and very
+# cheap; safe to also be called by entrypoint shells like web/gateway.py.
+from core.env_compat import apply_env_compat_layer
+apply_env_compat_layer()
+
 import media.mirror as media_mirror
 from access.tiers import (
     ROLE_PERMISSIONS,

@@ -213,6 +213,12 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(APP_DIR / ".env.local", override=True)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
+# Populate canonical MORPHEUSWIRE_* env-var names from legacy SCREENWIRE_*
+# (and vice versa) before downstream sidecar imports read env at module
+# load time. Idempotent — safe to call again from web/sidecar.py.
+from core.env_compat import apply_env_compat_layer  # noqa: E402
+apply_env_compat_layer()
+
 LOGGER = configure_logging("screenwire-web")
 
 # Pillar 1.3 — Cross-service tracing. The filter stamps every stdout record

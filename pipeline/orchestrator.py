@@ -18,6 +18,17 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 ORCHESTRATOR_PATH = Path(__file__).resolve()
 LEGACY_RUNNER_MODULE = "pipeline.legacy_runner"
 LEGACY_RUNNER_PATH = REPO_ROOT / "pipeline" / "legacy_runner.py"
+
+# Spawned as a child subprocess by workers/supabase_pipeline_worker.py.
+# Apply the env-var compat layer FIRST so any downstream SCREENWIRE_* read
+# during module import (e.g. core.project_paths.default_projects_root) sees
+# the canonical value too. Idempotent — safe even when the parent set the
+# flag.
+_repo_root_str = str(REPO_ROOT)
+if _repo_root_str not in sys.path:
+    sys.path.insert(0, _repo_root_str)
+from core.env_compat import apply_env_compat_layer  # noqa: E402
+apply_env_compat_layer()
 PHASE_DISPATCH: dict[int, str] = {
     0: "phase_0_verify",
     1: "phase_1_creative_outline",
