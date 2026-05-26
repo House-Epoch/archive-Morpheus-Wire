@@ -318,108 +318,39 @@ from pipeline.runtime.timer import Timer
 # ---------------------------------------------------------------------------
 # Server management
 # ---------------------------------------------------------------------------
-
-_server_proc: subprocess.Popen | None = None
-_server_log_fh = None  # file handle kept open for server lifetime
+#
+# Implementation moved to pipeline/runtime/server.py per B.2 slice 5 of
+# docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Env-derived configuration
+# (SW_SERVER_URL, SCREENWIRE_SKIP_SERVER_BOOT, etc.) is resolved inside
+# the new module; the few runtime values that depend on --project
+# (LOGS_DIR, PROJECT_DIR, PIPELINE_RUN_ID) are passed as kwargs from
+# main() at the start_server / wait_for_server callsites below.
+from pipeline.runtime.server import (
+    SERVER_POLL_INTERVAL,
+    SERVER_SCRIPT,
+    SERVER_START_TIMEOUT,
+    SERVER_URL,
+    SKIP_SERVER_BOOT,
+    _server_already_running,
+    start_server as _runtime_start_server,
+    stop_server,
+    wait_for_server as _runtime_wait_for_server,
+)
 
 
 def start_server(dry_run: bool) -> None:
-    """Start the FastAPI server as a background subprocess unless already up."""
-    global _server_proc, _server_log_fh
-
-    if SKIP_SERVER_BOOT:
-        log(f"Managed backend mode detected for {SERVER_URL} -- skipping server start")
-        return
-
-    if _server_already_running():
-        log_ok(f"Server already running at {SERVER_URL} -- skipping start")
-        return
-
-    if dry_run:
-        log(f"[DRY-RUN] Would start server: python3 {SERVER_SCRIPT}", YELLOW)
-        return
-
-    log(f"Starting FastAPI server: python3 {SERVER_SCRIPT}")
-
-    # Redirect server output to a log file instead of piping (avoids buffer deadlock)
-    server_log_path = LOGS_DIR / "server.log"
-    server_log_path.parent.mkdir(parents=True, exist_ok=True)
-    _server_log_fh = open(server_log_path, "w")
-
-    env = with_run_context(
-        _with_repo_pythonpath({**os.environ, "PROJECT_DIR": str(PROJECT_DIR)}),
+    """Thin wrapper that supplies the runtime context from module globals."""
+    _runtime_start_server(
+        dry_run,
+        project_dir=PROJECT_DIR,
+        logs_dir=LOGS_DIR,
         run_id=PIPELINE_RUN_ID,
-        phase=os.environ.get(PHASE_ENV, "pipeline_boot"),
     )
-    _server_proc = subprocess.Popen(
-        [sys.executable, str(SERVER_SCRIPT)],
-        cwd=str(APP_DIR),
-        env=env,
-
-        stdout=_server_log_fh,
-        stderr=_server_log_fh,
-    )
-    _register_proc(_server_proc)
-    log(f"Server PID: {_server_proc.pid}  (log: {server_log_path})")
-
-
-def _server_already_running() -> bool:
-    try:
-        import urllib.request
-        urllib.request.urlopen(f"{SERVER_URL}/health", timeout=2)
-        return True
-    except Exception:  # noqa: bare-except-ok
-        return False
 
 
 def wait_for_server(dry_run: bool) -> None:
-    """Poll /health until the server responds or times out."""
-    if SKIP_SERVER_BOOT:
-        log(f"Managed backend mode detected for {SERVER_URL} -- skipping health wait")
-        return
-
-    if dry_run:
-        log("[DRY-RUN] Would poll /health until ready", YELLOW)
-        return
-
-    import urllib.request
-    log(f"Waiting for server at {SERVER_URL}/health ...")
-    deadline = time.time() + SERVER_START_TIMEOUT
-    while time.time() < deadline:
-        try:
-            urllib.request.urlopen(f"{SERVER_URL}/health", timeout=2)
-            log_ok("Server is ready")
-            return
-        except Exception:  # noqa: bare-except-ok
-            time.sleep(SERVER_POLL_INTERVAL)
-
-    # Dump the server log tail for diagnosis
-    server_log_path = LOGS_DIR / "server.log"
-    if server_log_path.exists():
-        tail = server_log_path.read_text()[-2000:]
-        if tail:
-            _PIPELINE_LOGGER.error(
-                "server_startup_failed_log_tail tail=%s", tail,
-                extra={"event": "server_startup_timeout", "fields": {"log_tail": tail[:2000]}},
-            )
-
-    fail(f"Server did not come up within {SERVER_START_TIMEOUT}s")
-
-
-def stop_server() -> None:
-    """Terminate the server subprocess if we started it."""
-    global _server_log_fh
-    if _server_proc:
-        log("Stopping server ...")
-        _server_proc.terminate()
-        try:
-            _server_proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            _server_proc.kill()
-        _unregister_proc(_server_proc)
-    if _server_log_fh:
-        _server_log_fh.close()
-        _server_log_fh = None
+    """Thin wrapper that supplies the runtime context from module globals."""
+    _runtime_wait_for_server(dry_run, logs_dir=LOGS_DIR)
 
 
 # ---------------------------------------------------------------------------
