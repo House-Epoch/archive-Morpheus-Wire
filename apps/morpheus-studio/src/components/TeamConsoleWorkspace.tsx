@@ -14,14 +14,14 @@ import {
   Users,
 } from 'lucide-react';
 import type { AuthViewerState } from '../types/auth';
-import { SystemHealthTab } from './team-console/SystemHealthTab';
-import { ProjectsTab } from './team-console/ProjectsTab';
-import { StaffTab } from './team-console/StaffTab';
-import { MembersTab } from './team-console/MembersTab';
-import { CostsTab } from './team-console/CostsTab';
-import { NewsPostsTab } from './team-console/NewsPostsTab';
-import { OperationsLogTab } from './team-console/OperationsLogTab';
-import { WalkthroughMediaTab } from './team-console/WalkthroughMediaTab';
+import { SystemHealthTab } from './admin-console/SystemHealthTab';
+import { ProjectsTab } from './admin-console/ProjectsTab';
+import { StaffTab } from './admin-console/StaffTab';
+import { MembersTab } from './admin-console/MembersTab';
+import { CostsTab } from './admin-console/CostsTab';
+import { NewsPostsTab } from './admin-console/NewsPostsTab';
+import { OperationsLogTab } from './admin-console/OperationsLogTab';
+import { WalkthroughMediaTab } from './admin-console/WalkthroughMediaTab';
 import { listTeams } from '../lib/adminConsoleApi';
 
 type ConsoleTabId =
