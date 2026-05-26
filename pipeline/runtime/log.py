@@ -3,7 +3,7 @@
 Extracted from ``pipeline.legacy_runner`` per B.2 slice 2 of
 ``docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md``.
 
-Three layers live in this module:
+Four layers live in this module:
 
 1. **Color constants** (``RESET``, ``BOLD``, ``GREEN``, ``YELLOW``, ``RED``,
    ``CYAN``, ``DIM``). ANSI escapes used by the timestamped console log.
