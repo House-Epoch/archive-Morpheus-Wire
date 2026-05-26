@@ -109,33 +109,28 @@ from pipeline import whisper_check as _whisper_check
 # ---------------------------------------------------------------------------
 # Process tracking & graceful shutdown
 # ---------------------------------------------------------------------------
-
-_active_procs: list[subprocess.Popen] = []
-_shutting_down = False
-
-
-def _register_proc(proc: subprocess.Popen) -> None:
-    """Track a child process for cleanup on interrupt."""
-    _active_procs.append(proc)
-
-
-def _unregister_proc(proc: subprocess.Popen) -> None:
-    """Remove a finished process from tracking."""
-    try:
-        _active_procs.remove(proc)
-    except ValueError:
-        pass
+#
+# State + leaf primitives moved to pipeline/runtime/processes.py per B.2
+# slice 1 of docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md. _shutdown_handler stays
+# here because it calls stop_server() (slice 5) and prints with the color
+# constants; once those land it can follow.
+from pipeline.runtime import processes as _proc_state
+from pipeline.runtime.processes import (
+    _active_procs,
+    _register_proc,
+    _unregister_proc,
+    _with_repo_pythonpath,
+)
 
 
 def _shutdown_handler(signum, frame):
     """Handle Ctrl+C / SIGINT: kill all child processes, stop server, exit."""
-    global _shutting_down
-    if _shutting_down:
+    if _proc_state.is_shutting_down():
         # Second interrupt — force exit
         print(f"\n{RED}Force exit.{RESET}", flush=True)
         os._exit(1)
 
-    _shutting_down = True
+    _proc_state.set_shutting_down(True)
     sig_name = signal.Signals(signum).name if signum else "INTERRUPT"
     print(f"\n\n{BOLD}{YELLOW}╔═══════════════════════════════════════════╗{RESET}")
     print(f"{BOLD}{YELLOW}║  {sig_name} received — shutting down...     ║{RESET}")
@@ -246,12 +241,6 @@ LIVE_MODE = False
 LIVE_ENV = "SCREENWIRE_LIVE"
 
 
-def _with_repo_pythonpath(env: dict[str, str]) -> dict[str, str]:
-    repo_root = str(APP_DIR)
-    existing = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = repo_root if not existing else f"{repo_root}{os.pathsep}{existing}"
-    return env
-
 # Phase names for reporting
 PHASE_NAMES = {
     0: "Onboard",
@@ -310,406 +299,79 @@ def live_log(msg: str, color: str = CYAN) -> None:
 # ---------------------------------------------------------------------------
 # Streaming subprocess helper
 # ---------------------------------------------------------------------------
-
-def _stream_subprocess_windows(
-    cmd,
-    cwd=None,
-    env=None,
-    timeout=None,
-    label="process",
-    echo_stdout: bool = True,
-    echo_stderr: bool = True,
-):
-    """Windows-compatible subprocess streamer. Uses reader threads instead of
-    fcntl/select (neither works on pipe HANDLEs on Windows). Behaviour is
-    otherwise identical to the POSIX path in _stream_subprocess."""
-    import queue
-    import threading
-
-    proc = subprocess.Popen(
-        cmd, cwd=str(cwd) if cwd else None, env=env,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-    )
-    _register_proc(proc)
-
-    stdout_parts: list[bytes] = []
-    stderr_parts: list[bytes] = []
-    q: "queue.Queue[tuple[str, bytes] | None]" = queue.Queue()
-
-    def _drain(stream, name):
-        try:
-            while True:
-                chunk = stream.read1(8192)
-                if not chunk:
-                    break
-                q.put((name, chunk))
-        finally:
-            q.put((name, b""))
-
-    t_out = threading.Thread(target=_drain, args=(proc.stdout, "stdout"), daemon=True)
-    t_err = threading.Thread(target=_drain, args=(proc.stderr, "stderr"), daemon=True)
-    t_out.start()
-    t_err.start()
-
-    start = time.time()
-    closed = {"stdout": False, "stderr": False}
-    try:
-        while not (closed["stdout"] and closed["stderr"]):
-            if _shutting_down:
-                proc.kill()
-                proc.wait()
-                raise KeyboardInterrupt("Pipeline shutting down")
-            if timeout and (time.time() - start) > timeout:
-                proc.kill()
-                proc.wait()
-                raise subprocess.TimeoutExpired(cmd, timeout)
-            try:
-                name, chunk = q.get(timeout=0.5)
-            except queue.Empty:
-                continue
-            if not chunk:
-                closed[name] = True
-                continue
-            text = chunk.decode("utf-8", errors="replace")
-            if name == "stdout":
-                stdout_parts.append(chunk)
-                if echo_stdout:
-                    for line in text.splitlines(keepends=True):
-                        print(f"{DIM}[{label}]{RESET} {line}", end="", flush=True)
-            else:
-                stderr_parts.append(chunk)
-                if echo_stderr:
-                    for line in text.splitlines(keepends=True):
-                        print(f"{DIM}[{label}]{RESET} {RED}{line}{RESET}", end="", flush=True)
-        proc.wait()
-    except (subprocess.TimeoutExpired, KeyboardInterrupt):
-        _unregister_proc(proc)
-        raise
-    except Exception:
-        proc.kill()
-        proc.wait()
-        _unregister_proc(proc)
-        raise
-
-    _unregister_proc(proc)
-    return subprocess.CompletedProcess(
-        cmd, returncode=proc.returncode,
-        stdout=b"".join(stdout_parts).decode("utf-8", errors="replace"),
-        stderr=b"".join(stderr_parts).decode("utf-8", errors="replace"),
-    )
-
-
-def _stream_subprocess(
-    cmd,
-    cwd=None,
-    env=None,
-    timeout=None,
-    label="process",
-    echo_stdout: bool = True,
-    echo_stderr: bool = True,
-):
-    """Run a subprocess, streaming stdout/stderr in real-time while capturing them.
-
-    POSIX path uses non-blocking os.read() via fcntl+select so output appears
-    immediately even when the child doesn't emit newlines. Windows has no
-    fcntl and select() doesn't work on pipe handles, so it uses blocking
-    reader threads that drain each pipe into a queue consumed by the main
-    loop — same UX, same CompletedProcess shape.
-
-    Returns a subprocess.CompletedProcess with stdout/stderr populated.
-    """
-    if _shutting_down:
-        raise KeyboardInterrupt("Pipeline shutting down")
-
-    if sys.platform == "win32":
-        return _stream_subprocess_windows(
-            cmd, cwd=cwd, env=env, timeout=timeout, label=label,
-            echo_stdout=echo_stdout, echo_stderr=echo_stderr,
-        )
-
-    import fcntl as _fcntl
-    import select as _sel
-
-    proc = subprocess.Popen(
-        cmd, cwd=str(cwd) if cwd else None, env=env,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-    )
-    _register_proc(proc)
-
-    # Set pipes to non-blocking so os.read won't hang
-    for pipe in (proc.stdout, proc.stderr):
-        fd = pipe.fileno()
-        flags = _fcntl.fcntl(fd, _fcntl.F_GETFL)
-        _fcntl.fcntl(fd, _fcntl.F_SETFL, flags | os.O_NONBLOCK)
-
-    stdout_parts: list[bytes] = []
-    stderr_parts: list[bytes] = []
-    start = time.time()
-
-    try:
-        while True:
-            if _shutting_down:
-                proc.kill()
-                proc.wait()
-                raise KeyboardInterrupt("Pipeline shutting down")
-
-            if timeout and (time.time() - start) > timeout:
-                proc.kill()
-                proc.wait()
-                raise subprocess.TimeoutExpired(cmd, timeout)
-
-            readable, _, _ = _sel.select(
-                [proc.stdout, proc.stderr], [], [], 0.5,
-            )
-            for stream in readable:
-                try:
-                    chunk = os.read(stream.fileno(), 8192)
-                except OSError:
-                    chunk = b""
-                if not chunk:
-                    continue
-                text = chunk.decode("utf-8", errors="replace")
-                if stream is proc.stdout:
-                    stdout_parts.append(chunk)
-                    if echo_stdout:
-                        for line in text.splitlines(keepends=True):
-                            print(f"{DIM}[{label}]{RESET} {line}", end="", flush=True)
-                else:
-                    stderr_parts.append(chunk)
-                    if echo_stderr:
-                        for line in text.splitlines(keepends=True):
-                            print(f"{DIM}[{label}]{RESET} {RED}{line}{RESET}", end="", flush=True)
-
-            if proc.poll() is not None:
-                # Drain remaining data from pipes
-                for stream, parts, color in (
-                    (proc.stdout, stdout_parts, ""),
-                    (proc.stderr, stderr_parts, RED),
-                ):
-                    while True:
-                        try:
-                            chunk = os.read(stream.fileno(), 8192)
-                        except (OSError, ValueError):
-                            break
-                        if not chunk:
-                            break
-                        parts.append(chunk)
-                        text = chunk.decode("utf-8", errors="replace")
-                        should_echo = (stream is proc.stdout and echo_stdout) or (
-                            stream is proc.stderr and echo_stderr
-                        )
-                        if should_echo:
-                            for line in text.splitlines(keepends=True):
-                                print(f"{DIM}[{label}]{RESET} {color}{line}"
-                                      f"{RESET if color else ''}", end="", flush=True)
-                break
-    except subprocess.TimeoutExpired:
-        _unregister_proc(proc)
-        raise
-    except KeyboardInterrupt:
-        _unregister_proc(proc)
-        raise
-    except Exception:
-        proc.kill()
-        proc.wait()
-        _unregister_proc(proc)
-        raise
-
-    _unregister_proc(proc)
-    return subprocess.CompletedProcess(
-        cmd, returncode=proc.returncode,
-        stdout=b"".join(stdout_parts).decode("utf-8", errors="replace"),
-        stderr=b"".join(stderr_parts).decode("utf-8", errors="replace"),
-    )
+#
+# Implementation moved to pipeline/runtime/streaming.py per B.2 slice 3 of
+# docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Imports preserved at the original
+# location so all phase-driver callsites continue to resolve unchanged.
+from pipeline.runtime.streaming import _stream_subprocess, _stream_subprocess_windows
 
 
 # ---------------------------------------------------------------------------
 # Timing helpers
 # ---------------------------------------------------------------------------
-
-class Timer:
-    def __init__(self) -> None:
-        self.start = time.time()
-
-    def elapsed(self) -> float:
-        return time.time() - self.start
-
-    def elapsed_str(self) -> str:
-        s = self.elapsed()
-        if s < 60:
-            return f"{s:.1f}s"
-        m = int(s // 60)
-        return f"{m}m {s % 60:.0f}s"
+#
+# Timer moved to pipeline/runtime/timer.py per B.2 slice 4 of
+# docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md.
+from pipeline.runtime.timer import Timer
 
 
 # ---------------------------------------------------------------------------
 # Server management
 # ---------------------------------------------------------------------------
-
-_server_proc: subprocess.Popen | None = None
-_server_log_fh = None  # file handle kept open for server lifetime
+#
+# Implementation moved to pipeline/runtime/server.py per B.2 slice 5 of
+# docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Env-derived configuration
+# (SW_SERVER_URL, SCREENWIRE_SKIP_SERVER_BOOT, etc.) is resolved inside
+# the new module; the few runtime values that depend on --project
+# (LOGS_DIR, PROJECT_DIR, PIPELINE_RUN_ID) are passed as kwargs from
+# main() at the start_server / wait_for_server callsites below.
+from pipeline.runtime.server import (
+    SERVER_POLL_INTERVAL,
+    SERVER_SCRIPT,
+    SERVER_START_TIMEOUT,
+    SERVER_URL,
+    SKIP_SERVER_BOOT,
+    _server_already_running,
+    start_server as _runtime_start_server,
+    stop_server,
+    wait_for_server as _runtime_wait_for_server,
+)
 
 
 def start_server(dry_run: bool) -> None:
-    """Start the FastAPI server as a background subprocess unless already up."""
-    global _server_proc, _server_log_fh
-
-    if SKIP_SERVER_BOOT:
-        log(f"Managed backend mode detected for {SERVER_URL} -- skipping server start")
-        return
-
-    if _server_already_running():
-        log_ok(f"Server already running at {SERVER_URL} -- skipping start")
-        return
-
-    if dry_run:
-        log(f"[DRY-RUN] Would start server: python3 {SERVER_SCRIPT}", YELLOW)
-        return
-
-    log(f"Starting FastAPI server: python3 {SERVER_SCRIPT}")
-
-    # Redirect server output to a log file instead of piping (avoids buffer deadlock)
-    server_log_path = LOGS_DIR / "server.log"
-    server_log_path.parent.mkdir(parents=True, exist_ok=True)
-    _server_log_fh = open(server_log_path, "w")
-
-    env = with_run_context(
-        _with_repo_pythonpath({**os.environ, "PROJECT_DIR": str(PROJECT_DIR)}),
+    """Thin wrapper that supplies the runtime context from module globals."""
+    _runtime_start_server(
+        dry_run,
+        project_dir=PROJECT_DIR,
+        logs_dir=LOGS_DIR,
         run_id=PIPELINE_RUN_ID,
-        phase=os.environ.get(PHASE_ENV, "pipeline_boot"),
     )
-    _server_proc = subprocess.Popen(
-        [sys.executable, str(SERVER_SCRIPT)],
-        cwd=str(APP_DIR),
-        env=env,
-
-        stdout=_server_log_fh,
-        stderr=_server_log_fh,
-    )
-    _register_proc(_server_proc)
-    log(f"Server PID: {_server_proc.pid}  (log: {server_log_path})")
-
-
-def _server_already_running() -> bool:
-    try:
-        import urllib.request
-        urllib.request.urlopen(f"{SERVER_URL}/health", timeout=2)
-        return True
-    except Exception:  # noqa: bare-except-ok
-        return False
 
 
 def wait_for_server(dry_run: bool) -> None:
-    """Poll /health until the server responds or times out."""
-    if SKIP_SERVER_BOOT:
-        log(f"Managed backend mode detected for {SERVER_URL} -- skipping health wait")
-        return
-
-    if dry_run:
-        log("[DRY-RUN] Would poll /health until ready", YELLOW)
-        return
-
-    import urllib.request
-    log(f"Waiting for server at {SERVER_URL}/health ...")
-    deadline = time.time() + SERVER_START_TIMEOUT
-    while time.time() < deadline:
-        try:
-            urllib.request.urlopen(f"{SERVER_URL}/health", timeout=2)
-            log_ok("Server is ready")
-            return
-        except Exception:  # noqa: bare-except-ok
-            time.sleep(SERVER_POLL_INTERVAL)
-
-    # Dump the server log tail for diagnosis
-    server_log_path = LOGS_DIR / "server.log"
-    if server_log_path.exists():
-        tail = server_log_path.read_text()[-2000:]
-        if tail:
-            _PIPELINE_LOGGER.error(
-                "server_startup_failed_log_tail tail=%s", tail,
-                extra={"event": "server_startup_timeout", "fields": {"log_tail": tail[:2000]}},
-            )
-
-    fail(f"Server did not come up within {SERVER_START_TIMEOUT}s")
-
-
-def stop_server() -> None:
-    """Terminate the server subprocess if we started it."""
-    global _server_log_fh
-    if _server_proc:
-        log("Stopping server ...")
-        _server_proc.terminate()
-        try:
-            _server_proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            _server_proc.kill()
-        _unregister_proc(_server_proc)
-    if _server_log_fh:
-        _server_log_fh.close()
-        _server_log_fh = None
+    """Thin wrapper that supplies the runtime context from module globals."""
+    _runtime_wait_for_server(dry_run, logs_dir=LOGS_DIR)
 
 
 # ---------------------------------------------------------------------------
 # Manifest helpers
 # ---------------------------------------------------------------------------
+#
+# The thin wrappers around _manifest_runtime were retired in B.2 slice 6 per
+# docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md. main() now calls
+# _manifest_runtime.setup_manifest_runtime(...) once at boot, after which the
+# public no-arg API (read_manifest / write_manifest / block_phase /
+# advance_phase / mark_project_complete) is re-exported below for the ~38
+# phase-driver callsites still inside this module.
+from pipeline.manifest_runtime import (
+    advance_phase,
+    block_phase,
+    mark_project_complete,
+    read_manifest,
+    write_manifest,
+)
 
 MANIFEST_PATH: Path | None = None  # Set in main() after --project
-
-
-def _manifest_runtime_context() -> _manifest_runtime.ManifestRuntimeContext:
-    if MANIFEST_PATH is None or PROJECT_DIR is None:
-        raise RuntimeError("manifest runtime is not initialized")
-    return _manifest_runtime.ManifestRuntimeContext(
-        manifest_path=MANIFEST_PATH,
-        project_dir=PROJECT_DIR,
-        log_warn=log_warn,
-        log_ok=log_ok,
-        debug=_PIPELINE_LOGGER.debug,
-    )
-
-
-def read_manifest() -> dict:
-    if MANIFEST_PATH is None:
-        raise RuntimeError("manifest path is not initialized")
-    return _manifest_runtime.read_manifest(MANIFEST_PATH)
-
-
-def write_manifest(manifest: dict) -> None:
-    if MANIFEST_PATH is None:
-        raise RuntimeError("manifest path is not initialized")
-    _manifest_runtime.write_manifest(MANIFEST_PATH, manifest)
-
-
-def block_phase(phase_number: int, reason: str, details: dict | None, dry_run: bool) -> dict:
-    return _manifest_runtime.block_phase(
-        phase_number,
-        reason,
-        details,
-        dry_run,
-        context=_manifest_runtime_context(),
-    )
-
-
-def advance_phase(completed: int, next_phase: int, dry_run: bool) -> dict:
-    return _manifest_runtime.advance_phase(
-        completed,
-        next_phase,
-        dry_run,
-        context=_manifest_runtime_context(),
-    )
-
-
-def mark_project_complete(export_path: str,
-                          export_duration: float, export_size_bytes: int,
-                          export_codec: str, export_resolution: str) -> None:
-    _manifest_runtime.mark_project_complete(
-        export_path=export_path,
-        export_duration=export_duration,
-        export_size_bytes=export_size_bytes,
-        export_codec=export_codec,
-        export_resolution=export_resolution,
-        context=_manifest_runtime_context(),
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -3797,6 +3459,14 @@ def main() -> None:
     LOGS_DIR = PROJECT_DIR / "logs"
     PIPELINE_LOGS_DIR = LOGS_DIR / "pipeline"
     log(f"Using project: {PROJECT_DIR}")
+
+    _manifest_runtime.setup_manifest_runtime(
+        manifest_path=MANIFEST_PATH,
+        project_dir=PROJECT_DIR,
+        log_warn=log_warn,
+        log_ok=log_ok,
+        debug=_PIPELINE_LOGGER.debug,
+    )
 
     PIPELINE_RUN_ID = os.environ.get(RUN_ID_ENV) or generate_run_id()
     os.environ[RUN_ID_ENV] = PIPELINE_RUN_ID
