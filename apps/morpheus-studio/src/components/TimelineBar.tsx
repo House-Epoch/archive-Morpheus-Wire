@@ -871,12 +871,31 @@ export function TimelineBar() {
   const [historyFrameId, setHistoryFrameId] = useState<string | null>(null);
   const [addFrameModal, setAddFrameModal] = useState<{ afterFrameId: string | null; beforeFrameId: string | null } | null>(null);
   const [actionStatus, setActionStatus] = useState<string | null>(null);
+  const actionStatusTimerRef = useRef<number | null>(null);
   const [revisionAvailability, setRevisionAvailability] = useState<Record<string, boolean>>({});
 
   const projectId = currentProject?.id ?? null;
 
   const dismissClipMenu = useCallback(() => setClipMenu(null), []);
   const dismissGapMenu = useCallback(() => setGapMenu(null), []);
+  const clearActionStatusTimer = useCallback(() => {
+    if (actionStatusTimerRef.current !== null) {
+      window.clearTimeout(actionStatusTimerRef.current);
+      actionStatusTimerRef.current = null;
+    }
+  }, []);
+  const showActionStatus = useCallback((message: string | null, timeoutMs = 4000) => {
+    clearActionStatusTimer();
+    setActionStatus(message);
+    if (message && timeoutMs > 0) {
+      actionStatusTimerRef.current = window.setTimeout(() => {
+        actionStatusTimerRef.current = null;
+        setActionStatus((current) => (current === message ? null : current));
+      }, timeoutMs);
+    }
+  }, [clearActionStatusTimer]);
+
+  useEffect(() => clearActionStatusTimer, [clearActionStatusTimer]);
 
   // Gap-tool snap calculation. Walks the rendered frame thumbs and picks
   // the nearest gap edge to the cursor — between thumbs (canonical gap),
@@ -1007,8 +1026,7 @@ export function TimelineBar() {
       if (action === 'extend') {
         const target = gap?.leftFrameId ?? gap?.rightFrameId ?? null;
         if (!target) {
-          setActionStatus('extend: no clip to the left of this gap');
-          window.setTimeout(() => setActionStatus(null), 4000);
+          showActionStatus('extend: no clip to the left of this gap');
           return;
         }
         setExtendModalFrameId(target);
@@ -1016,8 +1034,7 @@ export function TimelineBar() {
       }
       if (action === 'transition') {
         if (!gap?.leftFrameId || !gap?.rightFrameId) {
-          setActionStatus('transition: requires a clip on both sides of the gap');
-          window.setTimeout(() => setActionStatus(null), 4000);
+          showActionStatus('transition: requires a clip on both sides of the gap');
           return;
         }
         setTransitionModal({ leftFrameId: gap.leftFrameId, rightFrameId: gap.rightFrameId });
@@ -1030,10 +1047,9 @@ export function TimelineBar() {
         });
         return;
       }
-      setActionStatus(`${action} — not yet wired`);
-      window.setTimeout(() => setActionStatus(null), 4000);
+      showActionStatus(`${action} — not yet wired`);
     },
-    [gapMenu],
+    [gapMenu, showActionStatus],
   );
 
   const refreshAfterMutation = useCallback(async () => {
@@ -1075,8 +1091,7 @@ export function TimelineBar() {
       if (action === 'transition_after') {
         const context = getVideoClipActionContext(frameId);
         if (!context?.nextClipFrameId) {
-          setActionStatus('transition: requires another video clip after this one');
-          window.setTimeout(() => setActionStatus(null), 4000);
+          showActionStatus('transition: requires another video clip after this one');
           return;
         }
         setTransitionModal({
@@ -1098,22 +1113,19 @@ export function TimelineBar() {
         return;
       }
       if (action === 'revert' && revisionAvailability[frameId] !== true) {
-        setActionStatus('revert unavailable: no prior revisions');
-        window.setTimeout(() => setActionStatus(null), 4000);
+        showActionStatus('revert unavailable: no prior revisions');
         return;
       }
-      setActionStatus(`${action}…`);
+      showActionStatus(`${action}…`, 0);
       try {
         await mediaToolsRevertFrame(projectId, frameId);
         await refreshAfterMutation();
-        setActionStatus(`${action} ✓`);
+        showActionStatus(`${action} ✓`);
       } catch (err) {
-        setActionStatus(`${action} failed: ${err instanceof Error ? err.message : String(err)}`);
-      } finally {
-        window.setTimeout(() => setActionStatus(null), 4000);
+        showActionStatus(`${action} failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
-    [clipMenu, getVideoClipActionContext, projectId, refreshAfterMutation, revisionAvailability],
+    [clipMenu, getVideoClipActionContext, projectId, refreshAfterMutation, revisionAvailability, showActionStatus],
   );
 
   useEffect(() => {
@@ -2039,9 +2051,8 @@ export function TimelineBar() {
             if (result.image_url) {
               updateFrameImage(result.frame_id, result.image_url, result.thumbnail_url);
             }
-            setActionStatus('edit ✓');
+            showActionStatus('edit ✓');
             void refreshAfterMutation();
-            window.setTimeout(() => setActionStatus(null), 4000);
           }}
           onClose={() => setEditModalFrameId(null)}
         />
@@ -2058,9 +2069,8 @@ export function TimelineBar() {
             if (result.image_url) {
               updateFrameImage(result.frame_id, result.image_url, result.thumbnail_url);
             }
-            setActionStatus('regenerate ✓');
+            showActionStatus('regenerate ✓');
             void refreshAfterMutation();
-            window.setTimeout(() => setActionStatus(null), 4000);
           }}
           onClose={() => setRegenerateModalFrameId(null)}
         />
@@ -2071,9 +2081,8 @@ export function TimelineBar() {
           frameId={extendModalFrameId}
           onSuccess={(_commit, added) => {
             setExtendModalFrameId(null);
-            setActionStatus(`extend ✓ +${added}s`);
+            showActionStatus(`extend ✓ +${added}s`, 5000);
             void refreshAfterMutation();
-            window.setTimeout(() => setActionStatus(null), 5000);
           }}
           onClose={() => setExtendModalFrameId(null)}
         />
@@ -2085,8 +2094,7 @@ export function TimelineBar() {
           rightFrameId={transitionModal.rightFrameId}
           onSuccess={(outputRel) => {
             setTransitionModal(null);
-            setActionStatus(`transition ✓ → ${outputRel}`);
-            window.setTimeout(() => setActionStatus(null), 6000);
+            showActionStatus(`transition ✓ → ${outputRel}`, 6000);
           }}
           onClose={() => setTransitionModal(null)}
         />
@@ -2097,9 +2105,8 @@ export function TimelineBar() {
           frameId={historyFrameId}
           onRestored={(idx) => {
             setHistoryFrameId(null);
-            setActionStatus(`restored rev_${idx} ✓`);
+            showActionStatus(`restored rev_${idx} ✓`, 5000);
             void refreshAfterMutation();
-            window.setTimeout(() => setActionStatus(null), 5000);
           }}
           onClose={() => setHistoryFrameId(null)}
         />
@@ -2112,12 +2119,11 @@ export function TimelineBar() {
           onSuccess={(res) => {
             setAddFrameModal(null);
             if (res.inserted_in_manifest) {
-              setActionStatus(`frame ✓ ${res.frame_id} @ seq ${res.sequence_index}`);
+              showActionStatus(`frame ✓ ${res.frame_id} @ seq ${res.sequence_index}`, 6000);
               void refreshAfterMutation();
             } else {
-              setActionStatus(`frame ✓ ${res.frame_id} (file only — manifest splice failed)`);
+              showActionStatus(`frame ✓ ${res.frame_id} (file only — manifest splice failed)`, 6000);
             }
-            window.setTimeout(() => setActionStatus(null), 6000);
           }}
           onClose={() => setAddFrameModal(null)}
         />
