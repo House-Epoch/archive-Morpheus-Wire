@@ -222,8 +222,8 @@ async def get_demo_project_media_pool(
     viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
+    from web.featured_demo_service import build_admin_demo_media_pool
     from web.gateway_app import _gateway_public_dependencies
-    from web.routes.gateway_public import build_admin_demo_media_pool
 
     pool = await build_admin_demo_media_pool(deps=_gateway_public_dependencies())
     return JSONResponse(pool)
