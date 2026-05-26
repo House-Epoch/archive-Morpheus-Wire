@@ -373,6 +373,17 @@ These are not greppable from the repo. Each must be confirmed/coordinated separa
 
 ---
 
+## 10a. Decisions locked (2026-05-26)
+
+Confirmed by the repo maintainer before Phase B begins:
+
+1. **SQL migrations stay immutable.** Phase C.1 writes a *new* migration that performs the `ALTER ... RENAME ...` statements. The 685 hits in past migration files are historical context only — never edited.
+2. **`~/.morpheuse-local-data` transition required** before any code-side rename of the data directory. (Strategy TBD inside Phase C.1; flagged here so it isn't forgotten.)
+3. **Supabase `project_id` stays `morpheuse-wire`.** Only the schema identifiers (tables, views, policies, RPCs) get renamed; the production URL hostname does not change.
+4. **`SCREENWIRE_CURRENT_*` env vars must be dual-written for one deploy.** The dual-read alias layer is insufficient by itself because these vars cross subprocess boundaries; both names need to be set outbound until every child process is on the new name.
+
+---
+
 ## 11. Risks discovered during audit
 
 1. **SQL migrations are append-only history.** Editing past migrations would break replay on a fresh DB. Phase C.1 must add *new* migrations that perform the renames; the historical 685 SQL hits in past migrations are immutable history.
