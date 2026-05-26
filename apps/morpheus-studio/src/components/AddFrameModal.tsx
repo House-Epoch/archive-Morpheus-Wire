@@ -3,6 +3,7 @@
 // splicing a candidate frame into the workspace.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronRight, Loader2, Plus, Upload, X } from 'lucide-react';
 
 import {
@@ -326,7 +327,7 @@ export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSucces
     );
   };
 
-  return (
+  const modal = (
     <div
       className="edit-media-modal-backdrop"
       data-testid="add-frame-modal"
@@ -337,10 +338,11 @@ export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSucces
           <span className="edit-media-modal-title">Add frame · {anchorLabel}</span>
           <button type="button" className="edit-media-modal-close" onClick={onClose} disabled={busy} aria-label="Close">
             <X size={16} />
+            <span>Close</span>
           </button>
         </div>
         <div className="edit-media-modal-body edit-media-reference-body">
-          <section className="edit-media-reference-prompt-panel">
+          <section className="edit-media-reference-prompt-panel edit-media-reference-prompt-only-panel">
             <textarea
               ref={ta}
               className="edit-media-modal-prompt"
@@ -355,72 +357,74 @@ export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSucces
               <div className="edit-media-modal-error" data-testid="add-frame-error">{error}</div>
             ) : null}
           </section>
-          <section
-            className="edit-media-reference-panel edit-media-reference-active-panel"
-            onDragOver={allowDrop}
-            onDrop={dropIntoActive}
-            data-testid="add-frame-reference-active"
-          >
-            <div className="edit-media-reference-panel-header">
-              <span>Active references</span>
-              <span>{activeAssets.length}</span>
-            </div>
-            <div className="edit-media-reference-list">
-              {referencesBusy ? (
-                <div className="edit-media-reference-empty">
-                  <Loader2 size={16} className="edit-media-reference-spinner" />
-                  Loading
-                </div>
-              ) : activeAssets.length > 0 ? (
-                activeAssets.map((asset) => renderAssetCard(asset, true))
-              ) : (
-                <div className="edit-media-reference-empty">No active references</div>
-              )}
-            </div>
-          </section>
-          <section
-            className="edit-media-reference-panel edit-media-reference-library-panel"
-            onDragOver={allowDrop}
-            onDrop={dropIntoLibrary}
-            data-testid="add-frame-reference-library"
-          >
-            <div className="edit-media-reference-panel-header">
-              <span>Asset library</span>
-              <div className="edit-media-reference-header-controls">
-                <button
-                  type="button"
-                  className="edit-media-reference-upload"
-                  onClick={() => fileInput.current?.click()}
-                  disabled={busy || uploadBusy}
-                  data-testid="add-frame-reference-upload"
-                >
-                  {uploadBusy ? <Loader2 size={14} className="edit-media-reference-spinner" /> : <Upload size={14} />}
-                  <span>{uploadBusy ? 'Uploading...' : 'Upload'}</span>
-                </button>
+          <aside className="edit-media-reference-side-column">
+            <section
+              className="edit-media-reference-panel edit-media-reference-active-panel"
+              onDragOver={allowDrop}
+              onDrop={dropIntoActive}
+              data-testid="add-frame-reference-active"
+            >
+              <div className="edit-media-reference-panel-header">
+                <span>Active references</span>
+                <span>{activeAssets.length}</span>
               </div>
-              <input
-                ref={fileInput}
-                type="file"
-                accept="image/*"
-                className="edit-media-reference-file-input"
-                onChange={handleUpload}
-                disabled={busy || uploadBusy}
-                data-testid="add-frame-reference-upload-input"
-              />
-            </div>
-            <div className="edit-media-reference-grid">
-              {referencesBusy ? (
-                <div className="edit-media-reference-empty">
-                  <Loader2 size={16} className="edit-media-reference-spinner" />
-                  Loading
+              <div className="edit-media-reference-list">
+                {referencesBusy ? (
+                  <div className="edit-media-reference-empty">
+                    <Loader2 size={16} className="edit-media-reference-spinner" />
+                    Loading
+                  </div>
+                ) : activeAssets.length > 0 ? (
+                  activeAssets.map((asset) => renderAssetCard(asset, true))
+                ) : (
+                  <div className="edit-media-reference-empty">No active references</div>
+                )}
+              </div>
+            </section>
+            <section
+              className="edit-media-reference-panel edit-media-reference-library-panel"
+              onDragOver={allowDrop}
+              onDrop={dropIntoLibrary}
+              data-testid="add-frame-reference-library"
+            >
+              <div className="edit-media-reference-panel-header">
+                <span>Asset library</span>
+                <div className="edit-media-reference-header-controls">
+                  <button
+                    type="button"
+                    className="edit-media-reference-upload"
+                    onClick={() => fileInput.current?.click()}
+                    disabled={busy || uploadBusy}
+                    data-testid="add-frame-reference-upload"
+                  >
+                    {uploadBusy ? <Loader2 size={14} className="edit-media-reference-spinner" /> : <Upload size={14} />}
+                    <span>{uploadBusy ? 'Uploading...' : 'Upload'}</span>
+                  </button>
                 </div>
-              ) : assets.length > 0 ? (
-                REFERENCE_LIBRARY_CATEGORIES.map(renderLibraryCategory)
-              ) : (
-                <div className="edit-media-reference-empty">No reference assets</div>
-              )}
-            </div>
-          </section>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept="image/*"
+                  className="edit-media-reference-file-input"
+                  onChange={handleUpload}
+                  disabled={busy || uploadBusy}
+                  data-testid="add-frame-reference-upload-input"
+                />
+              </div>
+              <div className="edit-media-reference-grid">
+                {referencesBusy ? (
+                  <div className="edit-media-reference-empty">
+                    <Loader2 size={16} className="edit-media-reference-spinner" />
+                    Loading
+                  </div>
+                ) : assets.length > 0 ? (
+                  REFERENCE_LIBRARY_CATEGORIES.map(renderLibraryCategory)
+                ) : (
+                  <div className="edit-media-reference-empty">No reference assets</div>
+                )}
+              </div>
+            </section>
+          </aside>
         </div>
         <div className="edit-media-modal-footer">
           <span className="edit-media-reference-submit-summary">
@@ -439,4 +443,6 @@ export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSucces
       </div>
     </div>
   );
+
+  return createPortal(modal, document.body);
 }

@@ -14920,25 +14920,31 @@ button.outline-section-item {
 .edit-media-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 10000;
-  background: rgba(2, 5, 9, 0.7);
+  z-index: 50000;
+  background: rgba(2, 5, 9, 0.84);
+  backdrop-filter: blur(10px) saturate(92%);
+  -webkit-backdrop-filter: blur(10px) saturate(92%);
   display: flex;
   align-items: center;
   justify-content: center;
+  pointer-events: auto;
 }
 .edit-media-modal {
   width: 520px;
   max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
   background: rgba(10, 14, 20, 0.98);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6);
   display: flex;
   flex-direction: column;
+  min-height: 0;
   color: var(--text-primary);
   font-family: 'IBM Plex Sans', sans-serif;
 }
 .edit-media-modal-header {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -14953,18 +14959,38 @@ button.outline-section-item {
   color: var(--text-secondary);
 }
 .edit-media-modal-close {
-  background: transparent;
-  border: none;
-  color: var(--text-secondary);
-  font-size: 16px;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  color: var(--text-primary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
   cursor: pointer;
-  padding: 2px 8px;
+}
+.edit-media-modal-close:hover:not(:disabled) {
+  background: rgba(244, 90, 90, 0.16);
+  border-color: rgba(255, 150, 150, 0.34);
+  color: #ffd8d8;
+}
+.edit-media-modal-close:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .edit-media-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 16px;
+  overflow: hidden;
 }
 .edit-media-modal-thumbnail {
   width: 100%;
@@ -14984,8 +15010,9 @@ button.outline-section-item {
   letter-spacing: 0.1em;
 }
 .edit-media-modal-prompt {
+  box-sizing: border-box;
   width: 100%;
-  resize: vertical;
+  resize: none;
   min-height: 100px;
   padding: 10px 12px;
   border-radius: 6px;
@@ -14995,6 +15022,7 @@ button.outline-section-item {
   font-family: inherit;
   font-size: 13px;
   line-height: 1.5;
+  overflow: auto;
 }
 .edit-media-modal-prompt:focus {
   outline: none;
@@ -15009,6 +15037,7 @@ button.outline-section-item {
   font-size: 12px;
 }
 .edit-media-modal-footer {
+  flex: 0 0 auto;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -15039,33 +15068,59 @@ button.outline-section-item {
   cursor: not-allowed;
 }
 .edit-media-reference-modal {
-  width: min(1120px, calc(100vw - 40px));
-  max-height: min(760px, calc(100vh - 40px));
+  width: min(1220px, calc(100vw - 24px));
+  height: min(820px, calc(100vh - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
   overflow: hidden;
 }
 .edit-media-reference-body {
   display: grid;
-  grid-template-columns: minmax(260px, 320px) minmax(220px, 1fr) minmax(280px, 1.2fr);
+  grid-template-columns: minmax(0, 1fr) clamp(240px, 28vw, 320px);
   gap: 12px;
+  flex: 1 1 auto;
+  height: auto;
   min-height: 0;
+  min-width: 0;
   overflow: hidden;
 }
 .edit-media-reference-prompt-panel,
+.edit-media-reference-side-column,
 .edit-media-reference-panel {
   min-height: 0;
+  min-width: 0;
 }
 .edit-media-reference-prompt-panel {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  overflow: hidden;
 }
 .edit-media-reference-prompt-panel .edit-media-modal-thumbnail {
-  height: 190px;
-  max-height: 190px;
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  height: 100%;
+  object-fit: contain;
 }
 .edit-media-reference-prompt-panel .edit-media-modal-prompt {
-  flex: 1;
-  min-height: 180px;
+  flex: 0 0 clamp(132px, 27%, 220px);
+  min-height: 112px;
+  max-height: 240px;
+}
+.edit-media-reference-prompt-only-panel .edit-media-modal-prompt {
+  flex: 1 1 auto;
+  max-height: none;
+}
+.edit-media-reference-side-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  justify-self: end;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
 }
 .edit-media-reference-panel {
   display: flex;
@@ -15075,17 +15130,28 @@ button.outline-section-item {
   background: rgba(255, 255, 255, 0.03);
   overflow: hidden;
 }
+.edit-media-reference-active-panel {
+  flex: 0 1 clamp(100px, 28%, 180px);
+  max-height: none;
+  border-color: rgba(117, 163, 128, 0.26);
+  background: rgba(48, 86, 57, 0.2);
+}
+.edit-media-reference-library-panel {
+  flex: 1 1 0;
+  min-height: 0;
+}
 .edit-media-reference-panel-header {
   display: flex;
   align-items: center;
   gap: 8px;
   justify-content: space-between;
-  min-height: 42px;
-  padding: 10px 12px;
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 8px 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   color: var(--text-secondary);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
+  font-size: 9px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -15118,40 +15184,41 @@ button.outline-section-item {
 }
 .edit-media-reference-list,
 .edit-media-reference-grid {
+  flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 10px;
+  padding: 8px;
 }
 .edit-media-reference-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 .edit-media-reference-grid {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .edit-media-reference-category {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .edit-media-reference-category-tab {
   width: 100%;
-  min-height: 34px;
+  min-height: 30px;
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding: 7px 9px;
-  border-radius: 7px;
+  padding: 6px 8px;
+  border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-primary);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
+  font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   cursor: pointer;
@@ -15166,28 +15233,28 @@ button.outline-section-item {
 }
 .edit-media-reference-category-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
   align-content: start;
-  gap: 10px;
+  gap: 6px;
 }
 .edit-media-reference-card {
   position: relative;
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) 28px;
+  grid-template-columns: 40px minmax(0, 1fr) 24px;
   align-items: center;
-  gap: 8px;
-  min-height: 72px;
-  padding: 7px;
+  gap: 6px;
+  min-height: 48px;
+  padding: 5px;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
+  border-radius: 7px;
   background: rgba(0, 0, 0, 0.24);
 }
 .edit-media-reference-card.is-active {
-  border-color: rgba(101, 211, 255, 0.45);
-  background: rgba(101, 211, 255, 0.08);
+  border-color: rgba(129, 181, 141, 0.44);
+  background: rgba(80, 123, 90, 0.18);
 }
 .edit-media-reference-grid .edit-media-reference-card {
-  grid-template-columns: 1fr 28px;
+  grid-template-columns: 1fr 24px;
   grid-template-rows: auto auto;
   align-items: start;
 }
@@ -15197,13 +15264,13 @@ button.outline-section-item {
   width: auto;
   max-width: 100%;
   height: auto;
-  max-height: 220px;
+  max-height: 72px;
 }
 .edit-media-reference-thumb {
-  width: 64px;
-  height: 58px;
+  width: 40px;
+  height: 36px;
   object-fit: contain;
-  border-radius: 6px;
+  border-radius: 5px;
   background: rgba(0, 0, 0, 0.36);
 }
 .edit-media-reference-thumb-empty {
@@ -15223,19 +15290,19 @@ button.outline-section-item {
 }
 .edit-media-reference-label {
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 10px;
   line-height: 1.25;
 }
 .edit-media-reference-kind {
   color: var(--text-tertiary, rgba(255, 255, 255, 0.44));
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 9px;
+  font-size: 7px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 .edit-media-reference-icon-button {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -15259,13 +15326,13 @@ button.outline-section-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px;
+  padding: 5px 7px;
   border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-primary);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
+  font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   cursor: pointer;
@@ -15278,7 +15345,7 @@ button.outline-section-item {
 }
 .edit-media-reference-empty {
   grid-column: 1 / -1;
-  min-height: 92px;
+  min-height: 68px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -15286,7 +15353,7 @@ button.outline-section-item {
   border: 1px dashed rgba(255, 255, 255, 0.12);
   border-radius: 8px;
   color: var(--text-tertiary, rgba(255, 255, 255, 0.44));
-  font-size: 11px;
+  font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
@@ -15314,19 +15381,39 @@ button.outline-section-item {
 @media (max-width: 920px) {
   .edit-media-modal-backdrop {
     align-items: stretch;
-    padding: 12px;
+    padding: 8px;
   }
   .edit-media-reference-modal {
     width: 100%;
     max-width: 100%;
-    max-height: none;
+    height: 100%;
+    max-height: 100%;
   }
   .edit-media-reference-body {
     grid-template-columns: 1fr;
+    height: auto;
     overflow: auto;
   }
+  .edit-media-reference-prompt-panel .edit-media-modal-thumbnail {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 160px;
+    max-height: 280px;
+  }
+  .edit-media-reference-prompt-panel .edit-media-modal-prompt {
+    flex-basis: 160px;
+    min-height: 140px;
+    max-height: 220px;
+  }
+  .edit-media-reference-side-column {
+    height: auto;
+    overflow: visible;
+  }
   .edit-media-reference-panel {
-    min-height: 240px;
+    min-height: 180px;
+  }
+  .edit-media-reference-active-panel {
+    max-height: none;
   }
 }
 

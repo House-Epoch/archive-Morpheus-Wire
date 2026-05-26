@@ -623,6 +623,23 @@ test.describe('@smoke timeline media-tools context menus', () => {
 
     await expect(page.getByTestId('edit-media-modal')).toHaveAttribute('data-mode', 'regenerate');
     await expect(page.getByTestId('edit-media-modal-prompt')).toHaveValue('First clip.');
+    const viewport = page.viewportSize();
+    const modalBox = await page.getByTestId('edit-media-modal').boundingBox();
+    const promptBox = await page.getByTestId('edit-media-modal-prompt').boundingBox();
+    const activeBox = await page.getByTestId('edit-media-reference-active').boundingBox();
+    const libraryBox = await page.getByTestId('edit-media-reference-library').boundingBox();
+    if (!viewport || !modalBox || !promptBox || !activeBox || !libraryBox) {
+      throw new Error('Reference modal layout boxes were not available');
+    }
+    expect(modalBox.x).toBeGreaterThanOrEqual(0);
+    expect(modalBox.y).toBeGreaterThanOrEqual(0);
+    expect(modalBox.x + modalBox.width).toBeLessThanOrEqual(viewport.width + 1);
+    expect(modalBox.y + modalBox.height).toBeLessThanOrEqual(viewport.height + 1);
+    expect(libraryBox.x + libraryBox.width).toBeLessThanOrEqual(viewport.width + 1);
+    expect(libraryBox.y + libraryBox.height).toBeLessThanOrEqual(viewport.height + 1);
+    expect(activeBox.x).toBeGreaterThan(promptBox.x + promptBox.width);
+    expect(Math.abs(activeBox.x - libraryBox.x)).toBeLessThanOrEqual(1);
+    expect(libraryBox.y).toBeGreaterThan(activeBox.y);
     await expect(page.getByTestId('edit-media-reference-active').getByText('Frame 001')).toBeVisible();
     await expect(page.getByTestId('edit-media-reference-active').getByText('Nova rain')).toBeVisible();
 
@@ -737,6 +754,23 @@ test.describe('@smoke timeline media-tools context menus', () => {
     await page.getByTestId('clip-context-menu-add_frame_after').click();
 
     await expect(page.getByTestId('add-frame-modal')).toBeVisible();
+    const viewport = page.viewportSize();
+    const modalBox = await page.getByTestId('add-frame-modal').boundingBox();
+    const promptBox = await page.getByTestId('add-frame-prompt').boundingBox();
+    const activeBox = await page.getByTestId('add-frame-reference-active').boundingBox();
+    const libraryBox = await page.getByTestId('add-frame-reference-library').boundingBox();
+    if (!viewport || !modalBox || !promptBox || !activeBox || !libraryBox) {
+      throw new Error('Add-frame modal layout boxes were not available');
+    }
+    expect(modalBox.x).toBeGreaterThanOrEqual(0);
+    expect(modalBox.y).toBeGreaterThanOrEqual(0);
+    expect(modalBox.x + modalBox.width).toBeLessThanOrEqual(viewport.width + 1);
+    expect(modalBox.y + modalBox.height).toBeLessThanOrEqual(viewport.height + 1);
+    expect(libraryBox.x + libraryBox.width).toBeLessThanOrEqual(viewport.width + 1);
+    expect(libraryBox.y + libraryBox.height).toBeLessThanOrEqual(viewport.height + 1);
+    expect(activeBox.x).toBeGreaterThan(promptBox.x + promptBox.width);
+    expect(Math.abs(activeBox.x - libraryBox.x)).toBeLessThanOrEqual(1);
+    expect(libraryBox.y).toBeGreaterThan(activeBox.y);
     await expect(page.getByTestId('add-frame-reference-active').getByText('Frame 002')).toBeVisible();
     await expect(page.getByTestId('add-frame-reference-active').getByText('Nova rain')).toBeVisible();
 
