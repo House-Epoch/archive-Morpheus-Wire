@@ -327,6 +327,24 @@ def _collect_public_demo_asset_candidates(
             image_candidates.append(str(graph_item.get(graph_image_key) or "").strip() or None)
             image_candidates.append(str(graph_item.get("storage_object_path") or "").strip() or None)
 
+    # Cast state variants: each declared variant has its own media_path that
+    # may live in Supabase storage even when the file isn't on the local
+    # disk. Without surfacing these as URL-fetch candidates, the admin pool
+    # can only see variants whose files were locally hydrated.
+    for cast_item in _graph_registry(graph, "cast").values():
+        if not isinstance(cast_item, dict):
+            continue
+        for variant in _cast_state_variants(cast_item):
+            image_candidates.append(str(variant.get("mediaPath") or "").strip() or None)
+
+    # Sublocations live in graph["sublocations"] with their own
+    # primary_image_path; treat them the same as top-level locations.
+    for sub_item in _graph_registry(graph, "sublocations").values():
+        if not isinstance(sub_item, dict):
+            continue
+        image_candidates.append(str(sub_item.get("primary_image_path") or "").strip() or None)
+        image_candidates.append(str(sub_item.get("storage_object_path") or "").strip() or None)
+
     return [
         *_media_candidate_rels(image_candidates, allowed_suffixes=IMAGE_SUFFIXES),
         *_media_candidate_rels(video_candidates, allowed_suffixes=VIDEO_SUFFIXES),
