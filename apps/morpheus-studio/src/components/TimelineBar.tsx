@@ -26,8 +26,10 @@ import { GapContextMenu } from './GapContextMenu';
 import { RevertHistoryMenu } from './RevertHistoryMenu';
 import { TransitionClipsModal } from './TransitionClipsModal';
 import {
+  addFrame,
   listFrameRevisions,
   revertFrame as mediaToolsRevertFrame,
+  uploadFrameImage,
 } from '../services/mediaTools';
 import { dialogueCaptionForFrame, dialoguesForFrame } from '../lib/dialogueDisplay';
 
@@ -360,6 +362,7 @@ export function TimelineBar() {
   const edgeScrollLastTimestampRef = useRef<number | null>(null);
   const lockedWindowScrollYRef = useRef<number | null>(null);
   const [uploadTargetFrame, setUploadTargetFrame] = useState<string | null>(null);
+  const [uploadGapContext, setUploadGapContext] = useState<{ afterFrameId: string | null; beforeFrameId: string | null } | null>(null);
   const draftTimingsRef = useRef<Record<string, FrameTimingDraft>>({});
   const resizeStateRef = useRef<ResizeState | null>(null);
 
@@ -1020,7 +1023,7 @@ export function TimelineBar() {
   );
 
   const handleGapMenuChoose = useCallback(
-    (action: 'extend' | 'add_frame' | 'transition') => {
+    (action: 'extend' | 'add_frame' | 'upload_frame' | 'transition') => {
       const gap = gapMenu;
       setGapMenu(null);
       if (action === 'extend') {
@@ -1045,6 +1048,14 @@ export function TimelineBar() {
           afterFrameId: gap?.leftFrameId ?? null,
           beforeFrameId: gap?.rightFrameId ?? null,
         });
+        return;
+      }
+      if (action === 'upload_frame') {
+        setUploadGapContext({
+          afterFrameId: gap?.leftFrameId ?? null,
+          beforeFrameId: gap?.rightFrameId ?? null,
+        });
+        fileInputRef.current?.click();
         return;
       }
       showActionStatus(`${action} — not yet wired`);
@@ -1106,6 +1117,11 @@ export function TimelineBar() {
       }
       if (action === 'regenerate') {
         setRegenerateModalFrameId(frameId);
+        return;
+      }
+      if (action === 'upload_frame') {
+        setUploadTargetFrame(frameId);
+        fileInputRef.current?.click();
         return;
       }
       if (action === 'history') {
@@ -1363,9 +1379,12 @@ export function TimelineBar() {
       return;
     }
     try {
-      await API.timeline.uploadFrame(currentProject.id, frameId, file);
-      const snapshot = await API.workspace.get(currentProject.id);
-      hydrateWorkspace(snapshot);
+      const result = await uploadFrameImage(currentProject.id, frameId, file);
+      if (result.image_url) {
+        updateFrameImage(result.frame_id, result.image_url, result.thumbnail_url);
+      }
+      showActionStatus('upload ✓');
+      void refreshAfterMutation();
     } catch (error) {
       console.error('Failed to upload frame image:', error);
       toast.error('Frame upload failed', {
@@ -1856,13 +1875,48 @@ export function TimelineBar() {
         ref={fileInputRef}
         type="file"
         accept="image/*"
+        multiple
         style={{ display: 'none' }}
         onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (file && uploadTargetFrame) {
-            void handleFileUpload(uploadTargetFrame, file);
+          const files = event.target.files;
+          if (!files || files.length === 0) {
+            setUploadTargetFrame(null);
+            setUploadGapContext(null);
+            return;
           }
+          if (uploadTargetFrame && files[0]) {
+            void handleFileUpload(uploadTargetFrame, files[0]);
+          } else if (uploadGapContext && currentProject) {
+            void (async () => {
+              const gapCtx = uploadGapContext;
+              let lastFrameId: string | null = gapCtx.afterFrameId;
+              let uploaded = 0;
+              for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                if (!file) continue;
+                try {
+                  const result = await addFrame(currentProject.id, {
+                    prompt: file.name,
+                    after_frame_id: lastFrameId,
+                    before_frame_id: i === 0 ? gapCtx.beforeFrameId : null,
+                  });
+                  await uploadFrameImage(currentProject.id, result.frame_id, file);
+                  lastFrameId = result.frame_id;
+                  uploaded++;
+                } catch (err) {
+                  showActionStatus(`upload failed at ${i + 1}/${files.length}: ${err instanceof Error ? err.message : String(err)}`);
+                  break;
+                }
+              }
+              if (uploaded > 0) {
+                showActionStatus(`${uploaded} frame${uploaded > 1 ? 's' : ''} uploaded ✓`, 6000);
+                void refreshAfterMutation();
+              }
+            })();
+          }
+          event.target.value = '';
           setUploadTargetFrame(null);
+          setUploadGapContext(null);
         }}
       />
 

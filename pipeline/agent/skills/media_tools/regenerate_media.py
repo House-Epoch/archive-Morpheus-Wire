@@ -15,6 +15,7 @@ import os
 import time
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -46,8 +47,9 @@ def _derive_versioned_output(rel_path: str, output_format: str) -> str:
     base, _, _ = rel_path.rpartition(".")
     stem = base or rel_path
     ts = time.strftime("%Y%m%d%H%M%S")
+    uid = uuid4().hex[:8]
     suffix = output_format.lower().lstrip(".") or "png"
-    return f"{stem}_regen_{ts}.{suffix}"
+    return f"{stem}_regen_{ts}_{uid}.{suffix}"
 
 
 async def run_regenerate_media(
@@ -98,8 +100,15 @@ async def run_regenerate_media(
         if own:
             await client.aclose()
 
+    # Always use the pre-computed output_rel rather than the sidecar's
+    # returned path — symlink resolution or non-canonical paths from the
+    # sidecar can cause commit_chunk_edits to fail with FileNotFoundError.
+    output_rel_resolved = output_rel
     output_path_from_result = result.get("path") or output_abs
-    output_rel_resolved = os.path.relpath(output_path_from_result, project_dir_str)
+    if output_path_from_result != output_abs and os.path.isfile(output_path_from_result):
+        os.makedirs(os.path.dirname(output_abs), exist_ok=True)
+        if not os.path.isfile(output_abs):
+            os.replace(output_path_from_result, output_abs)
     new_media_ref = MediaRef(
         project_id=inp.media_ref.project_id,
         media_id=f"{inp.media_ref.media_id}@regen_{int(time.time())}",

@@ -7,6 +7,7 @@ export type ClipMenuVariant = 'frame' | 'clip';
 export type ClipMenuAction =
   | 'edit'
   | 'regenerate'
+  | 'upload_frame'
   | 'revert'
   | 'history'
   | 'extend_clip'
@@ -38,10 +39,11 @@ interface Props {
 }
 
 const FRAME_ITEMS: MenuItem[] = [
-  { action: 'edit',       key: 'e', label: 'Edit'       },
-  { action: 'regenerate', key: 'g', label: 'Regenerate' },
-  { action: 'revert',     key: 'r', label: 'Revert', needsRevisions: true },
-  { action: 'history',    key: 'h', label: 'History...' },
+  { action: 'edit',         key: 'e', label: 'Edit'         },
+  { action: 'regenerate',   key: 'g', label: 'Regenerate'   },
+  { action: 'upload_frame', key: 'u', label: 'Upload frame' },
+  { action: 'revert',       key: 'r', label: 'Revert', needsRevisions: true },
+  { action: 'history',      key: 'h', label: 'History...'   },
 ];
 
 const clipItems = (canTransitionAfter: boolean): MenuItem[] => [
