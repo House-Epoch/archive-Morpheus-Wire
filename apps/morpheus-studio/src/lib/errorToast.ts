@@ -28,7 +28,7 @@ async function copyTextToClipboard(text: string): Promise<void> {
   }
 }
 
-async function reportToastErrorToTeamConsole(
+async function reportToastErrorToAdminConsole(
   title: string,
   description: string,
   metadata: Record<string, unknown> = {},
@@ -116,7 +116,7 @@ export function showFullErrorToast(
     cancel: {
       label: 'Report',
       onClick: () => {
-        void reportToastErrorToTeamConsole(title, description, options.reportMetadata)
+        void reportToastErrorToAdminConsole(title, description, options.reportMetadata)
           .then(() => {
             toast.success('Error reported to Team Console', { duration: 3_000 });
           })

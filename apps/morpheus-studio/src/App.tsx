@@ -67,7 +67,7 @@ import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthView
 import './App.css';
 
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
-type AppSurface = 'studio' | 'team_console' | 'landing' | 'news_more';
+type AppSurface = 'studio' | 'admin_console' | 'landing' | 'news_more';
 const STUDIO_PROJECT_HISTORY_VIEW = 'project';
 const STUDIO_PROJECT_PAGE_LIMIT = 100;
 
@@ -161,7 +161,7 @@ function readSurfaceFromLocation(): AppSurface {
   const url = new URL(window.location.href);
   const surface = url.searchParams.get('surface');
   if (surface === 'team-console') {
-    return 'team_console';
+    return 'admin_console';
   }
   if (surface === 'landing') {
     return 'landing';
@@ -180,7 +180,7 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
     return;
   }
   const url = new URL(window.location.href);
-  if (surface === 'team_console') {
+  if (surface === 'admin_console') {
     url.searchParams.set('surface', 'team-console');
   } else if (surface === 'news_more') {
     url.searchParams.set('surface', 'news-more');
@@ -264,13 +264,13 @@ function AccessLoadingScreen({ message }: { message: string }) {
 
 function StudioRuntime({
   viewer,
-  onOpenTeamConsole,
+  onOpenAdminConsole,
   onOpenLanding,
   onOpenNewsMore,
   onSignOut,
 }: {
   viewer: AuthViewerState;
-  onOpenTeamConsole(): void;
+  onOpenAdminConsole(): void;
   onOpenLanding(): void;
   onOpenNewsMore(): void;
   onSignOut(): void;
@@ -477,7 +477,7 @@ function StudioRuntime({
       {showNavigation ? (
         <Navigation
           viewer={viewer}
-          onOpenTeamConsole={onOpenTeamConsole}
+          onOpenAdminConsole={onOpenAdminConsole}
           onOpenLanding={onOpenLanding}
           onOpenNewsMore={onOpenNewsMore}
           onStartTour={handleStartTour}
@@ -1267,7 +1267,7 @@ function App() {
       );
     }
 
-    if (surface === 'team_console' && bootstrap.viewer.canSeeAdminPanel) {
+    if (surface === 'admin_console' && bootstrap.viewer.canSeeAdminPanel) {
       return (
         <Suspense fallback={<LoadingScreen message="Loading Team Console…" />}>
           <AdminConsoleWorkspace
@@ -1287,7 +1287,7 @@ function App() {
     return (
       <StudioRuntime
         viewer={bootstrap.viewer}
-        onOpenTeamConsole={() => moveToSurface('team_console')}
+        onOpenAdminConsole={() => moveToSurface('admin_console')}
         onOpenLanding={() => moveToSurface('landing')}
         onOpenNewsMore={() => moveToSurface('news_more')}
         onSignOut={() => {
