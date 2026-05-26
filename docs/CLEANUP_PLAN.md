@@ -168,6 +168,24 @@ ALTER TABLE screenwire_project_assets RENAME TO morpheuswire_project_assets;
 4. Remove old `SCREENWIRE_*` from Railway dashboard.
 5. Final deploy.
 
+##### Execution status
+
+Railway has far fewer `SCREENWIRE_*` vars set than the codebase reads — only
+17 distinct keys across the two services (web: 8, worker: 9, dev/prod values
+identical). The other ~96 `SCREENWIRE_*` references the audit found rely on
+code defaults and never need a Railway entry.
+
+| Step | Env | Date | Result |
+|------|-----|------|--------|
+| 1. Add `MORPHEUSWIRE_*` siblings to all 17 Railway keys | **dev** | 2026-05-26 | ✅ All 17 sets verified; every pair value-identical to its `SCREENWIRE_*` sibling. |
+| 2. Redeploy dev to pick up new vars | **dev** | 2026-05-26 | ✅ `web` + `worker` redeployed on commit `11aa6457` (PR #114 merge). Both `SUCCESS`. |
+| 3. Validate dev (`/health`, `/api/demo/featured`, error scan) | **dev** | 2026-05-26 | ✅ `/health` 200 with all services configured; `/api/demo/featured` 200 returning 19 cast / 11 frames / saved walkthrough config; zero `Traceback` or `ImportError` in fresh logs. |
+| 1. Add `MORPHEUSWIRE_*` siblings | **production** | — | ⏳ Pending explicit go-ahead. |
+| 2. Redeploy production | **production** | — | ⏳ Pending. |
+| 3. Migrate Python callsites file-by-file (Phase C.1.x) | both | — | ⏳ Pending — independent PR(s). |
+| 4. Remove legacy `SCREENWIRE_*` from Railway | both | — | ⏳ Final, only after callsite migration done. |
+| 5. Drop alias layer (`core/env_compat.py`) | both | — | ⏳ Final, after step 4. |
+
 #### C.2 team_console → adminconsole (Admin Console)
 
 **Parallel to C.1 but smaller surface:**
