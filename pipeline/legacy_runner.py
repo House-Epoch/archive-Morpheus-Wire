@@ -1023,21 +1023,11 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
 # Phase runners
 # ---------------------------------------------------------------------------
 
-def phase_0_verify(dry_run: bool) -> dict:
-    """Phase 0 -- Scaffold already complete. Verify structure."""
-    return run_phase_0(
-        Phase0Context(
-            project_dir=PROJECT_DIR,
-            manifest_path=MANIFEST_PATH,
-            read_manifest=read_manifest,
-            fail=fail,
-            log_header=log_header,
-            log_ok=log_ok,
-            log_warn=log_warn,
-            emit_substage=emit_substage,
-        ),
-        dry_run=dry_run,
-    )
+# phase_0_verify body moved to pipeline.phases.phase_0_onboard per B.2 slice 12.
+# main() calls _phase_0_onboard.setup_phase_0(...) at boot so the no-arg driver
+# can resolve PROJECT_DIR / MANIFEST_PATH off the active state. Re-export here
+# so pipeline.orchestrator.PHASE_DISPATCH dispatch via getattr(runner, name) hits.
+from pipeline.phases.phase_0_onboard import phase_0_verify  # noqa: E402
 
 
 def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
@@ -2866,6 +2856,8 @@ def main() -> None:
         debug=_PIPELINE_LOGGER.debug,
     )
     _agent_invoker.setup_agent_invoker(project_dir=PROJECT_DIR)
+    from pipeline.phases import phase_0_onboard as _phase_0_onboard  # noqa: E402
+    _phase_0_onboard.setup_phase_0(project_dir=PROJECT_DIR, manifest_path=MANIFEST_PATH)
 
     PIPELINE_RUN_ID = os.environ.get(RUN_ID_ENV) or generate_run_id()
     os.environ[RUN_ID_ENV] = PIPELINE_RUN_ID
