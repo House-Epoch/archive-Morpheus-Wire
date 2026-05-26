@@ -386,6 +386,8 @@ def _featured_walkthrough_config(row: dict[str, Any]) -> dict[str, list[str]]:
         "timelineFrameIds": _clean_walkthrough_ids(config.get("timelineFrameIds")),
         "clipFrameIds": _clean_walkthrough_ids(config.get("clipFrameIds")),
         "referenceCastIds": _clean_walkthrough_ids(config.get("referenceCastIds")),
+        "referenceLocationIds": _clean_walkthrough_ids(config.get("referenceLocationIds")),
+        "referencePropIds": _clean_walkthrough_ids(config.get("referencePropIds")),
     }
 
 
@@ -692,6 +694,7 @@ async def _build_public_demo_manifest(
     deps: GatewayPublicDependencies,
     *,
     frame_limit: int = 12,
+    apply_walkthrough_filter: bool = True,
 ) -> dict[str, Any]:
     manifest = _load_json(deps, project_dir / "project_manifest.json", {})
     graph = _load_json(deps, project_dir / "graph" / "narrative_graph.json", {})
@@ -750,20 +753,24 @@ async def _build_public_demo_manifest(
         remote_asset_urls=remote_asset_urls,
     )
     walkthrough_config = _featured_walkthrough_config(row)
-    selected_timeline = _filtered_by_ids(timeline, walkthrough_config["timelineFrameIds"])
-    if selected_timeline:
-        timeline = [
-            {
-                **frame,
-                "sequence": index,
-            }
-            for index, frame in enumerate(selected_timeline, start=1)
-        ]
-    clip_source_timeline = _filtered_by_ids(timeline, walkthrough_config["clipFrameIds"])
-    if not clip_source_timeline and not walkthrough_config["clipFrameIds"]:
-        clip_source_timeline = timeline
-    clip_timeline = [frame for frame in clip_source_timeline if frame.get("videoUrl")]
-    selected_reference_cast = _filtered_by_ids(cast, walkthrough_config["referenceCastIds"])
+    if apply_walkthrough_filter:
+        selected_timeline = _filtered_by_ids(timeline, walkthrough_config["timelineFrameIds"])
+        if selected_timeline:
+            timeline = [
+                {
+                    **frame,
+                    "sequence": index,
+                }
+                for index, frame in enumerate(selected_timeline, start=1)
+            ]
+        clip_source_timeline = _filtered_by_ids(timeline, walkthrough_config["clipFrameIds"])
+        if not clip_source_timeline and not walkthrough_config["clipFrameIds"]:
+            clip_source_timeline = timeline
+        clip_timeline = [frame for frame in clip_source_timeline if frame.get("videoUrl")]
+        selected_reference_cast = _filtered_by_ids(cast, walkthrough_config["referenceCastIds"])
+    else:
+        clip_timeline = [frame for frame in timeline if frame.get("videoUrl")]
+        selected_reference_cast = cast
     locations = _build_entity_rows(
         project_dir,
         manifest.get("locations", []) if isinstance(manifest.get("locations"), list) else [],
@@ -788,6 +795,12 @@ async def _build_public_demo_manifest(
         timeline_key="propIds",
         remote_asset_urls=remote_asset_urls,
     )
+    if apply_walkthrough_filter:
+        selected_reference_locations = _filtered_by_ids(locations, walkthrough_config["referenceLocationIds"])
+        selected_reference_props = _filtered_by_ids(props, walkthrough_config["referencePropIds"])
+    else:
+        selected_reference_locations = locations
+        selected_reference_props = props
 
     overview_video_url = _first_media_url(
         project_dir,
@@ -841,8 +854,13 @@ async def _build_public_demo_manifest(
             "timelineFrameIds": [str(frame.get("id") or "") for frame in timeline],
             "clipFrameIds": [str(frame.get("id") or "") for frame in clip_timeline],
             "referenceCastIds": [str(entity.get("id") or "") for entity in selected_reference_cast],
+            "referenceLocationIds": [str(entity.get("id") or "") for entity in selected_reference_locations],
+            "referencePropIds": [str(entity.get("id") or "") for entity in selected_reference_props],
             "referenceCast": selected_reference_cast,
+            "referenceLocations": selected_reference_locations,
+            "referenceProps": selected_reference_props,
             "clips": clip_timeline,
+            "savedConfig": walkthrough_config,
         },
         "overviewVideoUrl": overview_video_url,
         "coverImageUrl": cover_image_url,
@@ -866,6 +884,38 @@ async def public_featured_demo_project(
     if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
         raise HTTPException(status_code=404, detail="featured_demo_project_artifacts_missing")
     return await _build_public_demo_manifest(setting, project_dir, deps)
+
+
+async def build_admin_demo_media_pool(
+    *,
+    deps: GatewayPublicDependencies,
+) -> dict[str, Any]:
+    """Return the unfiltered featured-demo media pool for the admin config UI.
+
+    Mirrors :func:`public_featured_demo_project` but skips the walkthrough
+    filter pass and removes the public 12-frame cap so the Team Console can
+    show every frame/clip/cast/location/prop the project actually contains.
+    """
+    setting = await _fetch_featured_demo_setting(deps)
+    if not setting:
+        raise HTTPException(status_code=404, detail="featured_demo_project_not_configured")
+
+    project_dir = _selected_demo_project_dir(setting, deps)
+    if project_dir is None:
+        return {**_build_minimal_demo_manifest(setting), "walkthrough_config": _featured_walkthrough_config(setting)}
+    if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
+        await _hydrate_selected_demo_scaffold(setting, project_dir, deps)
+    if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
+        raise HTTPException(status_code=404, detail="featured_demo_project_artifacts_missing")
+    pool = await _build_public_demo_manifest(
+        setting,
+        project_dir,
+        deps,
+        frame_limit=10_000,
+        apply_walkthrough_filter=False,
+    )
+    pool["walkthrough_config"] = _featured_walkthrough_config(setting)
+    return pool
 
 
 async def public_featured_demo_file(

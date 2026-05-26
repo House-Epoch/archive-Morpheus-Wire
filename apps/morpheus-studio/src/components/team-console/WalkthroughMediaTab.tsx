@@ -1,94 +1,104 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Film, Info, RefreshCw, Save, Users, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Film,
+  GripVertical,
+  Info,
+  MapPin,
+  Package,
+  Play,
+  RefreshCw,
+  Save,
+  Users,
+  X,
+} from 'lucide-react';
 import {
   fetchDemoProjectSetting,
+  fetchDemoProjectMediaPool,
   updateDemoProjectWalkthroughConfig,
+  type DemoMediaPool,
+  type DemoMediaPoolEntity,
+  type DemoMediaPoolFrame,
   type DemoProjectSetting,
   type DemoWalkthroughConfig,
 } from '../../lib/teamConsoleApi';
 
-interface FeaturedDemoEntity {
-  id: string;
-  name: string;
-  role?: string;
-  description?: string;
-  imageUrl?: string | null;
-  thumbnailUrl?: string | null;
-  imageKind?: string;
-}
+type BlockKey =
+  | 'timelineFrameIds'
+  | 'clipFrameIds'
+  | 'referenceCastIds'
+  | 'referenceLocationIds'
+  | 'referencePropIds';
 
-interface FeaturedDemoFrame {
+interface PoolItem {
   id: string;
-  sequence: number;
   label: string;
-  beat?: string;
-  imageUrl?: string | null;
+  sublabel?: string;
   thumbnailUrl?: string | null;
-  videoPath?: string | null;
-  videoUrl?: string | null;
-  duration?: number;
 }
 
-interface FeaturedDemoManifest {
-  title: string;
-  sourceProjectId?: string;
-  projectPath?: string;
-  entities: {
-    cast: FeaturedDemoEntity[];
-    locations: FeaturedDemoEntity[];
-    props: FeaturedDemoEntity[];
-  };
-  timeline: FeaturedDemoFrame[];
-  walkthrough?: {
-    timelineFrameIds?: string[];
-    clipFrameIds?: string[];
-    referenceCastIds?: string[];
-  };
-}
+const EMPTY_CONFIG: DemoWalkthroughConfig = {
+  timelineFrameIds: [],
+  clipFrameIds: [],
+  referenceCastIds: [],
+  referenceLocationIds: [],
+  referencePropIds: [],
+};
 
-const DEMO_MANIFEST_URLS = ['/api/demo/featured', '/demo/featured/manifest.json'];
-
-function thumbnailForFrame(frame: FeaturedDemoFrame): string | null {
+function frameThumb(frame: DemoMediaPoolFrame): string | null {
   return frame.thumbnailUrl || frame.imageUrl || null;
 }
 
-function thumbnailForEntity(entity: FeaturedDemoEntity): string | null {
+function entityThumb(entity: DemoMediaPoolEntity): string | null {
   return entity.thumbnailUrl || entity.imageUrl || null;
 }
 
-function idsFromMetadata(setting: DemoProjectSetting | null): DemoWalkthroughConfig {
-  const metadata = setting?.metadata && typeof setting.metadata === 'object' ? setting.metadata : {};
-  const rawConfig = metadata.walkthrough_config;
-  const config = rawConfig && typeof rawConfig === 'object' && !Array.isArray(rawConfig)
-    ? rawConfig as Record<string, unknown>
-    : {};
-  const list = (value: unknown) => Array.isArray(value)
-    ? value.map((item) => String(item || '').trim()).filter(Boolean)
-    : [];
-  return {
-    timelineFrameIds: list(config.timelineFrameIds),
-    clipFrameIds: list(config.clipFrameIds),
-    referenceCastIds: list(config.referenceCastIds),
-  };
+function framesToPool(frames: DemoMediaPoolFrame[]): PoolItem[] {
+  return frames.map((frame) => ({
+    id: frame.id,
+    label: frame.label,
+    sublabel: frame.beat || `${Math.round(frame.duration || 4)}s`,
+    thumbnailUrl: frameThumb(frame),
+  }));
 }
 
-function mergeManifestFallback(setting: DemoProjectSetting | null, manifest: FeaturedDemoManifest | null): DemoWalkthroughConfig {
-  const saved = idsFromMetadata(setting);
-  return {
-    timelineFrameIds: saved.timelineFrameIds.length
-      ? saved.timelineFrameIds
-      : manifest?.walkthrough?.timelineFrameIds ?? manifest?.timeline.map((frame) => frame.id) ?? [],
-    clipFrameIds: saved.clipFrameIds.length
-      ? saved.clipFrameIds
-      : manifest?.walkthrough?.clipFrameIds ?? manifest?.timeline.filter((frame) => frame.videoUrl).map((frame) => frame.id) ?? [],
-    referenceCastIds: saved.referenceCastIds.length
-      ? saved.referenceCastIds
-      : manifest?.walkthrough?.referenceCastIds ?? manifest?.entities.cast.slice(0, 4).map((entity) => entity.id) ?? [],
-  };
+function clipFramesToPool(frames: DemoMediaPoolFrame[]): PoolItem[] {
+  return frames
+    .filter((frame) => frame.videoUrl)
+    .map((frame) => ({
+      id: frame.id,
+      label: frame.label,
+      sublabel: frame.videoPath || 'Generated clip',
+      thumbnailUrl: frameThumb(frame),
+    }));
 }
 
-function toggleId(ids: string[], id: string): string[] {
-  return ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id];
+function entitiesToPool(entities: DemoMediaPoolEntity[]): PoolItem[] {
+  return entities.map((entity) => ({
+    id: entity.id,
+    label: entity.name,
+    sublabel: entity.role || entity.description || '',
+    thumbnailUrl: entityThumb(entity),
+  }));
+}
+
+function arraysEqual(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function configsEqual(a: DemoWalkthroughConfig, b: DemoWalkthroughConfig): boolean {
+  return (
+    arraysEqual(a.timelineFrameIds, b.timelineFrameIds) &&
+    arraysEqual(a.clipFrameIds, b.clipFrameIds) &&
+    arraysEqual(a.referenceCastIds, b.referenceCastIds) &&
+    arraysEqual(a.referenceLocationIds, b.referenceLocationIds) &&
+    arraysEqual(a.referencePropIds, b.referencePropIds)
+  );
 }
 
 export function WalkthroughMediaTab({
@@ -99,84 +109,54 @@ export function WalkthroughMediaTab({
   accessToken: string;
 }) {
   const [demoProject, setDemoProject] = useState<DemoProjectSetting | null>(null);
-  const [manifest, setManifest] = useState<FeaturedDemoManifest | null>(null);
-  const [config, setConfig] = useState<DemoWalkthroughConfig>({
-    timelineFrameIds: [],
-    clipFrameIds: [],
-    referenceCastIds: [],
-  });
-  const [timelineStart, setTimelineStart] = useState(0);
-  const [timelineEnd, setTimelineEnd] = useState(0);
+  const [pool, setPool] = useState<DemoMediaPool | null>(null);
+  const [config, setConfig] = useState<DemoWalkthroughConfig>(EMPTY_CONFIG);
+  const [savedConfig, setSavedConfig] = useState<DemoWalkthroughConfig>(EMPTY_CONFIG);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
 
-  const frames = useMemo(() => manifest?.timeline ?? [], [manifest]);
-  const cast = useMemo(() => manifest?.entities.cast ?? [], [manifest]);
-  const videoFrames = useMemo(() => frames.filter((frame) => frame.videoUrl), [frames]);
+  const updateBlock = useCallback((key: BlockKey, ids: string[]) => {
+    setConfig((current) => ({ ...current, [key]: ids }));
+    setSavedMessage(null);
+  }, []);
 
-  const loadConfiguration = useCallback(async () => {
+  const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
     setSavedMessage(null);
     try {
       const settingResult = await fetchDemoProjectSetting(teamId, { accessToken });
-      const nextSetting = settingResult.demo_project;
-      setDemoProject(nextSetting);
-      if (!nextSetting) {
-        setManifest(null);
-        setConfig({ timelineFrameIds: [], clipFrameIds: [], referenceCastIds: [] });
-        setTimelineStart(0);
-        setTimelineEnd(0);
+      const setting = settingResult.demo_project;
+      setDemoProject(setting);
+      if (!setting) {
+        setPool(null);
+        setConfig(EMPTY_CONFIG);
+        setSavedConfig(EMPTY_CONFIG);
         return;
       }
-
-      let lastError: Error | null = null;
-      let nextManifest: FeaturedDemoManifest | null = null;
-      for (const url of DEMO_MANIFEST_URLS) {
-        try {
-          const response = await fetch(url);
-          if (!response.ok) throw new Error(`${url} HTTP ${response.status}`);
-          nextManifest = await response.json() as FeaturedDemoManifest;
-          break;
-        } catch (err) {
-          lastError = err as Error;
-        }
-      }
-      if (!nextManifest) {
-        throw lastError || new Error('Featured demo manifest unavailable');
-      }
-      setManifest(nextManifest);
-      const nextConfig = mergeManifestFallback(nextSetting, nextManifest);
-      setConfig(nextConfig);
-      const indexes = nextConfig.timelineFrameIds
-        .map((id) => nextManifest.timeline.findIndex((frame) => frame.id === id))
-        .filter((index) => index >= 0);
-      setTimelineStart(indexes.length ? Math.min(...indexes) : 0);
-      setTimelineEnd(indexes.length ? Math.max(...indexes) : Math.max(0, nextManifest.timeline.length - 1));
+      const poolResult = await fetchDemoProjectMediaPool(teamId, { accessToken });
+      setPool(poolResult);
+      const next: DemoWalkthroughConfig = {
+        timelineFrameIds: poolResult.walkthrough_config?.timelineFrameIds ?? [],
+        clipFrameIds: poolResult.walkthrough_config?.clipFrameIds ?? [],
+        referenceCastIds: poolResult.walkthrough_config?.referenceCastIds ?? [],
+        referenceLocationIds: poolResult.walkthrough_config?.referenceLocationIds ?? [],
+        referencePropIds: poolResult.walkthrough_config?.referencePropIds ?? [],
+      };
+      setConfig(next);
+      setSavedConfig(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load walkthrough configuration');
+      setError(err instanceof Error ? err.message : 'Failed to load walkthrough media pool');
     } finally {
       setLoading(false);
     }
   }, [accessToken, teamId]);
 
   useEffect(() => {
-    void loadConfiguration();
-  }, [loadConfiguration]);
-
-  const applyTimelineRange = useCallback((start: number, end: number) => {
-    const min = Math.min(start, end);
-    const max = Math.max(start, end);
-    setTimelineStart(min);
-    setTimelineEnd(max);
-    setConfig((current) => ({
-      ...current,
-      timelineFrameIds: frames.slice(min, max + 1).map((frame) => frame.id),
-    }));
-    setSavedMessage(null);
-  }, [frames]);
+    void loadAll();
+  }, [loadAll]);
 
   const handleSave = useCallback(async () => {
     setSaving(true);
@@ -185,6 +165,7 @@ export function WalkthroughMediaTab({
     try {
       const result = await updateDemoProjectWalkthroughConfig(teamId, config, { accessToken });
       setDemoProject(result.demo_project);
+      setSavedConfig(config);
       setSavedMessage('Walkthrough media selections saved.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save walkthrough configuration');
@@ -192,6 +173,17 @@ export function WalkthroughMediaTab({
       setSaving(false);
     }
   }, [accessToken, config, teamId]);
+
+  const dirty = !configsEqual(config, savedConfig);
+
+  const framePool = useMemo<PoolItem[]>(() => (pool ? framesToPool(pool.timeline) : []), [pool]);
+  const clipPool = useMemo<PoolItem[]>(() => (pool ? clipFramesToPool(pool.timeline) : []), [pool]);
+  const castPool = useMemo<PoolItem[]>(() => (pool ? entitiesToPool(pool.entities.cast) : []), [pool]);
+  const locationPool = useMemo<PoolItem[]>(
+    () => (pool ? entitiesToPool(pool.entities.locations) : []),
+    [pool],
+  );
+  const propPool = useMemo<PoolItem[]>(() => (pool ? entitiesToPool(pool.entities.props) : []), [pool]);
 
   if (!demoProject && !loading && !error) {
     return (
@@ -208,16 +200,29 @@ export function WalkthroughMediaTab({
         <div>
           <p className="team-console-eyebrow">Landing walkthrough</p>
           <h3>Walkthrough Media</h3>
-          <p>Select which project frames, clips, and cast references appear in the public walkthrough blocks.</p>
+          <p>
+            Pick which media render in each block of the public landing walkthrough. Drag selections to
+            reorder. The first cast selection is the dragged-and-dropped reference image.
+          </p>
         </div>
         <div className="team-console-usage-header-controls">
-          <button className="team-console-usage-refresh" type="button" onClick={() => void loadConfiguration()} disabled={loading}>
+          <button
+            className="team-console-usage-refresh"
+            type="button"
+            onClick={() => void loadAll()}
+            disabled={loading || saving}
+          >
             <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
             Refresh
           </button>
-          <button className="team-console-usage-refresh is-primary" type="button" onClick={() => void handleSave()} disabled={saving || loading || !manifest}>
+          <button
+            className="team-console-usage-refresh is-primary"
+            type="button"
+            onClick={() => void handleSave()}
+            disabled={saving || loading || !pool || !dirty}
+          >
             <Save size={14} />
-            {saving ? 'Saving…' : 'Save selections'}
+            {saving ? 'Saving…' : dirty ? 'Save selections' : 'Saved'}
           </button>
         </div>
       </div>
@@ -242,153 +247,412 @@ export function WalkthroughMediaTab({
         <div className="team-console-section-heading">
           <div>
             <p className="team-console-eyebrow">Selected project</p>
-            <h3>{manifest?.title || demoProject?.title || demoProject?.project_id || 'Featured demo'}</h3>
+            <h3>{pool?.title || demoProject?.title || demoProject?.project_id || 'Featured demo'}</h3>
             <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
-              {demoProject?.source_type?.replace('_', ' ')} · {manifest?.projectPath || demoProject?.project_path}
+              {demoProject?.source_type?.replace('_', ' ')} · {pool?.projectPath || demoProject?.project_path}
             </p>
           </div>
-          <span className="team-console-badge" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
-            {frames.length} frames
-          </span>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <span className="team-console-badge" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+              {pool?.timeline.length ?? 0} frames
+            </span>
+            <span className="team-console-badge" style={{ background: 'rgba(168,85,247,0.12)', color: '#7c3aed' }}>
+              {pool?.entities.cast.length ?? 0} cast
+            </span>
+          </div>
         </div>
       </section>
 
-      <section className="team-console-card">
-        <div className="team-console-section-heading">
-          <div>
-            <p className="team-console-eyebrow">Timeline block</p>
-            <h3>Frame range</h3>
-            <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
-              Choose the contiguous storyboard range shown in the landing timeline.
-            </p>
-          </div>
-        </div>
-        <div className="team-console-walkthrough-range-grid">
-          <label>
-            Start frame
-            <input
-              type="range"
-              min={0}
-              max={Math.max(0, frames.length - 1)}
-              value={timelineStart}
-              onChange={(event) => applyTimelineRange(Number(event.target.value), timelineEnd)}
-              disabled={frames.length === 0}
-            />
-            <span>{frames[timelineStart]?.label || 'No frames'}</span>
-          </label>
-          <label>
-            End frame
-            <input
-              type="range"
-              min={0}
-              max={Math.max(0, frames.length - 1)}
-              value={timelineEnd}
-              onChange={(event) => applyTimelineRange(timelineStart, Number(event.target.value))}
-              disabled={frames.length === 0}
-            />
-            <span>{frames[timelineEnd]?.label || 'No frames'}</span>
-          </label>
-        </div>
-        <div className="team-console-walkthrough-frame-grid">
-          {frames.map((frame) => {
-            const selected = config.timelineFrameIds.includes(frame.id);
-            return (
-              <button
-                className={`team-console-walkthrough-media-card ${selected ? 'is-selected' : ''}`.trim()}
-                type="button"
-                key={frame.id}
-                onClick={() => {
-                  setConfig((current) => ({
-                    ...current,
-                    timelineFrameIds: toggleId(current.timelineFrameIds, frame.id),
-                  }));
-                  setSavedMessage(null);
-                }}
-              >
-                {thumbnailForFrame(frame) ? <img src={thumbnailForFrame(frame) || ''} alt="" /> : <Film size={18} />}
-                <strong>{frame.label}</strong>
-                <span>{frame.beat || `${Math.round(frame.duration || 4)}s`}</span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+      <WalkthroughLivePreview pool={pool} config={config} />
 
-      <section className="team-console-card">
-        <div className="team-console-section-heading">
-          <div>
-            <p className="team-console-eyebrow">Clip playback</p>
-            <h3>Video clips</h3>
-            <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
-              Select the generated clips that auto-play in the walkthrough video block.
-            </p>
-          </div>
-        </div>
-        <div className="team-console-walkthrough-frame-grid">
-          {videoFrames.length ? videoFrames.map((frame) => {
-            const selected = config.clipFrameIds.includes(frame.id);
-            return (
-              <button
-                className={`team-console-walkthrough-media-card ${selected ? 'is-selected' : ''}`.trim()}
-                type="button"
-                key={`clip-${frame.id}`}
-                onClick={() => {
-                  setConfig((current) => ({
-                    ...current,
-                    clipFrameIds: toggleId(current.clipFrameIds, frame.id),
-                  }));
-                  setSavedMessage(null);
-                }}
-              >
-                {thumbnailForFrame(frame) ? <img src={thumbnailForFrame(frame) || ''} alt="" /> : <Film size={18} />}
-                <strong>{frame.label}</strong>
-                <span>{frame.videoPath || 'Generated clip'}</span>
-              </button>
-            );
-          }) : (
-            <div className="team-console-usage-empty">
-              <Film size={20} />
-              <p>No generated clips are available on this demo project yet.</p>
-            </div>
-          )}
-        </div>
-      </section>
+      <BlockEditor
+        eyebrow="Storyboard"
+        title="Timeline frames"
+        description="Frames rendered in the landing storyboard timeline, in this order."
+        pool={framePool}
+        selectedIds={config.timelineFrameIds}
+        onChange={(ids) => updateBlock('timelineFrameIds', ids)}
+        cardKind="frame"
+      />
+      <BlockEditor
+        eyebrow="Video"
+        title="Clips for playback"
+        description="Generated clips that auto-play in the walkthrough video block."
+        pool={clipPool}
+        selectedIds={config.clipFrameIds}
+        onChange={(ids) => updateBlock('clipFrameIds', ids)}
+        cardKind="frame"
+        emptyPoolMessage="No frames with generated video are available on this project yet."
+      />
+      <BlockEditor
+        eyebrow="References"
+        title="Cast"
+        description="First cast member is shown as the dragged reference image; the rest appear as generated references."
+        pool={castPool}
+        selectedIds={config.referenceCastIds}
+        onChange={(ids) => updateBlock('referenceCastIds', ids)}
+        cardKind="entity"
+        firstSelectedLabel="Dragged reference image"
+      />
+      <BlockEditor
+        eyebrow="References"
+        title="Locations"
+        description="Locations rendered in the landing reference strip."
+        pool={locationPool}
+        selectedIds={config.referenceLocationIds}
+        onChange={(ids) => updateBlock('referenceLocationIds', ids)}
+        cardKind="entity"
+      />
+      <BlockEditor
+        eyebrow="References"
+        title="Props"
+        description="Props rendered in the landing reference strip."
+        pool={propPool}
+        selectedIds={config.referencePropIds}
+        onChange={(ids) => updateBlock('referencePropIds', ids)}
+        cardKind="entity"
+      />
+    </div>
+  );
+}
 
-      <section className="team-console-card">
-        <div className="team-console-section-heading">
-          <div>
-            <p className="team-console-eyebrow">Reference block</p>
-            <h3>Cast references</h3>
-            <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
-              The first selected cast member becomes the dragged-and-dropped image; following selections render as generated references.
-            </p>
-          </div>
+function BlockEditor({
+  eyebrow,
+  title,
+  description,
+  pool,
+  selectedIds,
+  onChange,
+  cardKind,
+  firstSelectedLabel,
+  emptyPoolMessage,
+}: {
+  eyebrow: string;
+  title: string;
+  description: string;
+  pool: PoolItem[];
+  selectedIds: string[];
+  onChange(ids: string[]): void;
+  cardKind: 'frame' | 'entity';
+  firstSelectedLabel?: string;
+  emptyPoolMessage?: string;
+}) {
+  const byId = useMemo(() => new Map(pool.map((item) => [item.id, item])), [pool]);
+  const selectedItems = useMemo(
+    () => selectedIds.map((id) => byId.get(id)).filter((item): item is PoolItem => Boolean(item)),
+    [byId, selectedIds],
+  );
+  const unselectedItems = useMemo(() => {
+    const selectedSet = new Set(selectedIds);
+    return pool.filter((item) => !selectedSet.has(item.id));
+  }, [pool, selectedIds]);
+
+  const dragIndexRef = useRef<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+
+  const handleAdd = useCallback(
+    (id: string) => {
+      if (selectedIds.includes(id)) return;
+      onChange([...selectedIds, id]);
+    },
+    [onChange, selectedIds],
+  );
+  const handleRemove = useCallback(
+    (id: string) => {
+      onChange(selectedIds.filter((item) => item !== id));
+    },
+    [onChange, selectedIds],
+  );
+
+  const handleDragStart = useCallback((event: DragEvent<HTMLDivElement>, index: number) => {
+    dragIndexRef.current = index;
+    event.dataTransfer.effectAllowed = 'move';
+    // Required for Firefox to initiate drag
+    event.dataTransfer.setData('text/plain', String(index));
+  }, []);
+  const handleDragOver = useCallback((event: DragEvent<HTMLDivElement>, index: number) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setDragOverIndex(index);
+  }, []);
+  const handleDrop = useCallback(
+    (event: DragEvent<HTMLDivElement>, dropIndex: number) => {
+      event.preventDefault();
+      const fromIndex = dragIndexRef.current;
+      dragIndexRef.current = null;
+      setDragOverIndex(null);
+      if (fromIndex == null || fromIndex === dropIndex) return;
+      const next = selectedIds.slice();
+      const [moved] = next.splice(fromIndex, 1);
+      const insertAt = fromIndex < dropIndex ? dropIndex : dropIndex;
+      next.splice(insertAt, 0, moved);
+      onChange(next);
+    },
+    [onChange, selectedIds],
+  );
+  const handleDragEnd = useCallback(() => {
+    dragIndexRef.current = null;
+    setDragOverIndex(null);
+  }, []);
+
+  return (
+    <section className="team-console-card team-console-block-editor">
+      <div className="team-console-section-heading">
+        <div>
+          <p className="team-console-eyebrow">{eyebrow}</p>
+          <h3>{title}</h3>
+          <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>{description}</p>
         </div>
-        <div className="team-console-walkthrough-cast-grid">
-          {cast.map((entity) => {
-            const selected = config.referenceCastIds.includes(entity.id);
-            const firstSelected = config.referenceCastIds[0] === entity.id;
-            return (
-              <button
-                className={`team-console-walkthrough-media-card ${selected ? 'is-selected' : ''}`.trim()}
-                type="button"
-                key={entity.id}
-                onClick={() => {
-                  setConfig((current) => ({
-                    ...current,
-                    referenceCastIds: toggleId(current.referenceCastIds, entity.id),
-                  }));
-                  setSavedMessage(null);
-                }}
+        <span className="team-console-badge" style={{ background: 'rgba(34,197,94,0.12)', color: '#15803d' }}>
+          {selectedIds.length} selected
+        </span>
+      </div>
+
+      <div className="team-console-block-selected-header">
+        <span>Selected (in render order)</span>
+        {selectedItems.length === 0 ? <em>None — pick from the pool below.</em> : null}
+      </div>
+      <div
+        className={
+          cardKind === 'entity'
+            ? 'team-console-block-selected team-console-block-selected-entity'
+            : 'team-console-block-selected'
+        }
+      >
+        {selectedItems.map((item, index) => (
+          <div
+            key={`sel-${item.id}`}
+            className={`team-console-block-selected-chip ${dragOverIndex === index ? 'is-drag-over' : ''}`.trim()}
+            draggable
+            onDragStart={(event) => handleDragStart(event, index)}
+            onDragOver={(event) => handleDragOver(event, index)}
+            onDrop={(event) => handleDrop(event, index)}
+            onDragEnd={handleDragEnd}
+          >
+            <GripVertical size={14} className="team-console-block-grip" />
+            <span className="team-console-block-selected-thumb">
+              {item.thumbnailUrl ? (
+                <img src={item.thumbnailUrl} alt="" />
+              ) : cardKind === 'entity' ? (
+                <Users size={14} />
+              ) : (
+                <Film size={14} />
+              )}
+            </span>
+            <span className="team-console-block-selected-meta">
+              <strong>
+                {index + 1}. {item.label}
+              </strong>
+              <span>{index === 0 && firstSelectedLabel ? firstSelectedLabel : item.sublabel || ''}</span>
+            </span>
+            <button
+              type="button"
+              className="team-console-block-selected-remove"
+              onClick={() => handleRemove(item.id)}
+              aria-label={`Remove ${item.label}`}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <div className="team-console-block-pool-header">
+        <span>Pool · click to add</span>
+        <em>{unselectedItems.length} available</em>
+      </div>
+      {pool.length === 0 ? (
+        <div className="team-console-usage-empty">
+          {cardKind === 'entity' ? <Users size={20} /> : <Film size={20} />}
+          <p>{emptyPoolMessage || 'No items available for this block on the selected project.'}</p>
+        </div>
+      ) : (
+        <div
+          className={
+            cardKind === 'entity'
+              ? 'team-console-walkthrough-cast-grid'
+              : 'team-console-walkthrough-frame-grid'
+          }
+        >
+          {unselectedItems.map((item) => (
+            <button
+              key={`pool-${item.id}`}
+              type="button"
+              className="team-console-walkthrough-media-card"
+              onClick={() => handleAdd(item.id)}
+            >
+              {item.thumbnailUrl ? (
+                <img src={item.thumbnailUrl} alt="" />
+              ) : cardKind === 'entity' ? (
+                <Users size={18} />
+              ) : (
+                <Film size={18} />
+              )}
+              <strong>{item.label}</strong>
+              <span>{item.sublabel || ''}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function WalkthroughLivePreview({
+  pool,
+  config,
+}: {
+  pool: DemoMediaPool | null;
+  config: DemoWalkthroughConfig;
+}) {
+  const resolved = useMemo(() => {
+    if (!pool) {
+      return {
+        frames: [] as DemoMediaPoolFrame[],
+        clips: [] as DemoMediaPoolFrame[],
+        cast: [] as DemoMediaPoolEntity[],
+        locations: [] as DemoMediaPoolEntity[],
+        props: [] as DemoMediaPoolEntity[],
+      };
+    }
+    const framesById = new Map(pool.timeline.map((frame) => [frame.id, frame]));
+    const castById = new Map(pool.entities.cast.map((entity) => [entity.id, entity]));
+    const locationsById = new Map(pool.entities.locations.map((entity) => [entity.id, entity]));
+    const propsById = new Map(pool.entities.props.map((entity) => [entity.id, entity]));
+    const pick = <T,>(ids: string[], map: Map<string, T>) =>
+      ids.map((id) => map.get(id)).filter((item): item is T => Boolean(item));
+    const frames = config.timelineFrameIds.length
+      ? pick(config.timelineFrameIds, framesById)
+      : pool.timeline;
+    const clipsSource = config.clipFrameIds.length ? pick(config.clipFrameIds, framesById) : frames;
+    return {
+      frames,
+      clips: clipsSource.filter((frame) => frame.videoUrl),
+      cast: config.referenceCastIds.length ? pick(config.referenceCastIds, castById) : pool.entities.cast,
+      locations: config.referenceLocationIds.length
+        ? pick(config.referenceLocationIds, locationsById)
+        : pool.entities.locations,
+      props: config.referencePropIds.length
+        ? pick(config.referencePropIds, propsById)
+        : pool.entities.props,
+    };
+  }, [config, pool]);
+
+  return (
+    <section className="team-console-card team-console-walkthrough-preview-card">
+      <div className="team-console-section-heading">
+        <div>
+          <p className="team-console-eyebrow">Live preview</p>
+          <h3>Walkthrough render preview</h3>
+          <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
+            Reflects unsaved selections. The landing page will render these media after you save.
+          </p>
+        </div>
+      </div>
+
+      <div className="team-console-walkthrough-preview-block">
+        <header>
+          <Film size={14} />
+          <strong>Timeline ({resolved.frames.length})</strong>
+        </header>
+        {resolved.frames.length === 0 ? (
+          <p className="team-console-walkthrough-preview-empty">No timeline frames selected.</p>
+        ) : (
+          <div className="team-console-walkthrough-preview-strip">
+            {resolved.frames.slice(0, 24).map((frame, index) => (
+              <div className="team-console-walkthrough-preview-thumb" key={`prev-tl-${frame.id}`}>
+                {frameThumb(frame) ? (
+                  <img src={frameThumb(frame) || ''} alt="" />
+                ) : (
+                  <Film size={14} />
+                )}
+                <span>{String(index + 1).padStart(2, '0')}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="team-console-walkthrough-preview-block">
+        <header>
+          <Play size={14} />
+          <strong>Clip playback ({resolved.clips.length})</strong>
+        </header>
+        {resolved.clips.length === 0 ? (
+          <p className="team-console-walkthrough-preview-empty">No clips selected.</p>
+        ) : (
+          <div className="team-console-walkthrough-preview-strip">
+            {resolved.clips.slice(0, 12).map((frame) => (
+              <div
+                className="team-console-walkthrough-preview-thumb team-console-walkthrough-preview-thumb-video"
+                key={`prev-clip-${frame.id}`}
               >
-                {thumbnailForEntity(entity) ? <img src={thumbnailForEntity(entity) || ''} alt="" /> : <Users size={18} />}
+                {frameThumb(frame) ? (
+                  <img src={frameThumb(frame) || ''} alt="" />
+                ) : (
+                  <Play size={14} />
+                )}
+                <span>▶</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="team-console-walkthrough-preview-row">
+        <PreviewEntityBlock
+          icon={<Users size={14} />}
+          title="Cast"
+          entities={resolved.cast}
+          firstLabel="Dragged"
+        />
+        <PreviewEntityBlock icon={<MapPin size={14} />} title="Locations" entities={resolved.locations} />
+        <PreviewEntityBlock icon={<Package size={14} />} title="Props" entities={resolved.props} />
+      </div>
+    </section>
+  );
+}
+
+function PreviewEntityBlock({
+  icon,
+  title,
+  entities,
+  firstLabel,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  entities: DemoMediaPoolEntity[];
+  firstLabel?: string;
+}) {
+  return (
+    <div className="team-console-walkthrough-preview-block team-console-walkthrough-preview-block-entity">
+      <header>
+        {icon}
+        <strong>
+          {title} ({entities.length})
+        </strong>
+      </header>
+      {entities.length === 0 ? (
+        <p className="team-console-walkthrough-preview-empty">None selected.</p>
+      ) : (
+        <div className="team-console-walkthrough-preview-entity-strip">
+          {entities.slice(0, 8).map((entity, index) => (
+            <div className="team-console-walkthrough-preview-entity" key={`prev-ent-${entity.id}`}>
+              <span className="team-console-walkthrough-preview-entity-thumb">
+                {entityThumb(entity) ? (
+                  <img src={entityThumb(entity) || ''} alt="" />
+                ) : (
+                  <Users size={14} />
+                )}
+              </span>
+              <span className="team-console-walkthrough-preview-entity-meta">
                 <strong>{entity.name}</strong>
-                <span>{firstSelected ? 'Dragged image' : entity.imageKind === 'reference' ? 'Reference' : entity.role || 'Cast'}</span>
-              </button>
-            );
-          })}
+                <span>{index === 0 && firstLabel ? firstLabel : entity.role || ''}</span>
+              </span>
+            </div>
+          ))}
         </div>
-      </section>
+      )}
     </div>
   );
 }

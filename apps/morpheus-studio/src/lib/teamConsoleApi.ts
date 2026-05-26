@@ -535,6 +535,45 @@ export interface DemoWalkthroughConfig {
   timelineFrameIds: string[];
   clipFrameIds: string[];
   referenceCastIds: string[];
+  referenceLocationIds: string[];
+  referencePropIds: string[];
+}
+
+export interface DemoMediaPoolEntity {
+  id: string;
+  name: string;
+  role?: string;
+  description?: string;
+  imageUrl?: string | null;
+  thumbnailUrl?: string | null;
+  imageKind?: string;
+}
+
+export interface DemoMediaPoolFrame {
+  id: string;
+  sequence: number;
+  label: string;
+  beat?: string;
+  imageUrl?: string | null;
+  thumbnailUrl?: string | null;
+  videoPath?: string | null;
+  videoUrl?: string | null;
+  duration?: number;
+}
+
+export interface DemoMediaPool {
+  title: string;
+  summary?: string;
+  sourceProjectId?: string;
+  projectPath?: string;
+  counts?: { cast?: number; locations?: number; props?: number; frames?: number };
+  entities: {
+    cast: DemoMediaPoolEntity[];
+    locations: DemoMediaPoolEntity[];
+    props: DemoMediaPoolEntity[];
+  };
+  timeline: DemoMediaPoolFrame[];
+  walkthrough_config: DemoWalkthroughConfig;
 }
 
 export async function fetchDemoProjectSetting(
@@ -564,6 +603,13 @@ export async function updateDemoProjectWalkthroughConfig(
     method: 'PATCH',
     body: JSON.stringify({ walkthrough_config: walkthroughConfig }),
   });
+}
+
+export async function fetchDemoProjectMediaPool(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<DemoMediaPool> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/demo-project/media`, opts);
 }
 
 export async function setExternalDemoProject(

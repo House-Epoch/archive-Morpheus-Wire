@@ -97,6 +97,8 @@ def _normalize_walkthrough_config(value: Any) -> dict[str, Any]:
         "timelineFrameIds": _clean_config_id_list(config.get("timelineFrameIds")),
         "clipFrameIds": _clean_config_id_list(config.get("clipFrameIds")),
         "referenceCastIds": _clean_config_id_list(config.get("referenceCastIds")),
+        "referenceLocationIds": _clean_config_id_list(config.get("referenceLocationIds")),
+        "referencePropIds": _clean_config_id_list(config.get("referencePropIds")),
     }
 
 
@@ -187,6 +189,27 @@ async def get_demo_project_setting(
         },
     )
     return JSONResponse({"demo_project": rows[0] if rows else None})
+
+
+@router.get("/{team_id}/admin/demo-project/media")
+async def get_demo_project_media_pool(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Return the unfiltered media pool of the selected demo project.
+
+    The Walkthrough Media tab uses this so admins can pick from every frame,
+    clip, cast member, location, and prop the project contains — instead of
+    only what the current walkthrough_config would render publicly.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    from web.gateway_app import _gateway_public_dependencies
+    from web.routes.gateway_public import build_admin_demo_media_pool
+
+    pool = await build_admin_demo_media_pool(deps=_gateway_public_dependencies())
+    return JSONResponse(pool)
 
 
 @router.post("/{team_id}/admin/demo-project/platform")
