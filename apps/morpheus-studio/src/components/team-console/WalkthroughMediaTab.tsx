@@ -407,7 +407,9 @@ function BlockEditor({
       if (fromIndex == null || fromIndex === dropIndex) return;
       const next = selectedIds.slice();
       const [moved] = next.splice(fromIndex, 1);
-      const insertAt = fromIndex < dropIndex ? dropIndex : dropIndex;
+      // Removing the dragged item shifts everything after it left by one, so a
+      // downward drop targets dropIndex - 1 in the post-splice array.
+      const insertAt = fromIndex < dropIndex ? dropIndex - 1 : dropIndex;
       next.splice(insertAt, 0, moved);
       onChange(next);
     },
@@ -544,8 +546,14 @@ function buildSyntheticManifest(
     sequence: index + 1,
     label: `Frame ${String(index + 1).padStart(3, '0')}`,
   }));
+  // Match the backend: clips are derived from the *selected* timeline, not the
+  // full pool. A clip frame that isn't part of the selected timeline is dropped
+  // on the public page, so exclude it here too to keep the preview faithful.
+  const sequencedById = new Map(sequencedTimeline.map((frame) => [frame.id, frame]));
   const clipSource = config.clipFrameIds.length
-    ? pickFrames(config.clipFrameIds)
+    ? config.clipFrameIds
+        .map((id) => sequencedById.get(id))
+        .filter((f): f is DemoMediaPoolFrame => Boolean(f))
     : sequencedTimeline;
   const clipTimeline = clipSource.filter((frame) => frame.videoUrl);
   const referenceCast = config.referenceCastIds.length
