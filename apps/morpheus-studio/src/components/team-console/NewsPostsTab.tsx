@@ -7,7 +7,7 @@ import {
   deleteNewsPostV2,
   type NewsPostV2,
   type NewsPostBlock,
-} from '../../lib/teamConsoleApi';
+} from '../../lib/adminConsoleApi';
 
 export function NewsPostsTab({ teamId, accessToken }: { teamId: string; accessToken: string }) {
   const [posts, setPosts] = useState<NewsPostV2[]>([]);

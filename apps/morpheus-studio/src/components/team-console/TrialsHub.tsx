@@ -18,7 +18,7 @@ import {
   revokeTrial,
   type TrialGrant,
   type TrialInviteToken,
-} from '../../lib/teamConsoleApi';
+} from '../../lib/adminConsoleApi';
 
 interface TrialsHubProps {
   accessToken: string | null;

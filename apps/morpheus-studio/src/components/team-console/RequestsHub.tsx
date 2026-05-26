@@ -20,7 +20,7 @@ import {
   resolveRequest,
   type InboundRequest,
   type InboundRequestType,
-} from '../../lib/teamConsoleApi';
+} from '../../lib/adminConsoleApi';
 
 interface RequestsHubProps {
   accessToken: string | null;

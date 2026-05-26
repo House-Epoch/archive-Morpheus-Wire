@@ -17,7 +17,7 @@ import {
   listTeams,
   type MemberGrant,
   type TeamSummary,
-} from '../../lib/teamConsoleApi';
+} from '../../lib/adminConsoleApi';
 
 interface MembersHubProps {
   accessToken: string | null;

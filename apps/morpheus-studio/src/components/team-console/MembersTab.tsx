@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Users, UserPlus, Plus, X, AlertTriangle } from 'lucide-react';
-import { fetchExternalMembers, addMember, type ExternalMember, type AccessRequest } from '../../lib/teamConsoleApi';
+import { fetchExternalMembers, addMember, type ExternalMember, type AccessRequest } from '../../lib/adminConsoleApi';
 
 const MEMBER_ROLE_OPTIONS = [
   { value: 'basic', label: 'Basic' },

@@ -39,7 +39,7 @@ import {
   formatUsd,
   listTeams,
   teamExportCsvUrl,
-} from '../../lib/teamConsoleApi';
+} from '../../lib/adminConsoleApi';
 import type {
   InfraCostMtd,
   TeamOverview,
@@ -49,7 +49,7 @@ import type {
   TrendProject,
   UsageAlert,
   UsageJobRow,
-} from '../../lib/teamConsoleApi';
+} from '../../lib/adminConsoleApi';
 
 interface UsageHubProps {
   accessToken: string | null;

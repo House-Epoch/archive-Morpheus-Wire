@@ -8,7 +8,7 @@ import {
   triggerExpenseReportGeneration,
   type ExpenseReport,
   type PipelineReport,
-} from '../../lib/teamConsoleApi';
+} from '../../lib/adminConsoleApi';
 
 interface ReportsHubProps {
   accessToken: string | null;

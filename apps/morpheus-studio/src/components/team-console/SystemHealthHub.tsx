@@ -23,7 +23,7 @@ import {
   type ServiceHealth,
   type WindowStats,
   type WorkerHealthSignal,
-} from '../../lib/teamConsoleApi';
+} from '../../lib/adminConsoleApi';
 
 interface SystemHealthHubProps {
   accessToken: string | null;

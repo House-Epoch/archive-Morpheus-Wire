@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DollarSign } from 'lucide-react';
-import { fetchCostsOverview, fetchInfraCostsMtd, type CostsOverviewResponse } from '../../lib/teamConsoleApi';
+import { fetchCostsOverview, fetchInfraCostsMtd, type CostsOverviewResponse } from '../../lib/adminConsoleApi';
 
 export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken: string }) {
   const [overview, setOverview] = useState<CostsOverviewResponse | null>(null);

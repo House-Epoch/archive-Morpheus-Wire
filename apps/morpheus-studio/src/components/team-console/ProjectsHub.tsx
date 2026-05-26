@@ -22,7 +22,7 @@ import {
   type AdminProject,
   type DemoProjectSetting,
   type PlatformProject,
-} from '../../lib/teamConsoleApi';
+} from '../../lib/adminConsoleApi';
 
 interface ProjectsHubProps {
   accessToken: string | null;
