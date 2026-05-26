@@ -502,8 +502,8 @@ class BaseHandler(ABC):
         project_id = getattr(context, "project_id", None) if context else None
         team_id = getattr(context, "team_id", None) if context else None
         user_id = getattr(context, "user_id", None) if context else None
-        # Subprocess fallback: when the worker spawns run_pipeline.py and
-        # that subprocess calls Replicate, ContextVars don't survive the
+        # Subprocess fallback: when the worker spawns pipeline/orchestrator.py
+        # and that subprocess calls Replicate, ContextVars don't survive the
         # fork. The worker plants SCREENWIRE_CURRENT_* env vars on the
         # subprocess env precisely so per-project / per-user attribution
         # can be reconstructed here. Without this fallback every Replicate

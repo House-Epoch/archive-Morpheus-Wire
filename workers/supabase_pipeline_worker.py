@@ -145,7 +145,7 @@ def _parse_int_set_csv(raw: str, *, default: set[int]) -> set[int]:
 # a single worker container can safely dispatch N jobs in parallel. Cap
 # sized for Railway's default worker plan + upstream Replicate/xAI QPS;
 # raise when moving to bigger containers, lower when chasing rate-limit
-# 429s. Each in-flight job spawns a run_pipeline.py subprocess so RAM
+# 429s. Each in-flight job spawns a pipeline/orchestrator.py subprocess so RAM
 # and CPU scale linearly.
 MAX_CONCURRENT_JOBS = max(1, int(os.getenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS") or "4"))
 STALE_RUNNING_REQUEUE_SECONDS = max(
@@ -924,7 +924,7 @@ async def _current_job_row(persistence, project_id: str, job_key: str) -> dict |
     return await persistence.get_pipeline_job(project_id, job_key)
 
 
-# run_pipeline.py and the skills it spawns emit human log lines plus marker
+# pipeline/orchestrator.py and the skills it spawns emit human log lines plus marker
 # lines that carry structured progress payloads. We sniff for [SUBSTAGE] /
 # [ACTIVITY] / [CHECKPOINT] prefixes so the worker can build the rich payload
 # the UI consumes without needing a side channel.
@@ -936,7 +936,7 @@ async def _current_job_row(persistence, project_id: str, job_key: str) -> dict |
 #   [CHECKPOINT] kind=cast id=cast_morgan status=failed error_type=SAFETY_FILTER attempts=3
 _MARKER_PATTERN = re.compile(r"^\[(SUBSTAGE|ACTIVITY|CHECKPOINT)\]\s+(.*)$")
 _KV_PATTERN = re.compile(r'(\w+)=("([^"]*)"|(\S+))')
-# run_pipeline.py wraps subprocess output with ANSI dim codes and a
+# pipeline/orchestrator.py wraps subprocess output with ANSI dim codes and a
 # [label] prefix (e.g. "\x1b[2m[sw_generate_frame]\x1b[0m [CHECKPOINT] ...").
 # Strip both before marker parsing so [ACTIVITY]/[CHECKPOINT] lines are
 # recognised even after wrapping.
@@ -1664,7 +1664,7 @@ def _humanize_validator_message(detail: str) -> str:
     cleaned = re.sub(r"\s*Re-run with --fix.*$", "", cleaned, flags=re.IGNORECASE | re.DOTALL).strip()
     cleaned = re.sub(r"\s*Validator reported:\s*", " ", cleaned, flags=re.IGNORECASE).strip()
     return cleaned or text
-# `run_pipeline.py:fail()` print()s "FAIL: ..." to stdout and sys.exit(1),
+# `pipeline.legacy_runner.fail()` print()s "FAIL: ..." to stdout and sys.exit(1),
 # so these markers will only show up in the stdout corpus. The bucket
 # distinguishes a deterministic pipeline-level abort (missing skeleton,
 # unmet prerequisite, etc.) from a random Python exception — operators
@@ -1693,7 +1693,7 @@ _PYDANTIC_HEADER_RE = re.compile(
 _PYDANTIC_TYPE_SUFFIX_RE = re.compile(r"\s*\[type=[^\]]*\]\s*$")
 
 
-# Phase-4 partial checkpoint (2026-04-24): run_pipeline.py exits 42 when
+# Phase-4 partial checkpoint (2026-04-24): pipeline/orchestrator.py exits 42 when
 # Phase 4's reference-asset gate detects a partial checkpoint and writes
 # `manifest.phase_4.status='blocked'` via block_phase(). The worker MUST
 # treat this as a terminal, classified failure (not "unknown") so the UI
@@ -1723,13 +1723,13 @@ def _last_stderr_line_summary(
     sentence ("FAIL: Prerequisite not met...", "PaymentError: ...",
     "ValueError: ...") instead of structural noise.
 
-    `run_pipeline.py:fail()` writes "FAIL:" to stdout (not stderr) before
+    `pipeline.legacy_runner.fail()` writes "FAIL:" to stdout (not stderr) before
     sys.exit(1), so a pure-stderr scan misses the operator's first-line
     diagnostic on every pipeline-level abort. We prefer a "FAIL:" / known
     error-prefix line from either stream when present, then fall back to
     the last non-noise stderr line, then the last non-noise stdout line.
 
-    Strips ANSI color codes and the run_pipeline.py timestamp prefix
+    Strips ANSI color codes and the pipeline/orchestrator.py timestamp prefix
     (`[19:11:45]`) so the message reads cleanly when surfaced into the
     worker activity strip and the toast.error popup. Capped at 240 chars
     so it stays readable in a one-line UI surface — full context still
@@ -1812,7 +1812,7 @@ def _classify_failure_cause(
     case-insensitive substring on the joined tails. Precedence is the
     declaration order above.
 
-    stdout is included because ``run_pipeline.py:fail()`` writes
+    stdout is included because ``pipeline.legacy_runner.fail()`` writes
     ``FAIL: ...`` to stdout via print() before sys.exit(1). Without
     scanning stdout, deterministic pipeline-level aborts (missing
     skeleton, missing source script, unmet phase prerequisite) all
@@ -1820,7 +1820,7 @@ def _classify_failure_cause(
     them invisible in the UI failure strip and breaks the
     same-signature circuit breaker.
     """
-    # The phase-N blocked exits happen via sys.exit(42 | 43) in run_pipeline.py
+    # The phase-N blocked exits happen via sys.exit(42 | 43) in pipeline/orchestrator.py
     # right after block_phase() writes the manifest. They're deterministic,
     # not subprocess crashes — classify first so pydantic/replicate regex
     # markers on the preceding stderr can't hijack the bucket.
@@ -1868,7 +1868,7 @@ def _classify_failure_cause(
     # a "needs your input" banner instead of "unknown failure".
     if any(marker in joined_all for marker in _FAILURE_GRAPH_VALIDATION_MARKERS):
         return "graph_validation"
-    # Deterministic run_pipeline.fail() abort. Last-resort but distinct
+    # Deterministic pipeline.legacy_runner.fail() abort. Last-resort but distinct
     # from "unknown" so the UI can render the FAIL line as a known
     # actionable cause and the breaker can fingerprint it.
     if any(marker in joined_all for marker in _FAILURE_PIPELINE_FAIL_MARKERS):
@@ -1929,7 +1929,7 @@ async def _wait_for_internal_sidecar(
 ) -> bool:
     """Block until server.py's /health endpoint responds.
 
-    run_pipeline.py fans out to skills that POST to SW_SERVER_URL/internal/*.
+    pipeline/orchestrator.py fans out to skills that POST to SW_SERVER_URL/internal/*.
     If we enter the pipeline before the sidecar is bound the first skill gets
     ConnectionRefused and the job fails on every asset, leaving Railway logs
     full of red herrings. Poll briefly so the usual case (sidecar ready within
@@ -2599,7 +2599,7 @@ async def run_claimed_job(job: dict) -> None:
 
     # Pillar 1.3 — adopt the web-issued correlation_id (injected into
     # payload.correlation_id by server.py at dispatch time) so every log
-    # line, every pipeline_events row, and the downstream run_pipeline.py
+    # line, every pipeline_events row, and the downstream pipeline/orchestrator.py
     # subprocess observe the same trace ID. If the payload is missing one
     # (old queued jobs, direct claim for testing) we mint a fresh UUID4 so
     # the trace is always non-empty. The token is released at the end of
@@ -2858,12 +2858,12 @@ async def _run_claimed_job_body(
     # Enricher → Grok → Validator") doesn't crash with `UnicodeEncodeError`
     # on cp1252. Linux/Railway default to utf-8 so this is a no-op there.
     # Defense in depth — start-local.sh also exports these, but baking
-    # them into the subprocess env means a fresh `python run_pipeline.py`
+    # them into the subprocess env means a fresh `python pipeline/orchestrator.py`
     # spawn from any worker (queued or local-dev) is utf-8-safe by default.
     env.setdefault("PYTHONUTF8", "1")
     env.setdefault("PYTHONIOENCODING", "utf-8")
     # Forward attribution into the subprocess so xAI / Replicate calls
-    # fired from run_pipeline.py (and its spawned skills) end up with
+    # fired from pipeline/orchestrator.py (and its spawned skills) end up with
     # project / user / team stamped on every screenwire_token_usage row.
     # ContextVars don't cross process boundaries, so we rely on env vars
     # here; _track_xai_usage falls back to these when the ContextVar is
@@ -2878,7 +2878,7 @@ async def _run_claimed_job_body(
     ):
         env["MORPHEUSWIRE_FORCE_PHASE6_REGEN"] = "1"
     # Pillar 1.3 — propagate the correlation_id into the pipeline subprocess
-    # environment so run_pipeline.py's stdout carries the same [cid=...]
+    # environment so pipeline/orchestrator.py's stdout carries the same [cid=...]
     # prefix (via `install_correlation_log_filter` reading this env var on
     # startup). ContextVars do not cross process boundaries; this env var
     # is how the trace survives the fork.
@@ -2886,7 +2886,7 @@ async def _run_claimed_job_body(
     if worker_cid:
         env["SCREENWIRE_CORRELATION_ID"] = worker_cid
     # Pillar 3.1 — also forward the W3C traceparent so the subprocess can
-    # rejoin the OTel trace tree (run_pipeline.py honours OTEL_TRACE_PARENT
+    # rejoin the OTel trace tree (pipeline/orchestrator.py honours OTEL_TRACE_PARENT
     # when configure_otel runs there). Best-effort import: when OTel is
     # not installed get_traceparent() returns "" and we skip the env var.
     try:
@@ -2904,13 +2904,13 @@ async def _run_claimed_job_body(
     # The project-scaffolding template lives inside the image at
     # /app/projects/_template, but PROJECTS_ROOT points at the mounted
     # /data/projects volume which does NOT contain it. Code paths that look
-    # for `<PROJECTS_ROOT>/_template` (run_pipeline's project report, the
+    # for `<PROJECTS_ROOT>/_template` (pipeline/orchestrator's project report, the
     # create_project script, etc.) crash with "template missing" unless we
     # point them at the image copy explicitly.
     template_root = project_template_root(APP_DIR)
     if template_root.exists():
         env.setdefault("SCREENWIRE_TEMPLATE_ROOT", str(template_root))
-    # The pipeline subprocess (run_pipeline.py) and the skills it spawns
+    # The pipeline subprocess (pipeline/orchestrator.py) and the skills it spawns
     # (pipeline/agent/skills/graph_generate_assets, sw_generate_frame, sw_generate_video, ...)
     # POST to SW_SERVER_URL/internal/generate-*. In the worker container that
     # URL must point at the server.py sidecar that bin/start-service.sh launched
@@ -3078,7 +3078,7 @@ async def _run_claimed_job_body(
     # The last ~40 lines per stream are plenty to fingerprint a failure
     # shape (stack trace + final error line); bigger windows just pick
     # up noise from earlier stages. stdout is captured because
-    # run_pipeline.py:fail() prints "FAIL: ..." to stdout before
+    # pipeline.legacy_runner.fail() prints "FAIL: ..." to stdout before
     # sys.exit(1) — without it, deterministic pipeline aborts surface
     # as failure_cause="unknown" with empty signature.
     stderr_tail: list[str] = []

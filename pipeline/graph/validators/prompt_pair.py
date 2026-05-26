@@ -141,7 +141,7 @@ class IssueSeverity(str, Enum):
     Ordering (ascending): WARNING < ERROR < CRITICAL.
     - WARNING  — logged; pipeline continues without intervention.
     - ERROR    — blocks pipeline; triggers the Phase 2C circuit breaker after
-                 MAX_FIX_PASSES exhausted (see run_pipeline.py).
+                 MAX_FIX_PASSES exhausted (see pipeline/orchestrator.py).
     - CRITICAL — unrecoverable; reserved for future use where even a soft-mode
                  fallback is not permitted (e.g. data-corruption detected).
     """

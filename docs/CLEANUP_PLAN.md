@@ -69,6 +69,38 @@ grep -E '\.md:' /tmp/legacy_audit.txt | wc -l   # Docs
    - Smoke run produces clean mp4
    - `git status` clean
 
+#### Phase B scope split (executed 2026-05-26)
+
+A Phase A→B audit pass found that the bullet 1 items are not tails — each is hours-to-days of careful refactor with real boundary-test risk. To keep PRs reviewable and rollback-safe, Phase B was split:
+
+- **Phase B (this PR — housekeeping only)**
+  - Reconcile checklist `[ ]/[~]` boxes with on-disk reality (5.11 `access/tiers.py` and 5.12 `alpha_gating/routes/*` are partially extracted; flipped to `[~]` with notes describing what's still embedded where).
+  - Verify Phase 7.1: only `pipeline/agent/skills/__init__.py` matches a size-0 search and it's a package init — intentional, not a stub.
+  - `docs/morpheus_redesign.md` is already gone — no action needed.
+  - Move `demo_overrides_dir()` from `web/routes/gateway_public.py` to `core/project_paths.py` so `web/admin_console/projects.py` no longer imports a peer route module (closes one of the 3 boundary-test violations caused by PR #110).
+  - Mark the two remaining boundary violations (`web.admin_console.projects → web` and `web.routes.media_tools → persistence`) as `KNOWN_TRANSITIONAL_EDGES` with notes pointing at the follow-up phases that remove them.
+  - Verification gate: `pytest tests/test_module_boundaries.py tests/test_event_name_registry.py -q` → **9 passed**. Broader `pytest -q` → 1,103 passed, 1 pre-existing failure (`tests/test_scene_beat_compatibility_allowlist.py`, from `pipeline/agent/skills/media_tools/add_frame.py:240` — not caused by Phase B, flagged here for future work).
+
+- **Phase B.1 — Distribute remaining gateway route groups**
+  - Source: `web/gateway_app.py` (2,532 lines, multiple route groups still inlined; per checklist 5.8 last `[ ]` item).
+  - Exit: gateway_app is a thin composition shell; each route group lives under `web/routes/`.
+  - Boundary impact: removes the `web.routes.media_tools → persistence` transitional edge once that handler is moved through a BL dep.
+
+- **Phase B.2 — Drain `pipeline/legacy_runner.py`**
+  - Source: `pipeline/legacy_runner.py` (4,121 lines, the remaining home for CLI lifecycle, phase context construction, and a long tail of helper wrappers per checklist 5.6j/5.6k).
+  - Exit: file deleted; `pipeline/orchestrator.py` owns everything.
+  - High coordination risk — must be slice-by-slice, each slice verified with the smoke harness.
+
+- **Phase B.3 — Cost-tracking consolidation (checklist 5.14–5.17)**
+  - Create `core/cost_tracking.py` with the `CostTracker` class.
+  - Wire it into the Replicate handler base (`pipeline/handlers/base.py`), the xAI client (`pipeline/llm/xai_client.py`), and the Whisper transcription path.
+  - Exit: every cost-recording site goes through `CostTracker`; no per-handler cost math left.
+
+- **Phase B.4 — Extract featured-demo service module** *(boundary-test follow-up)*
+  - Move `build_admin_demo_media_pool` (and the manifest helpers it currently shares with the public route) out of `web/routes/gateway_public.py` into a non-route service module so `web/admin_console/projects.py` doesn't have to peer-import a route module. Removes the `web.admin_console.projects → web` transitional edge.
+
+Phase C (naming standardization) does **not** depend on B.1–B.4 finishing first — it can run in parallel once Phase B housekeeping lands, since the renames don't change module shapes.
+
 ---
 
 ### Phase C: Naming Standardization (The Big One – Checklist Phase 8)

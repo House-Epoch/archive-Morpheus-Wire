@@ -21,7 +21,7 @@ import uvicorn
 # shell, but locally they only materialize after load_dotenv runs.
 #
 # Guard with MORPHEUSWIRE_DOTENV_LOADED so subprocesses (runtime sidecars,
-# run_pipeline.py workers) inherit the parent's env verbatim instead of
+# pipeline/orchestrator.py workers) inherit the parent's env verbatim instead of
 # re-overriding values the parent deliberately mutated per-call (e.g.
 # SCREENWIRE_PROJECTS_ROOT pointing at the per-owner project subtree).
 from dotenv import load_dotenv

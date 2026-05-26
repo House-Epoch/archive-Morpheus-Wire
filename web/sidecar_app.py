@@ -229,7 +229,7 @@ DEFAULT_PROJECT_ID = str(os.getenv("SCREENWIRE_DEFAULT_PROJECT_ID") or "").strip
 HOSTED_MODE = SINGLE_PROJECT_DIR is None
 WEB_DIST_DIR = Path(os.getenv("SCREENWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / "morpheus-studio" / "dist")).resolve()
 
-# Mirrors run_pipeline.REP_ROUND_CAP_VERSION. Bumped each time the
+# REP-round cap version stamped onto Phase 2 manifests. Bumped each time the
 # Phase-2 integrated creative/schema REP ceiling is raised. The
 # server-side catch-up self-heal compares this against the
 # `rep_round_cap_version` stamped into a stale `rep_did_not_converge`
@@ -2477,8 +2477,8 @@ async def _spawn_pipeline_phase_job(
             # Force UTF-8 stdout/stderr so the subprocess can print Unicode
             # glyphs (arrows, emojis, box-drawing chars used in banners) even
             # when the host console is cp1252 (Windows default). Without this
-            # the pipeline crashes in run_pipeline.log_header on a Unicode
-            # character the console codec can't encode.
+            # the pipeline crashes in pipeline.legacy_runner.log_header on a
+            # Unicode character the console codec can't encode.
             child_env.setdefault("PYTHONIOENCODING", "utf-8")
             child_env.setdefault("PYTHONUTF8", "1")
             log("UIJob", "Launching local pipeline job", project_id=project_id, job_name=job_name, target_phase=target_phase, command=cmd)

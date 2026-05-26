@@ -328,8 +328,12 @@
 ### Subsystem Extracts
 - [ ] **5.10** Extract `admin_console/` from `team_console_api.py`
   - [x] Root `team_console_api.py` compatibility entrypoint removed; admin-console naming/package cleanup is deferred to the skipped rename phase.
-- [ ] **5.11** Extract `access/` subsystem (`tiers`, `grants`, `trial`, `decorators`, `middleware`, `routes/admin`)
-- [ ] **5.12** Extract `alpha_gating/` subsystem (`whitelist`, `locked_state`, `contact_request`, `beta_signup`, `middleware`, `routes/*`)
+- [~] **5.11** Extract `access/` subsystem (`tiers`, `grants`, `trial`, `decorators`, `middleware`, `routes/admin`)
+  - [x] `access/tiers.py` extracted.
+  - Remaining: `grants` lives in `persistence/grants.py` (out of subsystem); `trial` lives in `web/admin_console/trials.py`; `decorators`, `middleware`, and `routes/admin` are still inside `web/gateway_app.py` and `web/routes/gateway_auth.py`. Move requires distributing gateway routes (5.8 cont.) first.
+- [~] **5.12** Extract `alpha_gating/` subsystem (`whitelist`, `locked_state`, `contact_request`, `beta_signup`, `middleware`, `routes/*`)
+  - [x] `alpha_gating/routes/access.py` and `alpha_gating/routes/feedback.py` extracted.
+  - Remaining: `whitelist`, `locked_state`, `contact_request`, `beta_signup` logic and the gating middleware still live in `web/team_console_api.py`. Move blocked on the team_console → adminconsole rename (Phase C.2 of CLEANUP_PLAN.md) to avoid two-step churn.
 - [ ] **5.13** Collect `core/` infra:
   - [x] `core/idempotency.py`
   - [x] `core/circuit_breaker.py`

@@ -342,7 +342,7 @@ async def upload_demo_project_cover_override(
     if not suffix:
         suffix = ".png"
 
-    from web.routes.gateway_public import demo_overrides_dir
+    from core.project_paths import demo_overrides_dir
 
     overrides_dir = demo_overrides_dir()
     overrides_dir.mkdir(parents=True, exist_ok=True)

@@ -16,9 +16,9 @@ Values with spaces or `=` characters are automatically quoted. Values with
 existing `"` get demoted to `'` so the key-value regex in the worker stays
 simple.
 
-Why a dedicated module: run_pipeline.py has its own `emit_substage()` but
+Why a dedicated module: pipeline.legacy_runner has its own `emit_substage()` but
 graph/* modules can run either inline in the subprocess OR imported by scripts
-that don't see run_pipeline's helpers. A shared module keeps the wire format in
+that don't see the runner's helpers. A shared module keeps the wire format in
 one place so the worker regex and the producers never drift.
 """
 

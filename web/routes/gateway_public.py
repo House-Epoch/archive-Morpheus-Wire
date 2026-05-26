@@ -11,6 +11,7 @@ from urllib.parse import quote
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 
+from core.project_paths import demo_overrides_dir
 from web.workspace_timeline import _materialized_manifest_frames
 
 
@@ -407,17 +408,6 @@ def _clean_cover_override_filename(value: Any) -> str | None:
     if not text or "/" in text or "\\" in text or text.startswith(".."):
         return None
     return text if _COVER_OVERRIDE_FILENAME_RE.match(text) else None
-
-
-def demo_overrides_dir() -> Path:
-    """Return the writable directory that holds admin-uploaded demo override
-    files. Sibling of the projects root so override uploads never touch the
-    project's own asset tree (per user requirement: cover override must not
-    modify the project)."""
-    from core.project_paths import default_projects_root  # local import
-    import os
-    base = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", str(default_projects_root()))).resolve()
-    return (base.parent / "demo_overrides").resolve()
 
 
 def cover_override_path(filename: str) -> Path | None:
