@@ -89,8 +89,11 @@ from pipeline.agent.skills.media_tools.transform_media import (
     TransformMediaResult,
     run_transform_media,
 )
-from persistence import get_assets_persistence
-from persistence.media_revisions_audit import list_revision_events, record_revision_event
+from web.media_tools_service import (
+    get_assets_persistence,
+    list_revision_events,
+    record_revision_event,
+)
 from web.workspace_assets import project_file_url
 from web.workspace_graph import load_graph
 from web.workspace_state import invalidate_workspace_snapshot_cache

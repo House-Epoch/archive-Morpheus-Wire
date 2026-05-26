@@ -81,10 +81,10 @@ A Phase A→B audit pass found that the bullet 1 items are not tails — each is
   - Mark the two remaining boundary violations (`web.admin_console.projects → web` and `web.routes.media_tools → persistence`) as `KNOWN_TRANSITIONAL_EDGES` with notes pointing at the follow-up phases that remove them.
   - Verification gate: `pytest tests/test_module_boundaries.py tests/test_event_name_registry.py -q` → **9 passed**. Broader `pytest -q` → 1,103 passed, 1 pre-existing failure (`tests/test_scene_beat_compatibility_allowlist.py`, from `pipeline/agent/skills/media_tools/add_frame.py:240` — not caused by Phase B, flagged here for future work).
 
-- **Phase B.1 — Distribute remaining gateway route groups**
-  - Source: `web/gateway_app.py` (2,532 lines, multiple route groups still inlined; per checklist 5.8 last `[ ]` item).
-  - Exit: gateway_app is a thin composition shell; each route group lives under `web/routes/`.
-  - Boundary impact: removes the `web.routes.media_tools → persistence` transitional edge once that handler is moved through a BL dep.
+- **Phase B.1 — Close the `media_tools → persistence` boundary** *(executed 2026-05-26)*
+  - Original framing ("distribute gateway routes") turned out to be stale: `web/gateway_app.py` has **zero** inline route handlers. All 15 route groups are already extracted under `web/routes/`; the 2,532 lines are app bootstrap + 50 helper functions + 15 dependency factories + 15 `register_*_routes` invocations. The checklist 5.8 `[ ]` item is effectively closed at the route-distribution level — only specific BL-coupling fixes remain.
+  - ✅ The remaining transitional edge (`web.routes.media_tools → persistence`) closed by creating a new BL service module `web/media_tools_service.py` that re-exports `get_assets_persistence`, `record_revision_event`, `list_revision_events`. `web/routes/media_tools.py` now imports from the service (BL→route allowed). Same pattern as B.4's `featured_demo_service.py`.
+  - ✅ Dropped the transitional edge from `tests/test_module_boundaries.py`.
 
 - **Phase B.2 — Drain `pipeline/legacy_runner.py`**
   - Source: `pipeline/legacy_runner.py` (4,121 lines, the remaining home for CLI lifecycle, phase context construction, and a long tail of helper wrappers per checklist 5.6j/5.6k).
