@@ -170,7 +170,7 @@ def _persist_event_safely(payload: dict[str, Any]) -> None:
         # Log at DEBUG via the stdlib logger directly. Going through log_event /
         # log_exception here would re-enter this sink (level >= WARNING) and
         # can recurse if the sink itself is the failure source. DEBUG bypasses
-        # that path and still surfaces the failure when SCREENWIRE_LOG_LEVEL=DEBUG.
+        # that path and still surfaces the failure when MORPHEUSWIRE_LOG_LEVEL=DEBUG.
         logging.getLogger(__name__).debug(
             "persist_event_sink_failed",
             extra={

@@ -30,8 +30,8 @@ def main():
     parser.add_argument("--model", default="", help="Optional exact Replicate image model to use")
     parser.add_argument("--image-search", action="store_true", default=False, help="Enable Google Image Search grounding — finds web images as visual context")
     parser.add_argument("--google-search", action="store_true", default=False, help="Enable Google Web Search grounding — uses real-time web info")
-    parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
-    parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
+    parser.add_argument("--run-id", default=os.environ.get("MORPHEUSWIRE_RUN_ID") or os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
+    parser.add_argument("--phase", default=os.environ.get("MORPHEUSWIRE_PHASE") or os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
     args = parser.parse_args()
 
     project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)

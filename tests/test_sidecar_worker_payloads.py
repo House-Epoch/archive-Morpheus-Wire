@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from web.sidecar_worker_payloads import (
+    configured_worker_queue_capacity,
     queue_job_matches_worker_origin,
     resolve_worker_origin,
     service_build_revision,
@@ -41,6 +42,23 @@ def test_resolve_worker_origin_defaults_by_environment(monkeypatch) -> None:
 
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
     assert resolve_worker_origin() == "deploy-hermetic-v2"
+
+
+def test_configured_worker_queue_capacity_prefers_canonical(monkeypatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_QUEUE_VISIBLE_WORKER_SLOTS", "6")
+    monkeypatch.setenv("SCREENWIRE_QUEUE_VISIBLE_WORKER_SLOTS", "2")
+    monkeypatch.setenv("MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS", "5")
+    monkeypatch.setenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS", "4")
+
+    assert configured_worker_queue_capacity() == 6
+
+
+def test_configured_worker_queue_capacity_uses_legacy_fallback(monkeypatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_QUEUE_VISIBLE_WORKER_SLOTS", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS", raising=False)
+    monkeypatch.setenv("SCREENWIRE_QUEUE_VISIBLE_WORKER_SLOTS", "3")
+
+    assert configured_worker_queue_capacity() == 3
 
 
 def test_queue_job_matches_worker_origin_preserves_deploy_aliases() -> None:

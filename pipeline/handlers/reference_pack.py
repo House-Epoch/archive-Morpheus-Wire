@@ -278,7 +278,7 @@ def build_reference_pack(
     # location → prop → misc → prompt sheets.
     #
     # Operators can disable the preamble by setting
-    # SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
+    # MORPHEUSWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
     preamble_enabled = os.getenv(
         "MORPHEUSWIRE_FRAME_REF_PROTOCOL_PREAMBLE", "1"
     ).strip().lower() not in {"0", "false", "no", "off"}

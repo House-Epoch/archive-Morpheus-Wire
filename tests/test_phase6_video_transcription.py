@@ -147,6 +147,37 @@ def test_transcribe_audio_with_replicate_posts_prediction_input(tmp_path) -> Non
     ]
 
 
+def test_transcribe_audio_with_replicate_prefers_canonical_env(tmp_path) -> None:
+    audio = tmp_path / "clip.wav"
+    audio.write_bytes(b"audio")
+    client = FakeHttpClient(post_responses=[FakeResponse({"status": "succeeded", "output": "ok"})])
+    env = {
+        "REPLICATE_API_TOKEN": "token",
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE": "9",
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE": "es",
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP": "word",
+        "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE": "3",
+        "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE": "en",
+        "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP": "chunk",
+    }
+
+    transcribe_audio_with_replicate(
+        "f_001",
+        audio,
+        context=_context(
+            env_get=env.get,
+            http_client_factory=lambda *, timeout: client,
+            file_to_data_uri=lambda path: "data:audio/wav;base64,xyz",
+        ),
+        model="owner/model:version_123",
+    )
+
+    pred_input = client.post_calls[0]["json"]["input"]
+    assert pred_input["batch_size"] == 9
+    assert pred_input["language"] == "es"
+    assert pred_input["timestamp"] == "word"
+
+
 def test_transcribe_audio_with_replicate_resolves_community_model_version(tmp_path) -> None:
     audio = tmp_path / "clip.wav"
     audio.write_bytes(b"audio")

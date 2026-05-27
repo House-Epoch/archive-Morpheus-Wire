@@ -79,9 +79,10 @@ def positive_int_env(*names: str, default: int) -> int:
 
 def configured_worker_queue_capacity() -> int:
     return positive_int_env(
+        "MORPHEUSWIRE_QUEUE_VISIBLE_WORKER_SLOTS",
+        "MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS",
         "SCREENWIRE_QUEUE_VISIBLE_WORKER_SLOTS",
         "SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS",
-        "MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS",
         default=4,
     )
 
@@ -92,7 +93,11 @@ async def current_worker_queue_capacity(
     log_exception: Callable[..., None],
 ) -> int:
     configured = configured_worker_queue_capacity()
-    stale_seconds = positive_int_env("SCREENWIRE_WORKER_HEALTH_STALE_SECONDS", default=90)
+    stale_seconds = positive_int_env(
+        "MORPHEUSWIRE_WORKER_HEALTH_STALE_SECONDS",
+        "SCREENWIRE_WORKER_HEALTH_STALE_SECONDS",
+        default=90,
+    )
     threshold = (datetime.now(timezone.utc) - timedelta(seconds=stale_seconds)).isoformat()
     try:
         rows = await persistence.select_rows(

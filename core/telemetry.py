@@ -10,8 +10,10 @@ from pathlib import Path
 from typing import Any
 
 
-RUN_ID_ENV = "SCREENWIRE_RUN_ID"
-PHASE_ENV = "SCREENWIRE_PHASE"
+RUN_ID_ENV = "MORPHEUSWIRE_RUN_ID"
+PHASE_ENV = "MORPHEUSWIRE_PHASE"
+LEGACY_RUN_ID_ENV = "SCREENWIRE_RUN_ID"
+LEGACY_PHASE_ENV = "SCREENWIRE_PHASE"
 
 _RUN_ID_CONTEXT: ContextVar[str] = ContextVar("morpheuswire_run_id", default="")
 _PHASE_CONTEXT: ContextVar[str] = ContextVar("morpheuswire_phase", default="")
@@ -28,11 +30,11 @@ def iso_now() -> str:
 
 
 def current_run_id(default: str = "") -> str:
-    return _RUN_ID_CONTEXT.get() or os.getenv(RUN_ID_ENV, default)
+    return _RUN_ID_CONTEXT.get() or os.getenv(RUN_ID_ENV) or os.getenv(LEGACY_RUN_ID_ENV, default)
 
 
 def current_phase(default: str = "") -> str:
-    return _PHASE_CONTEXT.get() or os.getenv(PHASE_ENV, default)
+    return _PHASE_CONTEXT.get() or os.getenv(PHASE_ENV) or os.getenv(LEGACY_PHASE_ENV, default)
 
 
 @contextmanager
@@ -59,8 +61,10 @@ def with_run_context(
     resolved_phase = phase or current_phase()
     if resolved_run_id:
         merged[RUN_ID_ENV] = resolved_run_id
+        merged[LEGACY_RUN_ID_ENV] = resolved_run_id
     if resolved_phase:
         merged[PHASE_ENV] = resolved_phase
+        merged[LEGACY_PHASE_ENV] = resolved_phase
     return merged
 
 
