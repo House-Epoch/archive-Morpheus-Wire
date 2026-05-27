@@ -10,15 +10,15 @@ BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$BIN_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
-if [[ -z "${SCREENWIRE_PROJECTS_ROOT:-}" ]]; then
+if [[ -z "${MORPHEUSWIRE_PROJECTS_ROOT:-}" ]]; then
     if [[ -d /data && -w /data ]]; then
         PROJECTS_ROOT="/data/projects"
     else
         PROJECTS_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/morpheus-wire/projects"
     fi
-    export SCREENWIRE_PROJECTS_ROOT="$PROJECTS_ROOT"
+    export MORPHEUSWIRE_PROJECTS_ROOT="$PROJECTS_ROOT"
 else
-    PROJECTS_ROOT="$SCREENWIRE_PROJECTS_ROOT"
+    PROJECTS_ROOT="$MORPHEUSWIRE_PROJECTS_ROOT"
 fi
 mkdir -p "$PROJECTS_ROOT"
 
@@ -287,7 +287,7 @@ exec > >(tee >(sed 's/\x1b\[[0-9;]*m//g' >> "$LOG_FILE")) 2>&1
 echo -e "${DIM}Log file: ${LOG_FILE}${RESET}"
 
 LIVE_FLAG="--live"
-if [[ "${SCREENWIRE_LIVE:-1}" == "0" ]]; then
+if [[ "${MORPHEUSWIRE_LIVE:-1}" == "0" ]]; then
     LIVE_FLAG=""
 fi
 

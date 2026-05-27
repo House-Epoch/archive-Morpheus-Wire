@@ -266,7 +266,7 @@ LOGS_DIR: Path | None = None          # Set in main() after --project
 PIPELINE_LOGS_DIR: Path | None = None  # Set in main() after --project
 PIPELINE_RUN_ID = ""
 LIVE_MODE = False
-LIVE_ENV = "SCREENWIRE_LIVE"
+LIVE_ENV = "MORPHEUSWIRE_LIVE"
 
 
 # Phase names for reporting

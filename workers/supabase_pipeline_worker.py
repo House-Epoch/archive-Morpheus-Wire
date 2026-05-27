@@ -4029,8 +4029,8 @@ async def main() -> None:
             block_reason=claim_block_reason or "unknown",
             message=(
                 "Worker health is running, but queue claims are disabled for this "
-                "local or non-hosted process. Set SCREENWIRE_ALLOW_QUEUE_CLAIMS=1 "
-                "or SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 only when intentionally "
+                "local or non-hosted process. Set MORPHEUSWIRE_ALLOW_QUEUE_CLAIMS=1 "
+                "or MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 only when intentionally "
                 "consuming jobs from the configured Supabase queue."
             ),
         )
