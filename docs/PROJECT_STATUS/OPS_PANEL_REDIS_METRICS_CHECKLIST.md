@@ -2,7 +2,7 @@
 
 Date opened: 2026-05-27
 Base branch: `dev`
-Status: planning checklist for implementation PRs
+Status: implementation started on PR #133
 
 ## Canonical Naming Guardrails
 
@@ -22,21 +22,21 @@ Status: planning checklist for implementation PRs
 
 ## Phase 0 - Foundations, Admin Console Baseline, And Tests
 
-- [ ] Add lightweight feature flags for new Admin Console routes, Redis paths, and live subscription rollout.
-- [ ] Add `web/admin_console/ops.py` or equivalent Admin Console-owned operations module.
-- [ ] Register new internal ops routes through `web/admin_console_api.py` or a sub-router included from `web/admin_console/api.py`.
-- [ ] Preserve compatibility routes only where existing clients still require them.
-- [ ] Seed a Global Error Tickets Queue from existing diagnostic report and error aggregation primitives.
-- [ ] Add initial Service Health Cards for version/build, Supabase/PostgREST latency, worker heartbeat freshness, and gateway health.
-- [ ] Add read-only AI Agent Shared Budget gauge backed by `morpheuswire_token_usage` attribution.
+- [x] Add lightweight feature flags for new Admin Console routes, Redis paths, and live subscription rollout.
+- [x] Add `web/admin_console/ops.py` or equivalent Admin Console-owned operations module.
+- [x] Register new internal ops routes through `web/admin_console_api.py` or a sub-router included from `web/admin_console/api.py`.
+- [x] Preserve compatibility routes only where existing clients still require them.
+- [x] Seed a Global Error Tickets Queue from existing diagnostic report and error aggregation primitives.
+- [x] Add initial Service Health Cards for version/build, Supabase/PostgREST latency, worker heartbeat freshness, and gateway health.
+- [x] Add read-only AI Agent Shared Budget gauge backed by `morpheuswire_token_usage` attribution.
 - [ ] Enhance worker heartbeat payloads with slot, queue depth, backoff, and ETA inputs.
 - [ ] Emit structured `circuit_breaker_quarantined` events.
 - [ ] Audit and wire `trace_id` propagation across gateway, worker, events, usage, and diagnostics.
 - [ ] Add a minimal `/metrics` Prometheus text endpoint from current collectors.
 - [ ] Add diagnostic token round-trip tests for Markdown and JSON responses.
-- [ ] Add contract tests for new Admin Console ops JSON shapes.
+- [x] Add contract tests for new Admin Console ops JSON shapes.
 - [ ] Add a Redis-absent degradation profile to the live probe or test harness.
-- [ ] Refresh architecture reports with `bash docs/Architecture/run_architecture_reports.sh`.
+- [x] Refresh architecture reports with `bash docs/Architecture/run_architecture_reports.sh`.
 
 ## Phase 1 - Redis Control Plane
 
@@ -82,8 +82,8 @@ Status: planning checklist for implementation PRs
 
 ## PR Gates
 
-- [ ] Naming scan passes for retired identifiers in newly touched source and docs.
-- [ ] Targeted unit tests pass.
+- [x] Naming scan passes for retired identifiers in newly touched source and docs.
+- [x] Targeted unit tests pass.
 - [ ] Live probe covers Redis-disabled behavior before Redis rollout is enabled.
-- [ ] Architecture report refresh is included when architecture or workflow changes.
+- [x] Architecture report refresh is included when architecture or workflow changes.
 - [ ] Railway and Supabase smoke validation is run before marking implementation PRs ready for review.

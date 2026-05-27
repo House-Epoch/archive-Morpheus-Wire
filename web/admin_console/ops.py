@@ -1,0 +1,447 @@
+"""Admin Console operations overview routes."""
+
+from __future__ import annotations
+
+import os
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from core.feature_flags import feature_snapshot, is_feature_enabled
+from web.admin_console.api import admin_router, router
+from web.admin_console.auth import _require_admin_viewer
+from web.admin_console.diagnostics import error_signature
+from web.admin_console.postgrest import _ensure_team_member, _pgrest_service_get
+
+OPS_PANEL_FLAG = "admin_ops_panel"
+_WORKER_STALE_SECONDS = 120
+_JOB_STALE_SECONDS = 600
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _parse_datetime(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _float_value(value: Any) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _int_value(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _safe_metadata(row: dict[str, Any]) -> dict[str, Any]:
+    metadata = row.get("metadata") or {}
+    return metadata if isinstance(metadata, dict) else {}
+
+
+def _agent_identity(row: dict[str, Any]) -> str | None:
+    metadata = _safe_metadata(row)
+    for key in ("agent_identity", "agent", "agent_name", "handler"):
+        value = str(metadata.get(key) or "").strip()
+        if value:
+            return value
+    request_id = str(row.get("request_id") or metadata.get("run_id") or "").strip()
+    if request_id.lower().startswith(("agent", "rep-", "ops-")):
+        return request_id.split(":", 1)[0]
+    return None
+
+
+def _worker_status(row: dict[str, Any], *, now: datetime) -> tuple[str, bool]:
+    updated_at = _parse_datetime(row.get("updated_at"))
+    is_stale = updated_at is None or (now - updated_at).total_seconds() > _WORKER_STALE_SECONDS
+    breaker = str(row.get("breaker_state") or "closed").lower()
+    error_rate = _float_value(row.get("error_rate_60s"))
+    if is_stale:
+        return "stale", True
+    if breaker == "open":
+        return "critical", False
+    if error_rate > 0.1:
+        return "warning", False
+    return "healthy", False
+
+
+def summarize_workers(rows: list[dict[str, Any]], *, now: datetime | None = None) -> dict[str, Any]:
+    now = now or _utcnow()
+    workers: list[dict[str, Any]] = []
+    counts = {"healthy": 0, "warning": 0, "critical": 0, "stale": 0}
+    max_p99 = 0.0
+    total_error_rate = 0.0
+
+    for row in rows:
+        status, is_stale = _worker_status(row, now=now)
+        counts[status] += 1
+        error_rate = _float_value(row.get("error_rate_60s"))
+        p99 = _float_value(row.get("p99_latency_ms"))
+        max_p99 = max(max_p99, p99)
+        total_error_rate += error_rate
+        workers.append({
+            "worker_name": row.get("worker_name"),
+            "service_name": row.get("service_name"),
+            "host_id": row.get("host_id"),
+            "version": row.get("version"),
+            "status": status,
+            "breaker_state": str(row.get("breaker_state") or "closed"),
+            "error_rate_60s": round(error_rate, 4),
+            "p99_latency_ms": round(p99, 2),
+            "concurrency_level": _int_value(row.get("concurrency_level")) or 4,
+            "updated_at": row.get("updated_at"),
+            "is_stale": is_stale,
+        })
+
+    worker_count = len(rows)
+    if counts["critical"] or counts["stale"]:
+        overall_status = "degraded"
+    elif counts["warning"]:
+        overall_status = "warning"
+    else:
+        overall_status = "healthy"
+
+    return {
+        "status": overall_status,
+        "counts": counts,
+        "worker_count": worker_count,
+        "avg_error_rate_60s": round(total_error_rate / worker_count, 4) if worker_count else 0.0,
+        "max_p99_latency_ms": round(max_p99, 2),
+        "workers": workers,
+    }
+
+
+def summarize_queue(rows: list[dict[str, Any]], *, now: datetime | None = None) -> dict[str, Any]:
+    now = now or _utcnow()
+    counts: dict[str, int] = {}
+    stale_running = 0
+    running_jobs: list[dict[str, Any]] = []
+    for row in rows:
+        status = str(row.get("status") or "unknown").lower()
+        counts[status] = counts.get(status, 0) + 1
+        updated_at = _parse_datetime(row.get("updated_at"))
+        if status == "running":
+            if updated_at is None or (now - updated_at).total_seconds() > _JOB_STALE_SECONDS:
+                stale_running += 1
+            if len(running_jobs) < 20:
+                running_jobs.append({
+                    "project_id": row.get("project_id"),
+                    "job_key": row.get("job_key"),
+                    "phase": row.get("active_phase"),
+                    "progress": row.get("progress"),
+                    "worker": row.get("worker_name"),
+                    "updated_at": row.get("updated_at"),
+                })
+
+    return {
+        "status": "degraded" if stale_running else "healthy",
+        "counts": counts,
+        "running": counts.get("running", 0),
+        "queued": counts.get("queued", 0),
+        "stale_running": stale_running,
+        "running_jobs": running_jobs,
+    }
+
+
+def summarize_error_tickets(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    grouped: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        signature = error_signature(
+            row.get("error_type"),
+            row.get("event"),
+            row.get("phase"),
+        )
+        ticket = grouped.setdefault(signature, {
+            "signature": signature,
+            "event": row.get("event"),
+            "phase": row.get("phase"),
+            "error_type": row.get("error_type"),
+            "occurrences": 0,
+            "projects": set(),
+            "last_seen_at": None,
+            "sample_message": row.get("message"),
+        })
+        ticket["occurrences"] += max(1, _int_value(row.get("repeat_count")) or 1)
+        if row.get("project_id"):
+            ticket["projects"].add(row.get("project_id"))
+        last_seen = row.get("last_seen_at") or row.get("created_at")
+        if last_seen and (ticket["last_seen_at"] is None or str(last_seen) > str(ticket["last_seen_at"])):
+            ticket["last_seen_at"] = last_seen
+
+    tickets: list[dict[str, Any]] = []
+    for ticket in grouped.values():
+        projects = ticket.pop("projects")
+        ticket["affected_project_count"] = len(projects)
+        tickets.append(ticket)
+    tickets.sort(key=lambda item: (item["occurrences"], str(item.get("last_seen_at") or "")), reverse=True)
+
+    return {
+        "status": "warning" if tickets else "healthy",
+        "open_ticket_count": len(tickets),
+        "total_occurrences": sum(int(ticket["occurrences"]) for ticket in tickets),
+        "top_tickets": tickets[:10],
+    }
+
+
+def summarize_agent_budget(rows: list[dict[str, Any]], *, monthly_cap_usd: float | None = None) -> dict[str, Any]:
+    agents: dict[str, dict[str, Any]] = {}
+    unattributed_cost = 0.0
+    for row in rows:
+        cost = _float_value(row.get("estimated_cost_usd"))
+        identity = _agent_identity(row)
+        if not identity:
+            unattributed_cost += cost
+            continue
+        entry = agents.setdefault(identity, {
+            "agent_identity": identity,
+            "estimated_cost_usd": 0.0,
+            "calls": 0,
+            "models": {},
+        })
+        entry["estimated_cost_usd"] += cost
+        entry["calls"] += 1
+        model = f"{row.get('provider') or 'unknown'}/{row.get('model') or 'unknown'}"
+        entry["models"][model] = entry["models"].get(model, 0) + 1
+
+    breakdown = []
+    for entry in agents.values():
+        breakdown.append({
+            "agent_identity": entry["agent_identity"],
+            "estimated_cost_usd": round(entry["estimated_cost_usd"], 4),
+            "calls": entry["calls"],
+            "models": dict(sorted(entry["models"].items())),
+        })
+    breakdown.sort(key=lambda item: item["estimated_cost_usd"], reverse=True)
+
+    spend = round(sum(item["estimated_cost_usd"] for item in breakdown), 4)
+    cap = float(monthly_cap_usd or 0)
+    percent_used = round((spend / cap) * 100, 2) if cap > 0 else None
+    if cap > 0 and spend >= cap:
+        status = "degraded"
+    elif cap > 0 and spend >= cap * 0.8:
+        status = "warning"
+    else:
+        status = "healthy"
+
+    return {
+        "status": status,
+        "monthly_cap_usd": round(cap, 2) if cap > 0 else None,
+        "estimated_spend_usd": spend,
+        "percent_used": percent_used,
+        "unattributed_cost_usd": round(unattributed_cost, 4),
+        "agent_count": len(breakdown),
+        "agents": breakdown,
+    }
+
+
+def service_health_cards(
+    *,
+    gateway: dict[str, Any],
+    supabase_status: str,
+    workers: dict[str, Any],
+    queue: dict[str, Any],
+    error_tickets: dict[str, Any],
+    agent_budget: dict[str, Any],
+) -> list[dict[str, Any]]:
+    gateway_status = "degraded" if gateway.get("error") else ("healthy" if gateway else "unknown")
+    return [
+        {
+            "id": "gateway",
+            "label": "Gateway",
+            "status": gateway_status,
+            "summary": gateway,
+        },
+        {
+            "id": "supabase",
+            "label": "Supabase",
+            "status": "healthy" if supabase_status == "ok" else "degraded",
+            "summary": {"status": supabase_status},
+        },
+        {
+            "id": "worker_fleet",
+            "label": "Worker Fleet",
+            "status": workers["status"],
+            "summary": workers["counts"],
+        },
+        {
+            "id": "pipeline_queue",
+            "label": "Pipeline Queue",
+            "status": queue["status"],
+            "summary": {
+                "running": queue["running"],
+                "queued": queue["queued"],
+                "stale_running": queue["stale_running"],
+            },
+        },
+        {
+            "id": "global_error_tickets",
+            "label": "Global Error Tickets",
+            "status": error_tickets["status"],
+            "summary": {
+                "open_ticket_count": error_tickets["open_ticket_count"],
+                "total_occurrences": error_tickets["total_occurrences"],
+            },
+        },
+        {
+            "id": "ai_agent_shared_budget",
+            "label": "AI Agent Shared Budget",
+            "status": agent_budget["status"],
+            "summary": {
+                "estimated_spend_usd": agent_budget["estimated_spend_usd"],
+                "monthly_cap_usd": agent_budget["monthly_cap_usd"],
+                "percent_used": agent_budget["percent_used"],
+                "agent_count": agent_budget["agent_count"],
+            },
+        },
+    ]
+
+
+async def _gateway_health_snapshot() -> tuple[dict[str, Any], str]:
+    try:
+        from web.gateway_app import _health_base_payload, _probe_supabase_readiness
+
+        gateway = _health_base_payload()
+        supabase_status = await _probe_supabase_readiness()
+        return gateway, supabase_status
+    except Exception as exc:  # pragma: no cover - defensive production fallback
+        return {"error": str(exc)[:200]}, "unknown"
+
+
+async def _safe_service_get(
+    path: str,
+    *,
+    params: dict[str, Any],
+    errors: list[dict[str, str]],
+) -> list[dict[str, Any]]:
+    try:
+        rows = await _pgrest_service_get(path, params=params)
+    except HTTPException as exc:
+        errors.append({"source": path, "error": str(exc.detail)})
+        return []
+    except Exception as exc:  # pragma: no cover - defensive network fallback
+        errors.append({"source": path, "error": str(exc)[:200]})
+        return []
+    return rows if isinstance(rows, list) else []
+
+
+async def build_ops_overview(team_id: str, viewer: dict[str, Any]) -> dict[str, Any]:
+    await _ensure_team_member(team_id, viewer["token"])
+    now = _utcnow()
+    errors: list[dict[str, str]] = []
+    gateway, supabase_status = await _gateway_health_snapshot()
+
+    worker_rows = await _safe_service_get(
+        "worker_health_signals",
+        params={
+            "select": "worker_name,service_name,host_id,version,breaker_state,error_rate_60s,avg_latency_ms,p99_latency_ms,concurrency_level,updated_at",
+            "order": "updated_at.desc",
+            "limit": "100",
+        },
+        errors=errors,
+    )
+    job_rows = await _safe_service_get(
+        "morpheuswire_pipeline_jobs",
+        params={
+            "select": "status,project_id,job_key,active_phase,progress,worker_name,updated_at",
+            "order": "updated_at.desc",
+            "limit": "200",
+        },
+        errors=errors,
+    )
+    event_rows = await _safe_service_get(
+        "morpheuswire_pipeline_events",
+        params={
+            "level": "in.(error,critical)",
+            "created_at": f"gte.{(now - timedelta(hours=24)).isoformat()}",
+            "select": "id,project_id,event,level,phase,message,error_type,repeat_count,last_seen_at,created_at",
+            "order": "created_at.desc",
+            "limit": "1000",
+        },
+        errors=errors,
+    )
+
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    token_rows = await _safe_service_get(
+        "morpheuswire_token_usage",
+        params={
+            "created_at": f"gte.{month_start.isoformat()}",
+            "select": "id,provider,model,request_kind,estimated_cost_usd,request_id,metadata,created_at",
+            "order": "created_at.desc",
+            "limit": "5000",
+        },
+        errors=errors,
+    )
+
+    workers = summarize_workers(worker_rows, now=now)
+    queue = summarize_queue(job_rows, now=now)
+    error_tickets = summarize_error_tickets(event_rows)
+    cap_raw = os.getenv("MORPHEUSWIRE_AI_AGENT_SHARED_BUDGET_MONTHLY_USD")
+    agent_budget = summarize_agent_budget(
+        token_rows,
+        monthly_cap_usd=_float_value(cap_raw) if cap_raw else None,
+    )
+
+    return {
+        "enabled": True,
+        "scope": {"team_id": team_id, "mode": "global_admin_ops"},
+        "generated_at": now.isoformat(),
+        "feature_flags": feature_snapshot({
+            OPS_PANEL_FLAG: True,
+            "redis_control_plane": False,
+            "admin_ops_routes": True,
+        }),
+        "service_health_cards": service_health_cards(
+            gateway=gateway,
+            supabase_status=supabase_status,
+            workers=workers,
+            queue=queue,
+            error_tickets=error_tickets,
+            agent_budget=agent_budget,
+        ),
+        "workers": workers,
+        "queue": queue,
+        "global_error_tickets": error_tickets,
+        "ai_agent_shared_budget": agent_budget,
+        "data_sources": {
+            "workers": "worker_health_signals",
+            "queue": "morpheuswire_pipeline_jobs",
+            "errors": "morpheuswire_pipeline_events",
+            "ai_agent_budget": "morpheuswire_token_usage",
+        },
+        "errors": errors,
+    }
+
+
+async def _ops_overview_response(team_id: str, request: Request) -> JSONResponse:
+    if not is_feature_enabled(OPS_PANEL_FLAG, default=True):
+        raise HTTPException(status_code=404, detail="admin_ops_panel_disabled")
+    viewer = await _require_admin_viewer(request)
+    return JSONResponse(await build_ops_overview(team_id, viewer))
+
+
+@router.get("/{team_id}/ops/overview")
+async def team_ops_overview(team_id: str, request: Request) -> JSONResponse:
+    """Compatibility route for the Admin Console operations overview."""
+    return await _ops_overview_response(team_id, request)
+
+
+@admin_router.get("/{team_id}/ops/overview")
+async def admin_ops_overview(team_id: str, request: Request) -> JSONResponse:
+    """Canonical Admin Console operations overview route."""
+    return await _ops_overview_response(team_id, request)

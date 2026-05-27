@@ -11,7 +11,7 @@ Full checklist: `docs/PROJECT_STATUS/OPS_PANEL_REDIS_METRICS_CHECKLIST.md`.
 
 | Phase | Focus | Status |
 |---|---|---|
-| 0 | Admin Console ops baseline, diagnostic contracts, health cards, feature flags, and test uplift | OPEN |
+| 0 | Admin Console ops baseline, diagnostic contracts, health cards, feature flags, and test uplift | IN PROGRESS |
 | 1 | Optional Redis control plane for cache, rate limits, leases, gauges, and pub/sub | OPEN |
 | 2 | Supabase Realtime live status adoption and polling reduction | OPEN |
 | 3 | Durable deep metrics, frame runs, cost velocity, failure rollups, and dashboards | OPEN |

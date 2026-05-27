@@ -3,11 +3,12 @@ from __future__ import annotations
 import asyncio
 
 from web import admin_console_api
-from web.admin_console import api, auth, content, infra, members, news_more, news_posts, postgrest, projects, state, trials
+from web.admin_console import api, auth, content, infra, members, news_more, news_posts, ops, postgrest, projects, state, trials
 
 
 def test_admin_console_api_uses_admin_console_router() -> None:
     assert admin_console_api.router is api.router
+    assert admin_console_api.admin_router is api.admin_router
 
 
 def test_admin_console_api_reexports_admin_console_helpers() -> None:
@@ -177,3 +178,20 @@ def test_admin_console_registers_mechanical_project_route() -> None:
     }
 
     assert ("/api/team/{team_id}/projects/mechanical", frozenset({"GET"})) in routes
+
+
+def test_admin_console_import_registers_ops_overview_routes() -> None:
+    team_routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in admin_console_api.router.routes
+        if "/ops/overview" in getattr(route, "path", "")
+    }
+    admin_routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in admin_console_api.admin_router.routes
+        if "/ops/overview" in getattr(route, "path", "")
+    }
+
+    assert ops.admin_ops_overview is not None
+    assert ("/api/team/{team_id}/ops/overview", frozenset({"GET"})) in team_routes
+    assert ("/api/admin/{team_id}/ops/overview", frozenset({"GET"})) in admin_routes

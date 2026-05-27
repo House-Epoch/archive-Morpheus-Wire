@@ -41,7 +41,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from core.project_paths import default_projects_root
 from web.admin_console_mechanics import build_mechanical_breakdown
 
-from web.admin_console.api import router
+from web.admin_console.api import admin_router, router
 from web.admin_console.auth import (
     _assert_member_grant_write_allowed,
     _fetch_viewer,
@@ -3522,5 +3522,6 @@ from web.admin_console import infra as _infra  # noqa: E402,F401
 from web.admin_console import members as _members  # noqa: E402,F401
 from web.admin_console import news_more as _news_more  # noqa: E402,F401
 from web.admin_console import news_posts as _news_posts  # noqa: E402,F401
+from web.admin_console import ops as _ops  # noqa: E402,F401
 from web.admin_console import projects as _projects  # noqa: E402,F401
 from web.admin_console import trials as _trials  # noqa: E402,F401
