@@ -31,7 +31,7 @@ Status: implementation started on PR #133
 - [x] Add read-only AI Agent Shared Budget gauge backed by `morpheuswire_token_usage` attribution.
 - [x] Enhance worker heartbeat payloads with slot, queue depth, backoff, and ETA inputs.
 - [x] Emit structured `circuit_breaker_quarantined` events.
-- [ ] Audit and wire `trace_id` propagation across gateway, worker, events, usage, and diagnostics.
+- [x] Audit and wire `trace_id` propagation across gateway, worker, events, usage, and diagnostics.
 - [x] Add a minimal `/metrics` Prometheus text endpoint from current collectors.
 - [x] Add diagnostic token round-trip tests for Markdown and JSON responses.
 - [x] Add contract tests for new Admin Console ops JSON shapes.

@@ -11,6 +11,7 @@ from scripts.live_pipeline_probe import (
     render_markdown_summary,
     summarize_assets,
     summarize_costs,
+    summarize_trace_coverage,
 )
 
 
@@ -59,6 +60,7 @@ def test_markdown_summary_includes_degradation_profile() -> None:
     })
 
     assert "- Redis degradation profile: `redis_absent`" in summary
+    assert "- Trace coverage: `events 0/0 correlated, usage 0/0 contextualized`" in summary
 
 
 def test_graph_analysis_flags_state_media_and_reference_failures(tmp_path: Path) -> None:
@@ -192,6 +194,27 @@ def test_summarize_costs_counts_media_generations() -> None:
     assert summary["totals"]["image_generations"] == 1
     assert summary["totals"]["video_generations"] == 1
     assert summary["totals"]["estimated_cost_usd"] == 0.301
+
+
+def test_summarize_trace_coverage_counts_event_and_usage_trace_fields() -> None:
+    summary = summarize_trace_coverage(
+        {
+            "morpheuswire_pipeline_events": [
+                {"details": {"correlation_id": "corr-1", "traceparent": "00-abc"}, "run_id": "run-1"},
+                {"details": {}},
+            ],
+            "morpheuswire_token_usage": [
+                {"request_id": "req-1", "metadata": {"run_id": "run-1", "correlation_id": "corr-1"}},
+                {"metadata": {}},
+            ],
+        }
+    )
+
+    assert summary["events"]["sampled_rows"] == 2
+    assert summary["events"]["with_correlation_id"] == 1
+    assert summary["events"]["with_otel_trace"] == 1
+    assert summary["token_usage"]["with_run_id"] == 1
+    assert summary["token_usage"]["with_request_id"] == 1
 
 
 def test_summarize_assets_counts_storage_frame_images() -> None:

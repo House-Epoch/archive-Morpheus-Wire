@@ -595,7 +595,7 @@ def collect_supabase_rows(
             "limit": "100",
         },
         "morpheuswire_pipeline_events": {
-            "select": "id,project_id,level,event,message,details,created_at",
+            "select": "id,project_id,level,event,message,run_id,details,created_at",
             "project_id": f"eq.{project_id}",
             "order": "created_at.desc",
             "limit": "300",
@@ -607,7 +607,7 @@ def collect_supabase_rows(
             "limit": "500",
         },
         "morpheuswire_token_usage": {
-            "select": "id,project_id,team_id,provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata,created_at",
+            "select": "id,project_id,team_id,provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd,request_id,metadata,created_at",
             "project_id": f"eq.{project_id}",
             "order": "created_at.desc",
             "limit": "1000",
@@ -682,6 +682,54 @@ def summarize_costs(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
             entry["estimated_cost_usd"] = round(float(entry["estimated_cost_usd"]), 6)
     totals["estimated_cost_usd"] = round(float(totals["estimated_cost_usd"]), 6)
     return {"totals": totals, "by_provider": by_provider, "by_kind": by_kind}
+
+
+def summarize_trace_coverage(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    event_rows = rows.get("morpheuswire_pipeline_events", [])
+    token_rows = rows.get("morpheuswire_token_usage", [])
+    event_with_correlation = 0
+    event_with_trace = 0
+    event_with_run = 0
+    for row in event_rows:
+        details = as_dict(as_dict(row).get("details"))
+        if details.get("correlation_id"):
+            event_with_correlation += 1
+        if details.get("trace_id") or details.get("traceparent"):
+            event_with_trace += 1
+        if as_dict(row).get("run_id") or details.get("run_id"):
+            event_with_run += 1
+
+    token_with_correlation = 0
+    token_with_trace = 0
+    token_with_run = 0
+    token_with_request = 0
+    for row in token_rows:
+        row_dict = as_dict(row)
+        metadata = as_dict(row_dict.get("metadata"))
+        if metadata.get("correlation_id"):
+            token_with_correlation += 1
+        if metadata.get("trace_id") or metadata.get("traceparent"):
+            token_with_trace += 1
+        if metadata.get("run_id"):
+            token_with_run += 1
+        if row_dict.get("request_id"):
+            token_with_request += 1
+
+    return {
+        "events": {
+            "sampled_rows": len(event_rows),
+            "with_correlation_id": event_with_correlation,
+            "with_otel_trace": event_with_trace,
+            "with_run_id": event_with_run,
+        },
+        "token_usage": {
+            "sampled_rows": len(token_rows),
+            "with_correlation_id": token_with_correlation,
+            "with_otel_trace": token_with_trace,
+            "with_run_id": token_with_run,
+            "with_request_id": token_with_request,
+        },
+    }
 
 
 def summarize_assets(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
@@ -762,6 +810,9 @@ def derive_observability_failures(report: dict[str, Any]) -> list[str]:
     graph = report.get("graph_analysis") or {}
     render = graph.get("rendering_breakdown") or {}
     usage_jobs = ((report.get("supabase_samples") or {}).get("morpheuswire_usage_jobs") or [])
+    trace = report.get("trace_coverage") or {}
+    trace_events = trace.get("events") or {}
+    trace_usage = trace.get("token_usage") or {}
     repbox = report.get("repbox") or {}
     browser_logs = repbox.get("browser_logs") or {}
 
@@ -778,6 +829,13 @@ def derive_observability_failures(report: dict[str, Any]) -> list[str]:
         unlinked += int(metadata.get("local_files_unlinked") or 0)
     if unlinked:
         failures.append(f"worker_cleanup_unlinked_local_artifacts:{unlinked}")
+    if int(trace_events.get("sampled_rows") or 0) > 0 and int(trace_events.get("with_correlation_id") or 0) == 0:
+        failures.append("trace_observability_events_missing_correlation_id")
+    if int(trace_usage.get("sampled_rows") or 0) > 0 and max(
+        int(trace_usage.get("with_correlation_id") or 0),
+        int(trace_usage.get("with_run_id") or 0),
+    ) == 0:
+        failures.append("trace_observability_token_usage_missing_trace_context")
     if int(browser_logs.get("error_count") or 0) > 0:
         failures.append(f"repbox_browser_console_errors:{browser_logs.get('error_count')}")
     return failures
@@ -1513,6 +1571,9 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
     costs = (report.get("costs") or {}).get("totals") or {}
     assets = report.get("asset_breakdown") or {}
     onboarding = report.get("onboarding_input") or {}
+    trace = report.get("trace_coverage") or {}
+    trace_events = trace.get("events") or {}
+    trace_usage = trace.get("token_usage") or {}
     failures = report.get("failure_points") or graph.get("failure_points") or []
     lines = [
         f"# Live Pipeline Probe: {project_id}",
@@ -1527,6 +1588,12 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
         f"- Video generations: `{costs.get('video_generations', 0)}`",
         f"- Storage media assets: `{assets.get('media_asset_count', 0)}`",
         f"- Storage frame images: `{assets.get('frame_image_count', 0)}`",
+        (
+            "- Trace coverage: "
+            f"`events {trace_events.get('with_correlation_id', 0)}/{trace_events.get('sampled_rows', 0)} "
+            f"correlated, usage {max(trace_usage.get('with_correlation_id', 0), trace_usage.get('with_run_id', 0))}/"
+            f"{trace_usage.get('sampled_rows', 0)} contextualized`"
+        ),
         f"- Onboarding input chars: `{onboarding.get('submitted_description_chars') or onboarding.get('stored_concept_json_chars') or onboarding.get('stored_description_chars') or 0}`",
         "",
         "## Failure Points",
@@ -1703,6 +1770,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         report["supabase_row_counts"] = {table: len(rows) for table, rows in supabase_rows.items()}
         report["costs"] = summarize_costs(supabase_rows)
+        report["trace_coverage"] = summarize_trace_coverage(supabase_rows)
         report["asset_breakdown"] = summarize_assets(supabase_rows)
         report["onboarding_input"] = {
             **as_dict(report.get("onboarding_input")),

@@ -131,6 +131,7 @@ from core.morpheuswire_contracts import (
     minimum_scene_count_for_frame_budget,
 )
 from core.telemetry import PHASE_ENV, RUN_ID_ENV, emit_event, generate_run_id, with_run_context
+from pipeline.graph.api import bind_correlation_id, install_correlation_log_filter
 from pipeline.video_prompt_projection import build_video_request_projection, generate_video_prompt_projection
 from pipeline import whisper_check as _whisper_check
 
@@ -291,6 +292,11 @@ PHASE_NAMES = {
 # because they are dev-only interactive output, not log aggregator targets.
 import logging as _logging
 _PIPELINE_LOGGER = _logging.getLogger("morpheuswire-pipeline")
+install_correlation_log_filter(_logging.getLogger())
+_TRACE_CONTEXT_TOKENS = None
+_INBOUND_CORRELATION_ID = str(os.getenv("MORPHEUSWIRE_CORRELATION_ID") or "").strip()
+if _INBOUND_CORRELATION_ID:
+    _TRACE_CONTEXT_TOKENS = bind_correlation_id(_INBOUND_CORRELATION_ID, "pipeline", trusted=True)
 
 # Logging helpers + ANSI color constants + worker-stdout markers moved
 # to pipeline/runtime/log.py per B.2 slice 2 of docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md.

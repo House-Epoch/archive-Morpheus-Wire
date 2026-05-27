@@ -245,6 +245,10 @@ def reset_correlation_id(
         service_origin_var.reset(origin_token)
     except (ValueError, LookupError):
         pass
+    try:
+        client_cid_claim_var.set("")
+    except Exception as _exc:
+        logging.getLogger("graph.api").debug("CID claim ContextVar reset failed: %s", _exc, exc_info=True)
 
 
 def trace_fields() -> dict[str, str]:

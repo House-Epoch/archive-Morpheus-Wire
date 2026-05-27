@@ -1,5 +1,6 @@
 import asyncio
 
+from pipeline.graph.api import bind_correlation_id, reset_correlation_id, trace_fields
 from persistence.pipeline_events import PipelineEvents, MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
 from persistence import SupabasePersistence, SupabaseSettings
 
@@ -47,6 +48,34 @@ def test_append_pipeline_event_flushes_buffered_event():
     assert row["level"] == "error"
     assert row["details"] == {"frame_id": "f_001"}
     assert row["repeat_count"] == 2
+
+
+def test_append_pipeline_event_enriches_details_with_bound_trace():
+    client = _client()
+    calls = []
+
+    async def fake_request(method, path, **kwargs):
+        calls.append((method, path, kwargs))
+
+    client._request = fake_request
+    tokens = bind_correlation_id("corr-123", "worker", trusted=True)
+    try:
+        asyncio.run(
+            client.append_pipeline_event(
+                project_id="project_123",
+                event="frame_failed",
+                details={"frame_id": "f_001"},
+            )
+        )
+    finally:
+        reset_correlation_id(tokens)
+
+    details = calls[0][2]["json"][0]["details"]
+    assert details["frame_id"] == "f_001"
+    assert details["correlation_id"] == "corr-123"
+    assert details["service_origin"] == "worker"
+    assert details["timestamp_utc"]
+    assert trace_fields()["client_cid_claim"] == ""
 
 
 def test_append_pipeline_event_defaults_repeat_count_to_one():

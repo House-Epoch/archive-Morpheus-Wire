@@ -142,6 +142,33 @@ def test_summarize_agent_budget_tracks_only_attributed_agent_spend() -> None:
     }]
 
 
+def test_summarize_trace_coverage_counts_events_and_usage_context() -> None:
+    summary = ops.summarize_trace_coverage(
+        [
+            {
+                "id": "evt-1",
+                "run_id": "run-1",
+                "details": {"correlation_id": "corr-1", "trace_id": "trace-1"},
+            },
+            {"id": "evt-2", "details": {}},
+        ],
+        [
+            {
+                "id": "usage-1",
+                "request_id": "req-1",
+                "metadata": {"run_id": "run-1", "correlation_id": "corr-1"},
+            },
+            {"id": "usage-2", "metadata": {}},
+        ],
+    )
+
+    assert summary["status"] == "warning"
+    assert summary["events"]["with_correlation_id"] == 1
+    assert summary["events"]["with_otel_trace"] == 1
+    assert summary["token_usage"]["with_run_id"] == 1
+    assert summary["token_usage"]["with_request_id"] == 1
+
+
 def test_service_health_cards_contract() -> None:
     cards = ops.service_health_cards(
         gateway={"commit": "abc123"},
@@ -156,6 +183,11 @@ def test_service_health_cards_contract() -> None:
             "percent_used": None,
             "agent_count": 0,
         },
+        trace_coverage={
+            "status": "healthy",
+            "events": {"sampled_rows": 1, "with_correlation_id": 1},
+            "token_usage": {"sampled_rows": 1, "with_correlation_id": 0, "with_run_id": 1},
+        },
     )
 
     assert [card["id"] for card in cards] == [
@@ -165,6 +197,7 @@ def test_service_health_cards_contract() -> None:
         "pipeline_queue",
         "global_error_tickets",
         "ai_agent_shared_budget",
+        "trace_coverage",
     ]
 
 
@@ -196,8 +229,10 @@ async def test_build_ops_overview_contract(monkeypatch) -> None:
                 "project_id": "project-a",
                 "event": "render",
                 "phase": "phase_5",
+                "run_id": "run-a",
                 "error_type": "TimeoutError",
                 "message": "Timed out",
+                "details": {"correlation_id": "corr-a"},
                 "repeat_count": 1,
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }]
@@ -206,7 +241,7 @@ async def test_build_ops_overview_contract(monkeypatch) -> None:
                 "provider": "xai",
                 "model": "grok",
                 "estimated_cost_usd": 1.25,
-                "metadata": {"agent_identity": "diagnostic-agent"},
+                "metadata": {"agent_identity": "diagnostic-agent", "run_id": "run-a"},
             }]
         return []
 
@@ -226,8 +261,10 @@ async def test_build_ops_overview_contract(monkeypatch) -> None:
         "pipeline_queue",
         "global_error_tickets",
         "ai_agent_shared_budget",
+        "trace_coverage",
     ]
     assert payload["queue"]["queued"] == 1
     assert payload["global_error_tickets"]["open_ticket_count"] == 1
     assert payload["ai_agent_shared_budget"]["estimated_spend_usd"] == 1.25
+    assert payload["trace_coverage"]["events"]["with_correlation_id"] == 1
     assert payload["errors"] == []

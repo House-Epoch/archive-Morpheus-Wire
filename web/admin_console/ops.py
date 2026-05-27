@@ -55,6 +55,11 @@ def _safe_metadata(row: dict[str, Any]) -> dict[str, Any]:
     return metadata if isinstance(metadata, dict) else {}
 
 
+def _safe_details(row: dict[str, Any]) -> dict[str, Any]:
+    details = row.get("details") or {}
+    return details if isinstance(details, dict) else {}
+
+
 def _agent_identity(row: dict[str, Any]) -> str | None:
     metadata = _safe_metadata(row)
     for key in ("agent_identity", "agent", "agent_name", "handler"):
@@ -260,6 +265,77 @@ def summarize_agent_budget(rows: list[dict[str, Any]], *, monthly_cap_usd: float
     }
 
 
+def _coverage_status(total: int, covered: int) -> str:
+    if total <= 0:
+        return "unknown"
+    ratio = covered / total
+    if ratio < 0.5:
+        return "degraded"
+    if ratio < 0.95:
+        return "warning"
+    return "healthy"
+
+
+def _worst_status(*statuses: str) -> str:
+    rank = {"degraded": 3, "warning": 2, "healthy": 1, "unknown": 0}
+    return max(statuses, key=lambda status: rank.get(status, 0), default="unknown")
+
+
+def summarize_trace_coverage(
+    event_rows: list[dict[str, Any]],
+    token_rows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    event_total = len(event_rows)
+    token_total = len(token_rows)
+    event_with_correlation = 0
+    event_with_otel_trace = 0
+    event_with_run = 0
+    for row in event_rows:
+        details = _safe_details(row)
+        if details.get("correlation_id"):
+            event_with_correlation += 1
+        if details.get("trace_id") or details.get("traceparent"):
+            event_with_otel_trace += 1
+        if row.get("run_id") or details.get("run_id"):
+            event_with_run += 1
+
+    token_with_correlation = 0
+    token_with_otel_trace = 0
+    token_with_run = 0
+    token_with_request = 0
+    for row in token_rows:
+        metadata = _safe_metadata(row)
+        if metadata.get("correlation_id"):
+            token_with_correlation += 1
+        if metadata.get("trace_id") or metadata.get("traceparent"):
+            token_with_otel_trace += 1
+        if metadata.get("run_id"):
+            token_with_run += 1
+        if row.get("request_id"):
+            token_with_request += 1
+
+    event_status = _coverage_status(event_total, event_with_correlation)
+    token_status = _coverage_status(token_total, max(token_with_correlation, token_with_run))
+    return {
+        "status": _worst_status(event_status, token_status),
+        "events": {
+            "sampled_rows": event_total,
+            "with_correlation_id": event_with_correlation,
+            "with_otel_trace": event_with_otel_trace,
+            "with_run_id": event_with_run,
+            "status": event_status,
+        },
+        "token_usage": {
+            "sampled_rows": token_total,
+            "with_correlation_id": token_with_correlation,
+            "with_otel_trace": token_with_otel_trace,
+            "with_run_id": token_with_run,
+            "with_request_id": token_with_request,
+            "status": token_status,
+        },
+    }
+
+
 def service_health_cards(
     *,
     gateway: dict[str, Any],
@@ -268,6 +344,7 @@ def service_health_cards(
     queue: dict[str, Any],
     error_tickets: dict[str, Any],
     agent_budget: dict[str, Any],
+    trace_coverage: dict[str, Any],
 ) -> list[dict[str, Any]]:
     gateway_status = "degraded" if gateway.get("error") else ("healthy" if gateway else "unknown")
     return [
@@ -317,6 +394,20 @@ def service_health_cards(
                 "monthly_cap_usd": agent_budget["monthly_cap_usd"],
                 "percent_used": agent_budget["percent_used"],
                 "agent_count": agent_budget["agent_count"],
+            },
+        },
+        {
+            "id": "trace_coverage",
+            "label": "Trace Coverage",
+            "status": trace_coverage["status"],
+            "summary": {
+                "event_rows": trace_coverage["events"]["sampled_rows"],
+                "event_rows_with_correlation_id": trace_coverage["events"]["with_correlation_id"],
+                "token_rows": trace_coverage["token_usage"]["sampled_rows"],
+                "token_rows_with_trace_context": max(
+                    trace_coverage["token_usage"]["with_correlation_id"],
+                    trace_coverage["token_usage"]["with_run_id"],
+                ),
             },
         },
     ]
@@ -383,7 +474,10 @@ async def build_ops_overview(team_id: str, viewer: dict[str, Any]) -> dict[str, 
         params={
             "level": "in.(error,critical)",
             "created_at": f"gte.{(now - timedelta(hours=24)).isoformat()}",
-            "select": "id,project_id,event,level,phase,message,error_type,repeat_count,last_seen_at,created_at",
+            "select": (
+                "id,project_id,event,level,phase,run_id,message,error_type,"
+                "details,repeat_count,last_seen_at,created_at"
+            ),
             "order": "created_at.desc",
             "limit": "1000",
         },
@@ -410,6 +504,7 @@ async def build_ops_overview(team_id: str, viewer: dict[str, Any]) -> dict[str, 
         token_rows,
         monthly_cap_usd=_float_value(cap_raw) if cap_raw else None,
     )
+    trace_coverage = summarize_trace_coverage(event_rows, token_rows)
 
     return {
         "enabled": True,
@@ -427,16 +522,19 @@ async def build_ops_overview(team_id: str, viewer: dict[str, Any]) -> dict[str, 
             queue=queue,
             error_tickets=error_tickets,
             agent_budget=agent_budget,
+            trace_coverage=trace_coverage,
         ),
         "workers": workers,
         "queue": queue,
         "global_error_tickets": error_tickets,
         "ai_agent_shared_budget": agent_budget,
+        "trace_coverage": trace_coverage,
         "data_sources": {
             "workers": "worker_health_signals",
             "queue": "morpheuswire_pipeline_jobs",
             "errors": "morpheuswire_pipeline_events",
             "ai_agent_budget": "morpheuswire_token_usage",
+            "trace_coverage": "morpheuswire_pipeline_events.details + morpheuswire_token_usage.metadata",
         },
         "errors": errors,
     }

@@ -18,6 +18,32 @@ _PIPELINE_EVENTS_COOLDOWN_SECONDS = 300
 _PIPELINE_EVENTS_MAX_DETAILS_LEN = 4000
 
 
+def _enrich_event_details_with_trace(details: dict[str, Any]) -> dict[str, Any]:
+    enriched = dict(details)
+    try:
+        from pipeline.graph.api import trace_fields
+
+        bundle = trace_fields()
+    except Exception:
+        bundle = {}
+    if any(bundle.get(key) for key in ("correlation_id", "traceparent")):
+        for key, value in bundle.items():
+            if value and not enriched.get(key):
+                enriched[key] = value
+
+    try:
+        from observability.otel_setup import current_trace_and_span_ids
+
+        trace_id, span_id = current_trace_and_span_ids()
+    except Exception:
+        trace_id, span_id = "", ""
+    if trace_id and not enriched.get("trace_id"):
+        enriched["trace_id"] = trace_id
+    if span_id and not enriched.get("span_id"):
+        enriched["span_id"] = span_id
+    return enriched
+
+
 class PipelineEvents(PipelineJobs):
     _EVENT_BUFFER: list[dict[str, Any]] = []
     _EVENT_BUFFER_MAX = 20
@@ -96,7 +122,7 @@ class PipelineEvents(PipelineJobs):
         level_norm = (level or "info").lower()
         if level_norm not in {"debug", "info", "warning", "error", "critical"}:
             level_norm = "info"
-        safe_details = details if isinstance(details, dict) else {}
+        safe_details = _enrich_event_details_with_trace(details if isinstance(details, dict) else {})
         try:
             serialised = json.dumps(safe_details, default=str)
         except Exception:  # noqa: bare-except-ok
