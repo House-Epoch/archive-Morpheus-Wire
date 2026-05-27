@@ -150,12 +150,17 @@ async function request<T>(
       'Content-Type': 'application/json',
     },
   });
+  const contentType = response.headers.get('content-type') || '';
   if (!response.ok) {
     let detail: unknown = null;
     try {
       detail = await response.json();
     } catch {
-      detail = null;
+      try {
+        detail = await response.text();
+      } catch {
+        detail = null;
+      }
     }
     const rawDetail =
       detail != null && typeof detail === 'object' && 'detail' in detail
@@ -173,7 +178,22 @@ async function request<T>(
     );
     throw error;
   }
-  return (await response.json()) as T;
+  if (!contentType.toLowerCase().includes('application/json')) {
+    const body = await response.text().catch(() => '');
+    const bodyHint = body.trim().slice(0, 80);
+    throw new Error(
+      `Admin Console API returned ${contentType || 'non-JSON'} for ${path}; expected JSON${
+        bodyHint ? ` (${bodyHint})` : ''
+      }`,
+    );
+  }
+  try {
+    return (await response.json()) as T;
+  } catch (err) {
+    throw new Error(
+      `Admin Console API returned invalid JSON for ${path}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 export async function listTeams(opts: AdminConsoleApiOptions): Promise<TeamSummary[]> {
@@ -278,6 +298,7 @@ export interface PipelineReport {
   storage_object_path: string | null;
   pdf_size_bytes: number | null;
   uploaded_at: string | null;
+  local_pdf_available?: boolean;
   pdf_available: boolean;
   created_at: string;
 }
@@ -291,6 +312,47 @@ export async function fetchTeamReports(
   if (opts.offset != null) params.set('offset', String(opts.offset));
   const query = params.toString() ? `?${params.toString()}` : '';
   return request(`/api/team/${encodeURIComponent(teamId)}/reports${query}`, opts);
+}
+
+export async function downloadPipelineReportPdf(
+  teamId: string,
+  reportId: string,
+  opts: AdminConsoleApiOptions,
+): Promise<Blob> {
+  const response = await fetch(
+    `/api/team/${encodeURIComponent(teamId)}/reports/${encodeURIComponent(reportId)}/download`,
+    {
+      signal: opts.signal,
+      headers: {
+        Authorization: `Bearer ${opts.accessToken}`,
+      },
+    },
+  );
+  const contentType = response.headers.get('content-type') || '';
+  if (!response.ok) {
+    let detail: unknown = null;
+    try {
+      detail = await response.json();
+    } catch {
+      detail = await response.text().catch(() => null);
+    }
+    const detailMessage =
+      detail && typeof detail === 'object' && 'detail' in detail
+        ? String((detail as Record<string, unknown>).detail)
+        : typeof detail === 'string' && detail.trim()
+          ? detail.trim().slice(0, 200)
+          : response.statusText;
+    throw new Error(`Pipeline report PDF ${response.status}: ${detailMessage}`);
+  }
+  if (!contentType.toLowerCase().includes('application/pdf')) {
+    const body = await response.text().catch(() => '');
+    throw new Error(
+      `Pipeline report download returned ${contentType || 'non-PDF'} instead of a PDF${
+        body.trim() ? ` (${body.trim().slice(0, 80)})` : ''
+      }`,
+    );
+  }
+  return response.blob();
 }
 
 export function teamExportCsvUrl(teamId: string, days: number): string {
@@ -1948,7 +2010,14 @@ export interface CostsOverviewResponse {
   totals: {
     external_api: number;
     infra: number;
+    project_attributed_infra?: number;
+    unattributed_infra?: number;
     grand_total: number;
+  };
+  cost_reconciliation?: {
+    project_attributed_infra: number;
+    unattributed_infra: number;
+    note: string;
   };
   generated_at: string;
 }

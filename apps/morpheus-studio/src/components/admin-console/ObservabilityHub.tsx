@@ -377,6 +377,7 @@ export function ObservabilityHub({ accessToken, onNavigate }: ObservabilityHubPr
           agentRuns={agentRuns}
           apiCallLogs={apiCallLogs}
           betaProjects={betaProjects}
+          endpointError={error}
           onNavigate={onNavigate}
           onSelectTab={setActiveTab}
         />
@@ -403,17 +404,18 @@ export function ObservabilityHub({ accessToken, onNavigate }: ObservabilityHubPr
       )}
 
       {activeTab === 'agent_runs' && (
-        <AgentRunsView agentRuns={agentRuns} loading={loading} />
+        <AgentRunsView agentRuns={agentRuns} loading={loading} endpointError={error} />
       )}
 
       {activeTab === 'api_calls' && (
-        <ApiCallsView apiCallLogs={apiCallLogs} loading={loading} />
+        <ApiCallsView apiCallLogs={apiCallLogs} loading={loading} endpointError={error} />
       )}
 
       {activeTab === 'beta_observability' && (
         <BetaObservabilityView
           betaProjects={betaProjects}
           loading={loading}
+          endpointError={error}
           onGrant={async (projectId) => {
             if (!accessToken || !teamId) return;
             await grantBetaObservability(teamId, projectId, { accessToken, days: 30 });
@@ -451,6 +453,7 @@ function CommandCenterView({
   agentRuns,
   apiCallLogs,
   betaProjects,
+  endpointError,
   onNavigate,
   onSelectTab,
 }: {
@@ -460,6 +463,7 @@ function CommandCenterView({
   agentRuns: AgentRunsResponse | null;
   apiCallLogs: ApiCallLogsResponse | null;
   betaProjects: { projects: BetaObservabilityProject[]; enabled_count: number } | null;
+  endpointError: string | null;
   onNavigate?: (tabId: AdminConsoleDestination) => void;
   onSelectTab: (tabId: ObsTabId) => void;
 }) {
@@ -476,6 +480,9 @@ function CommandCenterView({
   const agentRunCount = agentRuns?.summary?.total ?? 0;
   const apiCallCount = apiCallLogs?.summary?.total ?? 0;
   const betaEnabledCount = betaProjects?.enabled_count ?? 0;
+  const agentRunsDisconnected = Boolean(endpointError && !agentRuns);
+  const apiCallsDisconnected = Boolean(endpointError && !apiCallLogs);
+  const betaDisconnected = Boolean(endpointError && !betaProjects);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -503,9 +510,13 @@ function CommandCenterView({
         <StationCard
           icon={Zap}
           title="AI Agent Performance"
-          status="live"
-          metric={`${agentRunCount} runs / 24h`}
-          detail="Agent runs, prompt hashes, parse success, self-check scores, and token attribution."
+          status={agentRunsDisconnected ? 'partial' : 'live'}
+          metric={agentRunsDisconnected ? 'Disconnected' : `${agentRunCount} runs / 24h`}
+          detail={
+            agentRunsDisconnected
+              ? 'The agent-run endpoint did not return JSON. Restart or redeploy the gateway before trusting this station.'
+              : 'Agent runs, prompt hashes, parse success, self-check scores, and token attribution.'
+          }
           source="morpheuswire_agent_runs"
           actionLabel="Open Agents"
           onAction={() => onSelectTab('agent_runs')}
@@ -513,9 +524,13 @@ function CommandCenterView({
         <StationCard
           icon={Database}
           title="API Call Log"
-          status="live"
-          metric={`${apiCallCount} calls / 24h`}
-          detail="Sanitized request and response payloads with TTL, visible to admins only."
+          status={apiCallsDisconnected ? 'partial' : 'live'}
+          metric={apiCallsDisconnected ? 'Disconnected' : `${apiCallCount} calls / 24h`}
+          detail={
+            apiCallsDisconnected
+              ? 'The API-call endpoint did not return JSON. Empty rows are hidden until the connection is real.'
+              : 'Sanitized request and response payloads with TTL, visible to admins only.'
+          }
           source="morpheuswire_api_call_logs"
           actionLabel="Open API Calls"
           onAction={() => onSelectTab('api_calls')}
@@ -523,9 +538,13 @@ function CommandCenterView({
         <StationCard
           icon={KeyRound}
           title="Beta Observability"
-          status="live"
-          metric={`${betaEnabledCount} active grants`}
-          detail="Project opt-in, full pipeline observability permission, and revocation controls."
+          status={betaDisconnected ? 'partial' : 'live'}
+          metric={betaDisconnected ? 'Disconnected' : `${betaEnabledCount} active grants`}
+          detail={
+            betaDisconnected
+              ? 'The beta observability endpoint did not return JSON. Grant controls are withheld until it reconnects.'
+              : 'Project opt-in, full pipeline observability permission, and revocation controls.'
+          }
           source="Members and Projects"
           actionLabel="Open Beta"
           onAction={() => onSelectTab('beta_observability')}
@@ -687,6 +706,18 @@ function StatCard({ label, value, color }: { label: string; value: string; color
   );
 }
 
+function DisconnectedState({ label, error }: { label: string; error: string }) {
+  return (
+    <div style={{ padding: 32, textAlign: 'center', color: '#b91c1c' }}>
+      <AlertTriangle size={24} style={{ marginBottom: 8 }} />
+      <p style={{ margin: 0, fontWeight: 700 }}>{label} is disconnected.</p>
+      <p style={{ margin: '6px auto 0', maxWidth: 680, color: '#7f1d1d', fontSize: 13 }}>
+        {error}
+      </p>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Log Explorer — structured search with filters
 // ---------------------------------------------------------------------------
@@ -827,12 +858,17 @@ function LogExplorerView({
 function AgentRunsView({
   agentRuns,
   loading,
+  endpointError,
 }: {
   agentRuns: AgentRunsResponse | null;
   loading: boolean;
+  endpointError: string | null;
 }) {
   if (loading && !agentRuns) {
     return <div style={{ padding: 24, color: '#94a3b8' }}>Loading agent runs...</div>;
+  }
+  if (endpointError && !agentRuns) {
+    return <DisconnectedState label="Agent Runs" error={endpointError} />;
   }
   const rows = agentRuns?.agent_runs ?? [];
   const summary = agentRuns?.summary;
@@ -880,12 +916,17 @@ function AgentRunsView({
 function ApiCallsView({
   apiCallLogs,
   loading,
+  endpointError,
 }: {
   apiCallLogs: ApiCallLogsResponse | null;
   loading: boolean;
+  endpointError: string | null;
 }) {
   if (loading && !apiCallLogs) {
     return <div style={{ padding: 24, color: '#94a3b8' }}>Loading API calls...</div>;
+  }
+  if (endpointError && !apiCallLogs) {
+    return <DisconnectedState label="API Calls" error={endpointError} />;
   }
   const rows = apiCallLogs?.api_call_logs ?? [];
   const summary = apiCallLogs?.summary;
@@ -931,17 +972,22 @@ function ApiCallsView({
 function BetaObservabilityView({
   betaProjects,
   loading,
+  endpointError,
   onGrant,
   onRevoke,
 }: {
   betaProjects: { projects: BetaObservabilityProject[]; enabled_count: number } | null;
   loading: boolean;
+  endpointError: string | null;
   onGrant: (projectId: string) => Promise<void>;
   onRevoke: (projectId: string) => Promise<void>;
 }) {
   const [busyProject, setBusyProject] = useState<string | null>(null);
   if (loading && !betaProjects) {
     return <div style={{ padding: 24, color: '#94a3b8' }}>Loading beta projects...</div>;
+  }
+  if (endpointError && !betaProjects) {
+    return <DisconnectedState label="Beta Observability" error={endpointError} />;
   }
   const rows = betaProjects?.projects ?? [];
   return (

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FileText, AlertTriangle, CheckCircle, Info, Download, Receipt, RefreshCw } from 'lucide-react';
 import {
+  downloadPipelineReportPdf,
   fetchExpenseReportDownloadUrl,
   fetchExpenseReports,
   fetchTeamReports,
@@ -35,7 +36,8 @@ function severityLabel(summary: Record<string, unknown>) {
 function pipelinePdfStatus(report: PipelineReport): string {
   const status = String(report.findings_summary?.pdf_status ?? '').trim();
   if (report.storage_object_path) return 'PDF captured';
-  if (status === 'ok') return 'PDF captured locally';
+  if (status === 'ok' && report.local_pdf_available) return 'PDF captured locally';
+  if (status === 'ok') return 'PDF missing locally';
   if (status === 'failed') return 'PDF failed';
   if (status === 'timeout') return 'PDF timed out';
   if (status === 'exception') return 'PDF error';
@@ -48,6 +50,7 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [downloadingPipelineReportId, setDownloadingPipelineReportId] = useState<string | null>(null);
 
   const [teamId, setTeamId] = useState<string | null>(null);
 
@@ -134,6 +137,31 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
       setError(err instanceof Error ? err.message : String(err));
     }
   }, [accessToken, teamId]);
+
+  const handlePipelineDownload = useCallback(async (report: PipelineReport) => {
+    if (!accessToken || !teamId || downloadingPipelineReportId) return;
+    setDownloadingPipelineReportId(report.id);
+    setError(null);
+    try {
+      const blob = await downloadPipelineReportPdf(teamId, report.id, { accessToken });
+      const objectUrl = URL.createObjectURL(blob);
+      const filename = String(report.report_path || `${report.report_kind || 'pipeline-report'}.pdf`)
+        .split(/[\\/]/)
+        .pop()
+        || 'pipeline-report.pdf';
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDownloadingPipelineReportId(null);
+    }
+  }, [accessToken, teamId, downloadingPipelineReportId]);
 
   if (!accessToken) {
     return (
@@ -269,16 +297,17 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
                   </div>
                 </div>
                 {report.pdf_available ? (
-                  <a
+                  <button
+                    type="button"
                     className="admin-console-badge is-enabled inline-flex items-center gap-1"
-                    href={teamId ? `/api/team/${encodeURIComponent(teamId)}/reports/${encodeURIComponent(report.id)}/download` : '#'}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    download
+                    onClick={() => void handlePipelineDownload(report)}
+                    disabled={downloadingPipelineReportId === report.id}
+                    title="Download PDF"
+                    style={{ cursor: 'pointer', border: 'none' }}
                   >
                     <Download size={12} />
-                    PDF
-                  </a>
+                    {downloadingPipelineReportId === report.id ? 'Downloading...' : 'PDF'}
+                  </button>
                 ) : (
                   <span
                     className="admin-console-badge is-disabled inline-flex items-center gap-1"

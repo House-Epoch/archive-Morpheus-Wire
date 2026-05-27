@@ -40,7 +40,7 @@ from fastapi import HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from core.project_paths import default_projects_root
-from web.admin_console_mechanics import build_mechanical_breakdown
+from web.admin_console_mechanics import build_mechanical_breakdown, resolve_local_project_dir
 
 from web.admin_console.api import admin_router, router
 from web.admin_console.auth import (
@@ -644,7 +644,22 @@ async def team_pipeline_reports(
             project_map = {pid: pid for pid in project_ids}
 
     enriched = []
+    projects_root = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
+    project_context_cache: dict[str, dict[str, Any]] = {}
     for r in reports:
+        storage_available = bool(r.get("storage_bucket") and r.get("storage_object_path"))
+        pdf_status_ok = (r.get("findings_summary") or {}).get("pdf_status") == "ok"
+        local_pdf_available = False
+        if pdf_status_ok and not storage_available:
+            project_id = str(r.get("project_id") or "")
+            if project_id not in project_context_cache:
+                project_context_cache[project_id] = await _pipeline_report_project_context(project_id)
+            local_pdf, _ = _resolve_pipeline_report_local_pdf(
+                project_context_cache[project_id],
+                str(r.get("report_path") or ""),
+                projects_root=projects_root,
+            )
+            local_pdf_available = bool(local_pdf and local_pdf.exists() and local_pdf.is_file())
         enriched.append({
             "id": r.get("id"),
             "project_id": r.get("project_id"),
@@ -658,8 +673,8 @@ async def team_pipeline_reports(
             "storage_object_path": r.get("storage_object_path"),
             "pdf_size_bytes": r.get("pdf_size_bytes"),
             "uploaded_at": r.get("uploaded_at"),
-            "pdf_available": bool(r.get("storage_bucket") and r.get("storage_object_path"))
-                or (r.get("findings_summary") or {}).get("pdf_status") == "ok",
+            "local_pdf_available": local_pdf_available,
+            "pdf_available": storage_available or local_pdf_available,
             "created_at": r.get("created_at"),
         })
 
@@ -875,6 +890,50 @@ async def _download_pipeline_report_storage_pdf(
     )
 
 
+async def _pipeline_report_project_context(project_id: str) -> dict[str, Any]:
+    """Return enough project metadata to resolve local owner-scoped paths."""
+    context: dict[str, Any] = {"id": project_id, "project_id": project_id}
+    if not project_id:
+        return context
+    for table, select in (
+        ("user_projects", "id,owner_user_id,owner_email,storage_prefix"),
+        ("morpheuswire_projects", "id,owner_user_id,storage_prefix"),
+    ):
+        try:
+            rows = await _pgrest_service_get(
+                table,
+                params={
+                    "id": f"eq.{project_id}",
+                    "select": select,
+                    "limit": "1",
+                },
+            )
+        except HTTPException:
+            continue
+        if rows:
+            context.update(rows[0])
+            break
+    return context
+
+
+def _resolve_pipeline_report_local_pdf(
+    project_context: dict[str, Any],
+    rel_path: str,
+    *,
+    projects_root: Path,
+) -> tuple[Path | None, str | None]:
+    project_dir = resolve_local_project_dir(project_context, projects_root=projects_root)
+    if project_dir is None:
+        return None, "project_dir_not_found"
+
+    safe_rel_path = str(rel_path or "").replace("\\", "/").lstrip("/")
+    pdf_path = (project_dir / safe_rel_path).resolve()
+    project_dir_resolved = project_dir.resolve()
+    if pdf_path != project_dir_resolved and project_dir_resolved not in pdf_path.parents:
+        return None, "invalid_report_path"
+    return pdf_path, None
+
+
 @router.get("/{team_id}/reports/{report_id}/download")
 async def download_pipeline_report(
     team_id: str,
@@ -909,18 +968,18 @@ async def download_pipeline_report(
         return storage_response
 
     projects_root = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
-    candidates = list(projects_root.glob(f"{project_id}*"))
-    if not candidates:
+    project_context = await _pipeline_report_project_context(str(project_id or ""))
+    pdf_path, local_error = _resolve_pipeline_report_local_pdf(
+        project_context,
+        str(rel_path or ""),
+        projects_root=projects_root,
+    )
+    if local_error == "project_dir_not_found":
         raise HTTPException(status_code=404, detail="project_dir_not_found")
-    project_dir = candidates[0]
-
-    pdf_path = project_dir / rel_path
-    pdf_path = pdf_path.resolve()
-    # Security: ensure resolved path stays inside project_dir
-    if not str(pdf_path).startswith(str(project_dir.resolve())):
+    if local_error == "invalid_report_path":
         raise HTTPException(status_code=400, detail="invalid_report_path")
 
-    if not pdf_path.exists():
+    if pdf_path is None or not pdf_path.exists():
         raise HTTPException(status_code=404, detail="pdf_not_found")
 
     filename = pdf_path.name
@@ -3553,6 +3612,8 @@ async def costs_overview(
 
     # Grand total
     grand_total = round(total_external + infra_total, 4)
+    project_attributed_infra = round(float((mechanical.get("totals") or {}).get("infra_cost") or 0), 4)
+    unattributed_infra = round(max(0.0, infra_total - project_attributed_infra), 4)
 
     return JSONResponse({
         "period": period_label,
@@ -3567,7 +3628,17 @@ async def costs_overview(
         "totals": {
             "external_api": round(total_external, 4),
             "infra": round(infra_total, 4),
+            "project_attributed_infra": project_attributed_infra,
+            "unattributed_infra": unattributed_infra,
             "grand_total": grand_total,
+        },
+        "cost_reconciliation": {
+            "project_attributed_infra": project_attributed_infra,
+            "unattributed_infra": unattributed_infra,
+            "note": (
+                "Infrastructure totals use service-level Railway rollups. Project rows only include sessions "
+                "with a project_id, so unattributed infrastructure is shown separately instead of being hidden."
+            ),
         },
         "generated_at": datetime.now(timezone.utc).isoformat(),
     })

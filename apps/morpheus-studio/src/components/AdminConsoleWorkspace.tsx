@@ -12,8 +12,6 @@ import {
   Inbox,
   LogOut,
   Newspaper,
-  ScrollText,
-  Search,
   ShieldCheck,
   Users,
 } from 'lucide-react';
@@ -44,8 +42,7 @@ type ConsoleTabId =
   | 'members'
   | 'walkthrough_media'
   | 'news_more'
-  | 'staff'
-  | 'legacy_operations_log';
+  | 'staff';
 
 interface ConsoleTabDef {
   id: ConsoleTabId;
@@ -66,7 +63,6 @@ const TABS: ConsoleTabDef[] = [
   { id: 'walkthrough_media', label: 'Walkthrough Media', icon: Film },
   { id: 'news_more', label: 'News & More', icon: Newspaper },
   { id: 'staff', label: 'Staff', icon: ShieldCheck },
-  { id: 'legacy_operations_log', label: 'Legacy Log', icon: ScrollText },
 ];
 
 interface AdminConsoleWorkspaceProps {
@@ -167,10 +163,6 @@ export function AdminConsoleWorkspace({
             <h2>{currentTab.label}</h2>
           </div>
           <div className="admin-console-header-actions">
-            <div className="admin-console-search">
-              <Search size={16} />
-              <span>Console search</span>
-            </div>
             <div className="admin-console-pill">
               <ShieldCheck size={14} />
               {viewer.isSuperAdmin ? 'Super admin session' : viewer.isAdmin ? 'Admin session' : 'Staff session'}
@@ -251,8 +243,6 @@ function TabContent({
       return <NewsMoreHub accessToken={accessToken} />;
     case 'staff':
       return <StaffTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
-    case 'legacy_operations_log':
-      return <div className="admin-console-card">The legacy operations log has moved into Operations.</div>;
     default:
       return null;
   }

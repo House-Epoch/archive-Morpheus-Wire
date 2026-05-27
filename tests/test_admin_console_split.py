@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 
 from web import admin_console_api
 from web.admin_console import api, auth, content, infra, members, news_more, news_posts, ops, postgrest, projects, state, trials
@@ -59,6 +60,51 @@ def test_admin_console_import_registers_packaged_news_more_routes() -> None:
     assert news_more.list_news_more_posts is not None
     assert ("/api/team/{team_id}/news-more-posts", frozenset({"GET"})) in routes
     assert ("/api/team/{team_id}/news-more-posts", frozenset({"POST"})) in routes
+
+
+def test_pipeline_report_download_resolves_owner_scoped_local_pdf(monkeypatch, tmp_path: Path) -> None:
+    project_dir = tmp_path / "owner-1" / "project-1"
+    report_path = project_dir / "reports" / "phase_translation.pdf"
+    report_path.parent.mkdir(parents=True)
+    report_path.write_bytes(b"%PDF-1.4\n")
+
+    async def fake_require_admin_viewer(_request):
+        return {"token": "viewer-token", "user_id": "admin-1"}
+
+    async def fake_ensure_team_member(_team_id, _token):
+        return {"id": "team-1"}
+
+    async def fake_pgrest_get(path, *, token, params=None, accept="application/json"):
+        assert path == "morpheuswire_pipeline_reports"
+        assert token == "viewer-token"
+        assert accept == "application/json"
+        return [{
+            "project_id": "project-1",
+            "report_path": "reports/phase_translation.pdf",
+            "report_kind": "phase_translation_audit",
+            "storage_bucket": None,
+            "storage_object_path": None,
+            "pdf_size_bytes": None,
+        }]
+
+    async def fake_pgrest_service_get(path, *, params=None):
+        if path == "user_projects":
+            return [{"id": "project-1", "owner_user_id": "owner-1", "storage_prefix": "owner-1/project-1"}]
+        return []
+
+    async def fake_storage_download(**_kwargs):
+        return None
+
+    monkeypatch.setenv("MORPHEUSWIRE_PROJECTS_ROOT", str(tmp_path))
+    monkeypatch.setattr(admin_console_api, "_require_admin_viewer", fake_require_admin_viewer)
+    monkeypatch.setattr(admin_console_api, "_ensure_team_member", fake_ensure_team_member)
+    monkeypatch.setattr(admin_console_api, "_pgrest_get", fake_pgrest_get)
+    monkeypatch.setattr(admin_console_api, "_pgrest_service_get", fake_pgrest_service_get)
+    monkeypatch.setattr(admin_console_api, "_download_pipeline_report_storage_pdf", fake_storage_download)
+
+    response = asyncio.run(admin_console_api.download_pipeline_report("team-1", "report-1", object()))
+
+    assert str(response.path) == str(report_path)
 
 
 def test_admin_console_import_registers_packaged_member_routes() -> None:

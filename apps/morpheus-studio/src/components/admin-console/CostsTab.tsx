@@ -82,8 +82,17 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
             <div style={{ display: 'grid', gap: 12, marginTop: 8 }}>
               <TotalRow label="External API" value={overview.totals.external_api} />
               <TotalRow label="Infrastructure" value={overview.totals.infra} />
+              <TotalRow label="Project-attributed infra" value={overview.totals.project_attributed_infra ?? 0} />
+              {(overview.totals.unattributed_infra ?? 0) > 0 && (
+                <TotalRow label="Unattributed infra" value={overview.totals.unattributed_infra ?? 0} />
+              )}
               <TotalRow label="Grand total" value={overview.totals.grand_total} highlight />
             </div>
+            {overview.cost_reconciliation?.note && (
+              <p style={{ margin: '10px 0 0', fontSize: 11, color: '#64748b', lineHeight: 1.4 }}>
+                {overview.cost_reconciliation.note}
+              </p>
+            )}
           </div>
         </div>
       )}

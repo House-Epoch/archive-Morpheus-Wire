@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import {
   acknowledgeAlert,
+  fetchCostsOverview,
   fetchAlerts,
   fetchInfraCostsMtd,
   fetchTeamJobs,
@@ -40,6 +41,7 @@ import {
 } from '../../lib/adminConsoleApi';
 import type {
   InfraCostMtd,
+  CostsOverviewResponse,
   TeamOverview,
   TokenBreakdownItem,
   TrendDaily,
@@ -180,6 +182,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
   const [trendDaily, setTrendDaily] = useState<TrendDaily[]>([]);
   const [alerts, setAlerts] = useState<UsageAlert[]>([]);
   const [infraMtd, setInfraMtd] = useState<InfraCostMtd | null>(null);
+  const [costOverview, setCostOverview] = useState<CostsOverviewResponse | null>(null);
   const [trendDays, setTrendDays] = useState<TrendWindow>(30);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -214,7 +217,15 @@ export function UsageHub({ accessToken }: UsageHubProps) {
       setLoading(true);
       setError(null);
       try {
-        const [overviewResult, jobsResult, tokensResult, trendsResult, alertsResult, infraResult] = await Promise.all([
+        const [
+          overviewResult,
+          jobsResult,
+          tokensResult,
+          trendsResult,
+          alertsResult,
+          infraResult,
+          costOverviewResult,
+        ] = await Promise.all([
           fetchTeamOverview(teamId, { accessToken, signal: controller.signal }),
           fetchTeamJobs(teamId, { accessToken, signal: controller.signal, limit: 100 }),
           fetchTokenBreakdown(teamId, { accessToken, signal: controller.signal, days: trendDays }),
@@ -224,6 +235,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
           // have any Railway sessions yet (early environments), the
           // endpoint returns zeros and we render a "no data" card.
           fetchInfraCostsMtd(teamId, { accessToken, signal: controller.signal }).catch(() => null),
+          fetchCostsOverview(teamId, { accessToken, signal: controller.signal }).catch(() => null),
         ]);
         if (controller.signal.aborted) return;
         setOverview(overviewResult);
@@ -232,6 +244,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
         setTrendDaily(trendsResult.daily);
         setAlerts(alertsResult.alerts);
         setInfraMtd(infraResult ?? null);
+        setCostOverview(costOverviewResult ?? null);
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;
         setError((err as Error).message);
@@ -277,15 +290,19 @@ export function UsageHub({ accessToken }: UsageHubProps) {
   // so the operator can see the entire platform's per-model spend.
   const canonicalRollup = useMemo(() => rollupByCanonicalModel(breakdown), [breakdown]);
 
-  // Total platform cost = AI model spend + Railway compute/network/storage.
-  // The operator's budget is whatever they set in the UI; this lights up
-  // the big-picture "is the website paying for itself" answer in one card.
+  // Total platform cost combines the selected AI window with Railway's
+  // month-to-date infrastructure rollup. The reconciliation rows below make
+  // the scope explicit so project-level and service-level totals do not look
+  // like competing sources of truth.
   const aiTotalUsd = useMemo(
     () => canonicalRollup.reduce((sum, item) => sum + item.estimated_cost_usd, 0),
     [canonicalRollup],
   );
   const railwayTotalUsd = infraMtd?.total_cost_usd ?? 0;
   const platformTotalUsd = aiTotalUsd + railwayTotalUsd;
+  const attributedInfraUsd = costOverview?.totals.project_attributed_infra ?? null;
+  const unattributedInfraUsd = costOverview?.totals.unattributed_infra ?? null;
+  const costReconciliationNote = costOverview?.cost_reconciliation?.note ?? null;
 
   return (
     <div className="admin-console-usage-hub">
@@ -530,18 +547,48 @@ export function UsageHub({ accessToken }: UsageHubProps) {
               <div className="admin-console-section-heading">
                 <div>
                   <p className="admin-console-eyebrow">Platform spend</p>
-                  <h3>Total cost — last {trendDays} days</h3>
-                  <p>AI models + Railway compute across the full site.</p>
+                  <h3>AI window + Railway month-to-date</h3>
+                  <p>AI model spend follows the selected {trendDays}d window; Railway compute uses the month-to-date infra rollup.</p>
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <strong style={{ fontSize: '28px', display: 'block' }}>
                     {formatUsd(platformTotalUsd)}
                   </strong>
                   <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
-                    AI {formatUsd(aiTotalUsd)} · Railway {formatUsd(railwayTotalUsd)}
+                    AI {formatUsd(aiTotalUsd)} · Railway MTD {formatUsd(railwayTotalUsd)}
                   </span>
                 </div>
               </div>
+              {attributedInfraUsd !== null || unattributedInfraUsd !== null ? (
+                <ul className="admin-console-mix-list" style={{ marginTop: 12 }}>
+                  <li>
+                    <span className="dot" style={{ backgroundColor: '#a855f7' }} />
+                    <div>
+                      <strong>Project-attributed infra</strong>
+                      <span>Month-to-date Railway cost matched to projects and jobs</span>
+                    </div>
+                    <span>{formatUsd(attributedInfraUsd ?? 0)}</span>
+                  </li>
+                  <li>
+                    <span className="dot" style={{ backgroundColor: '#a855f7', opacity: 0.35 }} />
+                    <div>
+                      <strong>Unattributed infra</strong>
+                      <span>Gateway, idle, shared, or untagged Railway sessions</span>
+                    </div>
+                    <span>{formatUsd(unattributedInfraUsd ?? 0)}</span>
+                  </li>
+                  {costReconciliationNote ? (
+                    <li style={{ borderTop: '1px solid var(--border-subtle)', marginTop: 6, paddingTop: 8 }}>
+                      <span className="dot" style={{ backgroundColor: 'transparent' }} />
+                      <div>
+                        <strong>Cost reconciliation</strong>
+                        <span>{costReconciliationNote}</span>
+                      </div>
+                      <span />
+                    </li>
+                  ) : null}
+                </ul>
+              ) : null}
             </article>
 
             {canonicalRollup.map((item, index) => {
