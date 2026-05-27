@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ScreenWire AI — Agent Training Mode
+"""Morpheus Wire — Agent Training Mode
 
 Spawns individual pipeline agents as interactive Grok-backed sessions so you
 can talk to them directly, see their full terminal output, and iterate on
@@ -92,7 +92,7 @@ BG_DARK = "\033[48;5;235m"
 def banner():
     print(f"""
 {BOLD}{CYAN}╔══════════════════════════════════════════════════════╗
-║           ScreenWire AI — Agent Training Mode        ║
+║           Morpheus Wire — Agent Training Mode        ║
 ╚══════════════════════════════════════════════════════╝{RESET}
 {DIM}Talk directly to any pipeline agent. Their full terminal
 output is visible to you. Edit their prompts, test tasks,
@@ -236,7 +236,7 @@ def spawn_session(agent_id: str, project_dir: Path, model: str) -> int:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="ScreenWire AI — Agent Training Mode",
+        description="Morpheus Wire — Agent Training Mode",
     )
     parser.add_argument(
         "agent", nargs="?", default=None,

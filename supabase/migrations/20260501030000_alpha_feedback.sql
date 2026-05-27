@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS public.alpha_feedback (
 );
 
 -- Open / unresolved feed sorted by recency is the most-common scan
--- pattern for the Team Console feedback queue.
+-- pattern for the Admin Console feedback queue.
 CREATE INDEX IF NOT EXISTS idx_alpha_feedback_open
   ON public.alpha_feedback(created_at DESC)
   WHERE resolved_at IS NULL;
@@ -83,7 +83,7 @@ BEGIN
   END IF;
 
   -- Internal staff (super_admin / admin / promoter) can read + triage
-  -- every note via the Team Console feedback queue.
+  -- every note via the Admin Console feedback queue.
   IF NOT EXISTS (
     SELECT 1 FROM pg_policies
     WHERE schemaname='public' AND tablename='alpha_feedback'

@@ -2,7 +2,7 @@
 
 Phase B.4 of docs/CLEANUP_PLAN.md.
 
-Owns the entrypoint for the admin Team-Console "Walkthrough Media" tab's
+Owns the entrypoint for the admin Admin-Console "Walkthrough Media" tab's
 unfiltered demo-pool query. Previously this function lived in
 ``web/routes/gateway_public.py`` (a *route* module), which forced
 ``web/admin_console/projects.py`` (also a route module) to peer-import

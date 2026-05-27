@@ -61,7 +61,7 @@ from the core pipeline. Cover art belongs to Phase 4 reference-pack generation.
 Admin Console cost reporting treats `screenwire_token_usage` as the
 authoritative LLM/API/media-generation cost source. Project-level mechanical
 reporting joins those rows with local onboarding/source-file size, pipeline
-events, usage jobs, and infra sessions through `web/team_console_mechanics.py`.
+events, usage jobs, and infra sessions through `web/admin_console_mechanics.py`.
 New xAI text calls stamp non-content request metrics such as input character
 count, schema size, message count, and image count. Replicate and xAI image /
 video generation rows stamp media kind, prompt size, reference-image counts,

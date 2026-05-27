@@ -1,6 +1,6 @@
 -- Monthly itemized expense reports — auto-generated PDFs.
 --
--- The Team Console Usage tab shows live per-model + Railway cost cards,
+-- The Admin Console Usage tab shows live per-model + Railway cost cards,
 -- but operators also need an immutable monthly snapshot they can hand to
 -- finance / archive for tax. A scheduled job runs on the 1st of each
 -- calendar month, rolls up the prior month's screenwire_token_usage and
@@ -71,7 +71,7 @@ create trigger trg_expense_reports_touch
     for each row execute function public.touch_expense_report_updated_at();
 
 -- RLS — operators only. Service-role bypasses all policies. The Studio
--- reads via team_console_api which uses the service role on behalf of an
+-- reads via admin_console_api which uses the service role on behalf of an
 -- already-authenticated super_admin/admin viewer, so no per-user policy
 -- is needed here. We still enable RLS to lock anon access.
 alter table public.screenwire_expense_reports enable row level security;
@@ -91,7 +91,7 @@ create policy expense_reports_super_admin_read
 -- ---------------------------------------------------------------------------
 -- Storage bucket — `expense-reports`. Created idempotently.
 -- The bucket is private; downloads go through the service role via the
--- Team Console API which signs short-TTL URLs for super_admin/admin
+-- Admin Console API which signs short-TTL URLs for super_admin/admin
 -- viewers. No public access.
 -- ---------------------------------------------------------------------------
 

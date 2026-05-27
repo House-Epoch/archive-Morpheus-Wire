@@ -144,7 +144,7 @@ def run_phase_1_outline(context: Phase1OutlineContext, *, dry_run: bool = False)
 
 # ---------------------------------------------------------------------------
 # Active config + phase 1 drivers (moved from pipeline.legacy_runner per
-# B.2 slice 13 of docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md).
+# B.2 slice 13 of docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md).
 # ---------------------------------------------------------------------------
 
 

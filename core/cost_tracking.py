@@ -10,7 +10,7 @@ extraction + fire-and-forget scheduling boilerplate:
 
 Both did the same thing: read project/team/user from the
 :class:`core.usage_tracking.UsageContext` ContextVar, fall back to the
-``SCREENWIRE_CURRENT_*`` env vars (planted by the worker into spawned
+``MORPHEUSWIRE_CURRENT_*`` env vars (planted by the worker into spawned
 subprocesses where ContextVars don't cross process boundaries), then
 schedule a tracker coroutine without awaiting it.
 

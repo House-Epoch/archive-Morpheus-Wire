@@ -53,7 +53,7 @@ grep -E '\.md:' /tmp/legacy_audit.txt | wc -l   # Docs
 # ... repeat for ts, sh, etc.
 ```
 
-**Deliverable:** `docs/CLEANUP_AUDIT_2026-05-26.md` (auto-generated from above + manual notes on DB tables, Railway envs, Supabase policies).
+**Deliverable:** `docs/archive/CLEANUP_AUDIT_2026-05-26.md` (auto-generated from above + manual notes on DB tables, Railway envs, Supabase policies).
 
 **Action:** Mark every file that still contains legacy terms.
 
@@ -152,7 +152,7 @@ def get_env(canonical: str, default=None):
 > the parent must export **both** `SCREENWIRE_CURRENT_*` and
 > `MORPHEUSWIRE_CURRENT_*` so children on either version can read what they
 > expect. Drop the dual-write only after every spawned process is on the
-> new code. See `docs/CLEANUP_AUDIT_2026-05-26.md` §10a/§11 for the full
+> new code. See `docs/archive/CLEANUP_AUDIT_2026-05-26.md` §10a/§11 for the full
 > rationale.
 
 **Table / Column Rename (Supabase – Maintenance Window Required):**
@@ -200,7 +200,7 @@ code defaults and never need a Railway entry.
 
 #### C.3 Historical Typo Fixes
 
-**Not a global replace.** The Phase A audit found 15 historical typo occurrences, but per the locked decisions in `docs/CLEANUP_AUDIT_2026-05-26.md` §10a, most are deliberate external coupling that must stay:
+**Not a global replace.** The Phase A audit found 15 historical typo occurrences, but per the locked decisions in `docs/archive/CLEANUP_AUDIT_2026-05-26.md` §10a, most are deliberate external coupling that must stay:
 
 | Category | Occurrences | Decision |
 |---|---:|---|
@@ -219,7 +219,7 @@ code defaults and never need a Railway entry.
 ```bash
 # Exclude the legacy-name archive explicitly so the count actually reaches 0
 # when the repo is in its intended clean-except-archive state.
-git grep -riE 'screenwire|team_console|morpheuswire' -- ':!docs/archive/' | wc -l   # Must be 0
+git grep -riE 'screenwire|team_console|TeamConsole|Screenwire' -- ':!docs/archive/' | wc -l   # Must be 0
 pytest -q
 scripts/test_harness.py --smoke   # must produce playable mp4
 curl -s http://localhost:8000/api/health
@@ -227,37 +227,30 @@ curl -s http://localhost:8000/api/health
 
 #### C.5: Code Comment & Inline Guidance Hygiene (Critical for Agent Sanity)
 
-**Problem**: Many comments still describe the old monolith (`run_pipeline.py`, `supabase_persistence.py`, `graph/frame_enricher.py`, `CastBible`, `SceneNode`, `DialogueNode`, Phase 1–2 prose REP, etc.). Agents treat these comments as current truth and give bad advice.
+**Current status**: active Python comments and first-read agent docs should
+describe the current orchestrator, persistence packages, graph schema, and
+Admin Console names only. Historical migration notes and retired planning docs
+belong under `docs/archive/`.
 
 **Search Commands (run these now):**
 ```bash
-# Comments referencing old monolith files or classes
-git grep -nE '#.*(run_pipeline|supabase_persistence|frame_enricher|CastBible|SceneNode|DialogueNode|prose_rep|legacy_runner)' -- '*.py'
-
-# Comments with "old", "previously", "used to", "before refactor", "monolith"
+# Comments with stale-history language that may still need review
 git grep -nE '#.*(old |previously |used to |before refactor|monolith|retired|deprecated|legacy)' -- '*.py' | head -30
 
-# Comments mentioning old env vars or table names
+# Comments mentioning legacy env vars or table names
 git grep -nE '#.*SCREENWIRE_|#.*screenwire_' -- '*.py'
 ```
 
 **Decision Rules for Every Comment**:
-1. **If it describes current behavior** → Update to use new names (`morpheuswire`, `adminconsole`, current module paths).
-2. **If it says "this used to..." or "before the refactor..."** → Keep **only** if prefixed with `# LEGACY / HISTORICAL (pre-2026-05): ` and move the detail to `docs/archive/legacy-comments.md`.
-3. **If it's purely outdated guidance** (e.g. "Call X from run_pipeline.py") → Delete or replace with "See `pipeline/phases/phase_X_*.py`".
+1. **If it describes current behavior** -> Update to use current module paths and canonical names.
+2. **If it is historical context** -> Move the detail to `docs/archive/` unless the current code needs that context to be safe.
+3. **If it is purely outdated guidance** -> Delete it or replace it with the current module path.
 4. **Never leave floating references** to deleted files/classes.
-
-**Execution Approach**:
-- Do this **after** the mechanical renames (C.1–C.3) so you can do global search-replace safely.
-- Use a two-pass strategy:
-  1. Mechanical: `sed` / VS Code find-replace for obvious name updates in comments.
-  2. Manual review: Open the top 20–30 files with the most comment hits and clean them one by one.
-- Add a new file `docs/archive/legacy-comments.md` that captures the most important historical notes (one section per major retired concept).
 
 **Verification After C.5**:
 ```bash
-# Should return very few (ideally zero) outdated guidance comments
-git grep -cE '#.*(run_pipeline|supabase_persistence|frame_enricher|CastBible|SceneNode|prose_rep|legacy_runner|old monolith)' -- '*.py'
+# Should return very few stale guidance comments
+git grep -nE '#.*(old |previously |used to |before refactor|monolith|retired|deprecated|legacy)' -- '*.py'
 ```
 
 ---
@@ -266,7 +259,7 @@ git grep -cE '#.*(run_pipeline|supabase_persistence|frame_enricher|CastBible|Sce
 
 **Safe Deletion List (after grep confirms zero references):**
 - `agent_prompts/creative_coordinator.md` (retired Phase 1 prompt)
-- Any `legacy_runner.py` remnants or `run_pipeline.py` shims (Phase 5.6k)
+- Any retired runner remnants or compatibility shims (Phase 5.6k)
 - Empty `persistence/alpha/` or `access/` subdirs if fully extracted
 - Old schema support files (`graph/schema_support.py`, `graph/schema_migrations.py` if now empty)
 - `docs/morpheus_redesign.md` (archive instead)
@@ -300,14 +293,14 @@ git commit -m "chore: remove retired <name> (Phase 8 cleanup)"
 
 **Checklist (must all pass before merge to main):**
 - [ ] `git grep -riE 'screenwire|team_console|TeamConsole|Screenwire' -- ':!docs/archive/'` returns **zero** results. Historical typo variants are tracked separately against the §C.3 keep-list.
-- [ ] `git grep -cE '#.*(run_pipeline|supabase_persistence|frame_enricher|CastBible|SceneNode|prose_rep|legacy_runner|old monolith)' -- '*.py'` is near zero (only clearly marked historical notes remain)
+- [ ] Stale-guidance comment grep is near zero (only clearly marked historical notes remain)
 - [ ] `pytest -q` → 288+ passed, 0 failed
 - [ ] Smoke harness produces valid mp4 (check `tests/projects/*/video/clips/f_*.mp4`)
 - [ ] Local-dev stack (`bin/local-dev.sh`) starts cleanly, studio loads, test user can create project
 - [ ] Railway deploy (staging) succeeds with new env vars only
 - [ ] Supabase queries via service role succeed on new table names
 - [ ] Architecture snapshot refreshed and committed
-- [ ] `MORPHEUS_REDESIGN_CHECKLIST.md` updated with final `[x]` on Phase 8 + link to this plan
+- [ ] Archived redesign checklist points to this plan for final Phase 8 status
 
 ---
 
@@ -337,4 +330,4 @@ Each PR must include the verification gate output in the description.
 
 ## 6. Next Action
 
-Phase A audit is the first deliverable. Output lands at `docs/CLEANUP_AUDIT_2026-05-26.md`. Once committed, the renames can be executed safely with concrete file lists.
+Phase A audit is the first deliverable. Output lands at `docs/archive/CLEANUP_AUDIT_2026-05-26.md`. Once committed, the renames can be executed safely with concrete file lists.

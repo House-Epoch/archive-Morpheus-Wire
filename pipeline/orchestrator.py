@@ -139,7 +139,7 @@ from pipeline import whisper_check as _whisper_check
 # ---------------------------------------------------------------------------
 #
 # State + leaf primitives moved to pipeline/runtime/processes.py per B.2
-# slice 1 of docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md. _shutdown_handler stays
+# slice 1 of docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. _shutdown_handler stays
 # here because it calls stop_server() (slice 5) and prints with the color
 # constants; once those land it can follow.
 from pipeline.runtime import processes as _proc_state
@@ -293,7 +293,7 @@ import logging as _logging
 _PIPELINE_LOGGER = _logging.getLogger("morpheuswire-pipeline")
 
 # Logging helpers + ANSI color constants + worker-stdout markers moved
-# to pipeline/runtime/log.py per B.2 slice 2 of docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md.
+# to pipeline/runtime/log.py per B.2 slice 2 of docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md.
 # LIVE_MODE stays here because main() mutates the module-level constant via
 # the --live CLI flag; live_log() reads that constant directly.
 from pipeline.runtime.log import (
@@ -329,7 +329,7 @@ def live_log(msg: str, color: str = CYAN) -> None:
 # ---------------------------------------------------------------------------
 #
 # Implementation moved to pipeline/runtime/streaming.py per B.2 slice 3 of
-# docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Imports preserved at the original
+# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Imports preserved at the original
 # location so all phase-driver callsites continue to resolve unchanged.
 from pipeline.runtime.streaming import _stream_subprocess, _stream_subprocess_windows
 
@@ -339,7 +339,7 @@ from pipeline.runtime.streaming import _stream_subprocess, _stream_subprocess_wi
 # ---------------------------------------------------------------------------
 #
 # Timer moved to pipeline/runtime/timer.py per B.2 slice 4 of
-# docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md.
+# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md.
 from pipeline.runtime.timer import Timer
 
 
@@ -348,7 +348,7 @@ from pipeline.runtime.timer import Timer
 # ---------------------------------------------------------------------------
 #
 # Implementation moved to pipeline/runtime/server.py per B.2 slice 5 of
-# docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Env-derived configuration
+# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Env-derived configuration
 # (SW_SERVER_URL, SCREENWIRE_SKIP_SERVER_BOOT, etc.) is resolved inside
 # the new module; the few runtime values that depend on --project
 # (LOGS_DIR, PROJECT_DIR, PIPELINE_RUN_ID) are passed as kwargs from
@@ -386,7 +386,7 @@ def wait_for_server(dry_run: bool) -> None:
 # ---------------------------------------------------------------------------
 #
 # The thin wrappers around _manifest_runtime were retired in B.2 slice 6 per
-# docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md. main() now calls
+# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. main() now calls
 # _manifest_runtime.setup_manifest_runtime(...) once at boot, after which the
 # public no-arg API (read_manifest / write_manifest / block_phase /
 # advance_phase / mark_project_complete) is re-exported below for the ~38
@@ -454,7 +454,7 @@ from pipeline.runtime.phase_reports import (  # noqa: E402
 # ---------------------------------------------------------------------------
 #
 # Definitions moved to pipeline/quality_gates.py per B.2 slice 7 of
-# docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Imports preserved at the original
+# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Imports preserved at the original
 # location so all phase-driver callsites continue to resolve unchanged.
 from pipeline.quality_gates import (
     MAX_QUALITY_RETRIES,
@@ -707,7 +707,7 @@ def print_summary(pipeline_timer: Timer, phase_timers: dict,
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="ScreenWire AI -- Headless Pipeline Runner"
+        description="Morpheus Wire -- Headless Pipeline Runner"
     )
     parser.add_argument(
         "--dry-run",

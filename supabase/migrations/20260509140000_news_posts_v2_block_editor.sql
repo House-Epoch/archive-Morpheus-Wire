@@ -1,7 +1,7 @@
 -- News Posts v2 — structured block editor.
 --
 -- Replaces body_html/code_block with a JSON blocks array for the
--- Team Console block editor (paragraph, heading, bullet, embed).
+-- Admin Console block editor (paragraph, heading, bullet, embed).
 -- Keeps news_more_posts for backward compatibility.
 
 create table if not exists public.news_posts (

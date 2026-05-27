@@ -353,7 +353,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
       )}
 
       {!accessToken ? (
-        <div className="admin-console-usage-empty">Sign in required to load team console telemetry.</div>
+        <div className="admin-console-usage-empty">Sign in required to load admin console telemetry.</div>
       ) : !selectedTeamId ? (
         <div className="admin-console-usage-empty">
           No team is associated with this session yet. Create a team in Supabase admin to start tracking usage.

@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROLE="${MORPHEUSWIRE_SERVICE_ROLE:-web}"
+ROLE="${MORPHEUSWIRE_SERVICE_ROLE:-${SCREENWIRE_SERVICE_ROLE:-web}}"
 case "${ROLE}" in
   web|worker) ;;
   *)
-    printf 'Invalid MORPHEUSWIRE_SERVICE_ROLE: %s (expected "web" or "worker")\n' "${ROLE}" >&2
+    printf 'Invalid MORPHEUSWIRE_SERVICE_ROLE/SCREENWIRE_SERVICE_ROLE: %s (expected "web" or "worker")\n' "${ROLE}" >&2
     exit 64
     ;;
 esac
+export MORPHEUSWIRE_SERVICE_ROLE="${ROLE}"
+export SCREENWIRE_SERVICE_ROLE="${SCREENWIRE_SERVICE_ROLE:-${ROLE}}"
 
 export PYTHONUNBUFFERED=1
 export PYTHONDONTWRITEBYTECODE=1
@@ -18,8 +20,10 @@ export PYTHONDONTWRITEBYTECODE=1
 # Volumeless architecture: /data is ephemeral container disk only.
 # All durable state syncs to Supabase DB and Supabase Storage.
 # Do NOT assume /data persists across container restarts.
-export MORPHEUSWIRE_PROJECTS_ROOT="${MORPHEUSWIRE_PROJECTS_ROOT:-/data/projects}"
-export MORPHEUSWIRE_LOG_DIR="${MORPHEUSWIRE_LOG_DIR:-/data/logs}"
+export MORPHEUSWIRE_PROJECTS_ROOT="${MORPHEUSWIRE_PROJECTS_ROOT:-${SCREENWIRE_PROJECTS_ROOT:-/data/projects}}"
+export SCREENWIRE_PROJECTS_ROOT="${SCREENWIRE_PROJECTS_ROOT:-${MORPHEUSWIRE_PROJECTS_ROOT}}"
+export MORPHEUSWIRE_LOG_DIR="${MORPHEUSWIRE_LOG_DIR:-${SCREENWIRE_LOG_DIR:-/data/logs}}"
+export SCREENWIRE_LOG_DIR="${SCREENWIRE_LOG_DIR:-${MORPHEUSWIRE_LOG_DIR}}"
 export MORPHEUSWIRE_BUILD_REVISION="${MORPHEUSWIRE_BUILD_REVISION:-${RAILWAY_GIT_COMMIT_SHA:-${GIT_COMMIT_SHA:-${SOURCE_COMMIT:-${RAILWAY_DEPLOYMENT_ID:-dev}}}}}"
 export SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY="${SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY:-4}"
 export SUPABASE_HYDRATE_CONCURRENCY="${SUPABASE_HYDRATE_CONCURRENCY:-8}"
@@ -138,8 +142,8 @@ if [[ "${ROLE}" == "worker" ]]; then
   start_boot_watchdog
 
   # Worker mode must still expose the sidecar's /internal/generate-* endpoints
-  # so the pipeline subprocess chain (run_pipeline.py -> pipeline/agent/skills/graph_generate_assets
-  # -> POST /internal/generate-image) can reach Replicate. Without this the
+  # so the pipeline subprocess chain can reach Replicate through
+  # POST /internal/generate-image. Without this the
   # worker claims jobs but every asset generation call fails with connection refused.
   export SW_PORT="${SW_PORT:-8000}"
   export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"

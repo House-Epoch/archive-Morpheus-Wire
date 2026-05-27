@@ -1,7 +1,7 @@
 """Subprocess output streaming helpers.
 
 Extracted from ``pipeline.legacy_runner`` per B.2 slice 3 of
-``docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md``.
+``docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md``.
 
 Two functions live here:
 

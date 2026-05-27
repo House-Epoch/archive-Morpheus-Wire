@@ -3,7 +3,7 @@
 -- Postgres stack.
 --
 -- Symptom (still observed after dropping my own policies in
--- 20260501040000): every Team Console hit to screenwire_projects
+-- 20260501040000): every Admin Console hit to screenwire_projects
 -- returns 500 with code 54001 'stack depth limit exceeded' from
 -- max_stack_depth=2048kB, even though only the original
 -- 20260415180000 policy "screenwire project members can read

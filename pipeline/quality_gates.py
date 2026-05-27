@@ -473,7 +473,7 @@ def quality_gate_phase_6(base: Path) -> list[str]:
 # ---------------------------------------------------------------------------
 # Phase 1 + Phase 2 gates + verify_files + dispatch table
 # (moved from pipeline.legacy_runner per B.2 slice 7 of
-# docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md)
+# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md)
 # ---------------------------------------------------------------------------
 
 MAX_QUALITY_RETRIES = 1  # Re-run a phase at most once if quality gate fails

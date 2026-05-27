@@ -1,7 +1,7 @@
 """Pure helpers for Error Diagnostic Report Links (EDRL).
 
 No router lives here so the module can be imported both by the authenticated
-admin endpoints (in ``web.team_console_api``) and by the public, unauthenticated
+admin endpoints (in ``web.admin_console_api``) and by the public, unauthenticated
 fetch route (``web.routes.gateway_diagnostics``) without circular imports.
 
 The flow:

@@ -557,7 +557,7 @@ export interface WorkerStatus {
   queuePosition?: number | null;
   // Deployment comparison fields. Local parity workers are named local-...
   // with origin "local-dev"; Railway/default workers use "deploy" unless
-  // the service overrides SCREENWIRE_WORKER_ORIGIN.
+  // the service overrides MORPHEUSWIRE_WORKER_ORIGIN.
   workerName?: string | null;
   workerOrigin?: string | null;
 }

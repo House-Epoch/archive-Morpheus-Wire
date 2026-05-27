@@ -66,7 +66,7 @@ Globs searched:
  23  web/gateway_app.py
  20  workers/supabase_pipeline_worker.py
  19  web/routes/gateway_bridge_projects.py
- 19  docs/pipeline_observability_plan.md
+ 19  docs/archive/pipeline_observability_plan.md
  17  supabase/migrations/20260429200000_team_console_crud_policies.sql
  16  supabase/migrations/20260501050000_fix_project_member_recursion.sql
  16  docs/build_specs/team_console_v2_spec.md
@@ -109,12 +109,12 @@ Globs searched:
 
 ### Docs (`.md`) — top 10
 ```
-19  docs/pipeline_observability_plan.md
+19  docs/archive/pipeline_observability_plan.md
 16  docs/build_specs/team_console_v2_spec.md
 12  docs/build_specs/team_console_v2_focused_spec.md
 10  MORPHEUS_REDESIGN_CHECKLIST.md
  9  .agents/skills/local-dev-bringup/SKILL.md
- 8  docs/pipeline_redesign.md
+ 8  docs/archive/pipeline_redesign.md
  2  docs/Architecture/README.md
  2  docs/AGENT_READ_HERE_FIRST/README.md
  2  .agents/skills/parser-and-graph-validation/SKILL.md

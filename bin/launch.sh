@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ───────────────────────────────────────────────────────────────
-# ScreenWire Pipeline — Single-Command Launcher
+# Morpheus Wire Pipeline — Single-Command Launcher
 # New project or resume an existing one. All output streams to
 # terminal AND a timestamped log file.
 # ───────────────────────────────────────────────────────────────
@@ -35,7 +35,7 @@ PHASE_NAMES=("Scaffold" "Narrative" "Graph" "Assets" "Composition" "Video" "Expo
 
 echo -e "${BOLD}${CYAN}"
 echo "╔═══════════════════════════════════════════╗"
-echo "║       ScreenWire Pipeline Launcher        ║"
+echo "║      Morpheus Wire Pipeline Launcher      ║"
 echo "╚═══════════════════════════════════════════╝"
 echo -e "${RESET}"
 

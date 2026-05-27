@@ -27,23 +27,23 @@ You need to run Morpheus Wire against prod Supabase on a Devin-style VM so you c
    ```
    **Gotcha:** If `.env.local` contains literal `$VARIABLE` strings (from a single-quoted heredoc `<<'EOF'`), the gateway's auth middleware will fail with 503 `auth_backend_transient` on all authenticated endpoints.
 
-2. **Override the log dir before starting anything.** The default `bin/local-dev.sh` tries to write to `${SCREENWIRE_LOG_DIR}` which is root-owned on fresh Devin VMs and causes `PermissionError: [Errno 13] Permission denied: '/data'` on the very first `import`. Always export:
+2. **Override the log dir before starting anything.** The default `bin/local-dev.sh` tries to write to `${MORPHEUSWIRE_LOG_DIR}` which is root-owned on fresh Devin VMs and causes `PermissionError: [Errno 13] Permission denied: '/data'` on the very first `import`. Always export:
    ```bash
-   export SCREENWIRE_LOG_DIR=/home/ubuntu/.morpheuswire-local-data/logs
-   export SCREENWIRE_PROJECTS_ROOT=/home/ubuntu/.morpheuswire-local-data/projects
+   export MORPHEUSWIRE_LOG_DIR=/home/ubuntu/.morpheuswire-local-data/logs
+   export MORPHEUSWIRE_PROJECTS_ROOT=/home/ubuntu/.morpheuswire-local-data/projects
    export TMPDIR=/home/ubuntu/.morpheuswire-local-data/tmp
-   mkdir -p $SCREENWIRE_LOG_DIR $SCREENWIRE_PROJECTS_ROOT $TMPDIR
+   mkdir -p $MORPHEUSWIRE_LOG_DIR $MORPHEUSWIRE_PROJECTS_ROOT $TMPDIR
    ```
 
-3. **Set the worker-origin env on ALL THREE roles (sidecar, gateway, worker).** PR #32 (claim RPC `worker_origin` filter) requires each process to stamp its origin so Railway prod workers don't drain the local-dev ${SCREENWIRE_EXECUTION_MODE}. The gateway is the easy one to forget — it spawns per-project child sidecars via `subprocess.Popen`, and children inherit the gateway's env. If the gateway is missing these, `_resolve_worker_origin()` defaults to `"deploy"` and prod claims your jobs.
+3. **Set the worker-origin env on ALL THREE roles (sidecar, gateway, worker).** PR #32 (claim RPC `worker_origin` filter) requires each process to stamp its origin so Railway prod workers don't drain the local-dev ${MORPHEUSWIRE_EXECUTION_MODE}. The gateway is the easy one to forget — it spawns per-project child sidecars via `subprocess.Popen`, and children inherit the gateway's env. If the gateway is missing these, `_resolve_worker_origin()` defaults to `"deploy"` and prod claims your jobs.
    ```bash
-   export SCREENWIRE_LOCAL_DEV=1
-   export SCREENWIRE_WORKER_ORIGIN=local-dev
-   export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1   # worker only — permits the local worker to claim ${SCREENWIRE_EXECUTION_MODE} rows
+   export MORPHEUSWIRE_LOCAL_DEV=1
+   export MORPHEUSWIRE_WORKER_ORIGIN=local-dev
+   export MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1   # worker only — permits the local worker to claim ${MORPHEUSWIRE_EXECUTION_MODE} rows
    ```
    Verify with:
    ```bash
-   cat /proc/<gateway_pid>/environ | tr '\0' '\n' | grep SCREENWIRE_LOCAL_DEV
+   cat /proc/<gateway_pid>/environ | tr '\0' '\n' | grep MORPHEUSWIRE_LOCAL_DEV
    ```
 
 4. Build the studio bundle once so the gateway can serve it:
@@ -84,7 +84,7 @@ To test `infra_cost_tracker.py` against live Supabase:
 ```bash
 cd /home/ubuntu/repos/morpheuswire
 source venv/bin/activate
-export SCREENWIRE_LOG_DIR=/home/ubuntu/.morpheuswire-local-data/logs
+export MORPHEUSWIRE_LOG_DIR=/home/ubuntu/.morpheuswire-local-data/logs
 export SUPABASE_URL="$SUPABASE_URL"
 export SUPABASE_SERVICE_ROLE_KEY="$SUPABASE_SERVICE_ROLE_KEY"
 python -c "
@@ -123,8 +123,8 @@ curl -s -H "Authorization: Bearer $JWT" "http://localhost:8000/api/team/$TEAM_ID
 
 ## Gotchas
 
-- **Do not run `bin/local-dev.sh` without the env overrides above.** The `${SCREENWIRE_LOG_DIR}` failure surfaces as a hard-to-debug `ImportError` inside `persistence/assets/core.py` (the historical `supabase_persistence.py` was split into the `persistence/` package) because `configure_logging` runs at import time.
-- **Queue contention between local-dev and Railway prod.** Symptoms: your ${SCREENWIRE_EXECUTION_MODE}d row's `worker_name` flips to `worker` (Railway's default name) and the pipeline subprocess exits immediately with empty stderr because it can't see the project_dir on Railway's filesystem. Root cause: the gateway was started without `SCREENWIRE_LOCAL_DEV=1`, so child sidecars inherit no flag and stamp `payload.worker_origin="deploy"`. Fix by relaunching the gateway with the env from step 3. Verify `payload.workerOrigin="local-dev"` on new rows in `screenwire_pipeline_jobs` via REST.
+- **Do not run `bin/local-dev.sh` without the env overrides above.** The `${MORPHEUSWIRE_LOG_DIR}` failure surfaces as a hard-to-debug `ImportError` inside `persistence/assets/core.py` because `configure_logging` runs at import time.
+- **Queue contention between local-dev and Railway prod.** Symptoms: your ${MORPHEUSWIRE_EXECUTION_MODE}d row's `worker_name` flips to `worker` (Railway's default name) and the pipeline subprocess exits immediately with empty stderr because it can't see the project_dir on Railway's filesystem. Root cause: the gateway was started without `MORPHEUSWIRE_LOCAL_DEV=1`, so child sidecars inherit no flag and stamp `payload.worker_origin="deploy"`. Fix by relaunching the gateway with the env from step 3. Verify `payload.workerOrigin="local-dev"` on new rows in `screenwire_pipeline_jobs` via REST.
 - If you need user/project IDs, the Supabase tables are `user_projects` (cols: `id`, `owner_user_id`, `status`, `updated_at`) and `screenwire_project_graph_snapshots` (cols: `project_id`, `created_at`, `graph`). Use REST with the service-role key:
   ```bash
   curl -s -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \

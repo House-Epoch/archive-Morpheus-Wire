@@ -1,4 +1,4 @@
-"""Shared ScreenWire onboarding/runtime contracts."""
+"""Shared Morpheus Wire onboarding/runtime contracts."""
 
 from __future__ import annotations
 

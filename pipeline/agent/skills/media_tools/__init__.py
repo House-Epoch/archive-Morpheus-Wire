@@ -1,6 +1,6 @@
 """Media-tool skills — schema-first, mechanical, surface-level.
 
-See docs/build_specs/media_tools_plan.md for the design contract.
+See docs/archive/build_specs/media_tools_plan.md for the design contract.
 Skills here must not import from pipeline/orchestrator, manifest_*, phase3_*,
 or pipeline/agent/context/. AST-enforced in a follow-up test.
 """
