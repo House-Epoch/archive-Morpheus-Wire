@@ -2491,7 +2491,7 @@ async def _spawn_pipeline_phase_job(
             # Force UTF-8 stdout/stderr so the subprocess can print Unicode
             # glyphs (arrows, emojis, box-drawing chars used in banners) even
             # when the host console is cp1252 (Windows default). Without this
-            # the pipeline crashes in pipeline.legacy_runner.log_header on a
+            # the pipeline crashes in pipeline.runtime.log.log_header on a
             # Unicode character the console codec can't encode.
             child_env.setdefault("PYTHONIOENCODING", "utf-8")
             child_env.setdefault("PYTHONUTF8", "1")

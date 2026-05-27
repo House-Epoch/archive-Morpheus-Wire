@@ -1679,11 +1679,13 @@ def _humanize_validator_message(detail: str) -> str:
     cleaned = re.sub(r"\s*Re-run with --fix.*$", "", cleaned, flags=re.IGNORECASE | re.DOTALL).strip()
     cleaned = re.sub(r"\s*Validator reported:\s*", " ", cleaned, flags=re.IGNORECASE).strip()
     return cleaned or text
-# `pipeline.legacy_runner.fail()` print()s "FAIL: ..." to stdout and sys.exit(1),
-# so these markers will only show up in the stdout corpus. The bucket
-# distinguishes a deterministic pipeline-level abort (missing skeleton,
-# unmet prerequisite, etc.) from a random Python exception — operators
-# should treat the message verbatim as the actionable diagnosis.
+# `pipeline.runtime.log.fail()` print()s "FAIL: ..." to stdout and sys.exit(1)
+# (the function lived in pipeline.legacy_runner before B.2 slice 2 — moved
+# with the log helpers), so these markers will only show up in the stdout
+# corpus. The bucket distinguishes a deterministic pipeline-level abort
+# (missing skeleton, unmet prerequisite, etc.) from a random Python
+# exception — operators should treat the message verbatim as the actionable
+# diagnosis.
 _FAILURE_MEDIA_PATH_MARKERS: tuple[str, ...] = (
     "non-canonical",
     "validate_graph_media_path",
@@ -1738,7 +1740,7 @@ def _last_stderr_line_summary(
     sentence ("FAIL: Prerequisite not met...", "PaymentError: ...",
     "ValueError: ...") instead of structural noise.
 
-    `pipeline.legacy_runner.fail()` writes "FAIL:" to stdout (not stderr) before
+    `pipeline.runtime.log.fail()` writes "FAIL:" to stdout (not stderr) before
     sys.exit(1), so a pure-stderr scan misses the operator's first-line
     diagnostic on every pipeline-level abort. We prefer a "FAIL:" / known
     error-prefix line from either stream when present, then fall back to
@@ -1827,7 +1829,7 @@ def _classify_failure_cause(
     case-insensitive substring on the joined tails. Precedence is the
     declaration order above.
 
-    stdout is included because ``pipeline.legacy_runner.fail()`` writes
+    stdout is included because ``pipeline.runtime.log.fail()`` writes
     ``FAIL: ...`` to stdout via print() before sys.exit(1). Without
     scanning stdout, deterministic pipeline-level aborts (missing
     skeleton, missing source script, unmet phase prerequisite) all
@@ -1883,7 +1885,7 @@ def _classify_failure_cause(
     # a "needs your input" banner instead of "unknown failure".
     if any(marker in joined_all for marker in _FAILURE_GRAPH_VALIDATION_MARKERS):
         return "graph_validation"
-    # Deterministic pipeline.legacy_runner.fail() abort. Last-resort but distinct
+    # Deterministic pipeline.runtime.log.fail() abort. Last-resort but distinct
     # from "unknown" so the UI can render the FAIL line as a known
     # actionable cause and the breaker can fingerprint it.
     if any(marker in joined_all for marker in _FAILURE_PIPELINE_FAIL_MARKERS):
@@ -3126,7 +3128,7 @@ async def _run_claimed_job_body(
     # The last ~40 lines per stream are plenty to fingerprint a failure
     # shape (stack trace + final error line); bigger windows just pick
     # up noise from earlier stages. stdout is captured because
-    # pipeline.legacy_runner.fail() prints "FAIL: ..." to stdout before
+    # pipeline.runtime.log.fail() prints "FAIL: ..." to stdout before
     # sys.exit(1) — without it, deterministic pipeline aborts surface
     # as failure_cause="unknown" with empty signature.
     stderr_tail: list[str] = []

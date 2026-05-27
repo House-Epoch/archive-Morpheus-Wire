@@ -576,8 +576,11 @@ _restore_phase_1_from_matching_project = lambda project_dir: _phase_reuse.restor
 
 
 
-# Manifest-language helpers live in pipeline.manifest_language. Keep local aliases
-# while the Phase 1 driver still resides in legacy_runner.py.
+# Manifest-language helpers live in pipeline.manifest_language. These local
+# aliases set the manifest-language module's runtime state from this
+# orchestrator's resolved env-derived config (prompts dir, manifest model,
+# log functions, etc.) at module-import time. The Phase 1 driver in
+# pipeline.phases.phase_1_outline reads from manifest_language directly.
 _manifest_language.PROMPTS_DIR = PROMPTS_DIR
 _manifest_language.MANIFEST_DOC_REL = MANIFEST_DOC_REL
 _manifest_language.PHASE_1_MANIFEST_MODEL = PHASE_1_MANIFEST_MODEL
