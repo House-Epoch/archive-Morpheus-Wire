@@ -23,6 +23,7 @@ import {
   fetchOpsOverview,
   formatPercent,
   formatUsd,
+  generateDiagnosticLink,
   resolvePipelineEvent,
   reopenPipelineEvent,
   type OperationsSnapshot,
@@ -31,9 +32,9 @@ import {
 } from '../../lib/adminConsoleApi';
 import { useAdaptivePolling } from '../../hooks/useAdaptivePolling';
 import { ReportsHub } from './ReportsHub';
-import { DiagnosticLinkModal } from './DiagnosticLinkModal';
 
 type OperationsEvent = OperationsSnapshot['recent_events'][number];
+type DiagnosticCopyState = 'idle' | 'copying' | 'copied' | 'error';
 
 interface OperationsHubProps {
   accessToken: string | null;
@@ -148,6 +149,26 @@ function summaryValue(value: unknown): string {
   return JSON.stringify(value) ?? '—';
 }
 
+async function copyTextToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', 'true');
+  textarea.style.position = 'fixed';
+  textarea.style.left = '-9999px';
+  document.body.appendChild(textarea);
+  textarea.select();
+  try {
+    const ok = document.execCommand('copy');
+    if (!ok) throw new Error('copy_failed');
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
+
 export function OperationsHub({ accessToken }: OperationsHubProps) {
   const [teamId, setTeamId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<OpsTabId>('agent_feed');
@@ -160,7 +181,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
   const [resolutionOverrides, setResolutionOverrides] = useState<
     Record<string, { resolved_at: string | null; resolved_by: string | null; resolution_note: string | null }>
   >({});
-  const [diagnoseEvent, setDiagnoseEvent] = useState<OperationsEvent | null>(null);
+  const [diagnosticCopyState, setDiagnosticCopyState] = useState<Record<string, DiagnosticCopyState>>({});
 
   // Fetch teams on mount (same pattern as ReportsHub)
   useEffect(() => {
@@ -302,6 +323,27 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
         return next;
       });
       throw err;
+    }
+  };
+
+  const handleCopyDiagnosticLink = async (evt: OperationsEvent) => {
+    if (!teamId || !accessToken) return;
+    setDiagnosticCopyState((prev) => ({ ...prev, [evt.id]: 'copying' }));
+    try {
+      const result = await generateDiagnosticLink(teamId, evt.id, { accessToken });
+      await copyTextToClipboard(result.link_url);
+      setDiagnosticCopyState((prev) => ({ ...prev, [evt.id]: 'copied' }));
+      window.setTimeout(() => {
+        setDiagnosticCopyState((prev) => {
+          if (prev[evt.id] !== 'copied') return prev;
+          const next = { ...prev };
+          delete next[evt.id];
+          return next;
+        });
+      }, 1800);
+    } catch (err) {
+      setDiagnosticCopyState((prev) => ({ ...prev, [evt.id]: 'error' }));
+      setOpsError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -520,7 +562,8 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
                   variant="error"
                   onResolve={(note) => handleResolve(evt, note)}
                   onReopen={() => handleReopen(evt)}
-                  onDiagnose={() => setDiagnoseEvent(evt)}
+                  onDiagnose={() => handleCopyDiagnosticLink(evt)}
+                  diagnoseState={diagnosticCopyState[evt.id] ?? 'idle'}
                 />
               ))}
               {!agentFeedErrors.length && (
@@ -782,7 +825,8 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
                 variant="error"
                 onResolve={(note) => handleResolve(evt, note)}
                 onReopen={() => handleReopen(evt)}
-                onDiagnose={() => setDiagnoseEvent(evt)}
+                onDiagnose={() => handleCopyDiagnosticLink(evt)}
+                diagnoseState={diagnosticCopyState[evt.id] ?? 'idle'}
               />
             ))}
             {!errorEvents.length && (
@@ -798,14 +842,6 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
       {/* Reports Tab */}
       {activeTab === 'reports' && <ReportsHub accessToken={accessToken} />}
 
-      {diagnoseEvent && teamId && accessToken && (
-        <DiagnosticLinkModal
-          teamId={teamId}
-          accessToken={accessToken}
-          event={diagnoseEvent}
-          onClose={() => setDiagnoseEvent(null)}
-        />
-      )}
     </div>
   );
 }
@@ -887,12 +923,14 @@ function EventRow({
   onResolve,
   onReopen,
   onDiagnose,
+  diagnoseState = 'idle',
 }: {
   evt: OperationsEvent;
   variant: 'event' | 'error';
   onResolve?: (note: string) => Promise<void>;
   onReopen?: () => Promise<void>;
-  onDiagnose?: () => void;
+  onDiagnose?: () => void | Promise<void>;
+  diagnoseState?: DiagnosticCopyState;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [pending, setPending] = useState<'resolve' | 'reopen' | null>(null);
@@ -974,7 +1012,14 @@ function EventRow({
               <button
                 type="button"
                 onClick={onDiagnose}
-                title="Generate an agent feed link"
+                disabled={diagnoseState === 'copying'}
+                title={
+                  diagnoseState === 'copied'
+                    ? 'Agent feed link copied'
+                    : diagnoseState === 'error'
+                      ? 'Agent feed link copy failed'
+                      : 'Generate and copy an agent feed link'
+                }
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -982,15 +1027,31 @@ function EventRow({
                   padding: '3px 8px',
                   fontSize: 11,
                   fontWeight: 600,
-                  border: '1px solid rgba(14,165,233,0.4)',
+                  border: diagnoseState === 'error' ? '1px solid rgba(239,68,68,0.4)' : '1px solid rgba(14,165,233,0.4)',
                   borderRadius: 6,
-                  background: 'rgba(14,165,233,0.08)',
-                  color: '#0369a1',
-                  cursor: 'pointer',
+                  background:
+                    diagnoseState === 'copied'
+                      ? 'rgba(16,185,129,0.12)'
+                      : diagnoseState === 'error'
+                        ? 'rgba(239,68,68,0.10)'
+                        : 'rgba(14,165,233,0.08)',
+                  color:
+                    diagnoseState === 'copied'
+                      ? '#047857'
+                      : diagnoseState === 'error'
+                        ? '#b91c1c'
+                        : '#0369a1',
+                  cursor: diagnoseState === 'copying' ? 'wait' : 'pointer',
                 }}
               >
-                <Link2 size={11} />
-                Agent Feed Link
+                {diagnoseState === 'copied' ? <CheckCircle size={11} /> : <Link2 size={11} />}
+                {diagnoseState === 'copying'
+                  ? 'Copying…'
+                  : diagnoseState === 'copied'
+                    ? 'Copied'
+                    : diagnoseState === 'error'
+                      ? 'Copy failed'
+                      : 'Copy Agent Link'}
               </button>
             )}
             {variant === 'error' && onResolve && !isResolved && (

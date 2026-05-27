@@ -52,6 +52,42 @@ def test_summarize_workers_marks_stale_and_breaker_states() -> None:
     assert summary["slots_active"] == 1
     assert summary["slots_free"] == 3
     assert summary["queue_depth"] == 5
+    assert summary["active_worker_count"] == 2
+
+
+def test_summarize_workers_does_not_degrade_fleet_for_retired_stale_rows() -> None:
+    now = datetime(2026, 5, 27, 12, 0, tzinfo=timezone.utc)
+    summary = ops.summarize_workers([
+        {
+            "worker_name": "worker-live",
+            "service_name": "pipeline",
+            "breaker_state": "closed",
+            "error_rate_60s": 0.0,
+            "p99_latency_ms": 60,
+            "slots_active": 1,
+            "slots_free": 3,
+            "queue_depth": 2,
+            "updated_at": (now - timedelta(seconds=20)).isoformat(),
+        },
+        {
+            "worker_name": "worker-retired",
+            "service_name": "pipeline",
+            "breaker_state": "closed",
+            "error_rate_60s": 0.0,
+            "p99_latency_ms": 20,
+            "slots_active": 9,
+            "slots_free": 0,
+            "queue_depth": 99,
+            "updated_at": (now - timedelta(hours=2)).isoformat(),
+        },
+    ], now=now)
+
+    assert summary["status"] == "healthy"
+    assert summary["counts"]["stale"] == 1
+    assert summary["active_worker_count"] == 1
+    assert summary["slots_active"] == 1
+    assert summary["slots_free"] == 3
+    assert summary["queue_depth"] == 2
 
 
 def test_summarize_queue_counts_running_queued_and_stale_jobs() -> None:

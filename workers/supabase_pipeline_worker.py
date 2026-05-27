@@ -3669,6 +3669,7 @@ async def _run_claimed_job_body(
                     report_path=str(report_path.relative_to(project_dir)),
                     report_kind="phase_translation_audit",
                     findings_summary=findings_summary,
+                    local_pdf_path=report_path if pdf_status == "ok" and report_path.exists() else None,
                 )
             except Exception as _row_exc:  # pragma: no cover — best-effort
                 log_event(

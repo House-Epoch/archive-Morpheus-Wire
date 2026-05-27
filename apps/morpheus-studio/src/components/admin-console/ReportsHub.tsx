@@ -32,6 +32,16 @@ function severityLabel(summary: Record<string, unknown>) {
   return 'Clean';
 }
 
+function pipelinePdfStatus(report: PipelineReport): string {
+  const status = String(report.findings_summary?.pdf_status ?? '').trim();
+  if (report.storage_object_path) return 'PDF captured';
+  if (status === 'ok') return 'PDF captured locally';
+  if (status === 'failed') return 'PDF failed';
+  if (status === 'timeout') return 'PDF timed out';
+  if (status === 'exception') return 'PDF error';
+  return 'PDF pending';
+}
+
 export function ReportsHub({ accessToken }: ReportsHubProps) {
   const [reports, setReports] = useState<PipelineReport[]>([]);
   const [expenseReports, setExpenseReports] = useState<ExpenseReport[]>([]);
@@ -254,18 +264,30 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
                     <span className="inline-flex items-center gap-1 text-xs text-gray-500 mt-1">
                       {severityLabel(report.findings_summary)}
                       {report.report_kind ? ` · ${report.report_kind}` : ''}
+                      {` · ${pipelinePdfStatus(report)}`}
                     </span>
                   </div>
                 </div>
-                <a
-                  className="admin-console-badge is-enabled inline-flex items-center gap-1"
-                  href={teamId ? `/api/team/${encodeURIComponent(teamId)}/reports/${encodeURIComponent(report.id)}/download` : '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <Download size={12} />
-                  PDF
-                </a>
+                {report.pdf_available ? (
+                  <a
+                    className="admin-console-badge is-enabled inline-flex items-center gap-1"
+                    href={teamId ? `/api/team/${encodeURIComponent(teamId)}/reports/${encodeURIComponent(report.id)}/download` : '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    download
+                  >
+                    <Download size={12} />
+                    PDF
+                  </a>
+                ) : (
+                  <span
+                    className="admin-console-badge is-disabled inline-flex items-center gap-1"
+                    title={pipelinePdfStatus(report)}
+                  >
+                    <Download size={12} />
+                    PDF
+                  </span>
+                )}
               </div>
             ))}
           </div>

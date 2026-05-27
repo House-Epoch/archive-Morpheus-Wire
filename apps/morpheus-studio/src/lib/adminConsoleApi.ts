@@ -274,6 +274,11 @@ export interface PipelineReport {
   report_path: string;
   report_kind: string;
   findings_summary: Record<string, unknown>;
+  storage_bucket: string | null;
+  storage_object_path: string | null;
+  pdf_size_bytes: number | null;
+  uploaded_at: string | null;
+  pdf_available: boolean;
   created_at: string;
 }
 

@@ -121,10 +121,14 @@ def summarize_workers(rows: list[dict[str, Any]], *, now: datetime | None = None
         })
 
     worker_count = len(rows)
-    if counts["critical"] or counts["stale"]:
+    active_workers = [worker for worker in workers if not worker.get("is_stale")]
+    active_count = len(active_workers)
+    if counts["critical"]:
         overall_status = "degraded"
     elif counts["warning"]:
         overall_status = "warning"
+    elif counts["stale"] and not active_count:
+        overall_status = "stale"
     else:
         overall_status = "healthy"
 
@@ -132,12 +136,13 @@ def summarize_workers(rows: list[dict[str, Any]], *, now: datetime | None = None
         "status": overall_status,
         "counts": counts,
         "worker_count": worker_count,
+        "active_worker_count": active_count,
         "avg_error_rate_60s": round(total_error_rate / worker_count, 4) if worker_count else 0.0,
         "max_p99_latency_ms": round(max_p99, 2),
-        "slots_active": sum(int(worker.get("slots_active") or 0) for worker in workers),
-        "slots_free": sum(int(worker.get("slots_free") or 0) for worker in workers),
-        "queue_depth": max((int(worker.get("queue_depth") or 0) for worker in workers), default=0),
-        "eta_seconds": max((float(worker.get("eta_seconds") or 0) for worker in workers), default=0.0),
+        "slots_active": sum(int(worker.get("slots_active") or 0) for worker in active_workers),
+        "slots_free": sum(int(worker.get("slots_free") or 0) for worker in active_workers),
+        "queue_depth": max((int(worker.get("queue_depth") or 0) for worker in active_workers), default=0),
+        "eta_seconds": max((float(worker.get("eta_seconds") or 0) for worker in active_workers), default=0.0),
         "workers": workers,
     }
 

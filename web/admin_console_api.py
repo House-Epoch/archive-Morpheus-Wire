@@ -32,6 +32,7 @@ import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from pathlib import Path
@@ -605,7 +606,10 @@ async def team_pipeline_reports(
             "morpheuswire_pipeline_reports",
             token=viewer["token"],
             params={
-                "select": "id,project_id,job_key,phase_completed,report_path,report_kind,findings_summary,created_at",
+                "select": (
+                    "id,project_id,job_key,phase_completed,report_path,report_kind,"
+                    "findings_summary,storage_bucket,storage_object_path,pdf_size_bytes,uploaded_at,created_at"
+                ),
                 "order": "created_at.desc",
                 "limit": str(limit),
                 "offset": str(offset),
@@ -650,6 +654,12 @@ async def team_pipeline_reports(
             "report_path": r.get("report_path"),
             "report_kind": r.get("report_kind"),
             "findings_summary": r.get("findings_summary") or {},
+            "storage_bucket": r.get("storage_bucket"),
+            "storage_object_path": r.get("storage_object_path"),
+            "pdf_size_bytes": r.get("pdf_size_bytes"),
+            "uploaded_at": r.get("uploaded_at"),
+            "pdf_available": bool(r.get("storage_bucket") and r.get("storage_object_path"))
+                or (r.get("findings_summary") or {}).get("pdf_status") == "ok",
             "created_at": r.get("created_at"),
         })
 
@@ -826,12 +836,51 @@ async def team_operations_snapshot(
     return JSONResponse({"snapshot": snapshot, "cached": False})
 
 
+async def _download_pipeline_report_storage_pdf(
+    *,
+    bucket: str,
+    object_path: str,
+    filename: str,
+) -> Response | None:
+    bucket = str(bucket or "").strip()
+    object_path = str(object_path or "").strip().lstrip("/")
+    if not bucket or not object_path:
+        return None
+    base_url, _ = _service_role_config()
+    encoded = quote(object_path, safe="/")
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.get(
+            f"{base_url}/storage/v1/object/authenticated/{bucket}/{encoded}",
+            headers=_service_headers(),
+        )
+    if response.status_code == 404:
+        return None
+    if response.status_code >= 400:
+        logger.warning(
+            "pipeline_report_storage_download_failed status=%s bucket=%s object_path=%s body=%s",
+            response.status_code,
+            bucket,
+            object_path,
+            response.text[:300],
+        )
+        raise HTTPException(status_code=502, detail="storage_download_failed")
+    safe_filename = Path(filename or object_path).name or "pipeline-report.pdf"
+    return Response(
+        content=response.content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_filename}"',
+            "Content-Length": str(len(response.content)),
+        },
+    )
+
+
 @router.get("/{team_id}/reports/{report_id}/download")
 async def download_pipeline_report(
     team_id: str,
     report_id: str,
     request: Request,
-) -> FileResponse:
+) -> Response:
     """Download a pipeline audit report PDF."""
     viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
@@ -841,7 +890,7 @@ async def download_pipeline_report(
         token=viewer["token"],
         params={
             "id": f"eq.{report_id}",
-            "select": "project_id,report_path,report_kind",
+            "select": "project_id,report_path,report_kind,storage_bucket,storage_object_path,pdf_size_bytes",
             "limit": "1",
         },
     )
@@ -851,6 +900,13 @@ async def download_pipeline_report(
     report = rows[0]
     project_id = report.get("project_id", "")
     rel_path = report.get("report_path", "")
+    storage_response = await _download_pipeline_report_storage_pdf(
+        bucket=str(report.get("storage_bucket") or ""),
+        object_path=str(report.get("storage_object_path") or ""),
+        filename=Path(str(rel_path or "")).name,
+    )
+    if storage_response is not None:
+        return storage_response
 
     projects_root = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
     candidates = list(projects_root.glob(f"{project_id}*"))
