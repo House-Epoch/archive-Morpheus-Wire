@@ -36,7 +36,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# The legacy SCREENWIRE_* env-var compat layer was retired in C.1 step 5.
+# The legacy env-var compat layer was retired in C.1 step 5.
 
 APP_DIR = Path(os.getenv("MORPHEUSWIRE_APP_ROOT") or str(_REPO_ROOT)).resolve()
 if str(APP_DIR) not in sys.path:
@@ -608,7 +608,7 @@ async def sync_graph_snapshot_to_local(
     *,
     force: bool = True,
 ) -> bool:
-    """Pull the latest `screenwire_project_graph_snapshots` row for project_id
+    """Pull the latest `morpheuswire_project_graph_snapshots` row for project_id
     and write its payload atomically to `<project_dir>/graph/narrative_graph.json`.
 
     Mission B / Fix 7 polish (see docs/inspections/
@@ -1013,7 +1013,7 @@ def _has_transient_supabase_5xx_text(*parts: object) -> bool:
             "cloudflare",
             "/rest/v1/",
             "/rpc/",
-            "screenwire_pipeline_jobs",
+            "morpheuswire_pipeline_jobs",
             "screenwire_project",
         )
     )
@@ -1992,7 +1992,7 @@ async def _wait_for_internal_sidecar(
 # backoff + dead-letter terminal transition.
 # ---------------------------------------------------------------------------
 #
-# The 5-minute reclaim window in `claim_screenwire_pipeline_job`
+# The 5-minute reclaim window in `claim_morpheuswire_pipeline_job`
 # (supabase/migrations/20260415180000_screenwire_persistence.sql) has no cap
 # on how many times a single row can be re-issued. A pipeline subprocess that
 # consistently SIGKILLs or OOM-kills mid-execution never reaches the app-side
@@ -2042,7 +2042,7 @@ def _read_attempt_count(
     column_value: Any = None,
 ) -> int:
     """Return the row's attempt count as a non-negative int, preferring
-    the dedicated ``screenwire_pipeline_jobs.attempt_count`` column when
+    the dedicated ``morpheuswire_pipeline_jobs.attempt_count`` column when
     present.
 
     Why two sources: an earlier iteration stored attempt_count in the
@@ -2219,7 +2219,7 @@ async def _enforce_reclaim_policy_on_claim(
 
     raw_payload = job.get("payload") or {}
     payload = dict(raw_payload) if isinstance(raw_payload, dict) else {}
-    # Prefer the dedicated screenwire_pipeline_jobs.attempt_count column
+    # Prefer the dedicated morpheuswire_pipeline_jobs.attempt_count column
     # (incremented atomically by the claim RPC) over the legacy JSONB
     # payload field. See _read_attempt_count docstring for the
     # rationale and the production symptom this fixes.
@@ -2418,7 +2418,7 @@ async def _enforce_reclaim_policy_on_claim(
 _STALE_REVISION_RELEASE_COOLDOWN_SECONDS = 60
 
 # Mirrors the ``interval '30 minutes'`` window in the relaxed-running branch
-# of ``claim_screenwire_pipeline_job`` (migration
+# of ``claim_morpheuswire_pipeline_job`` (migration
 # ``20260508140000_claim_rpc_relax_revision_for_stale_running``). A row whose
 # ``started_at`` predates ``now()`` by more than this window must have been
 # claimed via the relaxed branch — the only path that ignores
@@ -2432,7 +2432,7 @@ _RESCUE_CLAIM_MIN_START_AGE_SECONDS = 28 * 60
 def _is_rescue_claim(job: dict[str, Any]) -> bool:
     """Detect a stale-running or stale-queued rescue claim from the claim RPC.
 
-    The SQL ``claim_screenwire_pipeline_job`` RPC has strict queued claims plus
+    The SQL ``claim_morpheuswire_pipeline_job`` RPC has strict queued claims plus
     two rescue branches:
 
     * stale queued rows whose dispatch_revision belongs to a dead deploy;
@@ -2792,7 +2792,7 @@ async def _run_claimed_job_body(
         else:
             clear_pipeline_invalidations(project_dir, *range(1, int(target_phase) + 1))
     # Mission B / Fix 7 — ensure the local graph file reflects the freshest
-    # `screenwire_project_graph_snapshots` row before the subprocess starts.
+    # `morpheuswire_project_graph_snapshots` row before the subprocess starts.
     # Fails open: if Supabase is unreachable or no snapshot exists yet, the
     # pipeline falls back to whatever the asset-row hydrate produced (or
     # rebuilds from parser in Phase 3a).
@@ -3462,7 +3462,7 @@ async def _run_claimed_job_body(
             # concurrent hydration (web pod or next worker tick) reads the composed
             # state instead of racing with the pending T=0 snapshot.
             await persistence.upsert_graph_snapshot(project_dir, reason="worker_complete")
-            # Heartbeat during the fan-out upload so claim_screenwire_pipeline_job
+            # Heartbeat during the fan-out upload so claim_morpheuswire_pipeline_job
             # can't reclaim this job mid-sync. Before this fix, serial uploads
             # of 400+ files exceeded the 5-minute reclaim window, the RPC
             # re-claimed the job, and a fresh pipeline spawned in parallel —
@@ -4348,7 +4348,7 @@ async def main() -> None:
             await health_server.wait_closed()
         # Drain in-flight jobs on shutdown so Railway restarts don't leave
         # orphaned "running" rows that only age out via the 5-min reclaim
-        # window baked into claim_screenwire_pipeline_job.
+        # window baked into claim_morpheuswire_pipeline_job.
         if active_tasks:
             await asyncio.gather(*active_tasks, return_exceptions=True)
 
