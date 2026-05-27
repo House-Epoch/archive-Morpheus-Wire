@@ -112,6 +112,13 @@ def _tail_text(value: Any, *, limit: int = 1200) -> str:
     return f"{text[:limit]}...<truncated {len(text) - limit} chars>"
 
 
+def _safe_response_json(response: httpx.Response) -> Any:
+    try:
+        return response.json()
+    except Exception:
+        return {"text": _tail_text(getattr(response, "text", ""))}
+
+
 def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[float, str]:
     """Return (per_call_multiplier, request_kind) for cost tracking.
 
@@ -624,13 +631,40 @@ class BaseHandler(ABC):
         )
 
         async def _do_call() -> dict:
-            resp = await self.client.post(
-                f"{REPLICATE_API_BASE}/models/{model}/predictions",
-                json={"input": pred_input},
-                headers=headers,
-            )
-            resp.raise_for_status()
-            return resp.json()
+            try:
+                from observability.api_call_logger import record_api_call_async
+            except Exception:
+                resp = await self.client.post(
+                    f"{REPLICATE_API_BASE}/models/{model}/predictions",
+                    json={"input": pred_input},
+                    headers=headers,
+                )
+                resp.raise_for_status()
+                return resp.json()
+            async with record_api_call_async(
+                provider="replicate",
+                api_name="predictions.create",
+                method="POST",
+                endpoint=f"/v1/models/{model}/predictions",
+                request_payload={"input": pred_input},
+                metadata={
+                    "model": model,
+                    "handler": self.handler_name,
+                    "input_keys": sorted(str(key) for key in pred_input.keys()),
+                    **_trace_fields(extra_headers),
+                },
+            ) as api_call:
+                resp = await self.client.post(
+                    f"{REPLICATE_API_BASE}/models/{model}/predictions",
+                    json={"input": pred_input},
+                    headers=headers,
+                )
+                api_call.set_response(
+                    _safe_response_json(resp),
+                    status_code=resp.status_code,
+                )
+                resp.raise_for_status()
+                return resp.json()
 
         from pipeline.llm import _prompt_trace
 
@@ -693,9 +727,33 @@ class BaseHandler(ABC):
             await asyncio.sleep(interval)
             interval = min(interval * POLL_BACKOFF_FACTOR, POLL_MAX_INTERVAL_S)
             try:
-                resp = await self.client.get(url, headers=headers)
-                resp.raise_for_status()
-                data = resp.json()
+                try:
+                    from observability.api_call_logger import record_api_call_async
+                except Exception:
+                    resp = await self.client.get(url, headers=headers)
+                    resp.raise_for_status()
+                    data = resp.json()
+                else:
+                    async with record_api_call_async(
+                        provider="replicate",
+                        api_name="predictions.poll",
+                        method="GET",
+                        endpoint=f"/v1/predictions/{prediction_id}",
+                        request_payload={"prediction_id": prediction_id, "attempt": attempt},
+                        metadata={
+                            "handler": self.handler_name,
+                            "prediction_id": prediction_id,
+                            "attempt": attempt,
+                            **_trace_fields(extra_headers),
+                        },
+                    ) as api_call:
+                        resp = await self.client.get(url, headers=headers)
+                        api_call.set_response(
+                            _safe_response_json(resp),
+                            status_code=resp.status_code,
+                        )
+                        resp.raise_for_status()
+                        data = resp.json()
             except Exception as exc:
                 response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
                 log_exception(

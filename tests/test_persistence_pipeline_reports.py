@@ -39,7 +39,7 @@ def test_insert_pipeline_report_upserts_report_row():
     assert isinstance(client, PipelineReports)
     table, payload, on_conflict = captured[0]
     assert table == MORPHEUSWIRE_PIPELINE_REPORTS_TABLE
-    assert on_conflict == "project_id,job_key"
+    assert on_conflict == "project_id,job_key,report_kind"
     assert payload["phase_completed"] == 2
     assert payload["findings_summary"] == {"errors": 0}
     assert result == payload

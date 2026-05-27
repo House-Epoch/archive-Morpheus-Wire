@@ -70,10 +70,20 @@ class PipelineReports(PipelineEvents):
             rows = await self.upsert_rows(
                 MORPHEUSWIRE_PIPELINE_REPORTS_TABLE,
                 row,
-                on_conflict="project_id,job_key",
+                on_conflict="project_id,job_key,report_kind",
             )
             return rows[0] if rows else row
-        except Exception:  # noqa: bare-except-ok
+        except Exception as exc:  # noqa: bare-except-ok
+            if "project_id,job_key,report_kind" in str(exc) or "unique" in str(exc).lower():
+                try:
+                    rows = await self.upsert_rows(
+                        MORPHEUSWIRE_PIPELINE_REPORTS_TABLE,
+                        row,
+                        on_conflict="project_id,job_key",
+                    )
+                    return rows[0] if rows else row
+                except Exception:
+                    return None
             return None
 
     async def upload_pipeline_report_pdf(

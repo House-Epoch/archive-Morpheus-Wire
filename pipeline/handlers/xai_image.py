@@ -228,11 +228,37 @@ class XAIImageHandler(BaseHandler):
         payload: dict[str, Any],
         extra_headers: dict[str, str],
     ) -> dict[str, Any]:
-        response = await self.client.post(
-            f"{XAI_BASE_URL}{endpoint}",
-            json=payload,
-            headers=self._xai_headers(extra_headers),
-        )
+        try:
+            from observability.api_call_logger import record_api_call_async
+        except Exception:
+            response = await self.client.post(
+                f"{XAI_BASE_URL}{endpoint}",
+                json=payload,
+                headers=self._xai_headers(extra_headers),
+            )
+        else:
+            async with record_api_call_async(
+                provider="xai",
+                api_name=f"images.{endpoint.rsplit('/', 1)[-1]}",
+                method="POST",
+                endpoint=endpoint,
+                request_payload=payload,
+                metadata={
+                    "model": payload.get("model"),
+                    "handler": self.handler_name,
+                    **_trace_fields(extra_headers),
+                },
+            ) as api_call:
+                response = await self.client.post(
+                    f"{XAI_BASE_URL}{endpoint}",
+                    json=payload,
+                    headers=self._xai_headers(extra_headers),
+                )
+                try:
+                    response_payload: Any = response.json()
+                except Exception:
+                    response_payload = {"text": _tail_text(response.text)}
+                api_call.set_response(response_payload, status_code=response.status_code)
         response.raise_for_status()
         data = response.json()
         return data if isinstance(data, dict) else {}

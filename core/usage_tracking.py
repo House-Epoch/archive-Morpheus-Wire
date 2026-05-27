@@ -26,6 +26,7 @@ Table shape lives in
 from __future__ import annotations
 
 import asyncio
+import importlib
 import logging
 import os
 import time
@@ -216,9 +217,7 @@ def _trace_metadata(
         enriched.setdefault("handler", resolved_handler)
 
     try:
-        from pipeline.graph.api import trace_fields
-
-        bundle = trace_fields()
+        bundle = importlib.import_module("pipeline.graph.api").trace_fields()
     except Exception:
         bundle = {}
     correlation_id = str(
@@ -242,6 +241,14 @@ def _trace_metadata(
         enriched.setdefault("trace_id", trace_id)
     if span_id:
         enriched.setdefault("span_id", span_id)
+    try:
+        from observability.agent_telemetry import current_agent_context
+
+        agent_context = current_agent_context()
+    except Exception:
+        agent_context = {}
+    if agent_context:
+        enriched.setdefault("agent_context", dict(agent_context))
     return enriched
 
 

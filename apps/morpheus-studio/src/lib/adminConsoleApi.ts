@@ -1503,6 +1503,166 @@ export async function fetchClientErrors(
   return request(`/api/team/${encodeURIComponent(teamId)}/observability/client-errors${query}`, opts);
 }
 
+export interface AgentRunRow {
+  id: string;
+  project_id: string | null;
+  job_key: string | null;
+  run_id: string | null;
+  correlation_id: string | null;
+  agent_name: string;
+  agent_role: string | null;
+  provider: string | null;
+  model: string | null;
+  prompt_version_hash: string;
+  prompt_chars: number;
+  response_chars: number;
+  beat_id: string | null;
+  frame_id: string | null;
+  phase: string | null;
+  creative_freedom_tier: string | null;
+  parse_success: boolean | null;
+  parse_success_rate: number | null;
+  self_check_score: number | null;
+  status: string;
+  error_type: string | null;
+  error_message: string | null;
+  latency_ms: number | null;
+  token_usage: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface AgentRunsResponse {
+  agent_runs: AgentRunRow[];
+  summary: {
+    total: number;
+    failed: number;
+    parse_success: number;
+    agents: string[];
+  };
+  limit: number;
+  offset: number;
+  window_hours: number;
+  generated_at: string;
+}
+
+export async function fetchAgentRuns(
+  teamId: string,
+  opts: AdminConsoleApiOptions & { hours?: number; projectId?: string; agentName?: string; status?: string; limit?: number; offset?: number },
+): Promise<AgentRunsResponse> {
+  const params = new URLSearchParams();
+  if (opts.hours != null) params.set('hours', String(opts.hours));
+  if (opts.projectId) params.set('project_id', opts.projectId);
+  if (opts.agentName) params.set('agent_name', opts.agentName);
+  if (opts.status) params.set('status', opts.status);
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/agent-runs${query}`, opts);
+}
+
+export interface ApiCallLogRow {
+  id: string;
+  project_id: string | null;
+  job_key: string | null;
+  run_id: string | null;
+  correlation_id: string | null;
+  provider: string;
+  api_name: string | null;
+  method: string | null;
+  endpoint: string | null;
+  status_code: number | null;
+  success: boolean;
+  latency_ms: number | null;
+  request_id: string | null;
+  error_type: string | null;
+  error_message: string | null;
+  raw_payload_captured: boolean;
+  metadata: Record<string, unknown> | null;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface ApiCallLogsResponse {
+  api_call_logs: ApiCallLogRow[];
+  summary: {
+    total: number;
+    failed: number;
+    raw_payloads: number;
+    providers: Record<string, number>;
+  };
+  limit: number;
+  offset: number;
+  window_hours: number;
+  payloads_included: boolean;
+  generated_at: string;
+}
+
+export async function fetchApiCallLogs(
+  teamId: string,
+  opts: AdminConsoleApiOptions & { hours?: number; projectId?: string; provider?: string; success?: boolean; includePayloads?: boolean; limit?: number; offset?: number },
+): Promise<ApiCallLogsResponse> {
+  const params = new URLSearchParams();
+  if (opts.hours != null) params.set('hours', String(opts.hours));
+  if (opts.projectId) params.set('project_id', opts.projectId);
+  if (opts.provider) params.set('provider', opts.provider);
+  if (opts.success != null) params.set('success', String(opts.success));
+  if (opts.includePayloads) params.set('include_payloads', 'true');
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/api-call-logs${query}`, opts);
+}
+
+export interface BetaObservabilityProject {
+  id: string;
+  name: string | null;
+  owner_user_id: string | null;
+  owner_email?: string | null;
+  status: string | null;
+  updated_at: string | null;
+  beta_observability_enabled: boolean;
+  beta_observability_active: boolean;
+  beta_observability_granted_at: string | null;
+  beta_observability_expires_at: string | null;
+  beta_observability_granted_by: string | null;
+}
+
+export async function fetchBetaObservabilityProjects(
+  teamId: string,
+  opts: AdminConsoleApiOptions & { limit?: number },
+): Promise<{ projects: BetaObservabilityProject[]; enabled_count: number; generated_at: string }> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/beta-projects${query}`, opts);
+}
+
+export async function grantBetaObservability(
+  teamId: string,
+  projectId: string,
+  opts: AdminConsoleApiOptions & { days?: number },
+): Promise<Record<string, unknown>> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/observability/beta-projects/${encodeURIComponent(projectId)}/grant`,
+    opts,
+    { method: 'POST', body: JSON.stringify({ days: opts.days ?? 30 }) },
+  );
+}
+
+export async function revokeBetaObservability(
+  teamId: string,
+  projectId: string,
+  opts: AdminConsoleApiOptions,
+): Promise<Record<string, unknown>> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/observability/beta-projects/${encodeURIComponent(projectId)}/grant`,
+    opts,
+    { method: 'DELETE' },
+  );
+}
+
 export async function reportClientError(error: {
   error_message: string;
   error_stack?: string;

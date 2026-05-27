@@ -1856,6 +1856,38 @@ async def trigger_expense_report_generation(
 # ---------------------------------------------------------------------------
 
 
+async def _team_project_ids(team_id: str, *, limit: int = 5000) -> list[str]:
+    rows: list[dict[str, Any]] = []
+    try:
+        rows = await _pgrest_service_get(
+            "user_projects",
+            params={
+                "team_id": f"eq.{team_id}",
+                "select": "id",
+                "limit": str(limit),
+            },
+        )
+    except HTTPException:
+        rows = []
+    if not rows:
+        try:
+            rows = await _pgrest_service_get(
+                "morpheuswire_projects",
+                params={
+                    "team_id": f"eq.{team_id}",
+                    "select": "id",
+                    "limit": str(limit),
+                },
+            )
+        except HTTPException:
+            rows = []
+    return [str(row.get("id") or "") for row in rows if row.get("id")]
+
+
+def _in_filter(values: list[str]) -> str:
+    return "in.(" + ",".join(values) + ")"
+
+
 @router.get("/{team_id}/observability/log-explorer")
 async def log_explorer(
     team_id: str,
@@ -1960,6 +1992,269 @@ async def log_explorer(
         },
         "generated_at": datetime.now(timezone.utc).isoformat(),
     })
+
+
+@router.get("/{team_id}/observability/agent-runs")
+async def observability_agent_runs(
+    team_id: str,
+    request: Request,
+    hours: int = Query(24, ge=1, le=168),
+    project_id: str | None = Query(None),
+    agent_name: str | None = Query(None),
+    status: str | None = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    params: dict[str, str] = {
+        "select": (
+            "id,project_id,team_id,user_id,job_key,run_id,correlation_id,"
+            "agent_name,agent_role,provider,model,prompt_version_hash,"
+            "prompt_chars,response_chars,beat_id,frame_id,phase,"
+            "creative_freedom_tier,parse_success,parse_success_rate,"
+            "self_check_score,status,error_type,error_message,latency_ms,"
+            "token_usage,metadata,created_at,completed_at"
+        ),
+        "created_at": f"gte.{since}",
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if project_id:
+        params["project_id"] = f"eq.{project_id}"
+    else:
+        project_ids = await _team_project_ids(team_id)
+        if project_ids:
+            params["project_id"] = _in_filter(project_ids)
+        else:
+            params["team_id"] = f"eq.{team_id}"
+    if agent_name:
+        params["agent_name"] = f"ilike.*{agent_name.replace('%', '').replace('*', '')[:100]}*"
+    if status:
+        params["status"] = f"eq.{status}"
+
+    try:
+        rows = await _pgrest_service_get("morpheuswire_agent_runs", params=params)
+    except HTTPException:
+        rows = []
+
+    summary: dict[str, Any] = {
+        "total": len(rows),
+        "failed": sum(1 for row in rows if row.get("status") == "failed"),
+        "parse_success": sum(1 for row in rows if row.get("parse_success") is True),
+        "agents": sorted({str(row.get("agent_name") or "") for row in rows if row.get("agent_name")})[:100],
+    }
+    return JSONResponse({
+        "agent_runs": rows,
+        "summary": summary,
+        "limit": limit,
+        "offset": offset,
+        "window_hours": hours,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/observability/api-call-logs")
+async def observability_api_call_logs(
+    team_id: str,
+    request: Request,
+    hours: int = Query(24, ge=1, le=168),
+    project_id: str | None = Query(None),
+    provider: str | None = Query(None),
+    success: bool | None = Query(None),
+    include_payloads: bool = Query(False),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    if include_payloads and not _viewer_is_super_admin(viewer):
+        raise HTTPException(status_code=403, detail="super_admin_required_for_raw_payloads")
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    payload_columns = ",request_payload_sanitized,response_payload_sanitized" if include_payloads else ""
+    params: dict[str, str] = {
+        "select": (
+            "id,project_id,team_id,user_id,job_key,run_id,correlation_id,"
+            "provider,api_name,method,endpoint,status_code,success,latency_ms,"
+            "request_id,error_type,error_message,raw_payload_captured,metadata,"
+            f"expires_at,created_at{payload_columns}"
+        ),
+        "created_at": f"gte.{since}",
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if project_id:
+        params["project_id"] = f"eq.{project_id}"
+    else:
+        project_ids = await _team_project_ids(team_id)
+        if project_ids:
+            params["project_id"] = _in_filter(project_ids)
+        else:
+            params["team_id"] = f"eq.{team_id}"
+    if provider:
+        params["provider"] = f"eq.{provider}"
+    if success is not None:
+        params["success"] = f"eq.{str(bool(success)).lower()}"
+
+    try:
+        rows = await _pgrest_service_get("morpheuswire_api_call_logs", params=params)
+    except HTTPException:
+        rows = []
+
+    providers: dict[str, int] = {}
+    for row in rows:
+        key = str(row.get("provider") or "unknown")
+        providers[key] = providers.get(key, 0) + 1
+    summary = {
+        "total": len(rows),
+        "failed": sum(1 for row in rows if row.get("success") is False),
+        "raw_payloads": sum(1 for row in rows if row.get("raw_payload_captured")),
+        "providers": providers,
+    }
+    return JSONResponse({
+        "api_call_logs": rows,
+        "summary": summary,
+        "limit": limit,
+        "offset": offset,
+        "window_hours": hours,
+        "payloads_included": include_payloads,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/observability/beta-projects")
+async def observability_beta_projects(
+    team_id: str,
+    request: Request,
+    limit: int = Query(200, ge=1, le=500),
+) -> JSONResponse:
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    select = (
+        "id,name,owner_user_id,owner_email,status,updated_at,"
+        "beta_observability_enabled,beta_observability_granted_at,"
+        "beta_observability_expires_at,beta_observability_granted_by"
+    )
+    try:
+        rows = await _pgrest_service_get(
+            "user_projects",
+            params={
+                "team_id": f"eq.{team_id}",
+                "select": select,
+                "order": "updated_at.desc",
+                "limit": str(limit),
+            },
+        )
+    except HTTPException:
+        rows = []
+    if not rows:
+        try:
+            rows = await _pgrest_service_get(
+                "morpheuswire_projects",
+                params={
+                    "team_id": f"eq.{team_id}",
+                    "select": (
+                        "id,name,owner_user_id,status,updated_at,"
+                        "beta_observability_enabled,beta_observability_granted_at,"
+                        "beta_observability_expires_at,beta_observability_granted_by"
+                    ),
+                    "order": "updated_at.desc",
+                    "limit": str(limit),
+                },
+            )
+        except HTTPException:
+            rows = []
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for row in rows:
+        expires_at = str(row.get("beta_observability_expires_at") or "")
+        row["beta_observability_active"] = bool(
+            row.get("beta_observability_enabled")
+            and (not expires_at or expires_at > now_iso)
+        )
+    return JSONResponse({
+        "projects": rows,
+        "enabled_count": sum(1 for row in rows if row.get("beta_observability_active")),
+        "generated_at": now_iso,
+    })
+
+
+@router.post("/{team_id}/observability/beta-projects/{project_id}/grant")
+async def grant_project_observability(
+    team_id: str,
+    project_id: str,
+    request: Request,
+) -> JSONResponse:
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    if not _viewer_is_super_admin(viewer):
+        raise HTTPException(status_code=403, detail="super_admin_required")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    days = max(1, min(int((body or {}).get("days") or 30), 90))
+    now = datetime.now(timezone.utc)
+    patch = {
+        "beta_observability_enabled": True,
+        "beta_observability_granted_at": now.isoformat(),
+        "beta_observability_expires_at": (now + timedelta(days=days)).isoformat(),
+        "beta_observability_granted_by": viewer["user_id"],
+    }
+    wrote = False
+    for table in ("user_projects", "morpheuswire_projects"):
+        try:
+            result = await _pgrest_write(
+                "PATCH",
+                table,
+                params={"id": f"eq.{project_id}"},
+                body=patch,
+                prefer="return=representation",
+            )
+            wrote = wrote or bool(result)
+        except HTTPException:
+            continue
+    if not wrote:
+        raise HTTPException(status_code=404, detail="project_not_found")
+    return JSONResponse({"status": "granted", "project_id": project_id, **patch})
+
+
+@router.delete("/{team_id}/observability/beta-projects/{project_id}/grant")
+async def revoke_project_observability(
+    team_id: str,
+    project_id: str,
+    request: Request,
+) -> JSONResponse:
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    if not _viewer_is_super_admin(viewer):
+        raise HTTPException(status_code=403, detail="super_admin_required")
+    patch = {
+        "beta_observability_enabled": False,
+        "beta_observability_expires_at": datetime.now(timezone.utc).isoformat(),
+    }
+    wrote = False
+    for table in ("user_projects", "morpheuswire_projects"):
+        try:
+            result = await _pgrest_write(
+                "PATCH",
+                table,
+                params={"id": f"eq.{project_id}"},
+                body=patch,
+                prefer="return=representation",
+            )
+            wrote = wrote or bool(result)
+        except HTTPException:
+            continue
+    if not wrote:
+        raise HTTPException(status_code=404, detail="project_not_found")
+    return JSONResponse({"status": "revoked", "project_id": project_id})
 
 
 @router.get("/{team_id}/observability/health-score")

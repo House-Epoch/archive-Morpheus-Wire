@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 import logging
 import time
@@ -21,9 +22,7 @@ _PIPELINE_EVENTS_MAX_DETAILS_LEN = 4000
 def _enrich_event_details_with_trace(details: dict[str, Any]) -> dict[str, Any]:
     enriched = dict(details)
     try:
-        from pipeline.graph.api import trace_fields
-
-        bundle = trace_fields()
+        bundle = importlib.import_module("pipeline.graph.api").trace_fields()
     except Exception:
         bundle = {}
     if any(bundle.get(key) for key in ("correlation_id", "traceparent")):
@@ -41,6 +40,14 @@ def _enrich_event_details_with_trace(details: dict[str, Any]) -> dict[str, Any]:
         enriched["trace_id"] = trace_id
     if span_id and not enriched.get("span_id"):
         enriched["span_id"] = span_id
+    try:
+        from observability.agent_telemetry import current_agent_context
+
+        agent_context = current_agent_context()
+    except Exception:
+        agent_context = {}
+    if agent_context and not enriched.get("agent_context"):
+        enriched["agent_context"] = dict(agent_context)
     return enriched
 
 
@@ -74,6 +81,20 @@ class PipelineEvents(PipelineJobs):
                 )
                 self._EVENT_BUFFER.clear()
                 return
+            if "agent_context" in text and ("column" in text or "schema cache" in text.lower()):
+                downgraded = [dict(row) for row in batch]
+                for row in downgraded:
+                    row.pop("agent_context", None)
+                try:
+                    await self._request(
+                        "POST",
+                        f"/rest/v1/{MORPHEUSWIRE_PIPELINE_EVENTS_TABLE}",
+                        headers=self._headers({"Prefer": "return=minimal"}),
+                        json=downgraded,
+                    )
+                    return
+                except Exception as retry_exc:  # noqa: BLE001
+                    LOGGER.debug("flush_pipeline_events_agent_context_retry_failed: %s", retry_exc)
             LOGGER.debug("flush_pipeline_events_failed: %s", text)
         except Exception as exc:  # noqa: bare-except-ok
             LOGGER.debug("flush_pipeline_events_exception: %s", exc)
@@ -107,6 +128,7 @@ class PipelineEvents(PipelineJobs):
         message: str | None = None,
         error_type: str | None = None,
         details: dict[str, Any] | None = None,
+        agent_context: dict[str, Any] | None = None,
         owner_user_id: str | None = None,
         owner_email: str | None = None,
         repeat_count: int | None = None,
@@ -123,6 +145,14 @@ class PipelineEvents(PipelineJobs):
         if level_norm not in {"debug", "info", "warning", "error", "critical"}:
             level_norm = "info"
         safe_details = _enrich_event_details_with_trace(details if isinstance(details, dict) else {})
+        if agent_context is None:
+            try:
+                from observability.agent_telemetry import current_agent_context
+
+                agent_context = current_agent_context()
+            except Exception:
+                agent_context = {}
+        safe_agent_context = dict(agent_context or {})
         try:
             serialised = json.dumps(safe_details, default=str)
         except Exception:  # noqa: bare-except-ok
@@ -151,6 +181,7 @@ class PipelineEvents(PipelineJobs):
             "message": (message or "")[:2000] or None,
             "error_type": error_type,
             "details": safe_details,
+            "agent_context": safe_agent_context,
             "owner_user_id": owner_user_id_clean,
             "owner_email": owner_email_clean,
             "repeat_count": repeat_count_value,
