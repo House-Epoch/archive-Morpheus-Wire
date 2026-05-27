@@ -10,7 +10,7 @@ os.environ["MORPHEUSWIRE_LOG_DIR"] = str(Path.cwd() / ".test-artifacts" / "runti
 import media.mirror as media_mirror
 import web.security_headers as security_headers
 import web.gateway_app as web_gateway
-from media.paths import media_content_type
+from media.paths import media_content_type, relative_media_path_candidates
 from persistence import SupabasePersistence, SupabaseSettings
 
 
@@ -252,6 +252,67 @@ def test_bridge_media_signed_url_preserves_project_asset_content_type(monkeypatc
         "object_path": "project_1/video/clips/frame_001.mp4",
         "expires_in": 3600,
         "response_content_type": "video/mp4",
+    }
+
+
+def test_prop_signed_url_candidates_include_state_variants() -> None:
+    assert relative_media_path_candidates("props", "prop_radio_radio_active.png") == [
+        "props/generated/prop_radio_radio_active.png",
+        "props/variants/prop_radio_radio_active.png",
+    ]
+
+
+def test_bridge_media_signed_url_resolves_prop_variant_project_asset(monkeypatch, tmp_path) -> None:
+    signed_payload: dict[str, object] = {}
+    lookup_paths: list[str] = []
+
+    async def fake_require_authenticated_user(request):
+        return {"id": "owner_1"}
+
+    async def fake_resolve_authorized_project_dir(owner_user_id, project_id):
+        return tmp_path / owner_user_id / project_id
+
+    class FakePersistence:
+        async def get_asset_by_rel_path(self, project_id, rel_path):
+            lookup_paths.append(rel_path)
+            if rel_path == "props/variants/prop_radio_radio_active.png":
+                return {
+                    "storage_bucket": "project-assets",
+                    "storage_object_path": f"{project_id}/props/variants/prop_radio_radio_active.png",
+                    "content_type": "image/png",
+                }
+            return None
+
+        async def create_signed_url(self, bucket, object_path, *, expires_in=None, response_content_type=None):
+            signed_payload["bucket"] = bucket
+            signed_payload["object_path"] = object_path
+            signed_payload["expires_in"] = expires_in
+            signed_payload["response_content_type"] = response_content_type
+            return "https://example.supabase.co/storage/v1/object/sign/project-assets/project_1/props/variants/prop_radio_radio_active.png?token=abc"
+
+    monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
+    monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
+    monkeypatch.setattr(web_gateway, "get_assets_persistence", lambda _client: FakePersistence())
+
+    result = asyncio.run(
+        web_gateway.bridge_media_signed_url(
+            "project_1",
+            object(),
+            kind="props",
+            filename="prop_radio_radio_active.png",
+        )
+    )
+
+    assert result["signedUrl"].startswith("https://example.supabase.co/storage/v1/object/sign/")
+    assert lookup_paths == [
+        "props/generated/prop_radio_radio_active.png",
+        "props/variants/prop_radio_radio_active.png",
+    ]
+    assert signed_payload == {
+        "bucket": "project-assets",
+        "object_path": "project_1/props/variants/prop_radio_radio_active.png",
+        "expires_in": 3600,
+        "response_content_type": "image/png",
     }
 
 

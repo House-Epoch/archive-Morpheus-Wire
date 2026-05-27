@@ -452,7 +452,7 @@ def relative_media_path_candidates(kind: str, filename: str) -> list[str]:
     elif kind_norm == "locations":
         candidates = [f"locations/primary/{safe}"]
     elif kind_norm == "props":
-        candidates = [f"props/generated/{safe}"]
+        candidates = [f"props/generated/{safe}", f"props/variants/{safe}"]
     elif kind_norm == "frames":
         candidates = [f"frames/composed/{safe}"]
         if not stem.endswith("_gen"):
