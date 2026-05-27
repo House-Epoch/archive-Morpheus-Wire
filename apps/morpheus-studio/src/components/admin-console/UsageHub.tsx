@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bar,
-  BarChart,
   CartesianGrid,
   Cell,
   Legend,
@@ -43,10 +41,8 @@ import {
 import type {
   InfraCostMtd,
   TeamOverview,
-  TeamSummary,
   TokenBreakdownItem,
   TrendDaily,
-  TrendProject,
   UsageAlert,
   UsageJobRow,
 } from '../../lib/adminConsoleApi';
@@ -177,13 +173,11 @@ function rollupByCanonicalModel(items: TokenBreakdownItem[]): CanonicalRollup[] 
 }
 
 export function UsageHub({ accessToken }: UsageHubProps) {
-  const [teams, setTeams] = useState<TeamSummary[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
   const [overview, setOverview] = useState<TeamOverview | null>(null);
   const [jobs, setJobs] = useState<UsageJobRow[]>([]);
   const [breakdown, setBreakdown] = useState<TokenBreakdownItem[]>([]);
   const [trendDaily, setTrendDaily] = useState<TrendDaily[]>([]);
-  const [trendProjects, setTrendProjects] = useState<TrendProject[]>([]);
   const [alerts, setAlerts] = useState<UsageAlert[]>([]);
   const [infraMtd, setInfraMtd] = useState<InfraCostMtd | null>(null);
   const [trendDays, setTrendDays] = useState<TrendWindow>(30);
@@ -199,7 +193,6 @@ export function UsageHub({ accessToken }: UsageHubProps) {
       try {
         const list = await listTeams({ accessToken });
         if (cancelled) return;
-        setTeams(list);
         if (list.length > 0) {
           setSelectedTeamId((current) => current ?? list[0].id);
         }
@@ -237,7 +230,6 @@ export function UsageHub({ accessToken }: UsageHubProps) {
         setJobs(jobsResult.jobs);
         setBreakdown(tokensResult.breakdown);
         setTrendDaily(trendsResult.daily);
-        setTrendProjects(trendsResult.projects);
         setAlerts(alertsResult.alerts);
         setInfraMtd(infraResult ?? null);
       } catch (err) {
@@ -301,25 +293,9 @@ export function UsageHub({ accessToken }: UsageHubProps) {
         <div>
           <p className="admin-console-eyebrow">Platform operations</p>
           <h3>morpheuswire.io cost & budget</h3>
-          <p>Per-model spend, Railway compute, and total platform cost for the operating org. Visible to super_admin and admin roles.</p>
+          <p>Per-model spend, Railway compute, and total platform cost for full-site control panel access.</p>
         </div>
         <div className="admin-console-usage-header-controls">
-          <label className="admin-console-usage-team-picker">
-            <span>Operating org</span>
-            <select
-              value={selectedTeamId ?? ''}
-              onChange={(event) => setSelectedTeamId(event.target.value || null)}
-              disabled={loading || teams.length === 0}
-              title="The morpheuswire.io operating org. Future iteration aggregates platform-wide for super_admin / admin without a picker."
-            >
-              {teams.length === 0 && <option value="">No operating org configured</option>}
-              {teams.map((team) => (
-                <option key={team.id} value={team.id}>
-                  {team.name} · {team.tier}
-                </option>
-              ))}
-            </select>
-          </label>
           <div className="admin-console-usage-window">
             {TREND_WINDOWS.map((window) => (
               <button
@@ -356,7 +332,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
         <div className="admin-console-usage-empty">Sign in required to load admin console telemetry.</div>
       ) : !selectedTeamId ? (
         <div className="admin-console-usage-empty">
-          No team is associated with this session yet. Create a team in Supabase admin to start tracking usage.
+          Control panel context is still loading for this admin session.
         </div>
       ) : (
         <>
@@ -555,7 +531,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                 <div>
                   <p className="admin-console-eyebrow">Platform spend</p>
                   <h3>Total cost — last {trendDays} days</h3>
-                  <p>AI models + Railway compute, the morpheuswire.io operating bill.</p>
+                  <p>AI models + Railway compute across the full site.</p>
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <strong style={{ fontSize: '28px', display: 'block' }}>
@@ -714,30 +690,6 @@ export function UsageHub({ accessToken }: UsageHubProps) {
             <article className="admin-console-card admin-console-card-wide">
               <div className="admin-console-section-heading">
                 <div>
-                  <p className="admin-console-eyebrow">Top projects</p>
-                  <h3>Cost leaders in last {trendDays} days</h3>
-                </div>
-              </div>
-              {trendProjects.length === 0 ? (
-                <div className="admin-console-usage-empty">No project attributed usage yet.</div>
-              ) : (
-                <div className="admin-console-chart-wrapper">
-                  <ResponsiveContainer width="100%" height={Math.max(180, Math.min(trendProjects.length * 32, 320))}>
-                    <BarChart data={trendProjects.slice(0, 10)} layout="vertical" margin={{ left: 40, right: 24 }}>
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                      <XAxis type="number" tickFormatter={(value) => formatUsd(Number(value), 0)} />
-                      <YAxis type="category" dataKey="project_id" width={120} />
-                      <Tooltip formatter={(value) => formatUsd(Number(value))} />
-                      <Bar dataKey="total_cost_usd" fill={tierAccent} radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </article>
-
-            <article className="admin-console-card admin-console-card-wide">
-              <div className="admin-console-section-heading">
-                <div>
                   <p className="admin-console-eyebrow">Recent jobs</p>
                   <h3>
                     {jobStats.total} jobs · {jobStats.succeeded} ok · {jobStats.failed} failed · {formatUsd(jobStats.cost)}
@@ -815,8 +767,8 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                 <p className="admin-console-eyebrow">Tier & plan</p>
                 <h3>{overview ? `${overview.tier.toUpperCase()} plan` : '—'}</h3>
               </div>
-              {/* Internal / enterprise teams are operators, not customers —
-                  showing them an upgrade nag is wrong. Same for any team
+              {/* Internal / enterprise accounts are operators, not customers —
+                  showing them an upgrade nag is wrong. Same for any account
                   whose quotas are all unlimited (no caps to upgrade past).
                   Other tiers still see the upgrade mailto link. */}
               {(() => {

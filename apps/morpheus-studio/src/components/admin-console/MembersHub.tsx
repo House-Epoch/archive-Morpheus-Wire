@@ -63,8 +63,8 @@ function roleColor(role: string): string {
   }
 }
 
-function formatMemberDateTime(value: string | null | undefined): string {
-  if (!value) return 'Never';
+function formatMemberDateTime(value: string | null | undefined, emptyLabel = 'No data'): string {
+  if (!value) return emptyLabel;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return 'Unknown';
   return date.toLocaleString([], {
@@ -243,10 +243,10 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
     <div className="admin-console-usage-hub">
       <div className="admin-console-usage-header">
         <div>
-          <p className="admin-console-eyebrow">Platform whitelist</p>
+          <p className="admin-console-eyebrow">Full-site access</p>
           <h3>Member Access Grants</h3>
           <p>
-            Email-based whitelist for morpheuswire.io. Admins assign member tiers and whitelist permissions;
+            Email-based access for morpheuswire.io. Admins assign member tiers and control panel permissions;
             super admins assign promoter/admin staff roles.
           </p>
         </div>
@@ -467,11 +467,11 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                       <div className="admin-console-member-metrics">
                         <span className="admin-console-member-metric">
                           <b>Last activity</b>
-                          <em>{formatMemberDateTime(member.last_activity_at)}</em>
+                          <em>{formatMemberDateTime(member.last_activity_at, 'No activity')}</em>
                         </span>
                         <span className="admin-console-member-metric">
                           <b>Last sign in</b>
-                          <em>{formatMemberDateTime(member.last_sign_in_at)}</em>
+                          <em>{formatMemberDateTime(member.last_sign_in_at, 'No sign-in')}</em>
                         </span>
                         <span className="admin-console-member-metric">
                           <b>Total spent</b>

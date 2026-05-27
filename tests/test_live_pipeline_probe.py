@@ -60,7 +60,7 @@ def test_markdown_summary_includes_degradation_profile() -> None:
     })
 
     assert "- Redis degradation profile: `redis_absent`" in summary
-    assert "- Trace coverage: `events 0/0 correlated, usage 0/0 contextualized`" in summary
+    assert "- Trace coverage: `events 0/0 contextualized, usage 0/0 contextualized`" in summary
 
 
 def test_graph_analysis_flags_state_media_and_reference_failures(tmp_path: Path) -> None:
@@ -213,8 +213,10 @@ def test_summarize_trace_coverage_counts_event_and_usage_trace_fields() -> None:
     assert summary["events"]["sampled_rows"] == 2
     assert summary["events"]["with_correlation_id"] == 1
     assert summary["events"]["with_otel_trace"] == 1
+    assert summary["events"]["with_trace_context"] == 1
     assert summary["token_usage"]["with_run_id"] == 1
     assert summary["token_usage"]["with_request_id"] == 1
+    assert summary["token_usage"]["with_trace_context"] == 1
 
 
 def test_summarize_assets_counts_storage_frame_images() -> None:

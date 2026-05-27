@@ -122,6 +122,7 @@ def test_list_members_enriches_activity_sign_in_and_costs(monkeypatch) -> None:
         if path == "access_grants":
             return [dict(row) for row in grants]
         if path == "user_projects":
+            assert "team_id" not in params
             return [
                 {
                     "id": "project-a",
@@ -141,6 +142,7 @@ def test_list_members_enriches_activity_sign_in_and_costs(monkeypatch) -> None:
                 },
             ]
         if path == "morpheuswire_token_usage":
+            assert "team_id" not in params
             return [
                 {
                     "id": "token-a",
@@ -152,12 +154,14 @@ def test_list_members_enriches_activity_sign_in_and_costs(monkeypatch) -> None:
                 {
                     "id": "token-b",
                     "project_id": "project-b",
+                    "team_id": None,
                     "user_id": None,
                     "estimated_cost_usd": "0.5",
                     "created_at": "2026-01-07T00:00:00Z",
                 },
             ]
         if path == "morpheuswire_usage_jobs":
+            assert "team_id" not in params
             return [
                 {
                     "id": "job-a",
@@ -170,6 +174,7 @@ def test_list_members_enriches_activity_sign_in_and_costs(monkeypatch) -> None:
                 }
             ]
         if path == "morpheuswire_infra_costs":
+            assert "team_id" not in params
             return [
                 {
                     "id": "infra-a",

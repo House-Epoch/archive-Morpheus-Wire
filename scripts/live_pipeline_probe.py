@@ -607,7 +607,7 @@ def collect_supabase_rows(
             "limit": "500",
         },
         "morpheuswire_token_usage": {
-            "select": "id,project_id,team_id,provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd,request_id,metadata,created_at",
+            "select": "id,project_id,team_id,user_id,usage_job_id,provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd,request_id,metadata,created_at",
             "project_id": f"eq.{project_id}",
             "order": "created_at.desc",
             "limit": "1000",
@@ -690,30 +690,52 @@ def summarize_trace_coverage(rows: dict[str, list[dict[str, Any]]]) -> dict[str,
     event_with_correlation = 0
     event_with_trace = 0
     event_with_run = 0
+    event_with_trace_context = 0
     for row in event_rows:
-        details = as_dict(as_dict(row).get("details"))
-        if details.get("correlation_id"):
+        row_dict = as_dict(row)
+        details = as_dict(row_dict.get("details"))
+        has_correlation = bool(details.get("correlation_id"))
+        has_trace = bool(details.get("trace_id") or details.get("traceparent"))
+        has_run = bool(row_dict.get("run_id") or details.get("run_id"))
+        if has_correlation:
             event_with_correlation += 1
-        if details.get("trace_id") or details.get("traceparent"):
+        if has_trace:
             event_with_trace += 1
-        if as_dict(row).get("run_id") or details.get("run_id"):
+        if has_run:
             event_with_run += 1
+        if has_correlation or has_trace or has_run:
+            event_with_trace_context += 1
 
     token_with_correlation = 0
     token_with_trace = 0
     token_with_run = 0
     token_with_request = 0
+    token_with_usage_job = 0
+    token_with_attribution = 0
+    token_with_trace_context = 0
     for row in token_rows:
         row_dict = as_dict(row)
         metadata = as_dict(row_dict.get("metadata"))
-        if metadata.get("correlation_id"):
+        has_correlation = bool(metadata.get("correlation_id"))
+        has_trace = bool(metadata.get("trace_id") or metadata.get("traceparent"))
+        has_run = bool(metadata.get("run_id"))
+        has_request = bool(row_dict.get("request_id"))
+        has_usage_job = bool(row_dict.get("usage_job_id"))
+        has_attribution = bool(row_dict.get("project_id") or row_dict.get("team_id") or row_dict.get("user_id"))
+        if has_correlation:
             token_with_correlation += 1
-        if metadata.get("trace_id") or metadata.get("traceparent"):
+        if has_trace:
             token_with_trace += 1
-        if metadata.get("run_id"):
+        if has_run:
             token_with_run += 1
-        if row_dict.get("request_id"):
+        if has_request:
             token_with_request += 1
+        if has_usage_job:
+            token_with_usage_job += 1
+        if has_attribution:
+            token_with_attribution += 1
+        if has_correlation or has_trace or has_run or has_request or has_usage_job:
+            token_with_trace_context += 1
 
     return {
         "events": {
@@ -721,6 +743,7 @@ def summarize_trace_coverage(rows: dict[str, list[dict[str, Any]]]) -> dict[str,
             "with_correlation_id": event_with_correlation,
             "with_otel_trace": event_with_trace,
             "with_run_id": event_with_run,
+            "with_trace_context": event_with_trace_context,
         },
         "token_usage": {
             "sampled_rows": len(token_rows),
@@ -728,6 +751,9 @@ def summarize_trace_coverage(rows: dict[str, list[dict[str, Any]]]) -> dict[str,
             "with_otel_trace": token_with_trace,
             "with_run_id": token_with_run,
             "with_request_id": token_with_request,
+            "with_usage_job_id": token_with_usage_job,
+            "with_attribution": token_with_attribution,
+            "with_trace_context": token_with_trace_context,
         },
     }
 
@@ -829,11 +855,16 @@ def derive_observability_failures(report: dict[str, Any]) -> list[str]:
         unlinked += int(metadata.get("local_files_unlinked") or 0)
     if unlinked:
         failures.append(f"worker_cleanup_unlinked_local_artifacts:{unlinked}")
-    if int(trace_events.get("sampled_rows") or 0) > 0 and int(trace_events.get("with_correlation_id") or 0) == 0:
-        failures.append("trace_observability_events_missing_correlation_id")
-    if int(trace_usage.get("sampled_rows") or 0) > 0 and max(
-        int(trace_usage.get("with_correlation_id") or 0),
-        int(trace_usage.get("with_run_id") or 0),
+    if int(trace_events.get("sampled_rows") or 0) > 0 and int(
+        trace_events.get("with_trace_context") or trace_events.get("with_correlation_id") or 0
+    ) == 0:
+        failures.append("trace_observability_events_missing_trace_context")
+    if int(trace_usage.get("sampled_rows") or 0) > 0 and int(
+        trace_usage.get("with_trace_context")
+        or max(
+            int(trace_usage.get("with_correlation_id") or 0),
+            int(trace_usage.get("with_run_id") or 0),
+        )
     ) == 0:
         failures.append("trace_observability_token_usage_missing_trace_context")
     if int(browser_logs.get("error_count") or 0) > 0:
@@ -1590,8 +1621,9 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
         f"- Storage frame images: `{assets.get('frame_image_count', 0)}`",
         (
             "- Trace coverage: "
-            f"`events {trace_events.get('with_correlation_id', 0)}/{trace_events.get('sampled_rows', 0)} "
-            f"correlated, usage {max(trace_usage.get('with_correlation_id', 0), trace_usage.get('with_run_id', 0))}/"
+            f"`events {trace_events.get('with_trace_context', trace_events.get('with_correlation_id', 0))}/"
+            f"{trace_events.get('sampled_rows', 0)} contextualized, usage "
+            f"{trace_usage.get('with_trace_context', max(trace_usage.get('with_correlation_id', 0), trace_usage.get('with_run_id', 0)))}/"
             f"{trace_usage.get('sampled_rows', 0)} contextualized`"
         ),
         f"- Onboarding input chars: `{onboarding.get('submitted_description_chars') or onboarding.get('stored_concept_json_chars') or onboarding.get('stored_description_chars') or 0}`",

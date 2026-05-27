@@ -161,10 +161,13 @@ async def _member_operational_metrics(team_id: str, member_rows: list[dict[str, 
             user_id_to_email[user_id] = email
         metrics[email]["last_sign_in_at"] = _timestamp_iso(auth_user.get("last_sign_in_at"))
 
+    # Admin Console is an internal full-site control panel. The team id on
+    # the route is an authorization context, not a tenant filter for member
+    # metrics. Older `user_projects` rows also have NULL team_id, so filtering
+    # here makes active members look like they have never used the product.
     project_rows = await _safe_pgrest_service_get(
         "user_projects",
         params={
-            "team_id": f"eq.{team_id}",
             "select": "id,owner_user_id,owner_email,created_at,updated_at,last_opened_at",
             "order": "updated_at.desc",
             "limit": "5000",
@@ -188,8 +191,7 @@ async def _member_operational_metrics(team_id: str, member_rows: list[dict[str, 
     token_rows = await _safe_pgrest_service_get(
         "morpheuswire_token_usage",
         params={
-            "team_id": f"eq.{team_id}",
-            "select": "id,project_id,user_id,estimated_cost_usd,created_at",
+            "select": "id,project_id,team_id,user_id,estimated_cost_usd,created_at",
             "order": "created_at.desc",
             "limit": "50000",
         },
@@ -209,8 +211,7 @@ async def _member_operational_metrics(team_id: str, member_rows: list[dict[str, 
     usage_job_rows = await _safe_pgrest_service_get(
         "morpheuswire_usage_jobs",
         params={
-            "team_id": f"eq.{team_id}",
-            "select": "id,project_id,user_id,created_at,started_at,completed_at,updated_at",
+            "select": "id,project_id,team_id,user_id,created_at,started_at,completed_at,updated_at",
             "order": "created_at.desc",
             "limit": "50000",
         },
@@ -231,8 +232,7 @@ async def _member_operational_metrics(team_id: str, member_rows: list[dict[str, 
     infra_rows = await _safe_pgrest_service_get(
         "morpheuswire_infra_costs",
         params={
-            "team_id": f"eq.{team_id}",
-            "select": "id,project_id,user_id,total_cost_usd,started_at,ended_at,created_at",
+            "select": "id,project_id,team_id,user_id,total_cost_usd,started_at,ended_at,created_at",
             "order": "started_at.desc",
             "limit": "50000",
         },

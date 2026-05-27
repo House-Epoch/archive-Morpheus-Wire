@@ -201,8 +201,26 @@ def test_summarize_trace_coverage_counts_events_and_usage_context() -> None:
     assert summary["status"] == "warning"
     assert summary["events"]["with_correlation_id"] == 1
     assert summary["events"]["with_otel_trace"] == 1
+    assert summary["events"]["with_trace_context"] == 1
     assert summary["token_usage"]["with_run_id"] == 1
     assert summary["token_usage"]["with_request_id"] == 1
+    assert summary["token_usage"]["with_trace_context"] == 1
+
+
+def test_summarize_trace_coverage_counts_provider_request_ids() -> None:
+    summary = ops.summarize_trace_coverage(
+        [{"id": "evt-1", "run_id": "run-1", "details": {}}],
+        [
+            {"id": "usage-1", "request_id": "req-1", "metadata": {}},
+            {"id": "usage-2", "usage_job_id": "job-1", "metadata": {}},
+        ],
+    )
+
+    assert summary["status"] == "healthy"
+    assert summary["events"]["with_trace_context"] == 1
+    assert summary["token_usage"]["with_request_id"] == 1
+    assert summary["token_usage"]["with_usage_job_id"] == 1
+    assert summary["token_usage"]["with_trace_context"] == 2
 
 
 def test_service_health_cards_contract() -> None:

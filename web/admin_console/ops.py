@@ -295,32 +295,53 @@ def summarize_trace_coverage(
     event_with_correlation = 0
     event_with_otel_trace = 0
     event_with_run = 0
+    event_with_trace_context = 0
     for row in event_rows:
         details = _safe_details(row)
-        if details.get("correlation_id"):
+        has_correlation = bool(details.get("correlation_id"))
+        has_otel_trace = bool(details.get("trace_id") or details.get("traceparent"))
+        has_run = bool(row.get("run_id") or details.get("run_id"))
+        if has_correlation:
             event_with_correlation += 1
-        if details.get("trace_id") or details.get("traceparent"):
+        if has_otel_trace:
             event_with_otel_trace += 1
-        if row.get("run_id") or details.get("run_id"):
+        if has_run:
             event_with_run += 1
+        if has_correlation or has_otel_trace or has_run:
+            event_with_trace_context += 1
 
     token_with_correlation = 0
     token_with_otel_trace = 0
     token_with_run = 0
     token_with_request = 0
+    token_with_usage_job = 0
+    token_with_attribution = 0
+    token_with_trace_context = 0
     for row in token_rows:
         metadata = _safe_metadata(row)
-        if metadata.get("correlation_id"):
+        has_correlation = bool(metadata.get("correlation_id"))
+        has_otel_trace = bool(metadata.get("trace_id") or metadata.get("traceparent"))
+        has_run = bool(metadata.get("run_id"))
+        has_request = bool(row.get("request_id"))
+        has_usage_job = bool(row.get("usage_job_id"))
+        has_attribution = bool(row.get("project_id") or row.get("team_id") or row.get("user_id"))
+        if has_correlation:
             token_with_correlation += 1
-        if metadata.get("trace_id") or metadata.get("traceparent"):
+        if has_otel_trace:
             token_with_otel_trace += 1
-        if metadata.get("run_id"):
+        if has_run:
             token_with_run += 1
-        if row.get("request_id"):
+        if has_request:
             token_with_request += 1
+        if has_usage_job:
+            token_with_usage_job += 1
+        if has_attribution:
+            token_with_attribution += 1
+        if has_correlation or has_otel_trace or has_run or has_request or has_usage_job:
+            token_with_trace_context += 1
 
-    event_status = _coverage_status(event_total, event_with_correlation)
-    token_status = _coverage_status(token_total, max(token_with_correlation, token_with_run))
+    event_status = _coverage_status(event_total, event_with_trace_context)
+    token_status = _coverage_status(token_total, token_with_trace_context)
     return {
         "status": _worst_status(event_status, token_status),
         "events": {
@@ -328,6 +349,7 @@ def summarize_trace_coverage(
             "with_correlation_id": event_with_correlation,
             "with_otel_trace": event_with_otel_trace,
             "with_run_id": event_with_run,
+            "with_trace_context": event_with_trace_context,
             "status": event_status,
         },
         "token_usage": {
@@ -336,6 +358,9 @@ def summarize_trace_coverage(
             "with_otel_trace": token_with_otel_trace,
             "with_run_id": token_with_run,
             "with_request_id": token_with_request,
+            "with_usage_job_id": token_with_usage_job,
+            "with_attribution": token_with_attribution,
+            "with_trace_context": token_with_trace_context,
             "status": token_status,
         },
     }
@@ -407,11 +432,17 @@ def service_health_cards(
             "status": trace_coverage["status"],
             "summary": {
                 "event_rows": trace_coverage["events"]["sampled_rows"],
-                "event_rows_with_correlation_id": trace_coverage["events"]["with_correlation_id"],
+                "event_rows_with_trace_context": trace_coverage["events"].get(
+                    "with_trace_context",
+                    trace_coverage["events"]["with_correlation_id"],
+                ),
                 "token_rows": trace_coverage["token_usage"]["sampled_rows"],
-                "token_rows_with_trace_context": max(
-                    trace_coverage["token_usage"]["with_correlation_id"],
-                    trace_coverage["token_usage"]["with_run_id"],
+                "token_rows_with_trace_context": trace_coverage["token_usage"].get(
+                    "with_trace_context",
+                    max(
+                        trace_coverage["token_usage"]["with_correlation_id"],
+                        trace_coverage["token_usage"]["with_run_id"],
+                    ),
                 ),
             },
         },
@@ -494,7 +525,10 @@ async def build_ops_overview(team_id: str, viewer: dict[str, Any]) -> dict[str, 
         "morpheuswire_token_usage",
         params={
             "created_at": f"gte.{month_start.isoformat()}",
-            "select": "id,provider,model,request_kind,estimated_cost_usd,request_id,metadata,created_at",
+            "select": (
+                "id,project_id,team_id,user_id,usage_job_id,provider,model,request_kind,"
+                "estimated_cost_usd,request_id,metadata,created_at"
+            ),
             "order": "created_at.desc",
             "limit": "5000",
         },
@@ -539,7 +573,10 @@ async def build_ops_overview(team_id: str, viewer: dict[str, Any]) -> dict[str, 
             "queue": "morpheuswire_pipeline_jobs",
             "errors": "morpheuswire_pipeline_events",
             "ai_agent_budget": "morpheuswire_token_usage",
-            "trace_coverage": "morpheuswire_pipeline_events.details + morpheuswire_token_usage.metadata",
+            "trace_coverage": (
+                "morpheuswire_pipeline_events.details/run_id + "
+                "morpheuswire_token_usage.metadata/request_id/usage_job_id"
+            ),
         },
         "errors": errors,
     }
