@@ -72,3 +72,51 @@ async def test_quarantined_job_emits_pipeline_event() -> None:
     assert persistence.events[0]["project_id"] == "project-a"
     assert persistence.events[0]["job_key"] == "job-a"
     assert persistence.events[0]["details"]["same_count"] == worker.CIRCUIT_BREAKER_MAX_SAME_FAILURES
+
+
+@pytest.mark.asyncio
+async def test_worker_lifecycle_event_persists_success_milestone() -> None:
+    class FakePersistence:
+        def __init__(self) -> None:
+            self.events: list[dict] = []
+
+        async def append_pipeline_event(self, **kwargs):
+            self.events.append(kwargs)
+
+    persistence = FakePersistence()
+    await worker._append_worker_lifecycle_event(
+        persistence,
+        project_id="project-a",
+        job_key="frame_generation",
+        target_phase=5,
+        event="worker_job_completed",
+        stage="job_complete",
+        message="Worker completed pipeline job.",
+        job={
+            "owner_user_id": "user-a",
+            "owner_email": "owner@example.test",
+        },
+        details={"synced": 10},
+    )
+
+    assert persistence.events == [
+        {
+            "project_id": "project-a",
+            "event": "worker_job_completed",
+            "level": "info",
+            "job_key": "frame_generation",
+            "run_id": "frame_generation",
+            "phase": "phase_5",
+            "stage": "job_complete",
+            "message": "Worker completed pipeline job.",
+            "details": {
+                "target_phase": 5,
+                "worker_name": worker.WORKER_NAME,
+                "worker_origin": worker.WORKER_ORIGIN,
+                "worker_build_revision": worker.WORKER_BUILD_REVISION,
+                "synced": 10,
+            },
+            "owner_user_id": "user-a",
+            "owner_email": "owner@example.test",
+        }
+    ]

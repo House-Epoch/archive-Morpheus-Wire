@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -314,6 +315,53 @@ def test_bridge_media_signed_url_resolves_prop_variant_project_asset(monkeypatch
         "expires_in": 3600,
         "response_content_type": "image/png",
     }
+
+
+def test_bridge_media_signed_url_returns_pending_for_indexed_asset_race(monkeypatch, tmp_path) -> None:
+    log_events: list[tuple[int, str, dict[str, object]]] = []
+
+    async def fake_require_authenticated_user(request):
+        return {"id": "owner_1"}
+
+    async def fake_resolve_authorized_project_dir(owner_user_id, project_id):
+        return tmp_path / owner_user_id / project_id
+
+    class FakePersistence:
+        async def get_asset_by_rel_path(self, project_id, rel_path):
+            return None
+
+    monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
+    monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
+    monkeypatch.setattr(web_gateway, "get_assets_persistence", lambda _client: FakePersistence())
+    monkeypatch.setattr(
+        web_gateway,
+        "gateway_log",
+        lambda level, event, **fields: log_events.append((level, event, fields)),
+    )
+
+    result = asyncio.run(
+        web_gateway.bridge_media_signed_url(
+            "project_1",
+            object(),
+            kind="frames",
+            filename="f_001_gen.png",
+        )
+    )
+
+    assert result["pending"] is True
+    assert result["signedUrl"] is None
+    assert log_events == [
+        (
+            logging.INFO,
+            "media_signed_url_db_pending",
+            {
+                "project_id": "project_1",
+                "kind": "frames",
+                "filename": "f_001_gen.png",
+                "candidates": ["frames/composed/f_001_gen.png"],
+            },
+        )
+    ]
 
 
 def test_user_media_upload_uses_video_content_type(tmp_path, monkeypatch) -> None:

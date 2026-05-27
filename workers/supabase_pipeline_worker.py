@@ -139,6 +139,9 @@ MID_PHASE_SYNC_INTERVAL_SECONDS = float(
 # Cap the size of completedItems we keep in payload so the JSONB row stays
 # under Supabase's 1 MiB row limit on long projects (hundreds of frames).
 MAX_COMPLETED_ITEMS = int(os.getenv("MORPHEUSWIRE_WORKER_CHECKPOINT_HISTORY") or "200")
+FULL_PIPELINE_OUTPUTS_REPORTS_ENABLED = str(
+    os.getenv("MORPHEUSWIRE_FULL_PIPELINE_OUTPUTS_REPORTS") or "1"
+).strip().lower() not in {"0", "false", "no", "off"}
 
 
 def _parse_int_set_csv(raw: str, *, default: set[int]) -> set[int]:
@@ -2734,6 +2737,55 @@ async def _run_claimed_job_with_usage(
         )
 
 
+async def _append_worker_lifecycle_event(
+    persistence,
+    *,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+    event: str,
+    stage: str,
+    message: str,
+    job: dict[str, Any] | None = None,
+    details: dict[str, Any] | None = None,
+    level: str = "info",
+) -> None:
+    """Persist normal worker lifecycle milestones.
+
+    core.logging intentionally writes only warning+ events to the persistent
+    sink. These explicit rows keep successful runs visible in Admin Console
+    timeline/report surfaces without flooding the sink with every INFO log.
+    """
+    if persistence is None:
+        return
+    payload = {
+        "target_phase": target_phase,
+        "worker_name": WORKER_NAME,
+        "worker_origin": WORKER_ORIGIN,
+        "worker_build_revision": WORKER_BUILD_REVISION,
+        **(details or {}),
+    }
+    with suppress(Exception):
+        await persistence.append_pipeline_event(
+            project_id=project_id,
+            event=event,
+            level=level,
+            job_key=job_key,
+            run_id=job_key,
+            phase=f"phase_{target_phase}",
+            stage=stage,
+            message=message,
+            details=payload,
+            owner_user_id=str((job or {}).get("owner_user_id") or "").strip() or None,
+            owner_email=str((job or {}).get("owner_email") or "").strip() or None,
+        )
+        flush_events = getattr(persistence, "_flush_event_buffer", None)
+        if callable(flush_events):
+            flush_result = flush_events()
+            if asyncio.iscoroutine(flush_result):
+                await flush_result
+
+
 def _payload_requests_full_observability(payload: dict[str, Any]) -> bool:
     truthy = {"1", "true", "yes", "on", "enabled"}
     for key in (
@@ -2937,6 +2989,20 @@ async def _run_claimed_job_body(
             log_exception(LOGGER, "usage_tracker_start_failed", exc, project_id=project_id, job_key=job_key)
 
     log_event(LOGGER, logging.INFO, "worker_job_start", project_id=project_id, job_key=job_key, target_phase=target_phase)
+    await _append_worker_lifecycle_event(
+        persistence,
+        project_id=project_id,
+        job_key=job_key,
+        target_phase=target_phase,
+        event="worker_job_started",
+        stage="job_start",
+        message="Worker started pipeline job.",
+        job=job,
+        details={
+            "attempt_count": int(job.get("attempt_count") or 0),
+            "claimed_by": str(job.get("claimed_by") or job.get("worker_name") or ""),
+        },
+    )
     project_dir = await persistence.hydrate_project_tree(project_id, PROJECTS_DIR)
     # Clear stale pipeline invalidations for phases this job will rebuild.
     # Without this, `pipeline_runtime_progress` snaps `active_phase` back to
@@ -3665,6 +3731,21 @@ async def _run_claimed_job_body(
                 payload=final_payload,
                 worker_name=WORKER_NAME,
             )
+            await _append_worker_lifecycle_event(
+                persistence,
+                project_id=project_id,
+                job_key=job_key,
+                target_phase=target_phase,
+                event="worker_job_completed",
+                stage="job_complete",
+                message="Worker completed pipeline job.",
+                job=job,
+                details={
+                    "synced": int(sync_result.get("synced") or 0),
+                    "unlinked": int(sync_result.get("unlinked") or 0),
+                    "freed_bytes": int(sync_result.get("freed_bytes") or 0),
+                },
+            )
 
             # Generate Phase Translation Audit PDF report.
             # The DB row write is decoupled from the PDF subprocess: even
@@ -3769,11 +3850,12 @@ async def _run_claimed_job_body(
                     error=str(_row_exc),
                 )
 
-            if full_observability_enabled:
+            if FULL_PIPELINE_OUTPUTS_REPORTS_ENABLED:
                 full_report_filename = f"full_pipeline_outputs_log_{job_key}_{_utc_iso()}.pdf"
                 full_report_path = report_dir / full_report_filename
                 full_findings_summary: dict[str, Any] = {
-                    "beta_observability_enabled": True,
+                    "beta_observability_enabled": bool(full_observability_enabled),
+                    "raw_api_capture_enabled": bool(full_observability_enabled),
                 }
                 full_pdf_status = "skipped"
                 full_pdf_stderr_tail: str | None = None
@@ -3784,12 +3866,16 @@ async def _run_claimed_job_body(
                         "morpheuswire_pipeline_events",
                         filters={
                             "project_id": f"eq.{project_id}",
-                            "job_key": f"eq.{job_key}",
                             "order": "created_at.asc",
                             "limit": "1000",
                         },
                         columns="id,project_id,job_key,event,level,phase,message,error_type,details,agent_context,created_at",
                     )
+                    event_rows = [
+                        row
+                        for row in event_rows
+                        if not row.get("job_key") or str(row.get("job_key")) == job_key
+                    ]
                 except Exception:
                     event_rows = []
                 try:
