@@ -1496,6 +1496,11 @@ from pipeline.phases.phase_4_references import (  # noqa: E402
     phase_4_reference_image_populate,
 )
 
+# phase_7_video_export moved to pipeline.phases.phase_7_export per B.2 slice 18.
+from pipeline.phases.phase_7_export import (  # noqa: E402
+    phase_7_video_export,
+)
+
 
 _SENSITIVE_FRAME_TOKENS = _phase5_frame_worker.SENSITIVE_FRAME_TOKENS
 
@@ -1955,44 +1960,6 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
 # Phase 7 -- Programmatic Export (ffmpeg)
 # ---------------------------------------------------------------------------
 
-def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
-    def graph_store_factory(*args, **kwargs):
-        from pipeline.graph.store import GraphStore
-
-        return GraphStore(*args, **kwargs)
-
-    def adjust_dialogue_segments(project_dir: Path, graph: Any) -> int:
-        from pipeline.graph.parser import adjust_dialogue_segments_from_real_durations
-
-        return adjust_dialogue_segments_from_real_durations(project_dir, graph)
-
-    return run_phase_7_export(
-        Phase7ExportContext(
-            project_dir=PROJECT_DIR,
-            phase_timers=phase_timers,
-            timer_factory=Timer,
-            read_manifest=read_manifest,
-            video_clips_dir=video_clips_dir,
-            run_ffmpeg=run_ffmpeg,
-            run_ffprobe=run_ffprobe,
-            graph_store_factory=graph_store_factory,
-            adjust_dialogue_segments_from_real_durations=adjust_dialogue_segments,
-            mark_project_complete=mark_project_complete,
-            collect_files_in=collect_files_in,
-            save_phase_report=save_phase_report,
-            emit_substage=emit_substage,
-            log=log,
-            log_header=log_header,
-            log_ok=log_ok,
-            log_warn=log_warn,
-            log_err=log_err,
-            yellow=YELLOW,
-            dim=DIM,
-        ),
-        dry_run=dry_run,
-    )
-
-
 # ---------------------------------------------------------------------------
 # Summary report
 # ---------------------------------------------------------------------------
@@ -2202,6 +2169,11 @@ def main() -> None:
         run_project_report_fn=_run_project_report,
         list_dir_files_fn=list_dir_files,
         collect_files_in_fn=collect_files_in,
+    )
+    from pipeline.phases import phase_7_export as _phase_7_export  # noqa: E402
+    _phase_7_export.setup_phase_7(
+        project_dir=PROJECT_DIR,
+        save_phase_report_fn=save_phase_report,
     )
 
     # Team Console attribution — set the ContextVar from the env vars the
