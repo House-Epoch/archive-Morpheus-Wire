@@ -13,6 +13,7 @@ from typing import Any
 from pipeline import phase3_graph_builder as _phase3_graph_builder
 from pipeline import phase3_graph_staleness as _phase3_graph_staleness
 from pipeline import phase3_media_snapshot as _phase3_media_snapshot
+from pipeline import phase3_postprocessing as _phase3_postprocessing
 from pipeline import phase3_simplified_contract as _phase3_simplified_contract
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import reporting as _pipeline_reporting
@@ -21,7 +22,7 @@ from core.screenwire_contracts import (
     derive_output_size_from_frame_budget,
     derive_output_size_label_from_frame_budget,
 )
-from pipeline.manifest_runtime import advance_phase, read_manifest
+from pipeline.manifest_runtime import advance_phase, read_manifest, write_manifest
 from pipeline.quality_gates import run_quality_gate, verify_files
 from pipeline.runtime.log import (
     YELLOW,
@@ -140,11 +141,12 @@ def run_phase_3_graph(context: Phase3GraphContext, *, dry_run: bool = False) -> 
 class _Phase3ActiveConfig:
     project_dir: Path
     skills_dir: Path
+    app_dir: Path
     pipeline_run_id: str
     rebuild_graph: bool
     save_phase_report_fn: Callable[..., None]
     list_dir_files_fn: Callable[[Path], None]
-    run_phase_3_postprocessing_fn: Callable[[Path], None]
+    run_project_report_fn: Callable[[Path], None]
 
 
 _active: _Phase3ActiveConfig | None = None
@@ -154,25 +156,31 @@ def setup_phase_3(
     *,
     project_dir: Path,
     skills_dir: Path,
+    app_dir: Path,
     pipeline_run_id: str,
     rebuild_graph: bool,
     save_phase_report_fn: Callable[..., None],
     list_dir_files_fn: Callable[[Path], None],
-    run_phase_3_postprocessing_fn: Callable[[Path], None],
+    run_project_report_fn: Callable[[Path], None],
 ) -> None:
     """Bind the active state + legacy closures (save_phase_report,
-    list_dir_files, _run_phase_3_postprocessing) that still live on
-    legacy_runner pending their own slices.
+    list_dir_files, run_project_report) that still live on legacy_runner
+    pending their own slices.
+
+    Phase 3 postprocessing now owns its own context-builder via
+    _run_phase_3_postprocessing below; legacy_runner no longer passes
+    in a callback for it.
     """
     global _active
     _active = _Phase3ActiveConfig(
         project_dir=project_dir,
         skills_dir=skills_dir,
+        app_dir=app_dir,
         pipeline_run_id=pipeline_run_id,
         rebuild_graph=rebuild_graph,
         save_phase_report_fn=save_phase_report_fn,
         list_dir_files_fn=list_dir_files_fn,
-        run_phase_3_postprocessing_fn=run_phase_3_postprocessing_fn,
+        run_project_report_fn=run_project_report_fn,
     )
 
 
@@ -255,13 +263,36 @@ def _phase_3a_build_or_resume_graph(
     )
 
 
+def _reconcile_scene_cast_presence(project_dir: Path) -> None:
+    _phase3_postprocessing.reconcile_scene_cast_presence(project_dir)
+
+
+def _run_phase_3_postprocessing(project_dir: Path) -> None:
+    cfg = _require_active()
+    _phase3_postprocessing.run_phase_3_postprocessing(
+        project_dir,
+        _phase3_postprocessing.Phase3PostprocessingContext(
+            app_dir=cfg.app_dir,
+            skills_dir=cfg.skills_dir,
+            stream_subprocess=_stream_subprocess,
+            run_project_report=cfg.run_project_report_fn,
+            reconcile_scene_cast_presence=_reconcile_scene_cast_presence,
+            read_manifest=read_manifest,
+            write_manifest=write_manifest,
+            log=log,
+            log_ok=log_ok,
+            log_warn=log_warn,
+        ),
+    )
+
+
 def _ensure_phase_3_simplified_contract(project_dir: Path) -> None:
     cfg = _require_active()
     _phase3_simplified_contract.ensure_phase_3_simplified_contract(
         project_dir,
         pipeline_run_id=cfg.pipeline_run_id,
         build_or_resume_graph=_phase_3a_build_or_resume_graph,
-        run_phase_3_postprocessing=cfg.run_phase_3_postprocessing_fn,
+        run_phase_3_postprocessing=_run_phase_3_postprocessing,
         log_ok=log_ok,
         log_warn=log_warn,
     )
@@ -435,7 +466,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict[str, Any]) -> Non
     # ── Step 3d: Prompt assembly + materialization ─────────────────────────
     log_header("  STEP 3d — Prompt Assembly + Materialization")
     if not dry_run:
-        cfg.run_phase_3_postprocessing_fn(cfg.project_dir)
+        _run_phase_3_postprocessing(cfg.project_dir)
         _ensure_phase_3_simplified_contract(cfg.project_dir)
     else:
         log("[DRY-RUN] Would run prompt assembly + materialization (_run_phase_3_postprocessing)", YELLOW)
@@ -478,7 +509,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict[str, Any]) -> Non
 
         if not run_quality_gate(3, base):
             log_warn("Phase 3 quality gate FAILED — re-running postprocessing (attempt 2/2)...")
-            cfg.run_phase_3_postprocessing_fn(cfg.project_dir)
+            _run_phase_3_postprocessing(cfg.project_dir)
             if not run_quality_gate(3, base):
                 log_warn("Phase 3 quality gate still failing after retry — proceeding with warnings")
 
@@ -500,7 +531,9 @@ __all__ = [
     "_phase_3_text_source_paths",
     "_phase_3_text_sources_newer_than_graph",
     "_phase_3a_build_or_resume_graph",
+    "_reconcile_scene_cast_presence",
     "_resumed_graph_missing_world_lock",
+    "_run_phase_3_postprocessing",
     "_write_parser_seed_sidecar",
     "phase_3_graphing",
     "run_phase_3_graph",

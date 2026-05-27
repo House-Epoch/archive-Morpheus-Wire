@@ -451,29 +451,8 @@ def _run_project_report(project_dir: Path) -> None:
 
 
 
-def _run_phase_3_postprocessing(project_dir: Path) -> None:
-    _phase3_postprocessing.run_phase_3_postprocessing(
-        project_dir,
-        _phase3_postprocessing.Phase3PostprocessingContext(
-            app_dir=APP_DIR,
-            skills_dir=SKILLS_DIR,
-            stream_subprocess=_stream_subprocess,
-            run_project_report=_run_project_report,
-            reconcile_scene_cast_presence=_reconcile_scene_cast_presence,
-            read_manifest=read_manifest,
-            write_manifest=write_manifest,
-            log=log,
-            log_ok=log_ok,
-            log_warn=log_warn,
-        ),
-    )
-
-
-def _reconcile_scene_cast_presence(project_dir: Path) -> None:
-    _phase3_postprocessing.reconcile_scene_cast_presence(project_dir)
-
-
-
+# _run_phase_3_postprocessing + _reconcile_scene_cast_presence moved to
+# pipeline.phases.phase_3_graph per B.2 slice 15 follow-up.
 
 # ---------------------------------------------------------------------------
 # Verification + quality-gate helpers
@@ -1710,11 +1689,12 @@ def main() -> None:
     _phase_3_graph.setup_phase_3(
         project_dir=PROJECT_DIR,
         skills_dir=SKILLS_DIR,
+        app_dir=APP_DIR,
         pipeline_run_id=PIPELINE_RUN_ID,
         rebuild_graph=bool(REBUILD_GRAPH),
         save_phase_report_fn=save_phase_report,
         list_dir_files_fn=list_dir_files,
-        run_phase_3_postprocessing_fn=_run_phase_3_postprocessing,
+        run_project_report_fn=_run_project_report,
     )
     from pipeline.phases import phase_4_references as _phase_4_references  # noqa: E402
     _phase_4_references.setup_phase_4(
