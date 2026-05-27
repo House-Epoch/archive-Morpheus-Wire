@@ -149,6 +149,11 @@ function summaryValue(value: unknown): string {
   return JSON.stringify(value) ?? '—';
 }
 
+function canGenerateDiagnosticLink(evt: OperationsEvent): boolean {
+  const level = String(evt.level || '').toLowerCase();
+  return level === 'warning' || level === 'error' || level === 'critical';
+}
+
 async function copyTextToClipboard(text: string): Promise<void> {
   if (navigator.clipboard?.writeText) {
     await navigator.clipboard.writeText(text);
@@ -779,7 +784,13 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
           </div>
           <div className="admin-console-permission-table">
             {filteredEvents.map((evt) => (
-              <EventRow key={evt.id} evt={evt} variant="event" />
+              <EventRow
+                key={evt.id}
+                evt={evt}
+                variant="event"
+                onDiagnose={canGenerateDiagnosticLink(evt) ? () => handleCopyDiagnosticLink(evt) : undefined}
+                diagnoseState={diagnosticCopyState[evt.id] ?? 'idle'}
+              />
             ))}
             {!filteredEvents.length && (
               <div className="admin-console-usage-empty">
@@ -941,6 +952,7 @@ function EventRow({
   const isLongMessage = message.length > 140 || message.includes('\n');
   const canExpand = hasDetails || isLongMessage;
   const isResolved = !!evt.resolved_at;
+  const showDiagnosticLink = Boolean(onDiagnose) && canGenerateDiagnosticLink(evt);
 
   return (
     <div className="admin-console-permission-row">
@@ -1008,7 +1020,7 @@ function EventRow({
             </span>
           )}
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' }}>
-            {variant === 'error' && onDiagnose && (
+            {showDiagnosticLink && (
               <button
                 type="button"
                 onClick={onDiagnose}
