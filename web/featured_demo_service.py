@@ -27,7 +27,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from web.routes.gateway_public import (
+from web.demo_manifest_service import (
     GatewayPublicDependencies,
     _build_minimal_demo_manifest,
     _build_public_demo_manifest,

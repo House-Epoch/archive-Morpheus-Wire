@@ -28,16 +28,6 @@ KNOWN_TRANSITIONAL_EDGES = {
     ("core.usage_tracking", "persistence"),
     ("pipeline.llm.project_tools", "web"),
     ("workers.supabase_pipeline_worker", "web"),
-    # web.featured_demo_service hosts the build_admin_demo_media_pool BL
-    # entrypoint (extracted in Phase B.4 so admin_console no longer
-    # peer-imports the gateway_public route module). The service still
-    # references manifest-builder helpers that physically live in
-    # gateway_public.py; physically moving those ~1000 lines is the larger
-    # follow-up (queued with the B.1 gateway-route distribution). This
-    # transitional edge is strictly weaker than the route-to-route edge
-    # it replaced: the admin route no longer touches the gateway_public
-    # surface at all.
-    ("web.featured_demo_service", "web"),
 }
 
 
