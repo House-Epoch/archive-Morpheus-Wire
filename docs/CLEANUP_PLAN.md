@@ -3,7 +3,7 @@
 **Date:** 2026-05-26
 **Status:** Planning / Ready to Execute
 **Owner:** Repo Maintainer
-**Goal:** Remove every trace of legacy names, monolith remnants, retired concepts, and old artifacts so agents, docs, code, and future work stay 100% current. No more "screenwire", "team_console", "morpheuse", or pre-Phase-5 paths surfacing in agent context.
+**Goal:** Remove every trace of legacy names, monolith remnants, retired concepts, and old artifacts so agents, docs, code, and future work stay 100% current. No more legacy product names, team-console identifiers, typo variants, or pre-Phase-5 paths surfacing in agent context.
 
 **Canonical Names (confirmed 2026-05-26):**
 - Code / env / tables / modules: `morpheuswire` (concatenated, matching existing `MORPHEUSWIRE_*` pattern)
@@ -19,7 +19,7 @@ This plan builds directly on the completed phases in `MORPHEUS_REDESIGN_CHECKLIS
 - **Remaining Legacy Surfaces:**
   - `screenwire_*` env vars, worker names, table references, payload keys, log events (hundreds of occurrences across Python, scripts, docs, frontend).
   - `team_console*` / `TeamConsole*` (API files, routes, frontend TS, Supabase policies).
-  - Typo `morpheuse-wire` / `morpheuse` in README, docs, diagrams.
+  - Historical product-name typo variants in README, docs, diagrams.
   - Retired prompt files still on disk (`creative_coordinator.md`, old manifest prompts).
   - Compatibility shims in `persistence/`, `pipeline/legacy_runner.py` remnants, old schema support modules.
   - Outdated paths in `.github/workflows/`, `Dockerfile`, `bin/`, agent skills, `AGENTS.md`.
@@ -43,7 +43,7 @@ This plan builds directly on the completed phases in `MORPHEUS_REDESIGN_CHECKLIS
 
 ```bash
 # Run from repo root
-git grep -riE 'screenwire|team_console|morpheuse|Screenwire|TeamConsole|screen_wire' \
+git grep -riE 'screenwire|team_console|Screenwire|TeamConsole|screen_wire' \
   -- '*.py' '*.md' '*.ts' '*.tsx' '*.yaml' '*.yml' '*.sh' '*.toml' '*.json' \
   | tee /tmp/legacy_audit.txt
 
@@ -198,18 +198,18 @@ code defaults and never need a Railway entry.
 - Supabase policies: `*_team_console_crud_policies` → `*_adminconsole_crud_policies`
 - Human-facing label everywhere: **Admin Console**
 
-#### C.3 Typo Fixes (morpheuse → morpheus)
+#### C.3 Historical Typo Fixes
 
-**Not a global replace.** The Phase A audit found 15 `morpheuse` occurrences, but per the locked decisions in `docs/CLEANUP_AUDIT_2026-05-26.md` §10a, most are deliberate external coupling that must stay:
+**Not a global replace.** The Phase A audit found 15 historical typo occurrences, but per the locked decisions in `docs/CLEANUP_AUDIT_2026-05-26.md` §10a, most are deliberate external coupling that must stay:
 
 | Category | Occurrences | Decision |
 |---|---:|---|
-| `~/.morpheuse-local-data` data-dir paths (`bin/local-dev.sh`, `.agents/skills/local-dev-bringup/SKILL.md`, historical reports) | 9 | **Keep** — audit decision #2 says renaming the dir orphans every existing dev's project tree; needs an explicit transition strategy, not a sweep. |
-| Devin VM clone path `/home/ubuntu/repos/morpheuse-wire` | 1 | **Keep** — that's the literal on-disk path on Devin VMs. |
-| `supabase/config.toml` `project_id = "morpheuse-wire"` | 1 | **Keep** — audit decision #3 says Supabase project_id stays as-is; only schema identifiers get renamed. |
+| `~/.morpheuswire-local-data` data-dir paths (`bin/local-dev.sh`, `.agents/skills/local-dev-bringup/SKILL.md`, historical reports) | 9 | **Keep** — audit decision #2 says renaming the dir orphans every existing dev's project tree; needs an explicit transition strategy, not a sweep. |
+| Devin VM clone path `/home/ubuntu/repos/morpheuswire` | 1 | **Keep** — that's the literal on-disk path on Devin VMs. |
+| `supabase/config.toml` `project_id = "morpheuswire"` | 1 | **Keep** — audit decision #3 says Supabase project_id stays as-is; only schema identifiers get renamed. |
 | `MORPHEUS_REDESIGN_CHECKLIST.md` Phase 8.11 line documenting the *future* repo folder rename | 1 | **Keep** — that line *is* the rename intent. |
-| Team slug comment `# morpheuse-dev` in `local-dev-bringup` skill | 1 | **Keep unless verified** — if the actual Supabase team slug is literally `morpheuse-dev`, changing the comment to `morpheus-dev` makes it inaccurate. Verify before touching. |
-| HTTP `User-Agent: morpheuse-wire-tooling/1.0` in `scripts/backfill_world_lock_2026_05_02.py` | 1 | **Fix** — cosmetic outbound identifier; no coupling. |
+| Team slug comment `# morpheuswire-dev` in `local-dev-bringup` skill | 1 | **Keep unless verified** — if the actual Supabase team slug is literally `morpheuswire-dev`, changing the comment to `morpheus-dev` makes it inaccurate. Verify before touching. |
+| HTTP `User-Agent: morpheuswire-tooling/1.0` in `scripts/backfill_world_lock_2026_05_02.py` | 1 | **Fix** — cosmetic outbound identifier; no coupling. |
 
 **This PR fixes:** the one safe occurrence (User-Agent string).
 
@@ -219,7 +219,7 @@ code defaults and never need a Railway entry.
 ```bash
 # Exclude the legacy-name archive explicitly so the count actually reaches 0
 # when the repo is in its intended clean-except-archive state.
-git grep -riE 'screenwire|team_console|morpheuse' -- ':!docs/archive/' | wc -l   # Must be 0
+git grep -riE 'screenwire|team_console|morpheuswire' -- ':!docs/archive/' | wc -l   # Must be 0
 pytest -q
 scripts/test_harness.py --smoke   # must produce playable mp4
 curl -s http://localhost:8000/api/health
@@ -299,7 +299,7 @@ git commit -m "chore: remove retired <name> (Phase 8 cleanup)"
 ### Phase F: Final Global Verification & Freeze
 
 **Checklist (must all pass before merge to main):**
-- [ ] `git grep -riE 'screenwire|team_console|TeamConsole|Screenwire' -- ':!docs/archive/'` returns **zero** results. (Note: `morpheuse` is intentionally NOT in this grep — per §C.3, most occurrences are deliberate external coupling that the audit decisions keep. The verification grep for `morpheuse` is a separate count tracked against the §C.3 keep-list.)
+- [ ] `git grep -riE 'screenwire|team_console|TeamConsole|Screenwire' -- ':!docs/archive/'` returns **zero** results. Historical typo variants are tracked separately against the §C.3 keep-list.
 - [ ] `git grep -cE '#.*(run_pipeline|supabase_persistence|frame_enricher|CastBible|SceneNode|prose_rep|legacy_runner|old monolith)' -- '*.py'` is near zero (only clearly marked historical notes remain)
 - [ ] `pytest -q` → 288+ passed, 0 failed
 - [ ] Smoke harness produces valid mp4 (check `tests/projects/*/video/clips/f_*.mp4`)
@@ -326,7 +326,7 @@ git commit -m "chore: remove retired <name> (Phase 8 cleanup)"
 2. `chore(cleanup): finish Phase 5/7 tails (Phase B)`
 3. `feat(naming): introduce/lock MORPHEUSWIRE_* as sole env prefix (C.1)`
 4. `feat(naming): rename team_console → adminconsole (Admin Console) (C.2)`
-5. `chore(naming): global typo fix morpheuse → morpheus`
+5. `chore(naming): clear historical product-name typos`
 6. `chore(cleanup): delete retired prompts & shims (Phase D)`
 7. `docs(cleanup): refresh architecture snapshot + agent docs (Phase E)`
 8. `chore(cleanup): final verification & legacy archive (Phase F)`

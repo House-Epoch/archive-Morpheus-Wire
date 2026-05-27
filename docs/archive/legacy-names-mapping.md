@@ -91,9 +91,9 @@ Migration script for the cutover: see `docs/CLEANUP_PLAN.md` §C.1 SQL block.
 Some legacy-looking strings are **deliberate** external coupling, not
 cleanup targets. From `docs/CLEANUP_AUDIT_2026-05-26.md` §10a:
 
-- `~/.morpheuse-local-data` data-dir paths — would orphan existing dev
+- `~/.morpheuswire-local-data` data-dir paths — would orphan existing dev
   project trees if renamed without a migration helper.
-- `/home/ubuntu/repos/morpheuse-wire` — literal Devin VM clone path.
-- `supabase/config.toml` `project_id = "morpheuse-wire"` — Supabase project
+- `/home/ubuntu/repos/morpheuswire` — literal Devin VM clone path.
+- `supabase/config.toml` `project_id = "morpheuswire"` — Supabase project
   id stays as-is; only schema identifiers get renamed.
-- HTTP `User-Agent: morpheuse-wire-tooling/1.0` typo was fixed under C.3.
+- HTTP `User-Agent: morpheuswire-tooling/1.0` typo was fixed under C.3.

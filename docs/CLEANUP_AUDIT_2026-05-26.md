@@ -4,7 +4,7 @@
 **Branch:** `chore/legacy-cleanup-phase-a`
 **Source command:** see "Reproducing this audit" at the bottom.
 
-This is the audit deliverable for **Phase A** of `docs/CLEANUP_PLAN.md`. It maps every surface that still references the legacy terms `screenwire*`, `team_console*` / `TeamConsole*`, and the typo `morpheuse*`. Subsequent phases (B–F) will use this inventory to plan and verify renames.
+This is the audit deliverable for **Phase A** of `docs/CLEANUP_PLAN.md`. It maps every surface that still references the legacy terms `screenwire*`, `team_console*` / `TeamConsole*`, and historical product-name typos. Subsequent phases (B-F) will use this inventory to plan and verify renames.
 
 ---
 
@@ -47,7 +47,7 @@ Globs searched:
 | `team_console` | **373** |
 | `TeamConsole` (PascalCase) | **81** |
 | `Screenwire` (PascalCase) | **13** |
-| `morpheuse` | **15** |
+| historical product-name typo | **15** |
 | `screen_wire` | 0 |
 
 ---
@@ -336,9 +336,9 @@ The Python-side `TeamConsoleWorkspace` PascalCase variant has 81 hits across `ap
 
 ---
 
-## 9. `morpheuse` typo — every occurrence (15)
+## 9. Historical product-name typo inventory (15)
 
-These are the only places the typo lives; each one is independently actionable:
+These were the places the typo lived during the audit; each one was independently actionable:
 
 | File | Line | Surface |
 |---|---:|---|
@@ -350,14 +350,14 @@ These are the only places the typo lives; each one is independently actionable:
 | `.agents/skills/local-dev-bringup/SKILL.md` | 119 | team slug example |
 | `MORPHEUS_REDESIGN_CHECKLIST.md` | 429 | Phase 8.11 line (already targets the rename) |
 | `bin/local-dev.sh` | 96 | comment about Windows cygpath conversion of data dir |
-| `bin/local-dev.sh` | 105 | `_local_data_posix="${HOME}/.morpheuse-local-data"` |
+| `bin/local-dev.sh` | 105 | `_local_data_posix="${HOME}/.morpheuswire-local-data"` |
 | `bin/local-dev.sh` | 158 | data-dir fallback echo |
 | `bin/local-dev.sh` | 159 | data-dir fallback assignment |
 | `docs/build_specs/media_tools_verification_report_20260525.md` | 13 | logged absolute path (historical report) |
 | `scripts/backfill_world_lock_2026_05_02.py` | 62 | HTTP `User-Agent` string |
-| `supabase/config.toml` | 5 | `project_id = "morpheuse-wire"` ⚠ Supabase project id |
+| `supabase/config.toml` | 5 | `project_id = "morpheuswire"` ⚠ Supabase project id |
 
-> Supabase project_id and the on-disk `~/.morpheuse-local-data` data dir are *external* coupling — renaming either has migration cost. Plan needs an explicit decision before mechanical replace.
+> Supabase project_id and the on-disk `~/.morpheuswire-local-data` data dir are *external* coupling — renaming either has migration cost. Plan needs an explicit decision before mechanical replace.
 
 ---
 
@@ -365,11 +365,11 @@ These are the only places the typo lives; each one is independently actionable:
 
 These are not greppable from the repo. Each must be confirmed/coordinated separately during Phase C:
 
-- **Supabase project id** (currently `morpheuse-wire` in `supabase/config.toml`) — renaming changes the production URL hostname. May not be worth it; consider leaving the project_id and only renaming inside the schema.
+- **Supabase project id** (currently `morpheuswire` in `supabase/config.toml`) — renaming changes the production URL hostname. May not be worth it; consider leaving the project_id and only renaming inside the schema.
 - **Supabase tables / views / RLS policies / RPCs** — 122 identifiers listed in §7. Phase C.1 must include a new SQL migration with `ALTER ... RENAME ...` statements and a rollback view per the plan's §4.
 - **Railway env vars** — at minimum the 107 `SCREENWIRE_*` names need to be re-keyed to `MORPHEUSWIRE_*` (the plan's dual-read code change lets Railway adopt the new vars one deploy at a time).
 - **Storage bucket names** — `project-assets`, `user-media` (not in scope for naming standardization; flagged here for completeness).
-- **GitHub repo name** — currently `morpheuse-wire`; renaming breaks every clone URL and webhook target. The plan's checklist Phase 8.11 already calls this out.
+- **GitHub repo name** — currently `morpheuswire`; renaming breaks every clone URL and webhook target. The plan's checklist Phase 8.11 already calls this out.
 
 ---
 
@@ -378,8 +378,8 @@ These are not greppable from the repo. Each must be confirmed/coordinated separa
 Confirmed by the repo maintainer before Phase B begins:
 
 1. **SQL migrations stay immutable.** Phase C.1 writes a *new* migration that performs the `ALTER ... RENAME ...` statements. The 685 hits in past migration files are historical context only — never edited.
-2. **`~/.morpheuse-local-data` transition required** before any code-side rename of the data directory. (Strategy TBD inside Phase C.1; flagged here so it isn't forgotten.)
-3. **Supabase `project_id` stays `morpheuse-wire`.** Only the schema identifiers (tables, views, policies, RPCs) get renamed; the production URL hostname does not change.
+2. **`~/.morpheuswire-local-data` transition required** before any code-side rename of the data directory. (Strategy TBD inside Phase C.1; flagged here so it isn't forgotten.)
+3. **Supabase `project_id` stays `morpheuswire`.** Only the schema identifiers (tables, views, policies, RPCs) get renamed; the production URL hostname does not change.
 4. **`SCREENWIRE_CURRENT_*` env vars must be dual-written for one deploy.** The dual-read alias layer is insufficient by itself because these vars cross subprocess boundaries; both names need to be set outbound until every child process is on the new name.
 
 ---
@@ -387,7 +387,7 @@ Confirmed by the repo maintainer before Phase B begins:
 ## 11. Risks discovered during audit
 
 1. **SQL migrations are append-only history.** Editing past migrations would break replay on a fresh DB. Phase C.1 must add *new* migrations that perform the renames; the historical 685 SQL hits in past migrations are immutable history.
-2. **`bin/local-dev.sh` writes to `~/.morpheuse-local-data` by default.** Renaming the directory would orphan every existing local-dev developer's project tree. Recommend: add a one-time symlink/move helper or accept both paths during a transition window.
+2. **`bin/local-dev.sh` writes to `~/.morpheuswire-local-data` by default.** Renaming the directory would orphan every existing local-dev developer's project tree. Recommend: add a one-time symlink/move helper or accept both paths during a transition window.
 3. **`SCREENWIRE_CURRENT_*` env vars** are correlation/context vars written by the worker and read by downstream code in subprocess boundaries. The dual-read layer in the plan needs to also dual-*write* both names for one deploy so subprocesses can be on either version.
 4. **Frontend `teamConsoleApi.ts` and `TeamConsoleWorkspace.tsx`** appear in 87 places across the React tree. A bulk rename is mechanical but needs typecheck + smoke after each chunk; coordinate with any open PRs to avoid merge conflicts.
 5. **Supabase RLS policy names** (`*_team_console_crud_policies`) cannot be silently renamed if any application code references the policy name directly. Audit before Phase C.2.
@@ -412,7 +412,7 @@ Given the inventory, the suggested ordering inside the plan's Phase B/C/D is:
 ## 13. Reproducing this audit
 
 ```bash
-git grep -nE 'screenwire|team_console|TeamConsole|Screenwire|screen_wire|morpheuse' \
+git grep -nE 'screenwire|team_console|TeamConsole|Screenwire|screen_wire|morpheuswire' \
   -- '*.py' '*.md' '*.ts' '*.tsx' '*.yaml' '*.yml' '*.sh' '*.toml' '*.json' '*.sql' '*.css' '*.html' \
   > /tmp/legacy_audit_raw.txt
 

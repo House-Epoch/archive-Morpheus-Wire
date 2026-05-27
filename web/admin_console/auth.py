@@ -15,7 +15,7 @@ from web.admin_console.state import (
 # Allow-list of roles that may access ANY Team Console endpoint.
 #
 # Per the 2026-05-01 architectural clarification: there is ONE owning
-# team (the internal Morpheuse organization), and Team Console is an
+# team (the internal Morpheus Wire organization), and Team Console is an
 # internal staff tool. External tiers (premium/basic/member/beta_user/
 # trial/locked) get news + updates + build visibility only; they MUST
 # NOT see costs, jobs, requests, infra spend, or any other internal-ops
@@ -162,4 +162,3 @@ def _assert_member_grant_write_allowed(
         elevated = sorted(set(permissions) - _MEMBER_TIER_PERMISSIONS)
         if elevated:
             raise HTTPException(status_code=403, detail="super_admin_required_for_elevated_permissions")
-

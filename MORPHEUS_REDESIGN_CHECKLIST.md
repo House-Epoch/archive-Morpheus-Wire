@@ -434,8 +434,8 @@ The naming pass remains separate and intentionally skipped for this slice.
 ### Frontend + Repo
 - [ ] **8.9** Frontend TS + URL routes: `teamConsoleApi.ts` → `adminConsoleApi.ts`
 - [ ] **8.10** `/team-console/*` → `/admin-console/*` in routes + Vite proxy
-- [ ] **8.11** Repo folder rename: `morpheuse-wire/` → `morpheus-wire/`
-- [ ] **8.12** README display name: `Morpheuse Wire` → `Morpheus Wire`
+- [ ] **8.11** Repo folder rename: `morpheuswire/` → `morpheus-wire/`
+- [ ] **8.12** README display name corrected to `Morpheus Wire`
 - [ ] **8.13** Diagram nodes updated
 
 ### Verification

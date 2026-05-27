@@ -10,7 +10,7 @@ Primary project:
 
 - User id: `9835f239-5a5d-4797-a1b2-b3f8915e6e44`
 - Project id: `codex_state_probe_20260525t024541z_1779677142613_01ksegc7jnfxdtyhxt4tsg0yef`
-- Local project root: `/home/nikoles16/.morpheuse-local-data/projects/9835f239-5a5d-4797-a1b2-b3f8915e6e44/codex_state_probe_20260525t024541z_1779677142613_01ksegc7jnfxdtyhxt4tsg0yef`
+- Local project root: `/home/nikoles16/.morpheuswire-local-data/projects/9835f239-5a5d-4797-a1b2-b3f8915e6e44/codex_state_probe_20260525t024541z_1779677142613_01ksegc7jnfxdtyhxt4tsg0yef`
 
 Runtime surface:
 

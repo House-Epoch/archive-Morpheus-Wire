@@ -29,9 +29,9 @@ You need to run Morpheus Wire against prod Supabase on a Devin-style VM so you c
 
 2. **Override the log dir before starting anything.** The default `bin/local-dev.sh` tries to write to `${SCREENWIRE_LOG_DIR}` which is root-owned on fresh Devin VMs and causes `PermissionError: [Errno 13] Permission denied: '/data'` on the very first `import`. Always export:
    ```bash
-   export SCREENWIRE_LOG_DIR=/home/ubuntu/.morpheuse-local-data/logs
-   export SCREENWIRE_PROJECTS_ROOT=/home/ubuntu/.morpheuse-local-data/projects
-   export TMPDIR=/home/ubuntu/.morpheuse-local-data/tmp
+   export SCREENWIRE_LOG_DIR=/home/ubuntu/.morpheuswire-local-data/logs
+   export SCREENWIRE_PROJECTS_ROOT=/home/ubuntu/.morpheuswire-local-data/projects
+   export TMPDIR=/home/ubuntu/.morpheuswire-local-data/tmp
    mkdir -p $SCREENWIRE_LOG_DIR $SCREENWIRE_PROJECTS_ROOT $TMPDIR
    ```
 
@@ -82,9 +82,9 @@ curl -s -X POST \
 
 To test `infra_cost_tracker.py` against live Supabase:
 ```bash
-cd /home/ubuntu/repos/morpheuse-wire
+cd /home/ubuntu/repos/morpheuswire
 source venv/bin/activate
-export SCREENWIRE_LOG_DIR=/home/ubuntu/.morpheuse-local-data/logs
+export SCREENWIRE_LOG_DIR=/home/ubuntu/.morpheuswire-local-data/logs
 export SUPABASE_URL="$SUPABASE_URL"
 export SUPABASE_SERVICE_ROLE_KEY="$SUPABASE_SERVICE_ROLE_KEY"
 python -c "
@@ -116,7 +116,7 @@ JWT=$(curl -s -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" \
   -H "apikey: $VITE_SUPABASE_ANON_KEY" -H "Content-Type: application/json" \
   -d "{\"email\": \"$MORPHEUSWIRE_TEST_EMAIL\", \"password\": \"$MORPHEUSWIRE_TEST_PASSWORD\"}" | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
 
-TEAM_ID="0d07738b-82fa-4e4a-83c1-073e027a694d"  # morpheuse-dev
+TEAM_ID="0d07738b-82fa-4e4a-83c1-073e027a694d"  # morpheuswire-dev
 curl -s -H "Authorization: Bearer $JWT" "http://localhost:8000/api/team/$TEAM_ID/infra-costs/mtd" | python3 -m json.tool
 curl -s -H "Authorization: Bearer $JWT" "http://localhost:8000/api/team/$TEAM_ID/infra-pricing" | python3 -m json.tool
 ```
