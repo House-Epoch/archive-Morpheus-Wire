@@ -36,10 +36,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from core.env_compat import apply_env_compat_layer, get_env  # noqa: E402
-apply_env_compat_layer()
+# The legacy SCREENWIRE_* env-var compat layer was retired in C.1 step 5.
 
-APP_DIR = Path(get_env("MORPHEUSWIRE_APP_ROOT", str(_REPO_ROOT))).resolve()
+APP_DIR = Path(os.getenv("MORPHEUSWIRE_APP_ROOT") or str(_REPO_ROOT)).resolve()
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
@@ -2868,17 +2867,10 @@ async def _run_claimed_job_body(
             job_key=job_key,
         )
     env = dict(os.environ)
-    # Dual-write so both legacy SCREENWIRE_* and canonical MORPHEUSWIRE_*
-    # names land in the child env. Without this, downstream subprocess
-    # code that has migrated to MORPHEUSWIRE_* would read nothing.
-    from core.env_compat import dual_write_env_dict as _dw
-    _dw(
-        {
-            "MORPHEUSWIRE_APP_ROOT": str(APP_DIR),
-            "MORPHEUSWIRE_PROJECTS_ROOT": str(PROJECTS_DIR),
-        },
-        environ=env,
-    )
+    # All readers are on canonical names after C.1 step 3; the env_compat
+    # layer was retired in step 5.
+    env["MORPHEUSWIRE_APP_ROOT"] = str(APP_DIR)
+    env["MORPHEUSWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)
     # Windows-only: pin the subprocess's stdin/stdout/stderr to utf-8 so
     # `print()` of pipeline log headers ("PHASE 2 -- Parser → Frame
     # Enricher → Grok → Validator") doesn't crash with `UnicodeEncodeError`
@@ -2895,18 +2887,12 @@ async def _run_claimed_job_body(
     # here; _track_xai_usage falls back to these when the ContextVar is
     # empty (which is the case in ThreadPoolExecutor workers that the
     # Phase-3 / Phase-4 fan-outs use).
-    # SCREENWIRE_CURRENT_* cross a subprocess boundary; a child still on
-    # pre-Phase-C.1 code reads only the legacy name. dual_write_env_dict
-    # sets both canonical and legacy keys so children on either version
-    # see the same value.
-    _dw(
-        {
-            "MORPHEUSWIRE_CURRENT_PROJECT_ID": project_id,
-            "MORPHEUSWIRE_CURRENT_RUN_ID": job_key,
-            "MORPHEUSWIRE_CURRENT_PHASE": f"phase_{target_phase}",
-        },
-        environ=env,
-    )
+    # Attribution env crossing the subprocess boundary. All spawned
+    # pipeline subprocesses read the canonical names directly after
+    # C.1 step 3; no dual-write needed.
+    env["MORPHEUSWIRE_CURRENT_PROJECT_ID"] = project_id
+    env["MORPHEUSWIRE_CURRENT_RUN_ID"] = job_key
+    env["MORPHEUSWIRE_CURRENT_PHASE"] = f"phase_{target_phase}"
     if target_phase == 6 and (
         payload.get("forcePhase6Regeneration")
         or payload.get("force_phase6_regeneration")

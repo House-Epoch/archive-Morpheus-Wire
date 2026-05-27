@@ -26,15 +26,15 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ORCHESTRATOR_PATH = Path(__file__).resolve()
 
-# Apply the env-var compat layer FIRST so any downstream SCREENWIRE_* read
-# during module import sees the canonical value too. Idempotent — safe
-# even when the parent set the flag. Must run before any pipeline import
-# that resolves env at import time (e.g. core.project_paths).
+# Put the repo root on sys.path so pipeline imports resolve when this module
+# is invoked as a script (`python pipeline/orchestrator.py …`).
 _repo_root_str = str(REPO_ROOT)
 if _repo_root_str not in sys.path:
     sys.path.insert(0, _repo_root_str)
-from core.env_compat import apply_env_compat_layer  # noqa: E402
-apply_env_compat_layer()
+# The legacy SCREENWIRE_* env-var compat layer (core/env_compat.py) was
+# retired in C.1 step 5 of docs/CLEANUP_PLAN.md. All readers now reference
+# the canonical MORPHEUSWIRE_* names directly; the Railway dev env was
+# scrubbed of legacy keys in C.1 step 4.
 
 
 

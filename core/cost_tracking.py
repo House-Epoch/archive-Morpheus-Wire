@@ -40,39 +40,24 @@ logger = logging.getLogger(__name__)
 # The pipeline worker spawns pipeline/orchestrator.py as a child process for
 # each job. Python ContextVars do NOT cross process boundaries, so the
 # UsageContext set in the parent is invisible to the child. The worker plants
-# ``SCREENWIRE_CURRENT_*`` env vars onto the subprocess env precisely so the
+# ``MORPHEUSWIRE_CURRENT_*`` env vars onto the subprocess env precisely so the
 # child can reconstruct attribution when it calls Replicate/xAI/etc.
-#
-# Phase C.1 introduced ``MORPHEUSWIRE_CURRENT_*`` as the canonical name; the
-# env_compat layer ensures both sides are populated. We try the canonical name
-# first to make migration off the legacy names easier later, then fall back
-# to the legacy ``SCREENWIRE_*`` form for completeness.
 
 
 def _env_attribution_project_id() -> str | None:
-    return (
-        os.environ.get("MORPHEUSWIRE_CURRENT_PROJECT_ID")
-        or os.environ.get("MORPHEUSWIRE_CURRENT_PROJECT_ID")
-        or None
-    )
+    return os.environ.get("MORPHEUSWIRE_CURRENT_PROJECT_ID") or None
 
 
 def _env_attribution_user_id() -> str | None:
     return (
         os.environ.get("MORPHEUSWIRE_CURRENT_USER_ID")
-        or os.environ.get("MORPHEUSWIRE_CURRENT_USER_ID")
-        or os.environ.get("MORPHEUSWIRE_OWNER_USER_ID")
         or os.environ.get("MORPHEUSWIRE_OWNER_USER_ID")
         or None
     )
 
 
 def _env_attribution_team_id() -> str | None:
-    return (
-        os.environ.get("MORPHEUSWIRE_CURRENT_TEAM_ID")
-        or os.environ.get("MORPHEUSWIRE_CURRENT_TEAM_ID")
-        or None
-    )
+    return os.environ.get("MORPHEUSWIRE_CURRENT_TEAM_ID") or None
 
 
 def resolve_attribution(
