@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Activity,
+  Bot,
   CheckCircle,
   ChevronDown,
   ChevronRight,
@@ -19,9 +20,14 @@ import {
 } from 'lucide-react';
 import {
   fetchOperationsSnapshot,
+  fetchOpsOverview,
+  formatPercent,
+  formatUsd,
   resolvePipelineEvent,
   reopenPipelineEvent,
   type OperationsSnapshot,
+  type OpsOverviewResponse,
+  type OpsHealthStatus,
 } from '../../lib/adminConsoleApi';
 import { useAdaptivePolling } from '../../hooks/useAdaptivePolling';
 import { ReportsHub } from './ReportsHub';
@@ -33,9 +39,10 @@ interface OperationsHubProps {
   accessToken: string | null;
 }
 
-type OpsTabId = 'projects' | 'jobs' | 'events' | 'errors' | 'reports';
+type OpsTabId = 'agent_feed' | 'projects' | 'jobs' | 'events' | 'errors' | 'reports';
 
 const TABS: { id: OpsTabId; label: string; icon: typeof LayoutGrid }[] = [
+  { id: 'agent_feed', label: 'Agent Feed', icon: Bot },
   { id: 'projects', label: 'Projects', icon: LayoutGrid },
   { id: 'jobs', label: 'Jobs', icon: Activity },
   { id: 'events', label: 'Events', icon: List },
@@ -102,12 +109,54 @@ function formatTimeAgo(iso: string | null): string {
   return 'just now';
 }
 
+function opsStatusColor(status: OpsHealthStatus): string {
+  switch (status) {
+    case 'healthy':
+      return '#15803d';
+    case 'warning':
+      return '#b45309';
+    case 'degraded':
+    case 'critical':
+      return '#b91c1c';
+    case 'stale':
+      return '#7c3aed';
+    default:
+      return '#475569';
+  }
+}
+
+function opsStatusBg(status: OpsHealthStatus): string {
+  switch (status) {
+    case 'healthy':
+      return 'rgba(34,197,94,0.12)';
+    case 'warning':
+      return 'rgba(245,158,11,0.14)';
+    case 'degraded':
+    case 'critical':
+      return 'rgba(239,68,68,0.12)';
+    case 'stale':
+      return 'rgba(124,58,237,0.12)';
+    default:
+      return 'rgba(100,116,139,0.12)';
+  }
+}
+
+function summaryValue(value: unknown): string {
+  if (value == null) return '—';
+  if (typeof value === 'number') return Number.isInteger(value) ? value.toLocaleString() : value.toFixed(2);
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value) ?? '—';
+}
+
 export function OperationsHub({ accessToken }: OperationsHubProps) {
   const [teamId, setTeamId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<OpsTabId>('projects');
+  const [activeTab, setActiveTab] = useState<OpsTabId>('agent_feed');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [unresolvedOnly, setUnresolvedOnly] = useState(true);
+  const [opsOverview, setOpsOverview] = useState<OpsOverviewResponse | null>(null);
+  const [opsLoading, setOpsLoading] = useState(false);
+  const [opsError, setOpsError] = useState<string | null>(null);
   const [resolutionOverrides, setResolutionOverrides] = useState<
     Record<string, { resolved_at: string | null; resolved_by: string | null; resolution_note: string | null }>
   >({});
@@ -136,9 +185,28 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
 
   const isActive = useMemo(() => {
     // Consider "active" if we're on the Jobs/Events/Errors tabs or if any job is running
-    if (activeTab === 'jobs' || activeTab === 'events' || activeTab === 'errors') return true;
+    if (activeTab === 'agent_feed' || activeTab === 'jobs' || activeTab === 'events' || activeTab === 'errors') return true;
     return false;
   }, [activeTab]);
+
+  const loadOpsOverview = async () => {
+    if (!teamId || !accessToken) return;
+    setOpsLoading(true);
+    setOpsError(null);
+    try {
+      const overview = await fetchOpsOverview(teamId, { accessToken });
+      setOpsOverview(overview);
+    } catch (err) {
+      setOpsError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOpsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (teamId && accessToken) void loadOpsOverview();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teamId, accessToken]);
 
   const fetcher = async (): Promise<{ snapshot: OperationsSnapshot; cached: boolean }> => {
     if (!teamId || !accessToken) throw new Error('Not ready');
@@ -194,6 +262,11 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
       .filter((e) => (unresolvedOnly ? !e.resolved_at : true));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot, selectedProjectId, unresolvedOnly, resolutionOverrides]);
+
+  const refreshAll = () => {
+    refresh();
+    void loadOpsOverview();
+  };
 
   const handleResolve = async (evt: OperationsEvent, note: string) => {
     if (!teamId || !accessToken) return;
@@ -251,6 +324,10 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
   }
 
   const summary = snapshot?.summary;
+  const serviceCards = opsOverview?.service_health_cards ?? [];
+  const errorTickets = opsOverview?.global_error_tickets.top_tickets ?? [];
+  const agentBudget = opsOverview?.ai_agent_shared_budget ?? null;
+  const agentFeedErrors = errorEvents.slice(0, 8);
 
   return (
     <div className="admin-console-usage-hub">
@@ -281,11 +358,11 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
             )}
             <button
               className="admin-console-usage-refresh"
-              onClick={refresh}
+              onClick={refreshAll}
               disabled={loading}
               title="Refresh now"
             >
-              <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
+              <RefreshCw size={14} className={loading || opsLoading ? 'is-spinning' : ''} />
             </button>
           </div>
           {lastFetchedAt && (
@@ -336,6 +413,208 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
           <AlertTriangle size={18} />
           <p>{error}</p>
         </div>
+      )}
+
+      {/* Agent Feed Tab */}
+      {activeTab === 'agent_feed' && (
+        <>
+          <section className="admin-console-card" style={{ marginBottom: 16 }}>
+            <div className="admin-console-section-heading">
+              <div>
+                <p className="admin-console-eyebrow">AI-agent diagnostics</p>
+                <h3>Agent diagnostic feed</h3>
+                <p>Signed Markdown/JSON reports for debugging agents, backed by the global error ticket queue.</p>
+              </div>
+              <span
+                className="admin-console-pill"
+                style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}
+              >
+                <Link2 size={12} />
+                /diagnostics/errors/:token
+              </span>
+            </div>
+          </section>
+
+          <section className="admin-console-card-grid" style={{ marginBottom: 16 }}>
+            <article className="admin-console-card" style={{ marginBottom: 0 }}>
+              <p className="admin-console-eyebrow">Open tickets</p>
+              <h3>{opsOverview?.global_error_tickets.open_ticket_count ?? '—'}</h3>
+              <p>{opsOverview?.global_error_tickets.total_occurrences ?? 0} occurrence(s) in the 24h ticket window.</p>
+            </article>
+            <article className="admin-console-card" style={{ marginBottom: 0 }}>
+              <p className="admin-console-eyebrow">Agent reports ready</p>
+              <h3>{errorEvents.length}</h3>
+              <p>Open pipeline errors with one-click agent feed links.</p>
+            </article>
+            <article className="admin-console-card" style={{ marginBottom: 0 }}>
+              <p className="admin-console-eyebrow">Shared agent spend</p>
+              <h3>{agentBudget ? formatUsd(agentBudget.estimated_spend_usd) : '—'}</h3>
+              <p>
+                {agentBudget?.monthly_cap_usd
+                  ? `${formatPercent(agentBudget.percent_used)} of ${formatUsd(agentBudget.monthly_cap_usd)}`
+                  : 'Monthly cap not configured'}
+              </p>
+            </article>
+          </section>
+
+          {opsError && (
+            <div className="admin-console-usage-error" style={{ marginBottom: 16 }}>
+              <AlertTriangle size={18} />
+              <p>{opsError}</p>
+            </div>
+          )}
+
+          {opsLoading && !opsOverview && (
+            <div className="admin-console-usage-empty" style={{ marginBottom: 16 }}>
+              <p>Loading agent feed…</p>
+            </div>
+          )}
+
+          {serviceCards.length > 0 && (
+            <section className="admin-console-card-grid" style={{ marginBottom: 16 }}>
+              {serviceCards.map((card) => (
+                <article className="admin-console-card" key={card.id} style={{ marginBottom: 0 }}>
+                  <div className="admin-console-section-heading">
+                    <div>
+                      <p className="admin-console-eyebrow">{card.id.replaceAll('_', ' ')}</p>
+                      <h3>{card.label}</h3>
+                    </div>
+                    <span
+                      className="admin-console-pill"
+                      style={{ background: opsStatusBg(card.status), color: opsStatusColor(card.status) }}
+                    >
+                      {card.status}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {Object.entries(card.summary || {}).slice(0, 4).map(([key, value]) => (
+                      <span className="admin-console-pill" key={key} style={{ fontSize: 10, padding: '2px 8px' }}>
+                        {key.replaceAll('_', ' ')}: {summaryValue(value)}
+                      </span>
+                    ))}
+                  </div>
+                </article>
+              ))}
+            </section>
+          )}
+
+          <section className="admin-console-card" style={{ marginBottom: 16 }}>
+            <div className="admin-console-section-heading">
+              <div>
+                <p className="admin-console-eyebrow">Open agent feed links</p>
+                <h3>{agentFeedErrors.length} recent error{agentFeedErrors.length !== 1 ? 's' : ''}</h3>
+              </div>
+              <button
+                type="button"
+                className="admin-console-badge is-enabled"
+                onClick={() => setActiveTab('errors')}
+              >
+                View all errors
+              </button>
+            </div>
+            <div className="admin-console-permission-table">
+              {agentFeedErrors.map((evt) => (
+                <EventRow
+                  key={evt.id}
+                  evt={evt}
+                  variant="error"
+                  onResolve={(note) => handleResolve(evt, note)}
+                  onReopen={() => handleReopen(evt)}
+                  onDiagnose={() => setDiagnoseEvent(evt)}
+                />
+              ))}
+              {!agentFeedErrors.length && (
+                <div className="admin-console-usage-empty">
+                  <CheckCircle size={20} className="text-emerald-500" />
+                  <p>No open errors need an agent report.</p>
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="admin-console-card-grid">
+            <article className="admin-console-card" style={{ marginBottom: 0 }}>
+              <div className="admin-console-section-heading">
+                <div>
+                  <p className="admin-console-eyebrow">Global error tickets</p>
+                  <h3>{errorTickets.length} signature{errorTickets.length !== 1 ? 's' : ''}</h3>
+                </div>
+                <span
+                  className="admin-console-pill"
+                  style={{
+                    background: opsStatusBg(opsOverview?.global_error_tickets.status ?? 'unknown'),
+                    color: opsStatusColor(opsOverview?.global_error_tickets.status ?? 'unknown'),
+                  }}
+                >
+                  {opsOverview?.global_error_tickets.status ?? 'unknown'}
+                </span>
+              </div>
+              <div className="admin-console-permission-table">
+                {errorTickets.slice(0, 5).map((ticket) => (
+                  <div className="admin-console-permission-row" key={ticket.signature}>
+                    <div>
+                      <strong>{ticket.error_type || ticket.event || 'Error signature'}</strong>
+                      <span className="block text-sm text-gray-500">
+                        {ticket.occurrences} occurrence{ticket.occurrences === 1 ? '' : 's'}
+                        {' · '}
+                        {ticket.affected_project_count} project{ticket.affected_project_count === 1 ? '' : 's'}
+                        {ticket.phase ? ` · ${ticket.phase}` : ''}
+                      </span>
+                      {ticket.sample_message && (
+                        <span className="block text-sm text-gray-500">{ticket.sample_message}</span>
+                      )}
+                    </div>
+                    <span className="admin-console-pill">{formatTimeAgo(ticket.last_seen_at)}</span>
+                  </div>
+                ))}
+                {!errorTickets.length && (
+                  <div className="admin-console-usage-empty">
+                    <CheckCircle size={20} className="text-emerald-500" />
+                    <p>No global error tickets in the current window.</p>
+                  </div>
+                )}
+              </div>
+            </article>
+
+            <article className="admin-console-card" style={{ marginBottom: 0 }}>
+              <div className="admin-console-section-heading">
+                <div>
+                  <p className="admin-console-eyebrow">Shared agent budget</p>
+                  <h3>{agentBudget ? formatUsd(agentBudget.estimated_spend_usd) : '—'}</h3>
+                </div>
+                <span
+                  className="admin-console-pill"
+                  style={{
+                    background: opsStatusBg(agentBudget?.status ?? 'unknown'),
+                    color: opsStatusColor(agentBudget?.status ?? 'unknown'),
+                  }}
+                >
+                  {agentBudget?.status ?? 'unknown'}
+                </span>
+              </div>
+              <div className="admin-console-permission-table">
+                {(agentBudget?.agents ?? []).slice(0, 5).map((agent) => (
+                  <div className="admin-console-permission-row" key={agent.agent_identity}>
+                    <div>
+                      <strong>{agent.agent_identity}</strong>
+                      <span className="block text-sm text-gray-500">
+                        {agent.calls} call{agent.calls === 1 ? '' : 's'} · {Object.keys(agent.models).length} model
+                        {Object.keys(agent.models).length === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                    <span className="admin-console-pill">{formatUsd(agent.estimated_cost_usd, 4)}</span>
+                  </div>
+                ))}
+                {!(agentBudget?.agents ?? []).length && (
+                  <div className="admin-console-usage-empty">
+                    <Bot size={20} />
+                    <p>No attributed agent spend recorded this month.</p>
+                  </div>
+                )}
+              </div>
+            </article>
+          </section>
+        </>
       )}
 
       {/* Projects Tab */}
@@ -695,7 +974,7 @@ function EventRow({
               <button
                 type="button"
                 onClick={onDiagnose}
-                title="Generate a shareable diagnostic link for an AI agent"
+                title="Generate an agent feed link"
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -711,7 +990,7 @@ function EventRow({
                 }}
               >
                 <Link2 size={11} />
-                Diagnostic Link
+                Agent Feed Link
               </button>
             )}
             {variant === 'error' && onResolve && !isResolved && (

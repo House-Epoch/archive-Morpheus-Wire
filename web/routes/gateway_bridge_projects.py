@@ -151,6 +151,56 @@ def summary_from_row(
     }
 
 
+def _nullable_text(value: Any) -> str | None:
+    text = str(value or "").strip()
+    return text or None
+
+
+def _int_value(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _summary_checkpoint_patch(row: dict[str, Any], summary: dict[str, Any]) -> dict[str, Any]:
+    """Return only checkpoint/listing fields that changed.
+
+    Project list polling is read-path behavior. The previous implementation
+    patched every visible row on every poll, and DB updated_at triggers made all
+    projects look recently touched even when only the dashboard refreshed.
+    """
+    existing_manifest = row.get("manifest_summary") if isinstance(row.get("manifest_summary"), dict) else {}
+    next_manifest = {
+        **existing_manifest,
+        "description": str(summary.get("description") or ""),
+    }
+    if summary.get("coverSummary") is not None:
+        next_manifest["coverSummary"] = summary["coverSummary"]
+
+    patch: dict[str, Any] = {}
+    next_description = str(summary.get("description") or "")
+    if str(row.get("description") or "") != next_description:
+        patch["description"] = next_description
+
+    next_status = str(summary.get("status") or "onboarding")
+    if str(row.get("status") or "") != next_status:
+        patch["status"] = next_status
+
+    next_progress = _int_value(summary.get("progress"))
+    if _int_value(row.get("progress")) != next_progress:
+        patch["progress"] = next_progress
+
+    next_gate = _nullable_text(summary.get("currentGate"))
+    if _nullable_text(row.get("current_gate")) != next_gate:
+        patch["current_gate"] = next_gate
+
+    if existing_manifest != next_manifest:
+        patch["manifest_summary"] = next_manifest
+
+    return patch
+
+
 async def bridge_create_project(
     payload: BridgeCreateProjectRequest,
     request: Request,
@@ -358,19 +408,22 @@ async def bridge_list_projects(
             summary = summary_from_row(row, deps=deps)
         summaries.append(summary)
         if project_dir.exists() and project_dir.is_dir():
+            checkpoint_patch = _summary_checkpoint_patch(row, summary)
+            if not checkpoint_patch:
+                continue
             try:
+                touch_kwargs: dict[str, Any] = {
+                    "description": checkpoint_patch.get("description"),
+                    "status": checkpoint_patch.get("status"),
+                    "progress": checkpoint_patch.get("progress"),
+                    "manifest_summary": checkpoint_patch.get("manifest_summary"),
+                }
+                if "current_gate" in checkpoint_patch:
+                    touch_kwargs["current_gate"] = checkpoint_patch["current_gate"]
                 await deps.touch_user_project_row(
                     owner_user_id,
                     project_id,
-                    description=str(summary.get("description") or ""),
-                    status=str(summary.get("status") or "onboarding"),
-                    progress=int(summary.get("progress") or 0),
-                    current_gate=summary.get("currentGate"),
-                    manifest_summary={
-                        **((row.get("manifest_summary") or {}) if isinstance(row.get("manifest_summary"), dict) else {}),
-                        "description": str(summary.get("description") or ""),
-                        **({"coverSummary": summary["coverSummary"]} if summary.get("coverSummary") is not None else {}),
-                    },
+                    **touch_kwargs,
                 )
             except Exception as exc:
                 deps.gateway_log(

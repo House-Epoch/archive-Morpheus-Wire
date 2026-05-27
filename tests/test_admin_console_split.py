@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 from web import admin_console_api
 from web.admin_console import api, auth, content, infra, members, news_more, news_posts, ops, postgrest, projects, state, trials
@@ -72,6 +73,133 @@ def test_admin_console_import_registers_packaged_member_routes() -> None:
     assert ("/api/team/{team_id}/members", frozenset({"POST"})) in routes
     assert ("/api/team/{team_id}/members/{grant_id}", frozenset({"PATCH"})) in routes
     assert ("/api/team/{team_id}/members/{grant_id}", frozenset({"DELETE"})) in routes
+
+
+def test_list_members_enriches_activity_sign_in_and_costs(monkeypatch) -> None:
+    grants = [
+        {
+            "id": "grant-a",
+            "email": "alice@example.com",
+            "role": "member",
+            "permissions": [],
+            "expires_at": None,
+            "granted_by_email": "ops@example.com",
+            "note": None,
+            "revoked_at": None,
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z",
+        },
+        {
+            "id": "grant-b",
+            "email": "bob@example.com",
+            "role": "trial",
+            "permissions": [],
+            "expires_at": None,
+            "granted_by_email": "ops@example.com",
+            "note": None,
+            "revoked_at": None,
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z",
+        },
+    ]
+
+    async def fake_require_admin_viewer(_request):
+        return {"token": "viewer-token"}
+
+    async def fake_ensure_team_member(_team_id, _token):
+        return {"id": "team-1"}
+
+    async def fake_auth_users_by_email(_emails):
+        return {
+            "alice@example.com": {
+                "id": "user-a",
+                "email": "alice@example.com",
+                "last_sign_in_at": "2026-01-02T00:00:00Z",
+            }
+        }
+
+    async def fake_pgrest_service_get(path, *, params):
+        if path == "access_grants":
+            return [dict(row) for row in grants]
+        if path == "user_projects":
+            return [
+                {
+                    "id": "project-a",
+                    "owner_user_id": "user-a",
+                    "owner_email": "alice@example.com",
+                    "created_at": "2026-01-01T00:00:00Z",
+                    "updated_at": "2026-01-03T00:00:00Z",
+                    "last_opened_at": "2026-01-04T00:00:00Z",
+                },
+                {
+                    "id": "project-b",
+                    "owner_user_id": "user-b",
+                    "owner_email": "bob@example.com",
+                    "created_at": "2026-01-01T00:00:00Z",
+                    "updated_at": "2026-01-05T00:00:00Z",
+                    "last_opened_at": None,
+                },
+            ]
+        if path == "morpheuswire_token_usage":
+            return [
+                {
+                    "id": "token-a",
+                    "project_id": "project-a",
+                    "user_id": "user-a",
+                    "estimated_cost_usd": "1.25",
+                    "created_at": "2026-01-06T00:00:00Z",
+                },
+                {
+                    "id": "token-b",
+                    "project_id": "project-b",
+                    "user_id": None,
+                    "estimated_cost_usd": "0.5",
+                    "created_at": "2026-01-07T00:00:00Z",
+                },
+            ]
+        if path == "morpheuswire_usage_jobs":
+            return [
+                {
+                    "id": "job-a",
+                    "project_id": "project-a",
+                    "user_id": "user-a",
+                    "created_at": "2026-01-06T01:00:00Z",
+                    "started_at": "2026-01-06T01:00:00Z",
+                    "completed_at": "2026-01-08T00:00:00Z",
+                    "updated_at": "2026-01-08T00:00:00Z",
+                }
+            ]
+        if path == "morpheuswire_infra_costs":
+            return [
+                {
+                    "id": "infra-a",
+                    "project_id": "project-a",
+                    "user_id": None,
+                    "total_cost_usd": "0.75",
+                    "started_at": "2026-01-06T02:00:00Z",
+                    "ended_at": "2026-01-06T03:00:00Z",
+                    "created_at": "2026-01-06T02:00:00Z",
+                }
+            ]
+        raise AssertionError(path)
+
+    monkeypatch.setattr(members, "_require_admin_viewer", fake_require_admin_viewer)
+    monkeypatch.setattr(members, "_ensure_team_member", fake_ensure_team_member)
+    monkeypatch.setattr(members, "_fetch_auth_users_by_email", fake_auth_users_by_email)
+    monkeypatch.setattr(members, "_pgrest_service_get", fake_pgrest_service_get)
+
+    response = asyncio.run(members.list_members("team-1", object(), limit=200, offset=0))
+    payload = json.loads(response.body)
+    by_email = {row["email"]: row for row in payload["members"]}
+
+    assert by_email["alice@example.com"]["last_sign_in_at"] == "2026-01-02T00:00:00Z"
+    assert by_email["alice@example.com"]["last_activity_at"] == "2026-01-08T00:00:00Z"
+    assert by_email["alice@example.com"]["total_spent_usd"] == 1.25
+    assert by_email["alice@example.com"]["total_cost_usd"] == 2.0
+    assert by_email["bob@example.com"]["last_activity_at"] == "2026-01-07T00:00:00Z"
+    assert by_email["bob@example.com"]["last_sign_in_at"] is None
+    assert by_email["bob@example.com"]["total_spent_usd"] == 0.5
+    assert by_email["bob@example.com"]["total_cost_usd"] == 0.5
 
 
 def test_admin_console_import_registers_packaged_trial_routes() -> None:

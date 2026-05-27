@@ -388,6 +388,68 @@ export async function fetchOperationsSnapshot(
   return request(`/api/team/${encodeURIComponent(teamId)}/operations/snapshot${query}`, opts);
 }
 
+export type OpsHealthStatus = 'healthy' | 'warning' | 'degraded' | 'critical' | 'stale' | 'unknown' | string;
+
+export interface OpsServiceHealthCard {
+  id: string;
+  label: string;
+  status: OpsHealthStatus;
+  summary: Record<string, unknown>;
+}
+
+export interface OpsErrorTicket {
+  signature: string;
+  event: string | null;
+  phase: string | null;
+  error_type: string | null;
+  occurrences: number;
+  affected_project_count: number;
+  last_seen_at: string | null;
+  sample_message: string | null;
+}
+
+export interface OpsErrorTicketSummary {
+  status: OpsHealthStatus;
+  open_ticket_count: number;
+  total_occurrences: number;
+  top_tickets: OpsErrorTicket[];
+}
+
+export interface OpsAgentBudgetEntry {
+  agent_identity: string;
+  estimated_cost_usd: number;
+  calls: number;
+  models: Record<string, number>;
+}
+
+export interface OpsAgentSharedBudget {
+  status: OpsHealthStatus;
+  monthly_cap_usd: number | null;
+  estimated_spend_usd: number;
+  percent_used: number | null;
+  unattributed_cost_usd: number;
+  agent_count: number;
+  agents: OpsAgentBudgetEntry[];
+}
+
+export interface OpsOverviewResponse {
+  enabled: boolean;
+  scope: { team_id: string; mode: string };
+  generated_at: string;
+  service_health_cards: OpsServiceHealthCard[];
+  global_error_tickets: OpsErrorTicketSummary;
+  ai_agent_shared_budget: OpsAgentSharedBudget;
+  data_sources: Record<string, string>;
+  errors: { source: string; error: string }[];
+}
+
+export async function fetchOpsOverview(
+  teamId: string,
+  opts: AdminConsoleApiOptions,
+): Promise<OpsOverviewResponse> {
+  return request(`/api/admin/${encodeURIComponent(teamId)}/ops/overview`, opts);
+}
+
 // ---------------------------------------------------------------------------
 // Member Management
 // ---------------------------------------------------------------------------
@@ -403,6 +465,10 @@ export interface MemberGrant {
   revoked_at: string | null;
   created_at: string;
   updated_at: string;
+  last_activity_at: string | null;
+  last_sign_in_at: string | null;
+  total_spent_usd: number;
+  total_cost_usd: number;
 }
 
 export async function fetchMembers(

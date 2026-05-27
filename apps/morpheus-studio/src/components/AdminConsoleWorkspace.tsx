@@ -3,9 +3,13 @@ import {
   Activity,
   ArrowLeft,
   BriefcaseBusiness,
+  ClipboardList,
   DollarSign,
+  Eye,
   Film,
+  FileText,
   Heart,
+  Inbox,
   LogOut,
   Newspaper,
   ScrollText,
@@ -14,25 +18,34 @@ import {
   Users,
 } from 'lucide-react';
 import type { AuthViewerState } from '../types/auth';
-import { SystemHealthTab } from './admin-console/SystemHealthTab';
-import { ProjectsTab } from './admin-console/ProjectsTab';
+import { SystemHealthHub } from './admin-console/SystemHealthHub';
+import { OperationsHub } from './admin-console/OperationsHub';
+import { ObservabilityHub } from './admin-console/ObservabilityHub';
+import { UsageHub } from './admin-console/UsageHub';
+import { ProjectsHub } from './admin-console/ProjectsHub';
 import { StaffTab } from './admin-console/StaffTab';
-import { MembersTab } from './admin-console/MembersTab';
-import { CostsTab } from './admin-console/CostsTab';
-import { NewsPostsTab } from './admin-console/NewsPostsTab';
-import { OperationsLogTab } from './admin-console/OperationsLogTab';
+import { MembersHub } from './admin-console/MembersHub';
+import { RequestsHub } from './admin-console/RequestsHub';
+import { ReportsHub } from './admin-console/ReportsHub';
+import { TrialsHub } from './admin-console/TrialsHub';
+import { NewsMoreHub } from './admin-console/NewsMoreHub';
 import { WalkthroughMediaTab } from './admin-console/WalkthroughMediaTab';
 import { listTeams } from '../lib/adminConsoleApi';
 
 type ConsoleTabId =
+  | 'operations'
   | 'system_health'
+  | 'observability'
+  | 'usage'
   | 'projects'
-  | 'walkthrough_media'
-  | 'staff'
+  | 'requests'
+  | 'reports'
+  | 'trials'
   | 'members'
-  | 'costs'
-  | 'news_posts'
-  | 'operations_log';
+  | 'walkthrough_media'
+  | 'news_more'
+  | 'staff'
+  | 'legacy_operations_log';
 
 interface ConsoleTabDef {
   id: ConsoleTabId;
@@ -41,14 +54,19 @@ interface ConsoleTabDef {
 }
 
 const TABS: ConsoleTabDef[] = [
+  { id: 'operations', label: 'Operations', icon: Activity },
   { id: 'system_health', label: 'System Health', icon: Heart },
+  { id: 'observability', label: 'Observability', icon: Eye },
+  { id: 'usage', label: 'Usage & Costs', icon: DollarSign },
   { id: 'projects', label: 'Projects', icon: BriefcaseBusiness },
-  { id: 'walkthrough_media', label: 'Walkthrough Media', icon: Film },
-  { id: 'staff', label: 'Staff', icon: ShieldCheck },
+  { id: 'requests', label: 'Requests', icon: Inbox },
+  { id: 'reports', label: 'Reports', icon: FileText },
+  { id: 'trials', label: 'Trial Invites', icon: ClipboardList },
   { id: 'members', label: 'Members', icon: Users },
-  { id: 'costs', label: 'Costs', icon: DollarSign },
-  { id: 'news_posts', label: 'News & Posts', icon: Newspaper },
-  { id: 'operations_log', label: 'Operations Log', icon: ScrollText },
+  { id: 'walkthrough_media', label: 'Walkthrough Media', icon: Film },
+  { id: 'news_more', label: 'News & More', icon: Newspaper },
+  { id: 'staff', label: 'Staff', icon: ShieldCheck },
+  { id: 'legacy_operations_log', label: 'Legacy Log', icon: ScrollText },
 ];
 
 interface AdminConsoleWorkspaceProps {
@@ -67,7 +85,7 @@ export function AdminConsoleWorkspace({
   onOpenLanding,
   onSignOut,
 }: AdminConsoleWorkspaceProps) {
-  const [activeTab, setActiveTab] = useState<ConsoleTabId>('system_health');
+  const [activeTab, setActiveTab] = useState<ConsoleTabId>('operations');
   const [teamId, setTeamId] = useState<string | null>(null);
   const [teamError, setTeamError] = useState<string | null>(null);
 
@@ -143,14 +161,6 @@ export function AdminConsoleWorkspace({
       </aside>
 
       <div className="admin-console-main">
-        <div className="admin-console-internal-banner">
-          <strong>Internal operations only</strong>
-          <span>
-            This console is for Morpheus Wire staff workflows. Member, beta, premium, basic, and trial
-            users receive News & More updates from the studio, not Admin Console access.
-          </span>
-        </div>
-
         <header className="admin-console-header">
           <div>
             <p className="admin-console-eyebrow">Admin workspace</p>
@@ -182,6 +192,7 @@ export function AdminConsoleWorkspace({
               teamId={teamId}
               accessToken={accessToken}
               isSuperAdmin={viewer.isSuperAdmin}
+              viewer={viewer}
             />
           )}
         </main>
@@ -195,33 +206,50 @@ function TabContent({
   teamId,
   accessToken,
   isSuperAdmin,
+  viewer,
 }: {
   tab: ConsoleTabId;
   teamId: string | null;
   accessToken: string | null;
   isSuperAdmin: boolean;
+  viewer: AuthViewerState;
 }) {
   if (!teamId || !accessToken) {
     return <div className="admin-console-card">Waiting for team context…</div>;
   }
 
   switch (tab) {
+    case 'operations':
+      return <OperationsHub accessToken={accessToken} />;
     case 'system_health':
-      return <SystemHealthTab teamId={teamId} accessToken={accessToken} />;
+      return <SystemHealthHub accessToken={accessToken} />;
+    case 'observability':
+      return <ObservabilityHub accessToken={accessToken} />;
+    case 'usage':
+      return <UsageHub accessToken={accessToken} />;
     case 'projects':
-      return <ProjectsTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
+      return <ProjectsHub accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
+    case 'requests':
+      return <RequestsHub accessToken={accessToken} />;
+    case 'reports':
+      return <ReportsHub accessToken={accessToken} />;
+    case 'trials':
+      return (
+        <TrialsHub
+          accessToken={accessToken}
+          canReviewTrials={viewer.canGrantTrialAccess || viewer.permissions.includes('advertising_trials')}
+        />
+      );
+    case 'members':
+      return <MembersHub accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
     case 'walkthrough_media':
       return <WalkthroughMediaTab teamId={teamId} accessToken={accessToken} />;
+    case 'news_more':
+      return <NewsMoreHub accessToken={accessToken} />;
     case 'staff':
       return <StaffTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
-    case 'members':
-      return <MembersTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
-    case 'costs':
-      return <CostsTab teamId={teamId} accessToken={accessToken} />;
-    case 'news_posts':
-      return <NewsPostsTab teamId={teamId} accessToken={accessToken} />;
-    case 'operations_log':
-      return <OperationsLogTab teamId={teamId} accessToken={accessToken} />;
+    case 'legacy_operations_log':
+      return <div className="admin-console-card">The legacy operations log has moved into Operations.</div>;
     default:
       return null;
   }

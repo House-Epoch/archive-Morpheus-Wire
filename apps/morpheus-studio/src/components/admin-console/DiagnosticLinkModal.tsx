@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Copy, ExternalLink, Link2, Loader2, Sparkles, Trash2, X } from 'lucide-react';
+import { CheckCircle, Copy, ExternalLink, Link2, Loader2, Sparkles, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   generateDiagnosticLink,
@@ -31,7 +31,7 @@ function buildAiPrompt(event: OperationsEvent, linkUrl: string): string {
   return [
     'You are a senior debugging agent. Analyze this diagnostic report and propose a fix.',
     '',
-    `Full report (fetch for complete metrics and recent occurrences): ${linkUrl}?format=json`,
+    `Agent feed report (fetch for complete metrics and recent occurrences): ${linkUrl}?format=json`,
     '',
     'Originating error:',
     '```json',
@@ -40,12 +40,36 @@ function buildAiPrompt(event: OperationsEvent, linkUrl: string): string {
   ].join('\n');
 }
 
+async function copyTextToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.left = '-9999px';
+  document.body.appendChild(textarea);
+  textarea.select();
+  try {
+    if (!document.execCommand('copy')) {
+      throw new Error('copy_command_failed');
+    }
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
+
 export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: DiagnosticLinkModalProps) {
   const [loading, setLoading] = useState(true);
   const [result, setResult] = useState<DiagnosticLinkResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [revoked, setRevoked] = useState(false);
+  const [copiedTarget, setCopiedTarget] = useState<'link' | 'prompt' | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   const generate = useCallback(async () => {
     setLoading(true);
@@ -72,11 +96,22 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const copy = async (text: string, label: string) => {
+  const copy = async (text: string, label: string, target: 'link' | 'prompt') => {
+    setCopyError(null);
     try {
-      await navigator.clipboard.writeText(text);
+      await copyTextToClipboard(text);
+      setCopiedTarget(target);
+      window.setTimeout(() => {
+        setCopiedTarget((current) => (current === target ? null : current));
+      }, 1800);
       toast.success(`${label} copied to clipboard`);
-    } catch {
+    } catch (err) {
+      setCopiedTarget(null);
+      setCopyError(
+        err instanceof Error
+          ? `Copy failed: ${err.message}`
+          : 'Copy failed. Select the link and copy it manually.',
+      );
       toast.error('Clipboard unavailable — copy manually');
     }
   };
@@ -103,7 +138,7 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Diagnostic link"
+      aria-label="Agent feed link"
     >
       <div
         className="admin-console-card"
@@ -113,7 +148,7 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
         <div className="admin-console-section-heading">
           <div>
             <p className="admin-console-eyebrow">Shareable diagnostic</p>
-            <h3>Error diagnostic link</h3>
+            <h3>Agent feed link</h3>
             <p>
               A clean, prioritized report for <strong>{event.error_type || event.event}</strong> that an
               external AI agent can fetch directly.
@@ -157,9 +192,9 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
             >
               <Link2 size={16} />
               <code>{result.link_url}</code>
-              <button type="button" disabled={revoked} onClick={() => void copy(result.link_url, 'Link')}>
-                <Copy size={14} />
-                Copy link
+              <button type="button" disabled={revoked} onClick={() => void copy(result.link_url, 'Link', 'link')}>
+                {copiedTarget === 'link' ? <CheckCircle size={14} /> : <Copy size={14} />}
+                {copiedTarget === 'link' ? 'Copied' : 'Copy link'}
               </button>
             </div>
 
@@ -168,11 +203,35 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
               {result.occurrence_count ? ` · ${result.occurrence_count} occurrence(s) aggregated` : ''}
             </p>
 
+            {copiedTarget && (
+              <p
+                role="status"
+                style={{
+                  marginTop: 8, fontSize: 12, fontWeight: 700,
+                  color: '#047857',
+                }}
+              >
+                {copiedTarget === 'link' ? 'Diagnostic link copied.' : 'AI prompt copied.'}
+              </p>
+            )}
+
+            {copyError && (
+              <p
+                role="alert"
+                style={{
+                  marginTop: 8, fontSize: 12, fontWeight: 700,
+                  color: '#b91c1c',
+                }}
+              >
+                {copyError}
+              </p>
+            )}
+
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
               <button
                 type="button"
                 disabled={revoked}
-                onClick={() => void copy(buildAiPrompt(event, result.link_url), 'AI prompt')}
+                onClick={() => void copy(buildAiPrompt(event, result.link_url), 'AI prompt', 'prompt')}
                 style={{
                   display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px',
                   borderRadius: 8, border: '1px solid rgba(15,23,42,0.12)', background: '#fff',
@@ -180,8 +239,8 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
                   cursor: revoked ? 'not-allowed' : 'pointer', opacity: revoked ? 0.5 : 1,
                 }}
               >
-                <Sparkles size={14} />
-                Copy as AI Prompt
+                {copiedTarget === 'prompt' ? <CheckCircle size={14} /> : <Sparkles size={14} />}
+                {copiedTarget === 'prompt' ? 'Copied' : 'Copy as AI Prompt'}
               </button>
               <a
                 href={revoked ? undefined : result.link_url}

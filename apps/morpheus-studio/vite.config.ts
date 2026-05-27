@@ -31,7 +31,6 @@ const PROXY_PATHS = [
   '/runtime',
   '/api',
   '/ws',
-  '/admin-console',
   '/healthz',
   '/readyz',
   '/ops',
