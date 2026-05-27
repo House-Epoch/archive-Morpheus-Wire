@@ -16,7 +16,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from web import team_console_api
+from web import admin_console_api
 from web.admin_console import diagnostics
 from web.routes import gateway_diagnostics
 
@@ -119,7 +119,7 @@ def test_render_markdown_has_all_sections_and_valid_json_block() -> None:
 # ---------------------------------------------------------------------------
 
 def test_admin_diagnostic_link_routes_registered() -> None:
-    paths = {getattr(r, "path", "") for r in team_console_api.router.routes}
+    paths = {getattr(r, "path", "") for r in admin_console_api.router.routes}
     assert "/api/team/{team_id}/error-report/{event_id}/diagnostic-link" in paths
     assert "/api/team/{team_id}/error-report/diagnostic-link/{report_id}/revoke" in paths
 
