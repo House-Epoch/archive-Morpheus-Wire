@@ -20,7 +20,7 @@ Design goals:
   on the tracker's loop.
 
 Table shape lives in
-`supabase/migrations/20260421220000_team_console_usage.sql`.
+`supabase/migrations/20260421220000_admin_console_usage.sql`.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ _USAGE_COOLDOWN_SECONDS = 300
 # ---------------------------------------------------------------------------
 # Local fallback pricing — used when the DB rate card is unreachable and as
 # the per-call estimate for Replicate flat-rate models. Keep the numbers in
-# sync with the seed rows in 20260421220000_team_console_usage.sql.
+# sync with the seed rows in 20260421220000_admin_console_usage.sql.
 # ---------------------------------------------------------------------------
 
 @dataclass(slots=True, frozen=True)

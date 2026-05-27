@@ -5,7 +5,7 @@ status change, etc.) is logged with the actor, action, target, and a
 before/after diff so the organisation has a tamper-evident audit trail.
 
 Writes go through the same Supabase PostgREST path used by the rest of
-team_console_api.py, so RLS policies and network config are reused.
+admin_console_api.py, so RLS policies and network config are reused.
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ async def _drain_buffer() -> None:
     _BUFFER.clear()
 
     try:
-        from web.team_console_api import _pgrest_write
+        from web.admin_console_api import _pgrest_write
         await _pgrest_write("POST", AUDIT_LOG_TABLE, body=entries)
     except Exception as exc:
         logger.warning(

@@ -69,7 +69,7 @@ def test_upsert_usage_job_normalizes_status_and_metadata():
     assert payload["metadata"] == {}
 
 
-def test_list_usage_jobs_builds_team_console_filters():
+def test_list_usage_jobs_builds_admin_console_filters():
     client = _client()
     captured = []
 

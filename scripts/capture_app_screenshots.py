@@ -18,7 +18,7 @@ USAGE
                                             [--out screenshots]
                                             [--width 1440] [--height 900]
                                             [--full-page]
-                                            [--include team_console:usage,...]
+                                            [--include admin_console:usage,...]
 
 ENV
 ---

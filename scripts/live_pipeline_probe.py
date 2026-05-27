@@ -1435,7 +1435,7 @@ def supabase_project_ref(url: str) -> str:
     return host.split(".", 1)[0]
 
 
-def maybe_query_team_console(
+def maybe_query_admin_console(
     http: ProbeHTTP,
     *,
     gateway_url: str,
@@ -1446,7 +1446,7 @@ def maybe_query_team_console(
     status, teams_payload, _ = http.request(
         "GET",
         f"{gateway_url}/api/team/teams",
-        label="gateway.team_console.teams",
+        label="gateway.admin_console.teams",
         headers=auth_headers(token),
         timeout=45,
         store_response_sample=True,
@@ -1463,7 +1463,7 @@ def maybe_query_team_console(
         status, costs, _ = http.request(
             "GET",
             f"{gateway_url}/api/team/{team_id}/costs/overview",
-            label="gateway.team_console.costs_overview",
+            label="gateway.admin_console.costs_overview",
             headers=auth_headers(token),
             timeout=90,
             store_response_sample=True,
@@ -1681,7 +1681,7 @@ def main(argv: list[str] | None = None) -> int:
         }
         report["supabase_samples"] = redact_for_report({table: rows[:10] for table, rows in supabase_rows.items()})
 
-        report["team_console"] = maybe_query_team_console(
+        report["admin_console"] = maybe_query_admin_console(
             http,
             gateway_url=gateway_url,
             token=token,

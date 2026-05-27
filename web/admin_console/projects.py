@@ -279,7 +279,7 @@ async def set_platform_demo_project(
         "set_by_user_id": _viewer_uuid(viewer),
         "set_by_email": viewer.get("email"),
         "metadata": {
-            "source": "team_console_platform_button",
+            "source": "admin_console_platform_button",
             "owner_role": owner_role,
             "status": project.get("status"),
             "cover_image_url": project.get("cover_image_url"),
@@ -444,7 +444,7 @@ async def set_external_demo_project(
         "set_by_user_id": _viewer_uuid(viewer),
         "set_by_email": viewer.get("email"),
         "metadata": {
-            "source": "team_console_external_pointer",
+            "source": "admin_console_external_pointer",
             "manual": True,
         },
     }

@@ -14,7 +14,7 @@ def test_metrics_collector_snapshots_gateway_windows() -> None:
 
     assert snapshot["windows"]["1m"]["request_count"] == 2
     assert snapshot["windows"]["1m"]["error_5xx"] == 1
-    assert snapshot["by_category_5m"]["team_console"]["request_count"] == 1
+    assert snapshot["by_category_5m"]["admin_console"]["request_count"] == 1
     assert snapshot["by_category_5m"]["runtime"]["error_5xx"] == 1
     assert snapshot["by_method_5m"] == {"GET": 1, "POST": 1}
     assert snapshot["by_status_5m"] == {"2xx": 1, "5xx": 1}

@@ -855,7 +855,7 @@ async def upsert_user_project_row(
     # though writes were happening. Best-effort: failures here log and
     # don't abort project creation.
     try:
-        await _mirror_project_to_team_console(
+        await _mirror_project_to_admin_console(
             owner_user_id=owner_user_id,
             project_id=project_id,
             ulid=ulid,
@@ -865,14 +865,14 @@ async def upsert_user_project_row(
     except Exception as exc:
         gateway_log(
             logging.WARNING,
-            "team_console_project_mirror_failed",
+            "admin_console_project_mirror_failed",
             project_id=project_id,
             error=str(exc),
         )
     return rows[0] if rows else body
 
 
-async def _mirror_project_to_team_console(
+async def _mirror_project_to_admin_console(
     *,
     owner_user_id: str,
     project_id: str,
@@ -1718,11 +1718,11 @@ except Exception as _idempotency_exc:  # pragma: no cover - defensive import gua
 # gateway uses. Import is lazy-safe — the router module only imports from
 # web_gateway inside its helpers, so this is a one-way dependency.
 try:
-    from web.team_console_api import router as _team_console_router
-    app.include_router(_team_console_router)
+    from web.admin_console_api import router as _admin_console_router
+    app.include_router(_admin_console_router)
 except Exception as _tc_exc:  # pragma: no cover - defensive import guard
     logging.getLogger("gateway").warning(
-        "team_console_router_import_failed: %s", _tc_exc
+        "admin_console_router_import_failed: %s", _tc_exc
     )
 
 # RFC 7807 Problem Details — consistent error response format across all
@@ -2252,7 +2252,7 @@ API_VERSION = "1"
 
 def _gateway_health_dependencies() -> _gateway_health.GatewayHealthDependencies:
     async def _write_client_error(entry: dict[str, Any]) -> Any:
-        from web.team_console_api import _pgrest_write
+        from web.admin_console_api import _pgrest_write
 
         return await _pgrest_write("POST", "screenwire_client_errors", body=entry)
 

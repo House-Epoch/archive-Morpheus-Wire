@@ -215,7 +215,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "sync_project_tree_file_vanished",
     "sync_project_tree_heartbeat_failed",
     "sync_project_tree_unlink_failed",
-    "team_console_project_mirror_failed",
+    "admin_console_project_mirror_failed",
     "touch_user_project_row_failed",
     "tree_sync_graph_object_resync_failed",
     "trial_invite_redeem_email_mismatch",

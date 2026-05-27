@@ -39,7 +39,7 @@ from fastapi import HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from core.project_paths import default_projects_root
-from web.team_console_mechanics import build_mechanical_breakdown
+from web.admin_console_mechanics import build_mechanical_breakdown
 
 from web.admin_console.api import router
 from web.admin_console.auth import (
@@ -112,7 +112,7 @@ async def create_team(request: Request) -> JSONResponse:
 
     Uses the service-role client (not the viewer's JWT) because:
       - inserts on screenwire_teams are gated to service_role by the RLS
-        policies added in 20260421220000_team_console_usage.sql;
+        policies added in 20260421220000_admin_console_usage.sql;
       - we need to atomically insert the ownership membership row so the
         creator immediately passes `is_screenwire_team_member` on the next
         request.
@@ -1610,7 +1610,7 @@ async def trigger_expense_report_generation(
     env = {
         **os.environ,
         # Ensure the generator can reach Supabase even when web_gateway
-        # is started without a project-scoped env. The team_console_api
+        # is started without a project-scoped env. The admin_console_api
         # is already authenticated via the same env vars.
     }
 

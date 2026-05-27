@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-logger = logging.getLogger("team_console.api")
+logger = logging.getLogger("admin_console.api")
 APP_DIR = Path(__file__).resolve().parents[2]
 
 _VALID_GRANT_ROLES = {

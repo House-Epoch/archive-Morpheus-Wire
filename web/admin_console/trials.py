@@ -108,7 +108,7 @@ async def grant_trial(team_id: str, request: Request) -> JSONResponse:
         raise HTTPException(status_code=500, detail="trial_invite_token_failed")
     invite = invite_rows[0] if isinstance(invite_rows, list) else invite_rows
     logger.info(
-        "team_console_trial_granted email=%s granted_by=%s role=%s expires_at=%s invite_id=%s",
+        "admin_console_trial_granted email=%s granted_by=%s role=%s expires_at=%s invite_id=%s",
         email,
         granted_by,
         viewer.get("role"),

@@ -48,7 +48,7 @@ async def _fetch_viewer(request: Request) -> dict[str, Any]:
     try:
         user = await fetch_supabase_user(token)
     except SupabaseAuthTransientError as exc:
-        logger.warning("team_console_auth_transient error=%s", exc)
+        logger.warning("admin_console_auth_transient error=%s", exc)
         raise HTTPException(
             status_code=503,
             detail="auth_backend_transient",
@@ -64,12 +64,12 @@ async def _fetch_viewer(request: Request) -> dict[str, Any]:
         try:
             grants = await fetch_access_grants(email) if email else []
         except Exception as exc:
-            logger.warning("team_console_role_lookup_failed email=%s error=%s", email or "?", exc)
+            logger.warning("admin_console_role_lookup_failed email=%s error=%s", email or "?", exc)
             grants = []
         role = (grants[0].get("role") if grants else "locked") or "locked"
     if role not in _CONSOLE_ACCESS_ROLES:
         logger.info(
-            "team_console_access_denied email=%s role=%s path=%s",
+            "admin_console_access_denied email=%s role=%s path=%s",
             email or "(unknown)",
             role,
             request.url.path,
@@ -122,7 +122,7 @@ async def _require_console_viewer(request: Request) -> dict[str, Any]:
     role = (grants[0].get("role") if grants else "locked") or "locked"
     if role not in _CONSOLE_ACCESS_ROLES:
         logger.info(
-            "team_console_access_denied email=%s role=%s",
+            "admin_console_access_denied email=%s role=%s",
             email or "(unknown)",
             role,
         )

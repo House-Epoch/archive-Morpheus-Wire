@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from web.team_console_mechanics import build_mechanical_breakdown, collect_project_mechanics
+from web.admin_console_mechanics import build_mechanical_breakdown, collect_project_mechanics
 
 
 def test_collect_project_mechanics_counts_onboarding_source_and_graph(tmp_path: Path) -> None:
