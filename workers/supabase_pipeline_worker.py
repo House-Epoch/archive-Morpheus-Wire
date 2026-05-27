@@ -2905,7 +2905,7 @@ async def _run_claimed_job_body(
     # is how the trace survives the fork.
     worker_cid = current_correlation_id()
     if worker_cid:
-        _dw({"MORPHEUSWIRE_CORRELATION_ID": worker_cid}, environ=env)
+        env["MORPHEUSWIRE_CORRELATION_ID"] = worker_cid
     # Pillar 3.1 — also forward the W3C traceparent so the subprocess can
     # rejoin the OTel trace tree (pipeline/orchestrator.py honours OTEL_TRACE_PARENT
     # when configure_otel runs there). Best-effort import: when OTel is
@@ -2918,13 +2918,13 @@ async def _run_claimed_job_body(
     if worker_traceparent:
         env["OTEL_TRACE_PARENT"] = worker_traceparent
     if owner_user_id:
-        _dw({"MORPHEUSWIRE_CURRENT_USER_ID": owner_user_id}, environ=env)
+        env["MORPHEUSWIRE_CURRENT_USER_ID"] = owner_user_id
         # OWNER_USER_ID is a hint, not a context — keep the original
         # setdefault semantics (caller may have already set it).
         if "MORPHEUSWIRE_OWNER_USER_ID" not in env:
-            _dw({"MORPHEUSWIRE_OWNER_USER_ID": owner_user_id}, environ=env)
+            env["MORPHEUSWIRE_OWNER_USER_ID"] = owner_user_id
     if resolved_team_id:
-        _dw({"MORPHEUSWIRE_CURRENT_TEAM_ID": resolved_team_id}, environ=env)
+        env["MORPHEUSWIRE_CURRENT_TEAM_ID"] = resolved_team_id
     # The project-scaffolding template lives inside the image at
     # /app/projects/_template, but PROJECTS_ROOT points at the mounted
     # /data/projects volume which does NOT contain it. Code paths that look
@@ -2934,7 +2934,7 @@ async def _run_claimed_job_body(
     template_root = project_template_root(APP_DIR)
     if template_root.exists():
         if "MORPHEUSWIRE_TEMPLATE_ROOT" not in env:
-            _dw({"MORPHEUSWIRE_TEMPLATE_ROOT": str(template_root)}, environ=env)
+            env["MORPHEUSWIRE_TEMPLATE_ROOT"] = str(template_root)
     # The pipeline subprocess (pipeline/orchestrator.py) and the skills it spawns
     # (pipeline/agent/skills/graph_generate_assets, sw_generate_frame, sw_generate_video, ...)
     # POST to SW_SERVER_URL/internal/generate-*. In the worker container that
@@ -2949,7 +2949,7 @@ async def _run_claimed_job_body(
         owner_candidate = project_dir.resolve().parent
         if owner_candidate != PROJECTS_DIR.resolve():
             if "MORPHEUSWIRE_OWNER_USER_ID" not in env:
-                _dw({"MORPHEUSWIRE_OWNER_USER_ID": owner_candidate.name}, environ=env)
+                env["MORPHEUSWIRE_OWNER_USER_ID"] = owner_candidate.name
     except Exception as _exc:
         LOGGER.debug("Owner detection failed for %s: %s", project_dir.name, _exc, exc_info=True)
     env.setdefault("PROJECT_DIR", str(project_dir))
