@@ -123,7 +123,7 @@ curl -s -H "Authorization: Bearer $JWT" "http://localhost:8000/api/team/$TEAM_ID
 
 ## Gotchas
 
-- **Do not run `bin/local-dev.sh` without the env overrides above.** The `${SCREENWIRE_LOG_DIR}` failure surfaces as a hard-to-debug `ImportError` inside `supabase_persistence.py` because `configure_logging` runs at import time.
+- **Do not run `bin/local-dev.sh` without the env overrides above.** The `${SCREENWIRE_LOG_DIR}` failure surfaces as a hard-to-debug `ImportError` inside `persistence/assets/core.py` (the historical `supabase_persistence.py` was split into the `persistence/` package) because `configure_logging` runs at import time.
 - **Queue contention between local-dev and Railway prod.** Symptoms: your ${SCREENWIRE_EXECUTION_MODE}d row's `worker_name` flips to `worker` (Railway's default name) and the pipeline subprocess exits immediately with empty stderr because it can't see the project_dir on Railway's filesystem. Root cause: the gateway was started without `SCREENWIRE_LOCAL_DEV=1`, so child sidecars inherit no flag and stamp `payload.worker_origin="deploy"`. Fix by relaunching the gateway with the env from step 3. Verify `payload.workerOrigin="local-dev"` on new rows in `screenwire_pipeline_jobs` via REST.
 - If you need user/project IDs, the Supabase tables are `user_projects` (cols: `id`, `owner_user_id`, `status`, `updated_at`) and `screenwire_project_graph_snapshots` (cols: `project_id`, `created_at`, `graph`). Use REST with the service-role key:
   ```bash

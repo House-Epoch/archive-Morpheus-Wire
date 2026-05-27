@@ -11,15 +11,15 @@ This skill covers testing the cloud-first file serving behavior in the runtime A
 
 - **Runtime API** (`server.py`): Runs on `SW_PORT`. File serving via `/api/projects/{project_id}/file/{path}`
 - **Gateway** (`web_gateway.py`): Serves the web bridge. Cover endpoint at `/bridge/projects/{project_id}/cover`
-- **Supabase Persistence** (`supabase_persistence.py`): Handles storage sync and signed URL generation
+- **Supabase Persistence** (`persistence/assets/core.py`): Handles storage sync and signed URL generation (extracted from the historical `supabase_persistence.py` into the `persistence/` package)
 
 ## Key Code Paths
 
 - `server.py` — `_MEDIA_SUFFIXES` (line ~1572): Defines media file types (.png, .jpg, .mp4, etc.)
 - `server.py` — `_project_file_response()` (line ~1575): Cloud-first file serving with media hard-fail
 - `server.py` — Media guard (line ~1627): Blocks runtime-filesystem serving of media in non-persisted paths
-- `supabase_persistence.py` — `get_signed_url_for_rel_path()` (line ~753): Auto-syncs runtime mirror files to Supabase before returning signed URL
-- `supabase_persistence.py` — `should_persist_rel_path()` (line ~217): Excludes `.cache/`, `dispatch/manifest_${SCREENWIRE_EXECUTION_MODE}/`, `graph/assembly_${SCREENWIRE_EXECUTION_MODE}/`
+- `persistence/assets/core.py` — `get_signed_url_for_rel_path()` (line ~644): Auto-syncs runtime mirror files to Supabase before returning signed URL
+- `persistence/assets/core.py` — `should_persist_rel_path()` (line ~220): Excludes `.cache/`, `dispatch/manifest_${SCREENWIRE_EXECUTION_MODE}/`, `graph/assembly_${SCREENWIRE_EXECUTION_MODE}/`
 
 ## How File Serving Works
 
@@ -70,7 +70,7 @@ Use FastAPI `TestClient` with `follow_redirects=False` against `server.app` to i
 - **Event loop reuse**: TestClient closes the event loop after the first test. Run separate processes or reload server module between tests.
 - **Path normalization**: `Path(path).as_posix().lstrip("./")` strips leading dots. `.cache/foo.png` becomes `cache/foo.png`. Use `dispatch/manifest_${SCREENWIRE_EXECUTION_MODE}/` for non-persisted path testing.
 - **Environment variable leakage**: Host env vars (SCREENWIRE_EXECUTION_MODE, SUPABASE_URL) affect test behavior. Tests that exercise offline compatibility need explicit monkeypatching.
-- **Server module reload**: When changing env vars between tests, clear `sys.modules` entries for `server` and `supabase_persistence` to force fresh module load.
+- **Server module reload**: When changing env vars between tests, clear `sys.modules` entries for `server`, `persistence`, `persistence.assets`, and `persistence.assets.core` to force fresh module load.
 
 ## Test Harness Setup
 
