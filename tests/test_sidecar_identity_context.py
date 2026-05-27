@@ -11,8 +11,8 @@ class _RequestLike:
 def test_current_request_user_prefers_forwarded_headers() -> None:
     request = _RequestLike(
         {
-            "x-screenwire-user-id": " user-1 ",
-            "x-screenwire-user-email": " person@example.com ",
+            "x-morpheuswire-user-id": " user-1 ",
+            "x-morpheuswire-user-email": " person@example.com ",
         }
     )
 

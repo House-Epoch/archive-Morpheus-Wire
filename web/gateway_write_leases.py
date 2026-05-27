@@ -14,7 +14,7 @@ from fastapi import Request, WebSocket
 from fastapi.responses import JSONResponse
 
 
-SCREENWIRE_SESSION_ID_HEADER = "x-screenwire-session-id"
+MORPHEUSWIRE_SESSION_ID_HEADER = "x-morpheuswire-session-id"
 WRITE_LEASE_TTL_SECONDS = max(
     15.0,
     float(os.getenv("MORPHEUSWIRE_WRITE_LEASE_TTL_SECONDS", "60") or 60.0),
@@ -61,7 +61,7 @@ def session_id_from_request(request: Request | WebSocket) -> str:
     except AttributeError:
         return ""
     raw = str(
-        headers.get(SCREENWIRE_SESSION_ID_HEADER)
+        headers.get(MORPHEUSWIRE_SESSION_ID_HEADER)
         or headers.get("x-client-session-id")
         or ""
     ).strip()

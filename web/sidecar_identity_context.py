@@ -7,13 +7,13 @@ from fastapi import Request, WebSocket
 
 
 _request_user_var: contextvars.ContextVar[dict[str, str]] = contextvars.ContextVar(
-    "screenwire_request_user", default={"id": "", "email": ""}
+    "morpheuswire_request_user", default={"id": "", "email": ""}
 )
 
 # Forwarded-identity headers set by web.proxy.proxy_runtime_http on every
 # request it proxies to this sidecar.
-_FORWARDED_USER_ID_HEADER = "x-screenwire-user-id"
-_FORWARDED_USER_EMAIL_HEADER = "x-screenwire-user-email"
+_FORWARDED_USER_ID_HEADER = "x-morpheuswire-user-id"
+_FORWARDED_USER_EMAIL_HEADER = "x-morpheuswire-user-email"
 
 # Env-var fallback: the gateway sets SCREENWIRE_OWNER_USER_ID on the sidecar
 # process at spawn time. Direct worker invocations and tests can still rely on

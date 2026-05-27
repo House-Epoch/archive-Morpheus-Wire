@@ -1752,7 +1752,7 @@ except Exception as _err_handler_exc:  # pragma: no cover - defensive import gua
 async def correlation_middleware(request: Request, call_next):
     client_claim = (
         request.headers.get("x-correlation-id")
-        or request.headers.get("x-screenwire-correlation-id")
+        or request.headers.get("x-morpheuswire-correlation-id")
         or ""
     )
     # Pass the claim through so bind_correlation_id can stamp it as

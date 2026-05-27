@@ -53,7 +53,7 @@ def test_runtime_proxy_route_forwards_auth_context_and_strips_hop_headers(tmp_pa
 
     context = RuntimeProxyContext(
         require_authenticated_user=require_authenticated_user,
-        session_id_from_request=lambda request: request.headers.get("x-screenwire-session-id", ""),
+        session_id_from_request=lambda request: request.headers.get("x-morpheuswire-session-id", ""),
         implicit_session_id=lambda user_id: f"implicit-{user_id}",
         resolve_authorized_project_dir=resolve_authorized_project_dir,
         ensure_runtime_backend=ensure_runtime_backend,
@@ -76,7 +76,7 @@ def test_runtime_proxy_route_forwards_auth_context_and_strips_hop_headers(tmp_pa
             "connection": "close",
             "host": "client.example",
             "accept-encoding": "gzip, deflate, br, zstd",
-            "x-screenwire-session-id": "session-a",
+            "x-morpheuswire-session-id": "session-a",
         },
     )
 
@@ -93,7 +93,7 @@ def test_runtime_proxy_route_forwards_auth_context_and_strips_hop_headers(tmp_pa
                 "accept": "*/*",
                 "accept-encoding": "gzip, deflate, br, zstd",
                 "user-agent": "testclient",
-                "x-screenwire-session-id": "session-a",
+                "x-morpheuswire-session-id": "session-a",
                 "X-Screenwire-User-Id": "user-a",
                 "X-Screenwire-User-Email": "user@example.com",
                 "X-Screenwire-Session-Id": "session-a",
