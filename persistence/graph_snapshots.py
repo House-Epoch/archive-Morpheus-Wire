@@ -8,8 +8,13 @@ from typing import Any
 
 from persistence.projects import Projects
 
-SCREENWIRE_GRAPH_SNAPSHOTS_TABLE = "screenwire_project_graph_snapshots"
-SCREENWIRE_GRAPH_OPS_TABLE = "screenwire_project_graph_ops"
+MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE = "morpheuswire_project_graph_snapshots"
+MORPHEUSWIRE_GRAPH_OPS_TABLE = "morpheuswire_project_graph_ops"
+
+# Backwards-compatible aliases for older callers. The Supabase migration keeps
+# legacy DB views during the rollout.
+SCREENWIRE_GRAPH_SNAPSHOTS_TABLE = MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE
+SCREENWIRE_GRAPH_OPS_TABLE = MORPHEUSWIRE_GRAPH_OPS_TABLE
 
 
 def _strip_null_bytes(obj: Any) -> Any:
@@ -40,7 +45,7 @@ class GraphSnapshots(Projects):
         snapshot_kind: str = "current",
     ) -> dict[str, Any] | None:
         rows = await self.select_rows(
-            SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
+            MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE,
             filters={
                 "project_id": f"eq.{project_id}",
                 "snapshot_kind": f"eq.{snapshot_kind}",
@@ -73,7 +78,7 @@ class GraphSnapshots(Projects):
             "updated_at": _utc_now(),
         }
         rows = await self.upsert_rows(
-            SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
+            MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE,
             payload,
             on_conflict="project_id,snapshot_kind",
         )
@@ -91,7 +96,7 @@ class GraphSnapshots(Projects):
     ) -> dict[str, Any]:
         response = await self._request(
             "POST",
-            f"/rest/v1/{SCREENWIRE_GRAPH_OPS_TABLE}",
+            f"/rest/v1/{MORPHEUSWIRE_GRAPH_OPS_TABLE}",
             headers=self._headers({"Prefer": "return=representation"}),
             json={
                 "project_id": project_id,
@@ -109,6 +114,8 @@ class GraphSnapshots(Projects):
 
 __all__ = [
     "GraphSnapshots",
+    "MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE",
+    "MORPHEUSWIRE_GRAPH_OPS_TABLE",
     "SCREENWIRE_GRAPH_SNAPSHOTS_TABLE",
     "SCREENWIRE_GRAPH_OPS_TABLE",
     "_lift_world_lock_pre_persist",

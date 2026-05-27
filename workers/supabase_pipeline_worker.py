@@ -187,7 +187,7 @@ STUCK_PROGRESS_PHASES = _parse_int_set_csv(
 def _build_worker_name() -> str:
     """Always return a per-pod-unique worker identity.
 
-    Production deploys may set ``SCREENWIRE_WORKER_NAME`` to a friendly value
+    Production deploys may set ``MORPHEUSWIRE_WORKER_NAME`` to a friendly value
     (e.g. ``worker``) shared by every replica. A non-unique name defeats the
     fresh-worker liveness check in :func:`repair_stale_running_jobs`: when a
     pod dies mid-recovery the watchdog sees another live pod sharing the same
@@ -261,7 +261,7 @@ _TRANSIENT_SUPABASE_STATUS_RE = re.compile(
 install_correlation_log_filter(logging.getLogger())
 
 from persistence import get_persistence_client
-from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
+from persistence.pipeline_jobs import MORPHEUSWIRE_PIPELINE_JOBS_TABLE
 from persistence.runtime import install_pipeline_event_sink
 
 
@@ -445,7 +445,7 @@ async def repair_stale_running_jobs(persistence) -> int:
     ).isoformat()
     try:
         rows = await persistence.select_rows(
-            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
             columns=(
                 "project_id,job_key,status,progress,message,active_phase,target_phase,"
                 "payload,updated_at,attempt_count,worker_name,claimed_by,cancel_requested,"
@@ -504,7 +504,7 @@ async def repair_stale_running_jobs(persistence) -> int:
         # to running with a fresh worker between our read and update.
         try:
             fresh_rows = await persistence.select_rows(
-                SCREENWIRE_PIPELINE_JOBS_TABLE,
+                MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
                 columns="status,updated_at,worker_name,claimed_by",
                 filters={
                     "project_id": f"eq.{project_id}",

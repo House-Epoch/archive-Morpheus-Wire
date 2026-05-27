@@ -158,7 +158,8 @@ def get_env(canonical: str, default=None):
 **Table / Column Rename (Supabase – Maintenance Window Required):**
 ```sql
 -- Run in Supabase SQL editor (staging first!)
-ALTER TABLE screenwire_pipeline_jobs RENAME TO morpheuswire_pipeline_jobs;
+-- Queue/graph persistence rename is now covered by:
+-- supabase/migrations/20260527100000_morpheuswire_queue_graph_renames.sql
 ALTER TABLE screenwire_project_assets RENAME TO morpheuswire_project_assets;
 -- Repeat for all screenwire_* tables
 -- Update RLS policies, views, and any direct SQL in code
@@ -282,7 +283,7 @@ git commit -m "chore: remove retired <name> (Phase 8 cleanup)"
 3. Create `docs/archive/legacy-names-mapping.md` with table:
    | Old | New | Reason | Date Removed |
    |-----|-----|--------|--------------|
-   | screenwire_pipeline_jobs | morpheuswire_pipeline_jobs | Naming standardization (morpheuswire) | 2026-05-27 |
+   | legacy pipeline jobs table | morpheuswire_pipeline_jobs | Naming standardization (morpheuswire) | 2026-05-27 |
    | team_console_* | adminconsole_* | Naming standardization (Admin Console) | 2026-05-27 |
 
 4. Update `agent_prompts/README.md` load paths if any changed.
@@ -306,7 +307,7 @@ git commit -m "chore: remove retired <name> (Phase 8 cleanup)"
 
 ## 4. Rollback Plan (If Anything Breaks)
 
-- Keep old table names + views for 48h: `CREATE VIEW screenwire_pipeline_jobs AS SELECT * FROM morpheuswire_pipeline_jobs;`
+- Keep legacy compatibility views for 48h after the table rename migration.
 - Railway: Re-add old env vars from backup.
 - Git revert the naming commit (safe because dual-read layer was in place).
 - Notify team via Slack + pinned issue.

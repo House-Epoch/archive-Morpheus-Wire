@@ -65,7 +65,7 @@ from persistence import (
     get_projects_persistence,
 )
 from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
-from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
+from persistence.pipeline_jobs import MORPHEUSWIRE_PIPELINE_JOBS_TABLE
 from core.logging import configure_logging, log_event
 from core.project_paths import default_projects_root, project_template_root
 from core.telemetry import generate_run_id
@@ -1446,7 +1446,7 @@ async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, 
     ).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         # NOTE: ``correlation_id`` and ``failure_cause`` are not columns on
-        # ``screenwire_pipeline_jobs`` (see migration
+        # the pipeline jobs table (see migration
         # 20260415180000_screenwire_persistence.sql — no migration has ever
         # added them, and ``update_pipeline_job`` never writes them). The
         # worker identity column is ``worker_name``, not ``worker_id``.
@@ -1456,7 +1456,7 @@ async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, 
         # downstream alert builder falls back to ``None`` / ``"unknown"``
         # for correlation_id and failure_cause.
         return await persistence.select_rows(
-            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
             filters={
                 "status": "eq.running",
                 "updated_at": f"lt.{cutoff}",

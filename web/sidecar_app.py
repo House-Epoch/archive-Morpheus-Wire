@@ -117,7 +117,7 @@ from persistence import (
 )
 from persistence.assets import should_persist_rel_path
 from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
-from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
+from persistence.pipeline_jobs import MORPHEUSWIRE_PIPELINE_JOBS_TABLE
 from persistence.runtime import (
     prefer_remote_graph_source,
     schedule_manifest_sync,
@@ -612,7 +612,7 @@ app.include_router(
         HealthRouteDependencies(
             get_pipeline_jobs_persistence=get_pipeline_jobs_persistence,
             get_http_client=lambda: http_client,
-            pipeline_jobs_table=SCREENWIRE_PIPELINE_JOBS_TABLE,
+            pipeline_jobs_table=MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
             hosted_mode=HOSTED_MODE,
             execution_mode_label=QUEUE_EXECUTION_MODE_LABEL,
             replicate_configured=bool(REPLICATE_API_TOKEN),
@@ -1227,7 +1227,7 @@ _worker_runtime = _sidecar_worker_runtime.SidecarWorkerRuntime(
     pipeline_job_status_from_row=_pipeline_job_status_from_row,
     job_sub_progress=_job_sub_progress,
     log_exception=log_exception_with_context,
-    pipeline_jobs_table=SCREENWIRE_PIPELINE_JOBS_TABLE,
+    pipeline_jobs_table=MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
     assert_project=_assert_project,
     current_request_user_ctx=current_request_user_ctx,
     current_correlation_id=current_correlation_id,

@@ -14,8 +14,7 @@ import httpx
 
 from persistence.client import SupabaseSettings
 from persistence.graph_snapshots import (
-    SCREENWIRE_GRAPH_OPS_TABLE,
-    SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
+    MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE,
     _lift_world_lock_pre_persist,
     _strip_null_bytes,
 )
@@ -27,8 +26,6 @@ from persistence.grants import (
     normalize_email,
 )
 from persistence.pipeline_jobs import (
-    SCREENWIRE_CLAIM_PIPELINE_JOB_RPC,
-    SCREENWIRE_PIPELINE_JOBS_TABLE,
     _UNSET,
     _Unset,
     _current_service_build_revision,
@@ -354,7 +351,7 @@ def fetch_graph_snapshot_sync(
     }
     with httpx.Client(timeout=30.0) as client:
         response = client.get(
-            f"{settings.url}/rest/v1/{SCREENWIRE_GRAPH_SNAPSHOTS_TABLE}",
+            f"{settings.url}/rest/v1/{MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE}",
             params=params,
             headers=headers,
         )

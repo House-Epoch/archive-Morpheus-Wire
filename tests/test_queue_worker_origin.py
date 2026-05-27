@@ -60,7 +60,7 @@ def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None
             ]
 
         async def select_rows(self, table, *, filters, columns="*"):
-            assert table in {server.SCREENWIRE_PIPELINE_JOBS_TABLE, server.WORKER_HEALTH_TABLE}
+            assert table in {server.MORPHEUSWIRE_PIPELINE_JOBS_TABLE, server.WORKER_HEALTH_TABLE}
             if table == server.WORKER_HEALTH_TABLE:
                 return []
             if filters.get("status") == "eq.running":
@@ -149,7 +149,7 @@ def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None
             ]
 
         async def select_rows(self, table, *, filters, columns="*"):
-            assert table in {server.SCREENWIRE_PIPELINE_JOBS_TABLE, server.WORKER_HEALTH_TABLE}
+            assert table in {server.MORPHEUSWIRE_PIPELINE_JOBS_TABLE, server.WORKER_HEALTH_TABLE}
             if table == server.WORKER_HEALTH_TABLE:
                 return []
             if filters.get("status") == "eq.running":
