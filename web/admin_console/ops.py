@@ -105,6 +105,12 @@ def summarize_workers(rows: list[dict[str, Any]], *, now: datetime | None = None
             "error_rate_60s": round(error_rate, 4),
             "p99_latency_ms": round(p99, 2),
             "concurrency_level": _int_value(row.get("concurrency_level")) or 4,
+            "slots_active": _int_value(row.get("slots_active")),
+            "slots_free": _int_value(row.get("slots_free")),
+            "slots_backoff": _int_value(row.get("slots_backoff")),
+            "queue_depth": _int_value(row.get("queue_depth")),
+            "avg_wait_seconds": round(_float_value(row.get("avg_wait_seconds")), 2),
+            "eta_seconds": round(_float_value(row.get("eta_seconds")), 2),
             "updated_at": row.get("updated_at"),
             "is_stale": is_stale,
         })
@@ -123,6 +129,10 @@ def summarize_workers(rows: list[dict[str, Any]], *, now: datetime | None = None
         "worker_count": worker_count,
         "avg_error_rate_60s": round(total_error_rate / worker_count, 4) if worker_count else 0.0,
         "max_p99_latency_ms": round(max_p99, 2),
+        "slots_active": sum(int(worker.get("slots_active") or 0) for worker in workers),
+        "slots_free": sum(int(worker.get("slots_free") or 0) for worker in workers),
+        "queue_depth": max((int(worker.get("queue_depth") or 0) for worker in workers), default=0),
+        "eta_seconds": max((float(worker.get("eta_seconds") or 0) for worker in workers), default=0.0),
         "workers": workers,
     }
 
@@ -349,7 +359,11 @@ async def build_ops_overview(team_id: str, viewer: dict[str, Any]) -> dict[str, 
     worker_rows = await _safe_service_get(
         "worker_health_signals",
         params={
-            "select": "worker_name,service_name,host_id,version,breaker_state,error_rate_60s,avg_latency_ms,p99_latency_ms,concurrency_level,updated_at",
+            "select": (
+                "worker_name,service_name,host_id,version,breaker_state,error_rate_60s,"
+                "avg_latency_ms,p99_latency_ms,concurrency_level,slots_active,slots_free,"
+                "slots_backoff,queue_depth,avg_wait_seconds,eta_seconds,updated_at"
+            ),
             "order": "updated_at.desc",
             "limit": "100",
         },

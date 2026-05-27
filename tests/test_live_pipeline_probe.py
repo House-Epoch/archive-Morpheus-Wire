@@ -7,6 +7,8 @@ from scripts.live_pipeline_probe import (
     ContactLog,
     analyze_project_graph,
     redact_for_report,
+    redis_degradation_profile,
+    render_markdown_summary,
     summarize_assets,
     summarize_costs,
 )
@@ -31,6 +33,32 @@ def test_redaction_strips_tokens_and_secret_keys() -> None:
     assert report["nested"]["Authorization"] == "[redacted]"
     assert "access_token=[redacted]" in report["url"]
     assert report["safe"] == "project_id"
+
+
+def test_redis_degradation_profile_records_absent_fallback(monkeypatch) -> None:
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.delenv("VALKEY_URL", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_FEATURE_REDIS_CONTROL_PLANE", raising=False)
+
+    profile = redis_degradation_profile(requested=True)
+
+    assert profile["profile"] == "redis_absent"
+    assert profile["requested"] is True
+    assert profile["redis_configured"] is False
+    assert "fall back" in profile["expected_behavior"]
+
+
+def test_markdown_summary_includes_degradation_profile() -> None:
+    summary = render_markdown_summary({
+        "run_id": "probe-1",
+        "project_id": "project-a",
+        "target_phase": 4,
+        "phase_results": {},
+        "degradation_profiles": {"redis": {"profile": "redis_absent"}},
+        "failure_points": [],
+    })
+
+    assert "- Redis degradation profile: `redis_absent`" in summary
 
 
 def test_graph_analysis_flags_state_media_and_reference_failures(tmp_path: Path) -> None:

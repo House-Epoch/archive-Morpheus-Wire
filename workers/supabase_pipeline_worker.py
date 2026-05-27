@@ -337,6 +337,48 @@ def _parse_utc_datetime(value: Any) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def _queue_heartbeat_stats(
+    rows: list[dict[str, Any]],
+    *,
+    now: datetime,
+    slots_active: int,
+) -> dict[str, Any]:
+    queued_rows = [row for row in rows if str(row.get("status") or "").lower() == "queued"]
+    runnable_rows: list[dict[str, Any]] = []
+    backoff_count = 0
+    wait_seconds: list[float] = []
+    for row in queued_rows:
+        next_eligible = _parse_utc_datetime(row.get("next_eligible_at"))
+        if next_eligible is not None and next_eligible > now:
+            backoff_count += 1
+        else:
+            runnable_rows.append(row)
+        created_or_updated = _parse_utc_datetime(row.get("created_at")) or _parse_utc_datetime(row.get("updated_at"))
+        if created_or_updated is not None:
+            wait_seconds.append(max(0.0, (now - created_or_updated).total_seconds()))
+
+    slots_free = max(0, MAX_CONCURRENT_JOBS - max(0, int(slots_active or 0)))
+    runnable_depth = len(runnable_rows)
+    avg_wait = sum(wait_seconds) / len(wait_seconds) if wait_seconds else 0.0
+    # This is an intentionally rough queue-health gauge. It gives the Admin
+    # Console a directional ETA without treating DB polling as a scheduler.
+    eta_slots = max(0, runnable_depth - slots_free)
+    eta_seconds = (eta_slots / max(1, MAX_CONCURRENT_JOBS)) * max(POLL_INTERVAL_SECONDS, 1.0)
+    return {
+        "slots_active": max(0, int(slots_active or 0)),
+        "slots_free": slots_free,
+        "slots_backoff": backoff_count,
+        "queue_depth": len(queued_rows),
+        "avg_wait_seconds": round(avg_wait, 2),
+        "eta_seconds": round(eta_seconds, 2),
+        "heartbeat_metadata": {
+            "worker_origin": WORKER_ORIGIN,
+            "worker_revision": WORKER_BUILD_REVISION,
+            "runnable_queue_depth": runnable_depth,
+        },
+    }
+
+
 def _job_worker_origin(job: dict[str, Any]) -> str:
     payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     origin = str(payload.get("worker_origin") or payload.get("workerOrigin") or "").strip()
@@ -2742,6 +2784,36 @@ async def _run_claimed_job_body(
             distinct_signatures=distinct_sigs,
             signature=signature,
         )
+        try:
+            await persistence.append_pipeline_event(
+                project_id=project_id,
+                event="circuit_breaker_quarantined",
+                level="error",
+                job_key=job_key,
+                phase=f"phase_{target_phase}",
+                error_type="circuit_breaker_quarantined",
+                message=(
+                    f"Circuit breaker quarantined job after {quarantine_reason} "
+                    f"(last signature {signature})."
+                ),
+                details={
+                    "quarantine_reason": quarantine_reason,
+                    "same_count": same_count,
+                    "total_count": total_count,
+                    "distinct_signatures": distinct_sigs,
+                    "signature": signature,
+                    "worker_name": WORKER_NAME,
+                    "target_phase": target_phase,
+                },
+            )
+        except Exception as event_exc:  # pragma: no cover - observability best-effort
+            log_exception(
+                LOGGER,
+                "circuit_breaker_quarantine_event_emit_failed",
+                event_exc,
+                project_id=project_id,
+                job_key=job_key,
+            )
         return
 
     # Admin Console: open an overarching usage_job for this pipeline run so
@@ -4088,10 +4160,39 @@ async def main() -> None:
             return
         last_worker_heartbeat = now
         try:
+            slots_active = len(active_tasks)
+            queue_stats = _queue_heartbeat_stats(
+                await persistence.select_rows(
+                    MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+                    columns="status,next_eligible_at,created_at,updated_at",
+                    filters={
+                        "status": "in.(queued,running)",
+                        "order": "created_at.asc",
+                        "limit": "500",
+                    },
+                ),
+                now=datetime.now(timezone.utc),
+                slots_active=slots_active,
+            )
+        except Exception as exc:  # pragma: no cover - observability best-effort
+            log_exception(
+                LOGGER,
+                "worker_heartbeat_queue_stats_failed",
+                exc,
+                level=logging.WARNING,
+                worker_name=WORKER_NAME,
+            )
+            queue_stats = _queue_heartbeat_stats(
+                [],
+                now=datetime.now(timezone.utc),
+                slots_active=len(active_tasks),
+            )
+        try:
             stats = {
                 "avg_latency_ms": 0.0,
                 "p99_latency_ms": 0.0,
                 "error_rate_60s": 0.0,
+                **queue_stats,
             }
             await publish_health_signal(
                 persistence,

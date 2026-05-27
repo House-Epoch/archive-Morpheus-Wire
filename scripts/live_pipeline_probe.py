@@ -1488,6 +1488,24 @@ def write_report(out_dir: Path, run_id: str, report: dict[str, Any]) -> tuple[Pa
     return json_path, md_path
 
 
+def redis_degradation_profile(*, requested: bool = False) -> dict[str, Any]:
+    redis_url = str(os.getenv("REDIS_URL") or os.getenv("VALKEY_URL") or "").strip()
+    feature_flag = str(os.getenv("MORPHEUSWIRE_FEATURE_REDIS_CONTROL_PLANE") or "").strip()
+    configured = bool(redis_url)
+    profile = "redis_absent" if requested or not configured else "redis_configured"
+    return {
+        "profile": profile,
+        "requested": bool(requested),
+        "redis_configured": configured,
+        "feature_flag": feature_flag or None,
+        "expected_behavior": (
+            "Redis-backed paths must fall back to in-process behavior without failing the live probe."
+            if profile == "redis_absent"
+            else "Redis-backed paths may be exercised by the deployed service."
+        ),
+    }
+
+
 def render_markdown_summary(report: dict[str, Any]) -> str:
     project_id = report.get("project_id") or ""
     phase_results = report.get("phase_results") or {}
@@ -1501,6 +1519,7 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
         "",
         f"- Run id: `{report.get('run_id')}`",
         f"- Target phase: `{report.get('target_phase')}`",
+        f"- Redis degradation profile: `{((report.get('degradation_profiles') or {}).get('redis') or {}).get('profile', 'not_recorded')}`",
         f"- Phase results: `{phase_results}`",
         f"- Estimated API cost: `${float(costs.get('estimated_cost_usd') or 0):.6f}`",
         f"- LLM calls/token rows: `{costs.get('token_rows', 0)}`",
@@ -1559,6 +1578,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--poll-interval", type=float, default=10.0)
     parser.add_argument("--skip-repbox", action="store_true")
     parser.add_argument("--cleanup", action="store_true")
+    parser.add_argument(
+        "--redis-absent-degradation",
+        action="store_true",
+        help="Record a Redis-absent degradation profile for hybrid-path validation.",
+    )
     args = parser.parse_args(argv)
 
     contacts = ContactLog()
@@ -1568,8 +1592,13 @@ def main(argv: list[str] | None = None) -> int:
         "started_at": datetime.now(timezone.utc).isoformat(),
         "target_phase": args.target_phase,
         "frame_budget": args.frame_budget,
+        "degradation_profiles": {
+            "redis": redis_degradation_profile(requested=args.redis_absent_degradation),
+        },
         "failure_points": [],
     }
+    if args.redis_absent_degradation and report["degradation_profiles"]["redis"]["redis_configured"]:
+        report["failure_points"].append("redis_absent_degradation_requested_but_redis_url_present")
     project_id = ""
     token = ""
     seed_description: str | None = None

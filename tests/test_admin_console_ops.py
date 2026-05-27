@@ -17,6 +17,9 @@ def test_summarize_workers_marks_stale_and_breaker_states() -> None:
             "error_rate_60s": 0.0,
             "p99_latency_ms": 120,
             "concurrency_level": 4,
+            "slots_active": 1,
+            "slots_free": 3,
+            "queue_depth": 5,
             "updated_at": (now - timedelta(seconds=10)).isoformat(),
         },
         {
@@ -46,6 +49,9 @@ def test_summarize_workers_marks_stale_and_breaker_states() -> None:
         "stale": 1,
     }
     assert summary["max_p99_latency_ms"] == 450
+    assert summary["slots_active"] == 1
+    assert summary["slots_free"] == 3
+    assert summary["queue_depth"] == 5
 
 
 def test_summarize_queue_counts_running_queued_and_stale_jobs() -> None:

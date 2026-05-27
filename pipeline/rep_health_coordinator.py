@@ -99,6 +99,17 @@ def _sensitivity_text(service_name: str, stats: dict[str, Any], breaker: Any) ->
     )
 
 
+_OPS_HEALTH_FIELDS = (
+    "slots_active",
+    "slots_free",
+    "slots_backoff",
+    "queue_depth",
+    "avg_wait_seconds",
+    "eta_seconds",
+    "heartbeat_metadata",
+)
+
+
 async def publish_health_signal(
     persistence: Any,
     worker_name: str,
@@ -124,11 +135,25 @@ async def publish_health_signal(
         "sensitivity_text": _sensitivity_text(service_name, stats, breaker),
         "updated_at": _utc_now_iso(),
     }
-    await persistence.upsert_rows(
-        WORKER_HEALTH_TABLE,
-        payload,
-        on_conflict="worker_name,service_name",
-    )
+    for key in _OPS_HEALTH_FIELDS:
+        if key in stats:
+            payload[key] = stats[key]
+    try:
+        await persistence.upsert_rows(
+            WORKER_HEALTH_TABLE,
+            payload,
+            on_conflict="worker_name,service_name",
+        )
+    except Exception:
+        ops_keys = [key for key in _OPS_HEALTH_FIELDS if key in payload]
+        if not ops_keys:
+            raise
+        fallback = {key: value for key, value in payload.items() if key not in _OPS_HEALTH_FIELDS}
+        await persistence.upsert_rows(
+            WORKER_HEALTH_TABLE,
+            fallback,
+            on_conflict="worker_name,service_name",
+        )
 
 
 async def aggregate_health_signals(

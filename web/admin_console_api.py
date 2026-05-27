@@ -3361,7 +3361,11 @@ async def worker_fleet(team_id: str, request: Request) -> JSONResponse:
         rows = await _pgrest_service_get(
             "worker_health_signals",
             params={
-                "select": "worker_name,service_name,host_id,version,breaker_state,error_rate_60s,avg_latency_ms,p99_latency_ms,concurrency_level,sensitivity_text,updated_at",
+                "select": (
+                    "worker_name,service_name,host_id,version,breaker_state,error_rate_60s,"
+                    "avg_latency_ms,p99_latency_ms,concurrency_level,sensitivity_text,"
+                    "slots_active,slots_free,slots_backoff,queue_depth,avg_wait_seconds,eta_seconds,updated_at"
+                ),
                 "order": "updated_at.desc",
                 "limit": "100",
             },
@@ -3396,6 +3400,12 @@ async def worker_fleet(team_id: str, request: Request) -> JSONResponse:
             "avg_latency_ms": float(row.get("avg_latency_ms") or 0),
             "p99_latency_ms": float(row.get("p99_latency_ms") or 0),
             "concurrency_level": int(row.get("concurrency_level") or 4),
+            "slots_active": int(row.get("slots_active") or 0),
+            "slots_free": int(row.get("slots_free") or 0),
+            "slots_backoff": int(row.get("slots_backoff") or 0),
+            "queue_depth": int(row.get("queue_depth") or 0),
+            "avg_wait_seconds": float(row.get("avg_wait_seconds") or 0),
+            "eta_seconds": float(row.get("eta_seconds") or 0),
             "sensitivity_text": row.get("sensitivity_text"),
             "updated_at": updated_at_str,
             "is_stale": is_stale,

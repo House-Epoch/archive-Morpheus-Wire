@@ -112,3 +112,28 @@ def test_client_error_ingest_uses_injected_writer() -> None:
     assert len(written) == 1
     assert written[0]["error_message"] == "client exploded"
     assert written[0]["metadata"] == {"component": "timeline"}
+
+
+def test_metrics_routes_expose_prometheus_text() -> None:
+    deps = GatewayHealthDependencies(
+        version_commit="abc123",
+        version_built_at="deploy-1",
+        api_version="1",
+        supabase_url="",
+        supabase_service_role_key="",
+        get_http_client=lambda: None,  # type: ignore[return-value]
+        gateway_log=lambda *_args, **_kwargs: None,
+        runtime_running_count=lambda: 0,
+        runtime_current_project_id=lambda: None,
+        logger=logging.getLogger("test"),
+    )
+    client = _client_for(deps)
+
+    root_metrics = client.get("/metrics")
+    ops_metrics = client.get("/ops/metrics")
+
+    assert root_metrics.status_code == 200
+    assert ops_metrics.status_code == 200
+    assert root_metrics.headers["content-type"].startswith("text/plain")
+    assert "gateway_uptime_seconds" in root_metrics.text
+    assert "gateway_uptime_seconds" in ops_metrics.text

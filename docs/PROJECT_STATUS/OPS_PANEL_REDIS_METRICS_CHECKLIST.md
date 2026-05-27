@@ -29,13 +29,13 @@ Status: implementation started on PR #133
 - [x] Seed a Global Error Tickets Queue from existing diagnostic report and error aggregation primitives.
 - [x] Add initial Service Health Cards for version/build, Supabase/PostgREST latency, worker heartbeat freshness, and gateway health.
 - [x] Add read-only AI Agent Shared Budget gauge backed by `morpheuswire_token_usage` attribution.
-- [ ] Enhance worker heartbeat payloads with slot, queue depth, backoff, and ETA inputs.
-- [ ] Emit structured `circuit_breaker_quarantined` events.
+- [x] Enhance worker heartbeat payloads with slot, queue depth, backoff, and ETA inputs.
+- [x] Emit structured `circuit_breaker_quarantined` events.
 - [ ] Audit and wire `trace_id` propagation across gateway, worker, events, usage, and diagnostics.
-- [ ] Add a minimal `/metrics` Prometheus text endpoint from current collectors.
-- [ ] Add diagnostic token round-trip tests for Markdown and JSON responses.
+- [x] Add a minimal `/metrics` Prometheus text endpoint from current collectors.
+- [x] Add diagnostic token round-trip tests for Markdown and JSON responses.
 - [x] Add contract tests for new Admin Console ops JSON shapes.
-- [ ] Add a Redis-absent degradation profile to the live probe or test harness.
+- [x] Add a Redis-absent degradation profile to the live probe or test harness.
 - [x] Refresh architecture reports with `bash docs/Architecture/run_architecture_reports.sh`.
 
 ## Phase 1 - Redis Control Plane
