@@ -449,19 +449,6 @@ def _run_project_report(project_dir: Path) -> None:
     )
 
 
-def _project_cover_context() -> _project_cover.ProjectCoverContext:
-    return _project_cover.build_project_cover_context(
-        skills_dir=SKILLS_DIR,
-        pipeline_run_id=os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
-        phase=os.environ.get(PHASE_ENV, ""),
-        stream_subprocess=_stream_subprocess,
-        log=log,
-        log_ok=log_ok,
-        log_warn=log_warn,
-        yellow=YELLOW,
-    )
-
-
 
 
 def _run_phase_3_postprocessing(project_dir: Path) -> None:
@@ -1503,51 +1490,11 @@ from pipeline.phases.phase_3_graph import (  # noqa: E402
     phase_3_graphing,
 )
 
-
-def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 4 -- reference image population driver."""
-    project_cover_context = _project_cover_context()
-
-    def generate_project_cover_art(
-        project_dir: Path,
-        *,
-        dry_run: bool,
-        force_reference_refresh: bool = False,
-    ) -> None:
-        _project_cover.generate_project_cover_art(
-            project_dir,
-            dry_run=dry_run,
-            force_reference_refresh=force_reference_refresh,
-            context=project_cover_context,
-        )
-
-    return run_phase_4_references(
-        Phase4ReferencesContext(
-            project_dir=PROJECT_DIR,
-            manifest_path=MANIFEST_PATH,
-            skills_dir=SKILLS_DIR,
-            pipeline_run_id=PIPELINE_RUN_ID,
-            phase_timers=phase_timers,
-            pipeline_logger=_PIPELINE_LOGGER,
-            timer_factory=Timer,
-            stream_subprocess=_stream_subprocess,
-            run_project_report=_run_project_report,
-            generate_project_cover_art=generate_project_cover_art,
-            list_dir_files=list_dir_files,
-            collect_files_in=collect_files_in,
-            save_phase_report=save_phase_report,
-            run_quality_gate=run_quality_gate,
-            block_phase=block_phase,
-            advance_phase=advance_phase,
-            emit_event=emit_event,
-            emit_substage=emit_substage,
-            log=log,
-            log_header=log_header,
-            log_ok=log_ok,
-            log_warn=log_warn,
-        ),
-        dry_run=dry_run,
-    )
+# phase_4_reference_image_populate + _project_cover_context moved to
+# pipeline.phases.phase_4_references per B.2 slice 16.
+from pipeline.phases.phase_4_references import (  # noqa: E402
+    phase_4_reference_image_populate,
+)
 
 
 _SENSITIVE_FRAME_TOKENS = _phase5_frame_worker.SENSITIVE_FRAME_TOKENS
@@ -2244,6 +2191,17 @@ def main() -> None:
         save_phase_report_fn=save_phase_report,
         list_dir_files_fn=list_dir_files,
         run_phase_3_postprocessing_fn=_run_phase_3_postprocessing,
+    )
+    from pipeline.phases import phase_4_references as _phase_4_references  # noqa: E402
+    _phase_4_references.setup_phase_4(
+        project_dir=PROJECT_DIR,
+        manifest_path=MANIFEST_PATH,
+        skills_dir=SKILLS_DIR,
+        pipeline_run_id=PIPELINE_RUN_ID,
+        save_phase_report_fn=save_phase_report,
+        run_project_report_fn=_run_project_report,
+        list_dir_files_fn=list_dir_files,
+        collect_files_in_fn=collect_files_in,
     )
 
     # Team Console attribution — set the ContextVar from the env vars the

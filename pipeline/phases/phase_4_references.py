@@ -3,11 +3,28 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from core.telemetry import PHASE_ENV, RUN_ID_ENV, emit_event
+from pipeline import project_cover as _project_cover
+from pipeline.manifest_runtime import advance_phase, block_phase
+from pipeline.quality_gates import run_quality_gate
+from pipeline.runtime.log import (
+    YELLOW,
+    emit_substage,
+    log,
+    log_header,
+    log_ok,
+    log_warn,
+)
+from pipeline.runtime.streaming import _stream_subprocess
+from pipeline.runtime.timer import Timer
 
 
 @dataclass(frozen=True)
@@ -238,4 +255,119 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
     context.log_ok(f"Phase 4 complete in {timer.elapsed_str()}")
 
 
-__all__ = ["Phase4ReferencesContext", "run_phase_4_references"]
+@dataclass
+class _Phase4ActiveConfig:
+    project_dir: Path
+    manifest_path: Path
+    skills_dir: Path
+    pipeline_run_id: str
+    save_phase_report_fn: Callable[..., None]
+    run_project_report_fn: Callable[[Path], None]
+    list_dir_files_fn: Callable[[Path], None]
+    collect_files_in_fn: Callable[[Path], list[Path]]
+
+
+_active: _Phase4ActiveConfig | None = None
+
+
+def setup_phase_4(
+    *,
+    project_dir: Path,
+    manifest_path: Path,
+    skills_dir: Path,
+    pipeline_run_id: str,
+    save_phase_report_fn: Callable[..., None],
+    run_project_report_fn: Callable[[Path], None],
+    list_dir_files_fn: Callable[[Path], None],
+    collect_files_in_fn: Callable[[Path], list[Path]],
+) -> None:
+    """Bind the active project state for the no-arg phase_4 driver."""
+    global _active
+    _active = _Phase4ActiveConfig(
+        project_dir=project_dir,
+        manifest_path=manifest_path,
+        skills_dir=skills_dir,
+        pipeline_run_id=pipeline_run_id,
+        save_phase_report_fn=save_phase_report_fn,
+        run_project_report_fn=run_project_report_fn,
+        list_dir_files_fn=list_dir_files_fn,
+        collect_files_in_fn=collect_files_in_fn,
+    )
+
+
+def _require_active() -> _Phase4ActiveConfig:
+    if _active is None:
+        raise RuntimeError(
+            "phase_4_references is not initialized — call setup_phase_4(...) "
+            "before phase_4_reference_image_populate."
+        )
+    return _active
+
+
+def _project_cover_context() -> _project_cover.ProjectCoverContext:
+    cfg = _require_active()
+    return _project_cover.build_project_cover_context(
+        skills_dir=cfg.skills_dir,
+        pipeline_run_id=os.environ.get(RUN_ID_ENV, cfg.pipeline_run_id),
+        phase=os.environ.get(PHASE_ENV, ""),
+        stream_subprocess=_stream_subprocess,
+        log=log,
+        log_ok=log_ok,
+        log_warn=log_warn,
+        yellow=YELLOW,
+    )
+
+
+def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict[str, Any]) -> None:
+    """Phase 4 -- reference image population driver."""
+    cfg = _require_active()
+    project_cover_context = _project_cover_context()
+
+    def generate_project_cover_art(
+        project_dir: Path,
+        *,
+        dry_run: bool,
+        force_reference_refresh: bool = False,
+    ) -> None:
+        _project_cover.generate_project_cover_art(
+            project_dir,
+            dry_run=dry_run,
+            force_reference_refresh=force_reference_refresh,
+            context=project_cover_context,
+        )
+
+    return run_phase_4_references(
+        Phase4ReferencesContext(
+            project_dir=cfg.project_dir,
+            manifest_path=cfg.manifest_path,
+            skills_dir=cfg.skills_dir,
+            pipeline_run_id=cfg.pipeline_run_id,
+            phase_timers=phase_timers,
+            pipeline_logger=logging.getLogger("run_pipeline"),
+            timer_factory=Timer,
+            stream_subprocess=_stream_subprocess,
+            run_project_report=cfg.run_project_report_fn,
+            generate_project_cover_art=generate_project_cover_art,
+            list_dir_files=cfg.list_dir_files_fn,
+            collect_files_in=cfg.collect_files_in_fn,
+            save_phase_report=cfg.save_phase_report_fn,
+            run_quality_gate=run_quality_gate,
+            block_phase=block_phase,
+            advance_phase=advance_phase,
+            emit_event=emit_event,
+            emit_substage=emit_substage,
+            log=log,
+            log_header=log_header,
+            log_ok=log_ok,
+            log_warn=log_warn,
+        ),
+        dry_run=dry_run,
+    )
+
+
+__all__ = [
+    "Phase4ReferencesContext",
+    "phase_4_reference_image_populate",
+    "run_phase_4_references",
+    "setup_phase_4",
+]
