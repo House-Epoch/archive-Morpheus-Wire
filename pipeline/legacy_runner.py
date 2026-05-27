@@ -378,27 +378,14 @@ MANIFEST_PATH: Path | None = None  # Set in main() after --project
 # Phase report saving
 # ---------------------------------------------------------------------------
 
-def save_phase_report(phase_num: int, timer: Timer, agent_id: str,
-                      result: subprocess.CompletedProcess | None,
-                      created_files: list[Path] | None = None) -> None:
-    _pipeline_reporting.save_phase_report(
-        phase_num,
-        timer,
-        agent_id,
-        result,
-        created_files,
-        logs_dir=PIPELINE_LOGS_DIR,
-        phase_names=PHASE_NAMES,
-        log_fn=log,
-    )
-
-
-def collect_files_in(directory: Path) -> list[Path]:
-    return _pipeline_reporting.collect_files_in(directory)
-
-
-def print_file_summary(label: str, files: list[Path]) -> None:
-    _pipeline_reporting.print_file_summary(label, files, log_fn=log)
+# save_phase_report / collect_files_in / print_file_summary moved to
+# pipeline.runtime.phase_reports per B.2 slice 19. main() calls
+# setup_phase_reports(...) at boot. Re-exported below for backwards compat.
+from pipeline.runtime.phase_reports import (  # noqa: E402
+    collect_files_in,
+    print_file_summary,
+    save_phase_report,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -418,35 +405,15 @@ from pipeline.runtime.agent_invoker import (
 )
 
 
-def _deploy_shared_conventions(project_dir: Path) -> None:
-    _pipeline_reporting.deploy_shared_conventions(project_dir, app_dir=APP_DIR, log_fn=log)
-
-
-def _resolve_report_template() -> Path | None:
-    return _pipeline_reporting.resolve_report_template(projects_dir=PROJECTS_DIR, app_dir=APP_DIR)
-
-
-def _deploy_project_reporting_assets(project_dir: Path) -> Path | None:
-    return _pipeline_reporting.deploy_project_reporting_assets(
-        project_dir,
-        projects_dir=PROJECTS_DIR,
-        app_dir=APP_DIR,
-        log_fn=log,
-        warn_fn=log_warn,
-    )
-
-
-def _run_project_report(project_dir: Path) -> None:
-    _pipeline_reporting.run_project_report(
-        project_dir,
-        projects_dir=PROJECTS_DIR,
-        app_dir=APP_DIR,
-        stream_subprocess=_stream_subprocess,
-        generate_video_prompt_projection=generate_video_prompt_projection,
-        log_fn=log,
-        log_ok=log_ok,
-        log_warn=log_warn,
-    )
+# _deploy_shared_conventions / _resolve_report_template /
+# _deploy_project_reporting_assets / _run_project_report moved to
+# pipeline.runtime.phase_reports per B.2 slice 19.
+from pipeline.runtime.phase_reports import (  # noqa: E402
+    _deploy_project_reporting_assets,
+    _deploy_shared_conventions,
+    _resolve_report_template,
+    _run_project_report,
+)
 
 
 
@@ -484,8 +451,8 @@ def _resolve_regen_image_size(prompt_data: dict, *, prompt_file: Path) -> str:
     )
 
 
-def list_dir_files(directory: Path, indent: str = "  ") -> int:
-    return _pipeline_reporting.list_dir_files(directory, indent=indent)
+# list_dir_files moved to pipeline.runtime.phase_reports per B.2 slice 19.
+from pipeline.runtime.phase_reports import list_dir_files  # noqa: E402
 
 
 # detect_resume_phase + verify_prerequisites + _assemble_creative_output_from_drafts
@@ -825,6 +792,13 @@ def main() -> None:
         log_warn=log_warn,
         log_ok=log_ok,
         debug=_PIPELINE_LOGGER.debug,
+    )
+    from pipeline.runtime import phase_reports as _phase_reports  # noqa: E402
+    _phase_reports.setup_phase_reports(
+        projects_dir=PROJECTS_DIR,
+        app_dir=APP_DIR,
+        logs_dir=PIPELINE_LOGS_DIR,
+        phase_names=PHASE_NAMES,
     )
     _agent_invoker.setup_agent_invoker(project_dir=PROJECT_DIR)
     from pipeline.phases import phase_0_onboard as _phase_0_onboard  # noqa: E402
